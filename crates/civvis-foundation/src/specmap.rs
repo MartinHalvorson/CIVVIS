@@ -14,6 +14,7 @@
 //! depends on it.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -43,12 +44,15 @@ pub struct SpecMap<T> {
     /// answers its lookup with one array read — no hash, no string compare.
     /// Slot zero stays empty. A slot past the end is a miss.
     by_slot: Vec<u16>,
+    /// See [`Self::names_id`].
+    names_id: u64,
 }
 
 /// A multiply-shift hash over whole eight-byte words, seeded with `state`.
 /// Ruleset keys are short identifiers, so this is two multiplies for a
 /// typical name — cheaper than the tree descent it replaces. The name
 /// registry hashes with it too (`name::NameHasher`).
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
 #[inline]
 pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -61,6 +65,22 @@ pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
         hash = (hash ^ short_word(rest)).wrapping_mul(SEED);
     }
     hash ^ (hash >> 31)
+}
+
+/// See [`crate::residues`]. The tag of a slot is the whole hash.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[inline]
+pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
+    let mut key = crate::residues::Key::from(state).with(bytes.len() as u64);
+    let (words, rest) = bytes.as_chunks::<8>();
+    for word in words {
+        key = key.with(u64::from_le_bytes(*word));
+    }
+    if !rest.is_empty() {
+        key = key.with(short_word(rest));
+    }
+    let hash = u64::from(key.hash());
+    hash | (hash << 32)
 }
 
 #[inline]
@@ -197,6 +217,7 @@ impl<T> Default for SpecMap<T> {
             texts: Vec::new(),
             table: Vec::new(),
             by_slot: Vec::new(),
+            names_id: 0,
         }
     }
 }
@@ -204,6 +225,15 @@ impl<T> Default for SpecMap<T> {
 impl<T> SpecMap<T> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// One number for the names this table holds: tables of one number hold
+    /// the same names. A copy keeps it, whatever is written to its values, and
+    /// an added or a removed name draws a new one. For answers that depend on
+    /// the names alone.
+    #[inline]
+    pub fn names_id(&self) -> u64 {
+        self.names_id
     }
 
     #[inline]
@@ -242,6 +272,8 @@ impl<T> SpecMap<T> {
         for (index, key) in self.keys.iter().enumerate() {
             self.by_slot[key.slot()] = index as u16;
         }
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.names_id = NEXT.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Position of an interned key: one array read, no hashing and no string
@@ -374,6 +406,16 @@ impl<T> SpecMap<T> {
         self.keys.iter()
     }
 
+    /// The keys that begin with `stem`, in order. A binary search finds the
+    /// first of them, where a walk over [`Self::keys`] reads every one.
+    pub fn keys_beginning<'a>(&'a self, stem: &'a str) -> impl Iterator<Item = &'static str> + 'a {
+        let first = self.texts.partition_point(|text| *text < stem);
+        self.texts[first..]
+            .iter()
+            .copied()
+            .take_while(move |text| text.starts_with(stem))
+    }
+
     #[inline]
     pub fn values(&self) -> std::slice::Iter<'_, T> {
         self.values.iter()
@@ -395,6 +437,7 @@ impl<T> SpecMap<T> {
         self.texts.clear();
         self.table.clear();
         self.by_slot.clear();
+        self.names_id = 0;
     }
 
     #[inline]
@@ -497,6 +540,17 @@ impl<T> FromIterator<(String, T)> for SpecMap<T> {
     }
 }
 
+impl<T> FromIterator<(Name, T)> for SpecMap<T> {
+    /// A table of what was worked out about some of the ruleset's names.
+    fn from_iter<I: IntoIterator<Item = (Name, T)>>(iter: I) -> Self {
+        let ordered: BTreeMap<Name, T> = iter.into_iter().collect();
+        let mut map = SpecMap::default();
+        (map.keys, map.values) = ordered.into_iter().unzip();
+        map.reindex();
+        map
+    }
+}
+
 impl<T> Extend<(String, T)> for SpecMap<T> {
     fn extend<I: IntoIterator<Item = (String, T)>>(&mut self, iter: I) {
         for (key, value) in iter {
@@ -509,10 +563,8 @@ impl<T> From<BTreeMap<String, T>> for SpecMap<T> {
     fn from(entries: BTreeMap<String, T>) -> Self {
         let mut map = SpecMap {
             keys: Vec::with_capacity(entries.len()),
-            texts: Vec::new(),
             values: Vec::with_capacity(entries.len()),
-            table: Vec::new(),
-            by_slot: Vec::new(),
+            ..SpecMap::default()
         };
         for (key, value) in entries {
             map.keys.push(Name::new(&key));
@@ -557,6 +609,38 @@ mod tests {
     }
 
     #[test]
+    fn the_keys_of_a_stem_are_those_a_walk_finds() {
+        let words = "a ab ab_ ab_a ab_b aba b government_plaza neighborhood";
+        let map: SpecMap<usize> = (words.split(' ').enumerate())
+            .map(|(value, key)| (key.to_string(), value))
+            .collect();
+        for stem in "a ab ab_ ab_b ab_c abb b c government_ z"
+            .split(' ')
+            .chain([""])
+        {
+            let walked = words.split(' ').filter(|key| key.starts_with(stem));
+            assert!(map.keys_beginning(stem).eq(walked), "{stem:?}");
+        }
+        assert_eq!(SpecMap::<i32>::new().keys_beginning("a").count(), 0);
+    }
+
+    #[test]
+    fn a_table_of_rows_is_asked_by_name() {
+        let [archer, slinger, warrior] = ["archer", "slinger", "warrior"].map(Name::new);
+        let rows: SpecMap<i32> = [(warrior, 1), (archer, 2)].into_iter().collect();
+        assert_eq!(rows.get_interned(archer), Some(&2));
+        assert_eq!(rows.get_interned(warrior), Some(&1));
+        assert_eq!(rows.get_interned(slinger), None);
+        assert!(rows.keys().eq([&archer, &warrior]));
+        assert_eq!((rows["archer"], rows.len()), (2, 2));
+        // Of two rows for one name the later stands, as in any map.
+        let rows: SpecMap<i32> = [(archer, 1), (archer, 2)].into_iter().collect();
+        assert_eq!((rows[archer], rows.len()), (2, 1));
+        let none: SpecMap<i32> = std::iter::empty::<(Name, i32)>().collect();
+        assert_eq!(none.get_interned(archer), None);
+    }
+
+    #[test]
     fn sparse_name_slots_survive_removal_and_reindexing() {
         let early = Name::new("early_test_slot");
         let gap = Name::new("unused_test_slot");
@@ -575,6 +659,31 @@ mod tests {
         map.insert(gap.to_string(), 2);
         assert_eq!(map[gap], 2);
         assert_eq!(map.get_interned(late), None);
+    }
+
+    #[test]
+    fn a_copy_has_the_number_of_its_names_until_one_comes_or_goes() {
+        let mut map: SpecMap<i32> = [("archer".to_string(), 1)].into_iter().collect();
+        let names = map.names_id();
+        let mut copy = map.clone();
+        *copy.get_mut("archer").unwrap() = 4;
+        assert_eq!(copy.insert("archer".to_string(), 5), Some(4));
+        assert_eq!(copy.names_id(), names);
+        copy.insert("slinger".to_string(), 2);
+        let more = copy.names_id();
+        assert_eq!(copy.remove("slinger"), Some(2));
+        copy.retain(|_, _| true);
+        map.clear();
+        assert_eq!(map.names_id(), SpecMap::<i32>::new().names_id());
+        let alike: SpecMap<i32> = [("archer".to_string(), 1)].into_iter().collect();
+        let ids = [
+            names,
+            more,
+            copy.names_id(),
+            map.names_id(),
+            alike.names_id(),
+        ];
+        assert_eq!(std::collections::BTreeSet::from(ids).len(), ids.len());
     }
 
     #[test]

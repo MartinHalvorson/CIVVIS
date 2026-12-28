@@ -172,3 +172,325 @@ fn a_frame_asked_twice_sends_its_attack_both_times() {
     );
     assert!(later.is_empty());
 }
+
+// The Courser reached Bogotá's ring after the host abandoned its queued attack.
+const COURSER: i64 = 10_420_265;
+const UNLANDED: &str = r#"{"kind":"queue_follow_up_unlanded","turn":87,"unit":10420265,"origin":[49,13],"want":[48,11],"next_verb":"ATTACK"}"#;
+
+fn bogota() -> (Attacks, PendingOrders, mirror::StateSnapshot) {
+    use mirror::{StateCity, StateRival, StateSnapshot, StateUnit};
+    let before = StateSnapshot {
+        turn: 87,
+        units: vec![StateUnit {
+            id: COURSER,
+            kind: "UNIT_COURSER".into(),
+            x: 49,
+            y: 13,
+            hp: 100.0,
+            moves: 6.0,
+            attacks_remaining: Some(1),
+            activity: Some("awake".into()),
+            ..Default::default()
+        }],
+        rivals: vec![StateRival {
+            player: 0,
+            at_war: true,
+            cities: vec![StateCity {
+                id: 65536,
+                x: 48,
+                y: 10,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut now = before.clone();
+    now.frame = 1;
+    let u = &mut now.units[0];
+    (u.x, u.y, u.moves) = (48, 11, 2.0);
+    let mut attacks = Attacks::default();
+    let mut orders = vec![
+        order(COURSER, "MOVE_TO", Some((48, 11))),
+        order(COURSER, "ATTACK", Some((48, 10))),
+    ];
+    attacks.keep_once(&mut orders, 87, 0, one_attack);
+    let issued = orders
+        .into_iter()
+        .map(|o| IssuedOrder {
+            kind: o.kind.into(),
+            subject: o.subject,
+            verb: o.verb,
+            pos: o.pos,
+        })
+        .collect();
+    (
+        attacks,
+        PendingOrders {
+            turn: 87,
+            frame: 0,
+            orders: issued,
+            before,
+        },
+        now,
+    )
+}
+
+fn reconcile(
+    attacks: &mut Attacks,
+    previous: &mut PendingOrders,
+    now: &mirror::StateSnapshot,
+    events: &str,
+) {
+    let path = std::env::temp_dir().join(format!(
+        "civvis-queued-strike-{}-{:?}.jsonl",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(&path, format!("{{\"kind\":\"state\",\"turn\":87,\"frame\":0}}\n{events}\n{{\"kind\":\"state\",\"turn\":87,\"frame\":1}}\n")).unwrap();
+    attacks.release_discarded(previous, now, &path);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn discarded_city_attack_can_be_planned_and_proven_once_after_arrival() {
+    let (mut attacks, mut previous, now) = bogota();
+    let strike = previous.orders[1].clone();
+    reconcile(
+        &mut attacks,
+        &mut previous,
+        &now,
+        &format!("{{\"kind\":\"strike\",\"unit\":123,\"turn\":87}}\n{UNLANDED}"),
+    );
+    assert_eq!(previous.orders.len(), 1);
+    assert_eq!(previous.orders[0].verb.as_deref(), Some("MOVE_TO"));
+    let mut retry = vec![order(COURSER, "ATTACK", strike.pos)];
+    assert!(attacks.keep_once(&mut retry, 87, 1, one_attack).is_empty());
+    assert_eq!(retry.len(), 1);
+    assert_eq!(attacks.keep_once(&mut retry, 87, 2, one_attack).len(), 1);
+    let mut after = now.clone();
+    after.turn += 1;
+    let frames = [
+        previous,
+        PendingOrders {
+            turn: 87,
+            frame: 1,
+            before: now,
+            orders: vec![strike],
+        },
+    ];
+    let answer = HostAnswer {
+        after: &after,
+        tiles: &mirror::Snapshot::default(),
+        evidence: &[
+            serde_json::json!({"kind":"combat","attacker":{"id":COURSER},"turn":87,"defender":{"x":48,"y":10}}),
+        ],
+        states: &[],
+        arrivals: &Default::default(),
+    };
+    let checks: Vec<_> = judge_turn(&frames, &answer)
+        .into_iter()
+        .flatten()
+        .filter(|check| check.order.verb.as_deref() == Some("ATTACK"))
+        .map(|check| check.verdict)
+        .collect();
+    assert_eq!(checks, [Verdict::Verified]);
+}
+
+#[test]
+fn a_late_walk_alone_or_an_unrelated_receipt_never_reopens_a_strike() {
+    for events in [
+        String::new(),
+        UNLANDED.replace("10420265", "123"),
+        UNLANDED.replace("87", "86"),
+        UNLANDED.replace("49,13", "49,12"),
+        UNLANDED.replace("48,11", "49,11"),
+        UNLANDED.replace("ATTACK", "RANGE_ATTACK"),
+        UNLANDED.replace("queue_follow_up_unlanded", "move_noop"),
+        format!("{UNLANDED}\n{{\"kind\":\"state\",\"turn\":87,\"frame\":0}}"),
+        format!("{UNLANDED}\n{{\"kind\":\"strike\",\"unit\":10420265,\"turn\":87}}"),
+        format!("{{\"kind\":\"combat\",\"attacker\":{{\"id\":10420265}},\"turn\":87}}\n{UNLANDED}"),
+    ] {
+        let (mut attacks, mut previous, now) = bogota();
+        reconcile(&mut attacks, &mut previous, &now, &events);
+        assert_eq!(previous.orders.len(), 2, "{events}");
+        assert_eq!(attacks.sent.len(), 1, "{events}");
+    }
+}
+
+#[test]
+fn arrival_requires_the_same_ready_unit_and_hostile_city_on_the_next_frame() {
+    for change in 0..13 {
+        let (mut attacks, mut previous, mut now) = bogota();
+        match change {
+            0 => now.units[0].x = 49,
+            1 => now.units[0].activity = Some("operation".into()),
+            2 => now.units[0].moves = 0.0,
+            3 => now.units[0].attacks_remaining = None,
+            4 => now.units[0].attacks_remaining = Some(0),
+            5 => now.units[0].queued_dest = Some((49, 11)),
+            6 => now.rivals[0].at_war = false,
+            7 => now.rivals[0].cities[0].id += 1,
+            8 => now.rivals[0].player += 1,
+            9 => now.frame += 1,
+            10 => now.seat.local_player += 1,
+            11 => previous.orders.reverse(),
+            _ => previous.orders.push(previous.orders[0].clone()),
+        }
+        let original = previous.orders.clone();
+        reconcile(&mut attacks, &mut previous, &now, UNLANDED);
+        assert_eq!(original, previous.orders, "case {change}");
+        assert_eq!(attacks.sent.len(), 1, "case {change}");
+    }
+    let (_, mut previous, now) = bogota();
+    // A disabled attack filter never records a key or changes the verdict list.
+    reconcile(&mut Attacks::default(), &mut previous, &now, UNLANDED);
+    assert_eq!(previous.orders.len(), 2);
+}
+
+// The turn-183 submarine had three moves left. Its range was two, so
+// attempting the second row alone from (6,33) could never hit (8,29).
+const SUB: i64 = 5_898_249;
+const STALLED: &str = r#"{"kind":"queue_follow_up_unlanded","turn":183,"unit":5898249,"unit_kind":"UNIT_NUCLEAR_SUBMARINE","activity":"awake","at":[6,33],"origin":[4,33],"want":[7,31],"next_verb":"RANGE_ATTACK","moves":3,"stalled":true,"cannot_land":false}"#;
+
+fn submarine() -> Vec<Order> {
+    vec![
+        order(SUB, "MOVE_TO", Some((7, 31))),
+        order(SUB, "RANGE_ATTACK", Some((8, 29))),
+    ]
+}
+
+fn replan_shot(
+    events: &str,
+    alter: impl FnOnce(&mut Vec<PendingOrders>, &mut mirror::StateSnapshot),
+) -> (usize, Vec<String>) {
+    let mut before = mirror::StateSnapshot {
+        turn: 183,
+        units: vec![mirror::StateUnit {
+            id: SUB,
+            kind: "UNIT_NUCLEAR_SUBMARINE".into(),
+            x: 4,
+            y: 33,
+            moves: 5.0,
+            range: Some(2),
+            attacks_remaining: Some(1),
+            activity: Some("awake".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    before.seat.order_queue = true;
+    before.seat.local_player = 3;
+    before.seat.players = 4;
+    let mut now = before.clone();
+    now.frame = 1;
+    now.units[0].x = 6;
+    now.units[0].moves = 3.0;
+    let mut moves = HostMoveRefusals::default();
+    let mut orders = submarine();
+    let mut ours = Default::default();
+    assert_eq!(
+        moves.suppress_same_turn_replays(&mut orders, &before, &mut ours),
+        0
+    );
+    let mut pending = vec![PendingOrders {
+        turn: 183,
+        frame: 0,
+        before,
+        orders: orders
+            .into_iter()
+            .map(|o| IssuedOrder {
+                kind: o.kind.into(),
+                subject: o.subject,
+                verb: o.verb,
+                pos: o.pos,
+            })
+            .collect(),
+    }];
+    alter(&mut pending, &mut now);
+    let path = std::env::temp_dir().join(format!(
+        "civvis-firing-move-{}-{:?}.jsonl",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(&path, format!("{{\"kind\":\"state\",\"turn\":183,\"frame\":0}}\n{events}\n{{\"kind\":\"state\",\"turn\":183,\"frame\":1}}\n")).unwrap();
+    moves.resume_firing_move(&mut pending, &now, &path);
+    std::fs::remove_file(path).unwrap();
+    let mut replanned = submarine();
+    moves.suppress_same_turn_replays(&mut replanned, &now, &mut ours);
+    (pending.last().unwrap().orders.len(), shown(&replanned))
+}
+
+#[test]
+fn a_stopped_approach_needs_its_walk_before_the_planner_can_fire() {
+    let (pending, sent) = replan_shot(STALLED, |_, _| {});
+    assert_eq!(sent, shown(&submarine()));
+    assert_eq!(pending, 1, "the canceled shot did not fire");
+}
+
+#[test]
+fn the_wrong_receipt_or_an_unfinished_move_never_releases_the_walk() {
+    for events in [
+        String::new(),
+        STALLED.replace("RANGE_ATTACK", "ATTACK"),
+        STALLED.replace("awake", "operation"),
+        STALLED.replace("SUBMARINE", "CARRIER"),
+        STALLED.replace("\"moves\":3", "\"moves\":0"),
+        STALLED.replace("[6,33]", "[5,33]"),
+        STALLED.replace("[7,31]", "[7,32]"),
+        STALLED.replace("true", "false"),
+        STALLED.replace("false", "true"),
+        format!("{STALLED}\n{STALLED}"),
+        format!("{STALLED}\n{{\"kind\":\"strike\",\"turn\":183,\"unit\":5898249}}"),
+    ] {
+        assert_eq!(
+            replan_shot(&events, |_, _| {}),
+            (2, shown(&submarine()[1..]))
+        );
+    }
+}
+
+#[test]
+fn only_a_new_order_from_the_same_ready_shooter_can_reopen_the_route() {
+    let held = || (2, shown(&submarine()[1..]));
+    for change in 0..10 {
+        assert_eq!(
+            replan_shot(STALLED, |pending, now| {
+                let unit = &mut now.units[0];
+                match change {
+                    0 => now.seat.local_player = 1,
+                    1 => now.frame += 1,
+                    2 => now.seat.order_queue = false,
+                    3 => unit.activity = Some("operation".into()),
+                    4 => unit.queued_dest = Some((7, 31)),
+                    5 => unit.moves = 0.0,
+                    6 => unit.attacks_remaining = Some(0),
+                    7 => unit.range = Some(4), // already in range
+                    8 => unit.range = Some(1), // cannot shoot even after the walk
+                    _ => pending[0].orders.swap(0, 1),
+                }
+            }),
+            held(),
+            "control {change}",
+        );
+    }
+    // Even a second matching stall cannot release the same walk a third time.
+    let again = replan_shot(STALLED, |pending, now| {
+        now.frame = 2;
+        pending[0].frame = 1;
+        pending[0].before.frame = 1;
+        let mut before = pending[0].before.clone();
+        before.frame = 0;
+        let orders = vec![pending[0].orders[0].clone()];
+        pending.insert(
+            0,
+            PendingOrders {
+                turn: 183,
+                frame: 0,
+                before,
+                orders,
+            },
+        );
+    });
+    assert_eq!(again, held());
+}

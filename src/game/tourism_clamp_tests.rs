@@ -108,7 +108,7 @@ fn explicit_tourism_grants_can_reach_an_unmet_major_without_passive_tourism() {
     assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
     assert_eq!(game.foreign_tourists(0), 1);
 
-    // A real grant keeps its original adjusted balance after a government change.
+    // A grant counts as it is, whatever the governments.
     game.players[1].government = Some("democracy".to_string());
     assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
     let mut restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
@@ -121,11 +121,11 @@ fn explicit_tourism_grants_can_reach_an_unmet_major_without_passive_tourism() {
     // but don't revive the passive pressure previously banked against this seat.
     game.players[0].pre_contact_tourism_pressure.clear();
     game.players[0].tourism_pressure.insert(1, 2_000.0);
-    assert_eq!(game.tourism_pressure_against(0, 1), 320.0);
+    assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
     game.record_contact(0, 1);
-    assert_eq!(game.tourism_pressure_against(0, 1), 320.0);
+    assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
     game.add_passive_tourism(0, &city(400.0, 0.0), 0.0);
-    assert_eq!(game.tourism_pressure_against(0, 1), 640.0);
+    assert_eq!(game.tourism_pressure_against(0, 1), 720.0);
 }
 
 #[test]

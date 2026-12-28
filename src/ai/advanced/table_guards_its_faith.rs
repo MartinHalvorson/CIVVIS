@@ -18,13 +18,22 @@
 //! Religion seat beat three of ours in 49 of 80 games, around turn 109, and at
 //! Deity in 53 of 60, around turn 80. Its Missionaries are among us from turn 25
 //! and by then we have signed a friendship with it, which keeps our soldiers
-//! from removing them. So with three or four civilizations a founder with more
+//! from removing them. So with three civilizations or more a founder with more
 //! bonuses than ours gets no friendship, the war opens at the first city that
 //! turns, and there is a soldier at home for each city while its spreaders are
 //! near. On level terms that costs more than it saves and nothing changes.
 //!
+//! With five or more nobody else's faith is answered: on level terms one rarely
+//! decides so large a game. A person's is, at once and at any size, where the
+//! other seats leave Religion to one of theirs (`one_faith_at_the_table`): with
+//! fewer founders about, theirs spreads faster.
+//!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
-//! genes it was given.
+//! genes it was given, and so does a bench seat that stands for one
+//! (`gene_screen --assigned-lanes-stay`): Prince pays the host's players 20%
+//! Production, so a founder there has more bonuses than ours. Rivals that were
+//! told their table (`a_race_each`) and leave Religion to one of theirs do
+//! answer the person's faith.
 use super::*;
 
 /// The most civilizations, ourselves included, one faith soon converts.
@@ -34,26 +43,73 @@ impl AdvancedAi {
     /// Read once a turn: the defence is asked for in places that do not see the
     /// board.
     pub(super) fn reads_the_table(&mut self, g: &Game, pid: usize) {
+        let stronger_founder = || {
+            g.players.iter().any(|rival| {
+                rival.alive
+                    && rival.is_major()
+                    && rival.religion.is_some()
+                    && g.has_met(pid, rival.id)
+                    && Self::has_more_bonuses(g, pid, rival.id)
+                    && Self::another_is_no_stronger(g, pid, rival.id)
+            })
+        };
+        let live = self.plays_as_a_live_seat(g, pid);
         self.guards_its_faith = self.adaptive_early_victory
             && g.victory_conditions.religious
-            && Self::rivals_without_teams(g, pid)
-                .is_some_and(|rivals| (1..SMALL_TABLE).contains(&rivals))
-            && !super::battle_planner::mirrored_board(g, pid);
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
+                rivals > 0
+                    && (self.has_met_the_persons_faith(g, pid)
+                        || (!live && (rivals < SMALL_TABLE || stronger_founder())))
+            });
     }
 
-    /// Whether this seat plays `faith-war-at-match-point-2`: with the gene, or
-    /// at a small table.
+    /// Whether `rival` plays with more of a level's bonuses than we do. Less than
+    /// nothing is no bonus: `gene_screen --rival-live-yields` holds a rival chair
+    /// to what a live one makes, 10.8% under its rung's Production for RHAI at
+    /// Prince, and to that chair every seat without the discount read as a
+    /// stronger founder and got its early war.
+    pub(super) fn has_more_bonuses(g: &Game, pid: usize, rival: usize) -> bool {
+        let bonus = |seat: usize| g.handicap_yield_pct(seat).production.max(0.0);
+        bonus(rival) > bonus(pid)
+    }
+
+    /// Whether this seat answers the faith `rival` founded: with the gene or at
+    /// a small table anybody's, at a larger one only a stronger rival's.
+    pub(super) fn answers_the_faith_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.faith_war_at_match_point_2
+            || (self.guards_its_faith
+                && (Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals < SMALL_TABLE)
+                    || self.meets_the_converter_early(g, pid, rival)))
+    }
+
+    /// Whether this seat plays `faith-war-at-match-point-2` against anybody:
+    /// with the gene, at a small table, or for a founder with more bonuses.
     pub(super) fn fights_the_converter(&self) -> bool {
         self.faith_war_at_match_point_2 || self.guards_its_faith
     }
 
+    /// Whether a third civilization has no more bonuses than we do, so that we
+    /// are not alone against a stronger rival.
+    pub(super) fn another_is_no_stronger(g: &Game, pid: usize, rival: usize) -> bool {
+        g.players.iter().any(|third| {
+            third.alive
+                && third.is_major()
+                && third.id != pid
+                && third.id != rival
+                && !Self::has_more_bonuses(g, pid, third.id)
+        })
+    }
+
     /// Whether `rival` is met before its faith is close to winning: it plays
-    /// with more bonuses than we do, and we are not alone against it. In a duel
-    /// the early war won no more games.
+    /// with more bonuses than we do, and we are not alone against it, or it is
+    /// the person whose table plays for one faith. The early
+    /// war won no more duels, and cost a seat among three King rivals games and
+    /// cities.
     pub(super) fn meets_the_converter_early(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.guards_its_faith
-            && g.handicap_yield_pct(rival).production > g.handicap_yield_pct(pid).production
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && (self.is_the_persons_faith(g, rival)
+                || (Self::has_more_bonuses(g, pid, rival)
+                    && Self::another_is_no_stronger(g, pid, rival)))
     }
 
     /// Whether `faith`, which `rival` founded, has begun to turn the table and

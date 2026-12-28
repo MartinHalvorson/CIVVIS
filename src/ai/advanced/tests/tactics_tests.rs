@@ -800,7 +800,7 @@ fn city_state_wars_receive_a_campaign_target_and_combined_arms_orders() {
 
 #[test]
 fn coordinated_force_moves_most_routed_units_on_advance() {
-    let mut g = Game::new_full(2, 24, 16, 80, 80, 0, false);
+    let mut g = Game::new_full(2, 24, 16, 82, 80, 0, false);
     g.at_war.insert((0, 1));
     let (target, staging) = g
         .map
@@ -1557,5 +1557,74 @@ fn a_relief_columns_focus_is_a_combatant_not_a_civilian() {
         ai.force_focus_target(&game, 0, &[ours], &enemies, &plan),
         Some(other),
         "an enemy warrior in reach is still the focus"
+    );
+}
+
+#[test]
+fn land_force_focus_and_defend_ignore_ships_on_water_while_frozen_keeps_legacy() {
+    let (mut game, capital, home) = empire_with_a_capital(71_201);
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    let stand = clear_land_beside(&game, home, &[]);
+    let water = clear_land_beside(&game, stand, &[home]);
+    if let Some(tile) = game.map.tiles.get_mut(&water) {
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let land_enemy_tile = clear_land_beside(&game, stand, &[home, water]);
+    let shooter = game.spawn_test_unit("crossbowman", 0, stand);
+    let _guard = game.spawn_test_unit("knight", 0, home);
+    let _ship = game.spawn_test_unit("frigate", 1, water);
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: Some(capital),
+        desired_cities: 3,
+        assessed_turn: game.turn,
+    };
+    let enemies = [1usize];
+
+    let mut live = AdvancedAi::new();
+    live.battlefront_observation = false;
+    assert_eq!(
+        live.force_focus_target(&game, 0, &[shooter], &enemies, &plan),
+        None,
+        "a land force must not make an enemy ship on water its focus target"
+    );
+
+    let mut frozen = AdvancedAi::new();
+    frozen.battlefront_observation = false;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.force_focus_target(&game, 0, &[shooter], &enemies, &plan),
+        Some(water),
+        "frozen rivals retain legacy focus-target parity"
+    );
+
+    // Objective board Defend projection must also keep a land force anchored on
+    // its city rather than chasing a coastal ship onto a water tile.
+    let mut board_live = AdvancedAi::new();
+    board_live.enable_objective_board();
+    board_live.battlefront_observation = false;
+    board_live.rebuild_force_groups(&game, 0, &plan);
+    let live_defend = board_live
+        .force_groups
+        .iter()
+        .find(|g| g.domain == ForceDomain::Land && g.units.contains(&shooter))
+        .expect("land force group built");
+    assert_ne!(
+        live_defend.objective, water,
+        "a land Defend force must not set a hostile ship's water tile as its objective"
+    );
+
+    // A land hostile on dry ground is still focused normally.
+    game.spawn_test_unit("warrior", 1, land_enemy_tile);
+    assert_eq!(
+        live.force_focus_target(&game, 0, &[shooter], &enemies, &plan),
+        Some(land_enemy_tile),
+        "dry-land enemies remain valid focus targets for a land force"
     );
 }

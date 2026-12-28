@@ -42,7 +42,7 @@ fn table() -> Table {
     game.players[0].met.extend([1, state]);
     game.players[0]
         .counters
-        .insert("district_governor_titles".into(), 9);
+        .insert("district_governor_titles".into(), 13);
     game.turn = 50;
     game.current = 0;
     Table {
@@ -319,24 +319,82 @@ fn the_host_losing_its_capital_sends_ibrahim_home() {
     );
 }
 
-/// "You have appointed all available Governors": eight for Suleiman.
+/// "You have appointed all available Governors": the seven of everybody, for Suleiman too.
 #[test]
-fn all_appointed_counts_the_governors_a_player_may_have() {
-    for (civ, governors) in [("Rome", 7), ("Ottomans", 8)] {
+fn the_moments_of_governors_leave_ibrahim_out() {
+    for civ in ["Rome", "Ottomans"] {
         let Table { mut game, home, .. } = table();
         game.players[0].civ = civ.into();
-        let all: Vec<Name> = (game.rules.governors.keys().copied())
-            .filter(|&governor| game.may_have_governor(0, governor))
-            .collect();
-        assert_eq!(all.len(), governors);
-        let earned = |game: &Game| {
-            (game.players[0].counters).contains_key("historic_moment:all_governors_appointed")
+        let earned = |game: &Game, moment: &str| {
+            let key = format!("historic_moment_awards:{moment}");
+            game.players[0].counters.get(&key).copied().unwrap_or(0)
         };
-        for governor in all {
-            assert!(!earned(&game), "{civ}");
+        let all = "MOMENT_GOVERNOR_ALL_APPOINTED_FIRST";
+        let full = "MOMENT_GOVERNOR_FULLY_PROMOTED_FIRST";
+        if civ == "Ottomans" {
+            game.do_appoint_governor(0, "ibrahim", home).unwrap();
+            let promotions = game.rules.governors["ibrahim"].promotions.clone();
+            for _ in 0..promotions.len() {
+                for promotion in promotions.keys() {
+                    let _ = game.do_promote_governor(0, "ibrahim", promotion.as_str());
+                }
+            }
+            let held = game.players[0].governor_roster["ibrahim"].promotions.len();
+            assert_eq!(held, promotions.len());
+        }
+        let everyone: Vec<Name> = (game.rules.governors.iter())
+            .filter(|(_, spec)| spec.unique_to.is_none())
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(everyone.len(), 7);
+        for governor in everyone {
+            assert_eq!(earned(&game, all), 0, "{civ}");
             game.do_appoint_governor(0, governor.as_str(), home)
                 .unwrap();
         }
-        assert!(earned(&game), "{civ}");
+        assert_eq!((earned(&game, all), earned(&game, full)), (1, 0), "{civ}");
     }
+}
+
+/// The turns until `governor`, sent to `city` on `turn`, is established there.
+fn settles_in(game: &mut Game, governor: &str, city: u32, turn: u32) -> u32 {
+    game.turn = turn;
+    game.do_reassign_governor(0, governor, city).unwrap();
+    while game.established_governor_city(0, governor) != Some(city) {
+        game.turn += 1;
+    }
+    let took = game.turn - turn;
+    game.turn = turn;
+    took
+}
+
+/// `709f94`: a turn away takes back one turn of those served, and of 427 returns
+/// in the logs 424 went so.
+#[test]
+fn a_governor_who_comes_back_soon_is_established_sooner() {
+    let Table {
+        mut game,
+        home,
+        second,
+        ..
+    } = table();
+    game.do_appoint_governor(0, "pingala", home).unwrap();
+    // Ten turns at home count for the five it takes. Away for two of them.
+    assert_eq!(settles_in(&mut game, "pingala", second, 60), 5);
+    assert_eq!(settles_in(&mut game, "pingala", home, 62), 2);
+    // Two turns in the second city, one away: one is left.
+    assert_eq!(settles_in(&mut game, "pingala", second, 63), 4);
+    // Four at home by then, and all forgotten after as many turns.
+    assert_eq!(settles_in(&mut game, "pingala", home, 67), 5);
+    // Whoever is turned out by another keeps the same memory.
+    game.turn = 75;
+    game.do_appoint_governor(0, "magnus", home).unwrap();
+    assert_eq!(game.players[0].governor_roster["pingala"].city, None);
+    assert_eq!(settles_in(&mut game, "pingala", home, 76), 1);
+    // A city that has been another's is a new one.
+    game.turn = 80;
+    game.do_reassign_governor(0, "pingala", second).unwrap();
+    game.transfer_city(home, 1, true);
+    game.transfer_city(home, 0, true);
+    assert_eq!(settles_in(&mut game, "pingala", home, 81), 5);
 }

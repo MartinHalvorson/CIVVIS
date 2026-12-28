@@ -1,42 +1,48 @@
 //! District Tourism earned in the World Games.
 use super::{CompetitionFinish, CompetitionTier, Game};
 
-/// The best band so far: 2 the top one, 3 the bottom one. Saves from before
-/// first place was counted apart have 1 for first place with the top band.
-const MEDAL: &str = "competition:world_games_medal";
+/// First places won, and the Tourism each venue has from the bands reached.
 const FIRST: &str = "competition:world_games_first";
+const VENUE: &str = "competition:world_games_venue_tourism";
+/// Saves from before prizes added up have the best band here: 2 the top one, 3
+/// the bottom one, 1 the top one with first place.
+const MEDAL: &str = "competition:world_games_medal";
 
 impl Game {
-    /// Keep the strongest finish on the player's record. Repeated prizes
-    /// currently do not stack.
+    /// The rows add their `Amount` to what a district already draws (`c98788`),
+    /// so a second win pays again.
     pub(super) fn award_world_games_tourism(&mut self, pid: usize, finish: CompetitionFinish) {
         let counters = &mut self.players[pid].counters;
         if finish.first {
-            counters.insert(FIRST.to_owned(), 1);
+            *counters.entry(FIRST.to_owned()).or_insert(0) += 1;
         }
-        let medal = match finish.tier {
+        let venue = match finish.tier {
             Some(CompetitionTier::Top) => 2,
-            Some(CompetitionTier::Bottom) => 3,
+            Some(CompetitionTier::Bottom) => 1,
             None => return,
         };
-        counters
-            .entry(MEDAL.to_owned())
-            .and_modify(|best| *best = (*best).min(medal))
-            .or_insert(medal);
+        *counters.entry(VENUE.to_owned()).or_insert(0) += venue;
+    }
+
+    /// Take back every World Games prize, for a board that counts them anew.
+    pub(super) fn forget_world_games_tourism(&mut self, pid: usize) {
+        for key in [FIRST, VENUE, MEDAL] {
+            self.players[pid].counters.remove(key);
+        }
     }
 
     /// Per Campus and per qualifying venue, respectively:
     /// `WORLD_GAMES_FIRST_PLACE_CAMPUS_TOURISM` and the two rows for a band.
     pub(in crate::game) fn world_games_tourism(&self, pid: usize) -> (i64, i64) {
         let counters = &self.players[pid].counters;
-        let medal = counters.get(MEDAL).copied();
-        let first = medal == Some(1) || counters.contains_key(FIRST);
-        let venue = match medal {
-            Some(1 | 2) => 2,
-            Some(3) => 1,
-            _ => 0,
+        let count = |key: &str| counters.get(key).copied().unwrap_or(0);
+        let (old_first, old_venue) = match count(MEDAL) {
+            1 => (1, 2),
+            2 => (0, 2),
+            3 => (0, 1),
+            _ => (0, 0),
         };
-        (if first { 2 } else { 0 }, venue)
+        (2 * (count(FIRST) + old_first), count(VENUE) + old_venue)
     }
 }
 
@@ -152,18 +158,30 @@ mod tests {
         }
     }
 
+    /// `civvis-t12-20261213T141326Z` won on turns 153 and 233: 4 Campuses took
+    /// its Tourism from 8 to 16, and later 6 took it from 20 to 32.
     #[test]
-    fn a_later_medal_keeps_the_strongest_rates() {
+    fn a_later_medal_pays_again() {
         let mut game = contest(&[1., 2., 3., 4.]);
         let (top, bottom) = (CompetitionTier::Top, CompetitionTier::Bottom);
         for (first, tier, expected) in [
             (false, Some(bottom), (0, 1)),
             (true, None, (2, 1)),
-            (false, Some(top), (2, 2)),
-            (false, Some(bottom), (2, 2)),
-            (true, Some(top), (2, 2)),
+            (false, Some(top), (2, 3)),
+            (false, None, (2, 3)),
+            (true, Some(top), (4, 5)),
         ] {
             game.award_world_games_tourism(0, CompetitionFinish { first, tier });
+            assert_eq!(game.world_games_tourism(0), expected);
+        }
+    }
+
+    #[test]
+    fn a_save_with_only_the_best_medal_keeps_what_it_paid() {
+        for (medal, expected) in [(1, (2, 2)), (2, (0, 2)), (3, (0, 1))] {
+            let mut game = contest(&[0.; 2]);
+            let counters = &mut game.players[0].counters;
+            counters.insert(MEDAL.to_owned(), medal);
             assert_eq!(game.world_games_tourism(0), expected);
         }
     }

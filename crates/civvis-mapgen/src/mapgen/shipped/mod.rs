@@ -7,8 +7,9 @@
 //! utilities they share: `MapUtilities.lua`, `MountainsCliffs.lua` and
 //! `TerrainGenerator.lua`. Each function here is the Lua function of the same
 //! name, read top to bottom, on the engine's own fractal
-//! ([`fractal::CvFractal`]). The rivers two of them lay with functions of
-//! their own are in [`sea_rivers`].
+//! ([`fractal::CvFractal`]). Their rivers, `RiversLakes.lua`'s, are in
+//! [`downhill_rivers`], and those two of them lay with functions of their own
+//! in [`sea_rivers`].
 //!
 //! Two things are kept that a tidy rewrite would lose, because they shape the
 //! worlds the game ships:
@@ -34,6 +35,7 @@
 //! exposed, so a seed here is not the same world there: the rules are the
 //! same, and the worlds are drawn from the same distribution.
 
+pub mod downhill_rivers;
 pub mod fractal;
 pub mod sea_rivers;
 
@@ -153,6 +155,39 @@ impl Grid {
             0
         }
     }
+}
+
+/// `GlobalParameters.OCEAN_MIN_WATER_SIZE`: `Plot:IsCoastalLand` asks for a
+/// body of water at least this big.
+const OCEAN_MIN_WATER_SIZE: i32 = 10;
+
+/// `AreaBuilder.Recalculate`: the map cut up by water and by what no unit can
+/// cross, which is what `kind` tells of a plot. Gives each plot's area and
+/// each area's size.
+fn areas(grid: Grid, kind: &dyn Fn(i32) -> (bool, bool)) -> (Vec<usize>, Vec<i32>) {
+    let mut area_of = vec![usize::MAX; grid.plots() as usize];
+    let mut sizes = Vec::new();
+    for start in 0..grid.plots() {
+        if area_of[start as usize] != usize::MAX {
+            continue;
+        }
+        let area = sizes.len();
+        area_of[start as usize] = area;
+        let (mut stack, mut size) = (vec![start], 0);
+        while let Some(plot) = stack.pop() {
+            size += 1;
+            for direction in 0..NUM_DIRECTIONS {
+                if let Some(beside) = grid.across(plot, direction) {
+                    if area_of[beside as usize] == usize::MAX && kind(beside) == kind(start) {
+                        area_of[beside as usize] = area;
+                        stack.push(beside);
+                    }
+                }
+            }
+        }
+        sizes.push(size);
+    }
+    (area_of, sizes)
 }
 
 /// A Lua table of plot types, keyed by whatever integer a script used.

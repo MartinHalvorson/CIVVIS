@@ -464,11 +464,24 @@ def record_input_capture(run_dir: Path, binary: Path, turn: int,
     return valid
 
 
+def plan_flags(plan: str, table: str | None = None) -> list[str]:
+    """Both the persistent worker and one-turn recovery need the same planner.
+
+    `table` names who else of ours plays, as `civ6_solo.told` writes it.
+    """
+    told = ["--table", table] if table else []
+    if plan.startswith("workshop:"):
+        return ["--workshop-agent", plan.removeprefix("workshop:"), *told]
+    if plan == "production":
+        return ["--victory", "civvis", "--industry-first", *told]
+    return ["--victory", plan, *told]
+
+
 def civvis_orders(binary: Path, run_dir: Path, turn: int, victory: str,
                   strategy: str | None = None, civ: str | None = None,
                   without: list[str] | None = None,
                   with_: list[str] | None = None,
-                  capture_inputs: bool = False) -> list[tuple]:
+                  capture_inputs: bool = False, table: str | None = None) -> list[tuple]:
     """Ask CIVVIS. Its stdout is a JSON array of orders; anything else is an error.
 
     ⚠ A non-zero exit or unparseable stdout returns NO orders rather than a guess.
@@ -478,7 +491,7 @@ def civvis_orders(binary: Path, run_dir: Path, turn: int, victory: str,
     capture_directory = None
     try:
         command = [str(binary), "--mirror", str(run_dir), "--turn", str(turn),
-                   "--victory", victory]
+                   *plan_flags(victory, table)]
         if strategy:
             command.extend(["--strategy", strategy])
         if civ:
@@ -678,9 +691,10 @@ class Decider:
     combination — fresh board, persistent agent — is the only one of the four that
     both works and carries a plan.
 
-    ⚠ If the process dies the brain falls back to one invocation per turn, so a crash
-    costs plan continuity rather than the run. `orders_source` still reads `civvis`
-    either way, so the note records which mode answered.
+    A dead pipe costs plan continuity. The live loop can ask one new process
+    for the opening board while the host still needs that exact frame.
+    A replan needs the original server's memory of this turn's orders.
+    A real reply, even an empty one, is final.
     """
 
     #: Maximum seconds to wait for one `--serve` turn reply before treating the
@@ -691,10 +705,11 @@ class Decider:
                  war_from_plan: bool = False, strategy: str | None = None,
                  without: list[str] | None = None, with_: list[str] | None = None,
                  capture_inputs: bool = False, explain: bool = True,
-                 ask_timeout_s: float | None = None):
+                 ask_timeout_s: float | None = None, table: str | None = None):
         self.binary = binary
         self.run_dir = run_dir
         self.victory = victory
+        self.table = table
         # See the `--strategy` note in main(). Empty means the built-in AdvancedAi,
         # which is what every run before this used without anyone choosing it.
         self.strategy = strategy
@@ -718,6 +733,7 @@ class Decider:
         self.capture_directory: Path | None = None
         self.civ: str | None = None
         self.proc: subprocess.Popen | None = None
+        self.last_request_turn: int | None = None
         self.why = None
         self._lines: queue.Queue[str | None] | None = None
         self._lines_stream = None
@@ -728,7 +744,7 @@ class Decider:
                    "--fresh-board"]
         if self.explain:
             command.append("--explain")
-        command.extend(["--victory", self.victory])
+        command.extend(plan_flags(self.victory, self.table))
         if self.strategy:
             command.extend(["--strategy", self.strategy])
         if self.civ:
@@ -765,8 +781,12 @@ class Decider:
         # ★★★★ KEEP CIVVIS'S REASONING when explain is on (the default for
         # ladder/CLI runs). Casual player-app hotseat runs can opt into
         # `--no-explain` to skip line-buffered stderr disk I/O every frame.
-        if self.explain:
-            self.why = (self.run_dir / "why.log").open("a", buffering=1)
+        named = self.victory.startswith("workshop:")
+        if self.explain or named:
+            # The quiet app still needs the actual planner's startup
+            # genome. No per-frame explanations. Keep the latest launch.
+            filename = "why.log" if self.explain else "planner.log"
+            self.why = (self.run_dir / filename).open("a" if self.explain else "w", buffering=1)
             stderr_target = self.why
         else:
             stderr_target = subprocess.DEVNULL
@@ -804,18 +824,22 @@ class Decider:
         ).start()
         detail = (f"explaining into {self.run_dir / 'why.log'}"
                   if self.explain else "quiet (--no-explain)")
+        strategy = self.victory if named else self.strategy or "stock"
         print("[brain] decider server up (fresh board, persistent agent, "
-              f"strategy={self.strategy or 'stock'} civ={self.civ or 'unknown'}, "
+              f"strategy={strategy} civ={self.civ or 'unknown'}, "
               f"{detail})", flush=True)
 
-    def _readline(self) -> tuple[str | None, bool]:
+    def _readline(self, deadline: float) -> tuple[str | None, bool]:
         """Read one stdout line with a bounded timeout when started via `start()`.
         Returns `(line, timed_out)` (`line is None` on EOF when not timed out)."""
         sink = getattr(self, "_lines", None)
         if (sink is not None and self.proc is not None
                 and self.proc.stdout is getattr(self, "_lines_stream", None)):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None, True
             try:
-                line = sink.get(timeout=self.ask_timeout_s)
+                line = sink.get(timeout=left)
             except queue.Empty:
                 return None, True
             return line, False
@@ -823,38 +847,55 @@ class Decider:
         raw = self.proc.stdout.readline()
         return (raw if raw else None), False
 
-    def ask(self, turn: int) -> tuple[list[tuple], str]:
+    def ask(self, turn: int, *, frame: int | None = None,
+            still_needed: Callable[[], bool] | None = None) -> tuple[list[tuple], str] | None:
+        """Send once per process. A moved-on host needs no ready marker."""
+        deadline = time.monotonic() + self.ask_timeout_s
+        answer = self._ask_once(turn, frame, deadline)
+        # A successful read keeps its server, even with no orders. Never use
+        # the order count or the decider's free-form note as a failure signal.
+        if self.proc is not None or still_needed is None:
+            return answer
+        if not still_needed():
+            return None
+        if frame != 0 or time.monotonic() >= deadline:
+            return answer
+        rows, note = self._ask_once(turn, frame, deadline)
+        if not still_needed():
+            return None
+        return rows, f"restarted after {answer[1]}; {note}"
+
+    def _interrupted(self, turn: int, reason: str) -> tuple[list, str]:
+        # Closing stdout does not mean the process exited. Reap it before
+        # replacing the reader, including on a broken stdin or a bad reply.
+        self.stop(force=True)
+        if self.capture_inputs:
+            record_input_capture(self.run_dir, self.binary, turn, self.capture_directory, {}, reason)
+        print(f"[brain] turn {turn}: {reason}", flush=True)
+        return [], reason
+
+    def _ask_once(self, turn: int, frame: int | None, deadline: float) -> tuple[list[tuple], str]:
         if self.proc is None or self.proc.poll() is not None:
+            if frame and self.last_request_turn == turn:
+                return self._interrupted(turn, "decider lost between frames")
             self.start()
+        self.last_request_turn = turn
         assert self.proc is not None and self.proc.stdin and self.proc.stdout
         try:
             self.proc.stdin.write(f"{turn}\n")
             self.proc.stdin.flush()
             while True:
-                line, timed_out = self._readline()
+                line, timed_out = self._readline(deadline)
                 if timed_out:
-                    if getattr(self, "capture_inputs", False):
-                        record_input_capture(self.run_dir, self.binary, turn,
-                                             self.capture_directory, {}, "decider timed out")
-                    print(f"[brain] decider timed out after {self.ask_timeout_s:g}s on turn "
-                          f"{turn}; restarting", flush=True)
-                    self.stop(force=True)
-                    return [], "decider timed out"
+                    return self._interrupted(turn, "decider timed out")
                 if not line:
-                    if getattr(self, "capture_inputs", False):
-                        record_input_capture(self.run_dir, self.binary, turn,
-                                             self.capture_directory, {}, "decider closed")
-                    print("[brain] decider closed its output", flush=True)
-                    self.proc = None
-                    self._lines = None
-                    return [], "decider closed"
+                    return self._interrupted(turn, "decider closed")
                 try:
                     payload = json.loads(line)
                 except ValueError:
-                    if getattr(self, "capture_inputs", False):
-                        record_input_capture(self.run_dir, self.binary, turn,
-                                             self.capture_directory, {}, "stdout not JSON")
-                    return [], f"unparseable: {line.strip()[:120]}"
+                    return self._interrupted(turn, f"unparseable: {line.strip()[:120]}")
+                if not isinstance(payload, dict):
+                    return self._interrupted(turn, "invalid decider reply")
                 if "orders" in payload:
                     break
                 # A notice is not an empty answer. Keep reading this request's
@@ -863,13 +904,19 @@ class Decider:
                 print(f"[brain] IGNORING non-response line on the decider's stdout: "
                       f"{line.strip()[:160]}", flush=True)
         except (OSError, ValueError) as exc:
-            if getattr(self, "capture_inputs", False):
-                record_input_capture(self.run_dir, self.binary, turn,
-                                     self.capture_directory, {}, str(exc))
             print(f"[brain] decider died mid-turn: {exc}", flush=True)
-            self.proc = None
-            self._lines = None
-            return [], "decider died"
+            return self._interrupted(turn, "decider died")
+        if not isinstance(payload["orders"], list) or any(not isinstance(o, dict) for o in payload["orders"]):
+            return self._interrupted(turn, "invalid decider orders")
+        # Older servers have no trace. Check the identities they do supply
+        # before recording a decision or attaching it to the waiting board.
+        if payload.get("turn", turn) != turn:
+            return self._interrupted(turn, "wrong decider turn")
+        if "decision" in payload:
+            decision = payload["decision"]
+            if (not isinstance(decision, dict) or decision.get("turn") != turn
+                    or (frame is not None and decision.get("frame") != frame)):
+                return self._interrupted(turn, "wrong decider board")
         traced = payload
         if getattr(self, "capture_inputs", False):
             assert self.capture_directory is not None
@@ -895,6 +942,9 @@ class Decider:
             try:
                 if self.proc.stdin:
                     self.proc.stdin.close()
+            except (OSError, ValueError):
+                force = True
+            try:
                 if force:
                     self.proc.kill()
                     self.proc.wait(timeout=5)
@@ -903,7 +953,8 @@ class Decider:
             except (subprocess.SubprocessError, OSError):
                 try:
                     self.proc.kill()
-                except OSError:
+                    self.proc.wait(timeout=5)
+                except (subprocess.SubprocessError, OSError):
                     pass
         self.proc = None
         self._lines = None
@@ -1419,12 +1470,19 @@ def main() -> int:
     # above about "the strongest REACHABLE lane" was taken from a menu that hid
     # half the lanes. The names now come from `civ6_play.VICTORY_LANES`, which
     # `test_civ6_play.py` pins against the Rust enum.
-    ap.add_argument("--victory", default=DEFAULT_VICTORY,
+    plan = ap.add_mutually_exclusive_group()
+    plan.add_argument("--workshop-agent", dest="victory", type=lambda name: "workshop:" + name,
+                      default=argparse.SUPPRESS, help="use a deployment planner from the civvis.ai roster")
+    plan.add_argument("--industry-first", action="store_const", dest="victory", const="production",
+                      default=argparse.SUPPRESS, help="play ProdMaxxer and choose a victory after the industrial opening")
+    plan.add_argument("--victory", default=DEFAULT_VICTORY,
                     choices=VICTORY_LANES,
                     help="which victory CIVVIS plays for; `civvis` lets it choose. "
                          "⚠ domination is unreachable while no rival city is ever "
                          "revealed -- see the note above; pass it deliberately, "
                          "never by default")
+    ap.add_argument("--table", help="the agents of every rival of ours in a Single Player game, "
+                                    "in seat order, this one marked: tourist,jack:me,holy")
     # ★★★★ WHICH STRATEGY ACTUALLY PLAYS, which nothing ever chose.
     #
     # `civvis_orders` has taken `--strategy` for a while and NO harness script passed
@@ -1529,7 +1587,7 @@ def main() -> int:
     decider = (Decider(binary, run_dir, args.victory, args.war_from_plan, strategy,
                        without=args.without, with_=args.with_,
                        capture_inputs=args.capture_inputs,
-                       explain=args.explain)
+                       explain=args.explain, table=args.table)
                if args.mode == "civvis" and args.server else None)
     if decider is not None and args.prewarm:
         try:
@@ -1735,7 +1793,10 @@ def main() -> int:
             for _, turn, frame in boards:
                 ledger.mark(turn, frame)
         for index, (event, turn, frame) in enumerate(boards):
-            runtime = updater.take_ready() if updater is not None else None
+            # A new process mid-turn forgets what the opening batch spent
+            # and can issue the same purchases again. Leave the verified
+            # update queued until the next opening board.
+            runtime = updater.take_ready() if updater is not None and frame == 0 else None
             if runtime is not None:
                 previous = runtime_revision
                 record_runtime_event(
@@ -1767,11 +1828,23 @@ def main() -> int:
                     if decider is not None:
                         decider.use_runtime(binary)
                     updater.start()
+            def still_needed() -> bool:
+                if (stop_requested or index + 1 < len(boards) or not clock.running(time.time())
+                        or not events.exists()):
+                    return False
+                # Peek without consuming rows needed for reload and turn tracking.
+                recent = (line for line, _ in read_event_lines(events, offset))
+                return pending_frame_needed(recent, run_tag, turn, frame)
+
             started = time.time()
             if args.mode == "stub":
                 rows = stub_orders(event)
             elif decider is not None:
-                rows, note = decider.ask(turn)
+                answer = decider.ask(turn, frame=frame, still_needed=still_needed)
+                if answer is None:
+                    print(f"[brain] host left turn {turn} frame {frame} during decider recovery", flush=True)
+                    continue
+                rows, note = answer
                 if note:
                     print(f"[brain] civvis: {note[:220]}", flush=True)
                     # ★★★★ WRITE IT DOWN. This note is the richest diagnostic in the
@@ -1788,7 +1861,7 @@ def main() -> int:
             else:
                 rows = civvis_orders(binary, run_dir, turn, args.victory, strategy,
                                      seat_civ, args.without, args.with_,
-                                     capture_inputs=args.capture_inputs)
+                                     capture_inputs=args.capture_inputs, table=args.table)
             rows, government_blocks = guard_government_orders(
                 event, rows, seen_governments
             )
@@ -1802,15 +1875,6 @@ def main() -> int:
             if len(rows) != before:
                 print(f"[brain] turn {turn}: bisect dropped {before - len(rows)} "
                       f"of {before} orders", flush=True)
-            def still_needed() -> bool:
-                if (index + 1 < len(boards) or not clock.running(time.time())
-                        or not events.exists()):
-                    return False
-                # Peek at host progress without consuming these journal rows.
-                # The normal loop still needs them for reload/turn tracking.
-                recent = (line for line, _ in read_event_lines(events, offset))
-                return pending_frame_needed(recent, run_tag, turn, frame)
-
             count = write_turn_with_retry(conn, run_tag, turn, rows, frame, still_needed)
             if count is None:
                 continue

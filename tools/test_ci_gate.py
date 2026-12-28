@@ -73,7 +73,7 @@ def gate_arguments(flag: str) -> list:
 
 class TheVerdict(unittest.TestCase):
     LANE = ("rust-target-tests", "rust-warnings")
-    ADVISORY = ("control-mod",)
+    ADVISORY = ("some-advice",)
     SITE = ("published-build",)
 
     def judge(self, jobs, rust_gate=True, push=False, site_gate=False, on_main=None):
@@ -245,9 +245,9 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual((state, lines), (ci_gate.FAILED, ["a-new-job: failure"]))
 
     def test_advisory_jobs_are_not_read(self):
-        jobs = self.run_of() + [job("control-mod", conclusion="failure")]
+        jobs = self.run_of() + [job("some-advice", conclusion="failure")]
         self.assertEqual(self.judge(jobs), (ci_gate.PASSED, []))
-        jobs = self.run_of() + [job("control-mod", "in_progress", None)]
+        jobs = self.run_of() + [job("some-advice", "in_progress", None)]
         self.assertEqual(self.judge(jobs), (ci_gate.PASSED, []))
 
     def test_a_run_that_does_not_list_this_job_is_not_trusted(self):
@@ -277,7 +277,7 @@ class TheSiteCheck(unittest.TestCase):
         if site is not None:
             jobs.append(site)
         return ci_gate.verdict(
-            jobs, own="cargo-test", rust_lane=TheVerdict.LANE, advisory=("control-mod",),
+            jobs, own="cargo-test", rust_lane=TheVerdict.LANE,
             pull_request_only=("scope",), site_lane=("published-build",),
             site_gate=site_gate, on_main=on_main, **more)
 
@@ -694,6 +694,15 @@ class WhatFailedHereAndNotOnMain(unittest.TestCase):
         self.assertIn('say(f"::error title={SITE_TESTS_FAILED}::" + " ".join(result.name for result in failed))', source)
         self.assertRegex(ci_gate.SITE_TESTS_FAILED, r"^[a-z ]+$", "no comma or colon: the title ends at either")
 
+    def test_the_mod_job_names_its_tests_under_a_title_this_reads(self):
+        """And runs every one of them: the loop does not end at a failure."""
+        body = workflow_jobs()["control-mod"]
+        self.assertIn(f'echo "::error title={ci_gate.MOD_TESTS_FAILED}::${{failed[*]}}"', body)
+        self.assertIn('lua5.1 "$t" || failed+=(', body)
+        notes = self.notes("a_test.lua", "b_test.lua", title=ci_gate.MOD_TESTS_FAILED)
+        self.assertEqual(ci_gate.failed_site_tests({"check_run_url": "here"}, "t", lambda url, token: notes),
+                         {"a_test.lua", "b_test.lua"})
+
 
 class TheReads(unittest.TestCase):
     """`run_jobs` and `api_json`: what is asked of GitHub, and how."""
@@ -704,7 +713,7 @@ class TheReads(unittest.TestCase):
         pages = [[job(f"job-{page}-{number}") for number in range(size)] for page, size in enumerate(sizes, 1)]
         asked = []
 
-        def fetch(url, token):
+        def fetch(url, token, *, cache=None):
             asked.append((url, token))
             return {"jobs": pages.pop(0)} if pages else {}
 
@@ -782,7 +791,7 @@ class TheCommandLine(unittest.TestCase):
         from unittest import mock
         out, err, read = io.StringIO(), io.StringIO(), []
 
-        def run_jobs(api, repository, run_id, token):
+        def run_jobs(api, repository, run_id, token, *, pages):
             read.append((api, repository, run_id, token))
             return jobs
 
@@ -804,6 +813,65 @@ class TheCommandLine(unittest.TestCase):
         # Not said: it needs Rust.
         code, said, _, _ = self.gate(self.SKIPPED, *lane)
         self.assertEqual((code, said), (1, ["the gate does not pass: rust-target-tests: skipped"]))
+
+    def test_each_page_is_revalidated_and_a_later_failure_is_seen(self):
+        import contextlib
+        import io
+        import json
+        import os
+        import urllib.error
+        from unittest import mock
+
+        seen = []
+
+        def answer(request, timeout):
+            page = int(request.full_url.rsplit("=", 1)[1])
+            tag = request.get_header("If-none-match")
+            seen.append((page, tag))
+            if len(seen) > 6:
+                self.fail("the gate missed the failure")
+            if tag and len(seen) != 6:
+                raise urllib.error.HTTPError(request.full_url, 304, "Not modified", {}, io.BytesIO())
+            if page == 1:
+                jobs = [job("cargo-test", "in_progress", None)] + [job(f"other-{j}") for j in range(99)]
+            elif tag is None:
+                jobs = [job("scope", "in_progress", None)]
+            else:
+                jobs = [job("scope", conclusion="failure")]
+            reply = io.BytesIO(json.dumps({"jobs": jobs}).encode())
+            reply.headers = {"ETag": f'W/"{page}-{len(seen)}"'}
+            return reply
+
+        with mock.patch.dict(os.environ, self.RUN, clear=True), \
+                mock.patch.object(ci_gate.urllib.request, "urlopen", side_effect=answer), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            code = ci_gate.main(["--poll-seconds", "0", "--needs", "scope"])
+        self.assertEqual(code, 1)
+        self.assertIn("scope: failure", output.getvalue())
+        self.assertEqual(seen, [(1, None), (2, None)] + [(1, 'W/"1-1"'), (2, 'W/"2-2"')] * 2)
+
+    def test_only_a_validated_304_can_reuse_an_answer(self):
+        import io
+        import urllib.error
+        from unittest import mock
+
+        url = "https://api.example/jobs"
+        first = io.BytesIO(b'{"jobs": []}')
+        first.headers = {"ETag": '"old"'}
+        newer = io.BytesIO(b'{"jobs": [{}]}')
+        newer.headers = {}
+        cache = {}
+        errors = [urllib.error.HTTPError(url, n, "test", {}, io.BytesIO()) for n in (403, 304)]
+        with mock.patch.object(ci_gate.urllib.request, "urlopen",
+                               side_effect=[first, errors[0], newer, errors[1]]) as read:
+            ci_gate.api_json(url, "t", cache=cache)
+            with self.assertRaises(urllib.error.HTTPError):
+                ci_gate.api_json(url, "t", cache=cache)
+            self.assertEqual(ci_gate.api_json(url, "t", cache=cache), {"jobs": [{}]})
+            with self.assertRaises(urllib.error.HTTPError):
+                ci_gate.api_json(url, "t", cache=cache)
+        self.assertEqual([c.args[0].get_header("If-none-match") for c in read.call_args_list],
+                         [None, '"old"', '"old"', None])
 
     def test_the_run_is_read_by_its_own_number_with_the_token_it_was_given(self):
         passed = [job("cargo-test", "in_progress", None), job("scope")]
@@ -850,6 +918,67 @@ class TheCommandLine(unittest.TestCase):
         self.assertEqual(how, {"timeout_seconds": 2400.0, "poll_seconds": 20.0})
 
 
+class TheAllowance(unittest.TestCase):
+    """A thousand requests an hour, for every workflow of the repository."""
+
+    def pause(self, left, until, poll=20.0):
+        allowance = ci_gate.Allowance()
+        allowance.hear({"X-RateLimit-Remaining": str(left), "X-RateLimit-Reset": "5000"})
+        return allowance.pause(poll, 5000.0 - until)
+
+    def test_the_less_is_left_the_less_often_it_asks(self):
+        self.assertEqual(self.pause(1000, 1800), 20.0)
+        self.assertEqual(self.pause(900, 3600), 40.0)
+        self.assertEqual(self.pause(300, 1200), 40.0)
+        self.assertEqual(self.pause(40, 1200), 60.0)
+        # Refused: it looks again once the hour has turned, or each minute until then.
+        self.assertEqual(self.pause(0, 1200), 60.0)
+        self.assertEqual(self.pause(0, 30), 32.0)
+        self.assertEqual(self.pause(0, 5), 20.0)
+        # Never sooner than it was told to ask.
+        self.assertEqual(self.pause(0, 30, poll=90.0), 90.0)
+
+    def test_with_nothing_heard_or_the_hour_turned_it_keeps_its_pace(self):
+        self.assertEqual(ci_gate.Allowance().pause(20.0, 0.0), 20.0)
+        self.assertEqual(self.pause(0, 0), 20.0)
+        self.assertEqual(self.pause(0, -100), 20.0)
+
+    def test_an_answer_that_does_not_say_changes_nothing(self):
+        allowance = ci_gate.Allowance()
+        allowance.hear({"X-RateLimit-Remaining": "7", "X-RateLimit-Reset": "5000"})
+        for headers in ({}, None, {"X-RateLimit-Remaining": "1"}, {"X-RateLimit-Remaining": "x", "X-RateLimit-Reset": "1"}):
+            with self.subTest(headers=headers):
+                allowance.hear(headers)
+                self.assertEqual((allowance.left, allowance.renewed_at), (7, 5000.0))
+
+    def test_every_kind_of_answer_is_heard(self):
+        """Read as `urllib` gives them: names in any case, a refusal and a 304 included."""
+        import email.message
+        import io
+        import urllib.error
+        from unittest import mock
+
+        def headers(left):
+            said = email.message.Message()
+            said["x-ratelimit-remaining"], said["x-ratelimit-reset"], said["etag"] = str(left), "5000", '"tag"'
+            return said
+
+        url, cache = "https://api.example/jobs", {}
+        first = io.BytesIO(b'{"jobs": []}')
+        first.headers = headers(3)
+        with mock.patch.object(ci_gate, "ALLOWANCE", ci_gate.Allowance()) as allowance, \
+                mock.patch.object(ci_gate.urllib.request, "urlopen", side_effect=[
+                    first, urllib.error.HTTPError(url, 304, "same", headers(2), io.BytesIO()),
+                    urllib.error.HTTPError(url, 403, "refused", headers(0), io.BytesIO())]):
+            ci_gate.api_json(url, "t", cache=cache)
+            self.assertEqual(allowance.left, 3)
+            ci_gate.api_json(url, "t", cache=cache)
+            self.assertEqual(allowance.left, 2)
+            with self.assertRaises(urllib.error.HTTPError):
+                ci_gate.api_json(url, "t", cache=cache)
+            self.assertEqual(allowance.left, 0)
+
+
 class TheWait(unittest.TestCase):
     def wait(self, readings, timeout_seconds=600.0):
         """Feed `wait` one reading per poll; a reading may be an exception."""
@@ -867,6 +996,14 @@ class TheWait(unittest.TestCase):
             poll_seconds=20.0, sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
             clock=lambda: clock[0], say=said.append)
         return passed, said, clock[0]
+
+    def test_it_asks_less_often_when_told_to(self):
+        clock, readings = [0.0], iter([(ci_gate.PENDING, ["a: queued"])] * 2 + [(ci_gate.PASSED, [])])
+        self.assertTrue(ci_gate.wait(
+            lambda: next(readings), lambda state: state, timeout_seconds=600.0, poll_seconds=20.0,
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds), clock=lambda: clock[0],
+            pause=lambda poll_seconds: poll_seconds + 7, say=lambda line: None))
+        self.assertEqual(clock[0], 54.0)
 
     def test_it_waits_until_the_jobs_pass(self):
         passed, said, waited = self.wait([
@@ -957,9 +1094,9 @@ class TheSiteCheckInARun(unittest.TestCase):
     RUN = {"GITHUB_REPOSITORY": "an/example", "GITHUB_RUN_ID": "1", "GITHUB_JOB": "cargo-test",
            "GH_TOKEN": "t", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_WORKFLOW": "cargo-test"}
     NAMED = ["--pull-request-only", "scope", "--rust-lane", "rust-target-tests", "--rust-lane", "rust-warnings",
-             "--site-lane", "published-build", "--advisory", "control-mod", "--poll-seconds", "0"]
+             "--site-lane", "published-build", "--unless-red-on-main", "control-mod", "--poll-seconds", "0"]
 
-    def run_gate(self, site, *arguments, on_main=(), environment=None, there=None, scripts=None):
+    def run_gate(self, site, *arguments, on_main=(), environment=None, there=None, scripts=None, mod=None):
         """`on_main`: what `main`'s run answers each time it is asked.
         `there`: the job as `main`'s run lists it. `scripts`: the test
         scripts each job's annotations name, by the job's address."""
@@ -968,7 +1105,7 @@ class TheSiteCheckInARun(unittest.TestCase):
         import os
         from unittest import mock
         jobs = [job("scope"), job("cargo-test", "in_progress", None), job("rust-target-tests"),
-                job("rust-warnings"), job("control-mod", conclusion="failure"), site]
+                job("rust-warnings"), mod or job("control-mod"), site]
         answers, asked, out = list(on_main), [], io.StringIO()
 
         def conclusion(name, **how):
@@ -987,6 +1124,27 @@ class TheSiteCheckInARun(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             code = ci_gate.main([*self.NAMED, *arguments])
         return code, asked, out.getvalue().splitlines()
+
+    def test_a_mod_test_holds_the_change_that_broke_it_and_no_other(self):
+        def mod(address):
+            return {"name": "control-mod", "status": "completed", "conclusion": "failure", "check_run_url": address,
+                    "steps": [{"name": "Every mod test the tree ships", "conclusion": "failure"}]}
+
+        site, broken = job("published-build"), mod("here")
+        one, two = {"a_test.lua"}, {"a_test.lua", "b_test.lua"}
+        for on_main, scripts, expected in (
+                (["success"], {}, 1),
+                (["failure"], {"here": one, "there": one}, 0),
+                (["failure"], {"here": two, "there": one}, 1),
+                ([""], {}, 1)):
+            with self.subTest(on_main=on_main, scripts=scripts):
+                code, asked, said = self.run_gate(site, mod=broken, on_main=on_main, there=mod("there"), scripts=scripts)
+                self.assertEqual((code, [name for name, _ in asked]), (expected, ["control-mod"]))
+                self.assertIn("control-mod: ", "".join(said))
+        # A push is held to neither of the two, and waits for neither.
+        self.assertEqual(self.run_gate(site, "--site-gate", "false", mod=broken)[:2], (0, []))
+        unfinished = job("control-mod", "in_progress", None)
+        self.assertEqual(self.run_gate(site, "--site-gate", "false", mod=unfinished)[:2], (0, []))
 
     FAILED = job("published-build", conclusion="failure")
     TESTS = "The publish pipeline's own tests"
@@ -1076,8 +1234,8 @@ class TheSiteCheckInARun(unittest.TestCase):
         import os
         from unittest import mock
         waiting = [job("scope"), job("cargo-test", "in_progress", None), job("rust-target-tests"),
-                   job("rust-warnings", "in_progress", None), self.FAILED]
-        done = [*waiting[:3], job("rust-warnings"), self.FAILED]
+                   job("rust-warnings", "in_progress", None), job("control-mod"), self.FAILED]
+        done = [*waiting[:3], job("rust-warnings"), job("control-mod"), self.FAILED]
         asked = []
 
         def conclusion(name, **how):
@@ -1194,9 +1352,11 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         lane = gate_arguments("--rust-lane")
         advisory = gate_arguments("--advisory")
         site = gate_arguments("--site-lane")
-        self.assertTrue(lane and advisory)
+        mod = gate_arguments("--unless-red-on-main")
+        self.assertTrue(lane)
         self.assertEqual(site, ["published-build"])
-        self.assertEqual(advisory, ["control-mod"])
+        self.assertEqual(mod, ["control-mod"])
+        self.assertEqual(advisory, [])
         # The jobs that ask whether the change needs Rust are the compile
         # jobs the verdict names, `cargo-test`, and the site's, which
         # compiles the library for the browser.
@@ -1205,10 +1365,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertEqual(asking, sorted([*lane, *site, "cargo-test"]))
         # Whatever is left is discovered at run time and has to pass.
         self.assertEqual(
-            sorted(set(jobs) - set(lane) - set(advisory) - set(site)),
+            sorted(set(jobs) - set(lane) - set(advisory) - set(site) - set(mod)),
             ["cargo-test", "repository-ratchets", "scope"])
-        for name in site:
-            with self.subTest(site=name):
+        for name in (*site, *mod):
+            with self.subTest(against_main=name):
                 self.assertIn(name, jobs)
                 self.assertEqual(collab.HELD_UNLESS_RED_ON_MAIN.get(name), "cargo-test")
                 self.assertNotIn(name, collab.ADVISORY_CHECKS)
@@ -1320,8 +1480,7 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         that reached the suite took 116 s each."""
         workflows = WORKFLOW.parent
         policy = workflow_jobs(workflows / "collaboration-policy.yml")["collaboration-policy"]
-        brings, checks_out, reads = re.sub(r"(?m)^ *#.*\n", "", policy).split("      - ")[1:]
-        self.assertTrue(brings.startswith("id: objects\n"))
+        checks_out, reads = re.sub(r"(?m)^ *#.*\n", "", policy).split("      - ")[1:]
         self.assertTrue(checks_out.startswith("uses: actions/checkout@v4\n"))
         self.assertTrue(reads.rstrip().endswith("run: python3 tools/civvis_collab.py check-pr"), reads)
         # The suite is where a commit has it once, and `cargo-test` reads it.
@@ -1554,7 +1713,22 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         jobs = workflow_jobs()
         found = {name: re.findall(r"(?m)^ +CARGO_PROFILE_CI_OPT_LEVEL: (.*)$", body) for name, body in jobs.items()}
         self.assertEqual({name: level for name, level in found.items() if level}, {
-            "rust-target-tests": ['"0"'], "cargo-test": ['"1"'], "rust-unit-tests-second": ['"1"']})
+            "rust-target-tests": ['"0"', self.CRATES_LEVEL], "cargo-test": ['"1"'], "rust-unit-tests-second": ['"1"']})
+
+    #: 1 on a pull request, as the library's unit tests are built; on `main`
+    #: what the program ships at.
+    CRATES_LEVEL = "${{ github.event_name == 'pull_request' && '1' || '3' }}"
+
+    def test_the_tests_of_the_crates_beside_the_library_are_optimised(self):
+        """The map tests left the library for a crate of their own (#10034) and
+        so for the job that optimises nothing, where they took 200 s, not 30."""
+        steps = workflow_jobs()["rust-target-tests"].split("\n      - ")
+        leveled = [step for step in steps[1:] if "CARGO_PROFILE_CI_OPT_LEVEL" in step]
+        self.assertEqual(len(leveled), 1)
+        self.assertIn("\n        run: cargo test --workspace --exclude civvis ", leveled[0])
+        self.assertIn(f"\n          CARGO_PROFILE_CI_OPT_LEVEL: {self.CRATES_LEVEL}\n", leveled[0])
+        profile = (ROOT / "Cargo.toml").read_text(encoding="utf-8").split("[profile.release]\n", 1)[1].split("\n[", 1)[0]
+        self.assertNotRegex(profile, r"(?m)^opt-level", "3 is what a release build has when it names no level")
 
     def test_main_runs_every_unit_test_as_optimised_as_what_ships(self):
         """That is what lets a pull request's be built for the wait. The level
@@ -1850,14 +2024,21 @@ class OneBuildForTheSmallerTests(unittest.TestCase):
         self.assertNotIn("|| true", job)
 
     def run_the_check(self, said: str, status: int):
-        """The step's own lines, with a `cargo` that says this and exits so."""
+        """The step's own lines, with a `cargo` that says this and exits so.
+
+        In colour unless it is asked for none, as cargo does on a runner,
+        where `CARGO_TERM_COLOR` is `always`.
+        """
         import os
         import subprocess
         import tempfile
         script = step_script("rust-warnings", "The crate compiles without warnings")
         with tempfile.TemporaryDirectory() as folder:
             cargo = Path(folder) / "cargo"
-            cargo.write_text(f"#!/bin/sh\ncat <<'SAID'\n{said}\nSAID\nexit {status}\n", encoding="utf-8")
+            coloured = re.sub(r"\b(warning|error)\b", "\x1b[1m\x1b[33m\\1\x1b[0m", said)
+            cargo.write_text(
+                f"#!/bin/sh\ncase \"$*\" in *'--color never'*) cat <<'SAID'\n{said}\nSAID\n;;\n"
+                f"*) cat <<'SAID'\n{coloured}\nSAID\n;; esac\nexit {status}\n", encoding="utf-8")
             cargo.chmod(0o755)
             return subprocess.run(
                 ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],

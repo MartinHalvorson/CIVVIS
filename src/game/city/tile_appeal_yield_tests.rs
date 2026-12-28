@@ -19,7 +19,8 @@ fn unowned_mine() -> (Game, Pos) {
 }
 
 fn set_coefficients(game: &mut Game, coefficients: [f64; 4]) {
-    let effects = &mut Arc::make_mut(&mut game.rules)
+    let effects = &mut game
+        .edit_rules()
         .improvements
         .get_mut("mine")
         .unwrap()
@@ -34,7 +35,7 @@ fn zero_appeal_bonuses_do_not_request_appeal() {
     let (game, pos) = unowned_mine();
     let _scope = game.query_memo();
     game.player_tile_yields(0, pos, &game.map.tiles[&pos]);
-    assert!(game.query_memo.appeal.borrow().as_ref().unwrap().is_empty());
+    assert!(game.memo.appeal.entries().unwrap().is_empty());
 }
 
 #[test]

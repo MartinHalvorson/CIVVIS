@@ -241,3 +241,18 @@ fn an_accepted_invitation_opens_the_war_on_two_fronts() {
     assert!(ai.coalition.is_none());
     assert!(!ai.coalition_invites_before_declaring(&mut game, 0, 1));
 }
+
+#[test]
+fn a_live_invitation_has_to_serve_the_receivers_own_plan() {
+    let (mut game, plan, minor, _) = coalition_board();
+    let mut ai = coalition_v2_ai();
+    assert!(!ai.welcomes_joint_war(&game, 0, 2, 1));
+    ai.plan = Some(plan);
+    assert!(ai.welcomes_joint_war(&game, 0, 2, 1));
+    for (from, target) in [(1, 2), (2, 2), (2, 0), (0, 1), (minor, 1), (2, 99)] {
+        assert!(!ai.welcomes_joint_war(&game, 0, from, target));
+    }
+    game.players[0].met.remove(&1);
+    game.players[1].met.remove(&0);
+    assert!(!ai.welcomes_joint_war(&game, 0, 2, 1));
+}

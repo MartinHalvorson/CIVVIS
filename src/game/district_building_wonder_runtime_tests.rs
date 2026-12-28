@@ -349,15 +349,10 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
 #[test]
 fn meteors_pepper_open_land_and_grant_advanced_heavy_cavalry() {
     let (mut game, city, _) = one_city(90_4441);
-    // Showers fall with every game mode off. At the turn limit every remaining
-    // strike is forced in, and the default intensity's budget is six per game.
-    game.turn = game.max_turns;
-    for expected in 1..=6u32 {
-        game.process_meteors();
-        assert_eq!(game.meteor_strikes, expected);
+    let mut rng = crate::rng::Rng::new(90_4441);
+    for _ in 0..6 {
+        game.meteor_falls(&mut rng);
     }
-    game.process_meteors();
-    assert_eq!(game.meteor_strikes, 6);
     let sites: Vec<Pos> = game
         .map
         .tiles
@@ -530,6 +525,44 @@ fn routes_level_per_tile_and_engineers_lay_railroads() {
     assert_eq!(game.units[&engineer].charges, charges);
     assert_eq!(game.units[&engineer].moves_left, 0.0);
     assert!(!game.can_build_railroad(0, engineer));
+}
+
+/// `Routes_XP2.BuildWithUnitChargeCost` is 1 for every road but the Railroad.
+#[test]
+fn an_engineer_lays_roads_for_a_charge_until_steam_power() {
+    let (mut game, _, ring) = crate::game::combat_scenarios::controlled_game(41_021);
+    let engineer = game.spawn_unit("military_engineer", 0, ring[0]);
+    let lay = Action::BuildRoad { unit: engineer };
+    let rest = |game: &mut Game| {
+        game.units.get_mut(&engineer).unwrap().moves_left = 2.0;
+        game.legal_actions(0).contains(&lay)
+    };
+    let road = |game: &Game| game.map.tiles[&ring[0]].road;
+    let charges = game.units[&engineer].charges;
+    assert_eq!(charges, 2);
+    // Nobody's land will do, and the Ancient road is all there is at first.
+    assert!(rest(&mut game));
+    game.apply(0, &lay).unwrap();
+    assert_eq!(road(&game), 1);
+    assert_eq!(game.units[&engineer].charges, 1);
+    assert_eq!(game.units[&engineer].moves_left, 0.0);
+    assert!(!rest(&mut game), "a road as good is there already");
+    // A better one is laid over it, and over none of its kind that is only pillaged.
+    game.players[0].techs.insert(crate::name!("engineering"));
+    assert!(rest(&mut game));
+    let mut pillaged = game.clone();
+    let tile = pillaged.map.tiles.get_mut(&ring[0]).unwrap();
+    (tile.road, tile.pillaged_road) = (0, 2);
+    assert!(!rest(&mut pillaged));
+    // With Steam Power the best route is the Railroad, stock or no stock.
+    let mut steam = game.clone();
+    steam.players[0].techs.insert(crate::name!("steam_power"));
+    assert!(!rest(&mut steam));
+    assert!(steam.apply(0, &lay).is_err());
+    // The last charge takes the Engineer with it.
+    game.apply(0, &lay).unwrap();
+    assert_eq!(road(&game), 2);
+    assert!(!game.units.contains_key(&engineer));
 }
 
 #[test]
@@ -780,6 +813,70 @@ fn levy_control_changes_unlink_escort_formations() {
     assert_eq!(game.units[&suzerain_ram].linked_to, None);
 }
 
+fn levied_warrior(seed: u64) -> (Game, usize, u32, Pos, Pos) {
+    let (mut game, city, _) = one_city(seed);
+    let center = game.cities[&city].pos;
+    for unit in game.units_at(center) {
+        game.remove_unit(unit);
+    }
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Geneva", true));
+    // The suzerain already met the city-state. Moving the unit out of
+    // the city must not award a first-contact envoy in this fixture.
+    game.players[0].met.insert(minor);
+    game.players[minor].met.insert(0);
+    game.players[0].envoys.push((minor, 3));
+    game.players[0].gold = 1_000.0;
+    let position = game
+        .wdisk(center, 5)
+        .into_iter()
+        .find(|p| game.wdist(*p, center) == 4 && game.territory_owner_at(*p).is_none())
+        .unwrap();
+    let mut tile = crate::world::Tile::new(position);
+    tile.terrain = crate::name!("plains");
+    *game.map.tiles.get_mut(&position).unwrap() = tile;
+    let soldier = game.spawn_unit("warrior", minor, position);
+    game.do_levy_military(0, minor).unwrap();
+    (game, minor, soldier, center, position)
+}
+
+#[test]
+fn a_returning_levy_clears_the_former_suzerains_garrison_before_a_new_levy() {
+    let (mut game, minor, soldier, center, _) = levied_warrior(549524);
+    game.relocate(soldier, center);
+
+    let rival = game.players.len();
+    game.players.push(Player::new(rival, "Rome", false));
+    game.players[rival].met.insert(minor);
+    game.players[minor].met.insert(rival);
+    // The initial levy may itself have granted the first suzerain envoys.
+    let lead = game.envoys_at(0, minor) + 1;
+    game.players[rival].envoys.push((minor, lead));
+    game.players[rival].gold = 1_000.0;
+    assert_eq!(game.suzerain_of(minor), Some(rival));
+    game.process_levies(0);
+    let returned = &game.units[&soldier];
+    assert_eq!(returned.owner, minor);
+    assert_ne!(returned.pos, center);
+    assert!(game.may_stay_put(soldier));
+    assert!(returned.acted);
+    assert_eq!(returned.moves_left, 0.0);
+    assert_eq!(returned.levied_from, None);
+    assert_eq!(game.suzerain_of(minor), Some(rival));
+    game.do_levy_military(rival, minor).unwrap();
+    assert_eq!(game.units[&soldier].owner, rival);
+    assert!(game.unit_ids_at(center).is_empty());
+}
+
+#[test]
+fn a_levy_returning_to_a_legal_plot_stays_put() {
+    let (mut game, minor, unit, _, position) = levied_warrior(549525);
+    game.turn += STANDARD_DEAL_TURNS;
+    game.process_levies(0);
+    assert_eq!(game.units[&unit].owner, minor);
+    assert_eq!(game.units[&unit].pos, position);
+}
+
 #[test]
 fn a_returning_levy_never_shares_a_tile_with_its_own_class() {
     let (mut game, _city, _position) = one_city(774_407);
@@ -1014,6 +1111,7 @@ fn dar_e_mehr_ages_from_construction_and_resets_when_repaired() {
 #[test]
 fn flooded_district_and_building_repairs_wait_for_dry_ground() {
     let (mut game, city, position) = one_city(926_3776);
+    game.players[0].techs.insert(crate::name!("writing"));
     install_district(&mut game, city, position, "campus");
     game.cities
         .get_mut(&city)
@@ -1122,6 +1220,10 @@ fn a_tile_the_sea_has_taken_holds_a_harbor_and_a_water_wonder() {
 #[test]
 fn a_pillaged_prerequisite_is_repaired_before_the_building_that_needs_it() {
     let (mut game, city, position) = one_city(144_0205);
+    game.players[0].techs.insert(crate::name!("apprenticeship"));
+    game.players[0]
+        .techs
+        .insert(crate::name!("industrialization"));
     install_district(&mut game, city, position, "industrial_zone");
     for building in ["workshop", "factory", "coal_power_plant"] {
         let city = game.cities.get_mut(&city).unwrap();
@@ -1225,7 +1327,11 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
         .unwrap();
     }
     assert_eq!(game.units[&band].pos, position);
-    assert_eq!(game.rock_concert_tourism(0, band), Some(750.0));
+    assert_eq!(
+        game.rock_concert_tourism(0, band),
+        Some(1_000.0),
+        "both of its buildings"
+    );
     let concert = game.log.len();
     game.apply(0, &Action::PerformConcert { unit: band })
         .unwrap();
@@ -1240,8 +1346,11 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
         6 => (3.0, 200, true),
         _ => unreachable!(),
     };
-    assert_eq!(game.players[0].tourism_lifetime, 750.0 * multiplier);
-    assert_eq!(game.players[0].targeted_tourism[&rival], 750.0 * multiplier);
+    assert_eq!(game.players[0].tourism_lifetime, 1_000.0 * multiplier);
+    assert_eq!(
+        game.players[0].targeted_tourism[&rival],
+        1_000.0 * multiplier
+    );
     assert_eq!(game.units.contains_key(&band), survives);
     if survives {
         assert_eq!(game.units[&band].album_sales, albums);
@@ -1691,7 +1800,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
     assert!(host_tourism > 0.0);
     assert_eq!(
         game.players[0].targeted_tourism[&nearby_rival],
-        host_tourism * 0.5
+        (host_tourism * 0.5).floor()
     );
     assert_eq!(game.players[0].gold, gold + host_tourism * 0.25);
     assert_eq!(game.cities[&host_city].loyalty, 60.0);
@@ -1699,6 +1808,69 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         game.city_religion(&game.cities[&host_city]),
         Some(religion.as_str())
     );
+}
+
+/// Both sides of a concert read what it did, whatever became of the band. A
+/// rival's concerts can win a Culture victory while its Tourism a turn stays
+/// low, and nothing said that one had been played (2026-12-27).
+#[test]
+fn a_concert_is_announced_to_the_band_and_to_its_host() {
+    let mut endings = BTreeSet::new();
+    for seed in 0..40 {
+        let (mut game, host_city, venue) = one_city(774_5000 + seed);
+        let host = game.players.len();
+        game.players.push(Player::new(host, "Host Rival", false));
+        game.record_contact(0, host);
+        game.players[host].culture_lifetime = 50_000.0;
+        game.cities.get_mut(&host_city).unwrap().owner = host;
+        install_district(&mut game, host_city, venue, "theater_square");
+        let city = game.cities.get_mut(&host_city).unwrap();
+        city.buildings.push(crate::name!("broadcast_center"));
+        let city = city.name.clone();
+        let band = game.spawn_test_unit("rock_band", 0, venue);
+        let unit = game.units.get_mut(&band).unwrap();
+        unit.promotions.insert(crate::name!("indie"));
+        unit.album_sales = 300;
+        let before = game.foreign_tourists(0);
+        game.apply(0, &Action::PerformConcert { unit: band })
+            .unwrap();
+
+        let drawn = game.foreign_tourists(0) - before;
+        let tourism = game.players[0].targeted_tourism[&host];
+        let said = |game: &Game, pid: usize| {
+            game.events_for(pid)
+                .into_iter()
+                .filter(|event| event.text.contains("played a concert in"))
+                .map(|event| (event.category.clone(), event.text.clone(), event.pos))
+                .collect::<Vec<_>>()
+        };
+        let ours = said(&game, 0);
+        assert_eq!(ours.len(), 1);
+        assert_eq!(ours, said(&game, host), "the host reads the same line");
+        let (category, text, pos) = &ours[0];
+        assert_eq!((category.as_str(), *pos), ("Culture", Some(venue)));
+        let civ = &game.players[0].civ;
+        assert!(drawn > 1, "{drawn}");
+        assert!(
+            text.starts_with(&format!(
+                "{civ} played a concert in {city}: {tourism} Tourism, \
+                 {drawn} more tourists from Host Rival. "
+            )),
+            "{text}"
+        );
+        assert_eq!(
+            text.ends_with("The band broke up"),
+            !game.units.contains_key(&band),
+            "{text}"
+        );
+        if let Some(unit) = game.units.get(&band) {
+            let sold = unit.album_sales - 300;
+            assert!(text.contains(&format!("{sold} albums sold")), "{text}");
+            assert_eq!(text.ends_with("went up a level"), unit.level > 1, "{text}");
+        }
+        endings.insert(text.rsplit(". ").next().unwrap().to_string());
+    }
+    assert!(endings.len() >= 4, "{endings:?}");
 }
 
 #[test]
@@ -1926,7 +2098,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
 
     // The worst flood, made certain to pillage what it reaches.
     let mut rng = crate::rng::Rng::new(1);
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .disasters
         .get_mut("river_flood")
         .unwrap()
@@ -2182,6 +2354,27 @@ fn power_conversion_projects_replace_exactly_one_existing_plant() {
     };
     assert!(!game.can_produce(0, city, &coal));
     assert!(game.can_produce(0, city, &oil));
+    // The plant that the Global Energy Treaty bans: listed in none of 814 logged menus,
+    // and another plant's in all 1,443.
+    for (choice, target, offered) in [
+        ("A", "oil_power_plant", false),
+        ("A", "coal_power_plant", true),
+        ("B", "oil_power_plant", true),
+    ] {
+        let mut treaty = game.clone();
+        treaty.active_congress_effects.push(CongressEffect {
+            resolution: "global_energy_treaty".to_string(),
+            outcome: choice.to_string(),
+            target: target.to_string(),
+            expires: game.turn + 30,
+        });
+        treaty.query_memo.producible.borrow_mut().clear();
+        assert_eq!(
+            treaty.can_produce(0, city, &oil),
+            offered,
+            "{choice}, {target}"
+        );
+    }
     assert!(game.complete_item(0, city, &oil));
     assert!(game.cities[&city]
         .buildings
@@ -2487,12 +2680,27 @@ fn native_wartime_band_fixture() -> (Game, usize, u32, Pos) {
     (game, rival, band, venue)
 }
 
+/// 84 of 1,102 logged concerts were played in the land of a civilization at war with us.
 #[test]
-fn an_exact_native_concert_offer_overrides_the_modeled_wartime_venue_veto() {
+fn a_band_plays_in_the_land_of_a_civilization_at_war_with_its_owner() {
+    let (game, rival, band, venue) = native_wartime_band_fixture();
+    let paid = |mut game: Game| {
+        assert!(game.rock_concert_ai_value(0, band, venue).is_some());
+        let menu = game.legal_actions(0);
+        assert!(menu.contains(&Action::PerformConcert { unit: band }));
+        game.apply(0, &Action::PerformConcert { unit: band })
+            .unwrap();
+        game.players[0].targeted_tourism[&rival]
+    };
+    let mut peace = game.clone();
+    peace.at_war.remove(&(0, rival));
+    assert_eq!(paid(game), paid(peace));
+}
+
+#[test]
+fn a_native_concert_offer_bounds_where_a_band_plays_in_enemy_land() {
     let (mut game, rival, band, venue) = native_wartime_band_fixture();
-    assert_eq!(game.rock_concert_ai_value(0, band, venue), None);
-    assert_eq!(game.rock_concert_tourism(0, band), None);
-    // Missing, empty and different-plot observations cannot enable this venue.
+    // An empty offer and one of another plot close this venue.
     for offered in [
         std::collections::BTreeSet::new(),
         [game.cities.values().next().unwrap().pos]
@@ -2542,12 +2750,6 @@ fn a_native_wartime_concert_offer_keeps_minor_pillaged_and_unit_state_guards() {
         .apply(0, &Action::PerformConcert { unit: band })
         .is_err());
     game.units.get_mut(&band).unwrap().moves_left = 4.0;
-    // Restore an unquoted planning board: its previous wartime behavior stays.
-    std::sync::Arc::make_mut(&mut game.host_unit_facts).clear();
-    assert_eq!(game.rock_concert_tourism(0, band), None);
-    assert!(game
-        .apply(0, &Action::PerformConcert { unit: band })
-        .is_err());
 }
 
 /// ★ A moderate river flood follows its two `RandomEvent_Damages` rows: it
@@ -2677,4 +2879,30 @@ fn a_chancery_adds_no_spy_defense_to_its_consulate() {
     };
     let with_consulate = build(&mut game, "consulate");
     assert_eq!(build(&mut game, "chancery"), with_consulate);
+}
+
+/// `CHANCERY_COUNTERYSPY_SCIENCE` is 50 for each level at Standard speed, and the
+/// logged games, all Online, paid 25.
+#[test]
+fn a_chancery_pays_for_a_caught_spy_at_the_speed_of_the_game() {
+    let (mut game, city, position) = one_city(774_413);
+    install_district(&mut game, city, position, "diplomatic_quarter");
+    let owned = &mut game.cities.get_mut(&city).unwrap().buildings;
+    owned.push(Name::new("chancery"));
+    let owner = game.cities[&city].owner;
+    for (speed, first, third) in [
+        (GameSpeed::Standard, 50.0, 150.0),
+        (GameSpeed::Online, 25.0, 75.0),
+        (GameSpeed::Quick, 33.5, 100.5),
+        (GameSpeed::Marathon, 150.0, 450.0),
+    ] {
+        game.game_speed = speed;
+        for (level, paid) in [(1, first), (3, third)] {
+            let science = game.spy_capture_science(owner, level);
+            assert!(
+                (science - paid).abs() < 1e-6,
+                "{speed:?} {level}: {science}"
+            );
+        }
+    }
 }

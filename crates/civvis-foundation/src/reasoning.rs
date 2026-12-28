@@ -49,11 +49,11 @@
 //! median of 27 thoughts a turn and a worst turn of 70, about 270 bytes each.
 //! That is the few kilobytes per turn the `/state` delta was designed around.
 
-use std::collections::{HashSet, VecDeque};
-use std::hash::{BuildHasher, BuildHasherDefault};
+use std::collections::VecDeque;
+use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex};
 
-use crate::fast_map::FastHasher;
+use crate::fast_map::FastSet;
 use crate::Pos;
 
 /// How deep in the decision hierarchy a thought sits. The observer filters on
@@ -215,7 +215,7 @@ struct Log {
     truncated: bool,
     /// The hash of every thought of this turn. Only ever asked whether it
     /// holds one: its order is nobody's to read.
-    said: HashSet<u64, BuildHasherDefault<FastHasher>>,
+    said: FastSet<u64>,
     ceiling: Level,
     thoughts: VecDeque<Thought>,
 }
@@ -246,7 +246,7 @@ impl Default for Log {
             truncated_turns: 0,
             spent_this_turn: 0,
             truncated: false,
-            said: HashSet::default(),
+            said: FastSet::default(),
             ceiling: Level::Detail,
             thoughts: VecDeque::new(),
         }
@@ -272,8 +272,18 @@ impl Clone for Journal {
 }
 
 impl Journal {
+    // Only the in-game decision worker runs without any way to attach
+    // a spectator. Its input has no --explain option. Make that visible
+    // to the optimizer at each think! call, before it emits the formatting.
+    // Native workers and the browser simulator can both have spectators.
+    const OBSERVERS: bool = !cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
+
     /// A live journal, recording everything up to `Level::Detail`.
+    /// The embedded Wasm worker always returns a silent journal.
     pub fn recording() -> Journal {
+        if !Self::OBSERVERS {
+            return Journal::default();
+        }
         Journal(Some(Arc::new(Mutex::new(Log::default()))))
     }
 
@@ -286,7 +296,7 @@ impl Journal {
     /// Whether anything is listening.
     #[inline]
     pub fn is_recording(&self) -> bool {
-        self.0.is_some()
+        Self::OBSERVERS && self.0.is_some()
     }
 
     /// Whether a thought at this level would be kept. The [`think!`](crate::think) macro
@@ -295,6 +305,9 @@ impl Journal {
     /// civilization's turn as truncated.
     #[inline]
     pub fn wants(&self, level: Level) -> bool {
+        if !Self::OBSERVERS {
+            return false;
+        }
         let Some(log) = &self.0 else { return false };
         let Ok(mut log) = log.lock() else {
             return false;

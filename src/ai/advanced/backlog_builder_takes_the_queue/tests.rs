@@ -699,3 +699,475 @@ fn modeled_bank_does_not_need_a_host_quote_or_double_count_its_paid_work() {
     assert_eq!(g.cities[&city].queue.first(), Some(&item));
     assert_eq!(g.item_invested_production(city, &item), banked);
 }
+
+#[test]
+fn backlog_builder_skips_pillaged_city_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    game.players[0].techs.insert(crate::name!("writing"));
+    let home = game.cities[&capital].pos;
+    let site =
+        game.wdisk(home, 1)
+            .into_iter()
+            .filter(|pos| *pos != home)
+            .find(|pos| {
+                game.map.tiles.get(pos).is_some_and(|tile| {
+                    !game.rules.is_water(tile) && tile.owner_city == Some(capital)
+                })
+            })
+            .expect("fixture: an owned land tile beside the capital");
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.pop = 6;
+    city.districts.insert(crate::name!("campus"), site);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.district = Some(crate::name!("campus"));
+    tile.pillaged = true;
+
+    let mut ai = armed();
+    ai.enable_pillaged_districts_repair_first();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.pillaged_repair_item(&game, 0, capital).is_some(),
+        "fixture: capital has a ready pillaged district repair"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_backlog_builder(&mut live_g, 0, &plan);
+    ai.claim_pillaged_repairs(&mut live_g, 0);
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "clean second city receives the backlog Builder instead of losing it to capital's repair"
+    );
+    assert!(
+        matches!(
+            live_g.cities[&capital].queue.first(),
+            Some(Item::Repair { .. })
+        ),
+        "pillaged capital repairs its Campus without ping-ponging through a Builder"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_spares_held_stuck_trade_slot_market_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    // Add a third city so `stuck_trade_slot_shortfall` wants >= 2 trade slots.
+    let home = game.cities[&capital].pos;
+    let second_pos = game.cities[&second].pos;
+    let sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    let mut founded = false;
+    for site in sites {
+        if game.wdist(site, home) < 4 || game.wdist(site, second_pos) < 4 {
+            continue;
+        }
+        let settler = game.spawn_unit("settler", 0, site);
+        if game.apply(0, &Action::FoundCity { unit: settler }).is_ok() {
+            founded = true;
+            break;
+        }
+        game.remove_unit(settler);
+    }
+    assert!(founded, "fixture: third city founds");
+    game.players[0].techs.insert(crate::name!("currency"));
+    std::sync::Arc::make_mut(&mut game.observed_trade_capacity).insert(0, 1);
+    crate::game::install_test_district(&mut game, capital, "commercial_hub");
+    let market = building("market");
+    game.cities.get_mut(&capital).unwrap().pop = 6;
+    game.cities.get_mut(&capital).unwrap().queue = vec![market.clone()];
+    // Make `capital` clearly the fastest city so frozen parity is unambiguous
+    // and Market finishes well within `stuck_market_max_turns`.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 20.0,
+            ..Default::default()
+        },
+    );
+    assert!(game.can_produce(0, capital, &market));
+
+    let mut ai = armed();
+    ai.enable_stuck_trade_slot_reclaims_the_market();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.stuck_trade_slot_market_holds(&game, 0, capital, &plan, &market),
+        "fixture: capital's Market is held by stuck-trade-slot-reclaims-the-market"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_backlog_builder(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&market),
+        "capital keeps its held Market instead of ping-ponging Builder <-> Market"
+    );
+    assert_eq!(
+        builders_at_head(&live_g),
+        1,
+        "another city receives the backlog Builder instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_skips_near_done_head_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    let warrior = unit("warrior");
+    assert!(game.can_produce(0, capital, &warrior));
+    game.cities.get_mut(&capital).unwrap().queue = vec![warrior.clone()];
+    let cost = game.item_cost_for_city(0, capital, &warrior);
+    let target_prod = (cost / 2.5).max(12.0);
+    let base_prod = game.city_yields(capital).production;
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: target_prod - base_prod,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+    let prod = game.city_yields(capital).production;
+    // 1.5 turns left: > 1 turn (deferrable by idle_route_trader_may_defer),
+    // <= 2 turns (protected by near-done-work-finishes).
+    game.cities.get_mut(&capital).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, capital, &plan, &warrior),
+        "fixture: capital's near-done Warrior is held by near-done-work-finishes"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_backlog_builder(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&warrior),
+        "capital keeps its near-done Warrior instead of wasting the 1/turn Builder claim"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "second city receives the backlog Builder instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_skips_bound_granary_reclaim_city_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    game.players[0].techs.insert(crate::name!("pottery"));
+    let cap_housing = game.city_housing(&game.cities[&capital]).ceil() as i32;
+    game.cities.get_mut(&capital).unwrap().pop = cap_housing.clamp(3, 6);
+    game.cities.get_mut(&second).unwrap().pop = 3;
+    game.cities
+        .get_mut(&second)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    // Make `capital` clearly faster so it would otherwise win the Builder claim,
+    // while 4 charges in hand exceed a third of the 6-9 tile backlog so
+    // `granary_waits_for_the_builder` is false and `claim_bound_granaries`
+    // would immediately evict a Builder placed in `capital`.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 20.0,
+            ..Default::default()
+        },
+    );
+    let home = game.cities[&capital].pos;
+    let builder_id = game.spawn_unit("builder", 0, home);
+    game.units.get_mut(&builder_id).unwrap().charges = 4;
+    game.board_written();
+
+    let mut ai = armed();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    ai.enable_granary_claims_the_bound_queue();
+    let plan = ai.assess(&game, 0);
+    let granary = building("granary");
+    assert!(
+        ai.bound_granary_item(&game, 0, capital, &plan).is_some(),
+        "fixture: capital is housing-bound and eligible for a Granary"
+    );
+    assert!(
+        !BasicAi::granary_waits_for_the_builder(&game, 0, capital, &granary, 0),
+        "fixture: 4 charges > backlog/3 so Granary will not wait for the Builder"
+    );
+    assert!(
+        ai.bound_granary_item(&game, 0, second, &plan).is_none(),
+        "fixture: second city already holds a Granary"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_worked_backlog_builder_first(&mut live_g, 0, &plan);
+    ai.claim_bound_granaries(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&granary),
+        "housing-bound capital claims its Granary cleanly without bouncing a Builder"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "empire's 1/turn early backlog Builder routes to the next clean city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_worked_backlog_builder_first(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_skips_science_road_eureka_build_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    for tech in [
+        "animal_husbandry",
+        "archery",
+        "bronze_working",
+        "iron_working",
+        "wheel",
+        "engineering",
+    ] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    let home = game.cities[&capital].pos;
+    game.spawn_unit("archer", 0, home);
+    game.spawn_unit("archer", 0, home);
+    let archer = unit("archer");
+    game.cities.get_mut(&capital).unwrap().queue = vec![archer.clone()];
+    game.cities.get_mut(&capital).unwrap().production = 0.0;
+    game.cities.get_mut(&second).unwrap().queue = vec![unit("warrior")];
+    // Make `capital` clearly faster so it would otherwise win the 1/turn
+    // backlog Builder claim, while still needing >1 turn on the Archer.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 10.0,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+
+    let mut ai = armed();
+    ai.victory_target = Some(VictoryTarget::Science);
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    ai.enable_science_road_builds_its_eurekas();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.science_road_build_holds(&game, 0, capital, &plan, &archer),
+        "fixture: capital holds the last Machinery Eureka Archer"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_worked_backlog_builder_first(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&archer),
+        "backlog Builder leaves the Science-road Eureka Archer intact instead of bouncing"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "empire's 1/turn backlog Builder routes cleanly to the second city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_worked_backlog_builder_first(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_skips_royal_society_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    game.victory_conditions.science = true;
+    game.players[0].techs.insert(crate::name!("chemistry"));
+    game.players[0].techs.insert(crate::name!("rocketry"));
+    let center = game.cities[&capital].pos;
+    let plaza_plot = game.cities[&capital]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&pos| pos != center && game.map.tiles[&pos].district.is_none())
+        .expect("fixture: owned non-center plot for Government Plaza");
+    game.cities
+        .get_mut(&capital)
+        .unwrap()
+        .districts
+        .insert(crate::name!("government_plaza"), plaza_plot);
+    game.map.tiles.get_mut(&plaza_plot).unwrap().district = Some(crate::name!("government_plaza"));
+    let royal_society = Item::Building {
+        building: crate::name!("royal_society"),
+    };
+    game.cities.get_mut(&capital).unwrap().queue = vec![royal_society.clone()];
+    game.cities.get_mut(&capital).unwrap().production = 0.0;
+    game.cities.get_mut(&second).unwrap().queue = vec![unit("warrior")];
+    // Make `capital` strictly faster so it would otherwise win the 1/turn
+    // backlog Builder claim while Royal Society still takes >1 turn.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 10.0,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_builders_cover_the_worked_backlog();
+    ai.enable_backlog_builder_takes_the_queue();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    ai.enable_royal_society_feeds_the_launch();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.keep_royal_society_launch_item(&game, 0, capital, &royal_society),
+        "fixture: capital holds Royal Society for royal-society-feeds-the-launch"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_worked_backlog_builder_first(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&royal_society),
+        "planning seat spares Royal Society instead of bouncing same-frame"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "empire's 1/turn backlog Builder routes cleanly to the second city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_worked_backlog_builder_first(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_routes_past_first_campus_reclaim_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    game.players[0].techs.insert(crate::name!("writing"));
+    // Give `second` a completed Campus + Library so only `capital` is about to
+    // be claimed by `campus-and-library-before-the-claims` for its first Campus.
+    let second_center = game.cities[&second].pos;
+    let second_campus_plot = game.cities[&second]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&pos| pos != second_center && game.map.tiles[&pos].district.is_none())
+        .expect("fixture: owned non-center plot for second city's Campus");
+    game.cities
+        .get_mut(&second)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), second_campus_plot);
+    game.map
+        .tiles
+        .get_mut(&second_campus_plot)
+        .unwrap()
+        .district = Some(crate::name!("campus"));
+    game.cities
+        .get_mut(&second)
+        .unwrap()
+        .buildings
+        .push(crate::name!("library"));
+    game.cities.get_mut(&capital).unwrap().queue.clear();
+    game.cities.get_mut(&capital).unwrap().production = 0.0;
+    game.cities.get_mut(&second).unwrap().queue = vec![unit("warrior")];
+    // Make `capital` faster so it would otherwise win the 1/turn backlog
+    // Builder claim, while a fresh Builder still takes >1 turn.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 8.0,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_builders_cover_the_worked_backlog();
+    ai.enable_backlog_builder_takes_the_queue();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    ai.enable_science_campus_and_library_pass_the_claims();
+    let plan = ai.assess(&game, 0);
+    let builder = unit("builder");
+    assert!(
+        ai.campus_and_library_will_reclaim(&game, 0, capital, &plan, &builder),
+        "fixture: capital's first Campus will reclaim a fresh Builder on the same frame"
+    );
+    assert!(
+        !ai.campus_and_library_will_reclaim(&game, 0, second, &plan, &builder),
+        "fixture: second city already has Campus + Library"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_worked_backlog_builder_first(&mut live_g, 0, &plan);
+    ai.claim_free_slot_campus(&mut live_g, 0, &plan);
+    assert!(
+        matches!(
+            live_g.cities[&capital].queue.first(),
+            Some(Item::District { district, .. }) if live_g.district_family(*district) == "campus"
+        ),
+        "capital receives its first Campus cleanly without bouncing through Builder"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&builder),
+        "empire's 1/turn backlog Builder routes to the second city on the same turn"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_worked_backlog_builder_first(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&builder),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}

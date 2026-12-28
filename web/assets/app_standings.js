@@ -161,14 +161,14 @@ function p10HappinessCity(player) {
 }
 function p10HappinessRow(key, player) {
   const value = averageStat(player.p10_amenity_surplus), city = p10HappinessCity(player);
-  return [key, "P10 HAP", value, value === null ? "10th percentile happiness: not shown to this view"
-    : `10th percentile happiness: ${value > 0 ? "+" : ""}${value} amenities over need · ${city?.name || "a city"} stands there`];
+  return [key, "P10 HAP", value, value === null ? "Happiness of its less happy cities: not shown to this view"
+    : `Happiness of its less happy cities (10th percentile): ${value > 0 ? "+" : ""}${value} Amenities over need, as in ${city?.name || "one of its cities"}. About one city in ten is no happier`];
 }
 function p10HappinessCell(player, value, label, isLeader) {
   const city = p10HappinessCity(player), civ = escapeAttr(player.civ);
   const [action, verb] = city
     ? [`data-hud-action="city" data-hud-city="${city.id}"`, `Go to ${escapeAttr(city.name || "the city")}`]
-    : [`data-hud-action="watch"`, `Watch ${civ}`];
+    : SPEC ? [`data-hud-action="watch"`, `Watch ${civ}`] : [`data-hud-action="dossier"`, `Open the ${civ} dossier`];
   return `<button class="ribbon-stat p10_happiness${isLeader ? " category-leader" : ""}" data-hud-col="p10_happiness" ` +
     `${action} data-hud-civ="${player.id}" title="${escapeAttr(label)} · ${verb}" ` +
     `aria-label="${escapeAttr(label)}; ${verb.toLowerCase()}"><b>${ribbonAverage("p10_happiness", value)}</b></button>`;
@@ -268,20 +268,21 @@ addEventListener("scroll", hideHudExplain, true);
 // top. then player (civ) victory type"): the turn and the live time the game
 // took, parted by a bar that stands on the card's centre line ("lets use |
 // instead of dot on the turn and time line and have the | centered"); under
-// them how it was won, by which civilization and, after a small "played by",
-// by whom (operator, 2026-12-24: "victory type - Civ (small text: played by)
-// Player"). A table that names no players says the civilization alone, and a
-// game this page did not time whole says its turn alone, with no bar.
+// them which civilization won, how and, after a small "played by", by whom
+// (operator, 2026-12-26: "swap win screen order to civ - victory type (rather
+// than the reverse)"). A table that names no players stops at how, and a game
+// this page did not time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
-  const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
-    const named = player.player_username || player.ai_username;
-    return escapeAttr(player.civ) + (named ? ` <small>played by</small> ${escapeAttr(seatPlayerName(player))}` : "");
-  }).join(" + ");
+  const won = winnerIds.map(id => st.players[id]).filter(Boolean);
+  const civs = won.map(player => escapeAttr(player.civ)).join(" + ");
+  const by = won.filter(player => player.player_username || player.ai_username)
+    .map(player => escapeAttr(seatPlayerName(player))).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
   return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))} -</span> ` +
-    `<span class="winner-who">${who}</span></strong>`;
+    `<span class="winner-who">${civs} -</span> ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span>` +
+    `${by ? ` <span class="winner-by"><small>played by</small> ${by}</span>` : ""}</strong>`;
 }
 
 // The line under it, over the table: the count to what happens next. Its words
@@ -317,7 +318,7 @@ function oneMoreTurnMarkup(st) {
   return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="Last civ standing">
     <button class="winner-again winner-playon" id="play-on-one-more-turn"
       onclick="playOnPastVictory('last_civ_standing', false)"
-      title="Keep this world playing until only one civilization remains.">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+      title="Keep this world playing until one civilization owns every city.">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
 }
 // The gold moves with Always on, on a card already drawn.
 function markNextAction() {
@@ -332,7 +333,8 @@ function markNextAction() {
 // With it on, the count under a result ends in Last civ standing
 // instead of a new game: the result is still shown for as long as Between
 // games says, so the box can be reached to turn it off again, and then the
-// same world plays on until one civilization remains. That last result, and a
+// same world plays on until one civilization owns every city (operator,
+// 2026-12-26: "not just all capitals"). That last result, and a
 // draw, have no further turn, so after them the next game starts as ever.
 //
 // Whoever owns the count does it: the site's shim (`withFinale`, beta/shim.js)
@@ -442,7 +444,7 @@ function lostItsCapital({founded, seat}, id) {
 function finalStandingsMarkup(st, winnerIds) {
   if (!worldStandingsInPlay()) return "";
   const majors = st.players
-    .filter(player => !player.is_minor && !player.is_barbarian && metPlayer(player))
+    .filter(player => !player.is_minor && !player.is_barbarian && (metPlayer(player) || player.mirror_standing))
     .sort((a, b) => b.score - a.score || a.id - b.id);
   if (!majors.length) return "";
   const stats = new Map(majors.map((player, index) => [player.id, playerHudStats(player, index + 1)]));
@@ -466,8 +468,8 @@ function finalStandingsMarkup(st, winnerIds) {
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
   const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
-    (rated ? `<th scope="col" class="elo" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
-    `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
+    (rated ? `<th scope="col" class="elo" title="Each player's published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
+    `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {
@@ -604,7 +606,7 @@ function settlePhoneStage() {
 // them, and by score in a world that gives no odds.
 function phoneLeader() {
   const majors = state.players.filter(p =>
-    !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p));
+    !p.is_minor && !p.is_barbarian && p.alive && (metPlayer(p) || p.mirror_standing));
   const rated = majors.filter(p => oddsValue(p.odds_now) !== null);
   if (rated.length) return rated.reduce((best, p) => +p.odds_now > +best.odds_now ? p : best);
   return majors.length ? majors.reduce((best, p) => p.score > best.score ? p : best) : null;
@@ -619,7 +621,7 @@ function drawPhoneBar() {
   const mark = document.getElementById("phone-leader-mark"), colour = leader ? pcol(leader.id) : "transparent";
   if (mark.dataset.colour !== colour) { mark.dataset.colour = colour; mark.style.background = colour; }
   const pause = document.getElementById("phone-pause"), says = specPaused ? "Resume simulation" : "Pause simulation";
-  setTextIfChanged(pause, specPaused ? "▶" : "⏸");
+  setTextIfChanged(pause, specPaused ? "▶" : "⏸\uFE0E");
   if (pause.getAttribute("aria-label") !== says) pause.setAttribute("aria-label", says);
   if (pause.hidden === SPEC) pause.hidden = !SPEC;
 }
@@ -970,6 +972,31 @@ function hudPatchParse(markup) {
 function clearHudPatchTemplate() {
   if (hudPatchTemplate) hudPatchTemplate.innerHTML = "";
 }
+// A change of rank used to give each row the other player's colours, names,
+// buttons and labels. Move the cards first, then patch each against its own
+// markup. Require the same seats, each in one row, and leave focus alone.
+function alignPlayerHudRows(ribbon, prev, parts) {
+  const was = prev.rowSeats, now = parts.rowSeats;
+  if (!was || !now || was.length !== prev.rowStrings.length || now.length !== was.length ||
+      now.every((id, i) => id === was[i]) || ribbon.contains(document.activeElement)) return prev.rowStrings;
+  const bySeat = new Map(was.map((id, i) => [id, i]));
+  const cards = [], rows = [];
+  for (const id of now) {
+    const index = bySeat.get(id);
+    if (index === undefined) return prev.rowStrings;
+    bySeat.delete(id);
+    cards.push(ribbon.children[index]);
+    rows.push(prev.rowStrings[index]);
+  }
+  // Cards still at their old rank are already in order. The cards
+  // between them are put in place immediately before their successors.
+  let next = null;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    if (was[i] !== now[i] && cards[i].nextSibling !== next) ribbon.insertBefore(cards[i], next);
+    next = cards[i];
+  }
+  return rows;
+}
 function patchPlayerHudFast(root, parts) {
   const prev = playerHudPartsCache.get(root);
   if (!prev || prev.rowStrings.length !== parts.rowStrings.length) return false;
@@ -988,11 +1015,12 @@ function patchPlayerHudFast(root, parts) {
   }
   if (prev.windowed !== parts.windowed) ribbon.classList.toggle("hud-windowed", parts.windowed);
   if (prev.rows !== parts.rows) setCssProp(ribbon.style, "--hud-rows", String(parts.rows));
+  const before = alignPlayerHudRows(ribbon, prev, parts);
   for (let i = 0; i < parts.rowStrings.length; i++) {
     const rowHtml = parts.rowStrings[i];
-    if (rowHtml === prev.rowStrings[i]) continue;
+    if (rowHtml === before[i]) continue;
     const live = ribbon.children[i];
-    if (live && hudWriteChanges(live, rowHtml, prev.rowStrings[i])) continue;
+    if (live && hudWriteChanges(live, rowHtml, before[i])) continue;
     const parsed = hudPatchParse(rowHtml);
     const fresh = parsed.firstElementChild;
     if (!live || !fresh || parsed.childElementCount !== 1 || fresh.nodeName !== live.nodeName) {
@@ -1030,6 +1058,7 @@ function hudParts(markup) {
   const part = () => ({tokens:[], parts:new Map(), order:[], live:null, nodes:[]});
   const root = part(), open = [];
   let at = root, depth = 0;
+  const keyed = markup.includes(' data-key="');
   const pieces = markup.split(/(<[^>]*>)/);
   for (let i = 0; i < pieces.length; i++) {
     const piece = pieces[i];
@@ -1039,8 +1068,8 @@ function hudParts(markup) {
       if (--depth === 0 && open.length) [at, depth] = open.pop();
       continue;
     }
-    const key = / data-key="([^"]*)"/.exec(piece)?.[1], ends = HUD_VOID_TAG.test(piece);
-    if (key !== undefined && i > 1) {
+    const key = keyed && i > 1 ? / data-key="([^"]*)"/.exec(piece)?.[1] : undefined, ends = HUD_VOID_TAG.test(piece);
+    if (key !== undefined) {
       if (at.parts.has(key) || ends) return null;
       const inner = part();
       at.tokens.push(HUD_PART); at.parts.set(key, inner); at.order.push(key);
@@ -1125,7 +1154,7 @@ function hudDifferences(was, now, writes, moves) {
     if (a[0] !== "<" || b[0] !== "<" || a[1] === "/" || b[1] === "/") return false;
     const name = hudTagName(b);
     if (name !== hudTagName(a) || /^(?:select|option|input|textarea)$/.test(name)) return false;
-    const had = hudAttributes(a), has = hudAttributes(b);
+    const had = hudAttributes(a, name), has = hudAttributes(b, name);
     if (!had || !has) return false;
     writes.push([node, had, has]);
   }
@@ -1138,13 +1167,18 @@ function hudDifferences(was, now, writes, moves) {
 }
 // A tag's attributes by name, or null for a tag written any other way than
 // `name="value"` and bare names: a quote left open is a `>` inside a value.
-function hudAttributes(tag) {
+// Read each attribute at the end of the previous one. A gap is a tag
+// for the browser to parse. Nothing to replace or to collect between matches.
+function hudAttributes(tag, name) {
   const named = new Map();
-  const odd = tag.slice(1 + hudTagName(tag).length, -1).replace(/\s+([^\s"'=<>\/]+)(?:="([^"]*)")?(?=\s|$)/g, (_, name, value) => {
-    if (!named.has(name)) named.set(name, value ?? "");
-    return "";
-  });
-  return odd.trim() ? null : named;
+  const attribute = /\s+([^\s"'=<>\/]+)(?:="([^"]*)")?(?=\s|>)/y;
+  attribute.lastIndex = 1 + name.length;
+  while (attribute.lastIndex < tag.length - 1) {
+    const at = attribute.lastIndex, found = attribute.exec(tag);
+    if (!found) return tag.slice(at, -1).trim() ? null : named;
+    if (!named.has(found[1])) named.set(found[1], found[2] ?? "");
+  }
+  return named;
 }
 // Bring `live` from the markup it was last given to `markup`. False, with
 // nothing written, when it is not known to hold `before` or the change is one

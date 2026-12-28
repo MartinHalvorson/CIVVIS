@@ -27,7 +27,7 @@ impl Default for EmbarkUnitMeta {
             base_strength: 1.0,
             maintenance_resource: None,
             promo_class: None,
-            flags: Self::LAND_UNIT | Self::EMBARKS_UNIT | Self::CARDS_REACH,
+            flags: Self::LAND_UNIT | Self::EMBARKS_UNIT,
         }
     }
 }
@@ -35,17 +35,13 @@ impl Default for EmbarkUnitMeta {
 impl EmbarkUnitMeta {
     const LAND_UNIT: u8 = 1 << 0;
     const EMBARKS_UNIT: u8 = 1 << 1;
-    const OLIGARCHY_APPLIES: u8 = 1 << 2;
     const RELIGIOUS_EXEMPT: u8 = 1 << 3;
     const MONGOLIAN_CAVALRY: u8 = 1 << 4;
     /// `SAMURAI_NO_REDUCTION_DAMAGE`: wounds take nothing off its strength.
     const NO_WOUNDED_PENALTY: u8 = 1 << 5;
-    /// `Reach::Card`, for the governments: Fascism and Digital Democracy.
-    const CARDS_REACH: u8 = 1 << 6;
 }
 
 type CivCombatSpecial = (Box<str>, u8, f64);
-type GovCombatEntry = (Box<str>, f64, bool);
 
 type BuildingLeviedCsEntry = (Name, Option<Name>, bool, f64);
 
@@ -63,6 +59,8 @@ pub(crate) struct EmbarkUnitTables {
     friendly_ground_cards: Box<[(Name, f64)]>,
     wounded_reduction_cards: Box<[(Name, f64)]>,
     belief_combat_cards: Box<[(Name, f64, f64)]>,
+    /// Whether a belief helps only the defender (`friendly_city_defense_strength`).
+    pub(super) belief_defends: bool,
     /// `(building, req_district_non_cc, req_has_replacement, levied_unit_combat_strength)`.
     building_levied_cs: Box<[BuildingLeviedCsEntry]>,
     prince_cs: Option<(f64, f64)>,
@@ -77,10 +75,6 @@ pub(crate) struct EmbarkUnitTables {
     /// first-byte bitmask so minor/barbarian units skip `fallback_taxis_tlatoani_bonus`.
     tlatoani_civs: Box<[Box<str>]>,
     tlatoani_civ_first_mask: u64,
-    /// Only governments with non-zero `effects.combat_strength`, plus `is_oligarchy`.
-    gov_combat: Box<[GovCombatEntry]>,
-    /// Bitmask over `(gov.as_bytes()[0] & 63)` for entries in `gov_combat`.
-    gov_combat_first_mask: u64,
     /// `(name, human_combat_strength, ai_combat_strength)` across all ruleset difficulties.
     difficulty_cs: Box<[(Box<str>, f64, f64)]>,
     golden_gate_bridge: Name,
@@ -128,23 +122,14 @@ impl EmbarkUnitTables {
                     flags |= EmbarkUnitMeta::EMBARKS_UNIT;
                 }
             }
-            if matches!(
-                spec.promotion_class.as_str(),
-                "melee" | "anti_cavalry" | "naval_melee" | "warrior_monk"
-            ) {
-                flags |= EmbarkUnitMeta::OLIGARCHY_APPLIES;
-            }
             if religious_exempt {
                 flags |= EmbarkUnitMeta::RELIGIOUS_EXEMPT;
             }
-            if Reach::Card.covers(name, spec) {
-                flags |= EmbarkUnitMeta::CARDS_REACH;
-            }
-            if matches!(
-                spec.promotion_class.as_str(),
-                "light_cavalry" | "heavy_cavalry"
-            ) || name == keshig
-            {
+            if match spec.promotion_class.as_str() {
+                "light_cavalry" => true,
+                "heavy_cavalry" => rules.abilities.genghis_khan_heavy_cavalry > 0.0,
+                _ => name == keshig,
+            } {
                 flags |= EmbarkUnitMeta::MONGOLIAN_CAVALRY;
             }
             if spec
@@ -228,21 +213,6 @@ impl EmbarkUnitTables {
             }
             if wr != 0.0 {
                 wounded_reduction_cards.push((name, wr));
-            }
-        }
-
-        let mut gov_combat = Vec::new();
-        let mut gov_combat_first_mask = 0u64;
-        for (gov_name, spec) in &rules.governments {
-            if spec.effects.combat_strength != 0.0 {
-                if let Some(&b) = gov_name.as_bytes().first() {
-                    gov_combat_first_mask |= 1u64 << (b & 63);
-                }
-                gov_combat.push((
-                    gov_name.as_str().into(),
-                    spec.effects.combat_strength,
-                    gov_name.as_str() == "oligarchy",
-                ));
             }
         }
 
@@ -391,6 +361,11 @@ impl EmbarkUnitTables {
             friendly_ground_cards: friendly_ground_cards.into_boxed_slice(),
             wounded_reduction_cards: wounded_reduction_cards.into_boxed_slice(),
             belief_combat_cards: belief_combat_cards.into_boxed_slice(),
+            belief_defends: rules
+                .beliefs
+                .enhancer
+                .values()
+                .any(|spec| spec.effects.contains_key("friendly_city_defense_strength")),
             building_levied_cs: building_levied_cs.into_boxed_slice(),
             prince_cs,
             deity_cs,
@@ -398,8 +373,6 @@ impl EmbarkUnitTables {
             civ_combat_first_mask,
             tlatoani_civs: tlatoani_civs.into_boxed_slice(),
             tlatoani_civ_first_mask,
-            gov_combat: gov_combat.into_boxed_slice(),
-            gov_combat_first_mask,
             difficulty_cs,
             golden_gate_bridge: names.golden_gate_bridge,
             has_taxis_effect,
@@ -638,13 +611,18 @@ impl Game {
         }
     }
 
+    /// `COMBAT_STRENGTH_FROM_ENVOYS`: the districts of a city-state have 1 for each Envoy of
+    /// the largest delegation there, whether or not it makes anybody its Suzerain (library
+    /// `9a9e44`; the banners counted at [`Game::start_strengths`]).
     pub(super) fn city_state_envoy_strength(&self, minor: usize) -> f64 {
         self.players
             .get(minor)
             .filter(|state| state.alive && state.is_city_state())
-            .and_then(|_| self.suzerain_of(minor))
-            .map(|suzerain| self.envoys_at(suzerain, minor) as f64)
-            .unwrap_or(0.0)
+            .and_then(|_| {
+                let majors = self.players.iter().filter(|p| p.alive && p.is_major());
+                majors.map(|p| self.envoys_at(p.id, minor)).max()
+            })
+            .unwrap_or(0) as f64
     }
 
     #[cold]
@@ -727,7 +705,8 @@ impl Game {
 
     /// Expansion1_Leaders.xml: TRAIT_COMBAT_BONUS_FOR_CAVALRY grants
     /// GENGHIS_KHAN_CAVALRY_BONUS (Amount=3) to light/heavy cavalry or the
-    /// CLASS_MONGOLIAN_KESHIG tag. Other ranged cavalry do not qualify.
+    /// CLASS_MONGOLIAN_KESHIG tag. Other ranged cavalry do not qualify, nor do
+    /// heavy cavalry under the league's rules.
     pub(super) fn mongolian_cavalry_strength(&self, u: &Unit) -> f64 {
         if self.is_cavalry_of_genghis(u) {
             3.0
@@ -748,11 +727,11 @@ impl Game {
         }
         // Without a host leader reading, the rules roster's Mongolian leader
         // is Genghis Khan. A host reading overrides that default on clones too.
-        let spec = &self.rules.units[u.kind];
-        matches!(
-            spec.promotion_class.as_str(),
-            "light_cavalry" | "heavy_cavalry"
-        ) || u.kind == "keshig"
+        match self.rules.units[u.kind].promotion_class.as_str() {
+            "light_cavalry" => true,
+            "heavy_cavalry" => self.rules.abilities.genghis_khan_heavy_cavalry > 0.0,
+            _ => u.kind == "keshig",
+        }
     }
 
     #[cold]
@@ -767,7 +746,7 @@ impl Game {
                 })
                 .count() as f64
         });
-        let mut bonus = 15.0 * encampment_buildings;
+        let mut bonus = self.rules.abilities.nihang_strength * encampment_buildings;
         if !u.promotions.is_empty() {
             let lahore_bonus = self.promotion_effect(u, names.lahore_suzerain_combat);
             if lahore_bonus > 0.0 && self.grants_city_state_unique_bonus(u.owner, "Lahore") {
@@ -873,10 +852,18 @@ impl Game {
                 }
             }
         }
+        let Some(advisory) = self
+            .rules
+            .parameters
+            .world_congress
+            .get("military_advisory")
+        else {
+            return 0.0;
+        };
         if found_a {
-            5.0
+            advisory.a.combat_strength
         } else if found_b {
-            -5.0
+            advisory.b.combat_strength
         } else {
             0.0
         }
@@ -1073,10 +1060,7 @@ impl Game {
                 || !no_attached
                 || (owner_is_minor_or_barb
                     && tables.has_tlatoani_effect
-                    && self
-                        .player_civ_and_pantheon_idx(u.owner)
-                        .and_then(|(c, _)| c)
-                        .is_some()))
+                    && self.player_civ_place(u.owner).is_some()))
         {
             bonus += self.tlatoani_strength(u);
         }
@@ -1142,38 +1126,8 @@ impl Game {
         let any_adj_combat = !tables.adj_combat_units.is_empty();
         let owner = &self.players[u.owner];
         let mut s = base_strength
-            + if let Some(gov) = owner.government.as_deref() {
-                let gov_bytes = gov.as_bytes();
-                if gov_bytes
-                    .first()
-                    .is_some_and(|&b| (tables.gov_combat_first_mask & (1u64 << (b & 63))) != 0)
-                {
-                    if let Some(&(_, bonus, is_oligarchy)) = tables
-                        .gov_combat
-                        .iter()
-                        .find(|(name, _, _)| crate::specmap::same_bytes(name.as_bytes(), gov_bytes))
-                    {
-                        let reached = if is_oligarchy {
-                            EmbarkUnitMeta::OLIGARCHY_APPLIES
-                        } else {
-                            EmbarkUnitMeta::CARDS_REACH
-                        };
-                        if (meta.flags & reached) != 0 {
-                            bonus
-                        } else {
-                            0.0
-                        }
-                    } else {
-                        0.0
-                    }
-                } else {
-                    0.0
-                }
-            } else {
-                0.0
-            }
-            + self.oligarchic_legacy_strength(u)
-            + self.fascist_legacy_strength(u)
+            + self.government_strength(u)
+            + self.government_attack_strength(u)
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {
@@ -1198,6 +1152,7 @@ impl Game {
             {
                 match owner.religion.as_deref() {
                     Some(rel) => self.unit_religious_combat_belief_bonus(u, owner, rel, tables),
+                    None if !u.shared_beliefs.is_empty() => self.religious_combat_belief_bonus(u),
                     None => 0.0,
                 }
             } else {

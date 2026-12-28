@@ -410,3 +410,373 @@ fn culture_resort_preference_retains_fallback_without_quoted_safe_alternative() 
     std::sync::Arc::make_mut(&mut game.host_district_plots).clear();
     assert!(!displaced(&game));
 }
+
+#[test]
+fn emergency_defense_purchase_uses_faith_and_critical_era_relevant_gold_fallback() {
+    let mut game = Game::new_full(2, 24, 16, 44_331, 250, 0, false);
+    for pid in 0..2 {
+        game.current = pid;
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(pid, &Action::FoundCity { unit: settler })
+            .unwrap();
+    }
+    game.current = 0;
+    game.at_war.insert((0, 1));
+    let p0 = game.player_city_ids(0)[0];
+    let cpos = game.cities[&p0].pos;
+    // Clear starting defenders so the city center is open for an emergency buy.
+    for uid in game.player_unit_ids(0) {
+        game.units.remove(&uid);
+    }
+    // Place a hostile land attacker adjacent so the city is genuinely under siege.
+    let enemy_pos = game
+        .nbrs(cpos)
+        .into_iter()
+        .find(|p| {
+            !game.rules.is_water(&game.map.tiles[p]) && game.map.tiles[p].terrain != "mountain"
+        })
+        .unwrap();
+    game.spawn_unit("swordsman", 1, enemy_pos);
+    // Unlock Swordsman (strength 35), Horseman (36), and Knight (50, expensive).
+    for tech in [
+        "mining",
+        "bronze_working",
+        "iron_working",
+        "archery",
+        "horseback_riding",
+        "stirrups",
+    ] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), 40.0);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 40.0);
+    game.cities.get_mut(&p0).unwrap().last_attacked = game.turn;
+    game.cities.get_mut(&p0).unwrap().hp = 140; // city_damage = 60 >= 40
+
+    let mut ai = AdvancedAi::new();
+    ai.base.garrison_under_fire = true;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: Some(p0),
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+
+    // 1. With Grand Master's Chapel and Faith (and zero Gold), buys an
+    //    era-relevant land defender with Faith.
+    let mut faith_game = game.clone();
+    let plaza_site = faith_game.cities[&p0]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| {
+            let tile = &faith_game.map.tiles[pos];
+            *pos != cpos
+                && tile.district.is_none()
+                && tile.wonder.is_none()
+                && !faith_game.rules.is_water(tile)
+                && tile.terrain != "mountain"
+        })
+        .unwrap();
+    let plaza = crate::name!("government_plaza");
+    faith_game.map.tiles.get_mut(&plaza_site).unwrap().district = Some(plaza);
+    let city = faith_game.cities.get_mut(&p0).unwrap();
+    city.districts.insert(plaza, plaza_site);
+    city.buildings.push(crate::name!("grand_masters_chapel"));
+    faith_game.players[0].gold = 0.0;
+    faith_game.players[0].faith = 600.0;
+    assert!(ai.emergency_city_defense_purchase(&mut faith_game, 0, &plan));
+    assert!(
+        faith_game.players[0].faith < 600.0,
+        "Grand Master's Chapel emergency buy should spend Faith"
+    );
+
+    // 2. Legacy AI (`victory_planning == false`) leaves the Faith fallback off.
+    let mut legacy_game = game.clone();
+    legacy_game.map.tiles.get_mut(&plaza_site).unwrap().district = Some(plaza);
+    let lcity = legacy_game.cities.get_mut(&p0).unwrap();
+    lcity.districts.insert(plaza, plaza_site);
+    lcity.buildings.push(crate::name!("grand_masters_chapel"));
+    legacy_game.players[0].gold = 0.0;
+    legacy_game.players[0].faith = 600.0;
+    let mut legacy = AdvancedAi::legacy();
+    legacy.base.garrison_under_fire = true;
+    assert!(
+        !legacy.emergency_city_defense_purchase(&mut legacy_game, 0, &plan),
+        "AdvancedAi::legacy() must not enable Faith emergency fallback"
+    );
+
+    // 3. Without Faith, when city_damage >= 40 and the top-tier Archer is
+    //    unaffordable, buys an era-relevant Warrior fallback (20 >= max(18, 13))
+    //    — and refuses below-top-tier Gold fallback when city_damage < 40.
+    let mut gold_game = game.clone();
+    gold_game.players[0].techs.clear();
+    gold_game.players[0].techs.insert(crate::name!("archery"));
+    let archer_cost = gold_game
+        .unit_purchase_cost(0, p0, "archer", "gold")
+        .expect("archer is purchasable with gold");
+    let warrior_cost = gold_game
+        .unit_purchase_cost(0, p0, "warrior", "gold")
+        .expect("warrior is purchasable with gold");
+    assert!(warrior_cost + 5.0 < archer_cost);
+    gold_game.players[0].gold = warrior_cost + 2.0;
+    let mut light_damage = gold_game.clone();
+    light_damage.cities.get_mut(&p0).unwrap().hp = 180; // city_damage = 20 < 40
+    assert!(
+        !ai.emergency_city_defense_purchase(&mut light_damage, 0, &plan),
+        "below-top-tier Gold fallback must not fire when city_damage < 40"
+    );
+    assert!(
+        ai.emergency_city_defense_purchase(&mut gold_game, 0, &plan),
+        "critical city_damage >= 40 buys era-relevant fallback defender"
+    );
+}
+
+#[test]
+fn multi_front_siege_redirect_rescues_secondary_bleeding_city() {
+    let mut game = Game::new_full(2, 28, 18, 44_332, 250, 0, false);
+    for pid in 0..2 {
+        game.current = pid;
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(pid, &Action::FoundCity { unit: settler })
+            .unwrap();
+    }
+    game.current = 0;
+    game.at_war.insert((0, 1));
+    let c1 = game.player_city_ids(0)[0];
+    let c1_pos = game.cities[&c1].pos;
+    // Found a second friendly city at least 5 hexes away.
+    let c2_pos = game
+        .map
+        .tiles
+        .iter()
+        .find(|(&p, t)| {
+            !game.rules.is_water(t)
+                && t.terrain != "mountain"
+                && game.wdist(p, c1_pos) >= 5
+                && game.wdist(p, c1_pos) <= 8
+                && game.cities.values().all(|c| game.wdist(p, c.pos) >= 4)
+        })
+        .map(|(&p, _)| p)
+        .unwrap();
+    let c2 = game.found_city_for(0, c2_pos, None);
+    // Put both cities under active siege with >= 20 HP missing.
+    for cid in [c1, c2] {
+        let pos = game.cities[&cid].pos;
+        let enemy_pos = game
+            .nbrs(pos)
+            .into_iter()
+            .find(|p| {
+                !game.rules.is_water(&game.map.tiles[p])
+                    && game.map.tiles[p].terrain != "mountain"
+                    && game.city_at(*p).is_none()
+            })
+            .unwrap();
+        game.spawn_unit("warrior", 1, enemy_pos);
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.hp = CITY_MAX_HP - 40;
+        city.last_attacked = game.turn;
+        city.queue = vec![Item::Building {
+            building: crate::name!("granary"),
+        }];
+    }
+
+    let mut ai = AdvancedAi::new();
+    ai.base.garrison_under_fire = true;
+    let rescued = ai.redirect_unsafe_city_queue_for_defense(&mut game, 0, Some(c1));
+    assert!(rescued.is_some());
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    assert_ne!(
+        game.cities[&c1].queue.first(),
+        Some(&granary),
+        "primary bleeding city switches to defense"
+    );
+    assert_ne!(
+        game.cities[&c2].queue.first(),
+        Some(&granary),
+        "secondary bleeding city also switches to defense during multi-front siege"
+    );
+}
+
+#[test]
+fn live_emergency_defense_fallback_skips_siege_engines_and_preserves_sim_parity() {
+    let mut game = Game::new_full(2, 24, 16, 44_339, 250, 0, false);
+    let cid = found_test_city(&mut game, 0);
+    let catapult = Action::Buy {
+        city: cid,
+        unit: crate::name!("catapult"),
+        formation: 0,
+        currency: "gold".to_string(),
+    };
+    let archer = Action::Buy {
+        city: cid,
+        unit: crate::name!("archer"),
+        formation: 0,
+        currency: "gold".to_string(),
+    };
+    let purchases = vec![catapult.clone(), archer.clone()];
+
+    // Simulated boards (`host_observed.is_empty()`) remain bit-identical.
+    let sim = AdvancedAi::best_affordable_emergency_land_buy(&game, &purchases, cid, "gold", 20.0);
+    assert_eq!(
+        sim.map(|(_, item)| item),
+        Some(Item::Unit {
+            unit: crate::name!("catapult"),
+        }),
+        "empty host_observed preserves pre-fix simulated behavior"
+    );
+
+    // On live boards (`!host_observed.is_empty()`), siege engines (-17 CS vs
+    // land units, cannot move and fire) are excluded so emergency Gold/Faith
+    // buys a real ranged/melee defender instead.
+    let cpos = game.cities[&cid].pos;
+    game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([cpos]));
+    let live = AdvancedAi::best_affordable_emergency_land_buy(&game, &purchases, cid, "gold", 20.0);
+    assert_eq!(
+        live.map(|(_, item)| item),
+        Some(Item::Unit {
+            unit: crate::name!("archer"),
+        }),
+        "live emergency fallback picks Archer over Catapult"
+    );
+    assert!(
+        AdvancedAi::best_affordable_emergency_land_buy(&game, &[catapult], cid, "gold", 20.0)
+            .is_none(),
+        "live emergency fallback refuses a siege-only offer"
+    );
+
+    // Frozen rivals and legacy AI never enter the fallback path (`!plays_planning_rules()`).
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.plays_planning_rules());
+    assert!(!AdvancedAi::legacy().plays_planning_rules());
+}
+
+#[test]
+fn offensive_siege_support_stands_down_in_recovery_and_peace_with_frozen_parity() {
+    let mut game = Game::new_full(2, 24, 16, 71_019, 160, 0, false);
+    for pid in 0..2 {
+        game.current = pid;
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(pid, &Action::FoundCity { unit: settler })
+            .unwrap();
+    }
+    game.current = 0;
+    let home = game.player_city_ids(0)[0];
+    let target = game.player_city_ids(1)[0];
+    let pos = game.cities[&home].pos;
+    game.spawn_test_unit("artillery", 0, pos);
+    let warrior = game.spawn_test_unit("warrior", 0, pos);
+    game.spawn_test_unit("warrior", 0, pos);
+    game.units.get_mut(&warrior).unwrap().hp = 50;
+    game.cities.get_mut(&target).unwrap().buildings = vec![crate::name!("walls")];
+    game.cities.get_mut(&target).unwrap().wall_hp = 100;
+    game.players[0].techs.extend([
+        crate::name!("flight"),
+        crate::name!("computers"),
+        crate::name!("advanced_ballistics"),
+        crate::name!("sanitation"),
+    ]);
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.set_rival_rules_frozen();
+
+    // At peace in Science, idle siege artillery must not pull Balloons/Drones
+    // ahead of peacetime builds; frozen rival preserves pre-fix scoring.
+    let counts = ai.counts(&game, 0);
+    let peace_science = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: game.turn,
+    };
+    for unit in ["observation_balloon", "drone"] {
+        assert!(
+            ai.support_unit_value(&game, 0, home, unit, &peace_science, &counts) < -9_000.0,
+            "peacetime Science skips {unit}"
+        );
+        assert!(
+            frozen.support_unit_value(&game, 0, home, unit, &peace_science, &counts) > 0.0,
+            "frozen rival preserves peacetime {unit} score"
+        );
+    }
+
+    // At war in Recovery (even with a walled enemy city), offensive siege
+    // support stands down so real defenders and Spaceports are not displaced.
+    // Anti-air against enemy bombers and field medics remain eligible.
+    game.at_war.insert((0, 1));
+    game.spawn_test_unit("bomber", 1, game.cities[&target].pos);
+    let counts = ai.counts(&game, 0);
+    let recovery = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: Some(target),
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: game.turn,
+    };
+    for unit in [
+        "observation_balloon",
+        "drone",
+        "battering_ram",
+        "siege_tower",
+    ] {
+        assert!(
+            ai.support_unit_value(&game, 0, home, unit, &recovery, &counts) < -9_000.0,
+            "Recovery skips offensive siege support {unit}"
+        );
+        assert!(
+            frozen.support_unit_value(&game, 0, home, unit, &recovery, &counts) > 0.0,
+            "frozen rival preserves Recovery {unit} score"
+        );
+    }
+    assert!(
+        ai.support_unit_value(&game, 0, home, "anti_air_gun", &recovery, &counts) > 0.0,
+        "Recovery keeps defensive anti-air"
+    );
+    assert!(
+        ai.support_unit_value(&game, 0, home, "medic", &recovery, &counts) > 0.0,
+        "Recovery keeps field healing support"
+    );
+
+    // Conquest (and active wartime sieges outside Recovery) keep Balloons/Drones.
+    let conquest = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        ..recovery
+    };
+    assert!(ai.support_unit_value(&game, 0, home, "observation_balloon", &conquest, &counts) > 0.0);
+    assert!(
+        ai.support_unit_value(
+            &game,
+            0,
+            home,
+            "observation_balloon",
+            &peace_science,
+            &counts
+        ) > 0.0,
+        "active wartime siege against a walled enemy city outside Recovery still allows balloons"
+    );
+}

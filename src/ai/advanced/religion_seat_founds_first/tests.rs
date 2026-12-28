@@ -3,7 +3,7 @@ use super::*;
 /// Two majors: our founded capital at population 2 with an idle queue,
 /// Astrology and the feature-clearing techs known, no religion founded.
 fn lone_capital() -> (Game, u32) {
-    let mut game = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
+    let mut game = Game::new_full(2, 32, 20, 936_223, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()

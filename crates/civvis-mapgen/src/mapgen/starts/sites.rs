@@ -21,12 +21,16 @@ pub(super) const MINOR_TESTS: u8 = 4;
 /// `START_MIN_Y` and `START_MAX_Y`, the percent of the rows at each pole no
 /// major starts in. Every map script CIVVIS draws passes 15 for both, but for
 /// Highlands, which passes 5, and Tilted Axis, whose poles are not at its
-/// edges and which passes neither.
-fn polar_rows_percent(script: MapScript) -> i32 {
-    if script == MapScript::Highlands {
-        5
-    } else {
-        15
+/// edges and which passes neither (`None`).
+///
+/// `__GetValidAdjacent` answers no wherever both are zero for a major, so no
+/// plot of a Tilted Axis map passes it, and every start there is one that got
+/// as far as the test before.
+fn polar_rows_percent(script: MapScript) -> Option<i32> {
+    match script {
+        MapScript::Highlands => Some(5),
+        MapScript::TiltedAxis => None,
+        _ => Some(15),
     }
 }
 
@@ -51,7 +55,7 @@ pub(super) struct SiteTests<'a> {
     rules: &'a Rules,
     wm: &'a WorldMap,
     rows: Rows,
-    polar_rows_percent: i32,
+    polar_rows_percent: Option<i32>,
     /// [`is_a_water_map`], which lets more of the ring be sea.
     water_map: bool,
     /// The Start Position setting, which only a major's tests read.
@@ -108,9 +112,10 @@ impl<'a> SiteTests<'a> {
         tests.iter().take_while(|test| test()).count() as u8
     }
 
-    /// `__LuxuryBuffer`: a luxury within two plots.
+    /// `__LuxuryBuffer`: a luxury within two plots, as the script walks them
+    /// ([`script_square`]).
     pub(super) fn luxury_near(&self, pos: Pos) -> bool {
-        self.wm.disk(pos, 2).into_iter().any(|plot| {
+        script_square(self.wm, pos, 2).into_iter().any(|plot| {
             self.wm
                 .get(plot)
                 .and_then(|tile| tile.resource)
@@ -135,12 +140,11 @@ impl<'a> SiteTests<'a> {
     /// The first test of `__GetValidAdjacent`. The script counts rows from
     /// zero and refuses `y <= min` and `y > height - max`.
     pub(super) fn clear_of_the_poles(&self, pos: Pos) -> bool {
-        let rows = self.rows.count(self.wm);
-        let polar = if self.rows.plots_to_pole(pos).is_some() {
-            0
-        } else {
-            (rows * self.polar_rows_percent + 99) / 100
+        let Some(percent) = self.polar_rows_percent else {
+            return false;
         };
+        let rows = self.rows.count(self.wm);
+        let polar = (rows * percent + 99) / 100;
         let row = self.rows.row(self.wm, pos);
         row > polar && row <= rows - polar
     }
@@ -184,7 +188,7 @@ impl<'a> SiteTests<'a> {
     /// Legendary setting does not ask.
     pub(super) fn clear_of_wonders(&self, pos: Pos, floor: i32) -> bool {
         self.position == StartPosition::Legendary
-            || !self.wm.disk(pos, floor).into_iter().any(|plot| {
+            || !script_square(self.wm, pos, floor).into_iter().any(|plot| {
                 self.wm
                     .get(plot)
                     .and_then(|tile| tile.feature)
@@ -198,6 +202,29 @@ impl<'a> SiteTests<'a> {
             .resource
             .is_none_or(|resource| self.rules.resources[resource].class == "bonus")
     }
+}
+
+/// The plots a script's loop over `dx` and `dy` from `-radius` to `radius`
+/// reaches, west to east and in each column south to north.
+///
+/// The scripts call `Map.GetPlotXY` with the radius as a last argument it does
+/// not read, so nothing clips the square. On the slant of the game's hex axes
+/// it is 25 plots for 2 where a disk has 19, and its two sharp corners lie
+/// twice the radius away. Only `Map.GetPlotXYWithRangeCheck` keeps to the disk.
+/// A globe has no such axes and takes the disk.
+pub(super) fn script_square(wm: &WorldMap, centre: Pos, radius: i32) -> Vec<Pos> {
+    script_walk(wm, centre, -radius, radius)
+}
+
+/// [`script_square`] over a range that need not be the same both ways.
+pub(super) fn script_walk(wm: &WorldMap, centre: Pos, low: i32, high: i32) -> Vec<Pos> {
+    if wm.sphere().is_some() {
+        return wm.disk(centre, high.max(-low));
+    }
+    (low..=high)
+        .flat_map(|dx| (low..=high).map(move |dy| (centre.0 + dx, centre.1 + dy)))
+        .filter_map(|plot| wm.get(wm.folded(plot)).map(|tile| tile.pos))
+        .collect()
 }
 
 impl Ring {

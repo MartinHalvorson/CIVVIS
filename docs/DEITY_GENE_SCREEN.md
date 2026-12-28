@@ -30,16 +30,20 @@ definitions and flags.
 
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
-| `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
-| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --rival-victory-pace 480 --rival-statue 100:89-116 --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
-| `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
+| `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
+| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 700 --rival-statue 100:89-116 --assigned-lanes-stay --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
+| `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue` and `--assigned-lanes-stay`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
 
-Note on `rhai-5-live`: refitted on 2026-12-24 (war rate 800 and level, was 1200
-with an opening rush). A report says how its baseline compares with 36 live games
-under "Field v live games", and warns when the two part. See
-[`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md), "rivals that fight as hard as the live ones".
+Note on `rhai-5-live`: refitted on 2026-12-24 (war rate 800, then 560 in #9610,
+and level — no opening rush) and aligned on 2026-12-26 with `rhai-5-live-whole`'s
+calibrated rival yields and peace rate (`--rival-luxury-sales 60 --rival-live-yields
+--rival-peace-rate 65`, fixing turn-61..100 early Cartography/ocean contact drift
+from `4.23–4.31` rivals met by t100 down to `3.82`, vs live `3.72`). A report
+says how its baseline compares with 36 live games under "Field v live games", and
+warns when the two part. See [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md), "rivals
+that fight as hard as the live ones".
 
 Since later on 2026-12-24 (PR #9542) its chairs vote on World Leader one by one,
 as RHAI v5 does (`src/ai/advanced/diplomacy/host_world_leader.rs`). Before, they
@@ -70,7 +74,11 @@ win rates. Its rivals are those of #9754 on the yields live ones have
 and 478). The first fit left that switch out and had them make about twice as
 much, 583 and 814. Dearer space projects (`--rival-victory-pace`) then hold their
 finish to that of 29 live Deity games RHAI v5 won by Science (2026-12-12 to 12-24:
-mean turn 174, spread 15). Seats on the live rules, every victory open:
+mean turn 174, spread 15). On 2026-12-26 the chairs grew to the live city count
+(#10695, #10752) and the live wonder count (#10772) and launched sooner, at a
+mean turn 167 where the pass mark starts at 169, so the pace went from 480 to
+620 (#10786) and, once both had been played on the same maps, to 700 (#10793).
+Seats on the live rules, every victory open:
 
 | Settings | Games | Our wins | Our Diplomatic wins, median | Rivals' Science wins, mean | Rivals win by |
 |---|---:|---:|---|---:|---|
@@ -84,6 +92,12 @@ mean turn 174, spread 15). Seats on the live rules, every victory open:
 | **with `--rival-peace-rate 65` (the profile since #9826), those new maps** | **150** | **38%** | **turn 161** | **turn 177** | **Science 79, Diplomacy 10, Culture 2, Religion 2** |
 | the profile on main of 2026-12-25 04:00, the same maps | 150 | 26% | turn 160 | turn 173 | Science 92, Diplomacy 16, Religion 2, Culture 1 |
 | **with the live Congress rules (#9854), the same maps** | **150** | **31%** | **turn 155** | **turn 173** | **Science 83, Diplomacy 17, Religion 2, Culture 1** |
+| `8b76fdd595` of 2026-12-26 without the live era clock and Settler pace, maps 942000000+ | 200 | 46% | turn 157 | turn 172 | Science 95, Diplomacy 11, Religion 3 |
+| **with them (#10695), the same build and maps** | **200** | **52%** | **turn 152** | **turn 169** | **Science 77, Diplomacy 15, Religion 2, Culture 1** |
+| **with the pace walking a short chair's Settlers too (#10752), the same maps** | **200** | **44%** | **turn 153** | **turn 169** | **Science 96, Diplomacy 12, Religion 3** |
+| with the rivals' wonder pace too (#10772), the same maps | 200 | 38% | turn 153 | turn 167 | Science 107, Diplomacy 14, Religion 2 |
+| the same with `--rival-victory-pace 620` (#10786), the same maps | 200 | 48% | turn 153 | turn 171 | Science 84, Diplomacy 15, Religion 4 |
+| **the same with `--rival-victory-pace 700` (the profile since #10793), the same maps** | **200** | **52%** | **turn 153** | **turn 173** | **Science 75, Diplomacy 16, Religion 4, Culture 1** |
 | live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
 
 The pass marks were written before each simulated row from "pace 480, new maps" on was played:
@@ -118,6 +132,20 @@ What it does not get right:
   What is left is income: 5.4 Favor a turn at turn 111, live 6.8, mostly fewer
   city-states and a Diplomatic Quarter in half the games where all six live ones
   had it. Do not pool Diplomatic wins from before and after.
+- **The Mahabodhi Temple is raced as it is live** (2026-12-26). A rival has
+  finished it by turn 110 in 47% of 200 games and by turn 120 in 61%, live 51% and
+  63% of 14 offers, and our seat wins 17 of 40 races where it founded a religion,
+  live 6 of 13. No flag is needed. `python3 tools/mahabodhi_race.py --rows FILE`
+  checks a batch; [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) has the table.
+- **The world's eras turn on the live clock, and the rivals settle at the live
+  pace** (2026-12-26). The eras ran three or four turns late, and the World
+  Congress with them. Now the first Congress sits on turn 52 in 95% of 200
+  games (live 42 of 45) and the vote for a leader opens in the fourth Congress in
+  72% (live 21 of 31). Our seat wins on turn 152 or 153 in 56 of its 105 wins,
+  as live (5 of 7 on turn 152); before, in 12 of 91. No flag is needed.
+  Results from before are on another calendar: do not pool them.
+  `python3 tools/rhai_rival_size.py --rows FILE` checks a batch;
+  [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) has the table and what is still off.
 - **One set of 150 maps can be off by a lot.** On maps 936000000 to 149 main of
   2026-12-25 04:00 won 39 where that of 01:30 had won 57 (32 only with the older, 14
   only with the newer, z 2.7). On the next 150 maps both won 35%, with our seat alive
@@ -218,6 +246,9 @@ the mean). `tools/deity_gene_screen.py` guards against this in two ways:
    consistency (`confirmed-helps`, `confirmed-hurts`, `consistent-weak`,
    `sign-flip`, `partial-inert`, `inert`), per-block baseline summaries, and
    pooled paired metrics over all `K * N` maps.
+   `confirmed-helps` and `confirmed-hurts` need a pooled `helps` or `hurts`
+   with every block of that sign; a pooled lean with every block of one sign is
+   `consistent-weak` (see "What the labels are worth", below).
 2. **Shared-baseline butterfly-bias diagnostic (`butterfly_bias`):** evaluated
    automatically on shared-baseline runs in `arm - baseline` coordinates (so
    mixed drops and additions are oriented consistently against the shared
@@ -229,26 +260,74 @@ the mean). `tools/deity_gene_screen.py` guards against this in two ways:
    - independent block baselines drift apart by `|Welch z| >= 2.5` on a primary
      metric.
 
+## What the labels are worth (2026-12-26)
+
+**A rule that does nothing is called a help often enough that a label on a few
+hundred games decides little.** Measured on real games with an exact null: the
+1,200 paired games of #10574 (600 maps a shape, two builds), where for each map
+a coin decides which build is called ON, drawn 2,000 times at each size and
+read by this tool as two blocks:
+
+| Shape, pairs | pooled `helps` | pooled `leans-helps` | `confirmed-helps`, old rule | `confirmed-helps` now | wins ON - OFF, middle 90% of draws |
+|---|---|---|---|---|---|
+| `rhai-5-live-whole`, 2 x 48 | 8.7% | 6.9% | 12.8% | 6.7% | -7.3 to +8.3 points |
+| `rhai-5-live-whole`, 2 x 150 | 8.8% | 5.8% | 11.8% | 7.0% | -4.7 to +4.7 |
+| `rhai-5-live-whole`, 2 x 300 | 9.5% | 5.8% | 11.8% | 7.1% | -3.2 to +3.2 |
+| `rhai-5-live-science`, 2 x 48 | 6.0% | 11.1% | 14.2% | 5.2% | -6.2 to +6.2 |
+| `rhai-5-live-science`, 2 x 150 | 5.1% | 7.9% | 10.9% | 4.5% | -4.0 to +3.7 |
+| `rhai-5-live-science`, 2 x 300 | 4.7% | 8.4% | 11.1% | 3.9% | -2.7 to +2.7 |
+
+So on 96 games of one shape a rule that does nothing reads `helps` or
+`leans-helps` one time in six, and "+2 wins of 96" is well inside what chance
+gives. The rates do not fall with more games, because the labels are cuts of a
+z-score; what more games buy is that a rule which does help can reach them.
+A PR that looks at four shapes and a dozen readings and quotes the good ones
+will find a good one for most rules.
+
+**What that cost.** Nine PRs of 2026-12-26 each switched a rule on for our
+seats after such a test (48 to 416 games) that read as a gain; the gains they
+reported sum to about +20 and +13 points of wins on the two whole-game shapes.
+Played together against the build without them, on 600 fresh maps a shape, the
+45 lines they added are worth -0.9 points of wins (standard error 1.3; #10574,
+rows in the PR). Part of each small test's reading was also the rival chairs
+playing the new rule, which #10564 ended.
+
+**The rule that follows** is in `AGENTS.md` ("A rule goes on for our seats on a
+test that could have failed"): a new rule merges off behind its gene, and goes
+on when two blocks of at least 150 fresh maps read `confirmed-helps` on every
+whole-game shape where it changes a game. A rule that does nothing passes that
+on one shape one time in fifteen to twenty-five, and on both about one time in
+three hundred. Until this date `confirmed-helps` was also given
+to a pooled lean with both blocks of one sign, which a rule that does nothing
+shows one time in eight; it now needs a pooled `helps`. The check is forty
+lines of Python around `evaluate_multi_block_arm` and reads any two paired
+files; it is in the description of #10636.
+
 ## Usage
 
-**Build the program with `--profile ci`, not `--release`, for a test of under about 2,000 games:**
+**Build the program with `--profile games`, not `--release`, for a test of under about 2,000 games:**
 
 ```sh
-nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4
+nice -n 10 cargo build --profile games --features developer-tools --bin gene_screen --jobs 4
 ```
 
-It plays the same games. On 2026-12-25 every row of 45 whole `rhai-5-live-whole` games was
-identical, apart from the times. Both builds were made at `c414e0298b` with 8 jobs on an
-18-core Mac under load:
+It plays the same games as the other two builds. `games` is the gate's `ci` build without its
+debug assertions, and those are most of what `ci` lost to `--release`: against `ci` at one
+commit, twelve whole `rhai-5-live-whole` games took 8.8% fewer instructions and 7 to 13% less
+processor time (2026-12-26). Built side by side the two take as long: 324 s against 335 s from
+nothing, 141 s against 140 s after an edit. The first two columns were timed on 2026-12-25 at
+`c414e0298b`, with 8 jobs on an 18-core Mac under load:
 
-| | `--release` | `--profile ci` |
-| --- | ---: | ---: |
-| First build | 10 min 35 s | 2 min 54 s |
-| Build after an edit to one file | not timed; it starts over each time | 2 min 0 s |
-| Processor time for a game | 10.3 s | 11.7 s |
+| | `--release` | `--profile ci` | `--profile games` |
+| --- | ---: | ---: | ---: |
+| First build | 10 min 35 s | 2 min 54 s | as `ci` |
+| Build after an edit to one file | not timed; it starts over each time | 2 min 0 s | as `ci` |
+| Processor time for a game | 10.3 s | 11.7 s | about a tenth under `ci` |
 
-`--profile ci` also keeps the debug assertions on, so a rule that breaks one stops the test
-instead of playing on. Hosted games have a quick build of their own.
+Build with `--profile ci` to play a rule for the first time, to prove that a change plays the same
+games (`tools/compare_games.py`), or to replay a game that went wrong: a rule that breaks a debug
+assertion then stops the game instead of playing on. The gate's own tests always run with them.
+Hosted games have a quick build of their own.
 
 ```sh
 # List profiles and exact gene_screen flags
@@ -563,3 +642,101 @@ All deltas below are oriented **ON minus OFF** (`negative` = gene hurts when ON;
 | Bundle (`--without fog-yields-to-a-stranded-settler,score-seat-takes-what-pays,campaign-weighs-the-tourism-leader`) | `deity-no-diplo-religion` (2×48 = 96p) | `rhai-5-live` (2×64 = 128p) |
 |---|---|---|
 | **Shipped 3-tag live cut** (`deploy/live-force-on.txt` `435 → 432`; resolved `live` `624 → 621`; `[FORCED WORSE]` `4 → 2`) | **Comp z `+0.47` (`B0 +0.15 / B1 +0.37`, consistent 2/2, butterfly check clean; `36/96` chg):** Win `+1.0pp` (`2.1%→3.1%`, `z=+1.00`), Turn margin `+0.6t`, Score `+0.002x` (`+0.003x` B0, `+0.002x` B1), t100 Prod `+0.3` (`z=+1.05`; `+0.4` B0, `+0.2` B1), K/D `+0.31x` (`z=+1.15`), Alive t100 `100.0%` (`+0.0pp`) | **Comp z `+0.02` (`B0 -0.01 / B1 +1.00`; `7/128` chg):** Alive t80 `+0.0pp` (`81.2%`), Alive t100 `+0.0pp` (`53.9%`), Cities lost t100 `-0.02` (`2.68→2.66`, `z=-1.00`), t100 Prod `+0.5` (`37.2→37.7`, `z=+1.00`), **K/D `+0.03x [+0.00, +0.07]` (`z=+1.58`, `P=99.5%`)**, Turn margin `+0.0t` |
+
+---
+
+## Dated Snapshot — 2026-12-26 UTC (2-Block Screen of Remaining Live-List Drag, Silent `objective-board` Rules & `rhai-5-live` Contact Calibration)
+
+**A dated snapshot, not a live status; do not update by hand.**
+
+- **Date (UTC):** 2026-12-26 01:42–04:05 UTC
+- **Binary:** commit `ac6b73602a89` (from `b5954293a6`) · 838 screenable genes sha `8f31da657aa8` · binary sha `528db309c9f1` · pre-PR `live` (`DEPLOYMENT_GENOME ∪ deploy/live-force-on.txt`, `434` forced tags / `164` default-OFF) resolved active set `627` tags; shipped pruned `live` (`427` forced tags / `160` default-OFF) resolved active set `623` tags
+- **Constraints honored:**
+  - Zero operator-requested genes touched (`OPERATOR_REQUESTS` in `tools/genome_audit.py` preserved per `#9295`).
+  - Zero overlap with open PR `#8587` (`science-campus-and-library-pass-the-claims` untouched).
+  - Zero live-bridge-only or host-freeze-guard genes touched (`captives-come-home-2`, `formations-heed-refusals`, `own-column-is-not-a-refusal`, `mobilization-hears-the-declaration`, `foreign-site-buys-the-open-border`, `alliance-remembers-the-refusal`, `domination-specializes-earlier` verified in source and retained).
+
+### Part 1 — `rhai-5-live` Contact-Rate Calibration (`met_100`: `4.23–4.31` → `3.82` vs Live `3.72`)
+
+- **Root cause:** `rhai-5-live` (120t) had not received the `#9791` / `#9826` rival economy and peace flags (`--rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65`) carried by `rhai-5-live-whole`. Without `--rival-live-yields`, rival chairs generated ~2× live Production and >1.5× live Science (`docs/CHEAT_SCALE.md`), matching live contact through turn 60 (`met30 = 1.08`, `met60 = 2.28` vs live `1.0 / 2.2`) but rushing Cartography/ocean crossing in turns 61–100 (`met100 = 4.23–4.31`, `z = +2.65..+3.40`, flagged **off**).
+- **Fix:** Promoted `--rival-luxury-sales 60`, `--rival-live-yields`, and `--rival-peace-rate 65` into `RHAI_LIVE_ARGS` in `tools/deity_gene_screen.py` (leaving `rhai-5-live-whole` and `rhai-5-live-science` flag-for-flag identical).
+- **Verification across 4 disjoint 64-game blocks (`256` games: seeds `96700000`, `96800000`, `97300000`, `97400000`):** **5/5 `field_check` marks pass** with zero drift warnings:
+
+| `field_check` Mark | Live (36 games) | Pre-fix `rhai-5-live` (B0, n=64 / H16, n=128) | Refitted `rhai-5-live` (n=256 pooled) | Refitted z | Status |
+|---|---:|---:|---:|---:|---|
+| `wars_100` (wars opened on us by t100) | `1.970` | `2.312` / `2.453` | **`2.117`** | `+0.66` | PASS |
+| `war_by_45` (at war by t45) | `0.420` | `0.375` / `0.422` | **`0.422`** | `+0.02` | PASS |
+| `met_100` (rivals met by t100; t30/t60/t100) | `3.720` (`1.0/2.2/3.72`) | `4.234` / `4.312` (**off**, `z=+2.65..+3.40`) | **`3.816`** (`1.13/2.19/3.80` on 128p) | **`+0.57`** | **PASS (fixed)** |
+| `friends_90` (turns at peace as friends to t90) | `0.052` | `0.105` / `0.053` | **`0.074`** | `+0.96` | PASS |
+| `alive_100` (alive at t100) | `0.670` | `0.812` / `0.898` (**off**) | **`0.875`** (`0.859` fresh 128p) | `+2.48` | PASS |
+
+### Part 2 — Dedicated 2-Block Screens of `score-seat-fills-its-district-slots` & Silent `objective-board` Audit
+
+1. **`score-seat-fills-its-district-slots` (Prince `#751`, `-0.24%`, `P=22.7%`; formerly `-0.61%` `P=0.1%`):**
+   - **2P Duel (`deity-duel-domination`, `2×48 = 96` pairs, seeds `96100000`/`96200000`, `80/96` chg):** Comp z `+0.50` (`B0 +2.00 / B1 -1.29`), `Score ratio +0.008x (z=+1.32, P=91.0%)`, `Turn margin +2.2t (P=81.1%)`, `Cities lost -0.02`, `t100 Prod +0.9`.
+   - **6P Score target (`deity-no-diplo-religion --target-mix score`, `2×48 = 96` pairs, seeds `96300000`/`96400000`, `96/96` chg):** **Comp z `+0.63` (`B0 +0.94 / B1 +0.13`, consistent positive 2/2 blocks)**, **`Score ratio +0.028x [-0.002, +0.056] (z=+1.81, P=96.4%)`** (`+0.035x` B0 / `+0.020x` B1), **`Cities taken +0.04 (z=+1.42, P=93.2%)`**, `Turn margin +0.7t`.
+   - **Verdict:** **KEPT** (decisive Prince-vs-Deity inversion across both Score and Duel targets).
+2. **6 silent `objective-board`-gated genes (`tools/silent_genes.py`):**
+   - Source audit confirmed every non-test read of all 6 flags in both simulator and `civvis_orders` lies strictly inside `if self.objective_board` (`tactics.rs:701` → `board_rebuild_force_groups` → `assess_board_if_stale` → `assess_board`, plus `duel_capital_guard_post`'s early `!self.objective_board` guard), while `objective-board` is OFF everywhere (`rank=806`, `-0.38%`, `P=2.4%`).
+   - **PRUNED all 6 from `deploy/live-force-on.txt`:** 3 default-OFF deadwood tags (`duel-capital-keeps-the-guard`, `safe-capital-yields-the-falling-city`, `siege-force-keeps-its-members`) and 3 redundant default-ON deadwood pins (`camps-close-the-age-3`, `raiders-holding-a-settler-are-hunted`, `siege-rally-holds`). Zero silent genes remain added by `deploy/live-force-on.txt` or `deploy/lane-force-on/*.txt`.
+
+### Part 3 — Stage 1 $H_{16}$ Pre-Screen & Stage 2 Isolated 2-Block Paired Verdicts (ON minus OFF)
+
+- **Stage 1 ($H_{16}$ orthogonal foldover of 15 active negative default-OFF live tags):** `rhai-5-live` (`64` pairs, seeds `96500000..96500063`) and `deity-no-diplo-religion` (`48` pairs, seeds `96600000..96600047`). Strong positive Deity inversions kept immediately: `commercial-hub-and-traders` (`nodip Win +8.3pp z=+2.07`, `rhai +0.09`), `first-district-first` (`rhai Score +0.017x z=+2.38, Prod +8.0, K/D +1.00x`), `outgrown-hold-lets-the-first-campus-through` (`nodip Prod +9.2 z=+2.15, K/D +2.79x`), `war-economy` (`rhai Lost -0.20`), plus flat/split `science-threat-denial`, `chop-spares-the-worked-tile`, `war-in-hand-buys-the-gun-resource`, `religious-defence-scales`.
+- **Stage 2 (Isolated 2-block confirmation on `deity-no-diplo-religion` `2×48 = 96` pairs, seeds `96900000`/`97000000`, and refitted `rhai-5-live` `2×64 = 128` pairs, seeds `96700000`/`96800000`):**
+
+| Candidate Tag (Prince Rank / Diff / P) | `deity-no-diplo-religion` (2×48 = 96p) | `rhai-5-live` (2×64 = 128p) | Decision |
+|---|---|---|---|
+| `science-denial-trains-spies` (`#814`, `-0.42%`, `P=1.6%`) | `95/96` chg: **Comp z `-1.76` (`B0 -1.49 / B1 -0.96`, confirmed-hurts 2/2)**: **Win `-7.3pp [-14.6, -1.0]` (`z=-2.15`, `P=1.8%`)**, **TM `-8.5t` (`z=-1.95`)**, **t100 Prod `-0.8` (`z=-2.04`, `P=0.8%`)**, K/D `-0.64x` | `25/128` chg: **Comp z `-1.10` (`B0 -0.85 / B1 -0.93`, confirmed-hurts 2/2)**: Alive t80/t100 `+0.0pp`, Lost `+0.00`, Score `-0.001x (z=-1.10)`, Prod `-0.1` | **PRUNED** (4/4 blocks hurt; 0/96 duel impact; verified out-of-sample below) |
+| `builder-before-the-army-2` (`#771`, `-0.28%`, `P=6.4%`, `[FORCED WORSE]` vs `+0.18%` v1) | `55/96` chg: **Comp z `-1.36` (`B0 -0.68 / B1 -1.43`, confirmed-hurts 2/2)**: Win `-4.2pp (z=-1.65)`, TM `-4.9t`, t100 Prod `-3.7 (z=-1.72)` | `31/128` chg: **Comp z `-0.92` (`B0 -0.11 / B1 -1.32`, confirmed-hurts 2/2)**: Score `-0.004x (z=-1.90)`, Lost `+0.03`, Alive `+0.0pp` | **KEPT** (failed fresh out-of-sample head-to-head below: `-0.8pp` RHAI Alive t100, `-1.7` nodip Prod, `-2.7t` Duel TM) |
+| `saved-envoys-work-the-takeover` (`#831`, `-0.58%`, `P=3.1%`) | `96/96` chg: **Comp z `-0.89` (`B0 -0.54 / B1 -0.72`, confirmed-hurts 2/2)**: Win `-4.2pp (z=-1.65)`, TM `-5.7t (z=-1.58)` | `118/128` chg: **Comp z `+0.80` (`B0 +0.89 / B1 +0.26`, confirmed-helps 2/2)**: Alive t100 `+1.6pp` (both blocks), Cities lost `-0.10 (z=-1.45, P=93.2%)`, Prod `+1.2` | **KEPT** (helps `rhai-5-live` survival on 2/2 blocks) |
+| `wounded-ship-sails-on` (`#750`, `-0.24%`, `P=10.7%`) | `29/96` chg: **Comp z `+0.96` (`B0 +0.59 / B1 +0.70`, confirmed-helps 2/2)**: Win `+2.1pp`, **TM `+3.6t (z=+1.81, P=99.6%)`**, **Score `+0.005x (z=+1.83, P=97.5%)`** | Stage 1 $H_{16}$ foldover noise | **KEPT** (confirmed Prince-vs-Deity inversion on 2/2 `nodip` blocks) |
+| `band-plays-at-level-three` (`#815`, `-0.43%`, `P=1.3%`) | `52/96` chg: Comp z `-0.12` (`B0 +0.40 / B1 -0.96`, **sign-flip**) | Stage 1 $H_{16}$ `+0.07` (flat at t120) | **KEPT** (cross-block sign flip) |
+| `capital-campaign-router` (`#789`, `-0.32%`, `P=7.2%`) | `2/96` chg: Comp z `-0.47` (`B0 +0.00 / B1 -0.47`, partial-inert) | `1/128` chg: Comp z `-1.00` (`B0 +0.00 / B1 -1.00`, partial-inert); **`deity-duel-domination` (`2×48`): `+1.00` (`1/96` chg)** | **KEPT** (virtually inert `4/320`, leaned positive on Duel) |
+| `stranded-settler-leaves-the-corridor` (`#279`, `+0.14%`, `P=72.4%`) | `2/96` chg: Comp z `+0.53` (`B0 +1.00 / B1 -1.00`, sign-flip) | `1/128` chg: Comp z `+1.00` (`B0 +1.00 / B1 +0.00`, Alive t100 `+0.8pp`) | **KEPT** (helped RHAI & Prince positive) |
+
+### Part 4 — Fresh Out-of-Sample 2-Block Bundle Head-to-Head (`Pruned − Pre-PR live`)
+
+Tested on completely unseen seeds disjoint from Stage 1 and Stage 2 (`deity-no-diplo-religion` `97100000`/`97200000`, `rhai-5-live` `97300000`/`97400000`, `deity-duel-domination` `97500000`/`97600000`):
+
+| Candidate Bundle | `deity-no-diplo-religion` (fresh 2×48 = 96p) | `rhai-5-live` (fresh 2×64 = 128p; **5/5 `field_check` pass**) | `deity-duel-domination` (fresh 2×48 = 96p) | Decision |
+|---|---|---|---|---|
+| **Shipped 7-tag cut (`prune-spies-and-silent`):** drop `science-denial-trains-spies` + 6 silent `objective-board` tags (`deploy/live-force-on.txt` `434 → 427`; resolved `live` `627 → 623`) | **Comp z `+0.85` (`B0 +1.01 / B1 +0.29`, `confirmed-helps 2/2`, `94/96` chg):** Win `+1.0pp` (`6.2%→7.3%`), Turn margin `+1.6t`, Score `+0.002x`, **t100 Prod `+0.3 [+0.0, +0.7]` (`z=+1.77`, `P=99.7%`)**, Cities lost `+0.00`, K/D `+0.19x` (**4/4 blocks positive pooled w/ Stage 2: Win `+4.2pp`, TM `+5.1t`, Prod `+0.6`**) | **Comp z `+0.21` (`B0 -0.09 / B1 +0.28`, `21/128` chg):** **EXACT ZERO survival loss** (Alive t80 `93.0% +0.0pp`, Alive t100 `85.9% +0.0pp`, Cities lost `1.09 +0.00`), Score `+0.000x (z=+0.21)`, K/D `+0.04x` | **Provably `0/96` exact no-op** (Science off; `objective-board` off) | **SHIPPED** |
+| Rejected 8-tag cut (`+ -builder-before-the-army-2`) | Comp z `+0.44` (`B0 +0.06 / B1 +0.63`, `94/96` chg): Win `+1.0pp`, TM `+1.9t`, Score `+0.013x`, **t100 Prod `-1.7 (z=-0.84)`**, Cities lost `+0.02` | Comp z `+0.00` (`B0 -0.28 / B1 +0.73`, `50/128` chg): **Alive t100 `-0.8pp` (seed `97300054`)**, Cities lost `-0.05 (z=-1.51)`, Score `-0.001x`, t100 Prod `+1.0` | `50/96` chg: Comp z `-0.18` (`B0 -0.12 / B1 +0.08`), **TM `-2.7t (z=-1.08)`**, **t100 Prod `-1.7 (z=-1.19)`**, Score `-0.004x`, Cities lost `+0.02` | **REJECTED** (keep `builder-before-the-army-2`) |
+
+## What each live rule is worth at Deity (2026-12-26)
+
+A dated study; do not update it by hand. `python3 tools/codemap.py --gene TAG` prints a
+rule's row, and [the table](gene_screens/studies/2026-12-26-deity-live-list.json) has them all.
+
+**The games.** 6,560 whole games on `rhai-5-live-whole` at `9b24a6a815`, our seat on the
+Diplomatic path. A live seat there plays 626 rules; in each game each stayed on with
+probability 0.8. One regression reads all of them at once, on the win and on the mean of
+four standardised results (win, turn margin, score ratio, Production at turn 100).
+
+**What it says**
+
+- **The list as a whole helps.** With a random fifth of it missing the seat won 36.3%.
+  With all of it, it won 43.7% and 41.1% of two other sets of 820 maps.
+- **One rule stands out:** `unchosen-war-takes-the-first-peace`, +5.9 ± 1.5 points of win
+  rate (z 5.0). Self-play shows no effect of it (+0.05, z 0.7).
+- **No other rule can be told from chance.** The squares of the 626 z values add up to 695,
+  where chance gives 626 ± 35, and the rules' values in one half of the games barely agree
+  with those in the other half (correlation about 0.02). A typical rule is worth about half
+  a point or less.
+- **Taking out the rules that read worst did not help.** The 39 with z of -1.5 or less and
+  fewer wins (rules the operator asked for left aside), picked by a rule written down before
+  the games, were played against the whole list on 820 new maps: +1.2 ± 1.8 points of win
+  rate, and 3.8 less Production at turn 100 (z -3.2). The bar was +3 points and z 2, so all 39
+  stay.
+- **Self-play says something about its best rules only.** For the tenth of the rules that
+  did best in the newest 200,000 self-play games, a rule is worth +0.67 ± 0.20 points at
+  Deity on average. For the other nine tenths, self-play's number says nothing we can see
+  about Deity.
+
+**How to use it.** Read a single row as "no effect shown" below z 4: 599 rules were read
+together, so chance alone puts one past 3 in most such studies. A paired test
+that could see a rule worth half a point needs about 80,000 maps, two games each, so do not
+start one on a few hundred. Look for changes that could be worth 3 points or more: 1,600
+maps can see those. The 27 live rules that no simulated
+game reads (`tools/live_only_genes.json`) are left out of the table.

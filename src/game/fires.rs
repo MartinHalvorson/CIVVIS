@@ -40,7 +40,9 @@
 //! The `ChanceIncreasePerDegree` of 50 is `warming` in the data, as the
 //! storms' and floods' own values are.
 
+use super::disasters::DisasterTakes;
 use super::*;
+use crate::game::city::parks::is_unimproved;
 
 /// A burning tile turns burnt on its second turn (`Turn="2"`).
 const BURNING_TURNS: u32 = 2;
@@ -223,7 +225,8 @@ impl Game {
     }
 
     /// One burning turn on one tile: a buildable improvement is pillaged,
-    /// civilians die, every other unit loses 50 to 100 HP. Reinforced
+    /// civilians die unless they are of those that retreat, and every other
+    /// land unit loses 50 to 100 HP ([`Self::disaster_takes`]). Reinforced
     /// Materials spares the tile, as it does every disaster's
     /// (`disaster_immune`).
     fn scorch(&mut self, position: Pos, rng: &mut Rng) {
@@ -232,6 +235,7 @@ impl Game {
         }
         let pillage = self.map.get(position).is_some_and(|tile| {
             !tile.pillaged
+                && !is_unimproved(tile)
                 && tile.improvement.is_some_and(|improvement| {
                     self.rules
                         .improvements
@@ -250,13 +254,12 @@ impl Game {
                 continue;
             };
             let owner = unit.owner;
-            let civilian = self
-                .rules
-                .units
-                .get(unit.kind.as_str())
-                .is_some_and(|spec| spec.class == "civilian");
-            let hp = unit.hp - rng.randint(UNIT_DAMAGE.0, UNIT_DAMAGE.1);
-            if civilian || hp <= 0 {
+            let hp = match self.disaster_takes(unit.kind) {
+                DisasterTakes::Life => 0,
+                DisasterTakes::LandHealth => unit.hp - rng.randint(UNIT_DAMAGE.0, UNIT_DAMAGE.1),
+                DisasterTakes::ShipHealth | DisasterTakes::Nothing => continue,
+            };
+            if hp <= 0 {
                 self.tally_disaster_loss(owner, |losses| losses.units += 1);
                 self.remove_unit(unit_id);
             } else {

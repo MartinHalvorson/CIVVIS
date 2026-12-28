@@ -60,7 +60,7 @@
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -1778,7 +1778,7 @@ pub fn sphere(frequency: i32) -> Arc<Sphere> {
 
 /// The lattice of a solid at a given frequency, built once and shared.
 pub fn lattice(solid: Solid, frequency: i32) -> Arc<Sphere> {
-    type Built = HashMap<(Solid, i32), Arc<Sphere>>;
+    type Built = FastMap<(Solid, i32), Arc<Sphere>>;
     static BUILT: RwLock<Option<Built>> = RwLock::new(None);
     let key = (solid, frequency);
     {
@@ -1789,13 +1789,13 @@ pub fn lattice(solid: Solid, frequency: i32) -> Arc<Sphere> {
     }
     let made = Arc::new(build_solid(solid, frequency));
     let mut guard = BUILT.write().unwrap();
-    let built = guard.get_or_insert_with(HashMap::new);
+    let built = guard.get_or_insert_with(FastMap::default);
     Arc::clone(built.entry(key).or_insert(made))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashSet, VecDeque};
+    use std::collections::{HashMap, HashSet, VecDeque};
     use std::hint::black_box;
     use std::time::Instant;
 

@@ -1,0 +1,144 @@
+use super::*;
+use crate::game::VictoryConditions;
+use crate::setup::GameSpeed;
+use crate::strategies::{announce, find, line_up};
+use VictoryTarget::{Culture, Diplomacy, Religion};
+
+const EVERY: &str = "science,culture,religious,diplomatic,domination,score";
+
+fn lobby(majors: usize, difficulty: &str, victories: &str) -> Game {
+    let mut g = Game::new_full(majors, 60, 40, 612_028, 250, 0, false);
+    g.game_speed = GameSpeed::Online;
+    for player in g.players.iter_mut().take(majors) {
+        player.civ = "Rome".to_string();
+    }
+    g.difficulty = difficulty.to_string();
+    g.victory_conditions = VictoryConditions::parse(victories).unwrap();
+    g
+}
+
+/// The seat of the first name in `line`, once it has read the others and chosen.
+/// A name that is not of the roster is somebody nobody knows.
+fn seated(g: &Game, line: &str, pid: usize) -> AdvancedAi {
+    let rows: Vec<_> = line.split(',').map(find).collect();
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    ai.read_the_line_up(&line_up(&rows));
+    ai.choose_early_victory(g, pid);
+    ai
+}
+
+fn opening(g: &Game, line: &str, pid: usize) -> Option<VictoryTarget> {
+    seated(g, line, pid).victory_target()
+}
+
+#[test]
+fn a_free_seat_takes_the_race_the_named_players_left() {
+    let six = lobby(6, "prince", EVERY);
+    for (line, expected) in [
+        ("jack,holy,tourist,siege,moonshot,foundry", Diplomacy),
+        ("jack,swing,tourist,siege,moonshot,foundry", Religion),
+        // Both taken: a second seat on Diplomacy.
+        ("jack,swing,holy,siege,moonshot,foundry", Diplomacy),
+        // The last free seat chooses first.
+        ("jack,swing,tourist,siege,moonshot,forward", Diplomacy),
+        ("jack,swing,holy,siege,moonshot,forward", Culture),
+    ] {
+        assert_eq!(opening(&six, line, 0), Some(expected), "{line}");
+    }
+    let four = lobby(4, "prince", EVERY);
+    for (line, expected) in [
+        ("jack,holy,tourist,siege", Diplomacy),
+        ("jack,swing,tourist,siege", Religion),
+        ("jack,swing,holy,siege", Culture),
+    ] {
+        assert_eq!(opening(&four, line, 0), Some(expected), "{line}");
+    }
+}
+
+#[test]
+fn it_stays_in_a_religion_it_has_to_itself() {
+    let g = lobby(6, "prince", EVERY);
+    let line = "jack,swing,tourist,siege,moonshot,foundry";
+    assert!(!seated(&g, line, 0).chose_its_lane, "as HolyRoller does");
+    let line = "jack,holy,tourist,siege,moonshot,foundry";
+    assert!(seated(&g, line, 0).chose_its_lane);
+}
+
+#[test]
+fn a_line_up_without_such_a_player_changes_nothing() {
+    let split = |g: &Game, line: &str, why: &str| {
+        let majors = line.split(',').count();
+        for pid in 0..majors {
+            assert_eq!(
+                opening(g, line, pid),
+                AdvancedAi::split_opening(g, pid, majors),
+                "{why}, seat {pid}"
+            );
+        }
+    };
+    let six = lobby(6, "prince", EVERY);
+    split(&six, "jack,forward,jack,jack,forward,jack", "all free");
+    split(&six, "jack,tourist,jack,siege,foundry,moonshot", "others");
+    let closed = lobby(6, "prince", "science,culture,religious,domination,score");
+    split(&closed, "jack,swing,holy,jack,jack,jack", "no Congress");
+}
+
+#[test]
+fn in_a_person_s_chair_it_plays_for_diplomacy() {
+    for (majors, line) in [
+        (3, "jack,person,civ6:deity"),
+        (4, "jack,tourist,siege,civ6:deity"),
+        (6, "civ6:deity,jack,tourist,siege,holy,foundry"),
+    ] {
+        let mut g = lobby(majors, "deity", EVERY);
+        let pid = line.split(',').position(|name| name == "jack").unwrap();
+        g.human_seats = [pid].into();
+        assert_eq!(opening(&g, line, pid), Some(Diplomacy), "{line}");
+        // Nobody said who sits where, as when a person hands a game over.
+        assert_eq!(opening(&g, "", pid), Some(Diplomacy), "{line}, unread");
+        g.victory_conditions =
+            VictoryConditions::parse("science,culture,religious,domination,score").unwrap();
+        assert_eq!(
+            opening(&g, line, pid),
+            AdvancedAi::split_opening(&g, pid, majors)
+        );
+    }
+}
+
+#[test]
+fn the_seats_of_a_table_are_told() {
+    let rows: Vec<_> = ["swing", "jack", "person"].map(find).into();
+    let told = line_up(&rows);
+    assert_eq!(
+        told,
+        [
+            SeatPlan::PlaysFor(Diplomacy),
+            SeatPlan::Free,
+            SeatPlan::Unknown
+        ]
+    );
+    assert_eq!(
+        line_up(&[find("foundry"), find("stock")]),
+        [SeatPlan::Unknown; 2]
+    );
+    // Through the box each seat is held in.
+    let mut agents: Vec<Box<dyn Ai + Send>> = vec![Box::new(Listener::default())];
+    announce(&rows, &mut agents);
+    assert_eq!(agents[0].strategy_label(), Some("told"));
+}
+
+#[derive(Default)]
+struct Listener(bool);
+
+impl Ai for Listener {
+    fn take_turn(&mut self, _: &mut Game, _: usize) {}
+
+    fn read_the_line_up(&mut self, line_up: &[SeatPlan]) {
+        self.0 = line_up.len() == 3;
+    }
+
+    fn strategy_label(&self) -> Option<&'static str> {
+        self.0.then_some("told")
+    }
+}

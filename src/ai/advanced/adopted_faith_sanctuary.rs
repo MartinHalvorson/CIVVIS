@@ -209,9 +209,12 @@ impl AdvancedAi {
             return false;
         }
         match head {
-            Item::Unit { .. } | Item::Formation { .. } => {
-                Self::active_queue_answers_siege(g, head)
-                    && self.base.besieged_city_item(g, pid, cid).is_some()
+            Item::Unit { unit } | Item::Formation { unit, .. } => {
+                (Self::active_queue_answers_siege(g, head)
+                    && self.base.besieged_city_item(g, pid, cid).is_some())
+                    || (self.plays_planning_rules()
+                        && g.at_war_with_a_major(pid)
+                        && g.rules.units[unit].class == "military")
             }
             Item::District { .. } => g.item_invested_production(cid, head) > 0.0,
             _ => Self::active_queue_answers_siege(g, head),

@@ -88,7 +88,7 @@ fn changes(journal: &Journal) -> Vec<Thought> {
 fn off_is_a_no_op() {
     let (mut g, mut ai, settler, site, journal) = committed(false);
     assert_eq!(ai.named_site_key(&g, settler), None);
-    std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     let near = land_neighbour(&g, site);
     g.map.tiles.get_mut(&near).unwrap().terrain = crate::name!("unknown");
     g.map.tiles.get_mut(&near).unwrap().assumed_traversable = true;
@@ -234,7 +234,7 @@ fn the_stall_limit_drop_is_named() {
 #[test]
 fn an_unseen_plot_is_not_named() {
     let (mut g, settler, _) = board();
-    Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     // Mark the site the plain agent would name unseen, the way the live
     // mirror carries a frontier plot; its ring stays revealed.
     let off = agent(false);

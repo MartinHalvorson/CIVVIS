@@ -351,3 +351,392 @@ fn a_paid_one_turn_native_shooter_keeps_the_confirmed_defensive_queue() {
     g.remove_unit(attacker);
     assert!(claim(&mut g).is_none(), "a safe queue is free to change");
 }
+
+/// Series 3 Game 5 p3 Gaul t198 Bibrax: `claim_recovery_breach_defender` queued
+/// a 3-turn `crossbowman` (strength 40) while `bombard` (55) was trainable in
+/// the same city, so `advanced_production` immediately vetoed the crossbowman
+/// at `-2000` and replaced it with a `knight` on the same frame. Skip shooters
+/// the governor would immediately veto so the single recovery claim flows to a
+/// city whose shooter will stick, while frozen rival and legacy seats keep
+/// pre-fix behavior.
+#[test]
+fn recovery_breach_defender_skips_obsolete_shooter_and_routes_to_other_city() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let other = g.found_city_for(0, at(12, 8), None);
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.game_speed = crate::setup::GameSpeed::Quick;
+    let crossbowman = Item::Unit {
+        unit: name!("crossbowman"),
+    };
+    let bombard = Item::Unit {
+        unit: name!("bombard"),
+    };
+    g.players[0].techs.insert(name!("machinery"));
+    g.players[0].techs.insert(name!("metal_casting"));
+    g.players[0]
+        .strategic_resources
+        .insert(name!("niter"), 40.0);
+    g.spawn_test_unit("warrior", 1, at(6, 9));
+    g.spawn_test_unit("warrior", 1, at(12, 10));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    {
+        let menu = Arc::make_mut(&mut g.host_buildable);
+        let home_menu = menu.entry(home).or_default();
+        home_menu.insert(
+            Game::production_block_key(&crossbowman),
+            crate::game::HostMenuEntry {
+                cost: Some(120.0),
+                turns: Some(3.0),
+            },
+        );
+        home_menu.insert(
+            Game::production_block_key(&bombard),
+            crate::game::HostMenuEntry {
+                cost: Some(187.0),
+                turns: Some(5.0),
+            },
+        );
+        menu.entry(other).or_default().insert(
+            Game::production_block_key(&crossbowman),
+            crate::game::HostMenuEntry {
+                cost: Some(120.0),
+                turns: Some(3.0),
+            },
+        );
+    }
+    g.board_written();
+
+    assert!(g.can_train(0, home)(name!("bombard")));
+    assert!(!g.can_train(0, other)(name!("bombard")));
+
+    let live = ai(true);
+    assert_eq!(
+        live.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((other, crossbowman.clone())),
+        "planning seat skips home's -2000-vetoed crossbowman and routes the claim to other"
+    );
+    assert!(g.cities[&home].queue.is_empty());
+    assert_eq!(g.cities[&other].queue.first(), Some(&crossbowman));
+
+    g.cities.get_mut(&other).unwrap().queue.clear();
+    let mut frozen = ai(true);
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((home, crossbowman.clone())),
+        "frozen rival chair preserves pre-fix selection"
+    );
+
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_recovery_holds_the_muster();
+    assert_eq!(
+        legacy.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((home, crossbowman)),
+        "legacy controller preserves pre-fix selection"
+    );
+}
+
+/// Series 3 Game 5 p3 Gaul t199 Lutetia: `claim_recovery_breach_defender`
+/// queued a 3-turn `crossbowman` even though `Lutetia` had damaged walls and
+/// could immediately run 1-turn `repair_outer_defenses` (worth 122), which
+/// `advanced_production` overwrote on the same frame. Spare cities needing an
+/// urgent defensive repair so the recovery defender claim goes to another
+/// threatened city, while frozen rival and legacy seats keep pre-fix parity.
+#[test]
+fn recovery_breach_defender_spares_repair_outer_defenses_and_routes_to_other_city() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let other = g.found_city_for(0, at(12, 8), None);
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    let repair_walls = Item::Project {
+        project: name!("repair_outer_defenses"),
+    };
+    g.players[0].techs.insert(name!("archery"));
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .buildings
+        .push(name!("walls"));
+    g.cities.get_mut(&home).unwrap().wall_hp = 50;
+    g.spawn_test_unit("warrior", 1, at(6, 9));
+    g.spawn_test_unit("warrior", 1, at(12, 10));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    {
+        let menu = Arc::make_mut(&mut g.host_buildable);
+        let home_menu = menu.entry(home).or_default();
+        home_menu.insert(
+            Game::production_block_key(&archer),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(2.0),
+            },
+        );
+        home_menu.insert(
+            Game::production_block_key(&repair_walls),
+            crate::game::HostMenuEntry {
+                cost: Some(0.0),
+                turns: Some(1.0),
+            },
+        );
+        menu.entry(other).or_default().insert(
+            Game::production_block_key(&archer),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(2.0),
+            },
+        );
+    }
+    g.board_written();
+
+    assert!(g.can_produce(0, home, &repair_walls));
+
+    let live = ai(true);
+    assert_eq!(
+        live.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((other, archer.clone())),
+        "planning seat spares home's damaged walls for repair_outer_defenses and routes to other"
+    );
+    assert!(g.cities[&home].queue.is_empty());
+    assert_eq!(g.cities[&other].queue.first(), Some(&archer));
+
+    g.cities.get_mut(&other).unwrap().queue.clear();
+    let mut frozen = ai(true);
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((home, archer.clone())),
+        "frozen rival chair preserves pre-fix selection"
+    );
+
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_recovery_holds_the_muster();
+    assert_eq!(
+        legacy.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((home, archer)),
+        "legacy controller preserves pre-fix selection"
+    );
+}
+
+/// Series 3 Game 6 p2 Khmer t122 Angkor Wat: `claim_recovery_breach_defender`
+/// queued a 3-turn `crossbowman` even though `Angkor Wat` stood at full health
+/// with no imminent attack and a 1-turn paused `aqueduct` (`53/73` banked), so
+/// `claim_paused_district_finishes` switched to the `aqueduct` and
+/// `reapply_confirmed_defense_queue` immediately reverted it back to
+/// `crossbowman` on the same turn. Spare cities eligible for
+/// `paused-district-finishes` and route the recovery defender to another
+/// threatened city, keeping frozen rival and legacy seats bit-identical.
+#[test]
+fn recovery_breach_defender_spares_paused_district_finish_and_preserves_parity() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let other = g.found_city_for(0, at(12, 8), None);
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    g.players[0]
+        .techs
+        .extend([name!("archery"), name!("writing")]);
+    let site = g
+        .district_sites(home, name!("campus"))
+        .into_iter()
+        .next()
+        .expect("fixture: home has a Campus site");
+    let campus = Item::District {
+        district: name!("campus"),
+        pos: site,
+    };
+    g.apply(
+        0,
+        &Action::Produce {
+            city: home,
+            item: campus.clone(),
+        },
+    )
+    .unwrap();
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    g.spawn_test_unit("scout", 0, at(5, 8));
+    g.spawn_test_unit("scout", 0, at(13, 8));
+    g.spawn_test_unit("warrior", 1, at(3, 8));
+    g.spawn_test_unit("warrior", 1, at(15, 8));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    {
+        let menu = Arc::make_mut(&mut g.host_buildable);
+        let home_menu = menu.entry(home).or_default();
+        home_menu.insert(
+            Game::production_block_key(&campus),
+            crate::game::HostMenuEntry {
+                cost: Some(80.0),
+                turns: Some(1.0),
+            },
+        );
+        home_menu.insert(
+            Game::production_block_key(&archer),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(2.0),
+            },
+        );
+        menu.entry(other).or_default().insert(
+            Game::production_block_key(&archer),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(2.0),
+            },
+        );
+    }
+    g.board_written();
+
+    let mut live = ai(true);
+    live.enable_paused_district_finishes();
+    assert!(
+        live.paused_district_finish_item(&g, 0, home).is_some(),
+        "fixture: undamaged home with no imminent attack qualifies for paused-district-finishes"
+    );
+    let claim = live.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert_eq!(
+        claim,
+        Some((other, archer.clone())),
+        "planning seat spares home for paused-district-finishes and routes defender to other"
+    );
+    live.claim_paused_district_finishes(&mut g, 0);
+    live.reapply_confirmed_defense_queue(&mut g, 0, claim.as_ref());
+    assert_eq!(g.cities[&home].queue.first(), Some(&campus));
+    assert_eq!(g.cities[&other].queue.first(), Some(&archer));
+
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    g.cities.get_mut(&other).unwrap().queue.clear();
+    let mut frozen = ai(true);
+    frozen.enable_paused_district_finishes();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((home, archer.clone())),
+        "frozen rival chair preserves pre-fix selection"
+    );
+
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_recovery_holds_the_muster();
+    legacy.enable_paused_district_finishes();
+    assert!(!legacy.plays_planning_rules());
+    assert_eq!(
+        legacy.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((home, archer)),
+        "legacy controller preserves pre-fix selection"
+    );
+}
+
+/// Recovery does not call off a siege whose train has invested the city, so
+/// its Rams and its guns stay on offer. With no such siege they do not.
+#[test]
+fn a_siege_that_goes_on_is_still_supplied() {
+    let (mut g, target) = board();
+    let city = g.cities.get_mut(&target).unwrap();
+    city.buildings = vec![name!("walls")];
+    city.wall_hp = 100;
+    g.board_written();
+    let home = g.city_at(at(6, 8)).expect("our capital");
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
+    let counts = ai.counts(&g, 0);
+    let on_offer = |ai: &AdvancedAi| {
+        let goes_on = ai.a_siege_goes_on(&g, 0);
+        let ram = ai.support_unit_value(&g, 0, home, "battering_ram", &recovery, &counts);
+        let no_gun =
+            AdvancedAi::land_siege_production_vetoed(&recovery, &counts, 1, false, false, goes_on);
+        (ram > 0.0, !no_gun)
+    };
+
+    assert_eq!(on_offer(&ai), (false, false));
+    ai.sieges.insert(target, siege_at(SiegeStage::Stage, 100));
+    assert_eq!(on_offer(&ai), (false, false), "a muster is held");
+    for stage in [SiegeStage::Invest, SiegeStage::Reduce, SiegeStage::Take] {
+        ai.sieges.insert(target, siege_at(stage, 100));
+        assert_eq!(on_offer(&ai), (true, true), "{stage:?}");
+    }
+
+    // Peace leaves nothing to supply.
+    g.at_war.clear();
+    assert!(!ai.a_siege_goes_on(&g, 0));
+}
+
+#[test]
+fn recovery_breach_defender_stops_spamming_shooters_when_saturated_unless_damaged_or_outgunned() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let other = g.found_city_for(0, at(13, 8), None);
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    g.players[0].techs.insert(name!("archery"));
+    // Add a 3rd Archer beside `home` (board() already placed 2 Archers near home),
+    // with only one enemy Warrior near each city.
+    g.spawn_test_unit("archer", 0, at(6, 7));
+    g.spawn_test_unit("warrior", 1, at(6, 10));
+    g.spawn_test_unit("warrior", 1, at(13, 10));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    {
+        let menu = Arc::make_mut(&mut g.host_buildable);
+        for cid in [home, other] {
+            menu.entry(cid).or_default().insert(
+                Game::production_block_key(&archer),
+                crate::game::HostMenuEntry {
+                    cost: Some(25.0),
+                    turns: Some(2.0),
+                },
+            );
+        }
+    }
+    g.board_written();
+
+    let live = ai(true);
+    assert_eq!(
+        live.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((other, archer.clone())),
+        "saturated undamaged home (3 local shooters outgunning 1 Warrior) yields claim to undefended other"
+    );
+    assert!(g.cities[&home].queue.is_empty());
+
+    // Damaged home overrides local saturation and immediately queues a defender.
+    let mut damaged = g.clone();
+    damaged.cities.get_mut(&other).unwrap().queue.clear();
+    damaged.cities.get_mut(&home).unwrap().hp = 120;
+    assert_eq!(
+        live.claim_recovery_breach_defender(&mut damaged, 0, &recovery, Some(home)),
+        Some((home, archer.clone())),
+        "damaged city still receives an emergency shooter"
+    );
+
+    // Empire-wide saturation: 6+ shooters on a 2-city empire stops queueing on
+    // an undamaged city that already holds local strength parity.
+    let mut saturated = g.clone();
+    saturated.cities.get_mut(&other).unwrap().queue.clear();
+    for pos in [at(5, 7), at(5, 8), at(5, 9), at(13, 7)] {
+        saturated.spawn_test_unit("archer", 0, pos);
+    }
+    assert_eq!(
+        live.claim_recovery_breach_defender(&mut saturated, 0, &recovery, None),
+        None,
+        "empire at 7 shooters with local parity stops queueing additional recovery shooters"
+    );
+
+    // Frozen rival chair preserves legacy uncapped selection.
+    let mut frozen = ai(true);
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.claim_recovery_breach_defender(&mut saturated, 0, &recovery, None),
+        Some((home, archer)),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}

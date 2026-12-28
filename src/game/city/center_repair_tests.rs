@@ -45,6 +45,7 @@ fn repairs(game: &Game, pid: usize, cid: u32) -> Vec<Item> {
 #[test]
 fn a_conquered_city_can_repair_its_center_buildings() {
     let (mut game, _, taken) = two_capitals(81_001);
+    game.players[0].techs.insert(crate::name!("pottery"));
     give(&mut game, taken, "monument");
     give(&mut game, taken, "granary");
     let center = game.cities[&taken].pos;
@@ -59,13 +60,16 @@ fn a_conquered_city_can_repair_its_center_buildings() {
     );
     assert_eq!(offered.len(), 2, "and nothing else: {offered:?}");
 
-    // A quarter of the building, as the host quotes it.
+    // A quarter of the building, in whole numbers and rounded up.
     let monument = Item::Building {
         building: crate::name!("monument"),
     };
-    let share = game.item_cost_for_city(0, taken, &wanted[1])
-        / game.item_cost_for_city(0, taken, &monument);
-    assert!((share - 0.25).abs() < 1e-9, "{share}");
+    let whole = game.item_cost_for_city(0, taken, &monument);
+    let asked = game.item_cost_for_city(0, taken, &wanted[1]);
+    assert_eq!(asked, (whole / 4.0).ceil());
+    game.game_speed = GameSpeed::Online;
+    assert_eq!(game.item_cost_for_city(0, taken, &monument), 30.0);
+    assert_eq!(game.item_cost_for_city(0, taken, &wanted[1]), 8.0);
 
     assert!(game.complete_item(0, taken, &wanted[1]));
     assert_eq!(repairs(&game, 0, taken), [repair("granary", center)]);
@@ -157,4 +161,106 @@ fn a_ruined_palace_does_not_go_with_the_city() {
     assert_eq!(game.cities[&theirs].owner, 0);
     assert!(game.cities[&theirs].ruined.is_empty());
     assert!(game.city_has_palace(&game.cities[&ours]));
+}
+
+/// The menu has a pillaged district at the price it was placed at, whatever a new one
+/// costs by now.
+#[test]
+fn a_district_is_repaired_at_a_quarter_of_the_price_it_was_placed_at() {
+    let (mut game, ours, _) = two_capitals(81_011);
+    game.game_speed = GameSpeed::Online;
+    let campus = crate::name!("campus");
+    let center = game.cities[&ours].pos;
+    let pos = game.map.neighbors(center)[0];
+    let foundation = crate::world::DistrictFoundation {
+        district: campus,
+        cost: 41.0,
+    };
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.owner_city = Some(ours);
+    tile.district_foundation = Some(foundation);
+    let placed = Item::District {
+        district: campus,
+        pos,
+    };
+    assert!(game.complete_item(0, ours, &placed));
+    assert_eq!(game.cities[&ours].district_prices, [(campus, 41.0)]);
+
+    game.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+    let mend = repair("district", pos);
+    // Forty-one, of which thirty are done.
+    assert_eq!(game.item_cost_for_city(0, ours, &mend), 11.0);
+    let techs: Vec<Name> = game.rules.techs.keys().copied().collect();
+    game.players[0].techs.extend(techs);
+    assert_eq!(game.item_cost_for_city(0, ours, &mend), 11.0);
+
+    // A save from before the prices were kept has the bare price: 27 on Online.
+    game.cities.get_mut(&ours).unwrap().district_prices.clear();
+    assert_eq!(game.item_cost_for_city(0, ours, &mend), 7.0);
+}
+
+/// 836 logged offers of two games, and thousands more: a city with a Neighborhood asks
+/// for its next one what the first was placed at, until the sea has taken them all.
+#[test]
+fn the_next_neighborhood_costs_what_the_first_did() {
+    let (mut game, ours, _) = two_capitals(81_012);
+    game.game_speed = GameSpeed::Online;
+    let neighborhood = crate::name!("neighborhood");
+    let around = game.map.neighbors(game.cities[&ours].pos);
+    let [first, second] = [around[0], around[1]];
+    let at = |pos: Pos| Item::District {
+        district: neighborhood,
+        pos,
+    };
+    let early = game.item_cost_for_city(0, ours, &at(first));
+    for pos in [first, second] {
+        game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(ours);
+    }
+    let foundation = crate::world::DistrictFoundation {
+        district: neighborhood,
+        cost: early,
+    };
+    game.map.tiles.get_mut(&first).unwrap().district_foundation = Some(foundation);
+    assert!(game.complete_item(0, ours, &at(first)));
+
+    let techs: Vec<Name> = game.rules.techs.keys().copied().collect();
+    game.players[0].techs.extend(techs);
+    assert_eq!(game.item_cost_for_city(0, ours, &at(second)), early);
+    // The second one, and its repair, are at that price too.
+    let city = game.cities.get_mut(&ours).unwrap();
+    city.districts.insert(neighborhood, second);
+    let tile = game.map.tiles.get_mut(&second).unwrap();
+    tile.district = Some(neighborhood);
+    tile.pillaged = true;
+    let mend = game.item_cost_for_city(0, ours, &repair("district", second));
+    assert_eq!(mend, early - (early * 0.75).floor());
+
+    // With both gone the city pays today's price again.
+    let city = game.cities.get_mut(&ours).unwrap();
+    city.districts.remove(neighborhood);
+    let today = game.item_cost_for_city(0, ours, &at(second));
+    assert!(today > early, "{today} {early}");
+}
+
+/// A city taken with its Neighborhood keeps the former owner's price for the next one.
+#[test]
+fn a_taken_mbanza_leaves_its_price_to_the_neighborhood() {
+    let (mut game, _, theirs) = two_capitals(81_013);
+    game.game_speed = GameSpeed::Online;
+    game.players[1].civ = "Kongo".into();
+    let [mbanza, neighborhood] = [crate::name!("mbanza"), crate::name!("neighborhood")];
+    let around = game.map.neighbors(game.cities[&theirs].pos);
+    let city = game.cities.get_mut(&theirs).unwrap();
+    city.districts.insert(mbanza, around[0]);
+    city.district_prices = vec![(mbanza, 77.0)];
+    game.map.tiles.get_mut(&around[0]).unwrap().district = Some(mbanza);
+    game.transfer_city(theirs, 0, true);
+    let city = &game.cities[&theirs];
+    assert_eq!(city.districts.positions(neighborhood), [around[0]]);
+    assert_eq!(city.district_prices, [(neighborhood, 77.0)]);
+    let next = Item::District {
+        district: neighborhood,
+        pos: around[1],
+    };
+    assert_eq!(game.item_cost_for_city(0, theirs, &next), 77.0);
 }

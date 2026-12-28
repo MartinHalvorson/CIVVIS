@@ -56,12 +56,16 @@
 //!    cover and our own ground pay). The enemies read are every soldier at
 //!    war with us in sight within [`STEP_OUT_THREAT_TILES`] + 2 tiles. A step
 //!    the engine refuses tries the next tile.
-//! 3. **Nothing else.** The step is the gene's only order. With no tile it
+//! 3. **Civilians, support and religious units** of planning seats step apart
+//!    too, onto a tile of their own domain. A Settler never does, and no
+//!    civilian or support unit steps where a raider can take it.
+//! 4. **Nothing else.** The step is the gene's only order. With no tile it
 //!    can take, the stack stands and a Detail line says so.
 //!
 //! Stateless: every frame is read from that frame's board. Off, nothing here
 //! runs. Grep the journal for `stacked-soldiers-step-apart:`.
 
+use super::civilian_safety::REACH_SCAN_RADIUS;
 use super::last_orders::OrderStep;
 use super::stacked_shooter_steps_out::STEP_OUT_THREAT_TILES;
 use super::*;
@@ -104,11 +108,217 @@ impl AdvancedAi {
                 stepped += self.step_one_layer_apart(g, pid, tile, &layer);
             }
         }
+        if self.plays_planning_rules() {
+            stepped += self.step_stacked_non_soldiers_apart(g, pid);
+        }
         if stepped > 0 {
             self.force_groups_dirty = true;
             self.credit_orders(g, OrderStep::StandDown);
         }
         stepped
+    }
+
+    /// Unstack same-layer civilian, religious, and support units (including a
+    /// civilian sharing a tile with a host-only Great Person in
+    /// `great_person_plots`) onto safe adjacent tiles so Civ VI does not
+    /// refuse Skip/Fortify/Sleep and force-end the turn.
+    fn step_stacked_non_soldiers_apart(&mut self, g: &mut Game, pid: usize) -> usize {
+        let mut tiles: BTreeMap<Pos, Vec<u32>> = BTreeMap::new();
+        for uid in g.player_unit_ids(pid) {
+            let Some(unit) = g.units.get(&uid) else {
+                continue;
+            };
+            let spec = &g.rules.units[unit.kind];
+            if unit.hp <= 0
+                || Self::step_out_soldier(g, pid, uid)
+                || spec.domain.as_deref() == Some("air")
+                || matches!(unit.kind.as_str(), "trader" | "spy")
+            {
+                continue;
+            }
+            tiles.entry(unit.pos).or_default().push(uid);
+        }
+        let mut stepped = 0;
+        for (tile, mut units) in tiles {
+            units.sort_unstable();
+            let mut layers: Vec<Vec<u32>> = Vec::new();
+            for uid in units {
+                match layers
+                    .iter_mut()
+                    .find(|layer| g.units_share_stacking_layer(uid, layer[0]))
+                {
+                    Some(layer) => layer.push(uid),
+                    None => layers.push(vec![uid]),
+                }
+            }
+            let has_host_gp = g.great_person_plots.get(&tile) == Some(&pid);
+            for layer in layers {
+                let first_class = g.rules.units[g.units[&layer[0]].kind].class.as_str();
+                if layer.len() >= 2 {
+                    let keeper = Self::non_soldier_stack_keeper(g, &layer);
+                    let kept = plain(g.units[&keeper].kind.as_str());
+                    let movers: Vec<u32> = layer
+                        .iter()
+                        .copied()
+                        .filter(|uid| {
+                            *uid != keeper
+                                && Self::step_apart_can_step(g, *uid)
+                                && g.units[uid].linked_to.is_none()
+                        })
+                        .collect();
+                    for uid in movers {
+                        if self.step_non_soldier_off_tile(g, pid, tile, uid, &kept, layer.len()) {
+                            stepped += 1;
+                        }
+                    }
+                } else if has_host_gp && first_class == "civilian" {
+                    let uid = layer[0];
+                    if Self::step_apart_can_step(g, uid)
+                        && g.units[&uid].linked_to.is_none()
+                        && self.step_non_soldier_off_tile(g, pid, tile, uid, "great person", 2)
+                    {
+                        stepped += 1;
+                    }
+                }
+            }
+        }
+        stepped
+    }
+
+    fn non_soldier_stack_keeper(g: &Game, layer: &[u32]) -> u32 {
+        layer
+            .iter()
+            .copied()
+            .max_by_key(|uid| {
+                let unit = &g.units[uid];
+                let spec = &g.rules.units[unit.kind];
+                (
+                    !Self::step_apart_can_step(g, *uid),
+                    unit.linked_to.is_some(),
+                    unit.kind == crate::name!("settler"),
+                    spec.class == "religious" && unit.hp < 100,
+                    std::cmp::Reverse(unit.hp),
+                    std::cmp::Reverse(*uid),
+                )
+            })
+            .expect("a layer holds two units")
+    }
+
+    fn step_non_soldier_off_tile(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        tile: Pos,
+        uid: u32,
+        kept: &str,
+        stack_len: usize,
+    ) -> bool {
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        let kind = unit.kind;
+        // A Settler is never sent out of the tile its own rules chose for it:
+        // a stack costs a forced end of turn, a captured Settler a city.
+        if kind == crate::name!("settler") {
+            return false;
+        }
+        let spec = &g.rules.units[kind];
+        let religious = spec.class == "religious";
+        let ship = spec.domain.as_deref() == Some("sea");
+        // What can take a unit that has no strength of its own, remembered
+        // raiders and Horsemen included.
+        let reach = self.barbarian_reach(g, pid, tile, REACH_SCAN_RADIUS);
+        let our_religion = g.players[pid].religion.as_deref();
+        let mut options: Vec<(i64, Pos)> = Vec::new();
+        for to in g.nbrs(tile) {
+            if !g.can_move(uid, to)
+                || !g.can_stop(uid, to)
+                || g.map.get(to).is_none_or(|t| g.rules.is_water(t) != ship)
+                || (!religious && !self.civilian_safe_at(g, pid, uid, to, &reach))
+            {
+                continue;
+            }
+            let friendly_escort = g.unit_ids_at(to).iter().any(|oid| {
+                let other = &g.units[oid];
+                let ospec = &g.rules.units[other.kind];
+                other.owner == pid
+                    && ospec.class == "military"
+                    && ospec.strength > 0.0
+                    && ospec.domain.as_deref() != Some("air")
+            });
+            let hostile_military_dist = g
+                .units
+                .values()
+                .filter(|other| {
+                    let ospec = &g.rules.units[other.kind];
+                    other.owner != pid
+                        && other.hp > 0
+                        && (g.is_at_war(pid, other.owner) || g.players[other.owner].is_barbarian)
+                        && ospec.class == "military"
+                        && ospec.strength > 0.0
+                        && ospec.domain.as_deref() != Some("air")
+                        && g.unit_visible_to(other.id, pid)
+                })
+                .map(|other| g.wdist(to, other.pos))
+                .min()
+                .unwrap_or(99);
+            if religious {
+                let rival_theologian_dist = g
+                    .units
+                    .values()
+                    .filter(|other| {
+                        other.owner != pid
+                            && other.hp > 0
+                            && matches!(other.kind.as_str(), "apostle" | "inquisitor")
+                            && g.players[other.owner].religion.as_deref() != our_religion
+                            && g.unit_visible_to(other.id, pid)
+                    })
+                    .map(|other| g.wdist(to, other.pos))
+                    .min()
+                    .unwrap_or(99);
+                if rival_theologian_dist <= 2 || (hostile_military_dist <= 2 && !friendly_escort) {
+                    continue;
+                }
+            } else if hostile_military_dist <= 3 && !(friendly_escort && hostile_military_dist >= 2)
+            {
+                continue;
+            }
+            let mut score = i64::from(hostile_military_dist.min(6)) * 5;
+            if let Some(t) = g.map.tiles.get(&to) {
+                if t.owner_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| city.owner == pid)
+                {
+                    score += 40;
+                }
+                if religious
+                    && t.district
+                        .is_some_and(|d| g.district_family(d) == "holy_site")
+                {
+                    score += 20;
+                }
+            }
+            if friendly_escort {
+                score += 30;
+            }
+            if g.city_at(to).is_none() {
+                score += 15;
+            }
+            options.push((score, to));
+        }
+        options.sort_by_shared(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        for (score, to) in options {
+            if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
+                continue;
+            }
+            think!(self.journal(), Military, Decision,
+                "The {} steps off the tile it shared with our {kept}", plain(kind.as_str());
+                "stacked-soldiers-step-apart: {stack_len} of our units of one layer ended the unit \
+                 pass on {tile:?}, and the host refuses every hold to a stacked unit; \
+                 {tile:?} -> {to:?}, score {score}");
+            return true;
+        }
+        false
     }
 
     /// Whether `uid` can take a step this frame at all.
@@ -140,12 +350,23 @@ impl AdvancedAi {
     /// Keep a clearly better land defender at the original capital when
     /// visible major assault units are at the gate. A linked or immobile
     /// weaker unit is not freed by this exception; it can leave a stack.
-    fn native_capital_stack_keeper(g: &Game, pid: usize, tile: Pos, layer: &[u32]) -> Option<u32> {
+    fn native_capital_stack_keeper(
+        &self,
+        g: &Game,
+        pid: usize,
+        tile: Pos,
+        layer: &[u32],
+    ) -> Option<u32> {
+        let general = self.plays_planning_rules();
         if g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !super::battle_planner::DangerField::native_duel_city_trade(g, pid)
-            || !g.is_at_war(pid, 1)
+            || if general {
+                pid != crate::game::MIRRORED_SEAT || !g.at_war_with_a_major(pid)
+            } else {
+                g.difficulty != "deity"
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || !super::battle_planner::DangerField::native_duel_city_trade(g, pid)
+                    || !g.is_at_war(pid, 1)
+            }
         {
             return None;
         }
@@ -187,7 +408,14 @@ impl AdvancedAi {
             for &uid in g.unit_ids_at(pos) {
                 let unit = &g.units[&uid];
                 let spec = &g.rules.units[unit.kind];
-                if unit.owner == 1
+                let hostile = if general {
+                    unit.owner != pid
+                        && g.players[unit.owner].is_major()
+                        && g.is_at_war(pid, unit.owner)
+                } else {
+                    unit.owner == 1
+                };
+                if hostile
                     && spec.class == "military"
                     && matches!(spec.domain.as_deref(), None | Some("land"))
                     && spec.is_melee_capable()
@@ -213,7 +441,7 @@ impl AdvancedAi {
         layer: &[u32],
     ) -> usize {
         let usual_keeper = self.step_apart_keeper(g, layer);
-        let capital_keeper = Self::native_capital_stack_keeper(g, pid, tile, layer);
+        let capital_keeper = self.native_capital_stack_keeper(g, pid, tile, layer);
         let keeper = capital_keeper.unwrap_or(usual_keeper);
         let movers: Vec<u32> = layer
             .iter()

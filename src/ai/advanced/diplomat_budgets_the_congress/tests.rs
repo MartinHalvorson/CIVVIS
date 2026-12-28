@@ -1,5 +1,6 @@
 use super::*;
 use crate::game::{CongressResolution, CongressSession};
+use crate::setup::GameSpeed;
 
 fn six_player_session(
     our_dvp: i64,
@@ -132,4 +133,134 @@ fn exact_noop_for_non_diplomatic_seats() {
     off.vote_in_congress(&mut g_off, 0, GrandStrategy::Science);
     on.vote_in_congress(&mut g_on, 0, GrandStrategy::Science);
     assert_eq!(g_off.congress, g_on.congress);
+}
+
+#[test]
+fn adaptive_seat_budgets_congress_even_outside_diplomacy_posture() {
+    // An adaptive seat (victory_target == None) currently in Science, Culture,
+    // Expansion, or Recovery posture previously left world_leader underfunded
+    // (spending 0 Favor on non-Diplomacy postures and losing world_leader
+    // 1-to-5). With the gene on, it budgets world_leader first and splits
+    // remaining Favor across res_0 and res_1.
+    for strategy in [
+        GrandStrategy::Science,
+        GrandStrategy::Culture,
+        GrandStrategy::Expansion,
+        GrandStrategy::Recovery,
+    ] {
+        let (mut g_off, _) = six_player_session(8, [4, 4, 3, 2, 2], 140.0);
+        let off = AdvancedAi::new();
+        off.vote_in_congress(&mut g_off, 0, strategy);
+        let off_res = &g_off.congress.as_ref().unwrap().resolutions;
+        assert!(
+            off_res[2].ballots[&0].1 < 6,
+            "off leaves world_leader underfunded in {strategy:?} ({})",
+            off_res[2].ballots[&0].1
+        );
+
+        let (mut g_on, _) = six_player_session(8, [4, 4, 3, 2, 2], 140.0);
+        let mut on = AdvancedAi::new();
+        on.enable_diplomat_budgets_the_congress();
+        on.vote_in_congress(&mut g_on, 0, strategy);
+        let on_res = &g_on.congress.as_ref().unwrap().resolutions;
+        assert_eq!(
+            on_res[2].ballots[&0],
+            ("A:0".to_string(), 6),
+            "adaptive seat in {strategy:?} funds world_leader first"
+        );
+        assert!(
+            on_res[0].ballots[&0].1 >= 4 && on_res[1].ballots[&0].1 >= 4,
+            "adaptive seat in {strategy:?} splits remaining Favor across res0 and res1"
+        );
+    }
+}
+
+#[test]
+fn adaptive_seat_uses_self_vote_gambit_and_respects_legacy_and_disabled_diplo() {
+    // Adaptive leader at 16 DVP with 80 Favor in Science posture uses the
+    // free B:0 self-vote gambit and sweeps res0/res1.
+    let (mut g, _) = six_player_session(16, [10, 9, 8, 7, 6], 80.0);
+    let mut ai = AdvancedAi::new();
+    ai.enable_diplomat_budgets_the_congress();
+    ai.vote_in_congress(&mut g, 0, GrandStrategy::Science);
+    let res = &g.congress.as_ref().unwrap().resolutions;
+    assert_eq!(res[2].ballots[&0], ("B:0".to_string(), 1));
+    assert_eq!(res[0].ballots[&0].1, 5);
+    assert_eq!(res[1].ballots[&0].1, 5);
+
+    // Exact no-op when Diplomatic Victory is disabled.
+    let (mut g_nodip_off, _) = six_player_session(8, [4, 4, 3, 2, 2], 140.0);
+    g_nodip_off.victory_conditions.diplomatic = false;
+    let mut g_nodip_on = g_nodip_off.clone();
+    AdvancedAi::new().vote_in_congress(&mut g_nodip_off, 0, GrandStrategy::Science);
+    ai.vote_in_congress(&mut g_nodip_on, 0, GrandStrategy::Science);
+    assert_eq!(g_nodip_off.congress, g_nodip_on.congress);
+
+    // AdvancedAi::legacy() stays bit-identical (gene defaults off).
+    let legacy = AdvancedAi::legacy();
+    assert!(!legacy.diplomat_budgets_the_congress);
+}
+
+#[test]
+fn a_leader_near_the_finish_bids_what_it_has() {
+    let ballot = |dvp: i64, favor: f64, against: u32| {
+        let (mut g, _) = six_player_session(dvp, [4, 4, 3, 2, 2], favor);
+        let world = &mut g.congress.as_mut().unwrap().resolutions[2];
+        for rival in 1..5 {
+            world.ballots.insert(
+                rival,
+                ("B:0".to_string(), if rival == 1 { against } else { 1 }),
+            );
+        }
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+        ai.enable_diplomat_budgets_the_congress();
+        ai.vote_in_congress(&mut g, 0, GrandStrategy::Diplomacy);
+        let voted = &g.congress.as_ref().unwrap().resolutions;
+        (voted[2].ballots[&0].clone(), voted[0].ballots[&0].1)
+    };
+    let own = |votes: u32| ("A:0".to_string(), votes);
+
+    // 15 points, three for World Leader and one for each of the other two: 20.
+    // All of 1,000 Favor but the 120 for six votes on each of those.
+    assert_eq!(ballot(15, 1_000.0, 1), (own(21), 6));
+    // 17 points finish on World Leader alone.
+    assert_eq!(ballot(17, 1_000.0, 1), (own(22), 4));
+    // At 14 the session cannot finish it: win the vote and keep the rest.
+    assert_eq!(ballot(14, 1_000.0, 1), (own(8), 6));
+    assert_eq!(ballot(14, 1_000.0, 9), (own(15), 6));
+    // Outbid beyond its means, it still votes against itself for the point.
+    assert_eq!(ballot(15, 1_000.0, 40).0, ("B:0".to_string(), 1));
+}
+
+#[test]
+fn a_leader_that_can_finish_does_not_stop_a_rival_instead() {
+    let (mut g, _) = six_player_session(17, [16, 4, 3, 2, 2], 1_000.0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_budgets_the_congress();
+    ai.vote_in_congress(&mut g, 0, GrandStrategy::Diplomacy);
+    let world = &g.congress.as_ref().unwrap().resolutions[2];
+    assert_eq!(world.ballots[&0], ("A:0".to_string(), 22));
+}
+
+/// Prices read from ballots of the real game at Online and Quick speed. The
+/// budget here and the engine price a vote alike at every speed.
+#[test]
+fn votes_cost_what_the_real_game_charges_at_each_speed() {
+    let (mut g, _) = six_player_session(4, [3, 2, 1, 0, 0], 90.0);
+    for (speed, prices) in [
+        (GameSpeed::Online, [0.0, 4.0, 12.0, 24.0, 40.0, 60.0]),
+        (GameSpeed::Quick, [0.0, 6.0, 18.0, 36.0, 60.0, 90.0]),
+        (GameSpeed::Standard, [0.0, 10.0, 30.0, 60.0, 100.0, 150.0]),
+    ] {
+        g.game_speed = speed;
+        for (votes, price) in (1..).zip(prices) {
+            assert_eq!(g.congress_vote_cost(votes), price, "{speed:?}");
+            assert_eq!(favor_cost_of_votes(&g, votes), price, "{speed:?}");
+            assert_eq!(votes_for_favor_budget(&g, price), votes, "{speed:?}");
+        }
+    }
+    g.game_speed = GameSpeed::Quick;
+    assert_eq!(g.congress_affordable_votes(0), 6);
+    g.players[0].diplomatic_favor = 89.0;
+    assert_eq!(g.congress_affordable_votes(0), 5);
 }

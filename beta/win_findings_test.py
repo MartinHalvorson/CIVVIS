@@ -141,15 +141,15 @@ class Findings(unittest.TestCase):
         on = {8: [(64, 189), (88, 315)], 7: (10, 31), 6: (25, 32), 5: (24, 29), 4: (35, 35)}
         off = {8: [(35, 270), (35, 316)], 7: (9, 36), 6: (14, 40), 5: (21, 30), 4: (34, 34)}
         self.assertEqual(self.rated(on, off), "In the last 30 days, CIVVIS won most games up to Lv 6 Emperor, and 34% against Lv 8 Deity. "
-                                              "With the Diplomatic victory off: most up to Lv 5 King, and 13%.")
+                                              "With the Diplomatic victory off, it won most up to Lv 5 King, and 13% against Deity.")
         # A level with too few games in the month: every game counts instead,
         # in both halves of the sentence.
         self.assertEqual(self.rated({**on, 5: [(3, 4), (24, 29)]}, off), "In all its games, CIVVIS won most games up to Lv 6 Emperor, and 28% against Lv 8 Deity. "
-                                                                        "With the Diplomatic victory off: most up to Lv 5 King, and 11%.")
+                                                                        "With the Diplomatic victory off, it won most up to Lv 5 King, and 11% against Deity.")
         # 13 of 20 could be half of them, and a level over one that is not
         # beaten is not reached.
         self.assertEqual(self.rated({8: (19, 20), 5: (13, 20), 4: (20, 20)}, {8: (20, 20), 4: (2, 20)}),
-                         "In the last 30 days, CIVVIS won most games up to Lv 4 Prince, and 95% against Lv 8 Deity. With the Diplomatic victory off: most at no level, and 100%.")
+                         "In the last 30 days, CIVVIS won most games up to Lv 4 Prince, and 95% against Lv 8 Deity. With the Diplomatic victory off, it won most at no level, and 100% against Deity.")
         self.assertIsNone(self.rated({8: (1, 3)}, off))
         self.assertIsNone(self.rated(on, None))
         self.assertEqual(self.dev.console, [])

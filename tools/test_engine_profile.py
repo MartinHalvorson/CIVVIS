@@ -15,6 +15,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 import engine_profile
 
@@ -22,6 +23,24 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLISH = (ROOT / "beta" / "publish.sh").read_text(encoding="utf-8")
 WORKFLOWS = ROOT / ".github" / "workflows"
 RUSTC = "rustc 1.100.1 (20ddd0171 2026-11-25)\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 22.1.8\n"
+
+LOCK = '''version = 4
+
+[[package]]
+name = "civvis"
+version = "0.6.0"
+dependencies = [
+ "civvis-world",
+]
+
+[[package]]
+name = "civvis-world"
+version = "0.6.0"
+
+[[package]]
+name = "serde_json"
+version = "1.0.151"
+'''
 
 
 def leb(value: int) -> bytes:
@@ -89,24 +108,45 @@ class TheEngineThatCounts(unittest.TestCase):
         self.source.write_text("pub fn turn() {}\n")
 
     def count(self, build: Path) -> Path:
-        return engine_profile.count(self.tree, [str(build), "--", "-Cx=y"], self.tree / "out")
+        return engine_profile.count(self.tree, [str(build), "--lib"], self.tree / "out")
 
     def test_the_hook_is_in_the_copy_only_while_it_is_compiled(self):
+        (self.tree / "Cargo.lock").write_text(LOCK)
         for status in (0, 9):
             build = self.tree / "build"
             build.write_text('#!/bin/sh\ncat src/wasm.rs > compiled\nprintf "%s\\n" "$RUSTC_BOOTSTRAP" "$CARGO_TARGET_DIR" "$@" > words\n'
-                             f"exit {status}\n")
+                             f'printf "%s" "$CARGO_ENCODED_RUSTFLAGS" > flags\nexit {status}\n')
             build.chmod(0o755)
-            if status:
-                with self.assertRaises(subprocess.CalledProcessError):
-                    self.count(build)
-            else:
-                self.assertEqual(self.count(build), self.tree / "out/wasm32-unknown-unknown/release/civvis.wasm")
+            with mock.patch.dict(os.environ, {"CARGO_ENCODED_RUSTFLAGS": "-C\x1fx=a b"}):
+                if status:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.count(build)
+                else:
+                    self.assertEqual(self.count(build), self.tree / "out/wasm32-unknown-unknown/release/civvis.wasm")
             self.assertEqual((self.tree / "compiled").read_text(), "pub fn turn() {}\n" + engine_profile.HOOK)
             self.assertEqual(self.source.read_text(), "pub fn turn() {}\n")
-            # The unstable option is allowed to the engine's crate and to no other.
+            # The unstable option is allowed to the engine's crates by name, and to Cargo's own question.
             self.assertEqual((self.tree / "words").read_text().splitlines(),
-                             ["civvis", str(self.tree / "out"), "--", "-Cx=y", *engine_profile.COUNTING])
+                             ["___,civvis,civvis_world,serde_json", str(self.tree / "out"), "--lib"])
+            # Every crate counts, after the flags the engine is built with.
+            self.assertEqual((self.tree / "flags").read_text().split("\x1f"), ["-C", "x=a b", *engine_profile.COUNTING])
+
+    def test_flags_are_added_to_those_there_are(self):
+        self.assertEqual(engine_profile.with_flags({"HOME": "/h"}, ["-Ca", "-Cb=c d"]),
+                         {"HOME": "/h", "CARGO_ENCODED_RUSTFLAGS": "-Ca\x1f-Cb=c d"})
+        for before in ({}, {"CARGO_ENCODED_RUSTFLAGS": ""}):
+            self.assertEqual(engine_profile.with_flags(before, ["-Ca"]), {"CARGO_ENCODED_RUSTFLAGS": "-Ca"})
+        given = {"CARGO_ENCODED_RUSTFLAGS": "-Cz"}
+        self.assertEqual(engine_profile.with_flags(given, ["-Ca"]), {"CARGO_ENCODED_RUSTFLAGS": "-Cz\x1f-Ca"})
+        self.assertEqual(given, {"CARGO_ENCODED_RUSTFLAGS": "-Cz"})
+
+    def test_every_crate_of_the_engine_is_named(self):
+        named = engine_profile.crates(ROOT)
+        members = re.findall(r'^name = "([^"]+)"', "\n".join(path.read_text(encoding="utf-8") for path in
+                             [ROOT / "Cargo.toml", *ROOT.glob("crates/*/Cargo.toml")]), re.MULTILINE)
+        self.assertGreater(len(list(ROOT.glob("crates/*/Cargo.toml"))), 0)
+        for name in {"civvis", *(name for name in members if name.startswith("civvis-"))}:
+            self.assertIn(name.replace("-", "_"), named)
 
     def test_the_player_asks_the_engine_for_what_it_has(self):
         player = engine_profile.PLAYER.read_text(encoding="utf-8")
@@ -190,8 +230,9 @@ class WhenARecordIsUsed(unittest.TestCase):
 
 class TheJobsAgree(unittest.TestCase):
     KEY = "engine-profile-${{ steps.compiler.outputs.key }}-"
-    # The crates as well: one more renames every function of the engine.
-    NAMED = 'echo "key=$({ rustc -vV; cat Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"'
+    # The crates as well: one more renames every function of the engine. And the script: a record
+    # made before it counted every crate says nothing about four of them.
+    NAMED = 'echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"'
 
     def read(self, name: str) -> str:
         return (WORKFLOWS / name).read_text(encoding="utf-8")
@@ -238,8 +279,8 @@ class TheJobsAgree(unittest.TestCase):
     def test_the_first_record_is_a_new_engines_reason_to_be_built(self):
         """An engine kept without a record is not taken once there is one:
         the limits are words of the command, and the command is its name."""
-        self.assertLess(PUBLISH.index('if [ "${#guide_args[@]}" -gt 0 ]; then\n  inline_limits=('), PUBLISH.index("engine_build=(cargo rustc --lib\n"))
-        self.assertIn('${inline_args[@]+-- "${inline_args[@]}"})\n', PUBLISH)
+        self.assertLess(PUBLISH.index('if [ "${#guide_args[@]}" -gt 0 ]; then\n  inline_limits=('), PUBLISH.index("engine_build=(cargo rustc --lib "))
+        self.assertIn('export CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@]}"})"\n', PUBLISH)
         self.assertIn('-- "${engine_build[@]}")"\n', PUBLISH)
 
     def test_the_publish_script_makes_one_only_from_a_revision(self):

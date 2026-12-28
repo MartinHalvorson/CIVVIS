@@ -56,27 +56,6 @@ impl Game {
                 .iter()
                 .any(|standing| self.is_worship_house(*standing))
     }
-
-    /// The Worship beliefs of the city's religion, for the caches that keep a
-    /// city's production menu: a conversion, or a belief an Apostle adds,
-    /// changes the menu and nothing else the caches read. 0 without a Temple,
-    /// the building all nine need.
-    pub(super) fn worship_houses_sig(&self, city: &City) -> u64 {
-        if !self.city_has_building_family(city, crate::name!("temple")) {
-            return 0;
-        }
-        self.city_religion(city)
-            .and_then(|religion| self.religion_founder(religion))
-            .map_or(0, |founder| {
-                self.players[founder]
-                    .religion_beliefs
-                    .iter()
-                    .filter(|belief| self.rules.beliefs.worship.contains_key(*belief))
-                    .fold(0, |sig, belief| {
-                        (sig ^ u64::from(belief.id() + 1)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                    })
-            })
-    }
 }
 
 #[cfg(test)]

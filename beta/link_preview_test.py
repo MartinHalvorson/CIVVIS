@@ -12,6 +12,7 @@ import pathlib
 import shutil
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 import link_preview
 from page_names_test import PAGES, meta
@@ -50,6 +51,24 @@ class LinkPreview(unittest.TestCase):
         given = self.give()
         self.assertEqual(given["landing.html"], PAGES["landing.html"])
         self.assertEqual(given["404.html"], PAGES["404.html"])
+
+    def test_search_engines_get_the_front_page_and_every_page_with_an_address(self):
+        self.give()
+        tree = ET.parse(self.lane / "sitemap.xml").getroot()
+        self.assertEqual(tree.tag, "{http://www.sitemaps.org/schemas/sitemap/0.9}urlset")
+        listed = [place.text for place in tree.iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+        stated = {found[1] for found in map(link_preview.ADDRESS.search, PAGES.values()) if found}
+        self.assertEqual(listed[0], "https://civvis.ai/")
+        self.assertEqual(sorted(listed[1:]), sorted(stated))
+        self.assertFalse([address for address in listed if "/test" in address])
+        robots = (self.lane / "robots.txt").read_text(encoding="utf-8")
+        self.assertEqual(robots, "Sitemap: https://civvis.ai/sitemap.xml\n")
+
+    def test_a_page_the_lane_does_not_carry_is_not_listed(self):
+        address = link_preview.ADDRESS.search(PAGES["download.html"])[1]
+        (self.lane / "download.html").unlink()
+        self.give()
+        self.assertNotIn(address, (self.lane / "sitemap.xml").read_text(encoding="utf-8"))
 
     def test_a_second_run_changes_nothing(self):
         self.assertEqual(self.give(), self.give())

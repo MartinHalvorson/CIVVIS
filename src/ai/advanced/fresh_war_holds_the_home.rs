@@ -207,6 +207,28 @@ impl AdvancedAi {
             .is_some_and(|(_, land)| land)
     }
 
+    fn fresh_war_faces_sea(&self, g: &Game, pid: usize, at: Pos) -> bool {
+        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
+            return false;
+        }
+        let visible = self.battlefront_visibility(g, pid);
+        g.units
+            .values()
+            .filter(|u| {
+                u.owner != pid && g.players[u.owner].is_major() && g.is_at_war(pid, u.owner)
+            })
+            .filter_map(|u| {
+                let spec = &g.rules.units[u.kind];
+                (spec.class == "military"
+                    && spec.domain.as_deref() != Some("air")
+                    && g.unit_visible_to(u.id, pid)
+                    && g.sees(&visible, u.pos))
+                .then(|| (g.wdist(at, u.pos), spec.domain.as_deref() == Some("sea")))
+            })
+            .min()
+            .is_some_and(|(_, sea)| sea)
+    }
+
     /// Compare the same legal offers again when the strongest base shot
     /// belongs to a siege unit. Keep at least its range. At Edirne the
     /// Skirmisher's 30 beat the Trebuchet's field shot of 28, but it could
@@ -243,6 +265,146 @@ impl AdvancedAi {
             }
         }
         best.map(|(_, price, name)| (price, name))
+    }
+
+    /// When a city facing land invaders can only afford a siege engine today
+    /// (which takes the -17 anti-unit bombard penalty and cannot move-and-shoot),
+    /// check whether a stronger true ranged defender of at least the same range
+    /// is already unlocked, unblocked, and reachable within a few turns of the
+    /// remaining fresh-war window (up to 4 turns).
+    ///
+    /// Live Game 6 (`rhai5-ffa-20261227T182221Z`, seat 4, T142): after
+    /// researching Machinery (obsoleting Archers), `Hagmatana` had ~340 Gold
+    /// and positive income, so `fresh_war_defender_purchase` spent 320 Gold on
+    /// an 18-strength Catapult instead of waiting 1-3 turns for a 40-strength
+    /// Crossbowman. Guarded on `self.plays_planning_rules()` for frozen/legacy
+    /// parity.
+    fn fresh_war_better_shooter_in_reach(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        chosen: Name,
+        budget: f64,
+        onset: u32,
+    ) -> Option<(Name, f64)> {
+        if !self.plays_planning_rules() {
+            return None;
+        }
+        let chosen_spec = &g.rules.units[chosen];
+        if chosen_spec.bombard_strength <= 0.0 {
+            return None;
+        }
+        let gpt = g.players[pid].gold_per_turn;
+        if gpt <= 0.0 {
+            return None;
+        }
+        let window_end = onset.saturating_add(g.standard_duration(FRESH_WAR_TURNS));
+        let save_turns = window_end.saturating_sub(g.turn).saturating_sub(1).min(4);
+        if save_turns == 0 {
+            return None;
+        }
+        let max_budget = budget + gpt * f64::from(save_turns);
+        let siege_land_shot = chosen_spec.ranged_attack_strength() - 17.0;
+        let mut best: Option<(f64, f64, Name)> = None;
+        for (name, spec) in &g.rules.units {
+            if spec.class != "military"
+                || !spec.has_ranged_attack()
+                || spec.bombard_strength > 0.0
+                || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                || spec.range < chosen_spec.range
+                || spec.ranged_attack_strength() <= siege_land_shot + 1e-9
+            {
+                continue;
+            }
+            let item = Item::Unit { unit: *name };
+            let Some(price) = g.unit_purchase_cost(pid, city, name, "gold") else {
+                continue;
+            };
+            if price <= budget + 1e-9
+                || price > max_budget + 1e-9
+                || !g.can_produce(pid, city, &item)
+                || g.purchase_is_blocked(city, &item)
+            {
+                continue;
+            }
+            let power = spec.ranged_attack_strength();
+            let better = best
+                .as_ref()
+                .is_none_or(|(best_power, best_price, best_name)| {
+                    power > *best_power + 1e-9
+                        || ((power - *best_power).abs() <= 1e-9
+                            && (price < *best_price - 1e-9
+                                || ((price - *best_price).abs() <= 1e-9
+                                    && name.as_str() < best_name.as_str())))
+                });
+            if better {
+                best = Some((power, price, *name));
+            }
+        }
+        best.map(|(_, price, name)| (name, price))
+    }
+
+    /// Whether an active, unpaid fresh-war window is saving Gold for a real
+    /// non-siege land ranged defender reachable within the remaining turns of
+    /// the window.
+    ///
+    /// Live Game 6 (`rhai5-ffa-20261227T182221Z`, seat 4, T138-T142): Persia
+    /// declared surprise war on T138, yet on T139 `p4` spent Gold buying a
+    /// Monument while still short of a Crossbowman, leaving the fresh-war
+    /// window unpaid until T142. Holding discretionary civil Gold buys until
+    /// the shooter is bought (or no longer reachable inside the window) also
+    /// protects multi-turn saving under
+    /// [`Self::fresh_war_better_shooter_in_reach`]. Guarded on
+    /// `self.plays_planning_rules()` for frozen/legacy parity.
+    pub(super) fn fresh_war_holds_the_chest(&self, g: &Game, pid: usize) -> bool {
+        if !self.plays_planning_rules()
+            || !self.fresh_war_holds_the_home
+            || self.base.minor
+            || self.base.barb
+        {
+            return false;
+        }
+        let Some((declarer, onset)) = self.fresh_war_window(g, pid) else {
+            return false;
+        };
+        if self.fresh_war_bought.contains(&(declarer, onset)) {
+            return false;
+        }
+        let gpt = g.players[pid].gold_per_turn;
+        if gpt <= 0.0 {
+            return false;
+        }
+        let window_end = onset.saturating_add(g.standard_duration(FRESH_WAR_TURNS));
+        let save_turns = window_end.saturating_sub(g.turn).saturating_sub(1);
+        if save_turns == 0 {
+            return false;
+        }
+        let budget = (g.players[pid].gold - FRESH_WAR_PURCHASE_RESERVE).max(0.0);
+        let max_budget = budget + gpt * f64::from(save_turns);
+        for city in g.player_city_ids(pid) {
+            for (name, spec) in &g.rules.units {
+                if spec.class != "military"
+                    || !spec.has_ranged_attack()
+                    || spec.bombard_strength > 0.0
+                    || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                {
+                    continue;
+                }
+                let item = Item::Unit { unit: *name };
+                let Some(price) = g.unit_purchase_cost(pid, city, name, "gold") else {
+                    continue;
+                };
+                if price > budget + 1e-9
+                    && price <= max_budget + 1e-9
+                    && g.can_produce(pid, city, &item)
+                    && !g.purchase_is_blocked(city, &item)
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Once per window, buy the strongest ranged land unit the treasury
@@ -300,13 +462,30 @@ impl AdvancedAi {
                 continue;
             };
             let strongest = &g.rules.units[raw.1];
-            let (price, unit) = if strongest.bombard_strength > 0.0
-                && self.fresh_war_faces_land(g, pid, g.cities[&city].pos)
-            {
+            let faces_land = strongest.bombard_strength > 0.0
+                && self.fresh_war_faces_land(g, pid, g.cities[&city].pos);
+            let (price, unit) = if faces_land {
                 Self::fresh_war_best_shot(g, &offers, true, strongest.range).unwrap_or(raw)
             } else {
                 raw
             };
+            let avoid_blind_siege = faces_land
+                || (self.plays_planning_rules()
+                    && strongest.bombard_strength > 0.0
+                    && !self.fresh_war_faces_sea(g, pid, g.cities[&city].pos));
+            if avoid_blind_siege {
+                if let Some((better_unit, better_price)) =
+                    self.fresh_war_better_shooter_in_reach(g, pid, city, unit, budget, onset)
+                {
+                    think!(self.journal(), Economy, Detail,
+                        "{} saves for a {} instead of buying a stopgap {}",
+                        g.cities[&city].name, plain(&better_unit), plain(&unit);
+                        "fresh-war-holds-the-home: {better_price:.0} Gold is reachable within the window \
+                         at +{:.0}/turn, avoiding a -17 anti-unit siege buy at {price:.0} Gold",
+                        g.players[pid].gold_per_turn; g.cities[&city].pos);
+                    return false;
+                }
+            }
             let bought = g
                 .apply(
                     pid,

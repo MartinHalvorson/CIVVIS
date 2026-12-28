@@ -157,8 +157,10 @@ impl AdvancedAi {
         cap
     }
 
-    /// Whether the next religious unit is an Apostle: always for the first
-    /// two, then one for one with Missionaries.
+    /// Whether the next religious unit is an Apostle: once a Temple stands and
+    /// rival religions exist on the board, keep leading with Apostles up to
+    /// `apostle_cap` instead of feeding fragile Missionaries into rival
+    /// Apostles; otherwise lead for the first two, then one for one.
     pub(super) fn religion_seat_leads_with_apostles(
         &self,
         g: &Game,
@@ -168,9 +170,20 @@ impl AdvancedAi {
         missionaries: usize,
         apostle_cap: usize,
     ) -> bool {
-        self.religion_seat_corps_active(g, pid, offensive)
-            && apostles < apostle_cap
-            && (apostles < 2 || apostles <= missionaries)
+        if !self.religion_seat_corps_active(g, pid, offensive) || apostles >= apostle_cap {
+            return false;
+        }
+        if self.plays_planning_rules()
+            && g.religions_founded() > 1
+            && g.players[pid].religion.as_deref().is_some_and(|religion| {
+                g.player_city_ids(pid)
+                    .into_iter()
+                    .any(|cid| Self::city_can_field_an_apostle(g, &g.cities[&cid], religion))
+            })
+        {
+            return true;
+        }
+        apostles < 2 || apostles <= missionaries
     }
 
     /// A city of ours that could field an Apostle once the Faith is banked:
@@ -339,6 +352,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| only_city.is_none_or(|wanted| wanted == *cid))
             .collect();
+        let recovery_war = self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery;
         for family in ["shrine", "temple"] {
             for cid in &cities {
                 let city = &g.cities[cid];
@@ -371,7 +385,8 @@ impl AdvancedAi {
                         "religion-seat-builds-holy-sites: Faith earns the Faith that buys the corps");
                     return;
                 }
-                if Self::faith_building_may_displace(g, g.cities[cid].queue.first())
+                if !recovery_war
+                    && Self::faith_building_may_displace(g, g.cities[cid].queue.first())
                     && g.apply(
                         pid,
                         &Action::Produce {
@@ -392,7 +407,7 @@ impl AdvancedAi {
             self.claim_religion_seat_recovery_site(g, pid, plan, only_city);
             return;
         }
-        if only_city.is_none() {
+        if only_city.is_none() && !recovery_war {
             self.religion_seat_claims_a_holy_site(g, pid);
         }
     }
@@ -412,6 +427,7 @@ impl AdvancedAi {
             || self.base.book_pos < 4
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || plan.threatened_city == Some(cid)
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
         {
             return false;
         }

@@ -80,6 +80,22 @@ fn xy(v: &Value, x: &str, y: &str) -> Option<Pos> {
     Some((i32_value(&v[x])?, i32_value(&v[y])?))
 }
 
+/// A move refused to prevent war never went to the game. Only a stamped
+/// refusal identifies the original leg after reach caps and queue delays.
+pub(super) fn would_declare_war(refusal: &Value, frame: u32, to: Pos) -> bool {
+    refusal["verb"] == "MOVE_TO"
+        && refusal["after_fallback"].as_bool() != Some(true)
+        && refusal["issued_frame"].as_u64() == Some(u64::from(frame))
+        && point(&refusal["issued_want"]) == Some(to)
+        && refusal["frame"]
+            .as_u64()
+            .is_some_and(|f| f >= u64::from(frame))
+        && refusal["why"]
+            .as_str()
+            .and_then(|why| why.strip_prefix("would_declare_war:"))
+            .is_some_and(|players| players.split(',').all(|id| id.parse::<u32>().is_ok()))
+}
+
 pub(super) fn reason(
     evidence: &[Value],
     key: Key,

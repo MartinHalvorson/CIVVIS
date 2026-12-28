@@ -118,6 +118,34 @@ fn rhai_rivals_follow_their_own_curve() {
 }
 
 #[test]
+fn rhai_in_a_duel_makes_more_production_late_and_less_culture() {
+    let six = |order, turn| live_yields(order, turn, true).unwrap();
+    let duel = |order, turn| live_yields_of(order, turn, true, true).unwrap();
+    for order in 4..=7 {
+        assert_eq!(duel(order, 100.0)[0], six(order, 100.0)[0]);
+        assert_eq!(duel(order, 150.0)[0], six(order, 150.0)[0] * 1.4);
+        assert!(duel(order, 80.0)[2] < 0.8 * six(order, 80.0)[2]);
+        assert_eq!(live_yields_of(order, 400.0, true, true), {
+            let last = six(order, 400.0);
+            Some([last[0] * 1.32, last[1] * 0.92, last[2] * 0.83])
+        });
+    }
+    assert_eq!(
+        duel(3, 150.0),
+        six(3, 150.0),
+        "Prince lies on its own curve"
+    );
+    for (rhai, two) in [(true, false), (false, true)] {
+        assert_eq!(
+            live_yields_of(5, 150.0, rhai, two),
+            live_yields(5, 150.0, rhai),
+            "six players, or the unmodded AI"
+        );
+    }
+    assert_eq!(live_yields_of(5, 29.0, true, true), None);
+}
+
+#[test]
 fn a_game_without_it_is_as_it_was() {
     let mut g = field(false);
     let before = g.handicap_yield_pct(1);
@@ -168,16 +196,56 @@ fn rivals_draw_the_visitors_live_ones_do_and_we_draw_our_own() {
 }
 
 #[test]
-fn a_field_of_rhai_keeps_its_own_tourism() {
+fn a_field_of_rhai_draws_the_visitors_live_rhai_does() {
     let mut g = field(true);
+    g.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
+    for pid in 0..3 {
+        // A Holy City each: 8 Tourism whatever the city makes.
+        g.players[pid].holy_city = g.player_city_ids(pid).first().copied();
+    }
+    let ours = g.tourism_per_turn(0);
+    for _ in 0..40 {
+        g.follow_live_yields();
+    }
+    // Seats 1 and 2 have 5 and 6 citizens, and the turn is read on the Online
+    // scale: ask for RHAI's pace a turn either side of 100.
+    let made = (g.tourism_per_turn(1) + g.tourism_per_turn(2)) / 11.0;
+    let (low, high) = (rhai_tourism(7, 99.0), rhai_tourism(7, 102.0));
+    assert!(
+        low.unwrap() < made && made < high.unwrap(),
+        "{made} a citizen against {low:?} to {high:?}"
+    );
+    assert!(
+        made < live_tourism(7, 99.0).unwrap(),
+        "RHAI draws fewer visitors than the unmodded AI at turn 100"
+    );
+    assert_eq!(g.tourism_per_turn(0), ours, "our own seat is not a rival");
+}
+
+#[test]
+fn below_deity_a_field_of_rhai_keeps_its_own_tourism() {
+    let mut g = field(true);
+    g.difficulty = "immortal".to_string();
     g.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
     g.players[1].holy_city = g.player_city_ids(1).first().copied();
     for _ in 0..5 {
         g.follow_live_yields();
     }
     let curve = g.ai_yield_curve.unwrap();
-    assert_eq!(curve.tourism, 1.0);
+    assert_eq!(curve.tourism, 1.0, "RHAI's Tourism is read at Deity alone");
     assert_ne!(curve.production, 1.0, "its yields still follow RHAI's");
+}
+
+#[test]
+fn rhai_tourism_is_straight_between_two_marks_and_flat_past_the_last() {
+    assert_eq!(rhai_tourism(7, 39.0), None, "the median game has none yet");
+    assert_eq!(rhai_tourism(6, 100.0), None, "unread below Deity");
+    assert_eq!(rhai_tourism(7, 100.0), Some(0.82));
+    let between = rhai_tourism(7, 90.0).unwrap();
+    assert!((between - (0.52 + 0.82) / 2.0).abs() < 1e-9);
+    assert_eq!(rhai_tourism(7, 400.0), Some(3.41));
+    let pace = [40.0, 60.0, 100.0, 150.0, 175.0].map(|turn| rhai_tourism(7, turn).unwrap());
+    assert!(pace.windows(2).all(|two| two[0] < two[1]), "{pace:?}");
 }
 
 #[test]

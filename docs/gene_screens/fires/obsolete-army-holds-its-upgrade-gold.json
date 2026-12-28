@@ -1,0 +1,33 @@
+{
+  "kind": "gene_screen_analysis",
+  "profile": "rhai-5-live-whole",
+  "mode": "paired",
+  "hosted_run_id": 52017181570,
+  "commit": "394f63ebcab2",
+  "games": 300,
+  "pairs": 150,
+  "seats": 300,
+  "seed_window": [
+    97500000,
+    97500149
+  ],
+  "genes": [
+    {
+      "tag": "obsolete-army-holds-its-upgrade-gold",
+      "pairs": 150,
+      "seats": 300,
+      "n_off": 150,
+      "n_on": 150,
+      "win_off": 0.4066666666666667,
+      "win_on": 0.48,
+      "win_delta_pp": 7.333333333333333,
+      "win_se_pp": 4.024162665739061,
+      "win_z": 1.8223252742161515,
+      "share_delta_pp": 0.06189174588064018,
+      "share_se_pp": 0.14837914737752406,
+      "share_z": 0.41711889422822845,
+      "adjusted_se_pp": 4.024162665739061,
+      "read": "+"
+    }
+  ]
+}

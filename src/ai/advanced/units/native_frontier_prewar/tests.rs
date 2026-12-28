@@ -89,7 +89,7 @@ fn a_duel_mixed_column_can_threaten_after_the_opening() {
 
 #[test]
 fn the_duel_needs_hostile_intent_and_two_visible_takers_that_can_match_the_city() {
-    let (g, ai, city, _, party) = duel();
+    let (g, base_ai, city, _, party) = duel();
     for reason in [
         "unknown",
         "neutral",
@@ -100,6 +100,7 @@ fn the_duel_needs_hostile_intent_and_two_visible_takers_that_can_match_the_city(
         "walls",
     ] {
         let mut g = g.clone();
+        let mut ai = base_ai.clone();
         match reason {
             "unknown" => g.players[1].observed_diplomatic_state.clear(),
             "neutral" => {
@@ -117,7 +118,10 @@ fn the_duel_needs_hostile_intent_and_two_visible_takers_that_can_match_the_city(
             "unobserved" => {
                 Arc::make_mut(&mut g.host_observed).remove(&OUTSIDERS[2]);
             }
-            "other victories" => g.victory_conditions.science = true,
+            "other victories" => {
+                g.victory_conditions.science = true;
+                ai.set_rival_rules_frozen();
+            }
             "walls" => {
                 Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, 100);
             }
@@ -165,7 +169,7 @@ fn a_scout_a_ranged_unit_or_fog_cannot_supply_the_third_taker() {
 
 #[test]
 fn cannot_override_a_treaty_or_existing_war_or_other_protected_setup() {
-    let (g, ai, _, _, _, _) = board();
+    let (g, base_ai, _, _, _, _) = board();
     for setting in [
         "friend",
         "weak",
@@ -175,6 +179,7 @@ fn cannot_override_a_treaty_or_existing_war_or_other_protected_setup() {
         "modeled",
     ] {
         let mut g = g.clone();
+        let mut ai = base_ai.clone();
         match setting {
             "friend" => {
                 g.players[0].friends_until.insert(1, g.turn + 8);
@@ -185,7 +190,10 @@ fn cannot_override_a_treaty_or_existing_war_or_other_protected_setup() {
             "already at war" => {
                 assert!(g.apply(0, &Action::DeclareWar { player: 1 }).is_ok());
             }
-            "wide lobby" => g.victory_conditions.science = true,
+            "wide lobby" => {
+                g.victory_conditions.science = true;
+                ai.set_rival_rules_frozen();
+            }
             "late" => g.turn = 45,
             "modeled" => g.host_observed = Arc::new(Default::default()),
             _ => unreachable!(),
@@ -250,4 +258,19 @@ fn a_safe_center_or_a_capital_with_its_own_threat_gets_no_dispatch() {
             "{reason}"
         );
     }
+}
+
+#[test]
+fn planning_rules_stages_frontier_defender_on_six_player_continents_all_victories() {
+    let (mut g, mut ai, _, city, defender, _) = setup(6);
+    g.difficulty = "emperor".into();
+    g.map_script = MapScript::Continents;
+    g.game_speed = GameSpeed::Standard;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    ai.victory_target = Some(VictoryTarget::Science);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(frozen.native_frontier_prewar_route(&g, 0, &[]).is_none());
+    let (cid, uid, _) = ai.native_frontier_prewar_route(&g, 0, &[]).unwrap();
+    assert_eq!((cid, uid), (city, defender));
 }
