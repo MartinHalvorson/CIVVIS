@@ -539,6 +539,7 @@ impl Game {
             player.team = options.teams.get(seat).copied().flatten();
             self.players.push(player);
         }
+        premier::coast::balance(self, options, starts);
         for (seat, &pos) in starts.iter().enumerate() {
             if script.is_battlefield() {
                 self.deploy_an_arena_side(options, seat, pos);
