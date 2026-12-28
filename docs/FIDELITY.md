@@ -7580,7 +7580,9 @@ Placed before the flood and finished after it counts as after. Theodora's Holy S
 left out, because their own Culture reads the same. CIVVIS asked every turn. A city now
 remembers which of its districts were there first (`LostLand::inland`), until the
 district falls, the Suzerainty ends or the city changes hands. Gitarja's Entertainment
-Complexes hang on the same question and are treated alike; no logged game shows one.
+Complexes hang on the same question and are treated alike. Of 5 in her 100 logged games
+(2026-12-27), the 4 finished before the sea came gained nothing by it, one of them pillaged
+and repaired since; the one finished after it had her extra Amenity.
 
 🟡 Some tiles with an older Lighthouse do pay 2 Food. Those of the first sample had extra
 soil or had changed hands; those of the second were not looked at one by one. The other bonuses named here are in no logged game with a
@@ -7623,7 +7625,7 @@ when it gives the bonus. CIVVIS asked every turn.
 |---|---|---|
 | Australia, 3 Housing | none in 2 cities: Perth for 43 turns, Goulburn for its last 7 | all 3, in Geelong, Bibrax and Toowoomba |
 | A Lighthouse, 2 more Housing than its 1 | none in 3 cities: Pella, Muscat, Nagara Jayasri | 3 in all, in the three cities that built nothing else meanwhile; at least 3 in five more |
-| Gitarja, 2 Faith from the City Center | the same question as the Lighthouse's; in no logged game | |
+| Gitarja, 2 Faith from the City Center | none in 21 cities, 514 readings (2026-12-27); where the sea was always there, paid on all 54,053 | paid in Banjarmasin, founded beside it afterwards |
 
 A city that changes hands is asked again, and so is a new Lighthouse. The city keeps the
 answers in `CityKeepsakes::sea_came_late`, `water_came_late` and `lighthouse_came_first`.
