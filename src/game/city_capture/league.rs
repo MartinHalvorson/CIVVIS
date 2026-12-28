@@ -51,18 +51,22 @@ impl Game {
             && self.league_team_seat(pid)
     }
 
-    /// CPL prohibits trading spies, even for immediate payment. The
-    /// same restrictions apply when a deal is a condition of peace or
-    /// comes from an earlier quote. Leave the option to decline a pending offer.
+    /// Check prohibited goods again at execution in CPL practice, including
+    /// gifts, peace terms and earlier quotes. Only planners need the extra
+    /// cash-only precaution. A pending deal can always be declined.
     pub(in crate::game) fn check_league_terms(
         &self,
         pid: usize,
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
-        if self.league_trade_limits(pid)
+        let cash_only = self.league_trade_limits(pid);
+        let practice = self.base_ruleset == BaseRuleset::CplPractice
+            && pid < self.players.len()
+            && self.league_team_seat(pid);
+        if (practice || cash_only)
             && [offer, request].iter().any(|side| {
-                side.gold_per_turn > 0.0
+                (cash_only && side.gold_per_turn > 0.0)
                     || !side.cities.is_empty()
                     || !side.captured_spies.is_empty()
                     || (self.turn < 20 && side.great_works.contains_key("relic"))
