@@ -626,6 +626,7 @@ impl AdvancedAi {
         if !self.religion_seat_builds_holy_sites
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || g.players[pid].religion.is_none()
+            || (self.plays_planning_rules() && self.founder_religion_extinct(g, pid))
             || g.player_city_ids(pid).len() < HOLY_SITE_EMPIRE_FLOOR
         {
             return;

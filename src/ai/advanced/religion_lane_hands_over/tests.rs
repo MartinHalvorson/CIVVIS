@@ -193,3 +193,27 @@ fn a_reading_gone_by_the_next_turn_keeps_the_lane() {
     ai.hand_over_a_lost_religion_lane(&g, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
 }
+
+#[test]
+fn extinct_founded_religion_hands_over_after_two_consecutive_turns() {
+    let (mut g, mut ai) = open_race();
+    let cid = g.found_city_for(0, (8, 8), None);
+    g.players[0].religion = Some("Hinduism".to_string());
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .pressure
+        .insert("Buddhism".to_string(), 600.0);
+    g.board_written();
+    ai.enable_religion_lane_hands_over();
+
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Religion),
+        "first turn waits before permanent retarget"
+    );
+    g.turn += 1;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+}

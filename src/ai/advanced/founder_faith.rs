@@ -105,7 +105,90 @@ impl AdvancedAi {
                 .as_deref()
                 .is_some_and(|ours| ours != faith)
     }
+
+    /// Whether our founded religion has been wiped out of our own empire: we
+    /// hold cities, the religion was not founded on this turn's board, zero of
+    /// our cities currently follow it, and we hold zero charged religious units
+    /// of our faith. Uses only our own empire's cities and units.
+    pub(super) fn founder_religion_extinct(&self, g: &Game, pid: usize) -> bool {
+        let Some(faith) = g.players[pid].religion.as_deref() else {
+            return false;
+        };
+        if self.founding_pending(g, pid) {
+            return false;
+        }
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return false;
+        }
+        let own_city_follows = cities
+            .iter()
+            .any(|cid| g.city_religion(&g.cities[cid]) == Some(faith));
+        if own_city_follows {
+            return false;
+        }
+        !g.units.values().any(|unit| {
+            unit.owner == pid
+                && unit.charges > 0
+                && unit.religion.as_deref() == Some(faith)
+                && g.rules.units[unit.kind].religious_spread > 0.0
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod extinct_founder_tests {
+    use super::*;
+
+    #[test]
+    fn extinct_founder_unlocks_idle_faith_gp_and_stops_holy_site_spam() {
+        let mut g = Game::new_full(2, 28, 18, 88_931, 250, 0, false);
+        let c1 = g.found_city_for(0, (6, 6), None);
+        let c2 = g.found_city_for(0, (11, 6), None);
+        let c3 = g.found_city_for(0, (16, 6), None);
+        g.players[0].religion = Some("Hinduism".to_string());
+        g.players[0].techs.insert(crate::name!("astrology"));
+        for cid in [c1, c2, c3] {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 4;
+            city.pressure.clear();
+            city.pressure.insert("Buddhism".to_string(), 800.0);
+        }
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+        ai.enable_religion_seat_builds_holy_sites();
+        ai.enable_idle_faith_patronage();
+        assert!(ai.founder_religion_extinct(&g, 0));
+
+        // Extinct founder must not spam new Holy Sites in idle cities.
+        ai.religion_seat_claims_a_holy_site(&mut g, 0);
+        assert!(
+            [c1, c2, c3]
+                .iter()
+                .all(|cid| g.cities[cid].queue.is_empty()),
+            "extinct founder should not claim new Holy Sites"
+        );
+
+        // Counterweight defense opens for an extinct founder.
+        assert!(ai.counterweight_faithless(&g, 0));
+
+        // Extinct founder unlocks Faith Great Person patronage instead of hoarding.
+        g.players[0].faith = 5_000.0;
+        let before_faith = g.players[0].faith;
+        ai.advanced_great_people(&mut g, 0, GrandStrategy::Religion);
+        assert!(
+            g.players[0].faith < before_faith,
+            "extinct founder should spend hoarded Faith on Great People"
+        );
+
+        // If a charged spreader of our own faith still exists, religion is not extinct.
+        let uid = g.spawn_test_unit("missionary", 0, (7, 6));
+        g.units.get_mut(&uid).unwrap().religion = Some("Hinduism".to_string());
+        g.units.get_mut(&uid).unwrap().charges = 2;
+        assert!(!ai.founder_religion_extinct(&g, 0));
+    }
+}
