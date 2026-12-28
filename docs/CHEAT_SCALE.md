@@ -821,6 +821,34 @@ What it does not get right:
   our seat has won first, and then it leaves the mean. These games were
   played before the rivals drew the live Tourism and before the profile's seat
   played as a live seat (#10744).
+- **Each rival pays its own price for each space project, and the middle one is
+  280** (2026-12-27, `src/game/rival_space_prices.rs`). The 174 above was the
+  wrong mark: against RHAI v5.222 the ladder holds ten Science wins of a rival at
+  six players, at a mean turn 166, and twelve against RHAI v3.2.8 at turn 177. And
+  a fit to the mean win hid how late every launch was. Now the profile is held to
+  the median turn of the first rival at each stage (games that end first counted
+  as unfinished), in 39 live six-player Deity games against v5.222:
+
+  | First rival, median turn | Live (95%) | 700 for all | **280 in the middle** | 220 |
+  | --- | ---: | ---: | ---: | ---: |
+  | Satellite | 121 (116-129) | 134 | **128** | 126 |
+  | Moon | 130 (124-136) | 148 | **137** | 134 |
+  | Mars | 146 (138-151) | 160 | **146** | 142 |
+  | Exoplanet ship | 155 (148-161) | 172 | **156** | 152 |
+  | Science win | 177 (165-197) | 184 | **167** | 166 |
+  | Ship gone by turn 150 | 32% | 4% | **30%** | 45% |
+  | Won by turn 150 / 160 / 170 | 7 / 19 / 40% | 1 / 3 / 17% | **5 / 25 / 62%** | 11 / 30 / 65% |
+  | Our seat wins | | 59% | **48%** | 53% |
+
+  The columns 700 and 280 are the same 300 maps (984000000+), played after the
+  price was chosen on 150 others, where 220, 280, 350 and 450 were tried; the 220
+  column is those 150, on which 280 won 57% and 700 won 64%. To turn 100 the games
+  are the same games. A chair's prices for two projects have nothing to do with
+  each other, as live: a rival quick from satellite to Moon is not the quicker from
+  Mars to the ship (correlation .16). A laser station costs twice the middle
+  price, and half of the ships then arrive within 12 or 13 turns, live 14. What is
+  left: the satellite and the Moon still come 7 turns late, and a lower price moves
+  the satellite by two turns at most, so something else holds it.
 
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 
