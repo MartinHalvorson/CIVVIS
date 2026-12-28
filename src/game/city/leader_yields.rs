@@ -230,10 +230,13 @@ impl Game {
             .find(|city| city.owner == pid && self.city_has_palace(city))
     }
 
-    /// Whether [`Game::add_leader_yield_pct`] may take from all six yields of a
-    /// city of `pid`'s at `at`, Food too: for how far off it lies, or for having
-    /// no Governor, as every new city.
+    /// Whether a city of `pid`'s at `at` may have less than its Center's 2 Food:
+    /// in a drought, or because [`Game::add_leader_yield_pct`] takes from all six
+    /// yields, for how far off it lies or for having no Governor, as every new city.
     pub(in crate::game) fn may_lose_food(&self, pid: usize, at: Pos) -> bool {
+        if self.map.get(at).is_some_and(|tile| tile.drought) {
+            return true;
+        }
         let row = LeaderYields::of_civ(&self.players[pid].civ);
         match row.and_then(|row| self.leader_yields(pid, row)) {
             Some(LeaderYields::Maya) => self
