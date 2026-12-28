@@ -4433,6 +4433,12 @@ pub const GENES: &[Gene] = &[
     // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
+    // Series 3 calibrated baseline: 77% of our wins are Diplomatic across all
+    // lanes and in 28/44 rival wins one of our seats stood at 15-19 DVP, yet
+    // non-Diplomacy seats waited until 18+ DVP to start climbing toward
+    // Seasteads and Global Warming Mitigation. Opt-in; see
+    // `advanced/diplo_match_point_research.rs`.
+    Gene { tag: "every-lane-beelines-match-point-dvp", field: "every_lane_beelines_match_point_dvp", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_beelines_match_point_dvp, disable: AdvancedAi::disable_every_lane_beelines_match_point_dvp },
     // ---- append: g-k ------------------------------------------------
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
