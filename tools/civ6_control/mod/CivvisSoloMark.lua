@@ -303,7 +303,9 @@ if cfg.RequireHarness == true then
 		if unitID ~= nil then
 			-- TutorialUIRoot.lua:2469. A visible tile is insufficient for
 			-- stealth units, including submarines. Ignore stale destinations.
-			if fighting or visible ~= true or UserConfiguration.IsQuickMovement() then return; end
+			-- On Mac, UnitMoveComplete omits visibleToLocalPlayer.
+			-- Respect an explicit veto and always check the observer below.
+			if fighting or visible == false or UserConfiguration.IsQuickMovement() then return; end
 			local unit = UnitManager.GetUnit(owner, unitID);
 			if not unit or not sight:IsUnitVisible(unit) or unit:GetX() ~= x or unit:GetY() ~= y then return; end
 		else

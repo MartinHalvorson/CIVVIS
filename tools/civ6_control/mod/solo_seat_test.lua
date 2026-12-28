@@ -510,10 +510,15 @@ do
 	fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
 	local function move() fire(h.hooks.move,1,42,6,3,true) end
 	local function fight(y) fire(h.hooks.attack,{{playerID=1},{playerID=0},x=6,y=y}) end
-	stealth=true; move(); stealth=false
+	-- The Mac event carries only player, unit and plot coordinates.
+	local function macMove() fire(h.hooks.move,1,42,6,3) end
+	stealth=true; move(); macMove(); stealth=false
+	fire(h.hooks.move,1,42,6,18)
 	fire(h.hooks.move,1,42,6,3,false); fire(h.hooks.move,2,42,6,3,true)
 	style=0; move(); fight(4); style=1; quick=true; move(); fight(4); quick=false
 	assert(not h.camera,"disabled, hidden or unrelated")
+	macMove(); assert(h.camera and h.camera[1]==6 and h.camera[2]==3, "visible four-argument move")
+	h.camera=nil
 	move(); assert(h.camera and h.camera[1]==6 and h.camera[2]==3, "visible movement")
 	h.agent.UI.RequestAction("end")
 	for _=1,12 do h.frame(.1) end
