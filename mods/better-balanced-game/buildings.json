@@ -301,11 +301,16 @@
   "warlords_throne": {
     "effects": {
       "aluminum_per_turn": 2,
+      "capture_city_duration": null,
+      "capture_city_production_pct": null,
       "coal_per_turn": 2,
       "horses_per_turn": 2,
       "iron_per_turn": 2,
+      "military_unit_production_pct": 25,
       "niter_per_turn": 2,
       "oil_per_turn": 2,
+      "strategic_stockpile": 30,
+      "unit_maintenance_discount": 1,
       "uranium_per_turn": 2
     }
   },
