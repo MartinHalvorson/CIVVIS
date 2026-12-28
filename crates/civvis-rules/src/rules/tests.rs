@@ -1956,7 +1956,11 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
                 "{id} has maintenance without a resource"
             );
         }
-        if let Some(building) = &spec.requires_building {
+        for building in spec
+            .requires_building
+            .iter()
+            .chain(&spec.requires_any_buildings)
+        {
             assert!(
                 rules.buildings.contains_key(building),
                 "{id} needs {building}"

@@ -492,7 +492,10 @@ impl Game {
             Item::Unit { unit } => {
                 let spec = &self.rules.units[unit];
                 spec.requires_district.is_none_or(works)
-                    && has(spec.requires_building.as_slice(), &[])
+                    && has(
+                        spec.requires_building.as_slice(),
+                        &spec.requires_any_buildings,
+                    )
             }
             Item::Project { project } => {
                 let spec = &self.rules.projects[project];

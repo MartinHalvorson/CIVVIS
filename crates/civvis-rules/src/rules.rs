@@ -855,9 +855,12 @@ pub struct UnitSpec {
     /// Base pressure from one Spread Religion charge.
     #[serde(default)]
     pub religious_spread: f64,
-    /// Religious units are faith-purchased in a city containing this building.
+    /// A building the city must have for training or purchase.
     #[serde(default)]
     pub requires_building: Option<Name>,
+    /// Also require one of these building families when the list is nonempty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires_any_buildings: Vec<Name>,
     #[serde(default)]
     pub requires_district: Option<Name>,
     /// Improvements this specialist can construct (builders use the whole
@@ -4527,6 +4530,7 @@ macro_rules! overlay_files {
 /// Supported BBG Expanded and BBM features, applied after the BBG overlay.
 pub const CPL_PRACTICE_FILES: &[(&str, &str)] = &overlay_files!(
     "cpl-practice",
+    "governors",
     "resources",
     "improvements",
     "districts",

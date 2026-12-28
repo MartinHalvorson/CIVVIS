@@ -3,7 +3,8 @@
 //! (`Game::new_city_gifts`).
 //!
 //! - **China**, `TRAIT_(CIVIC|TECHNOLOGY)_BOOST_WONDER_ERA`: a random Eureka and
-//!   Inspiration of a Wonder's era when it is finished.
+//!   Inspiration of a Wonder's era when it is finished. BBG moves both to Qin's
+//!   First Emperor trait.
 //! - **Phoenicia**, `TRAIT_CIVILIZATION_MEDITERRANEAN_COLONIES`: the Eureka of
 //!   Writing from the start, and a coastal city it founded on its capital's
 //!   continent is always wholly loyal. **Dido**: a Trade Route for the
@@ -127,7 +128,12 @@ impl Game {
     }
 
     pub(super) fn wonder_teaches_china(&mut self, pid: usize, wonder: &str) {
-        if self.owns_civ_unique(pid, "China") && !self.host_gives_to(pid) {
+        let qualifies = if self.base_ruleset.uses_bbg() {
+            self.led_by_the_first_emperor(pid)
+        } else {
+            self.owns_civ_unique(pid, "China")
+        };
+        if qualifies && !self.host_gives_to(pid) {
             let era = self.wonder_era(wonder);
             let amounts = &self.rules.abilities;
             let eurekas = amounts.trait_technology_boost_wonder_era as usize;

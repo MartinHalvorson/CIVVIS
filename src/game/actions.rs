@@ -681,6 +681,7 @@ impl Game {
                 passenger.fortify_turns = 0;
             });
             self.relocate(peer, to);
+            self.note_escorted_zone_entry(peer);
             let escort_speed = self.unit_shares_escort_movement(&self.units[&uid]);
             let peer_cost = if escort_speed {
                 cost
@@ -3578,6 +3579,43 @@ impl Game {
         }
     }
 
+    /// Premier League season 6, Public Transport gold. This also covers
+    /// simultaneous BBG teams that predate the dedicated CPL profile.
+    pub(super) fn league_protects_farms(&self, pid: usize, district: Name) -> bool {
+        (self.base_ruleset == crate::setup::BaseRuleset::CplPractice || self.league_team_seat(pid))
+            && self.district_is_family(district, crate::name!("neighborhood"))
+            && self.has_policy(pid, "public_transport")
+    }
+
+    /// PUBLICTRANSPORT_FARMREPLACEGOLD applies when the district replaces
+    /// the Farm. A purchased district can skip the foundation. A queued
+    /// district clears the Farm here once and has none left at completion.
+    pub(super) fn clear_for_district(
+        &mut self,
+        pid: usize,
+        district: Name,
+        pos: Pos,
+        kept: bool,
+    ) -> bool {
+        if self.base_ruleset.uses_bbg()
+            && self.map.tiles[&pos].improvement == Some(crate::name!("farm"))
+            && self.district_is_family(district, crate::name!("neighborhood"))
+            && self.has_policy(pid, "public_transport")
+        {
+            if self.base_ruleset == crate::setup::BaseRuleset::CplPractice
+                || self.league_team_seat(pid)
+            {
+                return false;
+            }
+            let amount = self.policy_effect(pid, crate::name!("farm_replacement_gold_per_appeal"));
+            if amount != 0.0 {
+                self.players[pid].gold += amount * f64::from(self.tile_appeal(pos).max(0));
+            }
+        }
+        self.clear_for_building(pos, kept);
+        true
+    }
+
     pub(super) fn place_district_foundation(
         &mut self,
         pid: usize,
@@ -3602,7 +3640,9 @@ impl Game {
         let spec = &self.rules.districts[district];
         let specialty = spec.specialty;
         let kept = self.players[pid].civ == "Vietnam" && specialty;
-        self.clear_for_building(pos, kept);
+        if !self.clear_for_district(pid, district, pos, kept) {
+            return false;
+        }
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district_foundation = Some(DistrictFoundation { district, cost });
         if specialty {
