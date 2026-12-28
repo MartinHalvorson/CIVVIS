@@ -36,6 +36,7 @@ impl Game {
     }
 }
 
+mod economy;
 mod powers;
 
 #[cfg(test)]

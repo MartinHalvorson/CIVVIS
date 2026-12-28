@@ -43,7 +43,11 @@ impl Game {
         if self.owns_civ_unique(pid, "Mali") {
             changes.gold += 4.0;
             changes.production -= 1.0;
-        } else if self.owns_civ_unique(pid, "Gaul") {
+        } else if self.owns_civ_unique(pid, "Gaul")
+            && (!self.base_ruleset.uses_bbg()
+                || (self.expanded_leader_is(pid, "LEADER_SUK_VERCINGETORIX_DLC")
+                    && self.players[pid].techs.contains(&crate::name!("bronze_working"))))
+        {
             changes.culture += 1.0;
         }
         changes

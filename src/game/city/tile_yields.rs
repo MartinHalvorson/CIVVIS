@@ -435,6 +435,7 @@ impl Game {
         if tile.drought {
             self.apply_drought_food_penalty(tile, &mut yields);
         }
+        self.expanded_plot_yields(pid, pos, tile, &mut yields);
         yields
     }
 
