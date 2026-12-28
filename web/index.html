@@ -3357,10 +3357,13 @@
     .final-standings tr > :first-child { left: 0; }
     /* A pixel past the edge: at a part of a pixel the held column is painted
        short of it, and what passes under showed there as slivers of figures. */
-    .final-standings tr > :last-child { right: -1px; border-left: 1px solid #d7b66a55; }
+    .final-standings tr > :last-child { right: -1px; padding-left: 6px; border-left: 1px solid #d7b66a55; box-shadow: -8px 0 10px -6px #000000e0; }
     .final-standings thead tr > :is(:first-child, :last-child) { z-index: 2; }
     /* Square, or the cells passing under show at the box's round corners. */
     .final-standings tr.final-winner > :is(:first-child, :last-child) { border-radius: 0; background: #221e13; }
+    .final-standings tr.final-winner > :last-child {
+      box-shadow: -8px 0 10px -6px #000000e0, inset -1.5px 0 0 var(--gold-bright), inset 0 1.5px 0 var(--gold-bright), inset 0 -1.5px 0 var(--gold-bright);
+    }
     /* What passes under a held cell must not show through a fallen one. */
     .final-standings tr.final-dead > :is(:first-child, :last-child) { opacity: 1; }
     .final-standings tr.final-dead > :is(:first-child, :last-child) > * { opacity: .55; }
@@ -6045,6 +6048,10 @@
   /* 68px holds a civilization's name and its mark: a row that cannot say whose
      it is says nothing. The table scrolls sideways for the rest. */
   #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
+  /* When the standings scroll sideways with the corner close button visible,
+     keep the scroll viewport clear of it so column headings do not sit under ✕. */
+  #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: calc(var(--hud-close-gutter) + 4px); }
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: 0; }
   #maparea.player-hud-tiny #playerhud .ribbon-stat b { font-size: var(--type-label); }
   @media (max-width: 720px) {
     #playerhud { --hud-ident-min: 21px; }

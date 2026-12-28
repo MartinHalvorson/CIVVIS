@@ -51,8 +51,16 @@ impl AdvancedAi {
             return None;
         }
         let civics = &g.players[pid].civics;
-        if !civics.contains(&crate::name!("cold_war")) {
-            return None;
+        if Self::rock_bands_unlock_at_cold_war(g) {
+            if !civics.contains(&crate::name!("cold_war")) {
+                return None;
+            }
+        } else {
+            let slots = g.gov_slots(pid);
+            let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+            if capacity < 6 {
+                return None;
+            }
         }
         HERITAGE_ROAD
             .into_iter()

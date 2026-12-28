@@ -52,6 +52,47 @@ fn compare(game: &Game, cid: u32, formations: bool) -> Vec<Action> {
 }
 
 #[test]
+fn only_a_purchase_on_the_observed_board_waits_for_movement() {
+    for (kind, currency) in [("warrior", "gold"), ("builder", "faith")] {
+        let (mut game, cid) = market();
+        let offer = HostPurchaseEntry {
+            gold: Some(35.0),
+            faith: Some(20.0),
+        };
+        let menu = BTreeMap::from([(format!("unit:{kind}"), offer)]);
+        game.replace_host_menus(
+            BTreeMap::new(),
+            BTreeMap::from([(cid, menu)]),
+            BTreeMap::new(),
+        );
+
+        let mut simulated = game.clone();
+        simulated.do_buy(0, cid, kind, currency).unwrap();
+        let (&uid, normal) = simulated.units.iter().next().unwrap();
+        assert!(normal.moves_left > 0.0);
+        let to = simulated
+            .reachable(uid)
+            .into_iter()
+            .find(|&pos| simulated.can_move(uid, pos))
+            .unwrap();
+
+        Arc::make_mut(&mut game.host_observed).insert((6, 6));
+        game.do_buy(0, cid, kind, currency).unwrap();
+        let bought = &game.units[&uid];
+        assert_eq!(bought.moves_left, 0.0);
+        assert_eq!(bought.attacks_left, normal.attacks_left);
+        assert_eq!(bought.charges, normal.charges);
+        assert!(!bought.moved);
+        assert!(game.reachable(uid).is_empty());
+        assert!(game.do_move(0, uid, to).is_err());
+
+        game.reset_player_units_for_turn(0);
+        assert!(game.reachable(uid).contains(&to));
+        game.do_move(0, uid, to).unwrap();
+    }
+}
+
+#[test]
 fn host_prices_keep_ruleset_order_currencies_and_refusals() {
     let (mut game, cid) = market();
     let offer = HostPurchaseEntry {

@@ -5973,10 +5973,17 @@ fn a_cornered_survivor_pays_for_the_retreat_it_cannot_make() {
     }
 }
 
-/// The Builder of a third player stands in the Encampment that falls: he keeps his tile.
+/// A third player's unit stands in the Encampment that falls: a Builder at peace with
+/// the winner keeps his tile, and so does a soldier at war with him.
 #[test]
-fn whoever_storms_an_encampment_leaves_a_neutral_builder_his_tile() {
-    for neutral in [true, false] {
+fn whoever_storms_an_encampment_leaves_a_third_players_unit_its_tile() {
+    let (at_peace, at_war) = (false, true);
+    for (kind, owner, war, enters) in [
+        ("builder", 2, at_peace, false),
+        ("builder", 1, at_peace, true),
+        ("warrior", 2, at_war, false),
+        ("warrior", 1, at_war, true),
+    ] {
         let (mut g, city_pos, _) = controlled_game_of(3, 317);
         let city = g.found_city_for(1, city_pos, None);
         crate::game::install_test_district(&mut g, city, "encampment");
@@ -5987,13 +5994,21 @@ fn whoever_storms_an_encampment_leaves_a_neutral_builder_his_tile() {
             .find(|pos| *pos != city_pos && g.city_at(*pos).is_none())
             .unwrap();
         let soldier = g.spawn_unit("warrior", 0, from);
-        let builder = g.spawn_unit("builder", if neutral { 2 } else { 1 }, fort);
-        assert!(g.is_at_war(0, 1) && !g.is_at_war(0, 2));
+        let other = g.spawn_unit(kind, owner, fort);
+        if war {
+            g.at_war.insert(pair(0, 2));
+        }
+        assert!(g.is_at_war(0, 1) && g.is_at_war(0, 2) == war);
         g.pillage_encampment(soldier, city, fort);
         assert!(g.map.tiles[&fort].pillaged);
-        assert_eq!(g.units[&soldier].pos, if neutral { from } else { fort });
-        assert_eq!(g.units[&builder].pos, fort);
-        assert_eq!(g.units[&builder].owner, if neutral { 2 } else { 0 });
+        assert_eq!(g.units[&soldier].pos, if enters { fort } else { from });
+        // The defender's Builder is taken, and his soldier falls with the fort.
+        let left = g.units.get(&other).map(|unit| (unit.pos, unit.owner));
+        let theirs = if enters { 0 } else { owner };
+        assert_eq!(
+            left,
+            (kind == "builder" || !enters).then_some((fort, theirs))
+        );
     }
 }
 

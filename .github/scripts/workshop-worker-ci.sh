@@ -16,7 +16,9 @@ site=${1:?supply a matching browser module or --build-browser}
 shift
 # Both checks use the checkout alone. Catch a broken trigger, compiler test
 # or controller before starting either Cargo build or replaying the games.
-python3 -m unittest discover -s tools -p 'test_workshop_*.py'
+# These files share imports safely in serial discovery. Keep the four
+# longest separate and amortize startup across the shorter checks.
+python3 tools/run_tool_tests.py --strict --jobs "$jobs" --batch-size 10 'test_workshop_*.py'
 python3 tools/check_workshop_controller.py --ci
 
 scratch=$(mktemp -d)

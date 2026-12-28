@@ -100,8 +100,9 @@ impl Breach {
                     !keep_limes && !self.wall_near_completion && !self.multiple_wall_starts(g)
                 }
                 "maneuver" | "chivalry" => !self.mounted_reinforcements(g),
-                "discipline" | "agoge" | "feudal_contract" | "grande_armee" | "military_first"
-                | "raid" | "total_war" | "press_gangs" | "military_research" | "logistics" => true,
+                "discipline" | "agoge" | "feudal_contract" | "grande_armee" | "modern_drill"
+                | "military_first" | "raid" | "total_war" | "press_gangs" | "military_research"
+                | "logistics" => true,
                 _ => false,
             }
     }

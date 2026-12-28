@@ -2572,6 +2572,7 @@ impl AdvancedAi {
                     && !self.named_site_is_unkeepable(g, pid, uid, *position)
                     // Not worth the walk is not a target.
                     && self.settler_target_clears_floor(g, from, *position, *value)
+                    && g.league_improvements_fit(pid, *position)
             })
             .collect::<Vec<_>>();
         // ★★★★ THE CAPITAL'S WALK IS PRICED IN TURNS, AT THE GAME'S SPEED.

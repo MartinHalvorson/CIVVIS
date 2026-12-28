@@ -25,7 +25,12 @@ if shipped and inspect and equalize and SetLeaderDialog and ExposedMembers and E
     function OnDiplomacyIncomingDeal(from, to, action)
         local ask, words = ExposedMembers.CivvisRivalsDeal, nil
         if ask and not ms_bIsDemand then
-            local ok, answer, text = pcall(ask, from, to, action, press)
+            -- Quick Deals talks to the rivals behind this screen. Then nobody has asked here what it would take.
+            local open, quick = not (ContextPtr and ContextPtr:IsHidden()), ExposedMembers.CivvisRivalsQDState
+            if open and action == DealProposalAction.REJECTED and quick and quick.hasAgreed(to, from) then
+                action = DealProposalAction.ADJUSTED
+            end
+            local ok, answer, text = pcall(ask, from, to, action, open and press or nil)
             if not ok then
                 print("CIVVIS AI fix could not weigh a deal", from, tostring(answer))
             elseif answer == false then

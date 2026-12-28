@@ -54,6 +54,7 @@ pub(super) struct Before {
     /// Specialty Districts in each of the player's cities.
     specialty: BTreeMap<u32, usize>,
     routes: i64,
+    capacity: i64,
     pub(super) spies: usize,
     accidents: i64,
 }
@@ -140,6 +141,7 @@ impl Before {
                 .map(|id| (id, g.city_specialty_district_count(&g.cities[&id])))
                 .collect(),
             routes: g.active_routes(pid),
+            capacity: g.trade_capacity(pid),
             spies: g.spy_agents(pid),
             accidents: accidents(g),
         }
@@ -369,7 +371,8 @@ fn audit_growth(g: &Game, before: &Before, found: &mut Findings) {
     let pid = before.pid;
     let civ = &g.players[pid].civ;
     let routes = g.active_routes(pid);
-    let capacity = g.trade_capacity(pid);
+    // Reyna takes her routes along when she moves on, after the Trader has set out.
+    let capacity = g.trade_capacity(pid).max(before.capacity);
     if routes > before.routes && routes > capacity {
         found.violation(
             "a Trade Route started above capacity",
@@ -805,7 +808,9 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
 
 #[cfg(test)]
 mod tests {
-    use civvis::game::{Action, Game, GameOptions};
+    use std::sync::Arc;
+
+    use civvis::game::{Action, Game, GameOptions, TradeRoute};
 
     use super::{audit_player_turn, Before, Findings, Reported};
 
@@ -826,6 +831,30 @@ mod tests {
     fn a_quiet_turn_breaks_no_rule() {
         let (g, _) = board();
         assert!(violations(&g, &Before::read(&g, 0)).is_empty());
+    }
+
+    #[test]
+    fn a_route_may_fill_a_place_that_is_lost_later_in_the_turn() {
+        let fault = "a Trade Route started above capacity".to_string();
+        for (first, last, over) in [(1, 1, false), (1, 0, false), (0, 1, false), (0, 0, true)] {
+            let (mut g, _) = board();
+            let settler = (g.player_unit_ids(0).into_iter())
+                .find(|id| g.units[id].kind == "settler")
+                .expect("a Settler to begin with");
+            g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+            let city = g.player_city_ids(0)[0];
+            g.observed_trade_capacity = Arc::new([(0, first)].into());
+            let before = Before::read(&g, 0);
+            g.routes.push(TradeRoute {
+                origin: city,
+                dest: city,
+                owner: 0,
+                ends: 99,
+            });
+            g.observed_trade_capacity = Arc::new([(0, last)].into());
+            let found = violations(&g, &before).contains(&fault);
+            assert_eq!(found, over, "{first} places, then {last}");
+        }
     }
 
     #[test]

@@ -286,6 +286,15 @@ class TheFacts(unittest.TestCase):
         self.assertEqual(milestone["date"], (dt.date.fromisoformat(counted["from"]) + dt.timedelta(days=at)).isoformat())
         self.assertAlmostEqual(sum(counted["daily"][at - 4:at + 1]) / total, 2 / 3, delta=0.05)
 
+    def test_the_two_millionth_self_play_game_is_general_s_count(self):
+        counted = general_page.record(None, self_play_page.reports(ROOT), dt.datetime.now(dt.timezone.utc))["self_play"]
+        milestone, total = one("Two million self-play games"), counted["undated"]
+        for at, games in enumerate(counted["daily"]):
+            total += games
+            if total >= 2_000_000:
+                break
+        self.assertEqual(milestone["date"], (dt.date.fromisoformat(counted["from"]) + dt.timedelta(days=at)).isoformat())
+
     def test_the_spans_of_days_it_states_add_up(self):
         day = chronology_page.day
         first_win = one("First win against Civilization VI's own AI")
@@ -298,6 +307,9 @@ class TheFacts(unittest.TestCase):
         start, last = MILESTONES[0], one("Pull request 6,000")
         self.assertEqual(start["title"], "The project starts")
         self.assertIn(f"{(day(last['date']) - day(start['date'])).days} days in", last["detail"])
+        pr10k = one("Pull request 10,000")
+        self.assertIn(f"{(day(pr10k['date']) - day(start['date'])).days} days in", pr10k["detail"])
+        self.assertIn(f"{(day(pr10k['date']) - day(last['date'])).days} days after", pr10k["detail"])
 
 
 def chronology_page_level(difficulty: str) -> str:
