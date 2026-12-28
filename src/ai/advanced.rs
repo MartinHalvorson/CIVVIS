@@ -114,6 +114,8 @@ mod production_first_crews_repair_and_synergize;
 mod production_values;
 mod reads_the_line_up;
 mod regional_production_commitments;
+#[cfg(test)]
+mod siege_never_displaces_field_defenders_tests;
 
 /// Local strength ratio a force group needs before it will advance or press an
 /// attack unsupported. Below it the group holds on its own account, whatever
