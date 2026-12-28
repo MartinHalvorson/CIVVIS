@@ -21007,7 +21007,7 @@ fn culture_spending_honors_engine_faith_price_for_naturalists_and_cold_war_build
     }
 
     // Part 1: Theocracy discounts Naturalist below `naturalist_purchase_cost`.
-    game.players[0].government = Some(crate::name!("theocracy"));
+    game.players[0].government = Some("theocracy".to_string());
     let base_cost = game.naturalist_purchase_cost(0);
     let discounted = game
         .unit_purchase_cost(0, city, "naturalist", "faith")
