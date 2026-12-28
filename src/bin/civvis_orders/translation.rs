@@ -132,6 +132,15 @@ pub(crate) fn translate_with_pos(
         } => bridge.aim(*unit, civ6_improve_verb(improvement), *pos),
         Action::RepairImprovement { unit } => bridge.act(*unit, "REPAIR"),
         Action::BuildRailroad { unit } => bridge.aim(*unit, "BUILD_RAILROAD", bridge.stands(*unit)?),
+        Action::BuildRoad { unit } => bridge.aim(*unit, "BUILD_ROAD", bridge.stands(*unit)?),
+        Action::PillageRoad { unit } => bridge.aim(*unit, "PILLAGE_ROUTE", bridge.stands(*unit)?),
+        Action::RepairRoad { unit } => bridge.aim(*unit, "REPAIR_ROUTE", bridge.stands(*unit)?),
+        Action::RemoveImprovement { unit } => {
+            let at = bridge.stands(*unit)?;
+            let old = bridge.mirror.game.map.get(at)?.improvement?;
+            let name = civ6_improvement_type(&old);
+            bridge.aim(*unit, format!("REMOVE_IMPROVEMENT:{name}"), at)
+        }
         Action::ClearContamination { unit } => bridge.act(*unit, "CLEAR_CONTAMINATION"),
         Action::ContributeProject { unit, city } => bridge.contribute_project(*unit, *city),
         Action::ContributeDistrict { unit, city } => bridge.contribute_district(*unit, *city),
@@ -210,6 +219,7 @@ pub(crate) fn translate_with_pos(
             civ6_district_type(district),
             Some(plot(*pos)),
         ),
+        Action::SwapTile { city, pos } => bridge.swap_tile(*city, *pos),
         Action::BuyPlot { city, pos, cost } => {
             let cap = format!("GOLD_CAP={cost:.6}");
             bridge.city("buy_plot", *city, Some(cap), Some(plot(*pos)))
@@ -239,6 +249,18 @@ pub(crate) fn translate_with_pos(
             let (follower, founder) = (civ6_belief_type(follower), civ6_belief_type(founder));
             seat("religion", format!("{follower},{founder}"))
         }
+        // CIVVIS pays for a Merchant and upgrades the Industry in one action.
+        // Recruitment is a separate step in Civ VI. Carry the site with the
+        // recruit, even though the simulated map already has the Corporation.
+        Action::FoundCorporation { pos } => {
+            super::corporation::enabled(state).then_some(())?;
+            order(
+                "gp_recruit",
+                None,
+                civ6_great_person_class("merchant"),
+                Some(plot(*pos)),
+            )
+        }
         // The mod finds which person the class offers now.
         Action::RecruitGreatPerson { kind } => seat("gp_recruit", civ6_great_person_class(kind)),
         Action::PatronizeGreatPerson { kind, currency } if currency == "faith" => {
@@ -246,6 +268,12 @@ pub(crate) fn translate_with_pos(
         }
         Action::PatronizeGreatPerson { kind, .. } => {
             seat("gp_patronize", civ6_great_person_class(kind))
+        }
+        // The mod passes on nobody but the person named.
+        Action::PassGreatPerson { kind } => {
+            let offers = state.great_person_offers.as_ref()?;
+            let offer = offers.get(&civ6_great_person_class(kind))?;
+            seat("gp_pass", offer.individual.clone()?)
         }
         Action::AppointGovernor { governor, city } => {
             let governor = mirror::civ6_governor_name(governor.as_str())?;
@@ -353,16 +381,18 @@ pub(crate) fn translate_with_pos(
         // The caller folds every policy change into one order for the deck.
         | Action::SlotPolicy { .. }
         | Action::UnslotPolicy { .. }
-        // Game modes the live seat does not play, and CIVVIS's own Future Era.
+        // CivvisK.leadSociety spends the host's Governor Title before planning.
         | Action::ChooseSecretSociety { .. }
-        | Action::FoundCorporation { .. }
+        // CIVVIS's own Future Era.
         | Action::AimMassDriver { .. }
         | Action::MassDriverStrike { .. }
         // Orders the host has and the bridge does not send yet.
         | Action::DemandGold { .. }
+        | Action::PeaceTerms { .. }
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::RequestPromise { .. }
+        | Action::SpyEscape { .. }
         | Action::Upgrade { .. } => None,
     }
 }
@@ -438,6 +468,30 @@ impl Bridge<'_> {
             verb,
             pos,
         })
+    }
+
+    // The donor's host id binds this to the purchase city at planning
+    // time. The dispatcher checks both the current offer and idle status.
+    fn swap_tile(&self, city: u32, at: Pos) -> Option<Order> {
+        if !self.state.seat.plot_swap || !self.state.seat.tile_delta {
+            return None;
+        }
+        let to = host_city_id(self.mirror, city)?;
+        let donor = self.mirror.game.map.get(at)?.owner_city?;
+        let from = host_city_id(self.mirror, donor)?;
+        let cities = &self.state.cities;
+        let target = cities.iter().find(|c| c.id == to)?;
+        let pos = plot(at);
+        if from == to
+            || !cities.iter().any(|c| c.id == from)
+            || target
+                .swap_plots
+                .as_ref()
+                .is_some_and(|plots| !plots.contains(&pos))
+        {
+            return None;
+        }
+        order("swap_plot", Some(to), format!("FROM={from}"), Some(pos))
     }
 
     /// An order about another player. One the host has not shown us crosses without

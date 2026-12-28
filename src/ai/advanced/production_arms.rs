@@ -304,6 +304,7 @@ impl AdvancedAi {
         {
             return -10_000.0;
         }
+        let mut admitted_spaceport = false;
         if family == "spaceport" {
             if self.space_race_unavailable(g)
                 || Self::modeled_spaceport_avoids_lowland(g, pid, cid, *pos)
@@ -347,10 +348,9 @@ impl AdvancedAi {
                 // was switched to another item.
                 return -10_000.0;
             }
-            if races_science
-                && !current_queued_spaceport
-                && !self.science_spaceport_city_is_admitted(g, pid, cid)
-            {
+            let city_admitted =
+                races_science && self.science_spaceport_city_is_admitted(g, pid, cid);
+            if races_science && !current_queued_spaceport && !city_admitted {
                 // The generic sweep visits every city. Without this
                 // hard gate each later city can still spend its queue
                 // on the ordinary 250-point Spaceport fallback after
@@ -358,6 +358,7 @@ impl AdvancedAi {
                 // launch-site budget.
                 return -10_000.0;
             }
+            admitted_spaceport = self.plays_planning_rules() && !threatened && city_admitted;
         }
         let district_count = g
             .cities
@@ -606,7 +607,30 @@ impl AdvancedAi {
                 250.0
             }
             (GrandStrategy::Science, "spaceport") if spaceport_count == Some(0) => 3_000.0,
+            (GrandStrategy::Science, "spaceport") if admitted_spaceport => 2_400.0,
             (GrandStrategy::Science, "spaceport") => 250.0,
+            // When a Science racer shifts to Recovery or Conquest, a safe city
+            // explicitly admitted by `science_spaceport_retained_cities` must
+            // keep Spaceport priority rather than scoring 0.0 and getting
+            // displaced by Campus Research Grants or spare units every turn.
+            (_, "spaceport")
+                if admitted_spaceport
+                    && (specialization_active || Self::city_has_spaceport_commitment(g, cid)) =>
+            {
+                if self.launch_pad_keeps_its_rung
+                    && Self::unfinished_launch_pad_site(g, pid) == Some(cid)
+                {
+                    3_000.0
+                } else if spaceport_count == Some(0) {
+                    if self.one_launch_pad && self.launch_pad_site(g, pid) != Some(cid) {
+                        250.0
+                    } else {
+                        3_000.0
+                    }
+                } else {
+                    2_400.0
+                }
+            }
             (GrandStrategy::Science, "campus") if specialization_active => 170.0,
             (GrandStrategy::Science, "campus") => 0.0,
             // One coastal Harbor pays back through empire-wide trade
@@ -628,6 +652,35 @@ impl AdvancedAi {
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
             (GrandStrategy::Science, "industrial_zone") => 150.0,
             (GrandStrategy::Religion, "holy_site") => 210.0,
+            // Once a Religion seat has established a core Holy Site base,
+            // keep Campuses and Industrial Zones competitive so it does
+            // not fall an era behind on science and production and get
+            // rolled by rival armies before its Apostles finish the map.
+            (GrandStrategy::Religion, "campus")
+                if self.plays_planning_rules()
+                    && g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|c| {
+                            g.city_has_district_family(&g.cities[c], crate::name!("holy_site"))
+                        })
+                        .count()
+                        >= 2 =>
+            {
+                140.0
+            }
+            (GrandStrategy::Religion, "industrial_zone")
+                if self.plays_planning_rules()
+                    && !core_capped
+                    && g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|c| {
+                            g.city_has_district_family(&g.cities[c], crate::name!("holy_site"))
+                        })
+                        .count()
+                        >= 2 =>
+            {
+                130.0
+            }
             (GrandStrategy::Culture, "theater_square") => 850.0,
             (GrandStrategy::Culture, "preserve") => 210.0,
             (GrandStrategy::Diplomacy, "diplomatic_quarter") => 360.0,
@@ -660,6 +713,14 @@ impl AdvancedAi {
             (GrandStrategy::Expansion, "commercial_hub" | "harbor") => 90.0,
             (GrandStrategy::Expansion, "aqueduct" | "neighborhood") => 110.0,
             _ => 0.0,
+        } + if self.plays_planning_rules()
+            && family == "theater_square"
+            && plan.threatened_city != Some(cid)
+            && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+        {
+            Self::homeless_theater_square_bonus(g, pid, cid)
+        } else {
+            0.0
         };
         let first_copy = match family.as_str() {
             "government_plaza" if district_count == 0 => 420.0,
@@ -1120,6 +1181,25 @@ impl AdvancedAi {
         let repeatable_economic_project =
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
         let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)
+            // Never destroy our own Power Plants for a Climate Accords
+            // competition score (mirrors `diplo_competition_claim.rs`, which
+            // explicitly skips `consumes_buildings` projects; Game 4 p5
+            // Thessalonica t231 scored decommission_coal_power_plant at 546).
+            || (self.plays_planning_rules()
+                && spec.requires_host_competition()
+                && !spec.consumes_buildings.is_empty())
+            // Do not spend city queues on scored World Congress competitions
+            // (`send_aid`, `train_athletes`, `train_astronauts`) while the
+            // empire is in Recovery losing ground at home or this city itself
+            // is threatened or recently attacked (Series 3 Game 3 p1/p4 and
+            // Game 4 p5 queued 340 wartime competition projects during Recovery,
+            // displacing walls and defenses while losing 6-8 cities).
+            || (self.plays_planning_rules()
+                && spec.requires_host_competition()
+                && (plan.strategy == GrandStrategy::Recovery
+                    || threatened
+                    || (city.last_attacked > 0
+                        && g.turn.saturating_sub(city.last_attacked) <= 4)))
             || (space_race
                 && (!g.victory_conditions.science
                     || (self.victory_target.is_some()
@@ -1498,5 +1578,176 @@ mod first_campus_theater_credit_tests {
             0.0,
             "AdvancedAi::legacy() stays bit-identical"
         );
+    }
+
+    #[test]
+    fn climate_accords_decommission_does_not_score_positive_on_planning_seats() {
+        let mut g = Game::new_full(2, 24, 16, 88_421, 300, 0, false);
+        g.players[0].civ = "Rome".to_string();
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let center = g.units[&settler].pos;
+        let cid = g.found_city_for(0, center, None);
+        let iz_pos = g
+            .nbrs(center)
+            .into_iter()
+            .find(|pos| g.map.get(*pos).is_some_and(|t| !g.rules.is_water(t)))
+            .unwrap();
+        g.map.tiles.get_mut(&iz_pos).unwrap().owner_city = Some(cid);
+        g.map.tiles.get_mut(&iz_pos).unwrap().district = Some(crate::name!("industrial_zone"));
+        let city = g.cities.get_mut(&cid).unwrap();
+        if !city.owned_tiles.contains(&iz_pos) {
+            city.owned_tiles.push(iz_pos);
+        }
+        city.districts
+            .insert(crate::name!("industrial_zone"), iz_pos);
+        city.buildings.extend([
+            crate::name!("workshop"),
+            crate::name!("factory"),
+            crate::name!("coal_power_plant"),
+        ]);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 80.0,
+                ..Default::default()
+            },
+        );
+        g.turn = 200;
+        g.competition = Some(crate::game::Competition {
+            kind: "EMERGENCY_CLIMATE_ACCORDS".to_string(),
+            ends: 225,
+            target: None,
+            scores: BTreeMap::from([(1, 100.0)]),
+            members: Default::default(),
+        });
+        g.board_written();
+
+        let item = Item::Project {
+            project: crate::name!("decommission_coal_power_plant"),
+        };
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        let live = AdvancedAi::targeting(VictoryTarget::Religion);
+        let counts = live.counts(&g, 0);
+        assert!(
+            live.production_value(&g, 0, cid, &item, &plan, &counts) < -1_000.0,
+            "planning seat never scores decommissioning its own Coal Power Plant positive"
+        );
+
+        let mut frozen = AdvancedAi::targeting(VictoryTarget::Religion);
+        frozen.set_rival_rules_frozen();
+        assert!(
+            frozen.production_value(&g, 0, cid, &item, &plan, &counts) > 0.0,
+            "frozen rival preserves legacy Climate Accords project valuation parity"
+        );
+    }
+
+    #[test]
+    fn scored_competition_projects_stand_down_in_recovery_and_threatened_cities() {
+        let mut g = Game::new_full(2, 20, 14, 9_156, 300, 0, false);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let center = g.units[&settler].pos;
+        let cid = g.found_city_for(0, center, None);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 80.0,
+                ..Default::default()
+            },
+        );
+        g.turn = 200;
+        g.replace_host_competitions(vec![
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_WORLD_GAMES".to_string(),
+                ends: 225,
+                ours: 0.0,
+                leader: 50.0,
+                rival: None,
+            },
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_SEND_AID".to_string(),
+                ends: 225,
+                ours: 0.0,
+                leader: 200.0,
+                rival: None,
+            },
+        ]);
+        g.board_written();
+
+        let athletes = Item::Project {
+            project: crate::name!("train_athletes"),
+        };
+        let send_aid = Item::Project {
+            project: crate::name!("send_aid"),
+        };
+        let recovery = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        let threatened_peace = StrategicPlan {
+            strategy: GrandStrategy::Diplomacy,
+            target_player: None,
+            target_city: None,
+            threatened_city: Some(cid),
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        let calm_peace = StrategicPlan {
+            strategy: GrandStrategy::Diplomacy,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+
+        let live = AdvancedAi::targeting(VictoryTarget::Science);
+        let counts = live.counts(&g, 0);
+        for item in [&athletes, &send_aid] {
+            assert!(
+                live.production_value(&g, 0, cid, item, &recovery, &counts) < -1_000.0,
+                "planning seat forbids scored competition projects during Recovery"
+            );
+            assert!(
+                live.production_value(&g, 0, cid, item, &threatened_peace, &counts) < -1_000.0,
+                "planning seat forbids scored competition projects in a threatened city"
+            );
+            assert!(
+                live.production_value(&g, 0, cid, item, &calm_peace, &counts) > 0.0,
+                "planning seat still prices scored competition projects in calm peacetime cities"
+            );
+        }
+
+        let mut frozen = live.clone();
+        frozen.set_rival_rules_frozen();
+        let legacy = AdvancedAi::legacy();
+        for item in [&athletes, &send_aid] {
+            assert!(
+                frozen.production_value(&g, 0, cid, item, &recovery, &counts) > 0.0,
+                "frozen rival preserves pre-fix Recovery competition valuation"
+            );
+            assert!(
+                legacy.production_value(&g, 0, cid, item, &recovery, &counts) > 0.0,
+                "legacy controller preserves pre-fix Recovery competition valuation"
+            );
+        }
     }
 }

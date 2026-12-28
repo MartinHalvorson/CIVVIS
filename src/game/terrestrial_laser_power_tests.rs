@@ -105,6 +105,53 @@ fn a_lagrange_station_pushes_the_ship_without_power() {
     assert_eq!(game.city_power_demand(&game.cities[&city]), before);
 }
 
+/// Live rhai5-ffa-20261227T061532Z: Chengdu launched at turn 243 and fell at
+/// 248. The ship stood still from 249, and a station elsewhere then read 1 light
+/// year a turn, not 2.
+#[test]
+fn the_ship_stops_when_the_city_it_left_from_falls() {
+    let mut game = Game::new_full(2, 40, 24, 880_145, 120, 0, false);
+    for player in 0..2 {
+        let settler = game
+            .player_unit_ids(player)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(player, game.units[&settler].pos, None);
+    }
+    game.players[0].techs = game.rules.techs.keys().cloned().collect();
+    let pad = game.player_city_ids(0)[0];
+    install_test_district(&mut game, pad, "spaceport");
+    for done in [
+        "launch_earth_satellite",
+        "launch_moon_landing",
+        "launch_mars_colony",
+    ] {
+        game.players[0].science_projects.insert(done.to_string());
+    }
+    assert!(game.complete_item(0, pad, &station("exoplanet_expedition")));
+    assert_eq!(game.exoplanet_speed(0), 1.0);
+    assert!(game.complete_item(0, pad, &station("lagrange_laser_station")));
+    assert_eq!(game.exoplanet_speed(0), 2.0);
+
+    game.transfer_city(pad, 1, true);
+    assert_eq!(
+        game.exoplanet_speed(0),
+        0.0,
+        "the light years of the launch and of the station went with their city"
+    );
+    assert_eq!(
+        game.exoplanet_speed(1),
+        0.0,
+        "and its captor never launched"
+    );
+    // A city that changes hands is a new one to the game, so nothing comes back with it.
+    game.transfer_city(pad, 0, true);
+    assert_eq!(game.exoplanet_speed(0), 0.0);
+    assert!(game.complete_item(0, pad, &station("lagrange_laser_station")));
+    assert_eq!(game.exoplanet_speed(0), 1.0);
+}
+
 /// The signal the Science endgame reads to run Industrial Zone Logistics in a
 /// dark pad. Native boards compute it as the host reports it on a live board.
 #[test]

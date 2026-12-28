@@ -172,7 +172,7 @@ impl AdvancedAi {
             inside.map(|spot| g.wdist(pos, *spot)).min()
         };
         let here = g.units[&uid].pos;
-        let mut launch: HashSet<Pos> = HashSet::new();
+        let mut launch: FastSet<Pos> = FastSet::default();
         for spot in &city.ground {
             for pos in g.wdisk(*spot, reach) {
                 if launch.contains(&pos) || city.ground.contains(&pos) {

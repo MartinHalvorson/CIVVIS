@@ -257,8 +257,15 @@ FOLDED_CHECKS = {
 #:
 #: The comparison is of the job, not of each test in it: while `main` is red
 #: for one test, a pull request that breaks another is let through.
+#:
+#: `control-mod` runs the tests of the mod that players have on Steam. It was
+#: advice until 2026-12-27, when #11468 merged with it red for what the change
+#: itself did: it stayed red on `main` for 14 minutes and on 12 runs of other
+#: pull requests. Of that day's last 500 runs 279 finished the job and 18 had
+#: it red, every one at a test or a comparison and none for a failed install.
 HELD_UNLESS_RED_ON_MAIN = {
     "published-build": "cargo-test",
+    "control-mod": "cargo-test",
 }
 
 #: Checks only some pull requests get, which hold those that do: each job that
@@ -314,12 +321,6 @@ ADVISORY_CHECKS = {
         "and ready-for-review transitions retrigger it), and GitHub does not "
         "restart a cancelled run on its own. Requiring it before `ship` retries "
         "a cancellation would strand pull requests on a non-verdict.",
-    "control-mod":
-        "A job inside `cargo-test`'s workflow, and skipped by design on a diff "
-        "of zero bytes. It compiles the mod's Lua and nothing else; its one "
-        "red on a merged pull request in three days (#7398, a change to "
-        "documents) was the package install, not the Lua. Promote it when "
-        "there is evidence it can be red for what a change did.",
     "workshop-planner":
         "Only a manual Hot Seat draft or publication runs this job. Its "
         "success is a prerequisite for hotseat-release. Pull requests skip "
@@ -604,11 +605,13 @@ def run(
     check: bool = True,
     capture: bool = True,
     timeout: Optional[float] = None,
+    env: Optional[Dict[str, str]] = None,
 ) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
             list(args),
             cwd=str(cwd) if cwd else None,
+            env=env,
             text=True,
             stdout=subprocess.PIPE if capture else None,
             stderr=subprocess.PIPE if capture else None,
@@ -4586,7 +4589,7 @@ def ship_task(args: argparse.Namespace) -> int:
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:
-    return open_prs("number,body,headRefName,title", cwd=repo)
+    return open_prs("number,body,headRefName,title,isDraft,isCrossRepository", cwd=repo)
 
 
 def parse_remote_heads(raw: str) -> Dict[str, str]:
@@ -5139,8 +5142,16 @@ def start_task(args: argparse.Namespace) -> int:
         raise CommandError("provide one or more safe repo-relative --path claims")
     coordinated = sorted(set(args.coordinate))
 
+    claims = existing_pr_claims(root)
+    # The empty claim commit has no diff for the push guard to inspect.
+    if REGISTRY_PATH in paths:
+        from civvis_push_guard import experiment_pause
+
+        if pause := experiment_pause(machine, agent, claims):
+            raise CommandError(pause)
+
     conflicts: List[Tuple[int, List[str]]] = []
-    for pr in existing_pr_claims(root):
+    for pr in claims:
         other = split_paths(parse_claims(str(pr.get("body") or "")).get("paths", ""))
         if other and claims_overlap(paths, other):
             conflicts.append((int(pr["number"]), other))
@@ -5176,7 +5187,9 @@ def start_task(args: argparse.Namespace) -> int:
               "somebody, which is public for good once pushed; it now commits as the "
               "fleet account (this clone only; the machine's own identity is untouched)")
     install_push_guard(root)
-    report = refresh_repository(root, wait_seconds=30.0)
+    # The task needs a fresh origin/main and the usual safeguards on main.
+    # Only manual and scheduled refreshes need to inspect every agent's files.
+    report = refresh_repository(root, wait_seconds=30.0, check_other_changes=False)
     dirty_main = report.get("main_dirty")
     failure = (
         report.get("fetch_error")
@@ -6181,9 +6194,10 @@ def branch_distances(repo: Path, origin_main: str) -> Dict[str, Tuple[int, int]]
     return distances
 
 
-def worktree_freshness(repo: Path, origin_main: str) -> List[Dict[str, Any]]:
-    """Every worktree of this clone: its commit, whether it is dirty, and how
-    far it is from `origin_main`.
+def worktree_freshness(repo: Path, origin_main: str, *, check_other_changes: bool = True) -> List[Dict[str, Any]]:
+    """Every worktree's commit and distance from `origin_main`. On task start,
+    check for local changes only on main and in the calling worktree. An
+    unexamined tree has no `dirty` field. Never copy an older verdict.
 
     ★ ONE QUESTION FOR ALL OF THEM, NOT THREE FOR EACH. This asked git for the
     commit, the status and the distance of every worktree in turn: 97 of them
@@ -6204,7 +6218,8 @@ def worktree_freshness(repo: Path, origin_main: str) -> List[Dict[str, Any]]:
             row["prunable"] = True
             return row
         row["head"] = registration.get("HEAD") or git(path, "rev-parse", "HEAD")
-        row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
+        if check_other_changes or path == repo or ref == f"refs/heads/{DEFAULT_BRANCH}":
+            row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
         if ref in distances:
             row["ahead"], row["behind"] = distances[ref]
         else:
@@ -6485,6 +6500,15 @@ def index_commits(common: Path) -> Dict[str, Any]:
     once). Every `log`, `merge-base`, `status -sb` and push on the computer
     reads the same history. A later write adds a layer for the commits since,
     in about a second.
+
+    Nothing is downloaded for it. Every now and then a write merges the older
+    layers, and git looks up each commit they name. Those of a branch that was
+    squash merged and deleted here are pruned by then. The ledger's remote
+    makes any clone a partial one, which fetches what it lacks, so git fetched
+    them one by one, each with its whole history: 1.9 GB a commit, 84 GB in 11
+    minutes on 2026-12-27. Offline, git leaves out what is gone. It cannot when
+    a commit is still here and its parent is not: then the graph is written
+    anew from what the branches reach, which takes no older layer in.
     """
     info = common / "objects" / "info"
     chain = info / "commit-graphs" / "commit-graph-chain"
@@ -6497,10 +6521,24 @@ def index_commits(common: Path) -> Dict[str, Any]:
             lock.unlink()
     except OSError as error:
         return {"error": str(error)}
-    try:
-        run(("git", "--git-dir", str(common), "commit-graph", "write", "--reachable", "--split", "--no-progress"))
-    except CommandError as error:
-        return {"error": str(error)}
+    report: Dict[str, Any] = {}
+    for layers in ("--split", "--split=replace"):
+        try:
+            run(("git", "--git-dir", str(common), "commit-graph", "write", "--reachable", layers, "--no-progress"),
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+        except CommandError as error:
+            report["error"] = str(error)
+            if "File exists" in str(error):
+                return report  # another writer holds the lock
+            try:
+                lock.unlink(missing_ok=True)  # the aborted write left its own
+            except OSError:
+                return report
+        else:
+            report.pop("error", None)
+            break
+    if report:
+        return report
     try:
         if chain.is_file():
             # Nothing new to add leaves the file alone: ask again in an hour.
@@ -6766,7 +6804,7 @@ def clean_stale_packs(common: Path) -> int:
 
 
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
-                       scheduled: bool = False) -> Dict[str, Any]:
+                       scheduled: bool = False, check_other_changes: bool = True) -> Dict[str, Any]:
     root = repo_root(repo)
     # A full drive can prevent creation of refresh.lock itself. Recover before
     # asking for a new file, and even when the server is unreachable.
@@ -6810,7 +6848,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
                 report["main_dirty"] = {"path": str(error.path), "files": error.files}
             except CommandError as error:
                 report["main_update_error"] = str(error)
-            report["worktrees"] = worktree_freshness(root, origin_main)
+            report["worktrees"] = worktree_freshness(root, origin_main, check_other_changes=check_other_changes)
             refresh_managed_worker(root)
             # The guard heals here too, so a checkout that predates it cannot
             # leave an older guard installed for longer than one interval, and
@@ -6886,10 +6924,10 @@ def print_refresh_report(report: Dict[str, Any]) -> None:
         if row.get("prunable"):
             detail = "prunable"
         else:
-            detail = (
-                f"ahead {row.get('ahead', 0)}, behind {row.get('behind', 0)}, "
-                f"{'dirty' if row.get('dirty') else 'clean'}"
-            )
+            files = "files not checked"
+            if "dirty" in row:
+                files = "dirty" if row["dirty"] else "clean"
+            detail = f"ahead {row.get('ahead', 0)}, behind {row.get('behind', 0)}, {files}"
         print(f"  {row.get('branch', 'detached')}: {detail} ({row.get('path', '')})")
 
 

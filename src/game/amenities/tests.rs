@@ -574,6 +574,35 @@ fn liberalism_zen_meditation_and_new_deal_require_functioning_specialty_district
     assert_eq!(amenities(&game), before + 4);
 }
 
+/// 592 of 670 logged readings of a city with a Stadium under the card are one above the
+/// empire's other cities, and 15,901 of 16,242 without the card are level with them.
+#[test]
+fn sports_media_pays_the_city_of_a_stadium() {
+    let (mut game, cid) = test_city();
+    crate::game::install_test_district(&mut game, cid, "entertainment_complex");
+    let stadium = crate::name!("stadium");
+    let amenities = |g: &Game| g.city_local_amenities(&g.cities[&cid]);
+    let card = |game: &mut Game| {
+        let before = amenities(game);
+        let sports_media = crate::name!("sports_media");
+        game.players[0].policies.insert(sports_media);
+        game.board_written();
+        let after = amenities(game);
+        game.players[0].policies.remove(&sports_media);
+        game.board_written();
+        after - before
+    };
+    assert_eq!(card(&mut game), 0, "no Stadium yet");
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.buildings.push(stadium);
+    game.board_written();
+    assert_eq!(card(&mut game), 1);
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.pillaged_buildings.insert(stadium);
+    game.board_written();
+    assert_eq!(card(&mut game), 0, "pillaged");
+}
+
 /// Its city had one Amenity more than the Lakes beside it on 135 of 135
 /// city-turns of five live games: "within one tile" has the Wonder's own Lake.
 #[test]

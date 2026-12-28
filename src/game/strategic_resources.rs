@@ -251,6 +251,19 @@ impl Game {
         each * self.kinds_improved_in(city, "strategic") as f64
     }
 
+    /// As how many sources the one on `tile` pays. `Last Best West` doubles what a
+    /// source on Tundra or Snow gives with all that a card, a Governor, an age or
+    /// the Grand Bazaar adds to it: the percentage goes on the sum (`a120bc` in the
+    /// installed library).
+    #[inline]
+    fn source_counts(cold_pays_double: bool, tile: &Tile) -> f64 {
+        if cold_pays_double && Self::is_last_best_west(tile.terrain) {
+            2.0
+        } else {
+            1.0
+        }
+    }
+
     fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
         let names = StrategicNames::get();
         let resource = names.resource_name(res);
@@ -270,9 +283,8 @@ impl Game {
         let mut spaceport_cities = 0.0;
         let mut improved = 0.0;
         let mut any_improvement = false;
-        let mut government_improved = 0.0;
-        let cold_pays_double = self.has_last_best_west(pid);
-        let mut cold = 0.0;
+        let sources = self.rules.parameters.strategic_resources_are_sources;
+        let cold_pays_double = !sources && self.has_last_best_west(pid);
         let mut governor_accumulation = 0.0;
         let mut building = 0.0;
         let map_tiles = self.map.tiles.values().as_slice();
@@ -328,18 +340,14 @@ impl Game {
                                 .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
                     });
                     if imp_connects || pos == c.pos || Self::under_a_district(tile) {
-                        city_sources += 1.0;
-                        improved += 1.0;
-                        if cold_pays_double && Self::is_last_best_west(tile.terrain) {
-                            cold += 1.0;
-                        }
-                        if imp_connects {
-                            government_improved += 1.0;
-                        }
+                        let counts = Self::source_counts(cold_pays_double, tile);
+                        city_sources += counts;
+                        improved += counts;
                         if has_governors {
-                            governor_accumulation += *city_gov_accum.get_or_insert_with(|| {
-                                self.governor_effect(pid, c.id, accumulation_effect)
-                            });
+                            governor_accumulation += counts
+                                * *city_gov_accum.get_or_insert_with(|| {
+                                    self.governor_effect(pid, c.id, accumulation_effect)
+                                });
                         }
                     }
                 }
@@ -386,7 +394,6 @@ impl Game {
         } else {
             0.0
         };
-        let sources = self.rules.parameters.strategic_resources_are_sources;
         let base = if sources { f64::min(base, 1.0) } else { base };
         let amani_minor = if base > 0.0 && has_governors {
             self.established_governor_city(pid, names.amani)
@@ -465,8 +472,8 @@ impl Game {
         } else {
             0.0
         };
-        let government_bonus = if government_improved > 0.0 {
-            government_improved * self.gov_effects(pid).improved_strategic_resource_rate
+        let government_bonus = if improved > 0.0 {
+            improved * self.gov_effects(pid).improved_strategic_resource_rate
         } else {
             0.0
         };
@@ -477,7 +484,6 @@ impl Game {
                 + self.england_source_bonus(pid, resource, names)
                 + self.attached_source_bonus(pid, resource, names)
                 + per_source)
-            + cold * base
             + government_bonus
             + governor_accumulation
             + improved * self.pantheon_effect(pid, accumulation_effect)
@@ -582,9 +588,7 @@ impl Game {
         let mut spaceport_cities = 0.0;
         let mut improved = [0.0f64; 8];
         let mut any_improvement = [false; 8];
-        let mut government_improved = [0.0f64; 8];
-        let cold_pays_double = self.has_last_best_west(pid);
-        let mut cold = [0.0f64; 8];
+        let cold_pays_double = !sources && self.has_last_best_west(pid);
         let mut governor_accumulation = [0.0f64; 8];
         let mut building = [0.0f64; 8];
         let map_tiles = self.map.tiles.values().as_slice();
@@ -649,17 +653,12 @@ impl Game {
                                 .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
                     });
                     if imp_connects || pos == c.pos || Self::under_a_district(tile) {
-                        city_sources[slot_idx] += 1.0;
-                        improved[slot_idx] += 1.0;
-                        if cold_pays_double && Self::is_last_best_west(tile.terrain) {
-                            cold[slot_idx] += 1.0;
-                        }
-                        if imp_connects {
-                            government_improved[slot_idx] += 1.0;
-                        }
+                        let counts = Self::source_counts(cold_pays_double, tile);
+                        city_sources[slot_idx] += counts;
+                        improved[slot_idx] += counts;
                         if has_governors {
-                            governor_accumulation[slot_idx] +=
-                                *city_gov_accum.get_or_insert_with(|| {
+                            governor_accumulation[slot_idx] += counts
+                                * *city_gov_accum.get_or_insert_with(|| {
                                     self.governor_effect(pid, c.id, accumulation_effect)
                                 });
                         }
@@ -849,8 +848,8 @@ impl Game {
             } else {
                 0.0
             };
-            let government_bonus = if government_improved[i] > 0.0 {
-                government_improved[i]
+            let government_bonus = if improved[i] > 0.0 {
+                improved[i]
                     * *gov_rate.get_or_insert_with(|| {
                         self.gov_effects(pid).improved_strategic_resource_rate
                     })
@@ -864,7 +863,6 @@ impl Game {
                     + self.england_source_bonus(pid, resource, names)
                     + self.attached_source_bonus(pid, resource, names)
                     + per_source)
-                + cold[i] * base[i]
                 + government_bonus
                 + governor_accumulation[i]
                 + improved[i] * self.pantheon_effect(pid, accumulation_effect)
@@ -966,6 +964,10 @@ impl Game {
     /// Accumulate improved strategic resources, then pay fuel maintenance.
     /// Every unit using an under-supplied fuel loses the same Strength, the
     /// unpaid share of 20 (`game/fuel_shortage.rs`).
+    ///
+    /// The cap comes last, after what the units and the Power Plants burn: a
+    /// full stock whose income covers its fuel stays full. `docs/FIDELITY.md`,
+    /// "A full stockpile stays full while its income covers the fuel".
     pub(super) fn process_strategic_resources(&mut self, pid: usize) {
         if self.players[pid].is_barbarian {
             self.players[pid].strategic_resource_shortages.clear();
@@ -1006,8 +1008,7 @@ impl Game {
             } else {
                 self.strategic_stockpile(pid, resource)
             };
-            accumulated[i] =
-                (held + self.strategic_resource_rate(pid, resource.as_str())).min(capacity);
+            accumulated[i] = held + self.strategic_resource_rate(pid, resource.as_str());
         }
         self.players[pid].strategic_resource_shortages.clear();
         for (i, &resource) in resources.iter().enumerate() {
@@ -1025,5 +1026,11 @@ impl Game {
             }
         }
         self.process_power(pid);
+        let stocks = &mut self.players[pid].strategic_resources;
+        for resource in resources.iter() {
+            if let Some(stock) = stocks.get_mut(resource) {
+                *stock = stock.min(capacity);
+            }
+        }
     }
 }

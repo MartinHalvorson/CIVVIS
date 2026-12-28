@@ -55,9 +55,23 @@
 //! The chairs with no such Settler hold 14.0 cities at turn 150, live 13.5;
 //! the others 10.6. About a tenth of the live rivals' cities our seat saw
 //! stand off their capital's landmass, where this pace sends no Settler.
+//!
+//! **A duel has its own curve** ([`DUEL_CITIES`], 2026-12-27, Prince to Deity).
+//! Left to its own plan a duel's chair stopped at ten cities: at Emperor the
+//! middle eight of ten games held 9 to 10 at turn 80, 10 to 11 at turn 100 and
+//! 10 to 13 at turn 150, a mean of 11.3. A live Emperor rival held 11.1, 14.2
+//! and 18.6 on those turns, about one of the 18.6 a city it had taken. The
+//! curve only tells a chair to settle on; one ahead of it is not held back.
+//!
+//! **So has the filmed match** ([`FILMED_CITIES`], 2026-12-27: six players,
+//! Emperor, Quick speed). Without one its chairs held 9.4, 10.1 and 10.4 cities
+//! on turns 150, 200 and 225, where a filmed rival held 12.4, 15.3 and 17.7,
+//! nearly all of them founded by itself. The three rivals of a game are not
+//! alike, so its chairs take [`FILMED_SHARES`] of the curve in turn.
+use super::rival_army::{in_a_duel, is_a_duel, on_the_line};
+use crate::fast_map::FastSet;
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
-use std::collections::HashSet;
 
 /// The mean city count of a live RHAI v5 rival at Deity, by raw turn: every
 /// rival our seat had met in 46 six-player games of 2026-12-16 to 12-24 (46
@@ -78,6 +92,32 @@ pub const LIVE_CITIES: [(u32, f64); 14] = [
     (120, 13.02),
     (150, 13.51),
     (175, 13.73),
+];
+
+/// The mean city count of a live RHAI v5 rival in a two-player game, Prince to
+/// Deity, at the turns the duel tables of [`super::rival_army`] are read at:
+/// 7, 7, 13, 13 and 24 duels of 2026-12-16..22 (Pangaea, Duel size, Online),
+/// over the games still played on that turn that had met the rival. The first
+/// point is the cities a level starts with, a mean of under four games late is
+/// held level, and Immortal's points of turns 20 and 30, met by none and by
+/// two, lie midway between Emperor and Deity.
+/// `tools/rhai_rival_size.py --duels`.
+const DUEL_CITIES: [[f64; 14]; 5] = [
+    [
+        1.0, 1.7, 3.0, 4.0, 5.0, 5.1, 6.9, 9.0, 9.9, 10.9, 11.2, 13.8, 13.8, 13.8,
+    ],
+    [
+        1.0, 2.3, 2.8, 3.8, 4.4, 5.7, 7.7, 9.4, 11.3, 12.1, 13.3, 14.1, 14.3, 15.2,
+    ],
+    [
+        2.0, 3.7, 4.8, 6.4, 7.3, 8.4, 11.1, 14.2, 16.3, 18.6, 21.8, 23.2, 23.2, 23.2,
+    ],
+    [
+        2.0, 3.8, 5.1, 6.1, 7.5, 9.2, 11.9, 14.6, 17.9, 19.4, 21.4, 21.4, 21.8, 21.8,
+    ],
+    [
+        3.0, 4.0, 5.4, 7.5, 8.9, 10.6, 13.6, 16.3, 18.8, 21.9, 22.5, 22.5, 22.5, 22.5,
+    ],
 ];
 
 /// A Settler started today stands as a city this many turns on: the turns to
@@ -105,6 +145,73 @@ pub fn follows(g: &Game) -> bool {
     g.difficulty == "deity"
         && g.speed == "online"
         && g.players.iter().filter(|p| p.is_major()).count() >= 4
+}
+
+/// The mean city count of a RHAI v5 rival in the filmed Hot Seat games of
+/// "Series 3" (six players, Emperor, Quick speed, three CIVVIS seats), by raw
+/// turn: the public count of every rival a seat of ours had met in 6 games of
+/// 2026-12-26 and 12-27, 4 rivals at turn 20 and 10 to 15 from turn 40 to 225.
+const FILMED_CITIES: [(u32, f64); 13] = [
+    (1, 2.0),
+    (20, 2.5),
+    (30, 3.3),
+    (40, 4.4),
+    (60, 5.4),
+    (80, 6.9),
+    (100, 8.6),
+    (125, 10.6),
+    (150, 12.4),
+    (175, 13.9),
+    (200, 15.3),
+    (225, 17.7),
+    (240, 18.1),
+];
+
+/// The filmed rivals of one game are not alike: the largest held 1.4 times the
+/// mean on turn 150 and the smallest about half of it, and a rival's army over
+/// the mean on turn 80 to 150 is still its army over the mean 25 to 50 turns on
+/// (correlation .46 to .83). So a game's chairs take these shares in turn.
+const FILMED_SHARES: [f64; 3] = [1.4, 1.0, 0.6];
+
+/// From this turn a chair of the filmed match is asked for 15% more cities than
+/// the films: with the land filling up it ends that far under what it is asked
+/// for (9.0 and 10.3 cities on turns 125 and 150, filmed 10.6 and 12.4).
+const FILMED_LAND_FILLS: u32 = 100;
+
+/// Whether this is a game of the filmed kind: Emperor, Quick, four or more.
+pub(super) fn filmed(g: &Game) -> bool {
+    g.difficulty == "emperor"
+        && g.speed == "quick"
+        && g.players.iter().filter(|p| p.is_major()).count() >= 4
+}
+
+/// The share of the filmed mean this chair grows to: all of it to turn 40, its
+/// own of [`FILMED_SHARES`] from turn 100.
+pub(super) fn filmed_share(g: &Game, pid: usize) -> f64 {
+    let ahead = g
+        .players
+        .iter()
+        .take(pid)
+        .filter(|p| p.is_major() && !g.is_handicap_exempt(p.id))
+        .count();
+    let share = FILMED_SHARES[(ahead + (g.seed % 3) as usize) % 3];
+    let along = ((f64::from(g.turn) - 40.0) / 60.0).clamp(0.0, 1.0);
+    1.0 + (share - 1.0) * along
+}
+
+/// The cities a live rival of this game's kind holds on raw `turn`, or `None`
+/// for a game no live curve was read for: another speed, another table size, or
+/// below Prince.
+pub fn live_count(g: &Game, turn: u32) -> Option<f64> {
+    if follows(g) {
+        return Some(live_cities(turn));
+    }
+    if filmed(g) {
+        return Some(on_the_line(&FILMED_CITIES, turn));
+    }
+    let order = g.difficulty_spec().order;
+    (is_a_duel(g) && g.speed == "online" && order >= 3)
+        .then(|| in_a_duel(&DUEL_CITIES, order, turn))
 }
 
 /// Whether `item` is a Settler.
@@ -158,7 +265,7 @@ pub fn has_room(g: &Game, pid: usize) -> bool {
 
 /// The tiles a city of chair `pid` may stand on, on the landmasses it holds a
 /// city on: what [`has_room`] asks about.
-pub fn open_sites(g: &Game, pid: usize) -> HashSet<crate::Pos> {
+pub fn open_sites(g: &Game, pid: usize) -> FastSet<crate::Pos> {
     let areas = g.founding_land_areas();
     let grid = &g.map.tiles;
     let area_of = |pos| grid.index_of(pos).map_or(0, |slot| areas[slot]);
@@ -216,9 +323,9 @@ fn free_sites(
     g: &Game,
     pid: usize,
     uid: u32,
-    sites: &HashSet<crate::Pos>,
+    sites: &FastSet<crate::Pos>,
     raiders: &[crate::Pos],
-) -> HashSet<crate::Pos> {
+) -> FastSet<crate::Pos> {
     let taken: Vec<crate::Pos> = g
         .player_unit_ids(pid)
         .into_iter()
@@ -257,7 +364,7 @@ pub fn walk(g: &mut Game, pid: usize, want: usize) -> usize {
     let mut founded = 0;
     // Read once a turn, and again after a founding: nothing else moves them
     // while the chair plays.
-    let mut sites: Option<HashSet<crate::Pos>> = None;
+    let mut sites: Option<FastSet<crate::Pos>> = None;
     let raiders = raiders(g, pid);
     for uid in settlers {
         if g.player_city_ids(pid).len() >= want {
@@ -324,11 +431,34 @@ pub fn walk(g: &mut Game, pid: usize, want: usize) -> usize {
     founded
 }
 
+/// The cities chair `pid` should hold [`LEAD`] turns from now.
+fn wanted(g: &Game, pid: usize) -> Option<usize> {
+    let share = match filmed(g) {
+        true if g.turn >= FILMED_LAND_FILLS => 1.15 * filmed_share(g, pid),
+        true => filmed_share(g, pid),
+        false => 1.0,
+    };
+    live_count(g, g.turn + LEAD).map(|cities| (cities * share).round() as usize)
+}
+
+/// The most cities a chair of the filmed match plans for: the same number.
+/// Left to its own plan it held 8.4 cities on turn 75, a filmed rival 5.9.
+pub(super) fn filmed_cap(g: &Game, pid: usize) -> Option<usize> {
+    if filmed(g) {
+        wanted(g, pid)
+    } else {
+        None
+    }
+}
+
 /// Start a Settler for chair `pid` when it is short of the live curve
 /// [`LEAD`] turns ahead, has none out and has room, and walk the Settlers of a
-/// chair that is short ([`walk`]). Whether it started one. See the module.
+/// chair that is short ([`walk`]). Whether it started one. A game with no live
+/// curve ([`live_count`]) is left alone. See the module.
 pub fn keep(g: &mut Game, pid: usize) -> bool {
-    let want = live_cities(g.turn + LEAD).round() as usize;
+    let Some(want) = wanted(g, pid) else {
+        return false;
+    };
     if g.player_city_ids(pid).len() < want {
         walk(g, pid, want);
     }
@@ -372,6 +502,7 @@ mod tests {
     fn chair(turn: u32) -> Game {
         let mut g = Game::new_full(2, 40, 30, 44_800_100, 250, 0, false);
         g.difficulty = "deity".into();
+        g.speed = "online".into();
         g.current = 1;
         let settler = g
             .player_unit_ids(1)
@@ -461,7 +592,7 @@ mod tests {
         let mut g = chair(1);
         let city = g.player_city_ids(1)[0];
         let before = g.cities[&city].queue.clone();
-        // Live RHAI has three by turn 13; give the chair two more.
+        // Live RHAI has four in a duel by turn 13; give the chair three more.
         let mut sites: Vec<crate::Pos> = g
             .map
             .tiles
@@ -470,17 +601,17 @@ mod tests {
             .map(|(pos, _)| *pos)
             .collect();
         sites.sort_unstable();
-        for _ in 0..2 {
+        for _ in 0..3 {
             let site = sites
                 .iter()
                 .copied()
                 .find(|&pos| !g.within_city_range(pos))
-                .expect("fixture: room for three cities");
+                .expect("fixture: room for four cities");
             let settler = g.spawn_unit("settler", 1, site);
             g.apply(1, &Action::FoundCity { unit: settler })
                 .expect("fixture: a city");
         }
-        assert_eq!(g.player_city_ids(1).len(), 3);
+        assert_eq!(g.player_city_ids(1).len(), 4);
         assert!(!keep(&mut g, 1));
         assert_eq!(g.cities[&city].queue, before);
     }
@@ -538,7 +669,103 @@ mod tests {
         let mut duel = Game::new_full(2, 40, 30, 44_800_101, 250, 0, false);
         duel.difficulty = "deity".into();
         duel.speed = "online".into();
-        assert!(!follows(&duel), "a duel keeps its own pace");
+        assert!(!follows(&duel), "a duel has its own curve");
+        assert_eq!(live_count(&duel, 100), Some(16.3));
+        g.difficulty = "deity".into();
+        assert_eq!(live_count(&g, 100), Some(12.23));
+    }
+
+    #[test]
+    fn a_duel_from_prince_up_at_online_speed_has_its_own_curve() {
+        let mut g = Game::new_full(2, 40, 30, 44_800_101, 250, 0, false);
+        g.speed = "online".into();
+        for (level, at_80, at_150) in [
+            ("prince", 6.9, 10.9),
+            ("king", 7.7, 12.1),
+            ("emperor", 11.1, 18.6),
+            ("immortal", 11.9, 19.4),
+            ("deity", 13.6, 21.9),
+        ] {
+            g.difficulty = level.into();
+            assert_eq!(live_count(&g, 80), Some(at_80), "{level}");
+            assert_eq!(live_count(&g, 150), Some(at_150), "{level}");
+            let rising = (1..250).all(|turn| live_count(&g, turn + 1) >= live_count(&g, turn));
+            assert!(rising, "{level}: a live rival never plans for fewer cities");
+        }
+        g.difficulty = "warlord".into();
+        assert_eq!(live_count(&g, 80), None, "no duel below Prince was read");
+        g.difficulty = "king".into();
+        g.speed = "standard".into();
+        assert_eq!(live_count(&g, 80), None, "the curve is in Online turns");
+        let mut four = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
+        four.speed = "online".into();
+        four.difficulty = "king".into();
+        assert_eq!(live_count(&four, 80), None, "read at Deity among more");
+    }
+
+    #[test]
+    fn an_emperor_game_of_four_or_more_at_quick_speed_has_the_filmed_curve() {
+        let mut g = Game::new_full(6, 60, 38, 44_800_102, 330, 0, false);
+        g.difficulty = "emperor".into();
+        g.speed = "quick".into();
+        assert!(filmed(&g) && !follows(&g));
+        assert_eq!(live_count(&g, 1), Some(2.0));
+        assert_eq!(live_count(&g, 150), Some(12.4));
+        assert_eq!(live_count(&g, 330), Some(18.1), "flat after the last point");
+        for (difficulty, speed) in [("deity", "quick"), ("emperor", "online")] {
+            g.difficulty = difficulty.into();
+            g.speed = speed.into();
+            assert!(!filmed(&g) && live_count(&g, 150).is_none());
+        }
+        let mut duel = chair(100);
+        duel.difficulty = "emperor".into();
+        duel.speed = "quick".into();
+        assert!(!filmed(&duel));
+    }
+
+    #[test]
+    fn a_filmed_games_chair_plans_for_the_cities_it_is_asked_for() {
+        let mut g = Game::new_full(6, 60, 38, 44_800_102, 330, 0, false);
+        g.difficulty = "emperor".into();
+        g.speed = "quick".into();
+        g.seed = 3;
+        g.handicap_exempt = [0, 2, 4].into_iter().collect();
+        // The middling chair: the mean itself, twelve turns ahead.
+        g.turn = 68;
+        assert_eq!(filmed_cap(&g, 3), Some(7), "6.9 cities on turn 80");
+        g.turn = 113;
+        assert_eq!(filmed_cap(&g, 3), Some(12), "15% over 10.6 on turn 125");
+        g.difficulty = "deity".into();
+        assert_eq!(filmed_cap(&g, 3), None, "a chair at Deity keeps its plan");
+    }
+
+    #[test]
+    fn a_filmed_games_chairs_part_into_a_strong_a_middling_and_a_weak_one() {
+        let mut g = Game::new_full(6, 60, 38, 44_800_102, 330, 0, false);
+        g.handicap_exempt = [0, 2, 4].into_iter().collect();
+        for (seed, order) in [(3, [1.4, 1.0, 0.6]), (4, [1.0, 0.6, 1.4])] {
+            g.seed = seed;
+            g.turn = 40;
+            assert!([1, 3, 5].iter().all(|&pid| filmed_share(&g, pid) == 1.0));
+            g.turn = 70;
+            assert!((filmed_share(&g, 1) - (1.0 + order[0]) / 2.0).abs() < 1e-9);
+            g.turn = 200;
+            let shares = [1, 3, 5].map(|pid| filmed_share(&g, pid));
+            assert!(shares
+                .iter()
+                .zip(order)
+                .all(|(have, want)| (have - want).abs() < 1e-9));
+        }
+    }
+
+    #[test]
+    fn a_game_without_a_curve_is_left_alone() {
+        let mut g = chair(60);
+        g.speed = "standard".into();
+        let city = g.player_city_ids(1)[0];
+        let before = g.cities[&city].queue.clone();
+        assert!(!keep(&mut g, 1));
+        assert_eq!(g.cities[&city].queue, before);
     }
 
     /// A tile of the chair's landmass a city may stand on, the first in map
@@ -601,9 +828,10 @@ mod tests {
             g.units[&settler].pos, home,
             "one city where live RHAI has ten"
         );
-        // Turn 1: live RHAI has three cities by turn 13, and so has this chair.
+        // Turn 1: live RHAI has four cities in a duel by turn 13, and so has this
+        // chair.
         let mut g = chair(1);
-        for _ in 0..2 {
+        for _ in 0..3 {
             let site = a_site(&g);
             let founder = g.spawn_unit("settler", 1, site);
             g.apply(1, &Action::FoundCity { unit: founder })
@@ -640,6 +868,7 @@ mod tests {
     fn a_chair_with_no_city_founds_its_capital_itself() {
         let mut g = Game::new_full(2, 40, 30, 44_800_100, 250, 0, false);
         g.difficulty = "deity".into();
+        g.speed = "online".into();
         g.current = 1;
         let settler = g
             .player_unit_ids(1)

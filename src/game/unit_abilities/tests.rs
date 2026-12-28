@@ -737,15 +737,15 @@ fn an_allys_balloon_spots_for_a_siege_gun() {
     assert_eq!(game.unit_attack_range(gun), range + 1);
 }
 
+/// A unit at sea has its era's Strength for its own, and its ability as on land.
 #[test]
-fn a_unit_caught_at_sea_has_no_ability() {
-    for (kind, setup) in [
-        ("sabum_kibittum", horseman as Setup),
-        ("berserker", open),
-        ("carolean", some_movement),
-        ("redcoat", abroad),
-        ("digger", open),
-        ("cossack", own_land),
+fn a_unit_caught_at_sea_keeps_its_ability() {
+    for (kind, setup, gains) in [
+        ("sabum_kibittum", horseman as Setup, 17.0),
+        ("berserker", open, -5.0),
+        ("carolean", some_movement, 7.5),
+        ("redcoat", abroad, 10.0),
+        ("cossack", own_land, 5.0),
     ] {
         let mut game = board();
         let ours = game.spawn_test_unit(kind, 0, OURS);
@@ -761,8 +761,8 @@ fn a_unit_caught_at_sea_has_no_ability() {
         };
         setup(&mut game, ours, [foe, shooter]);
         assert_eq!(
-            game.melee_exchange_strengths(foe, ours).unwrap().1,
-            stock,
+            game.melee_exchange_strengths(foe, ours).unwrap().1 - stock,
+            gains,
             "{kind}"
         );
     }

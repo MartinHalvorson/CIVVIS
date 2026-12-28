@@ -208,7 +208,7 @@ impl AdvancedAi {
         if Self::outearns_the_claim(now, deck, claim.card, claim.current) {
             return false;
         }
-        Self::rule_of_legacy_and_walls(g, now, deck, pass, claim)
+        self.rule_of_legacy_and_walls(g, now, deck, pass, claim)
             .or_else(|| self.rule_of_the_economy(g, now, deck, claim))
             .or_else(|| self.rule_of_the_upkeep(g, now, deck, claim))
             .unwrap_or_else(|| {
@@ -219,6 +219,7 @@ impl AdvancedAi {
 
     /// Republican Legacy, Bastions and Limes: `None` when the claim is about none of them.
     fn rule_of_legacy_and_walls(
+        &self,
         g: &Game,
         now: &Outlook,
         deck: &Deck,
@@ -244,17 +245,23 @@ impl AdvancedAi {
                 return Some(front.can_replace(g, &claim.current, front.keep_limes(deck.limes)));
             }
         }
-        match deck.limes.filter(|_| claim.card == "limes")? {
-            // Do not borrow a wildcard from a different lane or
-            // buy the wall tempo with disbanding or lost upgrades.
-            Limes::ForTheCapital => Some(Self::native_duel_limes_can_replace(g, &claim.current)),
-            Limes::InWartime => Some(Self::wartime_limes_can_replace(
-                g,
-                now.pid,
-                &claim.current,
-                now.at_major_war,
-            )),
+        let limes = deck.limes.filter(|_| claim.card == "limes")?;
+        // Do not borrow a wildcard from a different lane or
+        // buy the wall tempo with disbanding or lost upgrades.
+        if limes == Limes::ForTheCapital && Self::native_duel_limes_can_replace(g, &claim.current) {
+            return Some(true);
         }
+        // The capital's window is asked for first. Where the wartime window is
+        // open as well, its wider list holds too.
+        let wartime = limes == Limes::InWartime
+            || (self.plays_planning_rules()
+                && self
+                    .wartime_limes_window(g, now.pid, now.at_major_war)
+                    .is_some());
+        Some(
+            wartime
+                && Self::wartime_limes_can_replace(g, now.pid, &claim.current, now.at_major_war),
+        )
     }
 
     /// The Economic cards that keep a seat, or take one, by a rule of their own.
@@ -341,6 +348,21 @@ impl AdvancedAi {
         // live Deity 2026-12-21T010720Z t92 kept Urban Planning at
         // -8.3 Gold a turn with 16 to save.
         let borrows_a_wildcard = leads_the_drain && !is_military && current != "praetorium";
+        let keeps_space_cell = self.plays_planning_rules()
+            && current == "integrated_space_cell"
+            && deck.wants("integrated_space_cell")
+            && !now.for_domination
+            && now.cities.iter().any(|cid| {
+                let city = &g.cities[cid];
+                city.queue.iter().any(|item| match item {
+                    Item::Project { project } => Game::is_space_project(project),
+                    Item::District { district, .. } => g.district_family(*district) == "spaceport",
+                    _ => false,
+                }) || city.districts.iter().any(|(&district, &pos)| {
+                    g.district_family(district) == "spaceport"
+                        && g.map.get(pos).is_none_or(|tile| !tile.pillaged)
+                })
+            });
         if claim.is_for_relief()
             && (deck.upkeep.funds_the_upgrades
                 || (self.policy_deck_hysteresis_2 && deck.upkeep.emergency))
@@ -351,6 +373,7 @@ impl AdvancedAi {
             return Some(
                 is_military
                     && !holds_off_tourism
+                    && !(keeps_space_cell && !deck.upkeep.emergency)
                     && !matches!(
                         current,
                         "professional_army"
@@ -365,6 +388,7 @@ impl AdvancedAi {
             return Some(
                 is_military
                     && !holds_off_tourism
+                    && !keeps_space_cell
                     && !matches!(
                         current,
                         "conscription" | "levee_en_masse" | "limitanei" | "praetorium"

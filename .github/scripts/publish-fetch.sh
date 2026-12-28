@@ -37,10 +37,27 @@ began=$SECONDS
 
 git ls-remote "$remote" refs/tags/site-stable refs/heads/ledger > "${RUNNER_TEMP:-/tmp}/publish-refs"
 
+# Fetch the requested blobs in one round trip. A fetch with an empty
+# list would ask for every branch.
+fetch_files() {
+  if [ -s "$1" ]; then
+    git -c fetch.negotiationAlgorithm=noop fetch "$remote" --no-tags --no-write-fetch-head \
+      --recurse-submodules=no --filter=blob:none --stdin < "$1"
+  fi
+}
+
 # The promoted revision. Before the first promotion there is no tag, and the
 # stable lane follows head (`Resolve the two lanes`).
 if grep -q "refs/tags/site-stable$" "${RUNNER_TEMP:-/tmp}/publish-refs"; then
   git fetch --no-tags --depth=1 "$remote" "+refs/tags/site-stable:refs/tags/site-stable"
+  # In a sparse checkout the tag fetch brings just the commit and trees.
+  # Get the files that differ from head in time to build the stable lane
+  # offline. The site reads docs/gene_screens and skips docs/eval in both.
+  if [ "$(git config --bool core.sparseCheckout)" = true ]; then
+    git rev-list --objects --no-object-names --missing=print 'refs/tags/site-stable^{tree}' \
+      -- . ':(exclude)docs/eval' | sed -n 's/^?//p' > "${RUNNER_TEMP:-/tmp}/publish-stable-files"
+    fetch_files "${RUNNER_TEMP:-/tmp}/publish-stable-files"
+  fi
 else
   echo "no site-stable tag: the stable lane follows head"
 fi
@@ -67,11 +84,7 @@ if grep -q "refs/heads/ledger$" "${RUNNER_TEMP:-/tmp}/publish-refs"; then
     "+refs/heads/ledger:refs/remotes/origin/ledger"
   git ls-tree -r --format='%(objectname) %(path)' refs/remotes/origin/ledger \
     | awk '!/\/events\.jsonl\.gz$/ {print $1}' > "${RUNNER_TEMP:-/tmp}/publish-ledger-files"
-  # Not with an empty list: a fetch that names nothing fetches everything.
-  if [ -s "${RUNNER_TEMP:-/tmp}/publish-ledger-files" ]; then
-    git -c fetch.negotiationAlgorithm=noop fetch "$remote" --no-tags --no-write-fetch-head \
-      --recurse-submodules=no --filter=blob:none --stdin < "${RUNNER_TEMP:-/tmp}/publish-ledger-files"
-  fi
+  fetch_files "${RUNNER_TEMP:-/tmp}/publish-ledger-files"
   echo "ledger: $(wc -l < "${RUNNER_TEMP:-/tmp}/publish-ledger-files" | tr -d ' ') files fetched," \
     "$(git ls-tree -r refs/remotes/origin/ledger | grep -c '/events\.jsonl\.gz$' || true) game logs left to be fetched when read"
 else

@@ -47,6 +47,8 @@ impl Game {
         self.show_the_new_owner(cid);
         self.restore_other_defending_districts(cid);
         self.hand_over_outer_defenses(cid, old_walls);
+        self.put_beliefs_to_sleep(cid);
+        self.forget_the_cards_in_place(cid);
         self.conquistadors_convert(cid, new_owner);
         self.invalidate_routing_paths();
         self.hand_over_great_works(works, old, new_owner);
@@ -74,6 +76,14 @@ impl Game {
             for wonder in held {
                 self.note_wonder_slots(new_owner, wonder);
             }
+        }
+        // Its districts are new ones to the game, set complete in the new owner's
+        // hands (`321830` in the installed library).
+        let families: BTreeSet<Name> = (self.cities[&cid].districts.keys())
+            .map(|district| self.district_family(*district))
+            .collect();
+        for family in families {
+            self.quest_is_met(new_owner, "zone_district_type", family.as_str());
         }
         if !conquest {
             self.players[new_owner].alive = true;
@@ -128,6 +138,7 @@ impl Game {
         // the like never comes to this one.
         let missed = self.great_person_building_yields(owner);
         self.move_to_the_list_of(cid, owner);
+        self.ground_the_ship_of(cid);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
         // What Great People left here was for the old city and its districts,
@@ -136,6 +147,8 @@ impl Game {
             missed,
             ..Default::default()
         };
+        city.sunk_land = Default::default();
+        city.tourist_districts.clear();
         city.great_person_foreign_route_gold = 0.0;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();
@@ -247,6 +260,9 @@ impl Game {
             if !families.contains(&district) {
                 continue;
             }
+            // The game renames a building first and then copies the marks by name, so a
+            // University that turns into a Madrasa loses its own.
+            let marked = inherited == *building && city.pillaged_buildings.contains(building);
             // A Flood Barrier "will not be pillaged if the city is captured".
             let stormed = conquest && district == "city_center" && !spec.not_pillaged();
             let era = city.building_eras.get(building);
@@ -254,7 +270,7 @@ impl Game {
                 inherited,
                 InheritedBuilding {
                     era: era.copied().unwrap_or(self.world_era),
-                    pillaged: stormed || city.pillaged_buildings.contains(building),
+                    pillaged: stormed || marked,
                 },
             );
         }
@@ -278,6 +294,15 @@ impl Game {
             .map(|(name, _)| *name)
             .collect();
         city.buildings = buildings.map(|(name, _)| *name).collect();
+        // Each kind keeps the price it was placed at, under its new owner's name for it.
+        let paid = std::mem::take(&mut city.district_prices);
+        for (old, price) in paid {
+            let at = city.districts.get(old);
+            let new = (estate.districts.iter()).find(|(_, position)| at == Some(position));
+            if let Some((new, _)) = new {
+                city.district_prices.push((*new, price));
+            }
+        }
         city.districts.clear();
         for (district, position) in &estate.districts {
             city.districts.insert(*district, *position);
@@ -390,6 +415,7 @@ impl Game {
 
     /// Nobody's Governor stays in the city, and no Trader goes on to or from it.
     fn recall_governors_and_routes(&mut self, cid: u32) {
+        self.no_governor_knows(cid);
         for player in self.players.iter_mut() {
             player.governors.retain(|city| *city != cid);
             for governor in player.governor_roster.values_mut() {

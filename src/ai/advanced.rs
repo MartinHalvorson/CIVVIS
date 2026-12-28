@@ -8,6 +8,7 @@ use super::{
     Weights, BUILDER_ROUTE_ATTEMPTS,
 };
 use crate::belief::{BeliefState, CitySighting};
+use crate::fast_map::FastSet;
 use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
 use crate::name::Name;
 use crate::name_set::NameSet;
@@ -20,8 +21,11 @@ use crate::think;
 use crate::world::TileBits;
 use crate::Pos;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
+mod a_race_each;
+pub use a_race_each::TableSeat;
+pub use reads_the_line_up::SeatPlan;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
 /// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
@@ -53,6 +57,9 @@ mod builders;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
+mod corps_formation;
+#[cfg(test)]
+mod corps_formation_tests;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 /// `defender-gold-outlasts-the-full-garrison`: see
@@ -104,6 +111,7 @@ mod production_first;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
+mod reads_the_line_up;
 mod regional_production_commitments;
 
 /// Local strength ratio a force group needs before it will advance or press an
@@ -1371,8 +1379,8 @@ impl AdvancedAi {
 
 /// Movement bookkeeping before a disposable observed frame is planned.
 pub(crate) struct ObservedMovementMemory {
-    paths: std::collections::HashMap<u32, (u32, Vec<Pos>)>,
-    watches: std::collections::HashMap<u32, (u32, Pos, Pos)>,
+    paths: crate::fast_map::FastMap<u32, (u32, Vec<Pos>)>,
+    watches: crate::fast_map::FastMap<u32, (u32, Pos, Pos)>,
 }
 
 struct UnitIntent {
@@ -2109,6 +2117,9 @@ type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
 /// restarts it answers exactly as it always did.
 #[derive(Default)]
 struct SettlementAtlas {
+    /// Only the private controller forecasting a live queue after EndTurn.
+    /// Ordinary clones start with the default, including this flag.
+    production_preview: bool,
     turn: Option<u32>,
     map_epoch: u64,
     /// Changes each time the atlas accepts a new view. A scan borrowing
@@ -2157,7 +2168,7 @@ impl SettlementAtlas {
 
 /// The cities a settlement value can read, as `(id, position, owner)` in id
 /// order: every city but a rival's on ground `pid` has not explored. Only a
-/// fog-honest seat keeps an atlas (it lives inside a battlefront frame), and
+/// fog-honest seat keeps an atlas (in a turn or a queue preview), and
 /// its values read no other (`settlement_reads_city`), so a rival city coming
 /// into view restarts the values around it as a new city would.
 fn atlas_cities(g: &Game, pid: usize) -> impl Iterator<Item = (u32, Pos, usize)> + '_ {
@@ -2242,9 +2253,12 @@ pub struct AdvancedAi {
     /// `player::policy_window`.
     pub(crate) policy_window: crate::ai::player::policy_window::PolicyWindow,
     /// Whether the last frame of this turn left every queue it chose
-    /// standing. Written only by `ai::player::take_turn`, and used up by the
-    /// frame that reads it. See `advanced/standing_production.rs`.
+    /// standing. Written only by `ai::player::take_turn` and the live bridge,
+    /// and used up by the frame that reads it. See
+    /// `advanced/standing_production.rs`.
     pub(crate) production_stands: bool,
+    /// Whether that frame kept them.
+    production_kept: bool,
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
@@ -2712,6 +2726,9 @@ pub struct AdvancedAi {
     /// `naval-crossing-keeps-going`; remapped with the unit. See
     /// `advanced/naval_crossing.rs`.
     naval_crossing_units: BTreeMap<u32, u32>,
+    /// Units walking home to upgrade and what each will pay there; remapped
+    /// with the unit. See `domination_modernization/all_lane_return.rs`.
+    upgrade_returns: BTreeMap<u32, domination_modernization::UpgradeReturnBill>,
     /// Every visible hostile military unit as it stood BEFORE anything of
     /// ours acted this turn, under `settler_stack_discipline`. The live
     /// bridge's finishing volley (`civvis_orders::finish_live_war_units`)
@@ -3959,7 +3976,7 @@ pub struct AdvancedAi {
     /// `advanced/air_surge_holds_its_queue.rs`. Stays `None` while the gene
     /// is off.
     air_surge_held_head: Option<(Pos, Item)>,
-    /// One scoring batch's `air_surge_status`, derived on first use and
+    /// The production counts and Aluminum budget for one scoring batch. Filled on first use and
     /// cleared when the batch's `AirSurgeStatusFrame` drops. `None` outside
     /// a batch, where every call derives fresh exactly as before; `Some(None)`
     /// inside a batch that has not asked yet. The status is a function of
@@ -3968,7 +3985,7 @@ pub struct AdvancedAi {
     /// `&Game` under `&self`, so the first answer is every answer. Before
     /// this, every candidate item re-counted the empire's queues, units and
     /// Aluminum — 5% of a ladder game's CPU in the 2026-09-26 profile.
-    air_surge_status_frame: RefCell<Option<Option<AirSurgeStatus>>>,
+    air_surge_status_frame: RefCell<Option<Option<air_surge::AirSurgeProduction>>>,
     /// What the surge did this game.
     air_surge_census: AirSurgeCensus,
     /// No surge is appointed before this turn. Set whenever one stands down;
@@ -6820,6 +6837,9 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// What each seat of the lobby is known to play for, by player id. Empty
+    /// where nobody said. See `advanced/reads_the_line_up.rs`.
+    line_up: Vec<SeatPlan>,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -7538,6 +7558,8 @@ pub struct AdvancedAi {
     /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
     /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
     royal_society_feeds_the_launch: bool,
+    /// This seat among `table_seats`.
+    place_at_the_table: usize,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -7651,6 +7673,9 @@ pub struct AdvancedAi {
     /// `extra` (`rival_pace::city_cap`). `None` everywhere but a calibrated
     /// rival chair. See `advanced/rival_pace.rs`.
     rival_city_pace: Option<usize>,
+    /// The most cities a simulated rival plans for this turn, set by its pace
+    /// (`rival_war_pace::rival_cities`) in a game of the filmed kind.
+    rival_city_cap: Option<usize>,
     /// `gene_screen --rivals firaxis-faithful`: this chair never builds the
     /// Statue of Liberty, as the live Deity field does not. `false`
     /// everywhere but a calibrated rival chair, which no gene and no
@@ -8998,6 +9023,9 @@ pub struct AdvancedAi {
     /// soldier or camp within three tiles of its origin, not the home ring's
     /// alarm. See `advanced/trader_braves_the_far_raid.rs`. Off by default.
     trader_braves_the_far_raid: bool,
+    /// The computer seats of a table we dealt ourselves, in their order. See
+    /// `advanced/a_race_each.rs`.
+    table_seats: Vec<TableSeat>,
     /// `wounded-ship-sails-on`: a wounded sea scout with no healing water in
     /// reach keeps charting instead of fortifying where it can never recover.
     /// See `advanced/wounded_ship_sails_on.rs`. Off by default.
@@ -9359,6 +9387,8 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// A named Workshop rival uses the same sea opening as its simulated seat.
+    workshop_sea_opening: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -9664,6 +9694,8 @@ mod futile_siege;
 mod great_person_housing;
 /// `great-works-never-wait`: see `advanced/great_works_never_wait.rs`.
 mod great_works_never_wait;
+#[cfg(test)]
+mod host_competition_lead_tests;
 mod host_war_losses;
 mod live_gp_commitment;
 /// The opportunistic war: a surprise war priced on what the board exposes —
@@ -9721,13 +9753,6 @@ mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;
-/// Free what the settling sites of the last board were priced with. For a
-/// caller whose next board is a new one, as in the Workshop mod.
-#[cfg(feature = "embedded-orders")]
-pub fn forget_settling_boards() {
-    settling::forget_boards();
-    settlement_value::forget_boards();
-}
 /// The war's tactical layer: force groups, their objectives and moves, war
 /// staging and the air arm. See `advanced/tactics.rs`.
 mod tactics;
@@ -9758,6 +9783,8 @@ mod watched_capital_keeps_its_defender_gold;
 /// `watched-capital-trains-its-defender`: see
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
+/// What only the Workshop mod's planner asks. See `advanced/workshop_boards.rs`.
+pub mod workshop_boards;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;
@@ -9770,6 +9797,11 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// All-lane Golden and Heroic Age dedication mastery: see
+/// `advanced/golden_dedications.rs`.
+mod golden_dedications;
+#[cfg(test)]
+mod golden_dedications_tests;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -10478,6 +10510,8 @@ mod marginal_usefulness;
 mod production_arms;
 mod production_commitment;
 mod production_compounding;
+#[cfg(test)]
+mod production_hint_yields;
 
 /// `opening-warrior-recon-2` gives the Settler's escorting Warrior the first
 /// move before the capital is founded. One opt-in gene; see
@@ -11553,6 +11587,11 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, turn)| map.get(uid).map(|new| (*new, *turn)))
             .collect();
+        self.upgrade_returns = self
+            .upgrade_returns
+            .iter()
+            .filter_map(|(uid, bill)| map.get(uid).map(|new| (*new, *bill)))
+            .collect();
         self.air_resource_colony_target = self
             .air_resource_colony_target
             .and_then(|(uid, site)| map.get(&uid).map(|new| (*new, site)));
@@ -12162,6 +12201,12 @@ impl AdvancedAi {
     /// (`gene_screen --rival-pace`); see `advanced/rival_pace.rs`.
     pub fn set_rival_city_pace(&mut self, extra: usize) {
         self.rival_city_pace = Some(extra);
+    }
+
+    /// Hold this seat's plan to `cap` cities, or to those it has. For a
+    /// simulated rival only; see `rival_war_pace::rival_cities`.
+    pub fn set_rival_city_cap(&mut self, cap: usize) {
+        self.rival_city_cap = Some(cap);
     }
 
     /// The cities over the live curve this seat may plan for, when paced.
@@ -14084,7 +14129,7 @@ impl AdvancedAi {
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             // `delegated-settler-asks-the-walker`: `None` with it off.
             self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
-            self.culture_budgeted_base_cities(g, pid);
+            self.delegated_base_cities(g, pid, plan);
             self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
@@ -14129,7 +14174,7 @@ impl AdvancedAi {
         }
         // `delegated-settler-asks-the-walker`: `None` with it off.
         self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
-        self.culture_budgeted_base_cities(g, pid);
+        self.delegated_base_cities(g, pid, plan);
         self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
@@ -14144,6 +14189,12 @@ impl AdvancedAi {
         self.base.w.faith_builder = restore_faith_builder;
         self.base.lent_military_floor_base = None;
         self.base.plan_threatened_city = None;
+    }
+
+    fn delegated_base_cities(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let held_fuel = self.reserve_delegated_fuel_production(g, pid, plan);
+        self.culture_budgeted_base_cities(g, pid);
+        Self::restore_delegated_fuel_production(g, held_fuel);
     }
 
     /// The delegated governor's standing army is `mil_per_city * cities` (1.0
@@ -15018,11 +15069,28 @@ impl AdvancedAi {
         }
         let deficit = (competition.leader - competition.ours).max(0.0);
         let after = competition.ours + score_gain;
+        // `competition.leader` includes `ours`, so our real lead over every
+        // rival comes from `competition.rival` when known (falling back to
+        // `ours - leader` when rival scores are absent).
+        let lead = competition
+            .rival
+            .map_or((competition.ours - competition.leader).max(0.0), |rival| {
+                (competition.ours - rival).max(0.0)
+            });
         // The closer the host clock, the less opportunity remains to replace
         // this move. The clamp prevents a final-turn score from becoming an
         // unbounded override while still making a 29-turn competition matter.
         let urgency = (1.0 + 10.0 / remaining.max(1.0)).min(3.5);
-        let base = score_gain * 38.0 * urgency;
+        // Once we hold a decisive lead over every rival (`>= 1.5 * score_gain`),
+        // taper the base score down to zero so we stop pinning every city to
+        // repeatable World Games / Aid projects after the competition is won.
+        let base_scale = if self.plays_planning_rules() && deficit <= f64::EPSILON && lead > 0.0 {
+            let cushion = (score_gain * 1.5).max(1.0);
+            (1.0 - lead / cushion).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let base = score_gain * 38.0 * urgency * base_scale;
         let race_swing = if deficit > f64::EPSILON && after + f64::EPSILON >= competition.leader {
             // Catching the current leader is where the tier and its victory
             // rewards change hands; carry a concrete tempo premium rather than
@@ -15035,7 +15103,12 @@ impl AdvancedAi {
         } else {
             // A narrow lead must be defended; a decisive lead does not justify
             // pinning every city to the same repeatable project.
-            (score_gain - (competition.ours - competition.leader).max(0.0)).max(0.0) * 14.0
+            let effective_lead = if self.plays_planning_rules() {
+                lead
+            } else {
+                (competition.ours - competition.leader).max(0.0)
+            };
+            (score_gain - effective_lead).max(0.0) * 14.0
         };
         base + race_swing
     }
@@ -15517,7 +15590,7 @@ impl AdvancedAi {
         // 120: the 3-5 band round St. Petersburg held 20 free stands outside
         // Russia, every one behind Russia's closed borders, and the staging
         // step found a route to none of them for any of 37 units.
-        let mut reached: HashSet<Pos> = HashSet::new();
+        let mut reached: FastSet<Pos> = FastSet::default();
         let mut queue: VecDeque<Pos> = g
             .player_city_ids(pid)
             .into_iter()
@@ -17013,23 +17086,34 @@ impl AdvancedAi {
             .count();
         if active_naturalists == 0
             && !g.national_park_sites(pid).is_empty()
-            && faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid)
             // See `advanced/culture_band_bank.rs`.
             && !self.culture_band_bank_holds_naturalists(g, pid)
         {
-            for city in g.player_city_ids(pid) {
-                if g.apply(
-                    pid,
-                    &Action::Buy {
-                        city,
-                        unit: crate::name!("naturalist"),
-                        formation: 0,
-                        currency: "faith".to_string(),
-                    },
-                )
-                .is_ok()
-                {
-                    return;
+            let use_engine_price = self.engine_faith_price && self.plays_planning_rules();
+            if use_engine_price || faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid) {
+                for city in g.player_city_ids(pid) {
+                    if use_engine_price {
+                        let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith")
+                        else {
+                            continue;
+                        };
+                        if faith_budget + f64::EPSILON < price {
+                            continue;
+                        }
+                    }
+                    if g.apply(
+                        pid,
+                        &Action::Buy {
+                            city,
+                            unit: crate::name!("naturalist"),
+                            formation: 0,
+                            currency: "faith".to_string(),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        return;
+                    }
                 }
             }
         }
@@ -18192,10 +18276,56 @@ impl AdvancedAi {
     /// target, the queued-recon accounting, and the withhold all live in
     /// `recon_is_the_missing_arm` — `--without recon-replacement` disables
     /// this reach exactly as it disables the BasicAi one.
+    /// Whether `unit` is a sea unit that `production_value` would immediately
+    /// veto as obsolete (`power + 5.0 < best_role_power` in the same domain and
+    /// ranged/melee class, e.g., Classical Dromon once Frigate is buildable).
+    fn naval_recon_hull_is_obsolete(g: &Game, pid: usize, cid: u32, unit: &str) -> bool {
+        let Some(spec) = g.rules.units.get(unit) else {
+            return false;
+        };
+        let power = spec.strength.max(spec.ranged_attack_strength());
+        let can_train = g.can_train(pid, cid);
+        let best_role_power = g
+            .rules
+            .units
+            .iter()
+            .filter(|(name, candidate)| {
+                candidate.class == "military"
+                    && candidate.domain == spec.domain
+                    && candidate.has_ranged_attack() == spec.has_ranged_attack()
+                    && can_train(**name)
+            })
+            .map(|(_, candidate)| candidate.strength.max(candidate.ranged_attack_strength()))
+            .fold(0.0_f64, f64::max);
+        power + 5.0 < best_role_power
+    }
+
+    /// Cheapest non-obsolete buildable sea military hull in `cid`, used when
+    /// `best_naval_recon` picked an obsolete hull that `advanced_production`
+    /// would immediately veto at `-2000`.
+    fn cheapest_non_obsolete_naval_recon(g: &Game, pid: usize, cid: u32) -> Option<String> {
+        let mut best: Option<((i64, i64), String)> = None;
+        let can_train = g.can_train(pid, cid);
+        for (name, spec) in &g.rules.units {
+            if spec.class != "military" || spec.domain.as_deref() != Some("sea") {
+                continue;
+            }
+            if !can_train(*name) || Self::naval_recon_hull_is_obsolete(g, pid, cid, name.as_str()) {
+                continue;
+            }
+            let rank = (spec.cost as i64, -(spec.moves as i64));
+            if best.as_ref().is_none_or(|(b, _)| rank < *b) {
+                best = Some((rank, name.to_string()));
+            }
+        }
+        best.map(|(_, n)| n)
+    }
+
     fn reserve_idle_land_recon(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         // A second eye is valuable only while it does not deepen the live
         // war-economy deficit — the same precedence the naval eye honours.
         if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || !self.base.recon_is_the_missing_arm(g, pid)
         {
             return;
@@ -18205,7 +18335,12 @@ impl AdvancedAi {
             let current = &g.cities[&city];
             let threatened = plan.threatened_city == Some(city)
                 || (current.last_attacked > 0 && g.turn.saturating_sub(current.last_attacked) <= 4);
-            if !current.queue.is_empty() || threatened {
+            if !current.queue.is_empty()
+                || threatened
+                || (self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, city).is_some()
+                        || self.paused_district_finish_item(g, pid, city).is_some()))
+            {
                 continue;
             }
             let Some(unit) = self.base.best_recon(g, pid, city) else {
@@ -18228,6 +18363,17 @@ impl AdvancedAi {
         let Some((turns, city, unit)) = best else {
             return;
         };
+        // Match `claim_queue_for_the_missing_land_eye` and `land_eye_keeps_its_queue`:
+        // once the opening has passed, never lock a slow newly founded city on a
+        // 40-100 turn Skirmisher/Ranger while satisfying `recon_is_the_missing_arm`
+        // and blocking a fast core city from claiming the eye in a few turns.
+        if self.plays_planning_rules()
+            && g.turn >= g.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS)
+            && turns
+                > f64::from(g.standard_duration(land_eye_keeps_its_queue::LAND_EYE_MAX_STANDARD))
+        {
+            return;
+        }
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
@@ -18254,6 +18400,7 @@ impl AdvancedAi {
         // war-economy deficit. The ordinary governor's recovery branch takes
         // precedence unless the existing emergency-garrison exception applies.
         if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || !self.base.naval_recon_is_the_missing_arm(g, pid)
             || self.base.naval_recon_yields_to_land_recon(g, pid)
         {
@@ -18264,15 +18411,33 @@ impl AdvancedAi {
             let current = &g.cities[&city];
             let threatened = plan.threatened_city == Some(city)
                 || (current.last_attacked > 0 && g.turn.saturating_sub(current.last_attacked) <= 4);
-            if !current.queue.is_empty() || threatened {
+            if !current.queue.is_empty()
+                || threatened
+                || (self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, city).is_some()
+                        || self.paused_district_finish_item(g, pid, city).is_some()))
+            {
                 continue;
             }
-            let Some(unit) = self.base.best_naval_recon(g, pid, city) else {
+            let Some(mut unit) = self.base.best_naval_recon(g, pid, city) else {
                 continue;
             };
-            let item = Item::Unit {
+            let mut item = Item::Unit {
                 unit: Name::new(&unit),
             };
+            if self.plays_planning_rules()
+                && !self.naval_eye_commitment(g, pid, city, plan, &item)
+                && Self::naval_recon_hull_is_obsolete(g, pid, city, &unit)
+            {
+                let Some(replacement) = Self::cheapest_non_obsolete_naval_recon(g, pid, city)
+                else {
+                    continue;
+                };
+                unit = replacement;
+                item = Item::Unit {
+                    unit: Name::new(&unit),
+                };
+            }
             let turns = g.item_remaining_cost_for_city(pid, city, &item)
                 / g.city_yields(city).production.max(1.0);
             let replace = best.as_ref().is_none_or(|(old_turns, old_city, old_unit)| {
@@ -18711,6 +18876,27 @@ impl AdvancedAi {
                     self.trade_district_claim_holds(g, pid, cid, plan, item)
                         && Self::production_commitment_is_legal(g, pid, cid, item)
                 });
+            let anti_cavalry_defense_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.spear_defense_holds(g, pid, cid, plan, item));
+            // `pillaged-districts-repair-first`: keep a claimed pillaged repair
+            // ahead of routine `advanced_production` rescoring on safe cities.
+            let pillaged_repair_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.pillaged_repair_holds(g, pid, cid, item));
+            // `plaza-serves-the-scientist-2/3`: keep a claimed Government Plaza
+            // or Plaza tier building ahead of same-frame `advanced_production`
+            // rescoring on safe cities outside `GrandStrategy::Recovery`.
+            let plaza_claim_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.plaza_claim_holds(g, pid, cid, plan, item));
+            // `domination-target-gets-its-breaker`: keep a claimed pre-war or
+            // wartime wall breaker ahead of same-frame `advanced_production`
+            // rescoring (before war opens, `support_unit_value` prices Rams
+            // and Towers at -10,000 and immediately evicts the claim).
+            let domination_breaker_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.domination_breaker_claim_holds(g, pid, cid, plan, item)
+            });
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18743,6 +18929,10 @@ impl AdvancedAi {
                     || higher_level_builder_commitment
                     || industrial_zone_commitment
                     || commercial_hub_commitment
+                    || anti_cavalry_defense_commitment
+                    || pillaged_repair_commitment
+                    || plaza_claim_commitment
+                    || domination_breaker_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18774,6 +18964,10 @@ impl AdvancedAi {
                     || higher_level_builder_commitment
                     || industrial_zone_commitment
                     || commercial_hub_commitment
+                    || anti_cavalry_defense_commitment
+                    || pillaged_repair_commitment
+                    || plaza_claim_commitment
+                    || domination_breaker_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {
@@ -19545,6 +19739,15 @@ impl AdvancedAi {
         self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
+    fn clone_for_production_preview(&self) -> Self {
+        let mut preview = self.clone();
+        // EndTurn has cleared the frame. Rank settlement sites in batches
+        // on this private board just as during the turn, without restoring
+        // any combat observations. The frozen seat reads different cities.
+        preview.settlement_atlas.get_mut().production_preview = self.battlefront_observation;
+        preview
+    }
+
     fn preview_production_on_seat(
         &self,
         g: &Game,
@@ -19555,7 +19758,7 @@ impl AdvancedAi {
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
-        let mut preview = self.clone();
+        let mut preview = self.clone_for_production_preview();
         let mut board = if after_end_turn {
             let mut board = g.clone_for_live_orders();
             board.current = pid;
@@ -19637,7 +19840,11 @@ impl AdvancedAi {
         {
             return Some(monument);
         }
-        preview.advanced_production(&mut board, pid, &plan);
+        if after_end_turn {
+            preview.forecast_production(&mut board, pid, &plan);
+        } else {
+            preview.advanced_production(&mut board, pid, &plan);
+        }
         // `hint-runs-the-claims`: the defensive writers that follow the
         // governors on the main path, in the same order, so the hint is never
         // "claims without the Walls". See `advanced/hint_runs_the_claims.rs`.
@@ -19647,7 +19854,11 @@ impl AdvancedAi {
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         let choice = board.cities.get(&city)?.queue.first()?;
-        Some(preview.powered_laser_hint(&board, pid, city, choice))
+        let hint = preview.powered_laser_hint(&board, pid, city, choice);
+        if after_end_turn {
+            g.keep_forecast_routes(&mut board);
+        }
+        Some(hint)
     }
 
     /// The army target, raised while a war is running to account for the enemy
@@ -19741,6 +19952,18 @@ impl AdvancedAi {
             Item::Project { project } => crate::reasoning::plain(project.as_str()),
             Item::Product { product } => crate::reasoning::plain(product.as_str()),
         }
+    }
+
+    fn forecast_production(&mut self, board: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // This clone starts with no retained city values. Its finishing
+        // queue is already cleared. As on the main turn, every Produce
+        // invalidates our cities before the next one is priced.
+        board.keep_rival_yields(true);
+        board.keep_own_yields(true);
+        self.advanced_production(board, pid, plan);
+        // Later writers can edit a queue directly on this throwaway board.
+        board.keep_own_yields(false);
+        board.keep_rival_yields(false);
     }
 
     /// Score the production shortlist under one memo scope, retaining item
@@ -21197,8 +21420,38 @@ impl AdvancedAi {
                 {
                     return -2_000.0;
                 }
-                let effective_power = spec.strength.max(spec.ranged_attack_strength())
-                    + if *formation >= 2 { 17.0 } else { 10.0 };
+                let land_unit = !naval && spec.domain.as_deref() != Some("air");
+                if self.plays_planning_rules() && land_unit {
+                    let combat_alert = threatened
+                        || barbarian_defense_gap > 0
+                        || barbarian_threat
+                        || g.at_war_with_a_major(pid);
+                    if spec.promotion_class == "recon"
+                        && spec.unique_to.is_none()
+                        && self.generic_recon_blocked_in_production(g, pid, cid, plan, combat_alert)
+                    {
+                        return -2_000.0;
+                    }
+                    if spec.siege
+                        && (barbarian_defense_gap > 0
+                            || Self::land_siege_production_vetoed(
+                                plan,
+                                counts,
+                                city_count,
+                                threatened,
+                                offensive_conquest,
+                                self.a_siege_goes_on(g, pid),
+                            ))
+                    {
+                        return -2_000.0;
+                    }
+                }
+                let base_power = if self.plays_planning_rules() && land_unit && spec.siege {
+                    Self::land_siege_field_power(spec)
+                } else {
+                    spec.strength.max(spec.ranged_attack_strength())
+                };
+                let effective_power = base_power + if *formation >= 2 { 17.0 } else { 10.0 };
                 effective_power
                     * if current < desired || threatened {
                         4.25
@@ -21268,18 +21521,71 @@ impl AdvancedAi {
                     if unit == "scout" && counts.scouts >= 1 {
                         return -2_000.0;
                     }
+                    let land_unit = !naval && !aircraft;
+                    // Live Series 3 (`rhai5-ffa-20261227T211101Z` and peers):
+                    // 1) Non-unique land recon units (`scout`, `skirmisher`,
+                    //    `ranger`, `spec_ops`) collected frontline combat
+                    //    premiums during major wars and Recovery.
+                    // 2) Offensive land siege engines (`catapult`, `trebuchet`,
+                    //    `bombard`, `artillery`, `rocket_artillery`) collected
+                    //    Recovery/outmatched-war/threatened premiums and
+                    //    hard-vetoed true ranged field defenders (`archer`,
+                    //    `crossbowman`, `field_cannon`, `machine_gun`) in
+                    //    `best_role_power` because `ranged_attack_strength()`
+                    //    includes `bombard_strength` without its -17 vs-unit
+                    //    penalty.
+                    // Guarded on `self.plays_planning_rules()`.
+                    if self.plays_planning_rules() && land_unit {
+                        let combat_alert = threatened
+                            || barbarian_defense_gap > 0
+                            || barbarian_threat
+                            || g.at_war_with_a_major(pid);
+                        if spec.promotion_class == "recon"
+                            && spec.unique_to.is_none()
+                            && self.generic_recon_blocked_in_production(
+                                g,
+                                pid,
+                                cid,
+                                plan,
+                                combat_alert,
+                            )
+                        {
+                            return -2_000.0;
+                        }
+                        if spec.siege
+                            && !missing_siege
+                            && (barbarian_defense_gap > 0
+                                || Self::land_siege_production_vetoed(
+                                    plan,
+                                    counts,
+                                    city_count,
+                                    threatened,
+                                    offensive_conquest,
+                                    self.a_siege_goes_on(g, pid),
+                                ))
+                        {
+                            return -2_000.0;
+                        }
+                    }
                     let power = spec.strength.max(spec.ranged_attack_strength());
+                    let can_train = g.can_train(pid, cid);
+                    let partition_land_roles = self.plays_planning_rules() && land_unit;
                     let (best_role_power, best_role_ratio) = g
                         .rules
                         .units
                         .iter()
                         .filter(|(name, candidate)| {
+                            let same_role = if partition_land_roles {
+                                Self::land_unit_role_matches(spec, candidate)
+                            } else {
+                                candidate.has_ranged_attack() == spec.has_ranged_attack()
+                            };
                             candidate.class == "military"
                                 && candidate.domain == spec.domain
-                                && candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                && same_role
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
-                                && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+                                && can_train(**name)
                         })
                         .map(|(_, candidate)| {
                             let candidate_power =
@@ -21298,6 +21604,11 @@ impl AdvancedAi {
                     if unit != "scout" && power + 5.0 < best_role_power {
                         return -2_000.0;
                     }
+                    let combat_power = if partition_land_roles && spec.siege && !missing_siege {
+                        Self::land_siege_field_power(spec)
+                    } else {
+                        power
+                    };
                     // Strength per production, ranked against the best ratio
                     // among the units this city could train into the same
                     // role, and a credit for the civilization's own unique
@@ -21329,6 +21640,7 @@ impl AdvancedAi {
                     } else {
                         force_gap
                     };
+                    let siege_not_field_defender = partition_land_roles && spec.siege;
                     let role_gap = if force_gap <= 0.0 {
                         0.0
                     } else if naval {
@@ -21354,23 +21666,23 @@ impl AdvancedAi {
                             }
                             _ => 0.0,
                         }
-                    } else if aircraft {
+                    } else if aircraft || siege_not_field_defender {
                         0.0
                     } else if spec.has_ranged_attack() {
                         (counts.melee > counts.ranged) as i32 as f64 * 55.0
                     } else {
                         (counts.ranged >= counts.melee) as i32 as f64 * 55.0
                     };
-                    power * if force_gap > 0.0 { 4.0 } else { 0.65 }
+                    combat_power * if force_gap > 0.0 { 4.0 } else { 0.65 }
                         + role_gap
                         + force_gap * 58.0
                         + if threatened { 210.0 } else { 0.0 }
-                        + if !naval && !aircraft && barbarian_defense_gap > 0 {
+                        + if land_unit && !siege_not_field_defender && barbarian_defense_gap > 0 {
                             700.0 + barbarian_defense_gap as f64 * 260.0
                         } else {
                             0.0
                         }
-                        + if !naval && !aircraft && barbarian_threat {
+                        + if land_unit && !siege_not_field_defender && barbarian_threat {
                             180.0 + barbarian_pressure as f64 * 55.0
                         } else {
                             0.0
@@ -21399,7 +21711,7 @@ impl AdvancedAi {
                             g,
                             pid,
                             plan,
-                            !naval && !aircraft,
+                            land_unit && !siege_not_field_defender,
                             force_gap,
                         )
                         + if missing_siege {
@@ -21419,10 +21731,26 @@ impl AdvancedAi {
                     return -10_000.0;
                 }
                 let great_work_vetoed = !spec.great_work_slots.is_empty();
+                let homeless_works = if self.plays_planning_rules() {
+                    Self::unserved_great_work_needs(g, pid, cid)
+                } else {
+                    [0; 3]
+                };
+                let (homeless_matching_slots, homeless_prereq) =
+                    Self::homeless_great_work_building_match(
+                        g,
+                        pid,
+                        cid,
+                        *building,
+                        spec,
+                        homeless_works,
+                    );
                 if self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Culture)
                     && great_work_vetoed
                     && !self.lane_lost
+                    && homeless_matching_slots == 0
+                    && !homeless_prereq
                     && !self.culture_floor_lifts_veto(g, pid, spec)
                     && !(spec.yields.culture > 0.0
                         && self.culture_race_production_bonus(g, pid, item, plan.strategy, turns)
@@ -21430,6 +21758,15 @@ impl AdvancedAi {
                 {
                     return -10_000.0;
                 }
+                let homeless_great_work_bonus = if plan.threatened_city == Some(cid) {
+                    0.0
+                } else if homeless_matching_slots > 0 {
+                    360.0 + (homeless_matching_slots.saturating_sub(1).min(2) as f64) * 240.0
+                } else if homeless_prereq {
+                    320.0
+                } else {
+                    0.0
+                };
                 let housing_need = (city.pop as f64 + 1.0 - g.city_housing(city)).max(0.0);
                 let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
                 let great_work_slots = spec.great_work_slots.values().sum::<i32>().max(0) as f64;
@@ -21687,6 +22024,7 @@ impl AdvancedAi {
                         } else {
                             25.0
                         }
+                    + homeless_great_work_bonus
                     + cultural_gpp
                         * if plan.strategy == GrandStrategy::Culture {
                             140.0
@@ -21717,8 +22055,8 @@ impl AdvancedAi {
                     } else {
                         0.0
                     }
-                    + if spec.is_wall() && threatened {
-                        320.0
+                    + if spec.is_wall() {
+                        self.wartime_wall_value(g, pid, cid, plan, threatened)
                     } else {
                         0.0
                     }
@@ -23020,73 +23358,79 @@ impl AdvancedAi {
         // The native bridge uses the shared action's actual civilization
         // and domain unlocks. Preserve the standalone planning anchor.
         let native_rules = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
-        let reserve = (g.player_city_ids(pid).len() + 3).max(5);
-        let military: Vec<u32> = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| g.rules.units[g.units[uid].kind].class == "military")
-            .collect();
-        let max_combinations = military.len().saturating_sub(reserve);
-        let mut pairs = Vec::new();
-        for (index, unit) in military.iter().enumerate() {
-            for with in &military[index + 1..] {
-                let a = &g.units[unit];
-                let b = &g.units[with];
-                if a.kind != b.kind || self.combination_refused(*unit, *with) {
+        if self.plays_planning_rules() && !self.base.minor && !self.base.barb {
+            self.planning_combine_formations(g, pid, native_rules);
+        } else {
+            let reserve = (g.player_city_ids(pid).len() + 3).max(5);
+            let military: Vec<u32> = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| g.rules.units[g.units[uid].kind].class == "military")
+                .collect();
+            let max_combinations = military.len().saturating_sub(reserve);
+            let mut pairs = Vec::new();
+            for (index, unit) in military.iter().enumerate() {
+                for with in &military[index + 1..] {
+                    let a = &g.units[unit];
+                    let b = &g.units[with];
+                    if a.kind != b.kind || self.combination_refused(*unit, *with) {
+                        continue;
+                    }
+                    let tier = if native_rules {
+                        g.can_combine_units(pid, *unit, *with)
+                    } else if a.linked_to.is_some()
+                        || b.linked_to.is_some()
+                        || a.moves_left <= 0.0
+                        || b.moves_left <= 0.0
+                        || g.wdist(a.pos, b.pos) > 1
+                    {
+                        None
+                    } else {
+                        match (a.formation, b.formation) {
+                            (0, 0)
+                                if g.players[pid].civics.contains(&crate::name!("nationalism")) =>
+                            {
+                                Some(1)
+                            }
+                            (0, 1) | (1, 0)
+                                if g.players[pid]
+                                    .civics
+                                    .contains(&crate::name!("mobilization")) =>
+                            {
+                                Some(2)
+                            }
+                            _ => None,
+                        }
+                    };
+                    let Some(tier) = tier else {
+                        continue;
+                    };
+                    let army = i64::from(tier == 2);
+                    let score = army * 100 + a.xp.max(b.xp) + a.hp.max(b.hp) as i64 / 10;
+                    pairs.push((
+                        std::cmp::Reverse(score),
+                        (*unit).min(*with),
+                        (*unit).max(*with),
+                    ));
+                }
+            }
+            pairs.sort_unstable();
+            let capital_formation = if native_rules && max_combinations > 0 && !pairs.is_empty() {
+                Self::native_capital_formation_anchor(g, pid)
+            } else {
+                None
+            };
+            let mut used = FastSet::default();
+            let mut combined = 0;
+            for (_, unit, with) in pairs {
+                if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {
                     continue;
                 }
-                let tier = if native_rules {
-                    g.can_combine_units(pid, *unit, *with)
-                } else if a.linked_to.is_some()
-                    || b.linked_to.is_some()
-                    || a.moves_left <= 0.0
-                    || b.moves_left <= 0.0
-                    || g.wdist(a.pos, b.pos) > 1
-                {
-                    None
-                } else {
-                    match (a.formation, b.formation) {
-                        (0, 0) if g.players[pid].civics.contains(&crate::name!("nationalism")) => {
-                            Some(1)
-                        }
-                        (0, 1) | (1, 0)
-                            if g.players[pid]
-                                .civics
-                                .contains(&crate::name!("mobilization")) =>
-                        {
-                            Some(2)
-                        }
-                        _ => None,
-                    }
-                };
-                let Some(tier) = tier else {
-                    continue;
-                };
-                let army = i64::from(tier == 2);
-                let score = army * 100 + a.xp.max(b.xp) + a.hp.max(b.hp) as i64 / 10;
-                pairs.push((
-                    std::cmp::Reverse(score),
-                    (*unit).min(*with),
-                    (*unit).max(*with),
-                ));
-            }
-        }
-        pairs.sort_unstable();
-        let capital_formation = if native_rules && max_combinations > 0 && !pairs.is_empty() {
-            Self::native_capital_formation_anchor(g, pid)
-        } else {
-            None
-        };
-        let mut used = HashSet::new();
-        let mut combined = 0;
-        for (_, unit, with) in pairs {
-            if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {
-                continue;
-            }
-            let (unit, with) =
-                Self::native_capital_formation_order(g, capital_formation, unit, with);
-            if g.apply(pid, &Action::CombineUnits { unit, with }).is_ok() {
-                combined += 1;
+                let (unit, with) =
+                    Self::native_capital_formation_order(g, capital_formation, unit, with);
+                if g.apply(pid, &Action::CombineUnits { unit, with }).is_ok() {
+                    combined += 1;
+                }
             }
         }
 
@@ -24165,6 +24509,10 @@ impl Ai for AdvancedAi {
     /// (`player::take_turn`), or plans on the board itself.
     fn set_fog_honest(&mut self, on: bool) {
         self.observed_player = on;
+    }
+
+    fn read_the_line_up(&mut self, line_up: &[SeatPlan]) {
+        self.line_up = line_up.to_vec();
     }
 
     fn kept_yields_mode(&self) -> crate::ai::player::ViewYields {

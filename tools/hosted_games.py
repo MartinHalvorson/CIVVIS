@@ -84,6 +84,13 @@ MOST_INPUT = 60_000
 #: others for about three, so three batches seldom play at the same moment.
 MOST_RUNNERS = 10
 BATCHES = 3
+#: And how many while GitHub has runners to spare: ten free beyond the gate's
+#: part. In an hour of 2026-12-28 (04:05Z on) that was so in 23 minutes of the
+#: sixty, and a batch that needed eleven of them waited 112 minutes for a place.
+BATCHES_IN_A_LULL = 8
+#: How often a waiting batch counts the jobs, which asks GitHub about every run
+#: under way: each so many looks.
+LOOKS_A_COUNT = 3
 #: The most runners all batches under way may *need* between them, however
 #: long the gate's queue is. Three batches held 24 of the forty (2026-12-26
 #: 02:22Z): in those two hours the gate's jobs waited .9 minutes (the middle
@@ -103,15 +110,19 @@ LONGEST_WAIT_THERE = 2400
 ALL_RUNNERS = 40
 LEFT_FREE = 10
 #: Seconds from one game's end to the next on a runner with its cores all busy:
-#: 3.3 for Deity games of 120 turns (#9654). The standard screen's games, which
-#: may run to turn 250, take as long.
+#: 3.3 for Deity games of 120 turns (#9654).
 SECONDS_A_GAME = 3.5
+#: The same for a game played to its end, as the standard screen's are: 3,400 of
+#: them took two runners 134 and 131 minutes (2026-12-27).
+SECONDS_A_WHOLE_GAME = 4.7
 #: The turns that number is for. Deity games against five RHAI rivals asked to
 #: turn 150 took 3.9 to 4.9 seconds, and to turn 250 6.4 to 7.5 (2,200 games).
 TURNS_OF_A_GAME = 120
 CLOCK_SECONDS_A_GAME = 6.0
-#: The tables of an Elo run: six seats to turn 250, or two that take less.
-ELO_SECONDS_A_TABLE = 4.0
+#: The tables of an Elo run: six seats to turn 250, or two that take less. 3,000
+#: six-player ones took two runners 162 and 147 minutes (2026-12-27). At the 4.0
+#: counted before, the slower was 18 minutes from the end of its job.
+ELO_SECONDS_A_TABLE = 6.5
 #: What a runner is asked to play for, and the most when the gate needs the
 #: others. Some runners are half again as slow as others: of five with 600 games
 #: to turn 150 each, three were done after 40 to 50 minutes and two were stopped
@@ -232,8 +243,11 @@ def unpacked(text: str) -> dict[str, Any]:
 
 
 def seconds_of(args: Sequence[str], program: str) -> float:
-    """What one game of a run costs: more where `--turns` asks for a long one."""
+    """What one game of a run costs: more where it goes on for long. The screen's
+    games go to their end unless `--turns` cuts them."""
     turns = value_of(args, "--turns") or ""
+    if program == "gene_screen" and not turns:
+        return SECONDS_A_WHOLE_GAME
     longer = int(turns) / TURNS_OF_A_GAME if turns.isdigit() else 1.0
     return PROGRAMS[program].seconds_a_game * max(1.0, longer)
 
@@ -266,12 +280,15 @@ def share(asked: int, least: int, busy: int) -> int:
     return min(asked, max(ALL_RUNNERS - LEFT_FREE - busy, least))
 
 
-def busy_runners(now: dt.datetime) -> int:
-    """The jobs that hold a runner or wait for one, over all workflows."""
+def busy_runners(now: dt.datetime, enough: int | None = None) -> int:
+    """The jobs that hold a runner or wait for one, over all workflows. With
+    `enough`, more runs than that are not asked about: each has a job at least."""
     runs = [run for status in ("in_progress", "queued")
             for run in api(f"actions/runs?status={status}&per_page=100")["workflow_runs"]
             # GitHub lists a few dead runs as queued for good.
             if age(run, now) < 6 * 3600]
+    if enough is not None and len(runs) > enough:
+        return len(runs)
     with ThreadPoolExecutor(8) as pool:
         jobs = pool.map(lambda run: api(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"], runs)
         return sum(job["status"] in ("in_progress", "queued") for some in jobs for job in some)
@@ -449,10 +466,21 @@ def needed_by(run: dict[str, Any]) -> int:
     return min(int(said[1]), MOST_NEEDED) if said else 1
 
 
+def a_lull() -> bool:
+    """Whether GitHub has the runners of one more batch to spare: ten free
+    beyond the gate's part, and so nobody waiting."""
+    most = ALL_RUNNERS - LEFT_FREE - MOST_RUNNERS
+    try:
+        return busy_runners(dt.datetime.now(dt.timezone.utc), enough=most) <= most
+    except Refused:
+        return False
+
+
 def my_turn(least: int) -> None:
     """Wait until fewer than `BATCHES` batches play, and those leave the
-    `least` runners this one needs within `MOST_NEEDED`."""
-    told, began = False, time.monotonic()
+    `least` runners this one needs within `MOST_NEEDED`; or until GitHub has
+    runners to spare, with up to `BATCHES_IN_A_LULL` of them."""
+    told, began, looks = False, time.monotonic(), 0
     while True:
         runs = [run for run in api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
                 if run["status"] != "completed"]
@@ -460,6 +488,9 @@ def my_turn(least: int) -> None:
         if len(runs) < BATCHES and (needed + least <= MOST_NEEDED
                                     or time.monotonic() - began > LONGEST_WAIT):
             return
+        if len(runs) < BATCHES_IN_A_LULL and looks % LOOKS_A_COUNT == 0 and a_lull():
+            return
+        looks += 1
         if not told:
             say(f"{len(runs)} batches are playing on at least {needed} runners, and this one needs "
                 f"{least}: it waits for its turn")
@@ -469,17 +500,19 @@ def my_turn(least: int) -> None:
 
 def wait_behind(run: int, least: int) -> None:
     """The same turn once more, in the workflow: wait until the batches that
-    came before this one leave it `least` runners within `MOST_NEEDED`.
+    came before this one leave it `least` runners within `MOST_NEEDED`, or
+    until GitHub has runners to spare.
 
     `my_turn` is only as new as the working copy that starts the batch: of the
     first five after it was merged, four came from older copies, and two of
     those held 17 runners while 112 gate jobs waited (2026-12-26 04:31Z)."""
-    began = time.monotonic()
+    began, looks = time.monotonic(), 0
     while time.monotonic() - began < LONGEST_WAIT_THERE:
         before = sum(needed_by(other) for other in api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
                      if other["status"] != "completed" and other["id"] < run)
-        if before + least <= MOST_NEEDED:
+        if before + least <= MOST_NEEDED or (looks % LOOKS_A_COUNT == 0 and a_lull()):
             return
+        looks += 1
         say(f"the batches before this one need {before} runners, and this one {least}: it waits")
         time.sleep(60)
 

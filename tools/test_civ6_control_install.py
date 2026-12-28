@@ -79,10 +79,11 @@ class InstalledScriptSizeTest(unittest.TestCase):
             self.assertEqual(path.read_bytes(), script.encode("utf-8"))
 
     @staticmethod
-    def _without_lines(chunk: bytes) -> list[bytes]:
-        """What a compiled Lua 5.1 chunk holds besides line numbers: instructions,
-        constants, inner functions and names, in order."""
-        kept, at = [], 12
+    def _without_lines(chunk: bytes) -> tuple[list[bytes], list[bytes]]:
+        """What a compiled Lua 5.1 chunk holds besides line numbers: instructions, constants,
+        inner functions and the reach of each local variable, and then the names of the
+        local variables, in order."""
+        kept, names, at = [], [], 12
 
         def take(size: int) -> bytes:
             nonlocal at
@@ -106,13 +107,14 @@ class InstalledScriptSizeTest(unittest.TestCase):
                 function()
             take(4 * number())  # a line for each instruction
             for _ in range(number()):
-                kept.append(text() + take(8))
+                names.append(text())
+                kept.append(take(8))
             for _ in range(number()):
-                kept.append(text())
+                names.append(text())
 
         function()
         assert at == len(chunk), "read a Lua 5.1 chunk wrongly"
-        return kept
+        return kept, names
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_single_player_body_compiles_identically(self) -> None:
@@ -124,12 +126,16 @@ class InstalledScriptSizeTest(unittest.TestCase):
                 input=text.encode("utf-8"))
 
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
-        whole, packed = (self._without_lines(compile_body(text))
-                         for text in (install.installed_lua(source), solo.body()))
+        (whole, long), (packed, short) = (self._without_lines(compile_body(text))
+                                          for text in (install.installed_lua(source), solo.body()))
         self.assertGreater(len(whole), 10_000)
         self.assertTrue(packed == whole, "compacting the Single Player body changed Lua instructions")
+        # Each local variable has its own name again when the short ones are looked up.
+        names = {new.encode(): old.encode() for new, old in install.agent_names().items()}
+        self.assertGreater(len(names), 100)
+        self.assertEqual([names.get(name[:-1], name[:-1]) for name in short], [name[:-1] for name in long])
         changed = compile_body(solo.body().replace("return true", "return false", 1))
-        self.assertFalse(self._without_lines(changed) == whole, "the comparison sees one instruction")
+        self.assertFalse(self._without_lines(changed)[0] == whole, "the comparison sees one instruction")
 
     def test_a_separator_inside_a_string_does_not_start_a_lua_line(self) -> None:
         source = '\tlocal label = "first\u2028  second\f-- third"\n'
@@ -3557,6 +3563,54 @@ class HotseatPersonBoardInstallTest(unittest.TestCase):
         xml = (out / "CivvisPersonBoard.xml").read_text()
         self.assertEqual(xml, (install.MOD_SOURCE / "CivvisPersonBoard.xml").read_text())
         self.assertEqual(ET.fromstring(xml).tag, "Context")
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_dev_playtesting_shares_empire_totals_but_keeps_the_persons_map(self) -> None:
+        import subprocess
+
+        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        other = self.install(dict(asked, HotseatPersonName="guest"))
+        self.assertNotIn("function CivvisK.mirrorStandings", (other / self.FILES[0]).read_text())
+        out = self.install(dict(asked, HotseatPersonName="Dev"))
+        # Run the installed context. An unmet player's Production changes
+        # without a single change to the board that the person sees.
+        probe = """
+local p = CivvisPersonBoard
+local production = 25
+local city = {GetYield = function() return production end,
+    GetBuildings = function() return {} end, GetPopulation = function() return 5 end}
+local function collection(items) return {Members = function() return ipairs(items) end} end
+Game = {GetCurrentGameTurn = function() return 12 end}
+GameInfo = {Buildings = function() return ipairs({}) end}
+YieldTypes = {PRODUCTION = 1, FOOD = 2}
+PlayerManager = {GetAliveMajorIDs = function() return {0, 1} end,
+    GetAliveMinors = function() return {} end}
+Players = {}
+for i = 0, 1 do
+    Players[i] = {GetID = function() return i end,
+        GetCities = function() return collection(i == 0 and {} or {city, city}) end,
+        GetUnits = function() return collection({}) end}
+end
+p.plots = function() return {}, 4, 4, 0 end
+local events = {}
+p.emit = function(run, kind, fields)
+    if run == p.run(0) then events[#events + 1] = {kind, fields} end
+end
+local function check(frame)
+    assert(p.publish(0, "test"))
+    local report, board = events[#events - 2], events[#events - 1]
+    assert(report[1] == "mirror_standings" and board[1] == "state")
+    assert(report[2].frame == frame and board[2].frame == frame and report[2].turn == 12)
+    assert(report[2].rows[2].production == 2 * production and report[2].rows[2].cities == 2)
+    assert(#board[2].rivals == 0 and board[2].rows == nil)
+    assert(not p.publish(0, "unchanged"))
+end
+check(0)
+production = 31.5
+check(1)
+"""
+        subprocess.run(["lua5.1", "-"], input=(out / self.FILES[0]).read_text() + "\n" + probe,
+                       text=True, check=True)
 
     def test_the_script_holds_no_call_that_plays(self) -> None:
         # What it may call is in mod/person_board_test.lua (it is handed

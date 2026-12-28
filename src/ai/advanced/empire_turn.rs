@@ -114,6 +114,7 @@ impl AdvancedAi {
         // nothing they were chosen from has moved.
         let production_stands = production_stands
             && standing_production::production_has_nothing_new(g, pid, spending_begins);
+        self.production_kept = production_stands;
         let openings = if production_stands {
             Openings {
                 first_keshig_queues: self.native_duel_first_keshig_queues(g, pid, plan),
@@ -239,7 +240,7 @@ impl AdvancedAi {
         self.hand_over_a_stalled_conquest(g, pid);
         // `production-first`: the opening's industry turns to a victory. See
         // `advanced/production_first.rs`.
-        self.production_first_names_its_victory(g);
+        self.production_first_names_its_victory(g, pid);
         // `hopeless-duel-plays-for-score`: a duel whose offensive has read
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
@@ -539,13 +540,16 @@ impl AdvancedAi {
         // peacetime buy below; the watched capital's Slinger upgrade still
         // runs. `false` with the gene off.
         let besieged_capital_chest = self.besieged_capital_holds_the_chest(g, pid);
+        let fresh_war_chest =
+            defense == DefensePurchase::None && self.fresh_war_holds_the_chest(g, pid);
         // The baseline buyer's civil branches and the worked backlog's
         // Builder purchase read the same hold until the baseline buyer has
         // run in `spend_what_is_left`.
-        self.base.civil_purchases_held = besieged_capital_chest;
+        self.base.civil_purchases_held = besieged_capital_chest || fresh_war_chest;
         if defense != DefensePurchase::None
             || self.capital_archers_hold_the_chest(g, pid)
             || besieged_capital_chest
+            || fresh_war_chest
         {
             return None;
         }
@@ -621,7 +625,6 @@ impl AdvancedAi {
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
         self.base.bank_envoys = banked_by_base;
         self.strategic_government(g, pid, plan.strategy);
-        self.base.corporations(g, pid);
         self.advanced_products(g, pid, plan.strategy);
     }
 
@@ -647,7 +650,9 @@ impl AdvancedAi {
         // after the defence purchases above and before patronage and the
         // stock purchase pass. Exact no-op while the gene is off. See
         // `advanced/score_sprints_to_the_tally.rs`.
-        if defense == DefensePurchase::None {
+        let fresh_war_chest =
+            defense == DefensePurchase::None && self.fresh_war_holds_the_chest(g, pid);
+        if defense == DefensePurchase::None && !fresh_war_chest {
             self.score_sprint_purchases(g, pid, plan);
         }
         // `culture-faith-patronizes-the-creators`: a Culture seat's idle Faith
@@ -666,18 +671,24 @@ impl AdvancedAi {
         if self.victory_planning && g.victory_conditions.religious {
             let committed =
                 plan.strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid);
-            let offensive = self.religious_offensive_posture(g, pid, plan.strategy);
-            // A secondary campaign spends only the bank above a substantial
-            // reserve, leaving Culture agents able to buy Naturalists or Rock
-            // Bands and every other plan able to react to an emergency.
-            let reserve = if committed {
-                80.0
+            if !committed && self.culture_bank_holds_secondary_religion(g, pid) {
+                // Keep `BasicAi::cities` from spending the held Rock Band /
+                // Naturalist Faith on routine Missionaries either.
+                self.base.bank_faith_for_apostle = true;
             } else {
-                g.game_speed.scale(1_200.0)
-            };
-            // See `advanced/culture_band_bank.rs`.
-            let reserve = reserve.max(self.culture_band_bank(g, pid));
-            self.religious_spending_with_reserve(g, pid, offensive, reserve);
+                let offensive = self.religious_offensive_posture(g, pid, plan.strategy);
+                // A secondary campaign spends only the bank above a substantial
+                // reserve, leaving Culture agents able to buy Naturalists or Rock
+                // Bands and every other plan able to react to an emergency.
+                let reserve = if committed {
+                    80.0
+                } else {
+                    g.game_speed.scale(1_200.0)
+                };
+                // See `advanced/culture_band_bank.rs`.
+                let reserve = reserve.max(self.culture_band_bank(g, pid));
+                self.religious_spending_with_reserve(g, pid, offensive, reserve);
+            }
         }
         // See `lane_culture_spending`: the Culture reserve that keeps a
         // Naturalist affordable is chosen by this same value.
@@ -697,16 +708,18 @@ impl AdvancedAi {
             // wartime ring-2/3 major pass buyout once wartime upgrades have run
             // and before discretionary Gold spending drains the treasury.
             self.wartime_chokepoint_pass_tile_buyout(g, pid, plan);
-            // `culture-gold-buys-the-shrines`: a standing Holy Site's Shrine
-            // or Temple, before the general purchase pass. Exact no-op while
-            // the gene is off. See `advanced/culture_faith_sources.rs`.
-            self.buy_culture_shrine(g, pid, plan);
-            // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
-            // near the Spaceport once Royal Society stands. Exact no-op while
-            // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
-            self.buy_royal_society_builder(g, pid, plan);
+            if !fresh_war_chest {
+                // `culture-gold-buys-the-shrines`: a standing Holy Site's Shrine
+                // or Temple, before the general purchase pass. Exact no-op while
+                // the gene is off. See `advanced/culture_faith_sources.rs`.
+                self.buy_culture_shrine(g, pid, plan);
+                // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
+                // near the Spaceport once Royal Society stands. Exact no-op while
+                // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
+                self.buy_royal_society_builder(g, pid, plan);
+            }
         }
-        if self.victory_planning && defense == DefensePurchase::None {
+        if self.victory_planning && defense == DefensePurchase::None && !fresh_war_chest {
             self.advanced_gold_spending(g, pid, plan);
         }
     }
@@ -1129,6 +1142,9 @@ impl AdvancedAi {
         // the turn still win). Exact no-op while the gene is off. See
         // `advanced/science_denial_trains_spies.rs`.
         self.claim_queues_for_denial_spies(g, pid, plan);
+        // Train one home Counterspy when a standing Spaceport has no Spy
+        // covering it and Spy capacity is open. See `advanced/home_counterspy.rs`.
+        self.claim_queue_for_spaceport_guard(g, pid, plan);
         // `plaza-serves-the-scientist-2`: the Science Plaza's next tier
         // building (the Intelligence Agency's Spy slot and level) under
         // the same displacement rule. Exact no-op while the gene is off.

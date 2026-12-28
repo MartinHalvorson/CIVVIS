@@ -361,8 +361,9 @@ spent planning a turn again, and 94 in 100 of those replans ordered no
 production. The next frame now keeps the queues when the last one reached its
 ordinary orders, had no production refused and ended with the same cities, no
 queue is empty, and the frame has ordered only trades, deals or unit upgrades
-so far (`src/ai/advanced/standing_production.rs`). The live bridge still plans
-every frame in full.
+so far (`src/ai/advanced/standing_production.rs`). The live ladder still plans
+every frame in full. A rival of the Workshop mod keeps its queues the same way
+since 2026-12-27, from its second look at a turn on.
 
 | Kept against planned again | Games | Result |
 |---|---:|---:|
@@ -374,6 +375,10 @@ every frame in full.
 The games are not identical, so the speed reading carries the spread of game
 length. The split games were judged by a rule fixed before they ran: no loss
 in win rate or score share.
+
+These numbers include something nobody meant: the first frame of the **next** turn
+kept the queues too, since the mark stayed after a turn's last frame. The live
+seat plans every first look in full, so since 2026-12-27 a simulated seat does.
 
 An earlier version kept the purchases too and planned only the units. It lost
 2.4% of score (z -2.6 over 892 split games). Each purchase pass buys one thing
@@ -6452,3 +6457,21 @@ so that other load fell on both: 324 s against 335 s for `ci` from nothing, and
 change plays the same games, and for a replay of one that went wrong: there a
 broken assertion should stop the game. Hosted games are built with `--release`
 and never had them.
+
+## 2026-12-27: a sweep of sight over a globe reads its lines in one pass
+
+A unit's sight of two or three tiles on a globe asked for each sight line by
+itself: the target's number, the row of the tile it looks from, a search in
+that row. The lines of one tile lie side by side in that row, so a sweep walks
+it once now (`Sphere::visit_short_sight`), and it asks how high a target
+stands only when something on the way rises above the observer. **-0.90%** of
+instructions over 150 turns of `civvis site-bench` (-1.05% to -0.86% on six
+seeds) and -0.49% on the gate's shape on a globe. Flat maps have no such
+lines and cost the same. Every game the same.
+
+⚠ `--workload deity` plays flat maps and read 0.00% for this change. Count a
+change to the globe with `--workload site` or `--shape planet`.
+
+Built beside it and dropped: keeping the Trade Routes that lie far from a
+changed tile (#10248). It saved 0.05% on flat maps, 0.13% on the site's world
+and 0.30% on the gate's shape on a globe, for two hundred lines.

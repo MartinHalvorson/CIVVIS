@@ -76,6 +76,16 @@ impl AdvancedAi {
             (gene.enable)(self);
         }
     }
+
+    /// Make every major of a fleet the player civvis.ai seats. A new fleet is the stock
+    /// controller, which plays nearly none of the rules that ship.
+    pub fn enable_site_deployment_for_all(game: &Game, fleet: &mut [AdvancedAi]) {
+        for (player, ai) in game.players.iter().zip(fleet) {
+            if player.is_major() {
+                ai.enable_site_deployment();
+            }
+        }
+    }
 }
 
 /// The registry rows [`SITE_EXPERIMENT_GENES`] names. A tag the registry

@@ -233,6 +233,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -430,7 +431,7 @@ jobs:
             --site-gate "${{ github.event_name == 'pull_request' }}" \
             --site-here "${{ steps.site.outcome != 'skipped' && format('{0}/site-said.json', runner.temp) || '' }}" \
             --tested-main "${{ steps.scope.outputs.merged_main }}" \
-            --advisory control-mod
+            --unless-red-on-main control-mod
 
   # The other share of the library's unit tests, on a pull request: there
   # `cargo-test` builds every second test and this job the rest, each in its
@@ -467,6 +468,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -524,6 +526,8 @@ jobs:
             !/docs/gene_screens/*-standard-continuous-*.json
             !/docs/eval/**/*.xz
             !/docs/eval/**/*.gz
+            !/docs/gene_screens/**/*.gz
+            !/docs/performance/**/*.gz
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       # `tools/test_no_personal_information.py` holds a pull request to the
@@ -559,8 +563,9 @@ jobs:
         # Keep this large test job shallow, but make its provenance decision
         # from the ledger's clean, independently verifiable source commits.
         #
-        # ⚠ Without their blobs. `genes.py` reads one to three source files at
-        # each commit, and Git fetches those on demand. A plain `--depth=1`
+        # Fetch commit trees together, then the registries that genes.py reads.
+        # The four revisions took eight connections when fetched one at a time.
+        # One DNS failure at the third stopped the whole gate. A plain `--depth=1`
         # fetch brings the commit's whole tree, evidence archives included.
         # While the archives at those commits were the ones at HEAD that cost
         # nothing; since 2026-12-11 (#6961 rewrote all 572) they are not, and
@@ -571,6 +576,8 @@ jobs:
           import json
           import re
           import subprocess
+          import sys
+          import time
           from pathlib import Path
 
           ledger = json.loads(Path("docs/gene_ledger.json").read_text())
@@ -587,11 +594,32 @@ jobs:
                           f"{entry.get('path', group)} has an invalid build commit: {commit!r}"
                       )
                   commits.add(commit)
-          for commit in sorted(commits):
-              subprocess.run(
-                  ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit],
-                  check=True,
+
+          def fetch(objects):
+              if not objects:
+                  return
+              command = ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", *sorted(objects)]
+              for delay in (2, 5, 0):
+                  result = subprocess.run(command, stderr=subprocess.PIPE, text=True)
+                  if result.returncode == 0:
+                      return
+                  print(result.stderr, file=sys.stderr, end="")
+                  if not delay or not re.search(
+                      r"could not resolve host|temporary failure in name resolution|connection reset by peer|"
+                      r"connection timed out|requested URL returned error: 5\d\d\b", result.stderr, re.I
+                  ):
+                      result.check_returncode()
+                  time.sleep(delay)
+
+          fetch(commits)
+          # All current screens read this registry. Bring the missing versions
+          # together too. Older commits without it still use the on-demand fetch.
+          if commits:
+              missing = subprocess.check_output(
+                  ["git", "rev-list", "--objects", "--no-object-names", "--missing=print",
+                   "--no-walk", *sorted(commits), "--", "src/ai/advanced/genes.rs"], text=True,
               )
+              fetch({obj[1:] for obj in missing.splitlines() if obj.startswith("?")})
           PY
       # ⚠ The worktree audit is the only guard against a whole class of loss
       # that is invisible to every other gate here: finished work left unstaged
@@ -755,6 +783,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -853,6 +882,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -947,6 +977,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -1023,6 +1054,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -1183,7 +1215,17 @@ jobs:
             echo "no mod tests discovered - the glob or the naming moved"
             exit 1
           fi
+          # Every test runs, whatever the ones before it said: until 2026-12-27 the
+          # first failure ended the job, and the tests after it in the alphabet
+          # said nothing on any pull request. The title is one `tools/ci_gate.py`
+          # knows (`MOD_TESTS_FAILED`): it compares the names with those that
+          # fail on `main`.
+          failed=()
           for t in "${tests[@]}"; do
             echo "== $t"
-            lua5.1 "$t"
+            lua5.1 "$t" || failed+=("${t##*/}")
           done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "::error title=mod tests failed::${failed[*]}"
+            exit 1
+          fi

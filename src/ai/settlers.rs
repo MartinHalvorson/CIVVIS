@@ -871,7 +871,7 @@ impl BasicAi {
             .into_iter()
             .map(|city| (g.cities[&city].pos, 0))
             .collect();
-        let mut seen: HashSet<Pos> = frontier.iter().map(|(position, _)| *position).collect();
+        let mut seen: FastSet<Pos> = frontier.iter().map(|(position, _)| *position).collect();
         while let Some((position, steps)) = if shortest_routes {
             frontier.pop_front()
         } else {

@@ -1185,6 +1185,34 @@ fn baseline_diplomacy_skips_an_unmet_major_and_reaches_a_known_one() {
     assert!(game.pending_deals[0].friendship);
 }
 
+/// A losing war is not over because one side has had enough of it.
+#[test]
+fn baseline_diplomacy_offers_peace_and_a_city_state_never_does() {
+    let mut game = Game::new_full(2, 24, 16, 90_735, 120, 1, false);
+    let minor = (0..game.players.len())
+        .find(|&pid| game.players[pid].is_city_state())
+        .unwrap();
+    for (one, other) in [(0, 1), (1, minor)] {
+        game.record_contact(one, other);
+        game.at_war.insert((one, other));
+    }
+    let camp = game.units[&game.player_unit_ids(1)[0]].pos;
+    for _ in 0..6 {
+        game.spawn_test_unit("swordsman", 1, camp);
+    }
+    game.turn = 60;
+
+    game.current = minor;
+    let mut court = BasicAi::new();
+    court.minor = true;
+    court.diplomacy(&mut game, minor);
+    assert!(game.is_at_war(1, minor));
+
+    game.current = 0;
+    BasicAi::new().diplomacy(&mut game, 0);
+    assert!(game.is_at_war(0, 1) && game.peace_offer_waits(0, 1));
+}
+
 /// The single-turn reversal ban cannot see a round trip that takes two
 /// turns to complete, and every step of one is individually the best move
 /// available. Only the unit's own recent history gives the loop away.
@@ -2211,6 +2239,93 @@ fn a_castaway_with_no_upgrade_waiting_still_comes_ashore() {
              went {at_sea:?} -> {landed:?} (shore distance was {before}, now {}); \
              its frozen twin swam to {swam:?}",
         to_shore(&g, landed)
+    );
+}
+
+#[test]
+fn peacetime_dry_land_keeps_patrol_dry_and_recalls_non_recon_castaways() {
+    // Part 1: homeland patrol never steps off dry land into coastal water.
+    let mut g = Game::new_full(2, 20, 14, 71_311, 100, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("coast");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.wonder = None;
+    }
+    grant_tech_with_prerequisites(&mut g, 0, "shipbuilding");
+    // Two dry islands of owned land separated by one coast tile (6, 6):
+    // without dry-patrol guard, patrolling from (5, 6) to (7, 6) embarks onto (6, 6).
+    let start = crate::hex::offset_to_axial(5, 6);
+    let post = crate::hex::offset_to_axial(7, 6);
+    for pos in [start, post] {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("plains");
+    }
+    let cid = g.found_city_for(0, start, None);
+    g.map.tiles.get_mut(&post).unwrap().owner_city = Some(cid);
+    g.cities.get_mut(&cid).unwrap().owned_tiles.push(post);
+    g.board_written();
+
+    let mut dry_g = g.clone();
+    let dry_unit = dry_g.spawn_test_unit("crossbowman", 0, start);
+    let mut dry_ai = BasicAi::new();
+    let dry_moved = dry_ai.patrol_step_with_dry_land(&mut dry_g, 0, dry_unit, true);
+    assert!(
+        !dry_moved && !dry_g.is_embarked(&dry_g.units[&dry_unit]),
+        "keep_land_dry must not embark a patrolling Crossbowman into coastal water"
+    );
+
+    let mut legacy_g = g;
+    let legacy_unit = legacy_g.spawn_test_unit("crossbowman", 0, start);
+    let mut legacy_ai = BasicAi::new();
+    let legacy_moved = legacy_ai.patrol_step_with_dry_land(&mut legacy_g, 0, legacy_unit, false);
+    assert!(
+        legacy_moved && legacy_g.is_embarked(&legacy_g.units[&legacy_unit]),
+        "legacy/frozen patrol keeps historical route_step behavior"
+    );
+
+    // Part 2: idle non-Recon castaway comes ashore under keep_land_dry even with
+    // `come_ashore == false`, while legacy keeps it at sea.
+    let (mut sea_g, source, _target) = island_colony_game(1);
+    grant_tech_with_prerequisites(&mut sea_g, 0, "shipbuilding");
+    sea_g.players[0].gold = 0.0;
+    let at_sea = sea_g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| sea_g.rules.is_water(&sea_g.map.tiles[pos]))
+        .filter(|pos| sea_g.wdist(*pos, source) >= 3)
+        .min_by_key(|pos| (sea_g.wdist(*pos, source), *pos))
+        .expect("colony sits in an ocean");
+    let castaway = sea_g.spawn_test_unit("crossbowman", 0, at_sea);
+    let legacy_castaway = sea_g.spawn_test_unit("crossbowman", 0, at_sea);
+    let mut live_ai = BasicAi::new();
+    let mut frozen_ai = BasicAi::new();
+    for _ in 0..12 {
+        sea_g.turn += 1;
+        for uid in [castaway, legacy_castaway] {
+            let unit = sea_g.units.get_mut(&uid).expect("unit alive");
+            unit.moves_left = 2.0;
+            unit.moved = false;
+            unit.acted = false;
+            unit.fortified = false;
+        }
+        live_ai.peacetime_step_with_dry_land(&mut sea_g, 0, castaway, false, true);
+        frozen_ai.peacetime_step_with_dry_land(&mut sea_g, 0, legacy_castaway, false, false);
+    }
+    assert!(
+        !sea_g.is_embarked(&sea_g.units[&castaway]),
+        "keep_land_dry brings an idle non-Recon combat castaway ashore"
+    );
+    assert!(
+        sea_g.is_embarked(&sea_g.units[&legacy_castaway]),
+        "legacy/frozen peacetime keeps historical castaway behavior"
     );
 }
 
@@ -3661,9 +3776,7 @@ fn the_capital_wants_one_plaza_then_its_tier_buildings() {
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     assert!(BasicAi::plaza_absent(&g, 0), "no Plaza yet");
     assert_eq!(
         BasicAi::plaza_building_item(&g, 0, city),
@@ -3733,9 +3846,7 @@ fn plaza_serves_the_scientist_takes_the_hall_then_the_agency() {
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     let site = g.cities[&city]
         .owned_tiles
         .iter()
@@ -11142,7 +11253,7 @@ fn one_queued_spaceport_reserves_the_empire_launch_site() {
         1,
         30,
         20,
-        crate::rng::fixture_seed("SPACEPORT", 324_013),
+        crate::rng::fixture_seed("SPACEPORT", 324_014),
         100,
         0,
         false,

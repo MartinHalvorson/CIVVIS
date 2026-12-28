@@ -2160,6 +2160,27 @@ fn kept_map_geometry_answers_what_a_fresh_fold_does() {
     );
 }
 
+/// A board that starts from kept ground has what a sight ray reads of it, and folds
+/// its own writes from there.
+#[test]
+fn a_board_opened_on_kept_ground_has_its_geometry() {
+    let (mut ground, center) = controlled_game(63_201);
+    ground.close_ground();
+    let first = ground.map_vision_geometry_stamp();
+    let (mut board, since) = ground.open_ground();
+    let folded_at = |game: &Game| {
+        let kept = game.vision_frames.map_geometry.borrow();
+        kept.as_ref().map(|kept| kept.chain)
+    };
+    assert_eq!(folded_at(&board), Some(since));
+    assert_eq!(board.map_vision_geometry_stamp(), first);
+    board.map.tiles.get_mut(&center).unwrap().feature = Some(crate::name!("forest"));
+    let wooded = board.map_vision_geometry_stamp();
+    assert_ne!(wooded, first);
+    ground.map.tiles.get_mut(&center).unwrap().feature = Some(crate::name!("forest"));
+    assert_eq!(ground.map_vision_geometry_stamp(), wooded);
+}
+
 /// The roster keeps its half of `memory_world_stamp` (`Cities::memory_stamp`)
 /// until a city is next exposed mutably. A write to a city fact a remembered
 /// city is drawn from must move the stamp, and putting it back must restore

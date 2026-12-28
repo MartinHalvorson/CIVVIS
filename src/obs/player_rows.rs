@@ -445,12 +445,16 @@ fn count_units(g: &Game) -> Vec<UnitCount> {
     counts
 }
 
-/// The leader's name: the host's own on a mirrored board, else the one the
-/// rules give the civilization.
+/// The leader's name: of the one known to play this seat, else of the one the
+/// rules give the civilization. A leader of no table here is spelled out from the
+/// host's type.
 fn leader_name(g: &Game, o: &Player) -> Option<String> {
     let Some(observed) = g.observed_leader_types.get(&o.id) else {
         return g.rules.civs.get(&o.civ).map(|civ| civ.leader.clone());
     };
+    if let Some(leader) = crate::leaders::of_type(observed) {
+        return Some(leader.name.to_string());
+    }
     let name = observed
         .trim_start_matches("LEADER_")
         .replace('_', " ")

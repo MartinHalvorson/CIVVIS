@@ -14,6 +14,7 @@
 //! depends on it.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -43,6 +44,8 @@ pub struct SpecMap<T> {
     /// answers its lookup with one array read — no hash, no string compare.
     /// Slot zero stays empty. A slot past the end is a miss.
     by_slot: Vec<u16>,
+    /// See [`Self::names_id`].
+    names_id: u64,
 }
 
 /// A multiply-shift hash over whole eight-byte words, seeded with `state`.
@@ -214,6 +217,7 @@ impl<T> Default for SpecMap<T> {
             texts: Vec::new(),
             table: Vec::new(),
             by_slot: Vec::new(),
+            names_id: 0,
         }
     }
 }
@@ -221,6 +225,15 @@ impl<T> Default for SpecMap<T> {
 impl<T> SpecMap<T> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// One number for the names this table holds: tables of one number hold
+    /// the same names. A copy keeps it, whatever is written to its values, and
+    /// an added or a removed name draws a new one. For answers that depend on
+    /// the names alone.
+    #[inline]
+    pub fn names_id(&self) -> u64 {
+        self.names_id
     }
 
     #[inline]
@@ -259,6 +272,8 @@ impl<T> SpecMap<T> {
         for (index, key) in self.keys.iter().enumerate() {
             self.by_slot[key.slot()] = index as u16;
         }
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.names_id = NEXT.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Position of an interned key: one array read, no hashing and no string
@@ -422,6 +437,7 @@ impl<T> SpecMap<T> {
         self.texts.clear();
         self.table.clear();
         self.by_slot.clear();
+        self.names_id = 0;
     }
 
     #[inline]
@@ -547,10 +563,8 @@ impl<T> From<BTreeMap<String, T>> for SpecMap<T> {
     fn from(entries: BTreeMap<String, T>) -> Self {
         let mut map = SpecMap {
             keys: Vec::with_capacity(entries.len()),
-            texts: Vec::new(),
             values: Vec::with_capacity(entries.len()),
-            table: Vec::new(),
-            by_slot: Vec::new(),
+            ..SpecMap::default()
         };
         for (key, value) in entries {
             map.keys.push(Name::new(&key));
@@ -645,6 +659,31 @@ mod tests {
         map.insert(gap.to_string(), 2);
         assert_eq!(map[gap], 2);
         assert_eq!(map.get_interned(late), None);
+    }
+
+    #[test]
+    fn a_copy_has_the_number_of_its_names_until_one_comes_or_goes() {
+        let mut map: SpecMap<i32> = [("archer".to_string(), 1)].into_iter().collect();
+        let names = map.names_id();
+        let mut copy = map.clone();
+        *copy.get_mut("archer").unwrap() = 4;
+        assert_eq!(copy.insert("archer".to_string(), 5), Some(4));
+        assert_eq!(copy.names_id(), names);
+        copy.insert("slinger".to_string(), 2);
+        let more = copy.names_id();
+        assert_eq!(copy.remove("slinger"), Some(2));
+        copy.retain(|_, _| true);
+        map.clear();
+        assert_eq!(map.names_id(), SpecMap::<i32>::new().names_id());
+        let alike: SpecMap<i32> = [("archer".to_string(), 1)].into_iter().collect();
+        let ids = [
+            names,
+            more,
+            copy.names_id(),
+            map.names_id(),
+            alike.names_id(),
+        ];
+        assert_eq!(std::collections::BTreeSet::from(ids).len(), ids.len());
     }
 
     #[test]

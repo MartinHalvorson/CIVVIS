@@ -62,7 +62,8 @@ pub(super) struct BuildingAmenities {
     pub(super) seat: Seat,
     pub(super) own: f64,
     pub(super) powered: f64,
-    /// A Stadium, for which a card pays more.
+    /// A Stadium. Its own Amenities reach other cities too, but what a card adds stays
+    /// in the city it stands in.
     pub(super) stadium: bool,
     pub(super) governor: f64,
     pub(super) geothermal: f64,
@@ -293,7 +294,7 @@ fn buildings(rules: &Rules) -> SpecMap<BuildingAmenities> {
             } else {
                 0.0
             },
-            stadium: local && building == names.stadium,
+            stadium: building == names.stadium,
             governor: worth(&spec.effects, names.governor_city_amenity),
             geothermal: worth(&spec.effects, names.geothermal_fissure_amenity),
         };

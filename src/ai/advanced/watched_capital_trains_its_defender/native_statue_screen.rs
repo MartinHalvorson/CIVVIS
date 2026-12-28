@@ -40,17 +40,24 @@ impl AdvancedAi {
     }
 
     fn native_statue_screen_choice(&self, g: &Game, pid: usize) -> Option<(u32, usize, Name, f64)> {
+        let general = self.plays_planning_rules();
         if pid != crate::game::MIRRORED_SEAT
             || !self.watched_capital_trains_its_defender
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Continents
+            || (!general
+                && (g.difficulty != "deity"
+                    || g.game_speed != crate::setup::GameSpeed::Online
+                    || g.map_script != crate::setup::MapScript::Continents))
             || !g.victory_conditions.diplomatic
             || g.players[pid].dvp >= 16
         {
             return None;
         }
+        let rearm_turns = if general {
+            REARM_TURNS.max(g.game_speed.scale(REARM_TURNS))
+        } else {
+            REARM_TURNS
+        };
         let capital = Self::capital_watch_city(g, pid)?;
         let city = &g.cities[&capital];
         let head = city.queue.first()?;
@@ -64,7 +71,7 @@ impl AdvancedAi {
         let capital_strength = *g.observed_city_strength.get(&capital)?;
         let our_power = *g.observed_military_power.get(&pid)?;
         if !wonder_turns.is_finite()
-            || wonder_turns <= REARM_TURNS + 1.0
+            || wonder_turns <= rearm_turns + 1.0
             || !capital_strength.is_finite()
             || capital_strength <= 0.0
             || !our_power.is_finite()
@@ -163,7 +170,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(capital, &item)?;
                 (turns.is_finite()
                     && turns > 0.0
-                    && turns <= REARM_TURNS
+                    && turns <= rearm_turns
                     && g.can_produce(pid, capital, &item))
                 .then_some((unit, strength, turns))
             })

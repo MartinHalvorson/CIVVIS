@@ -78,13 +78,19 @@ class Rules:
     def __init__(self) -> None:
         self.db = sqlite3.connect(":memory:", isolation_level=None)
         self.db.row_factory = sqlite3.Row
-        self.hashes: dict[str, int] = {}
-        # The game's hash function is not in SQLite. Unique numbers do the same work.
-        self.db.create_function("Make_Hash", 1, self.hash)
-        self._columns: dict[str, dict[str, str]] = {}
+        # SQLite keeps its callback alive. A bound method would keep this
+        # Rules object and all its rows alive after eviction from _rules.
+        hashes: dict[str, int] = {}
 
-    def hash(self, name: str) -> int:
-        return self.hashes.setdefault(name, (1 << 32) + len(self.hashes))
+        def make_hash(name: str) -> int:
+            # The game's hash function is not in SQLite. Unique numbers do the same work.
+            return hashes.setdefault(name, (1 << 32) + len(hashes))
+
+        self.hash = make_hash
+        self.db.create_function("Make_Hash", 1, make_hash)
+        self._columns: dict[str, dict[str, str]] = {}
+        # Per database, never per script. Each game gets its own Lua objects.
+        self.game_info: dict[str, list[tuple[str | None, dict]] | None] = {}
 
     def columns(self, table: str) -> dict[str, str]:
         if table not in self._columns:
@@ -101,6 +107,7 @@ class Rules:
         return values
 
     def _xml(self, path: Path) -> None:
+        foreign_keys = None
         for table in ET.parse(path).getroot():
             if table.tag == "Table" or not self.columns(table.tag):
                 self._columns.pop(table.tag, None)
@@ -125,14 +132,22 @@ class Rules:
                 else:
                     continue
                 try:
-                    # Rows that hang from a deleted one go with it.
-                    self.db.execute(f"PRAGMA foreign_keys={'ON' if row.tag == 'Delete' else 'OFF'}")
+                    # Only deletes cascade. Repeating this PRAGMA on each
+                    # insert makes SQLite prepare the same statement again.
+                    cascade = row.tag == "Delete"
+                    if cascade != foreign_keys:
+                        self.db.execute(f"PRAGMA foreign_keys={'ON' if cascade else 'OFF'}")
+                        foreign_keys = cascade
                     self.db.execute(query, given)
                 except sqlite3.Error:
-                    pass  # The game logs such a row of its own files and goes on.
-        self.db.execute("PRAGMA foreign_keys=OFF")
+                    # The game logs a bad row and goes on. Reassert the mode
+                    # in case the error also rolled back a transaction.
+                    foreign_keys = None
+        if foreign_keys is not False:
+            self.db.execute("PRAGMA foreign_keys=OFF")
 
     def load(self, path: Path, strict: bool = False) -> None:
+        self.game_info.clear()
         found = _find(path)
         if found is None:
             if strict:
@@ -222,14 +237,14 @@ def _rules(*key) -> Rules:
     return rules(*key)
 
 
-def _table(lua, source: Rules, name: str):
-    """`GameInfo.<name>`: rows by index, by type name and by hash."""
+def _rows(source: Rules, name: str) -> list[tuple[str | None, dict]] | None:
+    """Read the scalar values once in the order that assigns indices and hashes."""
     info = list(source.db.execute(f'PRAGMA table_info("{name}")'))
     if not info:
         return None
     key = next((column[1] for column in info if column[5] == 1), None)
     flags = {column[1] for column in info if "BOOL" in (column[2] or "").upper()}
-    rows, names, hashes = lua.table(), lua.table(), lua.table()
+    records = []
     # Looking up every cell by name scans the row for each column.
     cursor = source.db.execute(f'SELECT * FROM "{name}" ORDER BY rowid')
     columns = [column[0] for column in cursor.description]
@@ -241,6 +256,19 @@ def _table(lua, source: Rules, name: str):
         values["Index"] = index
         if kind:
             values["Hash"] = source.hash(kind)
+        records.append((kind, values))
+    return records
+
+
+def _table(lua, source: Rules, name: str):
+    """Build a fresh GameInfo table, including the shared aliases within this game."""
+    if name not in source.game_info:
+        source.game_info[name] = _rows(source, name)
+    records = source.game_info[name]
+    if records is None:
+        return None
+    rows, names, hashes = lua.table(), lua.table(), lua.table()
+    for index, (kind, values) in enumerate(records):
         row = lua.table_from(values)
         rows[index] = row
         if kind:

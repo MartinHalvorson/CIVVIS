@@ -136,12 +136,13 @@ impl Game {
                 let on_the_coast = self
                     .active_districts_of(city, crate::name!("entertainment_complex"))
                     .filter(|&at| {
-                        self.nbrs(at).into_iter().any(|beside| {
-                            self.map.get(beside).is_some_and(|tile| {
-                                tile.terrain == crate::name!("coast")
-                                    || tile.terrain == crate::name!("lake")
+                        !city.sunk_land.is_inland(at)
+                            && self.nbrs(at).into_iter().any(|beside| {
+                                self.map.get(beside).is_some_and(|tile| {
+                                    tile.terrain == crate::name!("coast")
+                                        || tile.terrain == crate::name!("lake")
+                                })
                             })
-                        })
                     });
                 on_the_coast.count() as f64
             }

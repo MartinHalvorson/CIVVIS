@@ -96,9 +96,10 @@ fn royal_society_uses_the_idle_plaza_without_displacing_the_launch() {
 
 #[test]
 fn royal_society_needs_the_native_quote_safe_idle_plaza_and_enough_crew() {
-    let (g, ai, plaza, pad, crew) = fixture();
+    let (g, base_ai, plaza, pad, crew) = fixture();
     for case in 0..7 {
         let mut test = g.clone();
+        let mut ai = base_ai.clone();
         let mut plan = plan();
         match case {
             0 => {
@@ -114,7 +115,10 @@ fn royal_society_needs_the_native_quote_safe_idle_plaza_and_enough_crew() {
                 let item = test.cities[&pad].queue[0].clone();
                 quote(&mut test, pad, &item, 20.0);
             }
-            6 => test.difficulty = "emperor".into(),
+            6 => {
+                test.difficulty = "emperor".into();
+                ai.set_rival_rules_frozen();
+            }
             _ => unreachable!(),
         }
         assert!(
@@ -139,4 +143,28 @@ fn royal_society_native_space_work_excludes_festivals_and_campus_grants() {
         };
         assert_eq!(AdvancedAi::royal_society_space_head(Some(&item)), expected);
     }
+}
+
+#[test]
+fn planning_rules_royal_society_runs_on_any_difficulty_and_player_count() {
+    let (mut g, mut ai, plaza, pad, _) = fixture();
+    g.difficulty = "emperor".into();
+    assert_eq!(
+        ai.native_royal_society_claim(&g, 0, &plan()),
+        Some((plaza, pad, 8.0, 6))
+    );
+    assert!(ai.native_science_reserves_project_builders(&g, 0));
+
+    // Also works in non-6-player lobbies (e.g., 4-player and 8-player Single Player).
+    g.players[4].is_minor = true;
+    g.players[5].is_minor = true;
+    assert_eq!(crate::mirror::modeled_major_player_count(&g), 4);
+    assert_eq!(
+        ai.native_royal_society_claim(&g, 0, &plan()),
+        Some((plaza, pad, 8.0, 6))
+    );
+
+    // Frozen rivals keep the exact Deity 6-player gate.
+    ai.set_rival_rules_frozen();
+    assert!(ai.native_royal_society_claim(&g, 0, &plan()).is_none());
 }

@@ -150,3 +150,45 @@ fn keeps_existing_research_and_requires_a_direct_short_host_quote() {
         );
     }
 }
+
+#[test]
+fn live_planning_seat_picks_resource_free_defender_on_general_maps_speeds_and_lanes() {
+    let (mut g, mut ai, _) = under_pressure();
+    g.difficulty = "emperor".into();
+    g.map_script = MapScript::Continents;
+    g.game_speed = GameSpeed::Quick;
+    g.victory_conditions = VictoryConditions::default();
+    ai.victory_target = Some(VictoryTarget::Science);
+    let picked = ai
+        .native_three_seat_defender_goal(&g, 0)
+        .expect("live Science seat on Emperor Continents Quick answers a 27-CS gap");
+    assert_eq!(picked.tech, pike_tech());
+    assert_eq!(picked.unit, crate::name!("pikeman"));
+
+    ai.set_rival_rules_frozen();
+    assert!(ai.native_three_seat_defender_goal(&g, 0).is_none());
+}
+
+/// Three standing Archers and a Machinery already in reach answer the same army
+/// better than Pikemen the city has still to train.
+#[test]
+fn standing_archers_bound_for_crossbows_come_before_a_new_defender() {
+    let (mut g, ai, _) = under_pressure();
+    assert!(ai.native_three_seat_defender_goal(&g, 0).is_some());
+    let machinery: Vec<_> = g.rules.tech_ancestors["machinery"]
+        .iter()
+        .map(|tech| Name::new(tech))
+        .collect();
+    g.players[0].techs.extend(machinery);
+    g.players[0]
+        .techs
+        .extend([crate::name!("archery"), crate::name!("writing")]);
+    for pos in [(15, 10), (13, 10)] {
+        g.spawn_test_unit("archer", 0, pos);
+    }
+    Arc::make_mut(&mut g.observed_city_yield_adjustments)
+        .values_mut()
+        .for_each(|yields| yields.science = 40.0);
+    assert_eq!(ai.standing_archers_machinery_goal(&g, 0), Some("machinery"));
+    assert!(ai.native_three_seat_defender_goal(&g, 0).is_none());
+}

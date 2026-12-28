@@ -1882,6 +1882,30 @@ impl Game {
                 return visible;
             }
         }
+        // The globe keeps these rays together. A sweep can read each
+        // target by cell number on a grid still in cell order. Only ask
+        // how high it stands when some cover rises above the observer.
+        if !flying {
+            if let Some(sphere) = self.map.cells_are_tiles() {
+                let done = sphere.visit_short_sight(
+                    from,
+                    radius,
+                    |to, steps| self.draw_short_sight_arc(sphere, from, to, steps),
+                    |index, interior| {
+                        if interior.iter().all(|&pos| {
+                            let cover = self.blocker_height_via(heights, pos, see_through_woods);
+                            cover <= viewer_height
+                                || cover < self.sight_height_via_index(heights, index)
+                        }) {
+                            visible.insert(index);
+                        }
+                    },
+                );
+                if done {
+                    return visible;
+                }
+            }
+        }
         // Sight range is a hard cap in Civ VI. Elevation decides what a unit can
         // see *past*, never how far it can see: a Mountain outside a Settler's
         // three tiles stays dark until something walks close enough to it.
@@ -2506,7 +2530,7 @@ impl Game {
         let grid = &self.map.tiles;
         let tiles = grid.values().as_slice();
         let tiles_len = tiles.len();
-        let owner_epoch = self.units.owner_sight_epoch(pid);
+        let owner_epoch = self.kept_sight_epoch(pid);
         self.units.with_owner_ids(pid, |owner_uids| {
             if owner_uids.is_empty() {
                 return;
@@ -3628,15 +3652,10 @@ impl Game {
         ])
     }
 
-    /// The mirror is about to rebuild the board, or has written seat 0's memory of
-    /// it. See `Game::memory_follows`.
+    /// The mirror is about to rebuild the board, or has done so and written seat 0's
+    /// memory of it. See `Game::memory_follows`.
     pub(crate) fn hold_the_memory(&mut self, hold: bool) {
         self.memory_follows = hold;
-    }
-
-    #[inline]
-    fn memory_follows(&self, pid: usize) -> bool {
-        self.memory_follows && pid == 0
     }
 
     /// Stop (or resume) maintaining the remembered map of fogged tiles and
@@ -4129,7 +4148,7 @@ impl Game {
             return;
         }
         let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
-        if !keeps_memory || self.memory_follows(pid) {
+        if !keeps_memory || self.memory_follows {
             if keeps_memory {
                 self.record_turn_visibility(pid, visible, span);
             }
@@ -4760,7 +4779,7 @@ impl Game {
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
         let mut remembered_a_new_city = false;
-        if self.track_fog_memory && observed_seat && !self.memory_follows(pid) {
+        if self.track_fog_memory && observed_seat && !self.memory_follows {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
             let mut needs_mark_seen = tracks_tile_memory && mark_all_seen;
@@ -5213,12 +5232,17 @@ impl Game {
         }
         let bands = self.lap_band_count();
         // An empty accumulation is a seat this cache has never counted — a new
-        // game, or a save from before the cache existed. Both are settled the
-        // same way: one classification of the full explored set, after which
-        // only fresh ground is ever looked at again.
+        // game, a save from before the cache existed, or a board a live seat
+        // builds anew every turn. All are settled the same way: one
+        // classification of the full explored set, after which only fresh
+        // ground is ever looked at again.
         if self.players[pid].lap_bands.is_empty() {
-            let everything: Vec<Pos> = self.players[pid].explored.iter().copied().collect();
-            self.note_lap_bands(pid, bands, &everything);
+            if self.map.sphere().is_some() {
+                let everything: Vec<Pos> = self.players[pid].explored.iter().copied().collect();
+                self.note_lap_bands(pid, bands, &everything);
+            } else {
+                self.note_explored_columns(pid);
+            }
         } else {
             self.note_lap_bands(pid, bands, new_positions);
         }
@@ -5246,7 +5270,7 @@ impl Game {
     /// How many longitude bands a lap of this world has to cover. A globe is
     /// carved into a fixed number of meridian slices; a cylinder's columns are
     /// its own bands.
-    fn lap_band_count(&self) -> usize {
+    pub(super) fn lap_band_count(&self) -> usize {
         if self.map.sphere().is_some() {
             GLOBE_LAP_BANDS
         } else {
@@ -5254,8 +5278,27 @@ impl Game {
         }
     }
 
+    /// The bands of all the ground a seat knows, on a map whose bands are its
+    /// columns. The explored set keeps its ground by column, so this reads the
+    /// answer off it and walks no ground.
+    pub(super) fn note_explored_columns(&mut self, pid: usize) {
+        let width = self.map.width;
+        let band = |column: i32| column.rem_euclid(width) as u32;
+        let (columns, strays) = self.players[pid].explored.columns();
+        let mut bands: BTreeSet<u32> = strays
+            .map(|&(q, r)| band(crate::hex::axial_to_offset(q, r).0))
+            .collect();
+        for (first, mut word) in [0, 64].into_iter().zip(columns) {
+            while word != 0 {
+                bands.insert(band(first + word.trailing_zeros() as i32));
+                word &= word - 1;
+            }
+        }
+        self.players[pid].lap_bands = bands.into();
+    }
+
     /// Fold these tiles into the seat's covered-longitude accumulation.
-    fn note_lap_bands(&mut self, pid: usize, bands: usize, positions: &[Pos]) {
+    pub(super) fn note_lap_bands(&mut self, pid: usize, bands: usize, positions: &[Pos]) {
         if positions.is_empty() {
             return;
         }

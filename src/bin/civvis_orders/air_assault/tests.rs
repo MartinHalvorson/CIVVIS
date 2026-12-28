@@ -148,8 +148,10 @@ fn a_native_cooldown_is_visible_before_the_assault_is_planned() {
         },
     );
     let mapped = BTreeMap::from([(uid, 20)]);
+    std::sync::Arc::make_mut(&mut g.air_city_fog_only).insert((uid, target));
     apply_cooldowns(&mut g, &mapped, 150, &refusals);
     assert!(g.strike_blocked(uid, target));
+    assert!(!g.air_city_fog_only.contains(&(uid, target)));
     g.blocked_strikes = Default::default();
     apply_cooldowns(&mut g, &mapped, 151, &refusals);
     assert!(!g.strike_blocked(uid, target));
@@ -326,6 +328,38 @@ fn a_sortie_must_change_the_city_and_make_an_immediate_capture_safe() {
         assert_eq!(
             hold_breach_walk(&mut orders, &ai, &mirror, &state, &Default::default()),
             0,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_scout_only_observation_requires_the_post_and_its_actual_mover() {
+    for case in [
+        "actual",
+        "other spot",
+        "other soldier",
+        "missing",
+        "already visible",
+    ] {
+        let (mut orders, mut plan, snapshot, mapped) = fixture(case == "already visible");
+        plan.aircraft.clear();
+        orders.truncate(1);
+        match case {
+            "other spot" => orders[0].pos = Some((8, 8)),
+            "other soldier" => orders[0].subject = Some(8),
+            "missing" => orders.clear(),
+            _ => (),
+        }
+        orders.push(order(50, "MOVE_TO", (8, 7)));
+        let before = orders.len();
+        let deferred = defer_followups(&mut orders, Some(&plan), &snapshot, &mapped);
+        assert_eq!(deferred, 0, "{case}");
+        assert_eq!(orders.len(), before + usize::from(case == "actual"));
+        assert_eq!(orders[before - 1].subject, Some(50));
+        assert_eq!(
+            orders.last().unwrap().kind == "observe",
+            case == "actual",
             "{case}"
         );
     }

@@ -2040,7 +2040,8 @@ class TheDedicatedDisplayFollowsTheActiveArea(unittest.TestCase):
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PangaeaOverviewFraming(unittest.TestCase):
     def test_overview_centres_on_connected_land_without_replacing_a_seat_view(self):
-        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        # The camera, without the zoom that stands below it in the file.
+        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8").split("// ------------------------------------------------ what a zoom")[0]
         block = source[source.index("function unwrapPointAxis("):]
         stubs = r"""
 const S = 25, SQ3 = Math.sqrt(3), MAPW = 1100, MAPH = 780;
@@ -3153,6 +3154,15 @@ console.log("late screen checks passed");
 class PlayerScreens(unittest.TestCase):
     """The empire screens draw, and say what the game says (2026-12-25)."""
 
+    def test_a_spy_s_missions_take_what_the_engine_takes(self):
+        words = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        engine = (REPO / "src/game/espionage.rs").read_text(encoding="utf-8")
+        # A fresh Spy counts as level 1 (`Spy::level_shown`).
+        base, each = map(int, re.search(r"city\.loyalty - (\d+)\.0 - (\d+)\.0 \* level", engine).groups())
+        self.assertIn(f"This city loses {base + each} Loyalty, and {each} more for each level above the first.", words)
+        base = int(re.search(r"spread_a_scandal\(spy\.owner, defender, (\d+) \+ spy\.level_shown\(\)\)", engine)[1])
+        self.assertIn(f"loses {base + 1}, and 1 more for each level above the first.", words)
+
     def test_the_works_the_names_and_the_governors(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
 
@@ -3171,9 +3181,11 @@ class PlayerScreens(unittest.TestCase):
             ["1 Envoy", "+2 Gold"], ["3 Envoys", "+4 Gold"], ["6 Envoys", "+6 Gold"],
             ["As Suzerain", "Cinnamon and Cloves"], ["How to be Suzerain", "Have 3 Envoys"]]}
         lines = [next(line for line in source.splitlines() if line.startswith(start))
-                 for start in ("function titleCase(", "const governorWords = ")]
+                 for start in ("function titleCase(", "const governorWords = ", "const POLICY_KINDS = ",
+                               "const fitsPolicySlot = ")]
         code = "\n".join(lines + [block("function " + name + "(") for name in (
-            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "empireGovernment")])
+            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "emptySlotCard",
+            "empireGovernment")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
@@ -3199,8 +3211,27 @@ class PlayerScreens(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("late screen checks passed", done.stdout)
 
+    def test_the_figures_a_choice_names_are_the_engine_s(self):
+        page = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app_moments.js", "app_setup.js"))
+
+        def table(name):
+            text = page[page.index(f"const {name} = {{"):]
+            return text[:text.index("};")]
+
+        engine = (REPO / "src/game.rs").read_text(encoding="utf-8")
+        engine = engine[engine.index("fn casus_belli_profile("):]
+        wars = {kind: round(100 * float(part)) for kind, part in re.findall(
+            r'id: "(\w+)",\s*declaration_multiplier: ([\d.]+)', engine[:engine.index("Some(profile)")])}
+        del wars["joint_war"]  # agreed with a partner, never declared from this list
+        self.assertEqual({kind: int(cost) for kind, cost in re.findall(r"(\w+): (\d+)", table("WAR_GRIEVANCES"))}, wars)
+        rules = (REPO / "src/game/city/competitions.rs").read_text(encoding="utf-8")
+        points = dict(re.findall(r'kind: "(EMERGENCY_\w+)",\s*diplomatic_victory_points: (\d+)', rules))
+        self.assertEqual(len(points), 6)
+        self.assertEqual(dict(re.findall(r'(EMERGENCY_\w+): \[".*", (\d+)\]', table("COMPETITION_SCORES"))), points)
+
     def test_a_choice_says_what_it_does_and_costs(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
 
         def block(start):
             text = source[source.index(start):]
@@ -3216,6 +3247,11 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
                           block("function dealWords("), line("const congressTarget"), block("function congressWords("),
                           line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
+                          source[source.index("const WAR_GRIEVANCES"):source.index("// The turns a technology or civic takes")],
+                          block("function tradeItemIcon("), block("function dealTerms("),
+                          setup[setup.index("// One more than half"):setup.index("function emergencyRow(")],
+                          setup[setup.index("// What calling a Special Session"):setup.index("// What each World Congress competition")],
+                          setup[setup.index("// What each World Congress competition"):setup.index("function competitionRow(")],
                           block("function congressLaws("), block("function dedicationWords("),
                           source[source.index("const SPY_RANKS"):]])
         done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
@@ -3230,7 +3266,7 @@ const RULES = __RULES__;
 let drawn = 0;
 const drawSide = () => { drawn++; }, drawTurnLoop = () => { drawn++; };
 const vote = (resolution, choice, votes, cost) => ({type: "congress_vote", resolution, choice, votes, cost});
-const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}],
+const state = {turn: 61, player: 0, me: {age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}], cities: [{id: 4, name: "Gao"}],
   pending_emergencies: [{id: 7, kind: "send_aid", target: 1}],
   congress: {resolutions: [{id: "patronage", title: "Patronage"}, {id: "border_control_treaty", title: "Border Control Treaty"},
     {id: "emergency:7", title: "Aid Request"}]},
@@ -3240,7 +3276,7 @@ const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {c
     .concat(["A:0", "A:1", "B:0", "B:1"].map(c => vote("border_control_treaty", c, 3, 30)),
       ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
 const legalFor = type => state.legal_actions.filter(action => action.type === type);
-const PROMISE_WORDS = {};
+const PROMISE_WORDS = {}, RESOURCE_PICTOGRAM = {}, compactStat = String;
 const key = pos => pos.join(","), TMAP = new Map([["3,4", {district: "campus"}], ["3,5", {}]]);
 const empireAct = (action, label) => `<button>${label}</button>`;
 __CODE__
@@ -3257,6 +3293,10 @@ const siphon = spyMissionRow({mission: "siphon_funds", target: [3, 5], turns: 4,
 has(siphon, "72% to succeed · 4 turns."); has(siphon, "Steals the Gold");
 has(spyMissionRow({mission: "counterspy", target: [3, 4], turns: 8, odds: null}), "Counterspy: Campus</button>");
 has(spyMissionRow({mission: "counterspy", target: [3, 5], turns: 8, odds: null}), "<b>8 turns.</b>");
+// A Spy that was seen says each way out and the turns home by it.
+has(spyWay("city_center")[1], "4 turns"); has(spyWay("aerodrome")[1], "1 turn");
+if (spyWay("aerodrome")[1].includes("1 turns")) throw new Error("one turn is a turn");
+has(spyWayOut({type: "spy_escape", spy: 3, by: "harbor"}), spyWay("harbor")[0]);
 // Who pays whom, from this seat, whoever wrote the offer.
 eq(dealWords({give_gold: 50}), "you pay them 50 Gold", "our offer");
 eq(dealWords({give_gold: 50}, true), "they pay you 50 Gold", "a rival's offer");
@@ -3264,6 +3304,17 @@ eq(dealWords({demand: true, request_gold: 120}, true),
   "a demand, with nothing in return · you pay them 120 Gold", "a rival's demand");
 eq(dealWords({request_gpt: 4, open_borders: true}, true),
   "their borders open to your units · you pay them 4 Gold a turn for 30 turns", "gold per turn");
+// What a war costs in Grievances, from the engine's own figures.
+has(warWords("surprise_war", {id: 1}), "They gain 150 Grievances against you, their allies up to half");
+eq(warWords("formal_war", {id: 1}), "They gain 100 Grievances against you. A surprise war gives them 150", "a Formal War");
+has(warWords("liberation_war", {id: 1}), "no Grievances against you");
+has(warWords("surprise_war", {is_minor: true, suzerain: 1}), "Its Suzerain (Mali) gains 100 Grievances against you");
+has(warWords("surprise_war", {is_minor: true, suzerain: null}), "Every civilization with an Envoy there gains 50");
+has(denounceWords(), "From 5 turns later you may declare a Formal War");
+// One luxury for 30 turns, never "1 Amber x30"; a Great Work by its own name.
+const terms = dealTerms({gold_per_turn: 5, resources: {amber: 1}, great_works: {writing: 2, relic: 1}, open_borders: true}, "get").join("");
+has(terms, "5 Gold a turn for 30 turns"); has(terms, "1 Amber for 30 turns"); has(terms, "2 Great Works of Writing");
+has(terms, "1 Relic<"); has(terms, "Open Borders for 30 turns");
 // A ballot says what each side does and what the votes cost, and starts free.
 let ballots = congressBallots();
 has(ballots, "Double points toward every Great General.");
@@ -3271,6 +3322,18 @@ has(ballots, "No points toward any Great General.");
 has(ballots, "Each new district of Rome takes the land around it");
 has(ballots, "1 vote · free"); has(ballots, "2 votes · 10 Favor"); has(ballots, "3 votes · 30 Favor");
 has(ballots, "Aid Request: Mali"); has(ballots, "<b>Support</b> It goes ahead");
+has(ballots, "and you take part. Score: 200 for each Send Aid project"); has(ballots, "earns 2 Diplomatic Victory Points.");
+// A vote for an Emergency says it means war, and how that war is won.
+const asked = (kind, more) => supportWords("emergency:9", {id: 9, kind, target: 1, city: 4, ...more});
+eq(asked("military"), "It goes ahead if this side wins. You then go to war with Mali, unless a peace treaty holds, " +
+  "and win if Mali loses Gao in time.", "a Military Emergency");
+has(asked("nuclear"), "win if Mali loses its Capital, Gao, in time.");
+has(sessionWords({kind: "betrayal", target: 1, city: 4}), "go to war with Mali and win if Mali loses its Capital, Gao, in time.");
+has(sessionWords({kind: "send_aid", target: 0}), "compete to send you Gold.");
+eq(asked("religious", {religion: "islam"}), "It goes ahead if this side wins, and you take part. " +
+  "You win once Gao has spent more than half of the time without Islam as its religion.", "a Religious Emergency");
+eq(asked("send_aid", {target: 0}), "It goes ahead if this side wins.", "a request of one's own");
+has(supportWords("competition:EMERGENCY_WORLD_GAMES"), "50 for each Train Athletes project");
 has(ballots, "&quot;votes&quot;:1"); eq(ballots.includes("&quot;votes&quot;:3"), false, "no vote spends Favor unasked");
 pickBallot("patronage", "target", "admiral"); pickBallot("patronage", "votes", "3");
 ballots = congressBallots();
@@ -5840,7 +5903,7 @@ class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
     """
 
     def setUp(self):
-        self.source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_camera.js"))
         self.palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
         self.launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
 

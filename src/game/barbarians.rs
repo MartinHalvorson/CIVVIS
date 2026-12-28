@@ -904,20 +904,27 @@ impl Game {
 
     // ------------------------------------------------------------- queries
 
+    /// Whether `u` can turn Barbarians to its side now: an Apostle with Heathen Conversion,
+    /// or a melee unit of Qin (Unifier)'s.
+    pub(super) fn may_convert_barbarians(&self, u: &Unit) -> bool {
+        let apostle = || {
+            u.kind == "apostle"
+                && u.charges > 0
+                && self.promotion_effect(u, crate::name!("convert_barbarians")) > 0.0
+        };
+        u.moves_left > 0.0 && (apostle() || self.wins_over_barbarians(u))
+    }
+
     pub(super) fn do_convert_barbarians(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let apostle = self.own_unit(pid, uid)?;
-        if apostle.kind != "apostle"
-            || apostle.moves_left <= 0.0
-            || apostle.charges <= 0
-            || self.promotion_effect(&apostle, crate::name!("convert_barbarians")) <= 0.0
-        {
-            return Err("Apostle cannot convert Barbarians".into());
+        let converter = self.own_unit(pid, uid)?;
+        if !self.may_convert_barbarians(&converter) {
+            return Err("this unit cannot convert Barbarians".into());
         }
         let Some(barbarian) = self.barb_pid else {
             return Err("this game has no Barbarians".into());
         };
         let targets: Vec<u32> = self
-            .wdisk(apostle.pos, 1)
+            .wdisk(converter.pos, 1)
             .into_iter()
             .flat_map(|position| self.units_at(position))
             .filter(|other| self.units[other].owner == barbarian)
@@ -928,11 +935,13 @@ impl Game {
         for target in targets {
             self.transfer_unit_owner(target, pid);
         }
-        let apostle = self.units.get_mut(&uid).unwrap();
-        apostle.charges -= 1;
-        apostle.moves_left = 0.0;
-        apostle.acted = true;
-        if apostle.charges <= 0 {
+        // The Unifier's soldier has one charge (`QIN_MELEE_UNIT_SPREAD_CHARGE`).
+        let soldier = self.wins_over_barbarians(&converter);
+        let converter = self.units.get_mut(&uid).unwrap();
+        converter.charges -= 1;
+        converter.moves_left = 0.0;
+        converter.acted = true;
+        if soldier || converter.charges <= 0 {
             self.remove_unit(uid);
         }
         Ok(())

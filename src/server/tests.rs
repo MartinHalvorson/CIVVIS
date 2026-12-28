@@ -6,15 +6,16 @@ use super::http::{
 use super::router::painted_frame;
 use super::{
     automatic_successor_seed, chronicle_world_events, final_countdown_ms, held_frame,
-    new_game_params, nine_tenths_of, publishes_player_turn_frames, query_value, save_path,
-    seat_delay_ms, simultaneous_jobs_for, spectator_frame, spectator_step_completes_frame,
-    staged_next_game_params, strategy_roster, tile_mark, valid_between_game_countdown_ms,
-    ChronicleSnapshot, ChronicleState, FrameDelivery, Params, Session, Shared, SpectatorFrame,
-    BETWEEN_GAME_COUNTDOWN_OPTIONS_MS, DEFAULT_BETWEEN_GAME_COUNTDOWN_MS,
-    EMBEDDED_APP_FRONTDOOR_JS, EMBEDDED_APP_JS, EMBEDDED_APP_MOMENTS_JS, EMBEDDED_APP_SETUP_JS,
-    EMBEDDED_CIV6_UNIT_FLAGS, EMBEDDED_CIV6_UNIT_FLAG_PLATES, EMBEDDED_CIV6_YIELD_ICONS,
-    EMBEDDED_HIDDEN_MAP_MONSTERS, EMBEDDED_INDEX, EMBEDDED_INDEX_HTML,
-    MAX_EXACT_JAVASCRIPT_INTEGER, SAVE_DIR, STATE_LONG_POLL, VIEWER_ACTIVE,
+    new_game_params, nine_tenths_of, prune_autosaves, publishes_player_turn_frames, query_value,
+    save_path, seat_delay_ms, simultaneous_jobs_for, spectator_frame,
+    spectator_step_completes_frame, staged_next_game_params, strategy_roster, tile_mark,
+    valid_between_game_countdown_ms, ChronicleSnapshot, ChronicleState, FrameDelivery, Params,
+    Session, Shared, SpectatorFrame, BETWEEN_GAME_COUNTDOWN_OPTIONS_MS,
+    DEFAULT_BETWEEN_GAME_COUNTDOWN_MS, EMBEDDED_APP_FRONTDOOR_JS, EMBEDDED_APP_JS,
+    EMBEDDED_APP_MOMENTS_JS, EMBEDDED_APP_SETUP_JS, EMBEDDED_CIV6_UNIT_FLAGS,
+    EMBEDDED_CIV6_UNIT_FLAG_PLATES, EMBEDDED_CIV6_YIELD_ICONS, EMBEDDED_HIDDEN_MAP_MONSTERS,
+    EMBEDDED_INDEX, EMBEDDED_INDEX_HTML, MAX_EXACT_JAVASCRIPT_INTEGER, SAVE_DIR, STATE_LONG_POLL,
+    VIEWER_ACTIVE,
 };
 use crate::game::{Action, Game, LeaderPool, PlayOnMode, VictoryConditions, CIV6_LEADER_POOL};
 use crate::server::{
@@ -4303,9 +4304,8 @@ fn browser_reads_a_battlefield_deck_as_ai_tactics() {
     ));
     assert!(EMBEDDED_INDEX.contains("if (!RULES || !state || watchingBattlefield()) return;"));
     assert!(EMBEDDED_INDEX.contains("const empire = !watchingBattlefield();"));
-    assert!(
-        EMBEDDED_INDEX.contains("for (const act of empire ? legal(\"recruit_great_person\") : [])")
-    );
+    assert!(EMBEDDED_INDEX
+        .contains("const people = watchingBattlefield() ? [] : legal(\"recruit_great_person\");"));
     assert!(EMBEDDED_INDEX.contains("if (empire && me.envoys_free > 0)"));
     assert!(EMBEDDED_INDEX.contains(
         "The arena climbs it on its own — the cheapest technology open to it, \
@@ -4690,7 +4690,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 28] = [
+const UNSENT: [&str; 27] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4708,7 +4708,6 @@ const UNSENT: [&str; 28] = [
     "home_museum",
     "host_embarked",
     "levied_from",
-    "levied_until",
     "occupied_from",
     "product_capacity",
     "production_cost",
@@ -5868,6 +5867,48 @@ fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
     assert_eq!(
         session.state()["seat_cheat_levels"],
         json!({"0": 0, "1": 5, "3": 6})
+    );
+}
+
+/// The autosaves left after each of these turns was saved, oldest first.
+fn autosaves_after(name: &str, turns: &[u32]) -> Vec<u32> {
+    let saves = std::env::temp_dir().join(format!("civvis-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&saves).unwrap();
+    let start = std::time::SystemTime::UNIX_EPOCH;
+    for (at, turn) in turns.iter().enumerate() {
+        let path = saves.join(format!("autosave-t{turn}.save.json"));
+        let written = start + std::time::Duration::from_secs(at as u64);
+        std::fs::File::create(path)
+            .and_then(|file| file.set_modified(written))
+            .unwrap();
+        prune_autosaves(&saves);
+    }
+    let kept = turns
+        .iter()
+        .copied()
+        .filter(|turn| saves.join(format!("autosave-t{turn}.save.json")).exists())
+        .collect();
+    std::fs::remove_dir_all(&saves).unwrap();
+    kept
+}
+
+#[test]
+fn a_new_game_keeps_its_autosaves_and_the_last_of_the_game_before() {
+    let long: Vec<u32> = (190..=200).collect();
+    assert_eq!(autosaves_after("one", &long), [196, 197, 198, 199, 200]);
+
+    let another = |turns: u32| [&long[..], &(2..2 + turns).collect::<Vec<_>>()[..]].concat();
+    assert_eq!(autosaves_after("first-turn", &another(1)), [200, 2]);
+    assert_eq!(
+        autosaves_after("ten-turns", &another(10)),
+        [200, 7, 8, 9, 10, 11]
+    );
+
+    // Turn 50 loaded after turn 80: that one stays too.
+    let back = [76, 77, 78, 79, 80, 51, 52, 53, 54, 55, 56];
+    assert_eq!(
+        autosaves_after("gone-back", &back),
+        [80, 52, 53, 54, 55, 56]
     );
 }
 
@@ -8474,6 +8515,10 @@ fn hovering_a_target_forecasts_the_blow_through_every_build() {
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("router.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/forecast\""));
+    // A city's purchase menu asks its own question in each of the three too.
+    assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("../../beta/shim.js").contains("\"/shop\""));
     // Only a strike the seat could order is asked about.
     let client = EMBEDDED_APP_JS
         .split_once("async function showForecastAt(pos) {")
@@ -8528,7 +8573,11 @@ fn a_phone_keeps_the_map() {
     assert!(
         EMBEDDED_INDEX.contains("body.civ6-frame #actionoptions, body.civ6-frame .action-eyebrow")
     );
-    assert!(EMBEDDED_INDEX.contains("white-space: nowrap; overflow: auto hidden;"));
+    // Every order of a unit is in view: a row that scrolled sideways had
+    // Skip and Explore past the edge, and nothing said so.
+    assert!(EMBEDDED_INDEX.contains("max-height: 42vh; overflow: hidden auto;"));
+    // What floats over the map stands clear of them, however many there are.
+    assert_eq!(EMBEDDED_INDEX.matches("var(--above-unit)").count(), 5);
 }
 
 #[test]
@@ -12353,6 +12402,7 @@ fn browser_lets_the_player_conduct_diplomacy() {
         "make_peace",
         "denounce",
         "propose_deal",
+        "peace_terms",
         "send_delegation",
         "send_embassy",
         "propose_joint_war",
@@ -12625,6 +12675,56 @@ fn a_human_finale_counts_itself_down_to_the_next_game() {
         EMBEDDED_INDEX.contains("cancelFinaleCountdown();\n  // Name the only non-human caller.")
     );
     assert!(EMBEDDED_INDEX.contains("startNewSimulation(\"finale_countdown\");"));
+}
+
+/// A reload keeps who a person chose to play against, from every place a save
+/// is written: the page's own, one kept on disk by name, and a debugger pane's.
+/// Each used to seat the house fleet over the choice.
+#[test]
+fn a_reloaded_game_keeps_the_rivals_a_person_chose() {
+    let mut played = Session::new(current());
+    played
+        .start_new_game(&json!({
+            "seed": 11, "spectate": false, "force": true, "rival_strategy": "siege",
+        }))
+        .expect("a registered agent can be seated");
+    let reload = |save: Value| {
+        let mut other = Session::new(current());
+        crate::routes::load_uploaded(&mut other, &json!({"game": save})).expect("it loads");
+        other
+    };
+
+    let mut text = Vec::new();
+    assert!(crate::routes::save(&played, &mut text));
+    let save: Value = serde_json::from_slice(&text).expect("it is JSON");
+    assert_eq!(save["rivals"], json!("siege"));
+    let again = reload(save.clone());
+    assert_eq!(again.rival_strategy_name(), Some("siege"));
+    assert_eq!(again.seated_strategy_name(0), Some("player"));
+    assert_eq!(again.seated_strategy_name(1), Some("siege"));
+
+    let file = std::env::temp_dir().join(format!("civvis-rivals-{}.json", std::process::id()));
+    super::write_save(&played, &file).expect("the save is written");
+    let kept = std::fs::read(&file).expect("the save is there");
+    std::fs::remove_file(&file).expect("the save is ours to remove");
+    let kept = crate::protocol::saved_from(serde_json::from_slice(&kept).unwrap()).unwrap();
+    let resumed = Session::from_save(current(), kept);
+    assert_eq!(resumed.rival_strategy_name(), Some("siege"));
+
+    // A save from before the choice was kept, and one that names an agent
+    // this build no longer has, both open on the house fleet and say so.
+    let mut older = save.clone();
+    older.as_object_mut().unwrap().remove("rivals");
+    assert_eq!(reload(older).rival_strategy_name(), None);
+    let mut retired = save;
+    retired["rivals"] = json!("nobody");
+    assert_eq!(reload(retired).rival_strategy_name(), None);
+
+    // The house fleet has no name to write.
+    let mut text = Vec::new();
+    assert!(crate::routes::save(&Session::new(current()), &mut text));
+    let save: Value = serde_json::from_slice(&text).expect("it is JSON");
+    assert!(save.get("rivals").is_none());
 }
 
 /// A person chooses who they play against. The choice is one of the
@@ -15662,6 +15762,7 @@ fn browser_covers_every_empire_decision() {
         "evangelize_belief",
         "recruit_great_person",
         "patronize_great_person",
+        "pass_great_person",
         "appoint_governor",
         "assign_governor",
         "reassign_governor",
@@ -15673,6 +15774,7 @@ fn browser_covers_every_empire_decision() {
         "assign_spy",
         "spy_mission",
         "promote_spy",
+        "spy_escape",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(&format!("legalFor(\"{action}\")")),
@@ -16001,7 +16103,7 @@ fn a_city_keeps_a_queue_the_page_reissues() {
     assert!(resume.contains("action.type === \"produce\""));
     assert!(resume.contains("if (!order) continue;"));
     // A new world never inherits another's list.
-    assert!(EMBEDDED_APP_JS.contains("unitOrders.clear(); cityQueues.clear();"));
+    assert!(EMBEDDED_APP_JS.contains("  if (newWorld) {\n    cityQueues.clear(); noticeLog = [];"));
     assert!(EMBEDDED_APP_JS.contains("held.seed !== state.seed"));
 
     // The yields on the city panel are their own focus, when the server says

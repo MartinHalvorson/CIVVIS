@@ -143,7 +143,9 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, u8, f64)> {
-        if self.culture_releases_science_claims(g, pid) {
+        if self.culture_releases_science_claims(g, pid)
+            || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
+        {
             return None;
         }
         let science_drive_open = self.science_drive_campus_building_claim_open();
@@ -286,6 +288,7 @@ impl AdvancedAi {
                         || (self.plays_planning_rules()
                             && (self.near_done_head_holds(g, pid, cid, plan, item)
                                 || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                                || self.diplo_wonder_holds(g, pid, cid, plan, item)
                                 || self.capital_door_defender_holds(g, pid, cid, item)
                                 || self.post_peace_defender_holds(g, pid, item)))
                     {

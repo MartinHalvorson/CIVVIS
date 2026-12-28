@@ -44,6 +44,14 @@ GAME = """    } else if (message.path === "/save") {
       if (asked.op === "jump") window.table.turn = asked.turn;
       if (asked.wins) window.table.winner = 0;
       answer = { ...window.table };
+    } else if (message.path === "/action") {
+      // An order, or the end of a turn, which says that a save is due.
+      const ends = JSON.parse(message.body).action.type === "end_turn";
+      if (ends) window.table.turn += 1; else window.table.orders = (window.table.orders || 0) + 1;
+      answer = { ...window.table, ...(ends ? { autosave_due: window.table.turn } : {}) };
+    } else if (message.path === "/travel") {
+      window.table.orders = (window.table.orders || 0) + 1;
+      answer = { ...window.table, error: "the way is blocked" };
 """
 
 
@@ -69,16 +77,19 @@ class AReloadGivesTheGameBack(unittest.TestCase):
         (cls.stage / "index.html").write_text(page(), encoding="utf-8")
         (cls.stage / "build.json").write_text(shim_test.BUILD_MANIFEST, encoding="utf-8")
         socketserver.ThreadingTCPServer.daemon_threads = True
-        cls.server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), functools.partial(shim_test.Quiet, directory=str(cls.stage)))
-        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.chrome = headless.Chrome("comeback", "--disable-gpu")
         cls.dev = cls.chrome.dev
+
+    def setUp(self):
+        # A port of its own is an origin of its own: no saves of another test.
+        self.server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), functools.partial(shim_test.Quiet, directory=str(self.stage)))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addClassCleanup(self.server.server_close)
+        self.addClassCleanup(self.server.shutdown)
 
     @classmethod
     def tearDownClass(cls):
         cls.chrome.close()
-        cls.server.shutdown()
-        cls.server.server_close()
         shutil.rmtree(cls.stage, ignore_errors=True)
 
     def visit(self, seed: int, civ: str, more: str = "") -> None:
@@ -125,6 +136,7 @@ class AReloadGivesTheGameBack(unittest.TestCase):
         # Another line of play from there is where the player now is.
         self.ask("/debug", op="play", turns=3)
         self.saved("autosave", "Portugal", 8)
+        self.assertEqual(self.saves(), {"autosave": ("Portugal", 8), "later-turn": ("Portugal", 21)})
 
         self.visit(2, "Aztec")
         card = self.until(self.CARD)
@@ -136,7 +148,7 @@ class AReloadGivesTheGameBack(unittest.TestCase):
         # It is the same game still, and takes its own save's place.
         self.ask("/debug", op="play", turns=2)
         self.saved("autosave", "Portugal", 10)
-        self.assertEqual(list(self.saves()), ["autosave"])
+        self.assertEqual(self.saves(), {"autosave": ("Portugal", 10), "later-turn": ("Portugal", 21)})
 
         # The new game played on without an answer: the card goes, both are kept.
         self.visit(3, "Mongolia")
@@ -144,7 +156,7 @@ class AReloadGivesTheGameBack(unittest.TestCase):
         self.ask("/debug", op="play", turns=4)
         self.assertEqual(self.dev.evaluate(self.CARD), "")
         self.saved("autosave", "Mongolia", 5)
-        self.assertEqual(self.saves(), {"autosave": ("Mongolia", 5), "earlier-game": ("Portugal", 10)})
+        self.assertEqual(self.saves(), {"autosave": ("Mongolia", 5), "earlier-game": ("Portugal", 10), "later-turn": ("Portugal", 21)})
 
         # A game that is over is not offered, and a watched one neither saved
         # nor interrupted.
@@ -160,6 +172,100 @@ class AReloadGivesTheGameBack(unittest.TestCase):
         time.sleep(1.8)
         self.assertEqual(self.dev.evaluate(self.CARD), "")
         self.assertEqual(self.saves()["autosave"], ("Korea", 7))
+
+    def order(self, kind: str = "move"):
+        return self.ask("/action", action={"type": kind})
+
+    def orders_saved(self) -> int:
+        """How many orders the game that a reload would give back has had."""
+        return self.dev.evaluate("""new Promise((done) => {
+          const opening = indexedDB.open("civvis-saves");
+          opening.onsuccess = () => {
+            const db = opening.result, body = [...db.objectStoreNames].find((name) => /bod/i.test(name));
+            const read = db.transaction(body).objectStore(body).get("autosave");
+            read.onsuccess = () => { db.close(); done(read.result ? JSON.parse(new TextDecoder().decode(read.result)).game.orders || 0 : -1); };
+          };
+        })""")
+
+    def test_the_orders_of_a_turn_under_way(self):
+        # A new game looked at, and one order given in it: the last game's save
+        # is still the one a reload offers.
+        self.visit(11, "Inca")
+        self.ask("/debug", op="play", turns=4)
+        self.saved("autosave", "Inca", 5)
+        self.visit(12, "Nubia")
+        self.order()
+        time.sleep(2)
+        self.assertEqual(self.saves()["autosave"], ("Inca", 5))
+
+        # The turn's own save, then what was ordered in it once orders stop.
+        self.order("end_turn")
+        self.saved("autosave", "Nubia", 2)
+        self.assertEqual(self.orders_saved(), 1)
+        self.order()
+        self.order()
+        self.assertEqual(self.orders_saved(), 1, "not while they come")
+        time.sleep(2.2)
+        self.assertEqual(self.orders_saved(), 3)
+
+        # A page put away saves at once.
+        self.order()
+        self.dev.evaluate("Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); 1")
+        time.sleep(0.5)
+        self.assertEqual(self.orders_saved(), 4)
+        self.dev.evaluate("delete document.visibilityState; 1")
+
+        # An order in a turn gone back to leaves the save at the furthest.
+        self.ask("/debug", op="play", turns=6)
+        self.saved("autosave", "Nubia", 8)
+        self.ask("/debug", op="jump", turn=3)
+        self.order()
+        time.sleep(2)
+        self.assertEqual(self.saves()["autosave"], ("Nubia", 8))
+
+        self.visit(13, "Khmer")
+        self.until(self.CARD)
+        self.press("Continue that game")
+        self.until("window.table.seed === 12 && window.table.turn === 8 && window.table.orders === 4")
+
+    def test_an_earlier_save_gone_on_with(self):
+        self.visit(21, "Gaul")
+        self.ask("/debug", op="play", turns=49)
+        self.saved("autosave", "Gaul", 50)
+        self.ask("/save", name="fifty")
+        self.ask("/debug", op="play", turns=30)
+        self.saved("autosave", "Gaul", 80)
+        # One order in the turn that was loaded, and turn 80 is still there.
+        self.ask("/load", name="fifty")
+        self.order()
+        self.saved("autosave", "Gaul", 50)
+        self.assertEqual(self.saves()["later-turn"], ("Gaul", 80))
+        # Played on and gone back once more: the furthest turn is the one kept.
+        self.ask("/debug", op="play", turns=5)
+        self.saved("autosave", "Gaul", 55)
+        self.ask("/load", name="fifty")
+        self.order()
+        self.saved("autosave", "Gaul", 50)
+        self.assertEqual(self.saves()["later-turn"], ("Gaul", 80))
+
+    def test_a_walk_that_was_stopped(self):
+        self.visit(31, "Cree")
+        self.ask("/debug", op="play", turns=4)
+        self.saved("autosave", "Cree", 5)
+        self.assertEqual(self.ask("/travel", orders=[])["error"], "the way is blocked")
+        time.sleep(2)
+        self.assertEqual(self.orders_saved(), 1)
+
+    def test_a_game_that_cannot_be_saved(self):
+        self.visit(41, "Zulu")
+        self.dev.evaluate("IDBObjectStore.prototype.put = () => { throw new Error('full'); }; 1")
+        card = "document.getElementById('civvis-unsaved')"
+        self.ask("/debug", op="play", turns=4)
+        self.assertIn("This game is not being saved", self.until(f"({card} || {{}}).innerText || ''"))
+        self.dev.evaluate(f"{card}.querySelector('button').click(); 1")
+        self.ask("/debug", op="play", turns=1)
+        time.sleep(2)
+        self.assertFalse(self.dev.evaluate(f"!!{card}"), "said once")
 
 
 if __name__ == "__main__":

@@ -210,6 +210,40 @@ impl PlotIndex {
     pub(super) fn iter(&self) -> impl Iterator<Item = (Pos, &Known)> {
         self.ordered().iter().map(|&(pos, i)| (pos, &self.plots[i]))
     }
+
+    /// The plots with another record than `before` holds, and the new ones, in order.
+    /// `None` when this index did not grow out of that one.
+    ///
+    /// A record is replaced and never written over while an older index shares it, so
+    /// the same record is the same plot.
+    pub(super) fn rewritten_since<'a>(&'a self, before: &'a Self) -> Option<Vec<Rewritten<'a>>> {
+        let same_places = Arc::ptr_eq(&self.layout, &before.layout);
+        if same_places && Arc::ptr_eq(&self.plots, &before.plots) {
+            return Some(Vec::new());
+        }
+        let places = self.ordered();
+        if !same_places {
+            // An index that grows gives new coordinates new numbers and keeps the rest.
+            let stayed = |&&(pos, i): &&(Pos, usize)| before.layout.index(pos) == Some(i);
+            if places.iter().filter(stayed).count() != before.len() {
+                return None;
+            }
+        }
+        let rewritten = places.iter().filter_map(|&(place, i)| {
+            let (now, before) = (&self.plots[i], before.plots.get(i));
+            let same = before.is_some_and(|before| Arc::ptr_eq(&before.plot, &now.plot));
+            (!same).then_some(Rewritten { place, now, before })
+        });
+        Some(rewritten.collect())
+    }
+}
+
+/// A plot that got a new record.
+pub(super) struct Rewritten<'a> {
+    pub place: Pos,
+    pub now: &'a Known,
+    /// `None` for ground nobody had seen.
+    pub before: Option<&'a Known>,
 }
 
 // Fixtures can also hide a plot or change every plot on a copied board.

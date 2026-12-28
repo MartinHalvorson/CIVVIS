@@ -169,6 +169,15 @@ class WorkshopCertification(unittest.TestCase):
                     for p in patterns
                 ), f"Add {name} to wasm-qualify.yml so the Workshop and native outputs are compared")
 
+    def test_the_three_busiest_files_hold_no_planner_branch(self):
+        # Every pull request that touches a listed file waits 14 to 21 minutes for a full
+        # replay, and a file with such a branch must be listed (the test above). Put the
+        # branch in a small file of its own, as src/game/vision_key.rs does.
+        busiest = {"src/game.rs", "src/ai.rs", "src/ai/advanced.rs"}
+        self.assertEqual(list(planner_splits(ROOT, busiest)), [])
+        for name in busiest:
+            self.assertTrue((ROOT / name).is_file(), name)
+
     def test_new_planner_branches_are_visible_even_in_an_ordinary_strategy_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -319,6 +328,16 @@ echo '{}'
             return (root / "calls").read_text()
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
+    def test_failed_source_check_starts_neither_build(self):
+        for failure in ("unittest discover", CONTROLLER):
+            with self.subTest(check=failure):
+                calls = self.exercise("qualification/civvis.wasm", fail=failure, publish=True)
+                self.assertNotIn("publisher", calls)
+                self.assertNotIn("workshop_planner.py", calls)
+                self.assertNotIn("workshop_parity.mjs", calls)
+                self.assertIn(failure, calls.splitlines()[-1])
+
+    @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_replay_uses_the_available_cores_up_to_four_unless_given_a_budget(self):
         for cores, jobs, expected in ((1, "", 1), (4, "", 4), (32, "", 4), (0, "", 2), (4, "1", 1)):
             with self.subTest(cores=cores, jobs=jobs):
@@ -345,7 +364,7 @@ echo '{}'
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_matching_site_is_reused_and_the_app_build_gets_a_fresh_one(self):
         site = self.exercise("qualification/civvis.wasm")
-        self.assertTrue(site.startswith("python3 -u tools/workshop_planner.py --jobs 2 --refresh\n"))
+        self.assertIn("python3 -u tools/workshop_planner.py --jobs 2 --refresh\n", site)
         self.assertLess(site.index("workshop.py build "), site.index("workshop.py verify "))
         self.assertIn("workshop_parity.mjs qualification/civvis.wasm target/release/civvis_orders ", site)
         self.assertNotIn("cargo rustc", site)
@@ -354,6 +373,9 @@ echo '{}'
         self.assertIn("workshop_parity.mjs target/wasm32-unknown-unknown/release/civvis.wasm ", app)
         self.assertIn("compiled " + "a" * 40 + "\n", app)
         for calls in (site, app):
+            for check in ("unittest discover", CONTROLLER):
+                self.assertEqual(calls.count(check), 1)
+                self.assertLess(calls.index(check), calls.index("workshop_planner.py"))
             check = "workshop_archive.py check-source " + "a" * 40 + " "
             self.assertLess(calls.index("workshop_parity.mjs"), calls.index(check))
             self.assertTrue(calls.split(check)[1].strip().endswith("/parity.json"))

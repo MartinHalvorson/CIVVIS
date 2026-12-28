@@ -104,7 +104,7 @@
   // a strategic map sprite atlas, and goes to the network untouched.
   const ENGINE_ROUTES = new Set([
     "/state", "/status", "/runtime", "/rules", "/gene-program", "/pedia", "/save", "/saves",
-    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
+    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/shop", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
     "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/reasoning", "/map-search-buildings",
@@ -175,6 +175,8 @@
   const AUTOSAVE_NAME = "autosave";
   // The game the newest one took the autosave's place from (`writeSave`).
   const EARLIER_NAME = "earlier-game";
+  // The furthest turn of the same game, when it was gone on with from before it.
+  const LATER_NAME = "later-turn";
 
   // What a build check can read from outside the page.
   //
@@ -1411,63 +1413,45 @@
   let engineHeard;
   const engineCame = new Promise((resolve) => { engineHeard = () => resolve(null); });
 
-  // The engine's answer or the baked one, whichever comes first.
-  //
-  // The engine is always asked for its world: it answers a turn with what
-  // changed since the world it last gave, and one that has given none answers
-  // the first turn with the whole map. The rules are the same all game and
-  // asking for them leaves nothing behind, so the engine is asked for those
-  // only if it is in before the file is, or the file is lost. Asked every
-  // time, it made 860 KB of them that nobody read, between the world and the
-  // first turn. The gene program is not in the file: a panel shows it that a
-  // first frame does without, and the engine says it when it is in.
+  // The engine's answer or the baked one, whichever comes first. When the
+  // opening file wins, the page has its rules and map. Ask the engine to
+  // remember the tiles for the next turn. The publish check still compares
+  // both worlds whole. The gene program comes separately from the engine.
   function askOpening(method, target, body) {
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
-    const read = baked.read;
-    if (name !== "state") {
-      return Promise.race([read, engineCame])
-        .then((opening) => (opening ? opening[name] : ask(method, target, body)));
-    }
-    const engineId = nextId;
-    const engineAnswer = ask(method, target, body);
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let drawn = null; // the baked world the page was handed: its text, or how many tiles it has
-      engineAnswer.then(
-        (answer) => {
-          if (!settled) { settled = true; resolve(answer); return; }
-          if (drawn === null) return;
-          // The engine has made the world that was drawn, or the bank is not
-          // this engine's. The publish check asks which (`?opening=check`,
-          // beta/verify.py) and gets the two compared whole. A visit does
-          // not: the engine's answer is 2.5 MB the page already has, and it
-          // is left packed, counted as the whole map it is.
-          if (!OPENING_CHECK_WHOLE) {
-            report.fullMapFrames++;
-            report.fullMapTiles += drawn;
-            report.fullMapBytes += answer.byteLength;
-            return;
-          }
+    const {read, view} = baked;
+    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target, body) : null;
+    const ready = check ? check.then(() => null, () => null) : engineCame;
+    return Promise.race([read, ready]).then((opening) => {
+      if (!opening) return check || ask(method, target, body);
+      if (name !== "state") return opening[name];
+      const world = opening.state;
+      report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
+      if (check) {
+        const drawn = JSON.stringify(world);
+        check.then((answer) => {
           report.opening.checked = true;
           report.opening.differed = JSON.stringify(answer) !== drawn;
-        },
-        (error) => { if (!settled) { settled = true; reject(error); } });
-      read.then((opening) => {
-        if (!opening || settled) return;
-        settled = true;
-        const world = opening.state;
-        if (OPENING_CHECK_WHOLE) drawn = JSON.stringify(world);
-        else {
-          drawn = world.map?.tiles?.length || 0;
-          const waiting = pending.get(engineId);
-          if (waiting) waiting.raw = true;
-        }
-        resolve(world);
-        report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
-        finishLoadingOnceDrawn();
-        engineNoteSoon();
-      });
+        }, () => {});
+      } else {
+        // Name the exact frame drawn. A seat, an older file without its
+        // byte count, or an older engine still gets the whole answer. It
+        // stays packed. Queue the request before handing the page its map.
+        const marks = view == null && world.spectate === true && !world.finished &&
+          world.seed === OPENING_SEED && world.turn === 1 && world.frame_sequence === 0 &&
+          Number.isSafeInteger(opening.state_bytes) && opening.state_bytes > 0;
+        const path = marks ? target + "&baked=" + world.seed + ":1:0:0" : target;
+        const tiles = world.map?.tiles?.length || 0;
+        ask(method, path, body, true).then((answer) => {
+          report.fullMapFrames++;
+          report.fullMapTiles += tiles;
+          report.fullMapBytes += marks ? opening.state_bytes : answer.byteLength;
+        }, () => {});
+      }
+      finishLoadingOnceDrawn();
+      engineNoteSoon();
+      return world;
     });
   }
 
@@ -1718,7 +1702,7 @@
     const seen = game === games ? { ...seenWorld, game: gameKey } : asked;
     try {
       const db = await saveDatabase();
-      if (name === AUTOSAVE_NAME) await keepEarlierGame(db, seen.game);
+      if (name === AUTOSAVE_NAME) await keepWhatItReplaces(db, seen);
       await writeRecord(db, { name, ...seen, savedAt: Date.now(), bytes: bytes.byteLength }, bytes);
     } catch (error) {
       return { error: `there is no room to save ${name}: ${error.message}` };
@@ -1729,17 +1713,22 @@
 
   // The first turn of a new game took the place of the last game's autosave,
   // the only copy there was of it. It is kept under a name of its own instead.
-  function keepEarlierGame(db, game) {
+  // So is a turn further on in the same game: turn 50 loaded and one unit moved
+  // there took the place of turn 80 (2026-12-27). Of those the furthest stays.
+  function keepWhatItReplaces(db, seen) {
     const transaction = db.transaction([SAVE_META, SAVE_BODY], "readwrite");
     const meta = transaction.objectStore(SAVE_META), body = transaction.objectStore(SAVE_BODY);
-    const last = meta.get(AUTOSAVE_NAME);
-    last.onsuccess = () => {
-      const held = last.result;
-      if (!held || held.game === game || held.over || !(held.turn > 1)) return;
+    const last = meta.get(AUTOSAVE_NAME), later = meta.get(LATER_NAME);
+    later.onsuccess = () => {
+      const held = last.result, kept = later.result;
+      if (!held || held.over || !(held.turn > 1)) return;
+      const same = held.game === seen.game;
+      if (same && (held.turn <= seen.turn || (kept && kept.game === held.game && kept.turn >= held.turn))) return;
+      const name = same ? LATER_NAME : EARLIER_NAME;
       const bytes = body.get(AUTOSAVE_NAME);
       bytes.onsuccess = () => {
-        meta.put({ ...held, name: EARLIER_NAME });
-        body.put(bytes.result, EARLIER_NAME);
+        meta.put({ ...held, name });
+        body.put(bytes.result, name);
       };
     };
     return finished(transaction, () => null);
@@ -1755,6 +1744,12 @@
   // word of it (2026-12-27). So a played game that has moved on is saved once
   // its turns stop coming, and every so often while they come. Looking back
   // at a turn already played is not moving on: the save stays at the furthest.
+  //
+  // So are the orders of a turn under way. The save due at its top holds none
+  // of them, and a phone that dropped the page, or a pull down that reloaded
+  // it, took back all that was ordered since (2026-12-27). Those of turn 1 are
+  // not: a game nobody has gone on with does not take the last one's place.
+  const ORDERS = new Set(["/action", "/travel", "/city-focus", "/city-citizen"]);
   const SAVE_QUIET_MS = 1500;
   const SAVE_AT_LEAST_MS = 20000;
   const LOOKS_BACK = new Set(["back", "forward", "jump", "walk", "restart", "undo", "goto_save"]);
@@ -1765,16 +1760,37 @@
     clearTimeout(saveTimer);
     if (unsavedSince === null) return;
     unsavedSince = null;
-    writeSave(AUTOSAVE_NAME).catch(() => {});
+    autosave();
+  }
+
+  // The menu says that a game saves itself every turn. Where the browser has no
+  // room for it, or keeps nothing for this page, the player is told, once.
+  let saidUnsaved = false;
+  function autosave() {
+    writeSave(AUTOSAVE_NAME).then((done) => {
+      if (!done.error || saidUnsaved) return;
+      saidUnsaved = true;
+      const { card, button } = noteCard("civvis-unsaved", "This game is not being saved",
+        "Your browser has no room for a saved game, or does not let this page keep one. If you close or reload the page, the game is lost.");
+      card.setAttribute("role", "alert");
+      button("Play on", () => card.remove());
+    }).catch(() => {}); // the engine has stopped, which says so itself
   }
 
   // `before` is the world as the page last heard of it, ahead of this answer.
   function saveWhenQuiet(path, asked, before, answer) {
-    if (!GOES_ON || halvesHeld || forks.length || !onTable || !onTable.played || (path !== "/debug" && path !== "/autoplay") ||
-        !answer || answer.error || answer.turn === undefined) return;
-    const onward = answer.turn > (before && before.seed === answer.seed ? before.turn : 1);
+    const ordered = ORDERS.has(path);
+    if (!GOES_ON || halvesHeld || forks.length || !onTable || !onTable.played || (!ordered && path !== "/debug" && path !== "/autoplay") ||
+        !answer || (answer.error && path !== "/travel") || answer.turn === undefined) return; // a walk has gone as far as it could
     const furthest = lastSave ? lastSave.turn : 1;
-    if (answer.turn <= furthest && !(onward && !LOOKS_BACK.has(asked.op))) return;
+    if (ordered) {
+      // A turn that has just opened is saved as it is, with what was owed.
+      if (answer.autosave_due != null) { unsavedSince = null; clearTimeout(saveTimer); return; }
+      if (answer.turn <= 1 || answer.turn < furthest) return;
+    } else {
+      const onward = answer.turn > (before && before.seed === answer.seed ? before.turn : 1);
+      if (answer.turn <= furthest && !(onward && !LOOKS_BACK.has(asked.op))) return;
+    }
     const now = Date.now();
     if (unsavedSince === null) unsavedSince = now;
     clearTimeout(saveTimer);
@@ -2157,7 +2173,7 @@
     if (answer && answer.autosave_due !== undefined && answer.autosave_due !== null) {
       const turn = answer.autosave_due;
       delete answer.autosave_due;
-      writeSave(AUTOSAVE_NAME).catch(() => {});
+      autosave();
       // The page reads `autosaved` — the field the desktop build sets once the
       // write succeeded. The write here is deliberately not awaited: a turn is
       // not held up by storage.

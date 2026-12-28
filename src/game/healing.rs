@@ -172,7 +172,10 @@ impl Game {
                         && tile
                             .owner_city
                             .and_then(|city_id| self.cities.get(&city_id))
-                            .is_some_and(|city| self.city_religion(city) == Some(religion))
+                            .is_some_and(|city| {
+                                self.city_religion(city) == Some(religion)
+                                    && !self.holy_site_beliefs_wait(city)
+                            })
                 })
             });
         if beside_a_qualifying_holy_site {

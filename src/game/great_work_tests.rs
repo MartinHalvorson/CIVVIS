@@ -151,7 +151,7 @@ fn a_museum_supports_one_archaeologist_while_it_has_room() {
         game.query_memo.producible.borrow_mut().clear();
         let listed = game.producible_items(0, city).contains(&item);
         assert_eq!(listed, game.can_produce(0, city, &item));
-        let shop_menu = crate::game::city::Menu::of(game, 0, city).for_sale();
+        let shop_menu = crate::game::city::Menu::of(game, 0, city);
         assert_eq!(listed, shop_menu.offers(&item));
         listed
     };
@@ -345,8 +345,13 @@ fn foreign_excavation_requires_access_unless_terracotta_grants_it() {
         game.valid_improvements(0, site),
         vec!["archaeological_dig".to_string()]
     );
+    // An enemy's border stops nobody, but no plan is made for its land.
     game.at_war.insert(pair(0, 1));
-    assert!(game.valid_improvements(0, site).is_empty());
+    assert_eq!(
+        game.valid_improvements(0, site),
+        vec!["archaeological_dig".to_string()]
+    );
+    assert!(game.excavation_sites(0).is_empty());
 
     game.at_war.clear();
     game.cities
