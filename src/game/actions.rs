@@ -1614,6 +1614,37 @@ impl Game {
         self.build_improvement_at(pid, uid, improvement.as_str(), pos)
     }
 
+    /// BBG moved Nalanda's reward from the suzerain to a permanent,
+    /// once-per-player GameModifier. Its trigger is owning a Mahavihara,
+    /// including one gained with the land. Losing the last one, even across
+    /// a save and reload, does not reset it. The host pays its own grants.
+    pub(super) fn first_mahavihara_technology(&mut self, pid: usize, at: Pos) {
+        if self.base_ruleset.uses_bbg()
+            && (!self.players[pid].is_major()
+                || !self.host_observed.is_empty()
+                || self.players[pid]
+                    .counters
+                    .insert("first_mahavihara".to_owned(), 1)
+                    .is_some())
+        {
+            return;
+        }
+        let technologies = self.rules.improvements["mahavihara"]
+            .effects
+            .get("first_build_random_tech")
+            .copied()
+            .unwrap_or(0.0) as usize;
+        if technologies > 0 {
+            self.complete_random_nodes(pid, technologies, true);
+            self.note(
+                pid,
+                "Science",
+                "Nalanda's first Mahavihara granted a random technology",
+                Some(at),
+            );
+        }
+    }
+
     fn build_improvement_at(
         &mut self,
         pid: usize,
@@ -1723,20 +1754,7 @@ impl Game {
             }
         }
         if first_mahavihara {
-            let technologies = self.rules.improvements[imp]
-                .effects
-                .get("first_build_random_tech")
-                .copied()
-                .unwrap_or(0.0) as usize;
-            if technologies > 0 {
-                self.complete_random_nodes(pid, technologies, true);
-                self.note(
-                    pid,
-                    "Science",
-                    "Nalanda's first Mahavihara granted a random technology",
-                    Some(improvement_position),
-                );
-            }
+            self.first_mahavihara_technology(pid, improvement_position);
         }
         if excavates_artifact {
             let (era, origin) = self.dig_up(pid, improvement_position);

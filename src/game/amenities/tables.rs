@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// What an improvement houses more once its owner has a technology or a civic
 /// (`MODIFIER_SINGLE_CITY_ADJUST_IMPROVEMENT_HOUSING`): the effect, what brings
 /// it, and whether that is a technology.
-pub(in crate::game) const LATER_HOUSING: [(&str, &str, bool); 6] = [
+pub(in crate::game) const LATER_HOUSING: [(&str, &str, bool); 7] = [
     ("housing_after_colonialism", "colonialism", false),
     (
         "housing_after_cultural_heritage",
@@ -22,6 +22,7 @@ pub(in crate::game) const LATER_HOUSING: [(&str, &str, bool); 6] = [
     ),
     ("housing_after_civil_service", "civil_service", false),
     ("housing_after_globalization", "globalization", false),
+    ("housing_after_urbanization", "urbanization", false),
     ("housing_after_sanitation", "sanitation", true),
     ("housing_after_mass_production", "mass_production", true),
 ];
@@ -46,6 +47,8 @@ pub(super) struct ImprovementAmenities {
     pub(super) own: f64,
     /// A City Park's, on a river or beside water.
     pub(super) beside_water: f64,
+    pub(super) after_guilds: f64,
+    pub(super) beside_entertainment: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -251,13 +254,21 @@ fn improvements(rules: &Rules, artemis_pays: bool) -> SpecMap<ImprovementAmeniti
                 near_artemis: artemis_pays
                     && [names.camp, names.pasture, names.plantation].contains(&improvement),
                 own: worth_of(&spec.effects, "amenity"),
+                after_guilds: worth_of(&spec.effects, "amenity_after_guilds"),
+                beside_entertainment: worth_of(
+                    &spec.effects,
+                    "adjacent_entertainment_complex_amenity",
+                ),
                 beside_water: if improvement == names.city_park {
                     worth_of(&spec.effects, "adjacent_water_amenity")
                 } else {
                     0.0
                 },
             };
-            let pays = row.own != 0.0 || row.beside_water != 0.0;
+            let pays = row.own != 0.0
+                || row.beside_water != 0.0
+                || row.after_guilds != 0.0
+                || row.beside_entertainment != 0.0;
             (pays || row.national_park || row.mound || row.near_artemis)
                 .then_some((improvement, row))
         });

@@ -11,6 +11,8 @@
 use super::*;
 use crate::rules::{GreatPersonErrand, GreatPersonGifts, GreatPersonSpec};
 
+mod plaza;
+
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +35,7 @@ impl Game {
 
     /// Everyone still waiting whose place is there by now acts.
     pub(super) fn send_waiting_great_people(&mut self, pid: usize) {
+        self.place_waiting_diplomats(pid);
         let mut waiting: Vec<(String, i64)> = Vec::new();
         self.players[pid]
             .counters
@@ -219,11 +222,15 @@ impl Game {
         let Some(city) = target else {
             return false;
         };
+        self.receive_city_state(pid, city, gifts);
+        true
+    }
+
+    fn receive_city_state(&mut self, pid: usize, city: u32, gifts: &GreatPersonGifts) {
         self.transfer_city(city, pid, false);
         let joined = self.cities.get_mut(&city).unwrap();
         joined.loyalty = 100.0;
         joined.free_city_pressure.clear();
         self.leave_keepsakes(city, gifts);
-        true
     }
 }

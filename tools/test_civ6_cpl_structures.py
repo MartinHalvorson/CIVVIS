@@ -25,6 +25,9 @@ class Structures(unittest.TestCase):
             stock = structures.read(structures.ROOT / f"data/{table}.json")
             bbg = structures.read(structures.ROOT / f"mods/better-balanced-game/{table}.json")
             for name, row in overlay(table).items():
+                if table == "districts" and set(row) == {"adjacency"}:
+                    self.assertIn(name, stock)
+                    continue
                 self.assertNotIn(name, added | set(stock) | set(bbg))
                 added.add(name)
                 if table != "improvements":
@@ -37,6 +40,48 @@ class Structures(unittest.TestCase):
         for spec in overlay("improvements").values():
             self.assertFalse(spec["same_adjacent_valid"])
             self.assertEqual(spec["requires_adjacent_resource_classes"], ["bonus", "luxury"])
+
+    def test_extra_natural_wonders_pay_only_the_listed_districts(self):
+        districts = overlay("districts")
+        mountains = ("cerro_de_potosi", "gibraltar", "grand_mesa", "kailash", "krakatoa", "sinai", "sri_pada")
+        short = {k: row["adjacency"] for k, row in districts.items() if set(row) == {"adjacency"}}
+        self.assertEqual(short, {
+            "campus": {**{k: {"science": 1} for k in mountains},
+                       "bioluminescent_bay": {"science": 2}, "old_faithful": {"science": 2}},
+            "commercial_hub": {"salar_de_uyuni": {"gold": 2}},
+        })
+
+    @unittest.skipUnless(DATABASE, "needs the CPL lab gameplay database")
+    def test_bbg_adjacency_matches_the_attached_rows_in_the_resolved_game(self):
+        import civ6_fidelity as fidelity
+
+        rows = structures.read(structures.ROOT / "mods/better-balanced-game/districts.json")
+        stock = structures.read(structures.ROOT / "data/features.json")
+        def listed(key):
+            return key in ("nubian_pyramid", "oasis") or stock.get(key, {}).get("natural_wonder")
+
+        projected = {(district, source, kind): amount
+                     for district, spec in rows.items() for source, yields in spec.get("adjacency", {}).items()
+                     if listed(source) for kind, amount in yields.items()}
+        expected = {}
+        with closing(sqlite3.connect(Path(DATABASE).resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            for district, feature, improvement, kind, amount, count, excluded in db.execute("""
+                    SELECT d.DistrictType, y.AdjacentFeature, y.AdjacentImprovement, y.YieldType,
+                           y.YieldChange, y.TilesRequired, e.TraitType
+                    FROM District_Adjacencies d JOIN Adjacency_YieldChanges y ON d.YieldChangeId=y.ID
+                    LEFT JOIN ExcludedAdjacencies e ON d.YieldChangeId=e.YieldChangeId
+                    WHERE y.YieldType GLOB 'YIELD_*'
+                      AND (y.AdjacentFeature IS NOT NULL OR y.AdjacentImprovement='IMPROVEMENT_PYRAMID')
+                    """):
+                source = fidelity.adjacency_source({"AdjacentFeature": feature, "AdjacentImprovement": improvement})
+                # The Reef and Pamukkale already have stock adjacency.
+                if not listed(source) or source in ("great_barrier_reef", "pamukkale"):
+                    continue
+                self.assertIsNone(excluded)
+                name = fidelity.slug(district, "DISTRICT_")
+                expected[name, source, structures.key(kind)] = amount / count
+        self.assertEqual(len(expected), 16)
+        self.assertEqual(projected, expected)
 
     @unittest.skipUnless(DATABASE, "needs the CPL lab gameplay database")
     def test_resolved_rows(self):

@@ -28,9 +28,9 @@ test may finish before a game has even created its trade or religion logs.
 |---|---|
 | No aid or emergency missions | The private database overlay deactivates the triggers for eight missions and uses the same empty player set as the RHAI handicap check. The host verifies all eight and the seven ordinary World Congress competitions after loading. Any recorded mission start still requires review. |
 | A player may keep one captured city-state over the game | Check transfers against the twelve starting city-states. Look for ownership at the next turn or production before a later transfer. A city missing from its former plot counts as gone only if it was there at capture. A later conquest from an opponent is exempt unless it happens on the same turn. Other transfers are reported separately. |
-| No city trades or early relic trades | Check enacted deals. A Great Work transfer before turn 20 requires review if its type is unclear. |
+| No city or [spy trades](https://cpl.gg/rules/exploits/) or early relic trades | Check both the item name and its value type in enacted deals. Review a peace cession against the capture record. Review Great Works traded before turn 20 where the item type is unclear. |
 | Gold per turn requires solvency | At the start of each turn from turn two, read net income and check live payments involving negative-income seats. Flag income from another player and payments to a teammate. A later correction may be legal. The reviewer cannot determine whether gold from a dead teammate was spent. |
-| Religion and pantheon restrictions | Check for another pantheon founded by one player, repeated religion identifiers and duplicate beliefs on one team. Religion icons and the exact timing of a choice still need verification. |
+| Religion and pantheon restrictions | Compare founders, icon tiles and team beliefs. Check repeat pantheons and consecutive turns of unspent pantheon eligibility. |
 | Governor moves | Flag Victor returning to a city in the same turn for an Embrasure and city-shot check. For Amani, flag a return within five turns if removing her may have cost suzerainty. |
 | Trader resets | Review cancellations or war resets on the following turn. Expiry, plunder and city destruction have separate causes. |
 | Liberation | Review each liberation against previous ownership, the survival of the original player and any previous liberation. |
@@ -52,6 +52,19 @@ every observed turn, none fired and the twelve original city-state owners
 remained distinct and stable. A removal and a transfer can describe the
 same conquest. The reviewer counts signals separately from captures and
 uses the identity log to distinguish captures and other transfers.
+
+The religion screen looks up the atlas texture and coordinates for a
+religion type. The observer compares that tile across all founders,
+including opponents, and checks their identities against
+`Game_Religion.csv`. A missing icon, a change of founder or missing
+observations require review. Older archives without the religion observer
+can establish only the recorded type. Repeated eligibility for a pantheon
+warrants a closer look at the turn order. It cannot establish intent.
+
+In `DiplomacyDeals.log`, Firaxis can put a city name in the item label
+and `CITY` in the value type. When a peace deal says `Ceded`, check the
+preceding conquest and resulting owner to distinguish recognition of a
+capture from an additional transfer.
 
 `Governors.csv` shows assignments. A governor can go straight to a new
 city without a separate departure row. Two leaders can play the same
