@@ -79,8 +79,6 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
         for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
                      "predictive_systems", "seasteads", "smart_materials")
     },
-    ("Units", "military_engineer", "requires_building"):
-        "a unit asks for one building here, not for either of two",
 }
 
 # Abilities carried by their amount alone: the mod changed something else about
@@ -775,9 +773,30 @@ def improvement_sites(database: fidelity.Database) -> dict[str, dict]:
     }
 
 
+def unit_prerequisites(ours: dict, theirs: dict, catalogue: dict) -> None:
+    """Align the host spelling and preserve alternatives from Unit_BuildingPrereqs."""
+    if "phoenicia_bireme" in theirs:
+        if "bireme" in theirs:
+            raise ValueError("ambiguous Bireme row")
+        theirs["bireme"] = theirs.pop("phoenicia_bireme")
+    # The stock audit joins equivalent building families with " or ".
+    # Keep the single requirement distinct so losing the Armory removes it.
+    for name, row in theirs.items():
+        needed = row.get("requires_building") or ""
+        if " or " in needed:
+            row["requires_building"] = None
+            row["requires_any_buildings"] = needed.split(" or ")
+    for name, row in ours.items():
+        if name in theirs and ("requires_any_buildings" in theirs[name]
+                               or "requires_any_buildings" in catalogue[name]):
+            row["requires_any_buildings"] = catalogue[name].get("requires_any_buildings", [])
+
+
 def league_audits(database: fidelity.Database):
     """Compare placement and Appeal in both passes, including the generated overlay."""
     for table, ours, theirs in fidelity.audits(database):
+        if table == "Units":
+            unit_prerequisites(ours, theirs, fidelity.load_ours("units"))
         if table == "Improvements":
             for name, entry in fidelity.load_ours("improvements").items():
                 ours[name].update({
