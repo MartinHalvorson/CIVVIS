@@ -231,6 +231,25 @@ class HappinessLevels(unittest.TestCase):
 
 
 class WrittenOurWay(unittest.TestCase):
+    def test_steel_uses_one_set_of_renaissance_walls(self):
+        row = {"TechnologyType": "TECH_STEEL", "BoostClass": "BOOST_TRIGGER_HAVE_X_BUILDINGS",
+               "BuildingType": "BUILDING_STAR_FORT", "NumItems": "0"}
+        self.assertEqual(overlay.fidelity.boost_spec(row),
+                         {"trigger": "building:renaissance_walls", "count": 1})
+        for change, expected in (({"NumItems": "2"}, 2), ({"TechnologyType": "TECH_IRON_WORKING"}, 0),
+                                 ({"BuildingType": "BUILDING_LIBRARY"}, 0)):
+            self.assertEqual(overlay.fidelity.boost_spec(row | change)["count"], expected)
+        self.assertIsNone(overlay.reason("Boosts", "steel", "count"))
+
+    def test_future_cost_rows_preserve_both_the_base_and_the_draw(self):
+        rows = json.loads((overlay.OUT / "techs.json").read_text())
+        original = json.loads((overlay.fidelity.REPO / "data/techs.json").read_text())
+        for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
+                     "predictive_systems", "seasteads", "smart_materials"):
+            self.assertIsNone(overlay.reason("Technologies", node, "cost"))
+            self.assertEqual(rows[node], {"cost": 2310})
+            self.assertEqual(original[node]["random_costs"], [2200, 2300])
+
     def overlay_after(self, *changes):
         ours = overlay.Ours()
         for table, entry, field, value in changes:
@@ -695,7 +714,7 @@ class WrittenOurWay(unittest.TestCase):
         self.assertFalse(ours.write("Adjacency", "campus", "unknown_feature_science", 1))
         self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?unknown"))
         self.assertFalse(ours.models("Units", "unit_not_in_the_catalogue"))
-        self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))
+        self.assertIsNotNone(overlay.reason("Boosts", "nationalism", "percent"))
         self.assertIsNone(overlay.reason("Units", "warrior", "strength"))
         self.assertIsNone(overlay.reason("Happinesses", "happy", "growth"))
 
