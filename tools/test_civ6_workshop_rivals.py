@@ -197,6 +197,7 @@ class RivalsBuild(unittest.TestCase):
             "CIVVIS competition tactics",
             "Show CIVVIS strategies",
             "Your Elo",
+            "Religious, Science or Diplomatic victory",
             "Hot Seat",
             "experimental network play",
         ):

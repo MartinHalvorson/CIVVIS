@@ -4,7 +4,7 @@
 [olist]
 [*]Close Civ VI, click [b]Subscribe[/b] and let Steam finish the download.
 [*]Open [b]Single Player → Create Game[/b]. Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] and opponents on [b]Computer[/b]. Pick a difficulty and start.
-[*]After a rival plays, open [b]Reports → Global → CIVVIS AI fix[/b]. [b]CIVVIS active[/b] confirms the built-in AI has sent orders.
+[*]After a rival plays, open [b]Reports → Global → CIVVIS AI fix[/b] (the menu button itself updates to [b]CIVVIS active[/b] once the built-in AI has sent orders).
 [/olist]
 Look for [b]Choose AI[/b] above Game Difficulty in Advanced Setup. If it’s missing, enable CIVVIS AI fix under [b]Additional Content → Mods[/b].
 
@@ -17,7 +17,7 @@ The default lineup draws from the [url=https://civvis.ai/charts/elo-rankings/]st
 [/list]
 For a space race, set every rival to [b]MoonshotMaven[/b]. Try TouristTrap for Culture, HolyRoller for Religion, SiegeTheDay for Domination or SwingVote for Diplomacy. ProdMaxxer builds industry first. JackOfAllTrades and ForwardSettle adapt to the map.
 
-Enable [b]Show CIVVIS strategies[/b] in setup, then hover over a rival’s portrait to see their strategy. [b]Your Elo[/b] in Reports estimates your performance offline.
+Enable [b]Show CIVVIS strategies[/b] in setup, then hover over a rival’s portrait to see their strategy. [b]Your Elo[/b] in Reports estimates your performance offline. CIVVIS also adds fair alerts when a met rival nears a Religious, Science or Diplomatic victory (stock Civ VI only warns about Culture).
 
 [h2]Difficulty and turn speed[/h2]
 [b]Advanced Setup → CIVVIS bonuses[/b] defaults to [b]Match game difficulty[/b]. You can play on Prince and give CIVVIS [b]Lv 8 (Deity)[/b] bonuses (up to Lv 10 / Deity+2), or play on Deity and select [b]Lv 4 (Prince) - No bonuses[/b] for pure strategy with zero AI yield, combat or starting-unit cheats.
