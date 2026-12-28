@@ -6175,8 +6175,8 @@ def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
     return result
 
 
-#: `git status` runs at once over the worktrees of one clone. Each already reads
-#: its files on several threads, so a few are enough.
+#: Scan separate worktrees in parallel. Keep the status processes from
+#: each starting another pool of workers to read one index.
 STATUS_AT_ONCE = 6
 
 
@@ -6235,7 +6235,12 @@ def worktree_freshness(repo: Path, origin_main: str, *, check_other_changes: boo
             return row
         row["head"] = registration.get("HEAD") or git(path, "rev-parse", "HEAD")
         if check_other_changes or path == repo or ref == f"refs/heads/{DEFAULT_BRANCH}":
-            row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
+            # A background refresh must not take the index lock from a
+            # writer in another worktree, even to record a changed mtime.
+            row["dirty"] = bool(git(
+                path, "--no-optional-locks", "-c", "core.preloadIndex=false",
+                "-c", "index.threads=1", "status", "--porcelain", check=False,
+            ))
         if row["head"] in distances:
             row["ahead"], row["behind"] = distances[row["head"]]
         else:

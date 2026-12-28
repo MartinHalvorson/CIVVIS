@@ -1274,6 +1274,33 @@ class FreshnessTests(unittest.TestCase):
             self.assertTrue(rows["local-task"]["dirty"])
             self.assertEqual(rows["local-task"]["behind"], 1)
 
+    def test_a_background_status_check_leaves_the_index_to_its_writer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve() / "repo"
+            self.committed_repo(repo)
+            head = self.git(repo, "rev-parse", "HEAD")
+            index = repo / ".git" / "index"
+            before = index.read_bytes()
+            # Same contents, different timestamp. An ordinary status refreshes
+            # the index under index.lock, which a concurrent commit also needs.
+            tracked = repo / "tracked.txt"
+            earlier = tracked.stat().st_mtime - 60
+            os.utime(tracked, (earlier, earlier))
+
+            def dirty():
+                row, = collab.worktree_freshness(repo, head)
+                return row["dirty"]
+
+            self.assertFalse(dirty())
+            self.assertEqual(index.read_bytes(), before)
+            new = repo / "new.txt"
+            new.write_text("untracked\n", encoding="utf-8")
+            self.assertTrue(dirty())
+            self.git(repo, "add", new.name)
+            staged = index.read_bytes()
+            self.assertTrue(dirty())
+            self.assertEqual(index.read_bytes(), staged)
+
     def test_every_worktree_is_read_with_one_walk_of_the_history(self):
         """Three questions for each of 97 worktrees held the refresh's lock
         for 57 seconds (2026-12-24)."""
@@ -1324,6 +1351,12 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual({Path(row["path"]).name: row["head"] for row in rows if "head" in row},
                              {name: self.git(base / name, "rev-parse", "HEAD")
                               for name in ("repo", "behind", "level", "ahead", "loose")})
+            statuses = [command for command in asked if "status" in command]
+            self.assertEqual(len(statuses), 5)
+            for command in statuses:
+                self.assertIn("--no-optional-locks", command)
+                self.assertIn("core.preloadIndex=false", command)
+                self.assertIn("index.threads=1", command)
             # The detached worktree shares the walk with the rest.
             self.assertEqual(sum("rev-list" in command for command in asked), 0)
             self.assertEqual(sum("rev-parse" in command for command in asked), 0)
