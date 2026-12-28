@@ -244,7 +244,14 @@ impl AdvancedAi {
                     Self::early_archers_shooter(target) && target.tech == Some(node)
                 })
         });
-        (raider || camp || waiting).then_some(node)
+        // Under No Barbarians, neither raiders nor camps ever trigger this
+        // goal, leaving Immortal+ seats without Archery until turn 36-64 while
+        // neighbors rush surprise wars at turns 24-35. Once we pass standard
+        // turn 18 (Online turn 12) and have met a non-friendly major with at
+        // least 2x our public military power, unlock Archery on time.
+        let no_barbs_threat =
+            g.turn >= g.standard_duration(18) && self.no_barbarians_threatened_for_archery(g, pid);
+        (raider || camp || waiting || no_barbs_threat).then_some(node)
     }
 
     /// `early-archers`: what `tech` is worth in `tech_value` for leading to
@@ -534,6 +541,56 @@ mod tests {
             builder_priced,
             off.production_value(&g, 0, city, &builder, &plan, &counts),
             "and nothing else moved"
+        );
+    }
+
+    #[test]
+    fn no_barbarians_immortal_threat_unlocks_opening_archery_goal() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 7_809, 250, 0);
+        options.difficulty = "immortal".to_string();
+        options.barbarians = false;
+        options.speed = "online".to_string();
+        let mut g = Game::new_with(options);
+        g.human_seats.insert(0);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.apply(0, &crate::game::Action::FoundCity { unit: settler })
+            .unwrap();
+        for uid in g.player_unit_ids(0) {
+            g.remove_unit(uid);
+        }
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        let rival_pos = g
+            .player_unit_ids(1)
+            .into_iter()
+            .next()
+            .map(|uid| g.units[&uid].pos)
+            .unwrap();
+        for pos in g.nbrs(rival_pos).into_iter().take(4) {
+            if !g.rules.is_water(&g.map.tiles[&pos]) {
+                g.spawn_test_unit("swordsman", 1, pos);
+            }
+        }
+
+        let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
+        ai.base.garrison_under_fire = true;
+
+        g.turn = g.standard_duration(18).saturating_sub(1);
+        assert_eq!(
+            ai.opening_archery_goal(&g, 0),
+            None,
+            "before standard turn 18, keep the opening research order"
+        );
+
+        g.turn = g.standard_duration(18);
+        assert_eq!(
+            ai.opening_archery_goal(&g, 0),
+            Some(crate::name!("archery")),
+            "once threatened under Immortal No-Barbarians, unlock Archery on time"
         );
     }
 }

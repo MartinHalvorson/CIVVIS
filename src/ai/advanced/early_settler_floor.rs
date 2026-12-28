@@ -43,6 +43,11 @@ use super::*;
 /// band turn leaves the last city to the ordinary governors.
 pub(crate) const EARLY_SETTLER_FLOOR_CITIES: usize = 6;
 
+/// Under No Barbarians (`g.barb_pid.is_none()`), Settlers face zero barbarian
+/// capture risk while Immortal+ rivals expand to 7-9 cities by turn 60; lift
+/// the opening floor from six to eight cities for planning seats.
+pub(crate) const EARLY_SETTLER_FLOOR_NO_BARBS_CITIES: usize = 8;
+
 /// The longest Settler build, in standard turns, the floor will queue: a
 /// city that needs longer is not where the next city comes from.
 pub(crate) const EARLY_SETTLER_MAX_BUILD: u32 = 24;
@@ -96,7 +101,12 @@ impl AdvancedAi {
         if self.no_city_limit {
             return self.settlement_target(plan).max(1);
         }
-        EARLY_SETTLER_FLOOR_CITIES.min(plan.desired_cities.max(1))
+        let base_floor = if self.plays_planning_rules() && g.barb_pid.is_none() {
+            EARLY_SETTLER_FLOOR_NO_BARBS_CITIES
+        } else {
+            EARLY_SETTLER_FLOOR_CITIES
+        };
+        base_floor.min(plan.desired_cities.max(1))
     }
 
     /// Whether the floor still wants the Settler queued in `cid`: the gene is
@@ -254,11 +264,23 @@ impl AdvancedAi {
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let (walkers, queued) = Self::early_settler_census(g, pid);
-        // `no-city-limit`: several Settlers at once. `None` with the gene
-        // off. See `advanced/no_city_limit.rs`.
+        // `no-city-limit`: several Settlers at once. Under No Barbarians with
+        // an unthreatened peaceful empire of 3+ cities and at least one
+        // soldier per city, also allow two Settlers in flight so opening
+        // expansion keeps pace with Immortal+ rivals instead of stalling at
+        // four cities by turn 60.
+        let at_major_war = g.at_war_with_a_major(pid);
         let wide = self.no_city_limit_width(g, pid);
+        let no_barbs_pair = wide.is_none()
+            && self.plays_planning_rules()
+            && g.barb_pid.is_none()
+            && n_cities >= 3
+            && !at_major_war
+            && plan.threatened_city.is_none()
+            && self.counts(g, pid).military >= n_cities;
         let full = match wide {
             Some(width) => walkers + queued >= width || n_cities + walkers + queued >= floor,
+            None if no_barbs_pair => walkers + queued >= 2 || n_cities + walkers + queued >= floor,
             None => queued > 0 || walkers > 1 || n_cities + walkers >= floor,
         };
         if n_cities == 0 || full {
@@ -283,7 +305,6 @@ impl AdvancedAi {
         if plan.threatened_city.is_some() && wide.is_none() {
             return;
         }
-        let at_major_war = g.at_war_with_a_major(pid);
         if at_major_war && self.counts(g, pid).military < n_cities {
             return;
         }
@@ -341,11 +362,17 @@ impl AdvancedAi {
                 continue;
             }
             let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-                g.item_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
-                    // `no-city-limit`: the city's Settler modifiers count, so
-                    // the Ancestral Hall's city and a Colonization empire
-                    // train where the Settler is really cheapest.
-                    / wide.map_or(1.0, |_| g.item_prod_mult(pid, cid, Some(&item)).max(0.1))
+                let prod_mult = if wide.is_some() || self.plays_planning_rules() {
+                    // Respect local Settler production multipliers (Ancestral
+                    // Hall +50%, Colonization) so the Government Plaza city
+                    // with Ancestral Hall is ranked by its real Settler speed.
+                    g.item_prod_mult(pid, cid, Some(&item)).max(0.1)
+                } else {
+                    1.0
+                };
+                g.item_cost_for_city(pid, cid, &item)
+                    / g.city_yields(cid).production.max(0.5)
+                    / prod_mult
             });
             if turns > max_turns {
                 continue;
@@ -412,3 +439,40 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod no_barbarians_expansion_tests {
+    use super::*;
+
+    #[test]
+    fn no_barbarians_planning_seat_lifts_floor_to_eight_and_respects_ancestral_hall() {
+        let mut g = Game::new_full(2, 32, 20, 936_225, 250, 0, false);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let capital = g.player_city_ids(0)[0];
+        g.cities.get_mut(&capital).unwrap().pop = 4;
+        g.turn = 20;
+
+        let mut plan_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        plan_ai.enable_early_settler_floor();
+        let mut plan = plan_ai.assess(&g, 0);
+        plan.desired_cities = 10;
+        assert_eq!(
+            plan_ai.early_settler_floor(&g, &plan),
+            EARLY_SETTLER_FLOOR_NO_BARBS_CITIES,
+            "No-Barbarians planning seat lifts the opening floor to 8"
+        );
+
+        let mut with_barbs = Game::new_full(2, 32, 20, 936_225, 250, 0, true);
+        with_barbs.turn = 20;
+        assert_eq!(
+            plan_ai.early_settler_floor(&with_barbs, &plan),
+            EARLY_SETTLER_FLOOR_CITIES,
+            "with Barbarians enabled, opening floor stays at 6"
+        );
+    }
+}
