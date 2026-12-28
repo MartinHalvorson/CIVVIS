@@ -43,6 +43,7 @@ local function game(refuse, set, X0)
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark = {}
+	hooks.move, hooks.attack, hooks.done = {}, {}, {}
 	hooks.coreEnd, hooks.coreDeactivated = {}, {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
 	function g.work(dt)
@@ -288,7 +289,8 @@ local function game(refuse, set, X0)
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
-		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
+		Events = { PlayerTurnActivated = event(hooks.activated),
+			UnitMoveComplete = event(hooks.move), CombatVisBegin = event(hooks.attack), CombatVisEnd = event(hooks.done), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
@@ -488,6 +490,35 @@ for _, embedded in ipairs({true, false}) do
 			privacy(embedded, initial, 0, quit)
 		end
 	end
+end
+-- Rival movement, combat during the private handoff, and the next
+-- camera update use the person's sight, even when the rival is local.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	local style, quick, stealth = 1, false, false
+	h.shared.Options = {GetUserOption=function() return style end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return quick end, IsQuickCombat=function() return quick end}
+	h.shared.PlayersVisibility = {[0]={
+		IsVisible=function(_,x,y) return x==6 and y<10 end,
+		IsUnitVisible=function() return not stealth end
+	}, [1]={IsVisible=function() return true end}}
+	h.shared.UnitManager.GetUnit=function() return {GetX=function() return 6 end, GetY=function() return 3 end} end
+	fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+	local function move() fire(h.hooks.move,1,42,6,3,true) end
+	local function fight(y) fire(h.hooks.attack,{{playerID=1},{playerID=0},x=6,y=y}) end
+	stealth=true; move(); stealth=false
+	fire(h.hooks.move,1,42,6,3,false); fire(h.hooks.move,2,42,6,3,true)
+	style=0; move(); fight(4); style=1; quick=true; move(); fight(4); quick=false
+	assert(not h.camera,"disabled, hidden or unrelated")
+	move(); assert(h.camera and h.camera[1]==6 and h.camera[2]==3, "visible movement")
+	h.agent.UI.RequestAction("end")
+	for _=1,12 do h.frame(.1) end
+	assert(h.localPlayer==1 and h.observer==0)
+	fight(5); move(); fire(h.hooks.camera)
+	assert(h.camera[1]==6 and h.camera[2]==5, "keep the visible attack in view")
+	fire(h.hooks.done); fight(18); fire(h.hooks.camera)
+	assert(h.camera[2]==5, "ignore a battle outside the person's sight")
+	h.shutdown(); h.camera=nil; move(); assert(not h.camera)
 end
 if staged then print("solo_seat_test: packaged handoffs ok"); return end
 

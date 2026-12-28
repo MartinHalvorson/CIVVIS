@@ -284,6 +284,51 @@ end
 -- leave, even if the next game loads no bonus script. Clearing at startup
 -- can lose real opening grants from either the controller or AI fix.
 local thisMark = X.CivvisSoloMark;
+-- CameraManager.lua:12-54 follows fights involving the observer.
+-- During a handoff keepMap would immediately undo that pan. Admit only
+-- events visible to the person and pin the view at that new location
+-- instead. Never trust the temporary local player's visibility.
+if cfg.RequireHarness == true then
+	local fighting = false;
+	local function follow(owner, x, y, unitID, visible)
+		local open = X.CivvisSoloOpen;
+		if not thisMark or X.CivvisSoloMark ~= thisMark or not open or owner ~= open.seat
+				or not (X.CivvisSoloSeats or listed)[owner] or GameConfiguration.IsAnyMultiplayer() then return; end
+		local me = open.person;
+		if me == nil or owner == me or Game.GetLocalObserver() ~= me or menuUp() then return; end
+		local sight = PlayersVisibility and PlayersVisibility[me];
+		if not sight or not sight:IsVisible(x, y) then return; end
+		local style = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombat");
+		if style ~= 1 and style ~= 2 then return; end
+		if unitID ~= nil then
+			-- TutorialUIRoot.lua:2469. A visible tile is insufficient for
+			-- stealth units, including submarines. Ignore stale destinations.
+			if fighting or visible ~= true or UserConfiguration.IsQuickMovement() then return; end
+			local unit = UnitManager.GetUnit(owner, unitID);
+			if not unit or not sight:IsUnitVisible(unit) or unit:GetX() ~= x or unit:GetY() ~= y then return; end
+		else
+			if UserConfiguration.IsQuickCombat() then return; end
+			fighting = true;
+		end
+		if view and not view.back then
+			view.x, view.y = x, y;
+			keepMap();
+		else
+			UI.LookAtPlot(x, y);
+		end
+	end
+	if Events.UnitMoveComplete then
+		Events.UnitMoveComplete.Add(function(owner, id, x, y, visible)
+			if id ~= nil and X.CivvisSoloOpen then pcall(follow, owner, x, y, id, visible); end
+		end);
+	end
+	if Events.CombatVisBegin and Events.CombatVisEnd then
+		Events.CombatVisBegin.Add(function(members)
+			if members and members[1] then pcall(follow, members[1].playerID, members.x, members.y); end
+		end);
+		Events.CombatVisEnd.Add(function() fighting = false; end);
+	end
+end
 if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
@@ -293,6 +338,7 @@ if ContextPtr.SetShutdown then
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
+		thisMark = nil;
 	end);
 end
 -- An open session holds the end of a turn, and Civ VI opens some for a rival's seat by
