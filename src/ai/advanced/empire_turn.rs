@@ -758,6 +758,10 @@ impl AdvancedAi {
         } else {
             self.advanced_diplomacy(g, pid, plan);
         }
+        // `market-buys-congress-favor`: after ordinary diplomacy, spend
+        // surplus lump Gold on rival Diplomatic Favor once Congress is open.
+        // Exact no-op while the gene is off.
+        self.buy_congress_favor_from_market(g, pid, plan);
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
         // before production and movement. See `advanced/solvency.rs`.
         self.exit_the_drain(g, pid);

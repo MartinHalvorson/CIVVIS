@@ -1922,6 +1922,11 @@ pub const GENES: &[Gene] = &[
     // Staging marches took the router's single step and stood: 47-62% of
     // live frame-0 MOVE_TOs were one tile. See `march_moves`.
     Gene { tag: "march-uses-its-moves", field: "march_uses_its_moves", kind: Kind::OptIn, enable: AdvancedAi::enable_march_uses_its_moves, disable: AdvancedAi::disable_march_uses_its_moves },
+    // `market-buys-congress-favor`: spends surplus lump Gold above a safety
+    // reserve to buy Diplomatic Favor from major rivals once World Congress is
+    // open (+20 net Favor swing per deal). See
+    // `advanced/market_buys_congress_favor.rs`.
+    Gene { tag: "market-buys-congress-favor", field: "market_buys_congress_favor", kind: Kind::OptIn, enable: AdvancedAi::enable_market_buys_congress_favor, disable: AdvancedAi::disable_market_buys_congress_favor },
     // Live King civvis-20261005T141932Z (game 135): the Siege of Wak Kab'nal
     // read Reduce at walls 15/100 for turns 71-78 with 1-2 of 4-10 members
     // staged, the rest one tile a turn behind. See `close_to_staging`.

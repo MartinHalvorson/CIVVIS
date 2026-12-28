@@ -2078,6 +2078,9 @@ impl AdvancedAi {
         /// Opt-in gene `march-uses-its-moves`; see
         /// [`Self::march_uses_its_moves`].
         march_uses_its_moves => enable_march_uses_its_moves, disable_march_uses_its_moves;
+        /// Opt-in gene `market-buys-congress-favor`; see
+        /// `advanced/market_buys_congress_favor.rs`.
+        market_buys_congress_favor => enable_market_buys_congress_favor, disable_market_buys_congress_favor;
         /// Opt-in gene `siege-members-use-their-moves`; see
         /// [`Self::siege_members_use_their_moves`].
         siege_members_use_their_moves => enable_siege_members_use_their_moves, disable_siege_members_use_their_moves;

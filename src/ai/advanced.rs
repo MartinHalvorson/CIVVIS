@@ -6973,6 +6973,10 @@ pub struct AdvancedAi {
     /// farthest tile its movement reaches this turn toward the ring, not the
     /// router's single step. See `march_moves::march_destination`.
     march_uses_its_moves: bool,
+    /// Opt-in gene `market-buys-congress-favor`: converts surplus lump Gold
+    /// into Diplomatic Favor from major rivals once World Congress is open.
+    /// See `advanced/market_buys_congress_favor.rs`. Off by default.
+    market_buys_congress_favor: bool,
     /// `liberation-funds-the-congress`: a Domination seat facing a
     /// Diplomatic Victory threat liberates a captured city-state city for its
     /// 100 Favor. See `one_war::liberation_funds_the_congress`.
@@ -9878,6 +9882,8 @@ mod open_city_front;
 /// `open-city-is-the-objective`: see `advanced/open_city_objective.rs`.
 mod open_city_objective;
 
+/// `market-buys-congress-favor`: see `advanced/market_buys_congress_favor.rs`.
+mod market_buys_congress_favor;
 /// `medina-quarter-houses-the-districts`: see `advanced/medina_quarter.rs`.
 mod medina_quarter;
 
