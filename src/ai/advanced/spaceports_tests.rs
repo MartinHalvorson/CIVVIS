@@ -196,7 +196,7 @@ fn admitted_spaceport_keeps_value_in_recovery_while_threatened_and_frozen_yield(
     // `campus_research_grants` scores positively and genuinely competes with
     // the admitted Spaceport (mirroring live Ålesund in Recovery).
     for offset in 0..6 {
-        game.spawn_test_unit(0, "infantry", (4 + offset, 8));
+        game.spawn_test_unit("infantry", 0, (4 + offset, 8));
     }
 
     let pad_site = game.cities[&second_city]
