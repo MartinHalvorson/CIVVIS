@@ -168,8 +168,13 @@ class RivalsBuild(unittest.TestCase):
         for essential in (
             "https://civvis.ai",
             "https://civvis.ai/battle-civvis-ai-in-civ-6",
+            "https://civvis.ai/charts/elo-rankings",
+            "https://civvis.ai/charts/win-analytics",
             "fog of war",
             "No external app is required",
+            "Quick Deals, Detailed Map Tacks",
+            "Additional Content → Mods",
+            "CIVVIS stopped",
             "CIVVIS active",
             "CIVVIS - civvis.ai lineup",
             "CIVVIS + Firaxis",
