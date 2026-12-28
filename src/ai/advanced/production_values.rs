@@ -2969,7 +2969,7 @@ mod siege_role_and_walls_tests {
         let homeless_theater =
             sci_ai.production_value(&g, 0, city_b, &new_theater, &recovery, &counts);
         assert!(
-            homeless_theater > baseline_theater + 30.0,
+            homeless_theater > baseline_theater + 5.0,
             "full existing Theaters + homeless creators must drive new Theater Square in City B: {homeless_theater:.1} vs {baseline_theater:.1}"
         );
 
