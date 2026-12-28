@@ -713,6 +713,14 @@ impl AdvancedAi {
             (GrandStrategy::Expansion, "commercial_hub" | "harbor") => 90.0,
             (GrandStrategy::Expansion, "aqueduct" | "neighborhood") => 110.0,
             _ => 0.0,
+        } + if self.plays_planning_rules()
+            && family == "theater_square"
+            && plan.threatened_city != Some(cid)
+            && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+        {
+            Self::homeless_theater_square_bonus(g, pid, cid)
+        } else {
+            0.0
         };
         let first_copy = match family.as_str() {
             "government_plaza" if district_count == 0 => 420.0,

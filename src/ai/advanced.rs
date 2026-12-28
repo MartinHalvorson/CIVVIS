@@ -21713,10 +21713,19 @@ impl AdvancedAi {
                     return -10_000.0;
                 }
                 let great_work_vetoed = !spec.great_work_slots.is_empty();
+                let homeless_works = if self.plays_planning_rules() {
+                    Self::homeless_great_work_needs(g, pid)
+                } else {
+                    [0; 3]
+                };
+                let (homeless_matching_slots, homeless_prereq) =
+                    Self::homeless_great_work_building_match(g, *building, spec, homeless_works);
                 if self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Culture)
                     && great_work_vetoed
                     && !self.lane_lost
+                    && homeless_matching_slots == 0
+                    && !homeless_prereq
                     && !self.culture_floor_lifts_veto(g, pid, spec)
                     && !(spec.yields.culture > 0.0
                         && self.culture_race_production_bonus(g, pid, item, plan.strategy, turns)
@@ -21724,6 +21733,15 @@ impl AdvancedAi {
                 {
                     return -10_000.0;
                 }
+                let homeless_great_work_bonus = if plan.threatened_city == Some(cid) {
+                    0.0
+                } else if homeless_matching_slots > 0 {
+                    360.0 + (homeless_matching_slots.saturating_sub(1).min(2) as f64) * 240.0
+                } else if homeless_prereq {
+                    320.0
+                } else {
+                    0.0
+                };
                 let housing_need = (city.pop as f64 + 1.0 - g.city_housing(city)).max(0.0);
                 let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
                 let great_work_slots = spec.great_work_slots.values().sum::<i32>().max(0) as f64;
@@ -21981,6 +21999,7 @@ impl AdvancedAi {
                         } else {
                             25.0
                         }
+                    + homeless_great_work_bonus
                     + cultural_gpp
                         * if plan.strategy == GrandStrategy::Culture {
                             140.0
