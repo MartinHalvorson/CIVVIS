@@ -305,7 +305,7 @@
   "mod_test": {
   "name": "CIVVIS AI fix",
   "description": "CIVVIS AI fix",
-  "idea": "How hard is a table of rivals playing CIVVIS AI fix, our own mod on the Steam Workshop? One CIVVIS agent plays five of them. Its losses are the mod’s wins.",
+  "idea": "How hard is a table of rivals playing CIVVIS AI fix, our free Steam Workshop mod? One no-cheat CIVVIS agent plays five rivals running the mod (at Prince or Deity) — so when the agent loses, the Workshop mod won.",
   "conditions": "6P Continents Online, 1 CIVVIS + 5 AI on the mod, every victory",
   "since": "2026-12-22",
   "mods": [
