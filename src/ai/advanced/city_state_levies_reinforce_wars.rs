@@ -369,12 +369,13 @@ mod tests {
             .find(|p| *p != c0 && !g.rules.is_water(&g.map.tiles[p]) && g.city_at(*p).is_none())
             .unwrap();
         g.cities.get_mut(&c1_id).unwrap().pos = near;
-        for pos in g
+        let rival_spawns: Vec<Pos> = g
             .nbrs(near)
             .into_iter()
             .filter(|n| !g.rules.is_water(&g.map.tiles[n]))
             .take(4)
-        {
+            .collect();
+        for pos in rival_spawns {
             g.spawn_unit("infantry", 1, pos);
         }
         // Move minor city within range of our capital as well.
