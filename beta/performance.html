@@ -1955,11 +1955,11 @@
       const [a, b] = [day(from), day(to)];
       return a.split(" ")[0] === b.split(" ")[0] ? a + "–" + b.split(" ")[1] : a + "–" + b;
     };
-    // A batch is named for the moment it began, `20261121T184151Z-b41a`: as
-    // the Tournaments page writes a moment, `2026-11-21 18:41`.
+    // A batch is named for the moment it began, `20261121T184151Z-b41a`:
+    // formatted for readers as `Nov 21, 18:41`.
     const began = (batch) => {
       const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(String(batch.batch));
-      return m ? m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] : String(batch.began);
+      return m ? day(m[1] + "-" + m[2] + "-" + m[3]) + ", " + m[4] + ":" + m[5] : day(batch.began);
     };
     const NAMES = { science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score" };
 
@@ -2169,7 +2169,7 @@
           }
           if (row.taken) {
             age.append(el("b", "", old(row.taken)), el("small", "", (ran ? "measured " : "from the readings of ") + day(row.taken)));
-            age.title = ran ? "Measured on " + row.taken : "Age is counted from the oldest reading its figures rest on (" + row.taken + ")";
+            age.title = ran ? "Measured on " + day(row.taken) : "Age is counted from the oldest reading its figures rest on (" + day(row.taken) + ")";
           }
           else age.append("—");
           tr.append(single, multi, age);
@@ -3006,7 +3006,7 @@
             showTip(event, day(near.taken), shown.map((point) => ({
               colour: COLOURS[point.kind] || "var(--series)", value: text(point.time),
               name: (LINES[point.kind] || text(point.kind)) + (point.worked ? ", worked out" : "") + (point.taken !== near.taken ? " (" + day(point.taken) + ")" : ""),
-              n: point.games ? fmt(point.games) + " games" : null,
+              n: point.games ? fmt(point.games) + (point.games === 1 ? " game" : " games") : null,
             })));
           });
           hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
@@ -3502,7 +3502,8 @@
       // (`control_times.reading`), so its tiles say how many days it is.
       const held = DAY_ISO.test(String(week.from)) && DAY_ISO.test(String(week.to))
         ? Math.round((Date.parse(week.to + "T00:00:00Z") - Date.parse(week.from + "T00:00:00Z")) / 86400000) + 1 : 0;
-      const lately = held || counted ? "last " + Math.max(held, counted) + " days" : "lately";
+      const spanDays = Math.max(held, counted);
+      const lately = held || counted ? "last " + (spanDays === 1 ? "day" : spanDays + " days") : "lately";
       // The games against AI mods, where they are the ones now played: the
       // tiles would else read as today's (2026-12-24, no game against the
       // game's own AI for two days and few in the ten before).
@@ -3846,8 +3847,9 @@
           else return;
           event.preventDefault();
           const entry = inspectable[keyIdx], active = drawnOf(entry);
+          const activeY = entry.normal || entry.busy ? measure.p(active)[1] : lately(active);
           const box = root.getBoundingClientRect();
-          inspectControl(keyIdx, { clientX: box.left + x(active), clientY: box.top + y(measure.p(active)[1]) });
+          inspectControl(keyIdx, { clientX: box.left + x(active), clientY: box.top + y(activeY) });
         });
         root.addEventListener("blur", hideControl);
         root.append(hit);

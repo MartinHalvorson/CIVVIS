@@ -1137,7 +1137,7 @@ class Drawn(unittest.TestCase):
             # A rule no batch priced under the sets is in none of them.
             self.read(pick % 1)
             games, said, best, *rest = json.loads(self.read(look))
-            self.assertEqual(games, "The 1,000 games with every victory allowed, 2026-12-17 to 2026-12-23.")
+            self.assertEqual(games, "The 1,000 games with every victory allowed, Dec 17 to Dec 23.")
             self.assertEqual(said, "1 rule clearly adds wins and 1 clearly costs them.")
             self.assertEqual(best, [["steady", "+1.00\u00b10.20", ">99.9%"], ["quiet", "+0.10\u00b10.20", "84.1%"], ["turns", "\u22120.80\u00b10.20", "<0.1%"]])
             self.assertEqual(rest, [1, 1, 1, 0], width)
