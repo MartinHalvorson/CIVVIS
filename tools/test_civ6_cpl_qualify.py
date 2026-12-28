@@ -111,6 +111,54 @@ report(fixture)
             with self.assertRaisesRegex(ValueError, "reference drift"):
                 q.compare_controls(stock, rival)
 
+    def test_plan_sets_both_policies_and_standalone_defaults_stay_compatible(self):
+        self.assertEqual(q.practices(None, None, False), (True, False))
+        self.assertEqual(q.practices(None, "monitored", True), (False, True))
+        plan = dict(immediate_gold=False, domestic_amani=True)
+        self.assertEqual(q.practices(plan, None, False), (False, True))
+        for gold, domestic in (("immediate", False), ("monitored", False), (None, True)):
+            with self.assertRaisesRegex(ValueError, "series determines"):
+                q.practices(plan, gold, domestic)
+        proof = dict(differences_sha256="abc", compared=442, identical=374, additional_tables=27,
+                     changed_ai_starting_units=0, unattached_ai_rows=1)
+        with patch.object(q.balance_audit, "compare", return_value=proof) as compare:
+            q.compare_controls(Path("stock"), Path("rhai"), immediate=False, domestic=True)
+            compare.assert_called_once_with(Path("stock"), Path("rhai"), immediate=False, domestic=True)
+
+    def test_series_checks_the_specific_draw_the_observed_runner_and_controller(self):
+        request = {"ImmediateGold": False, "MapSeed": 5}
+        draft = {"seats": list("ABCDEFGH")}
+        runner = "a" * 64
+        installed = {"mods": {}, "presets": {}, "rhai": q.rival()}
+        inputs = dict(**installed, draft=draft, database={}, runner=runner,
+                      skipped_expansion_art_actions=dict(FrontEndActions=16, InGameActions=20))
+        record = dict(requested=request, inputs=inputs, observed={"runner": runner}, side="civvis")
+        lock = dict(**installed, runner_profile=q.cpl_provenance.PROFILE, scripts=runner, build="abc123")
+        job = dict(name="Match-001", draft=draft, request=q.series.fingerprint(request))
+        plan = dict(lock=lock, fixtures=[job])
+        arm = self.root / job["name"] / "lakes" / "civvis"
+        arm.mkdir(parents=True)
+        (arm / "events.jsonl").write_text('{"kind":"seat"}\n')
+        with patch.object(q.match, "check_seats", return_value=[]) as seats:
+            q.check_fixture(arm, record, plan)
+            seats.assert_called_once_with(request, record["observed"], [{"kind": "seat"}], False, lock["build"])
+            q.check_fixture(arm, record, None)
+            for changed, reason in [
+                (dict(requested={**request, "MapSeed": 6}), "declared fixture"),
+                (dict(inputs={**inputs, "draft": {"seats": []}}), "declared fixture"),
+                (dict(inputs={**inputs, "rhai": {}}), "conditions"),
+                (dict(observed={}), "runner"),
+            ]:
+                with self.assertRaisesRegex(ValueError, reason):
+                    q.check_fixture(arm, {**record, **changed}, plan)
+            with self.assertRaisesRegex(ValueError, "runner"):
+                q.check_fixture(arm, {**record, "observed": {}}, None)
+            with self.assertRaisesRegex(ValueError, "declared fixture"):
+                q.check_fixture(self.root / "Elsewhere" / "lakes" / "civvis", record, plan)
+            seats.return_value = ["wrong CIVVIS build"]
+            with self.assertRaisesRegex(ValueError, "wrong CIVVIS"):
+                q.check_fixture(arm, record, plan)
+
     def test_two_copies_of_one_map_cannot_cover_the_rotation(self):
         db = self.root / "DebugGameplay.sqlite"
         cli = self.root / "cli"

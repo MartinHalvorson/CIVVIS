@@ -22,6 +22,20 @@ fn exceeds_cutoff(y: Yields) -> bool {
 }
 
 impl Game {
+    /// BBG's CityBuilt handler includes the first city of a city-state.
+    /// Its Palace is real, but it has no domination capital or team slot.
+    #[inline]
+    pub(super) fn league_founding_capital(&self, city: &City) -> bool {
+        if city.is_capital {
+            return self.league_team_seat(city.owner);
+        }
+        self.base_ruleset.uses_bbg()
+            && self.players[city.owner].is_city_state()
+            && city.original_owner == city.owner
+            && self.city_has_palace(city)
+            && self.players.iter().any(|p| self.league_team_seat(p.id))
+    }
+
     pub(super) fn league_capital_production(&self, owner: usize, tile: &Tile) -> f64 {
         if !matches!(
             tile.terrain.as_str(),

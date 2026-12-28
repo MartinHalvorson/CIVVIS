@@ -71,6 +71,11 @@ if KIND == "state" then
         for _, p in ipairs(players or {}) do
             local group = {};
             owners[p.player] = group;
+            if p.public_stats then
+                local stats = copy(p.public_stats);
+                stats.population, stats.city_count = nil, nil;
+                p.public_stats = next(stats) and stats or nil;
+            end
             for _, c in ipairs(p.cities or {}) do
                 if sight:IsVisible(c.x,c.y) == true then keep(p.player,c); end
             end

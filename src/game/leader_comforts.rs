@@ -141,6 +141,9 @@ impl Game {
     /// The Amenities `city` has for its civilization and leader.
     #[inline]
     pub(super) fn leader_amenities(&self, city: &City) -> f64 {
+        if let Some(amenities) = self.batey_policy_amenities(city) {
+            return amenities;
+        }
         if self.league_seondeok(city.owner) {
             return f64::from(u8::from(self.city_governor_active(city.owner, city.id)));
         }
