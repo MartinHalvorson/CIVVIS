@@ -51,6 +51,17 @@ class SeriesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unreproducible"):
             series.load(self.folder, series.fingerprint(self.campaign))
 
+    def test_shared_rules_are_locked_for_every_pair_without_relabeling_old_plans(self):
+        lock = dict(LOCK, rhai_balance=series.match.cpl_rhai.receipt())
+        jobs = series.plan("Trial", 2, 2, [], False, lock)["fixtures"]
+        for old, new in zip(self.campaign["fixtures"], jobs, strict=True):
+            self.assertEqual(old["seed"], new["seed"])
+            self.assertEqual(old["draft"], new["draft"])
+            self.assertNotEqual(old["request"], new["request"])
+        lock["rhai_balance"]["script"] = "old"
+        with self.assertRaisesRegex(ValueError, "balance"):
+            series.plan("Trial", 2, 2, [], False, lock)
+
     def test_reject_colliding_names_empty_shares_and_wrong_counts(self):
         for name, count, shares in [("../campaign", 1, 1), ("abc", 0, 1), ("abc", True, 1),
                                      ("abc", 2, 3), ("abc", 2, 0), ("abc", 1000, 2)]:
@@ -74,6 +85,41 @@ class SeriesTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "existing fixture"):
                 series.play(self.folder, immediate, 1, 733)
         launch.assert_called_once()
+
+    @patch.object(series.subprocess, "run")
+    def test_restricted_round_is_pinned_and_does_not_redraw_the_map(self, launch):
+        restricted = series.plan("Trial", 2, 2, [], False, LOCK, domestic=True)
+        self.assertNotIn("domestic_amani", self.campaign)
+        self.assertEqual(series.review(self.campaign, [])["amani_policy"], "standard")
+        self.assertEqual(series.review(restricted, [])["amani_policy"], "domestic")
+        for normal, variant in zip(self.campaign["fixtures"], restricted["fixtures"]):
+            self.assertNotEqual(normal["request"], variant["request"])
+            self.assertEqual(normal["draft"], variant["draft"])
+            self.assertEqual(normal["seed"], variant["seed"])
+        folder = self.root / "restricted"
+        key = series.save(folder, restricted)
+        self.assertNotEqual(self.key, key)
+        self.assertEqual(series.load(folder, key), restricted)
+        with patch.object(series, "local", return_value=LOCK), patch.object(series, "ROOT", self.root):
+            series.play(folder, restricted, 1, 733)
+            self.assertIn("--domestic-amani", launch.call_args.args[0])
+            series.play(self.folder, self.campaign, 1, 733)
+            self.assertNotIn("--domestic-amani", launch.call_args.args[0])
+        with self.assertRaisesRegex(ValueError, "invalid Amani policy"):
+            series.plan("Trial", 2, 2, [], False, LOCK, domestic=1)
+
+    def test_restricted_and_ordinary_database_proofs_are_not_interchangeable(self):
+        _, game = self.receipts()
+        variant = series.plan("Trial", 2, 2, [], False, LOCK, domestic=True)
+        with self.assertRaisesRegex(ValueError, "Amani policy"):
+            series.arm(self.root, variant, variant["fixtures"][0], False)
+        game["inputs"]["database"]["amani_policy"] = "domestic"
+        (self.root / "inputs.json").write_text(json.dumps(game["inputs"]))
+        (self.root / "match.json").write_text(json.dumps(game))
+        with self.assertRaisesRegex(ValueError, "Amani policy"):
+            series.arm(self.root, self.campaign, self.campaign["fixtures"][0], False)
+        with self.assertRaisesRegex(ValueError, "settings or seed"):
+            series.arm(self.root, variant, variant["fixtures"][0], False)
 
     def test_every_missing_partial_and_duplicate_is_retained(self):
         (self.root / "Trial-001").mkdir()

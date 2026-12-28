@@ -199,6 +199,24 @@ fn installs_land_edges_and_actual_slots_before_first_sight() {
 }
 
 #[test]
+fn replay_preserves_the_host_resources_inside_the_first_two_rings() {
+    let mut data = sample();
+    for (x, resource) in [(5, "RESOURCE_WINE"), (6, "RESOURCE_NITER")] {
+        data["tiles"][8 * 84 + x][2] = json!(resource);
+        data["tiles"][8 * 84 + x][3] = json!(1);
+    }
+    let game = import(&data).unwrap();
+    for (x, kind) in [(5, "wine"), (6, "niter")] {
+        assert_eq!(
+            game.map.tiles[&hex::offset_to_axial(x, 8)]
+                .resource
+                .as_deref(),
+            Some(kind)
+        );
+    }
+}
+
+#[test]
 fn a_recorded_start_keeps_every_expanded_leader() {
     for row in civvis_rules::premier::expanded::all() {
         let mut data = sample();
@@ -239,6 +257,20 @@ fn refuse_drift_or_unsupported_host_data_before_play() {
         .err()
         .unwrap()
         .contains("invalid private BBM grid"));
+}
+
+#[test]
+fn a_dry_coastal_capital_keeps_the_archived_river_edges() {
+    let mut data = sample();
+    // A coast east of Scotland gives the generator space for a river
+    // mouth. The imported board has neither a river nor fresh water here.
+    data["tiles"][8 * 84 + 6] = json!(["TERRAIN_COAST", null, null, 0, -1, 0, 0, 8, -1, null]);
+    let game = import(&data).unwrap();
+    let start = hex::offset_to_axial(5, 8);
+    assert_starts(&game, &data);
+    assert!(!game.map.tiles[&start].has_river());
+    assert_eq!(game.city_site_water(0, start), (false, true));
+    assert!(!game.has_full_opening_water(0, start));
 }
 
 #[test]

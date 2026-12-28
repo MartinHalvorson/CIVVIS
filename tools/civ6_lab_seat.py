@@ -108,7 +108,14 @@ class Seat(lab.Game):
             "--settler-escort-cap-sync", "--announcement-seconds", "0.05", "--era-announcement-seconds", "0.05",
             *policy_flags(),
         ])
-        self.args.civvis_with = lane_force.live_genome([], args.victory)
+        player_profile = getattr(args, "player_profile", False)
+        if player_profile:
+            # The person-facing lane also includes deploy/hotseat-force-on.txt.
+            # Resolve it exactly as the packaged planner's native comparator does.
+            from workshop_lab_match import player_tags
+            self.args.civvis_with = player_tags(binary, args.victory)
+        else:
+            self.args.civvis_with = lane_force.live_genome([], args.victory)
         # The menu skips the size picker. Its handler sets this explicitly
         # (Base/Assets/UI/FrontEnd/GameSetupLogic.lua:791-815).
         self.majors, self.minors = play.MAP_SIZE_DEFAULTS[self.args.map_size]
@@ -117,7 +124,20 @@ class Seat(lab.Game):
                            checkout=brain.local_revision(lab.HERE.parent), binary_sha256=sha256_file(binary),
                            forced=self.args.civvis_with, setup=self.setup, seat=None, outcome=None, turns=0, applied=0,
                            verified=0, failed=0, verified_by_kind={}, failed_by_kind={}, policy_loaded=None, valid=False)
+        if player_profile:
+            self.report["player_profile"] = True
         self.fault = None
+
+    def prepare(self) -> None:
+        super().prepare()
+        if not self.report.get("player_profile") or lab.BROKEN_OFF.is_set():
+            return
+        # A first meeting on an AI turn can park the Mac UI in the lab's
+        # interface-only mode. Keep normal rendering in this home only.
+        options = self.root / lab.OPTIONS / "GraphicsOptions.txt"
+        if lab.set_options(options, {"UIOnlyRendering": 0}):
+            raise RuntimeError("no UIOnlyRendering setting in the private lab home")
+        self.report["ui_only_rendering"] = False
 
     def controller_config(self) -> dict:
         self.report["arms"] = play.apply_tree_mod_arms(self.args)
@@ -294,6 +314,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--label", required=True, type=name, help="one result directory per build and start")
     ap.add_argument("--leader", default=play.ROMAN_LEADER)
     ap.add_argument("--victory", choices=play.VICTORY_LANES, default="civvis")
+    ap.add_argument("--player-profile", action="store_true",
+                    help="use the player game's lane for a packaged comparison (default: live lab policy)")
     ap.add_argument("--until", type=int, default=250)
     ap.add_argument("--home", type=int, default=1)
     args = ap.parse_args(argv)

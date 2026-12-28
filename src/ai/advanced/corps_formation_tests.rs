@@ -92,6 +92,49 @@ fn nearby_tanks_two_tiles_apart_step_together_and_merge_same_turn() {
 }
 
 #[test]
+fn league_planning_brings_spanish_galleys_together_only_after_mercenaries() {
+    use crate::setup::BaseRuleset;
+    for ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let mut g = wide_empire_board(4);
+        g.base_ruleset = ruleset;
+        g.rules = crate::rules::Rules::base(ruleset);
+        g.players[0].civ = "Spain".into();
+        g.players[0].civics.clear();
+        for x in [3, 6, 9, 12, 15, 18] {
+            g.spawn_test_unit("infantry", 0, offset_to_axial(x, 16));
+        }
+        for x in 24..=26 {
+            let at = offset_to_axial(x, 18);
+            let mut sea = crate::world::Tile::new(at);
+            sea.terrain = crate::name!("coast");
+            *g.map.tiles.get_mut(&at).unwrap() = sea;
+        }
+        for x in [24, 26] {
+            g.spawn_test_unit("galley", 0, offset_to_axial(x, 18));
+        }
+        g.board_written();
+        let planning = AdvancedAi::targeting(VictoryTarget::Domination);
+        for (civic, expected) in [("mercantilism", false), ("mercenaries", true)] {
+            let mut board = g.clone();
+            board.players[0].civics.insert(Name::new(civic));
+            planning.advanced_formations(&mut board, 0);
+            let fleet = board
+                .units
+                .values()
+                .any(|u| u.kind == "galley" && u.formation == 1);
+            assert_eq!(fleet, expected, "{ruleset:?} {civic}");
+            if !expected {
+                assert!(board
+                    .units
+                    .values()
+                    .filter(|u| u.kind == "galley")
+                    .all(|u| u.pos == g.units[&u.id].pos));
+            }
+        }
+    }
+}
+
+#[test]
 fn strategic_resource_shortage_compresses_oil_units_down_to_relief_reserve() {
     let mut g = wide_empire_board(6);
     // Only 5 military units (below ordinary reserve 7), with 0 Oil stockpile:

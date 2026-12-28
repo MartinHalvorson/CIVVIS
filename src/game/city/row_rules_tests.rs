@@ -4,7 +4,15 @@ use super::*;
 
 /// Two players on bare Grassland, with no city yet.
 fn board() -> Game {
-    let mut game = Game::new_full(2, 44, 26, 7, 200, 0, false);
+    board_with(BaseRuleset::Civ6)
+}
+
+fn board_with(base_ruleset: BaseRuleset) -> Game {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 44, 26, 7, 200, 0)
+    });
     for tile in game.map.tiles.values_mut() {
         tile.terrain = "grassland".into();
         tile.hills = false;
@@ -79,6 +87,82 @@ fn a_city_builds_its_walls_one_tier_at_a_time() {
         ["walls", "medieval_walls", "renaissance_walls"]
     );
     assert_eq!(tiers("Georgia"), ["walls", "medieval_walls", "tsikhe"]);
+}
+
+#[test]
+fn standing_walls_strengthen_city_and_district_by_their_own_tiers() {
+    for (rules, minor, defense) in [
+        (BaseRuleset::Civ6, false, [3, 6, 9]),
+        (BaseRuleset::Civ6, true, [3, 6, 9]),
+        (BaseRuleset::Bbg, false, [0, 6, 9]),
+        (BaseRuleset::Bbg, true, [1, 7, 10]),
+        (BaseRuleset::CplPractice, false, [0, 6, 9]),
+        (BaseRuleset::CplPractice, true, [1, 7, 10]),
+    ] {
+        let mut game = board_with(rules);
+        game.players[0].civ = "Rome".to_string();
+        let city = found(&mut game, 0, 10, 10);
+        game.players[0].is_minor = minor;
+        let fort = beside(&game, city);
+        let soldier = game.spawn_unit("warrior", 1, game.nbrs(game.cities[&city].pos)[1]);
+        let battle = |game: &Game| game.city_melee_exchange_strengths(soldier, city).unwrap().1;
+        let district = |game: &Game, hp| game.district_strength_from_health(city, fort, 100, hp);
+        let base = battle(&game);
+        let unfortified = district(&game, 0);
+        for (wall, extra) in ["walls", "medieval_walls", "renaissance_walls"]
+            .into_iter()
+            .zip(defense)
+        {
+            game.cities
+                .get_mut(&city)
+                .unwrap()
+                .buildings
+                .push(Name::new(wall));
+            game.cities.get_mut(&city).unwrap().wall_hp = 1;
+            assert_eq!(
+                battle(&game),
+                base + f64::from(extra),
+                "{rules:?} {minor} {wall}"
+            );
+            assert_eq!(
+                district(&game, 1),
+                unfortified + f64::from(extra),
+                "{rules:?} {minor} {wall}"
+            );
+        }
+        assert_eq!(district(&game, 0), unfortified);
+        game.cities.get_mut(&city).unwrap().wall_hp = 0;
+        assert_eq!(battle(&game), base);
+        assert_eq!(district(&game, 1), unfortified + f64::from(defense[2]));
+        game.cities.get_mut(&city).unwrap().wall_hp = 1;
+        Arc::make_mut(&mut game.observed_city_strength).insert(city, 77.0);
+        assert_eq!(game.city_banner_strength(city), 77.0);
+    }
+}
+
+#[test]
+fn the_league_tsikhe_replaces_ancient_walls_and_allows_medieval_walls() {
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let mut game = board_with(rules);
+        game.players[0].civ = "Georgia".to_string();
+        let city = found(&mut game, 0, 10, 10);
+        assert_eq!(game.next_wall(0, city), None);
+        let base = game.city_strength(city);
+        for (tech, building, max, strength) in [
+            ("masonry", "tsikhe", 100, 2.0),
+            ("castles", "medieval_walls", 175, 8.0),
+            ("siege_tactics", "renaissance_walls", 250, 11.0),
+        ] {
+            game.players[0].techs.insert(Name::new(tech));
+            let building = Name::new(building);
+            assert_eq!(game.next_wall(0, city), Some(Item::Building { building }));
+            game.cities.get_mut(&city).unwrap().buildings.push(building);
+            assert_eq!(game.city_max_wall_hp(&game.cities[&city]), max);
+            game.cities.get_mut(&city).unwrap().wall_hp = max;
+            assert_eq!(game.city_strength(city), base + strength);
+            assert_eq!(game.next_wall(0, city), None);
+        }
+    }
 }
 
 /// `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER`: `TERRAIN_COAST`, and no lake.

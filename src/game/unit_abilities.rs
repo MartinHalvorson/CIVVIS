@@ -43,10 +43,12 @@ pub(in crate::game) enum UnitAbility {
     Jong,
     Khevsureti,
     Llanero,
+    Longbowman,
     MalonRaider,
     Mountie,
     Mustang,
     Nihang,
+    Panzer,
     Redcoat,
     RoughRider,
     SabumKibittum,
@@ -74,9 +76,11 @@ impl UnitAbility {
             "jong" => Self::Jong,
             "khevsureti" => Self::Khevsureti,
             "llanero" => Self::Llanero,
+            "longbowman" => Self::Longbowman,
             "malon_raider" => Self::MalonRaider,
             "mountie" => Self::Mountie,
             "nihang" => Self::Nihang,
+            "panzer" => Self::Panzer,
             "p51_mustang" => Self::Mustang,
             "redcoat" => Self::Redcoat,
             "rough_rider" => Self::RoughRider,
@@ -117,6 +121,19 @@ impl Game {
     #[inline(never)]
     fn ability_own_strength(&self, ability: UnitAbility, u: &Unit) -> f64 {
         match ability {
+            // Each league General grants the ability to its owner's
+            // Hetairoi within one tile, including its own. The ability is
+            // on the cavalry before it attacks a unit or city.
+            UnitAbility::Hetairoi
+                if self.base_ruleset.uses_bbg()
+                    && self.great_commanders.iter().any(|commander| {
+                        matches!(commander.leads, Leads::Land(_))
+                            && commander.owner == u.owner
+                            && self.wdist(commander.pos, u.pos) <= 1
+                    }) =>
+            {
+                5.0
+            }
             // `CAROLEAN_UNUSED_MOVEMENT_COMBAT`.
             UnitAbility::Carolean => 3.0 * self.unused_movement(u),
             // `CONQUISTADOR_SPECIFIC_UNIT_COMBAT`, `IncludeCenter`.
@@ -143,6 +160,18 @@ impl Game {
                     * self.beside(u, false, |other| {
                         other.owner == u.owner && other.levied_from.is_some()
                     }) as f64
+            }
+            // Expanded uses a single adjacency test for both units. An
+            // additional neighbor never adds another bonus.
+            UnitAbility::Longbowman | UnitAbility::Panzer => {
+                let beside = self.beside(u, false, |other| {
+                    other.kind == u.kind && self.is_friendly_player(u.owner, other.owner)
+                }) > 0;
+                match (ability, beside) {
+                    (UnitAbility::Longbowman, true) => 4.0,
+                    (UnitAbility::Panzer, false) => 3.0,
+                    _ => 0.0,
+                }
             }
             // `LLANERO_ADJACENCY_STRENGTH`.
             UnitAbility::Llanero => {
@@ -281,11 +310,12 @@ impl Game {
             // `UNIT_GREAT_GENERAL` of any era, and not a Comandante, on the tile
             // under attack or beside it.
             UnitAbility::Hetairoi
-                if self.great_commanders.iter().any(|commander| {
-                    matches!(commander.leads, Leads::Land(_))
-                        && self.is_friendly_player(u.owner, commander.owner)
-                        && self.wdist(commander.pos, ground) <= 1
-                }) =>
+                if !self.base_ruleset.uses_bbg()
+                    && self.great_commanders.iter().any(|commander| {
+                        matches!(commander.leads, Leads::Land(_))
+                            && self.is_friendly_player(u.owner, commander.owner)
+                            && self.wdist(commander.pos, ground) <= 1
+                    }) =>
             {
                 5.0
             }

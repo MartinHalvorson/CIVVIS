@@ -554,6 +554,10 @@ NOTES = {
         ),
         ("other religions completely.", "other religions completely. Missionaries cost 25% less."),
         ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
+        ("Fleets and Armadas both come with Mercantilism.",
+         "Fleets come with Mercenaries and Armadas with Nationalism."),
+        (", and three times as much between continents.",
+         ". An international route between continents doubles these bonuses."),
     ],
     "civs/Sumeria": [
         (
@@ -1450,6 +1454,43 @@ def write_improvement_grants(ours: Ours) -> int:
     return sum(map(len, changes.values()))
 
 
+def treasure_fleet_matches(tables: dict) -> bool:
+    """Check both naval civics, all nine route bonuses and the removed domestic bonuses."""
+    trait = "TRAIT_CIVILIZATION_TREASURE_FLEET"
+
+    def active(name):
+        return (trait, name) in tables["TraitModifiers"] and (name,) in tables["Modifiers"]
+
+    def pays(name, effect, **args):
+        if not active(name):
+            return False
+        row = ability_values.circumstances(tables, name, set())
+        # The gameplay cache encodes SQLite booleans as 1 or 0.
+        row["arguments"] = [
+            (key, {"1": "true", "0": "false"}.get(value, value)
+             if key in ("Corps", "Intercontinental") else value)
+            for key, value in row["arguments"]
+        ]
+        return row == {
+            "type": "MODIFIER_PLAYER_" + effect, "once": ("0", "0"),
+            "for whom": None, "to what": None, "arguments": sorted(args.items()),
+        }
+
+    for kind, civic, corps in (("CORPS", "MERCENARIES", "true"), ("ARMIES", "NATIONALISM", "false")):
+        if not pays(f"TRAIT_NAVAL_{kind}_EARLY", "CORPS_ARMY_PREREQ",
+                    CivicType="CIVIC_" + civic, Domain="DOMAIN_SEA", Corps=corps):
+            return False
+    for kind, amount in (("GOLD", "3"), ("FAITH", "2"), ("PRODUCTION", "1")):
+        if active("TRAIT_INTERCONTINENTAL_DOMESTIC_" + kind):
+            return False
+        for route in ("DOMESTIC", "INTERNATIONAL", "INTERCONTINENTAL_INTERNATIONAL"):
+            gate = {"Intercontinental": "true"} if route.startswith("INTERCONTINENTAL") else {}
+            effect = "ADJUST_TRADE_ROUTE_YIELD_FOR_" + route.removeprefix("INTERCONTINENTAL_")
+            if not pays(f"TRAIT_{route}_{kind}", effect, Amount=amount, YieldType="YIELD_" + kind, **gate):
+                return False
+    return True
+
+
 def tokugawa_routes_match(tables: dict) -> bool:
     """Only Education and Humanism are attached. Chemistry and Radio are unused."""
     active = {
@@ -1565,6 +1606,41 @@ def leader_beliefs_match(tables: dict) -> bool:
         (belief, modifier) for belief, modifier in tables["BeliefModifiers"]
         if modifier.startswith(ability_values.FOR_KONGO)
     }
+
+
+def hetairoi_match(tables: dict, path: Path) -> bool:
+    """The General grants an ability to nearby Hetairoi. Horsemen remain available."""
+    unit = "UNIT_MACEDONIAN_HETAIROI"
+    grant = "GREAT_GENERAL_HETAIROI_COMBAT_STRENGTH_BBG"
+    ability = "ABILITY_HETAIROI_COMBAT_STRENGTH_BBG"
+    bonus = "HETAIROI_GREAT_GENERAL_COMBAT_BONUS"
+    generals = {name for (name,), row in tables["GreatPersonIndividuals"].items()
+                if row.get("GreatPersonClassType") == "GREAT_PERSON_CLASS_GENERAL"}
+    if not generals or generals != {name for name, modifier in tables["GreatPersonIndividualBirthModifiers"]
+                                    if modifier == grant}:
+        return False
+    if {name for name, modifier in tables["UnitAbilityModifiers"] if modifier == bonus} != {ability}:
+        return False
+    if (ability, "CLASS_HETAIROI") not in tables["TypeTags"] or (unit, "CLASS_HETAIROI") not in tables["TypeTags"]:
+        return False
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("SELECT 1 FROM UnitReplaces WHERE CivUniqueUnitType=?", (unit,)).fetchone():
+            return False
+        if db.execute("SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType=?", (ability,)).fetchone() != (1,):
+            return False
+    return (ability_values.circumstances(tables, grant, set()) == {
+        "type": "MODIFIER_PLAYER_UNITS_GRANT_ABILITY",
+        "once": ("0", "0"), "for whom": None,
+        "to what": ("REQUIREMENTSET_TEST_ALL", (
+            ("REQUIREMENT_PLOT_ADJACENT_TO_OWNER", "0", (("MaxDistance", "1"), ("MinDistance", "0")), None),
+            ("REQUIREMENT_UNIT_TAG_MATCHES", "0", (("Tag", "CLASS_HETAIROI"),), None),
+        )),
+        "arguments": [("AbilityType", ability)],
+    } and ability_values.circumstances(tables, bonus, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH",
+        "once": ("0", "0"), "to what": None, "for whom": None,
+        "arguments": [("Amount", "5")],
+    })
 
 
 def macedon_matches(tables: dict, path: Path) -> bool:
@@ -1807,6 +1883,62 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def wall_defense_matches(db: sqlite3.Connection, tables: dict) -> bool:
+    """Wall HP, the strength of a tier and the major leader's modifier are separate."""
+    if set(db.execute("""
+        SELECT BuildingType, OuterDefenseStrength FROM Buildings
+        WHERE OuterDefenseHitPoints > 0 OR OuterDefenseStrength <> 0""")) != {
+        ("BUILDING_WALLS", 1), ("BUILDING_CASTLE", 6),
+        ("BUILDING_STAR_FORT", 3), ("BUILDING_TSIKHE", 3),
+    }:
+        return False
+    if set(db.execute("""
+        SELECT Building, PrereqBuilding FROM BuildingPrereqs WHERE Building IN
+        ('BUILDING_WALLS', 'BUILDING_CASTLE', 'BUILDING_STAR_FORT', 'BUILDING_TSIKHE')""")) != {
+        ("BUILDING_CASTLE", "BUILDING_WALLS"), ("BUILDING_STAR_FORT", "BUILDING_CASTLE"),
+    }:
+        return False
+    if db.execute("""
+        SELECT ReplacesBuildingType FROM BuildingReplaces
+        WHERE CivUniqueBuildingType = 'BUILDING_TSIKHE'""").fetchall() != [("BUILDING_WALLS",)]:
+        return False
+    modifier = "ALL_CIV_WALL_BASTION_REFIX_MODIFIER_BBG"
+    if ability_values.attachments(tables).get(modifier) != {("TraitModifiers", "TRAIT_LEADER_MAJOR_CIV")}:
+        return False
+    return ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_PLAYER_CITIES_ADJUST_OUTER_DEFENSE",
+        "once": ("0", "0"), "for whom": None,
+        "to what": (None, (("REQUIREMENT_CITY_HAS_BUILDING", "0",
+                            (("BuildingType", "BUILDING_WALLS"),), None),)),
+        "arguments": [("Amount", "-1")],
+    }
+
+
+def robot_air_defense_matches(tables: dict) -> bool:
+    """The Advanced AI promotion adds 20 to the Robot's separate AntiAirCombat."""
+    grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
+    promotion, tag = "PROMOTION_GDR_AA_DEFENSE", "CLASS_GIANT_DEATH_ROBOT"
+    held = ability_values.attachments(tables)
+    if held.get(grant) != {("TechnologyModifiers", "TECH_ADVANCED_AI")}:
+        return False
+    if held.get(bonus) != {("UnitPromotionModifiers", promotion)}:
+        return False
+    robots = {unit for unit, kind in tables["TypeTags"] if kind == tag and unit.startswith("UNIT_")}
+    if robots != {"UNIT_GIANT_DEATH_ROBOT"}:
+        return False
+    if ability_values.circumstances(tables, grant, set()) != {
+        "type": "MODIFIER_PLAYER_UNITS_GRANT_PROMOTION", "once": ("0", "0"), "for whom": None,
+        "to what": (None, (("REQUIREMENT_UNIT_TAG_MATCHES", "0", (("Tag", tag),), None),)),
+        "arguments": [("PromotionType", promotion)],
+    }:
+        return False
+    return ability_values.circumstances(tables, bonus, set()) == {
+        "type": "MODIFIER_SINGLE_UNIT_ADJUST_ANTI_AIR_STRENGTH_MODIFIER",
+        "once": ("0", "0"), "for whom": None, "to what": None,
+        "arguments": [("Amount", "20")],
+    }
+
+
 def tiger_matches(tables: dict, path: Path) -> bool:
     """Only an attacking Crouching Tiger firing at an adjacent enemy unit."""
     unit = "UNIT_CHINESE_CROUCHING_TIGER"
@@ -1894,6 +2026,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     stock = fidelity.load_cache_database(stock_path)
     modded = fidelity.load_cache_database(modded_path)
     ours, problems = Ours(), []
+    if not treasure_fleet_matches(modded.tables):
+        problems.append("Spain has different naval formation civics or trade bonuses")
     if not tokugawa_routes_match(modded.tables):
         problems.append("Tokugawa has different domestic trade modifiers")
     if not japanese_gold_matches(modded.tables, modded_path):
@@ -1940,6 +2074,11 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Plantations and railroads"] = 2
     else:
         problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
+    if robot_air_defense_matches(modded.tables):
+        ours.file("tree_effects")["techs"]["advanced_ai"]["gdr_anti_air_strength"] = 20
+        written["Advanced AI"] = 1
+    else:
+        problems.append("Giant Death Robot has a different Advanced AI air defense upgrade")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]
@@ -1956,6 +2095,11 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = written.get("Units", 0) + 2
     else:
         problems.append("Crouching Tiger has a different replacement or adjacent shot")
+    if hetairoi_match(modded.tables, modded_path):
+        del ours.file("units")["hetairoi"]["replaces"]
+        written["Units"] = written.get("Units", 0) + 1
+    else:
+        problems.append("Hetairoi replacement or Great General ability changed")
     try:
         grants = commanders.changes(modded_path)
     except ValueError as error:
@@ -2028,6 +2172,17 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
     conditions.take_verified(modded.tables, unlike)
     with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if wall_defense_matches(db, modded.tables):
+            buildings = ours.file("buildings")
+            buildings["walls"]["effects"]["outer_defense_strength"] = 1
+            buildings["medieval_walls"]["effects"]["outer_defense_strength"] = 6
+            buildings["tsikhe"]["replaces"] = "walls"
+            del buildings["tsikhe"]["requires"]
+            for ancient in ("walls", "tsikhe"):
+                buildings[ancient]["effects"]["major_wall_defense"] = -1
+            written["Wall strengths and Tsikhe replacement"] = 6
+        else:
+            problems.append("Wall strength, major leader modifier or Tsikhe replacement differs")
         if first_emperor_matches(db):
             ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
             ours.file("tree_effects")["techs"]["castles"]["great_wall_culture_adjacency"] = 1

@@ -101,6 +101,7 @@
     "strength": 74
   },
   "giant_death_robot": {
+    "anti_air_strength": 120,
     "resource_maintenance": 2,
     "strength": 140
   },
@@ -117,7 +118,8 @@
   },
   "hetairoi": {
     "cost": 110,
-    "obsolete_tech": "ballistics"
+    "obsolete_tech": "ballistics",
+    "replaces": null
   },
   "highlander": {
     "ranged_strength": 70,
@@ -259,6 +261,7 @@
     "range": 4
   },
   "mobile_sam": {
+    "anti_air_strength": 125,
     "moves": 5,
     "tech": "satellites"
   },

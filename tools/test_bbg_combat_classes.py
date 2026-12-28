@@ -14,6 +14,8 @@ from civ6_fidelity import slug  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = os.environ.get("CIVVIS_CPL_DATABASE")
 ALIASES = {
+    "UNIT_GERMAN_PANZER": "panzer", "UNIT_ROMAN_ONAGER": "onager",
+    "UNIT_ENGLISH_LONGBOWMAN": "longbowman",
     "UNIT_PHOENICIA_BIREME": "bireme", "UNIT_CVS_TAINO_UU": "macana",
     "UNIT_LIME_THULE_DOGSLED": "dogsled_hunter", "UNIT_MER_GRENZER": "grenzer",
     "UNIT_DLV_COG": "cog", "UNIT_SUK_TIBET_RTA_PA": "rta_pa",

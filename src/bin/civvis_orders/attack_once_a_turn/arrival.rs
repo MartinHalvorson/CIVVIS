@@ -111,6 +111,7 @@ impl Attacks {
         previous: &mut PendingOrders,
         now: &StateSnapshot,
         events: &Path,
+        canceled: &mut DiscardedStrikes,
     ) {
         if self.turn != Some(now.turn)
             || previous.turn != now.turn
@@ -135,12 +136,15 @@ impl Attacks {
             }
             // Combat proves an attacker and plot for the whole turn. Keep
             // the walk but do not credit a later fight to the canceled tail.
-            previous.orders.retain(|o| {
-                !(o.kind == "unit"
+            let Some(i) = previous.orders.iter().position(|o| {
+                o.kind == "unit"
                     && o.subject == Some(unit)
                     && o.verb.as_deref() == Some("ATTACK")
-                    && o.pos == Some(target))
-            });
+                    && o.pos == Some(target)
+            }) else {
+                return true;
+            };
+            canceled.record(previous, i);
             false
         });
     }
@@ -196,6 +200,7 @@ impl HostMoveRefusals {
         pending: &mut [PendingOrders],
         now: &StateSnapshot,
         events: &Path,
+        canceled: &mut DiscardedStrikes,
     ) {
         let Some((previous, earlier)) = pending.split_last_mut() else {
             return;
@@ -239,7 +244,7 @@ impl HostMoveRefusals {
                 builder_charges: None,
             }) {
                 // A later hit cannot prove the discarded attack fired too.
-                previous.orders.remove(i);
+                canceled.record(previous, i);
             }
         }
     }

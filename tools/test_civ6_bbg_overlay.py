@@ -397,6 +397,80 @@ class WrittenOurWay(unittest.TestCase):
             }},
         })
 
+    def test_wall_strength_requires_the_correct_tiers_and_major_leader_trait(self):
+        modifier = "ALL_CIV_WALL_BASTION_REFIX_MODIFIER_BBG"
+        tables = {
+            "TraitModifiers": {("major", modifier): {
+                "TraitType": "TRAIT_LEADER_MAJOR_CIV", "ModifierId": modifier,
+            }},
+            "Modifiers": {(modifier,): {
+                "ModifierType": "MODIFIER_PLAYER_CITIES_ADJUST_OUTER_DEFENSE",
+                "SubjectRequirementSetId": "ancient",
+            }},
+            "ModifierArguments": {(modifier, "Amount"): {"Value": "-1"}},
+            "RequirementSets": {("ancient",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "RequirementSetRequirements": {("ancient", "test"): {
+                "RequirementSetId": "ancient", "RequirementId": "test",
+            }},
+            "Requirements": {("test",): {"RequirementType": "REQUIREMENT_CITY_HAS_BUILDING"}},
+            "RequirementArguments": {("test", "BuildingType"): {"Value": "BUILDING_WALLS"}},
+        }
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE Buildings(BuildingType, OuterDefenseStrength, OuterDefenseHitPoints);
+            INSERT INTO Buildings VALUES ('BUILDING_WALLS', 1, 75), ('BUILDING_CASTLE', 6, 75),
+                ('BUILDING_STAR_FORT', 3, 75), ('BUILDING_TSIKHE', 3, 100);
+            CREATE TABLE BuildingPrereqs(Building, PrereqBuilding);
+            INSERT INTO BuildingPrereqs VALUES ('BUILDING_CASTLE', 'BUILDING_WALLS'),
+                ('BUILDING_STAR_FORT', 'BUILDING_CASTLE');
+            CREATE TABLE BuildingReplaces(CivUniqueBuildingType, ReplacesBuildingType);
+            INSERT INTO BuildingReplaces VALUES ('BUILDING_TSIKHE', 'BUILDING_WALLS');
+        """)
+        self.assertTrue(overlay.wall_defense_matches(db, tables))
+        for key in ("TraitModifiers", "RequirementArguments", "ModifierArguments"):
+            self.assertFalse(overlay.wall_defense_matches(db, {**tables, key: {}}), key)
+        for change in (
+            "UPDATE Buildings SET OuterDefenseStrength = 3 WHERE BuildingType = 'BUILDING_WALLS'",
+            "INSERT INTO BuildingPrereqs VALUES ('BUILDING_TSIKHE', 'BUILDING_CASTLE')",
+            "UPDATE BuildingReplaces SET ReplacesBuildingType = 'BUILDING_STAR_FORT'",
+        ):
+            db.execute(change)
+            self.assertFalse(overlay.wall_defense_matches(db, tables), change)
+            db.rollback()
+
+    def test_advanced_ai_upgrade_requires_the_robot_tag_and_its_promotion(self):
+        grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
+        promotion, tag = "PROMOTION_GDR_AA_DEFENSE", "CLASS_GIANT_DEATH_ROBOT"
+        tables = {
+            "TechnologyModifiers": {("TECH_ADVANCED_AI", grant): {
+                "TechnologyType": "TECH_ADVANCED_AI", "ModifierId": grant,
+            }},
+            "UnitPromotionModifiers": {(promotion, bonus): {
+                "UnitPromotionType": promotion, "ModifierId": bonus,
+            }},
+            "TypeTags": {("UNIT_GIANT_DEATH_ROBOT", tag): {}},
+            "Modifiers": {
+                (grant,): {"ModifierType": "MODIFIER_PLAYER_UNITS_GRANT_PROMOTION",
+                           "SubjectRequirementSetId": "robot"},
+                (bonus,): {"ModifierType": "MODIFIER_SINGLE_UNIT_ADJUST_ANTI_AIR_STRENGTH_MODIFIER"},
+            },
+            "ModifierArguments": {
+                (grant, "PromotionType"): {"Value": promotion}, (bonus, "Amount"): {"Value": "20"},
+            },
+            "RequirementSets": {("robot",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "RequirementSetRequirements": {("robot", "test"): {
+                "RequirementSetId": "robot", "RequirementId": "test",
+            }},
+            "Requirements": {("test",): {"RequirementType": "REQUIREMENT_UNIT_TAG_MATCHES"}},
+            "RequirementArguments": {("test", "Tag"): {"Value": tag}},
+        }
+        self.assertTrue(overlay.robot_air_defense_matches(tables))
+        for key in ("TechnologyModifiers", "UnitPromotionModifiers", "RequirementArguments", "TypeTags"):
+            self.assertFalse(overlay.robot_air_defense_matches({**tables, key: {}}), key)
+        tables["ModifierArguments"][bonus, "Amount"]["Value"] = "40"
+        self.assertFalse(overlay.robot_air_defense_matches(tables))
+
     def test_tiger_grant_requires_both_an_attack_and_an_adjacent_target(self):
         unit, ability = "UNIT_CHINESE_CROUCHING_TIGER", "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
         modifier = "TIGER_ADJACENCY_DAMAGE"

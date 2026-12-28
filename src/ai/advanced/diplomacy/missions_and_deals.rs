@@ -4,6 +4,73 @@
 use super::*;
 
 impl AdvancedAi {
+    /// Ask the receiving plan about a Civ VI peace proposal. The adapter
+    /// can represent mutual peace, optionally with Gold paid to this seat.
+    /// Only a later host board can establish that the fighting stopped.
+    pub fn welcomes_peace(
+        &self,
+        g: &Game,
+        pid: usize,
+        from: usize,
+        gold: u32,
+        gold_per_turn: u32,
+    ) -> bool {
+        let Some(plan) = self.plan.as_ref() else {
+            return false;
+        };
+        if pid == from
+            || ![pid, from].iter().all(|&p| {
+                g.players
+                    .get(p)
+                    .is_some_and(|player| player.alive && player.is_major())
+            })
+            || !g.has_met(pid, from)
+            || !g.is_at_war(pid, from)
+        {
+            return false;
+        }
+        let offer = DiplomaticDeal {
+            id: 0,
+            from,
+            to: pid,
+            give_gold: f64::from(gold),
+            give_gpt: f64::from(gold_per_turn),
+            request_gold: 0.0,
+            request_gpt: 0.0,
+            open_borders: false,
+            friendship: false,
+            peace: true,
+            alliance: None,
+            joint_war_target: None,
+            demand: false,
+            promise: None,
+            trade: None,
+            expires: g.turn,
+        };
+        self.deal_response(g, pid, &offer, plan).1
+    }
+
+    /// Use precisely the same price and strategic vetoes at both tables.
+    fn deal_response(
+        &self,
+        g: &Game,
+        pid: usize,
+        deal: &DiplomaticDeal,
+        plan: &StrategicPlan,
+    ) -> (f64, bool) {
+        let worth = self.incoming_deal_value(g, pid, deal, plan);
+        let affordable = g.players[pid].gold >= deal.request_gold
+            && (deal.request_gpt <= 0.0 || deal.request_gpt <= g.available_deal_gpt(pid) + 1e-9);
+        // `edge-unit-rushes-from-the-capital`: the rush takes no friendship
+        // from the owner of its target and no peace from the rival its war
+        // is pressing. See `advanced/edge_unit_takes_the_soft_city.rs`.
+        let accept = affordable
+            && worth >= 0.0
+            && !(deal.peace && self.refuses_peace_from(g, pid, deal.from, plan))
+            && !self.edge_rush_refuses_deal(g, deal.from, deal.friendship, deal.peace);
+        (worth, accept)
+    }
+
     /// Accept or refuse every deal a rival has put to us.
     pub(super) fn answer_deals(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let offered: Vec<DiplomaticDeal> = g
@@ -17,17 +84,7 @@ impl AdvancedAi {
             if !g.pending_deals.iter().any(|open| open.id == deal.id) {
                 continue;
             }
-            let worth = self.incoming_deal_value(g, pid, &deal, plan);
-            let affordable = g.players[pid].gold >= deal.request_gold
-                && (deal.request_gpt <= 0.0
-                    || deal.request_gpt <= g.available_deal_gpt(pid) + 1e-9);
-            // `edge-unit-rushes-from-the-capital`: the rush takes no friendship
-            // from the owner of its target and no peace from the rival its war
-            // is pressing. See `advanced/edge_unit_takes_the_soft_city.rs`.
-            let accept = affordable
-                && worth >= 0.0
-                && !(deal.peace && self.refuses_peace_from(g, pid, deal.from, plan))
-                && !self.edge_rush_refuses_deal(g, deal.from, deal.friendship, deal.peace);
+            let (worth, accept) = self.deal_response(g, pid, &deal, plan);
             if deal.peace && !accept {
                 if self.faith_war_keeps_the_war(g, pid, deal.from) {
                     self.journal_faith_war_keeps(g, pid, deal.from, true);
@@ -198,4 +255,54 @@ impl AdvancedAi {
         let _ = g.apply(pid, &action);
         self.record_mission_ask(g, &action);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn peace_advice_uses_the_existing_plan_and_does_not_end_the_war() {
+    let mut g = Game::new_full(2, 24, 16, 7_853, 250, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let away = g.cities[&g.player_city_ids(1)[0]].pos;
+    g.units.clear();
+    for _ in 0..5 {
+        g.spawn_test_unit("swordsman", 0, home);
+    }
+    g.spawn_test_unit("warrior", 1, away);
+    g.record_contact(0, 1);
+    g.world_era = 1;
+    g.turn = 50;
+    let mut ai = AdvancedAi::new();
+    let mut campaign = AdvancedAi::targeting(VictoryTarget::Domination);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(g.player_city_ids(1)[0]),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    assert!(!ai.welcomes_peace(&g, 0, 1, 27, 1));
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    assert!(!ai.welcomes_peace(&g, 0, 1, 27, 1));
+    ai.plan = Some(plan.clone());
+    campaign.plan = Some(plan);
+    assert!(!ai.welcomes_peace(&g, 0, 0, 27, 1));
+    assert!(!ai.welcomes_peace(&g, 0, usize::MAX, 27, 1));
+    assert!(!ai.welcomes_peace(&g, 0, 1, 0, 0));
+    assert!(ai.welcomes_peace(&g, 0, 1, 27, 1));
+    assert!(!campaign.welcomes_peace(&g, 0, 1, 27, 1));
+    assert!(g.is_at_war(0, 1));
+    assert!(g.pending_deals.is_empty());
+    g.at_war.clear();
+    assert!(!ai.welcomes_peace(&g, 0, 1, 27, 1));
 }

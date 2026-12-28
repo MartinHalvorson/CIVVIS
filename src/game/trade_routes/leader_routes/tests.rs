@@ -103,6 +103,31 @@ fn a_spanish_route_pays_three_times_as_much_between_continents() {
     assert_eq!(extra(&g, abroad, home), Yields::default());
 }
 
+#[test]
+fn league_spain_doubles_only_foreign_routes_to_a_known_other_continent() {
+    use crate::setup::BaseRuleset;
+    for ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, home, second, abroad) = three_cities("Spain");
+        g.base_ruleset = ruleset;
+        g.rules = crate::rules::Rules::base(ruleset);
+        let one = pays(0.0, 1.0, 3.0, 0.0, 0.0, 2.0);
+        let two = pays(0.0, 2.0, 6.0, 0.0, 0.0, 4.0);
+        let plain = pays(0.0, 3.0, 8.0, 1.0, 0.0, 0.0);
+        for known in [Some(1), Some(2), None] {
+            for city in [second, abroad] {
+                let pos = g.cities[&city].pos;
+                g.map.tiles.get_mut(&pos).unwrap().continent = known;
+            }
+            assert_eq!(added(&g, home, second, plain), one);
+            assert_eq!(
+                added(&g, home, abroad, plain),
+                if known == Some(2) { two } else { one }
+            );
+            assert_eq!(added(&g, abroad, home, plain), Yields::default());
+        }
+    }
+}
+
 /// Pasargadae to Mashhad, t29 of Nader Shah's: 2 Gold and 1 Culture.
 #[test]
 fn a_persian_route_at_home_pays_gold_and_culture() {
