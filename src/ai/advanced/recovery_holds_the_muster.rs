@@ -377,6 +377,20 @@ impl AdvancedAi {
             Some(SiegeStage::Invest | SiegeStage::Reduce | SiegeStage::Take)
         )
     }
+
+    /// Whether the train has invested a city of an enemy. Recovery does not
+    /// call such a siege off, so what it needs is still built.
+    pub(super) fn a_siege_goes_on(&self, g: &Game, pid: usize) -> bool {
+        self.sieges.iter().any(|(cid, siege)| {
+            matches!(
+                siege.stage,
+                SiegeStage::Invest | SiegeStage::Reduce | SiegeStage::Take
+            ) && g
+                .cities
+                .get(cid)
+                .is_some_and(|city| city.owner != pid && g.is_at_war(pid, city.owner))
+        })
+    }
 }
 
 #[cfg(test)]

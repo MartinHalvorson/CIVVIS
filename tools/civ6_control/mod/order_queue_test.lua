@@ -299,6 +299,21 @@ local function withSoloControllers(cfg, run)
 	for _, key in ipairs(keys) do rawset(cfg, key, saved[key]) end
 end
 
+-- A named computer has a turn of its own in Single Player. Its configuration
+-- says Hotseat, and its tag contains neither a test number nor the map.
+local function withRivalTurn(cfg, run)
+	local before, sent, tag = Game.GetLocalPlayer, UI.HasSentTurnComplete, cfg.RunTag
+	Game.GetLocalPlayer = function() return PID end
+	UI.HasSentTurnComplete = function() return false end
+	withSoloControllers(cfg, function(mode)
+		CivvisSolo.seat, CivvisSolo.person = PID, function() return 1 end
+		CivvisSolo.open = function() return true end
+		cfg.RunTag = mode .. "-p1"
+		run(mode)
+	end)
+	Game.GetLocalPlayer, UI.HasSentTurnComplete, cfg.RunTag = before, sent, tag
+end
+
 -- single-20261225T165520Z-p2, turn 88 frame 0. The Pike's strike record
 -- named (49,10) as the first of two steps to a city at 200/200 damage.
 -- The Musketman occupied that step on its way to attack (48,9). The Pike
@@ -2722,6 +2737,29 @@ do
 		check("a hotseat command stream is unchanged", queue.reciprocalFirsts(relief()), nil)
 		config.Hotseat = hotseat
 
+		withRivalTurn(config, function(mode)
+			applyOrders(player, PID, 67, relief())
+			check(mode .. " blocked retreat sends one swap", ops(), SWAP)
+			host.units[HURT].y = 33
+			queue.drain(player, PID, 67)
+			check(mode .. " waits for the covering unit", ops(), SWAP)
+			host.units[FRESH].y = 32
+			queue.drain(player, PID, 67)
+			check(mode .. " continues after both land", ops(), SWAP .. "," .. MOVE)
+			check(mode .. " retreat stays on course", host.units[HURT].pendingY, 34)
+			local moves = relief()
+			host.units[FRESH].damage = 70
+			applyOrders(player, PID, 67, moves)
+			check(mode .. " leaves wounded cover alone", lastEvent("queue_reciprocal_swap_sent"), nil)
+			moves = relief()
+			host.refuse[HURT] = { [SWAP] = true }
+			applyOrders(player, PID, 67, moves)
+			check(mode .. " rejected swap does not start a retreat", queue.pendingCount(), 0)
+			CivvisSolo.open = function() return false end
+			applyOrders(player, PID, 67, relief())
+			check(mode .. " handoff keeps the ordinary walks", lastEvent("queue_reciprocal_swap_sent"), nil)
+		end)
+
 		-- The second pair on t93 used different unit types and only one
 		-- further step. A full-health guard can stand in for the Courser.
 		config.RunTag = "civvis-20261224T012700Z"
@@ -3117,6 +3155,25 @@ do
 	applyOrders(player, PID, 57, route())
 	check("non-T9 victory setup does not get a reroute", ops(CART), "")
 
+	withRivalTurn(config, function(mode)
+		witness()
+		applyOrders(player, PID, 57, route())
+		check(mode .. " bypasses a blocked waypoint", ops(CART), MOVE)
+		check(mode .. " keeps the planned destination", host.units[CART].pendingY, 15)
+		witness()
+		detourCrossesBlock = true
+		applyOrders(player, PID, 57, route())
+		check(mode .. " rejects a blocked detour", ops(CART), "")
+		witness()
+		arrivalTurn = 2
+		applyOrders(player, PID, 57, route())
+		check(mode .. " rejects a next-turn arrival", ops(CART), "")
+		witness()
+		CivvisSolo.person = function() return PID end
+		applyOrders(player, PID, 57, route())
+		check(mode .. " never reroutes the human player's walk", ops(CART), "")
+	end)
+
 	-- The duel detour above cannot save a column that needs
 	-- to cross the occupied plot. Here every hex including the blocker
 	-- must match the issued walk. Recheck the quote on dispatch.
@@ -3194,6 +3251,15 @@ do
 	PlayersVisibility[PID] = sight
 	withdrawal("open")
 	check("a usable first leg still takes precedence", host.units[HURT].pendingY, 33)
+	withRivalTurn(config, function(mode)
+		withdrawal()
+		check(mode .. " crosses the stationary line", host.units[HURT].pendingY, 35)
+		check(mode .. " crosses in one request", ops(HURT), MOVE)
+		for _, problem in ipairs({"revised", "late", "detour", "departing", "held", "healthy"}) do
+			withdrawal(problem)
+			check(mode .. " keeps column check " .. problem, ops(HURT), "")
+		end
+	end)
 	-- Same game t77. A Horseman is behind an Archer and can stop
 	-- beside its Trader on the other side of the line.
 	reset(); LOG = {}

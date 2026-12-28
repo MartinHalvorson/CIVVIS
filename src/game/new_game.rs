@@ -310,6 +310,7 @@ impl GameOptions {
             track_fog_memory: true,
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
+            close_unread: false,
             observed_by: None,
             concert_halls: BTreeMap::new(),
             spy_menus: BTreeMap::new(),

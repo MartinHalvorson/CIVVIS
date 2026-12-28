@@ -95,7 +95,7 @@ impl Shop<'_, '_> {
             && single_for_faith
             && buyer.is_suzerain_of(&buyer.lahore, "Lahore")
         {
-            return true;
+            return game.purchase_slot_open(self.city, unit);
         }
         let item = match formation {
             0 => Item::Unit { unit },

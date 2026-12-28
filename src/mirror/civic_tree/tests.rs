@@ -180,3 +180,125 @@ fn host_offers_civic_filters_unoffered_and_hidden_shuffle_civics() {
         crate::name!("early_empire")
     ));
 }
+
+/// Both trees, over runs of boards that show other trees, the same ones, broken
+/// ones and none: what is kept of the last tree gives every board what the
+/// board would work out alone. The boards of a run are new ones, as the live
+/// seat's are, or one that goes on.
+#[test]
+fn a_tree_that_was_kept_is_the_one_a_board_works_out_alone() {
+    let trees: Vec<StateSnapshot> = [
+        serde_json::json!({}),
+        serde_json::json!({"research_tree": [], "civic_tree": []}),
+        // What the rules say already, first offered and then not.
+        serde_json::json!({
+            "research_tree": [{"t": "TECH_THE_WHEEL", "requires": ["TECH_MINING"], "can_research": true}],
+            "civic_tree": [{"t": "CIVIC_CRAFTSMANSHIP", "requires": ["CIVIC_CODE_OF_LAWS"], "can_progress": true}]
+        }),
+        serde_json::json!({
+            "research_tree": [{"t": "TECH_THE_WHEEL", "requires": ["TECH_MINING"], "can_research": false}],
+            "civic_tree": [{"t": "CIVIC_CRAFTSMANSHIP", "requires": ["CIVIC_CODE_OF_LAWS"]}]
+        }),
+        // Another order.
+        serde_json::json!({
+            "research_tree": [{"t": "TECH_POTTERY", "requires": ["TECH_MINING"], "can_research": true}],
+            "civic_tree": [{"t": "CIVIC_EARLY_EMPIRE", "requires": ["CIVIC_CRAFTSMANSHIP"], "can_progress": false}]
+        }),
+        serde_json::json!({
+            "research_tree": [{"t": "TECH_POTTERY", "requires": ["TECH_MINING"]}],
+            "civic_tree": [{"t": "CIVIC_EARLY_EMPIRE", "requires": ["CIVIC_CRAFTSMANSHIP"], "can_progress": true}]
+        }),
+        serde_json::json!({
+            "research_tree": [
+                {"t": "TECH_POTTERY", "requires": ["TECH_MINING"]},
+                {"t": "TECH_WRITING", "requires": ["TECH_ANIMAL_HUSBANDRY"]}
+            ],
+            "civic_tree": [
+                {"t": "CIVIC_EARLY_EMPIRE", "requires": ["CIVIC_CRAFTSMANSHIP"]},
+                {"t": "CIVIC_MYSTICISM", "requires": ["CIVIC_CRAFTSMANSHIP"]}
+            ]
+        }),
+        serde_json::json!({
+            "research_tree": [{"t": "TECH_POTTERY"}],
+            "civic_tree": [{"t": "CIVIC_NO_SUCH", "requires": []}]
+        }),
+        serde_json::json!({
+            "research_tree": [{"t": "TECH_POTTERY", "requires": ["TECH_WRITING"]}],
+            "civic_tree": [{"t": "CIVIC_CODE_OF_LAWS", "requires": ["CIVIC_EARLY_EMPIRE"]}]
+        }),
+    ]
+    .into_iter()
+    .map(|mut state| {
+        state["turn"] = 40.into();
+        serde_json::from_value(state).unwrap()
+    })
+    .collect();
+    let template = game();
+    let said = |g: &Game| {
+        let techs = g
+            .rules
+            .techs
+            .iter()
+            .map(|(name, spec)| (*name, spec.requires.clone()));
+        let civics = g
+            .rules
+            .civics
+            .iter()
+            .map(|(name, spec)| (*name, spec.requires.clone()));
+        (
+            techs.chain(civics).collect::<Vec<_>>(),
+            (
+                g.rules.tech_ancestors.clone(),
+                g.rules.civic_ancestors.clone(),
+            ),
+            (
+                g.host_research_base_rules.is_some(),
+                g.host_civic_base_rules.is_some(),
+            ),
+            (
+                g.host_revealed_research.clone(),
+                g.host_revealed_civics.clone(),
+            ),
+            (
+                g.host_research_eligibility.clone(),
+                g.host_civic_eligibility.clone(),
+            ),
+        )
+    };
+    let lay_both = |g: &mut Game, state: &StateSnapshot| {
+        let mut gaps = Vec::new();
+        crate::mirror::research_tree::apply(g, state, &mut gaps);
+        apply(g, state, &mut gaps);
+        gaps
+    };
+    let n = trees.len();
+    for run in 0..n * n * 2 {
+        let (first, second, one_board) = (run / 2 % n, run / 2 / n, run % 2 == 1);
+        let play = |keep: bool| {
+            let mut g = template.clone();
+            let mut heard = Vec::new();
+            for tree in [first, second, first] {
+                if !keep {
+                    crate::mirror::research_tree::forget();
+                    SHOWN_CIVICS.set(None);
+                }
+                if !one_board {
+                    g = template.clone();
+                }
+                let gaps = lay_both(&mut g, &trees[tree]);
+                heard.push((gaps, said(&g)));
+            }
+            heard
+        };
+        let alone = play(false);
+        crate::mirror::research_tree::forget();
+        SHOWN_CIVICS.set(None);
+        assert_eq!(
+            play(true),
+            alone,
+            "{first} {second} on one board: {one_board}"
+        );
+        // And once more, over what that run left behind.
+        assert_eq!(play(true), alone, "{first} {second} again: {one_board}");
+    }
+}
