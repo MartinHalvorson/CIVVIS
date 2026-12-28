@@ -20,7 +20,7 @@ local function goods(from, to)
     return list
 end
 
--- Put `terms` {giver, kind of item, resource or nil, amount} before the other rival. True when the offer went out.
+-- Put `terms` {giver, kind of item, resource or nil, amount, optional duration} before the other rival. True when the offer went out.
 local function offerDeal(id, other, terms)
     DealManager.ClearWorkingDeal(DealDirection.OUTGOING, id, other)
     local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, id, other)
@@ -29,8 +29,16 @@ local function offerDeal(id, other, terms)
         local item = deal:AddItemOfType(term[2], term[1])
         if not item then return end
         if term[3] then item:SetValueType(term[3]) end
-        item:SetAmount(term[4])
-        item:SetDuration(30)
+        if term[5] == 0 then
+            -- The trade screen resolves the cap after switching to lump Gold.
+            item:SetDuration(0)
+            if read(item, "GetMaxAmount", 0) < term[4] then return end
+            item:SetAmount(term[4])
+            if read(item, "GetDuration", -1) ~= 0 or read(item, "GetAmount", 0) ~= term[4] then return end
+        else
+            item:SetAmount(term[4])
+            item:SetDuration(30)
+        end
     end
     if not deal:IsValid() then return end
     DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, id, other)
@@ -56,6 +64,12 @@ function swapLuxuries(id)
     local turn, stock, diplo = Game.GetCurrentGameTurn(), player:GetResources(), player:GetDiplomacy()
     local gone, coming, treasury = {}, {}, read(player, "GetTreasury")
     local income = read(treasury, "GetGoldYield", 0) - read(treasury, "GetTotalMaintenance", 0)
+    -- In private Premier practice a change in either budget could make
+    -- a running payment illegal. Pay the same total up front. Keep a
+    -- reserve of one opening bid and account for every pending offer.
+    local marker = GameInfo.GlobalParameters and GameInfo.GlobalParameters.CIVVIS_CPL_UNASSISTED
+    local cash = marker and tonumber(marker.Value) == 1
+    local budget = cash and math.floor(read(treasury, "GetGoldBalance", 0)) - 60 or 0
     for _, partner in ipairs(PlayerManager.GetAliveMajors()) do
         local other = partner:GetID()
         if other ~= id and not partner:IsHuman() and read(diplo, "HasMet", false, other) and not read(diplo, "IsAtWarWith", true, other) then
@@ -80,10 +94,15 @@ function swapLuxuries(id)
                 local key = table.concat({id, other, wish}, ":")
                 local last = offered[key]
                 local price = last and last.turn > turn - 12 and last.price + 2 or 2
-                if not sent and price <= 8 and income >= 20 + price then
+                local total = cash and price * 30 or price
+                if not sent and price <= 8 and income >= 20 + price and (not cash or budget >= total) then
                     offered[key] = {turn = turn, price = price}
-                    sent = offerDeal(id, other, {{id, DealItemTypes.GOLD, nil, price}, {other, DealItemTypes.RESOURCES, wish, 1}})
-                    if sent then income, coming[wish] = income - price, true end
+                    sent = offerDeal(id, other, {{id, DealItemTypes.GOLD, nil, total, cash and 0 or 30},
+                        {other, DealItemTypes.RESOURCES, wish, 1}})
+                    if sent then
+                        income, coming[wish] = income - price, true
+                        if cash then budget = budget - total end
+                    end
                 end
             end
         end

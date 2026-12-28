@@ -421,7 +421,10 @@ impl Game {
     /// `GAMEMODE_APOCALYPSE`. Live games with every mode verified off have
     /// Meteor Sites on the board.
     pub(super) fn meteor_showers_per_game(&self) -> u32 {
-        if !Self::script_disaster_allowed(self.map_script, "meteor_shower") {
+        // The older rule sets have no Meteor Site for one to leave.
+        if !Self::script_disaster_allowed(self.map_script, "meteor_shower")
+            || !self.rules.improvements.contains_key("meteor_goody")
+        {
             return 0;
         }
         if self.game_mode("apocalypse") {

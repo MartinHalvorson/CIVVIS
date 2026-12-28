@@ -70,14 +70,15 @@ UNKNOWN_BOOST = "the engine has no such trigger"
 NO_NEIGHBOUR = "a district does not count this neighbour"
 DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
 NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
-    ("Boosts", "nationalism", None): UNKNOWN_BOOST,
+    # The Standard Rules generator also uses these exclusions. Its separate
+    # Nationalism credit predates the BBG trigger and count.
+    ("Boosts", "nationalism", "percent"): "the Standard Rules overlay retains its old credit",
     ("Boosts", "steel", "count"): "a building asked for no times is one asked for once",
     **{
         ("Technologies", node, "cost"): DRAWN_COST
         for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
                      "predictive_systems", "seasteads", "smart_materials")
     },
-    ("Improvements", "seaside_resort", "tourism_from"): "Tourism from Gold is not modelled",
     ("Units", "military_engineer", "requires_building"):
         "a unit asks for one building here, not for either of two",
 }
@@ -95,8 +96,6 @@ STILL_DIFFERENT = {
     "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
     "promotions/battlecry/effects/attack_vs_melee_ranged":
         "the mod adds Recon units, Warrior Monks and Nihangs",
-    "wonders/etemenanki/effects/empire_marsh_science":
-        "the mod adds the Pantanal and Ubsunur Hollow",
 }
 
 # What the site says an entry does, where that states a number the mod changed.
@@ -1071,6 +1070,37 @@ def reason(table: str, entry: str, field: str) -> str | None:
 # --------------------------------------------------------------------- the run
 
 
+MONKS_CITY = "BBG_PLAYER_ALLOW_MONKS_IN_CITY"
+
+
+def monks_purchase_matches(tables: dict) -> bool:
+    """BBG delegates the stock grant to cities following the religion."""
+    grant = ability_values.circumstances(tables, "ALLOW_WARRIOR_MONKS", set())
+    city = ability_values.circumstances(tables, MONKS_CITY, set())
+    always = {"once": ("0", "0"), "for whom": None}
+    return grant == {
+        **always, "type": "MODIFIER_ALL_CITIES_ATTACH_MODIFIER",
+        "to what": (None, (("REQUIREMENT_CITY_FOLLOWS_RELIGION", "0", (), None),)),
+        "arguments": [("ModifierId", MONKS_CITY)],
+    } and city == {
+        **always, "type": "MODIFIER_CITY_ENABLE_UNIT_FAITH_PURCHASE", "to what": None,
+        "arguments": [("Tag", "CLASS_WARRIOR_MONK")],
+    }
+
+
+def marsh_wonders_match(tables: dict) -> bool:
+    """The two conditions implemented in game/city/tile_yields.rs, including the
+    unchanged Production amount. A different wonder or a new condition needs review."""
+    expected = ("REQUIREMENTSET_TEST_ANY", tuple(
+        ("REQUIREMENT_PLOT_FEATURE_TYPE_MATCHES", "0", (("FeatureType", feature),), None)
+        for feature in ("FEATURE_MARSH", "FEATURE_PANTANAL", "FEATURE_UBSUNUR_HOLLOW")
+    ))
+    return all(
+        ability_values.circumstances(tables, modifier, set())["to what"] == expected
+        for modifier in ("ETEMENANKI_SCIENCE_MARSH", "ETEMENANKI_PRODUCTION_MARSH")
+    )
+
+
 def build(mod: Path, stock_path: Path, modded_path: Path):
     """(files, report lines, problems) for the mod on this database."""
     statements_run = run_mod(mod, stock_path, modded_path)
@@ -1123,6 +1153,20 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    monks = "beliefs/follower/warrior_monks/effects/warrior_monks_in_city"
+    if unlike.get(monks) == ["ALLOW_WARRIOR_MONKS: type, to what, arguments"] and monks_purchase_matches(
+        modded.tables
+    ):
+        del unlike[monks]
+    else:
+        problems.append("Warrior Monks purchase differs from the engine")
+    etemenanki = "wonders/etemenanki/effects/empire_marsh_science"
+    if unlike.get(etemenanki) == ["ETEMENANKI_SCIENCE_MARSH: to what"] and marsh_wonders_match(
+        modded.tables
+    ):
+        del unlike[etemenanki]
+    else:
+        problems.append("Etemenanki marsh requirements differ from the engine")
     problems += [
         f"{path} differs in more than its amount ({'; '.join(unlike[path])})"
         for path in sorted(unlike.keys() - STILL_DIFFERENT.keys())
@@ -1134,6 +1178,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     left_out = ability_values.card_parts_left_out(
         stock.tables, modded.tables, fidelity.load_ours
     )
+    left_out.discard(("BELIEF_WARRIOR_MONKS", MONKS_CITY))  # Checked above.
     parts = {
         **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
     }
@@ -1178,7 +1223,7 @@ def modifier_report(stock: dict, modded: dict) -> str:
     """How much of what things do is left out, counted in the modifiers that
     somebody has."""
     pairs = ability_values.abilities(fidelity.load_ours).values()
-    carried = {name for pair in pairs for name in pair.modifiers}
+    carried = {name for pair in pairs for name in pair.modifiers} | {MONKS_CITY}
     had, held = ability_values.attachments(stock), ability_values.attachments(modded)
     changed = {
         key[0]

@@ -201,6 +201,11 @@
     }
   },
   "seaside_resort": {
+    "effects": {
+      "appeal_tourism": null,
+      "gold_tourism": 1
+    },
+    "min_appeal": 2,
     "plunder_amount": 35,
     "requires_flat": null
   },
