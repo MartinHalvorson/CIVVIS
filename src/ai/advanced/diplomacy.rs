@@ -894,7 +894,7 @@ impl AdvancedAi {
     }
 
     /// How to vote on a request put to a Special Session.
-    fn request_choice(
+    pub(super) fn request_choice(
         &self,
         g: &Game,
         pid: usize,

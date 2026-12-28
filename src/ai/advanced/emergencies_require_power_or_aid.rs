@@ -27,9 +27,10 @@
 //!   85`), while continuing to call Aid Requests normally.
 
 use super::*;
+use crate::game::EmergencyProposal;
 
 const EMERGENCY_PARITY_MULT: f64 = 1.15;
-const EMERGENCY_MATCH_POINT_THREAT: u8 = 85;
+const EMERGENCY_MATCH_POINT_THREAT: i32 = 85;
 const EMERGENCY_MATCH_POINT_MULT: f64 = 1.50;
 const EMERGENCY_PEACEFUL_DVP_FLOOR: i64 = 12;
 const EMERGENCY_CALL_SESSION_DVP_FLOOR: i64 = 10;
@@ -115,8 +116,6 @@ impl AdvancedAi {
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::*;
-    use crate::game::combat_scenarios::controlled_game;
-    use crate::game::EmergencyProposal;
 
     fn war_proposal(kind: &str, target: usize, city: u32) -> EmergencyProposal {
         EmergencyProposal {
@@ -145,13 +144,20 @@ mod tests {
 
     #[test]
     fn outgunned_seat_opposes_city_state_war_emergency_when_on() {
-        let (mut g, center, _) = controlled_game(92_001);
-        let c0 = g.found_city_for(0, center, None);
-        let c1_pos = g
-            .wdisk(center, 8)
+        let mut g = Game::new_full(2, 24, 16, 92_001, 300, 0, false);
+        let settler0 = g
+            .player_unit_ids(0)
             .into_iter()
-            .find(|&p| g.wdist(center, p) == 8 && !g.rules.is_water(&g.map.tiles[&p]))
+            .find(|u| g.units[u].kind == "settler")
             .unwrap();
+        let center = g.units[&settler0].pos;
+        let c0 = g.found_city_for(0, center, None);
+        let settler1 = g
+            .player_unit_ids(1)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let c1_pos = g.units[&settler1].pos;
         let c1 = g.found_city_for(1, c1_pos, None);
         g.record_contact(0, 1);
         // Give rival 1 overwhelming military power vs seat 0.
@@ -185,13 +191,20 @@ mod tests {
 
     #[test]
     fn strong_seat_supports_city_state_emergency_but_high_dvp_saves_congress() {
-        let (mut g, center, _) = controlled_game(92_002);
-        let c0 = g.found_city_for(0, center, None);
-        let c1_pos = g
-            .wdisk(center, 8)
+        let mut g = Game::new_full(2, 24, 16, 92_002, 300, 0, false);
+        let settler0 = g
+            .player_unit_ids(0)
             .into_iter()
-            .find(|&p| g.wdist(center, p) == 8 && !g.rules.is_water(&g.map.tiles[&p]))
+            .find(|u| g.units[u].kind == "settler")
             .unwrap();
+        let center = g.units[&settler0].pos;
+        let c0 = g.found_city_for(0, center, None);
+        let settler1 = g
+            .player_unit_ids(1)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let c1_pos = g.units[&settler1].pos;
         let c1 = g.found_city_for(1, c1_pos, None);
         g.record_contact(0, 1);
         g.victory_conditions.diplomatic = true;
