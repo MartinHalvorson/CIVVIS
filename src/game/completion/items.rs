@@ -160,6 +160,7 @@ impl Game {
         if stands_in(self, crate::name!("government_plaza")) {
             self.earn_government_legacy(pid, spec.government_tier);
             bump(&mut self.players[pid], "district_governor_titles");
+            self.grant_plaza_reward(pid, cid, building);
         }
         if spec.is_wall() {
             self.raise_walls(cid, spec.outer_defense);
