@@ -16,6 +16,7 @@ import tempfile
 import civ6_embedded_orders as worker
 import workshop_dispatch as dispatch
 import workshop_outcomes as outcomes
+import workshop_sight as sight
 from civ6_control import rivals, solo
 
 # These lineups store each rival's victory lane on its player, separately
@@ -63,7 +64,7 @@ end
 '''
 
 
-def instrument(home: Path, staged: Path, content: Path) -> None:
+def instrument(home: Path, staged: Path, content: Path, *, check_sight: bool = False) -> None:
     """Refuse links, non-lab profiles and changes to either copy before inserting the trace."""
     edits = []
     for name, anchor, insertion in (
@@ -82,6 +83,10 @@ def instrument(home: Path, staged: Path, content: Path) -> None:
             if text.count(EMIT) != 1:
                 raise ValueError(f"cannot identify the error hook in {name}")
             text = text.replace(EMIT, EMIT + ERROR_TRACE)
+            if check_sight:
+                if text.count(sight.ANCHOR) != 1:
+                    raise ValueError("cannot identify the sight hook")
+                text = text.replace(sight.ANCHOR, sight.ANCHOR + sight.TRACE)
         edits.append((target, text.replace(anchor, insertion)))
     for target, text in edits:
         target.write_text(text, encoding="utf-8")
@@ -209,6 +214,7 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     streams = capture(log, report["seats"])
     handoff = dispatch.verify(log, streams)
     verdicts = outcomes.inspect(streams)
+    observations = sight.verify(log, streams) if "no_bonuses" in report else None
     frames = replans = 0
     counts = Counter()
     with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
@@ -231,6 +237,6 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     if handoff["frames"] != frames or handoff["rows"] + handoff["government_held"] != sum(counts.values()):
         raise ValueError("dispatcher totals disagree with replay")
     return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())), dispatch=handoff,
-                outcomes=verdicts,
+                outcomes=verdicts, **({"sight": observations} if observations is not None else {}),
                 frames=frames, replans=replans, rows=sum(counts.values()),
                 by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())

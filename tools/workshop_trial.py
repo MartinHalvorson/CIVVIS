@@ -344,7 +344,7 @@ class Trial(lab.Game):
         self.tested = tested_files(staged, self.native)
         if self.native:
             import workshop_live_replay
-            workshop_live_replay.instrument(lab.LAB, staged, self.content)
+            workshop_live_replay.instrument(lab.LAB, staged, self.content, check_sight=self.no_bonuses)
 
     def launch_command(self) -> list[str]:
         available()

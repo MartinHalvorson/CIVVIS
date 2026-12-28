@@ -116,6 +116,29 @@ class TrialTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "all CIVVIS"):
                 w.Trial(self.root, "MAPSIZE_TINY", lineup, w.RULESETS[0], turns, no_bonuses=True)
 
+    def test_only_traced_no_bonus_games_request_sight_receipts(self):
+        import workshop_live_replay
+
+        stage = self.root / "stage"
+        stage.mkdir()
+        for fair, native in ((True, None), (False, self.root / "worker"), (True, self.root / "worker")):
+            game = w.Trial(stage, "MAPSIZE_DUEL", "site", w.RULESETS[0], 3,
+                           native=native, no_bonuses=fair)
+            mods = game.root / w.lab.DOCUMENTS / "Mods"
+
+            def home(*_, **__):
+                mods.mkdir(parents=True)
+
+            with (patch.object(w, "available"), patch.object(w.lab, "make_home", home),
+                  patch.object(w.lab, "install_mods"), patch.object(w, "gate_human"),
+                  patch.object(w, "tested_files"), patch.object(workshop_live_replay, "instrument") as tap):
+                game.prepare()
+            if native:
+                tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=fair)
+            else:
+                tap.assert_not_called()
+            w.shutil.rmtree(game.root)
+
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
         for live, wanted in ((False, ()), (True, modes)):

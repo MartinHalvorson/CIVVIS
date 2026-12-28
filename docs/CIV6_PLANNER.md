@@ -423,7 +423,18 @@ contain stock rivals and are excluded. An opening saved under different
 bonus rules cannot supply a matched trial.
 
 A passing `no_bonuses` record checks the difficulty settings and grants.
-It does not measure playing strength or verify fog of war. A computer
+With both flags above, the private copy also reports `replay.sight` by
+seat. A second reader asks Civ VI which plots that seat has revealed
+and which it sees now. It checks those answers against each exported
+plot, including updates on replans. For rival, city-state and hostile
+units it checks both current tile visibility and the visibility of the
+individual unit at that location. Missing checks fail the comparison.
+
+Counts are observations. The same tile can appear on several frames.
+Zero foreign units means the recording did not exercise that check.
+This covers the exported plots' visibility flags and unit sightings.
+It cannot establish whether every value on a remembered tile is current
+or stale, or what other information a strategy receives. A computer
 drives the lab's human seat. Use separate, agreed exhibition games to
 evaluate a challenge against people.
 

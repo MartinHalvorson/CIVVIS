@@ -48,6 +48,17 @@ class LiveReplayTests(unittest.TestCase):
         self.log = self.home / "Automation.log"
         self.log.write_bytes(record())
 
+    def test_requested_visibility_check_requires_a_verified_lab_hook(self):
+        with self.assertRaisesRegex(ValueError, "sight hook"):
+            live.instrument(self.home, self.lab, self.content, check_sight=True)
+        self.assertEqual(self.body.read_text(), dispatch.ANCHOR)
+        before = self.mark + live.sight.ANCHOR
+        self.source.write_text(before)
+        self.copy.write_text(before)
+        live.instrument(self.home, self.lab, self.content, check_sight=True)
+        self.assertIn(live.sight.TRACE, self.copy.read_text())
+        self.assertEqual(self.source.read_text(), before)
+
     def test_tap_only_touches_verified_private_copy(self):
         live.instrument(self.home, self.lab, self.content)
         self.assertIn(live.TRACE, self.copy.read_text())
@@ -209,6 +220,7 @@ for _, message in ipairs({
                 patch.object(live.worker, "verify_worker", side_effect=worker):
             proof = replay(1)
             self.assertTrue(proof["instrumented_lab_copy"])
+            self.assertNotIn("sight", proof)
             self.assertEqual(proof["rows"], 1)
             self.assertEqual(proof["dispatch"]["rows"], 1)
             self.assertEqual(proof["outcomes"]["by_kind"], {"unit:FORTIFY": {"pending": 1}})
