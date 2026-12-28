@@ -145,6 +145,33 @@ disables the duration option for the gold deal item, verifies the loaded
 database and checks actual deals. A recurring gold item under this policy
 holds the result for review. Other deal terms keep their usual durations.
 
+### Verify recurring payments
+
+The private observer announces `payments=v1` at setup. On every turn
+from turn two it records one `CPLPAY` line with the net income of all
+eight seats, marking eliminated players with `x`. Each live payment
+identifies its sender, recipient, amount, first turn and duration. The
+observer uses the same calculation as the Firaxis top panel and checks
+each living pair once. A cash payment has no duration. The agent never
+receives these observations.
+
+The [reviewer](../tools/civ6_control/cpl_payments.py) checks the roster
+against the independent governor readings, the payment terms against
+enacted deals and both directions against the income warnings. Teammates
+cannot declare war on one another. A missing teammate payment during its
+term requires investigation. If the payer dies before the term ends, check
+whether the recipient had access to that Gold and spent any of it. The
+original agreement alone cannot establish either point.
+
+`gold_deficits` groups successive flagged turns by player. Each entry
+gives the first and last flagged turns, minimum net income and what the
+next observation shows. `new_incoming` counts Gold per turn from new
+agreements signed on the last flagged turn and still active at the next
+observation. A player can recover through ordinary income or the expiry
+of an agreement. Even a new transfer cannot establish that a deficit
+was accidental and immediately corrected. Every original flag remains
+under review. Older observers have no such breakdown.
+
 ### CIVVIS luxury offers
 
 The private game marks both teams with the same
