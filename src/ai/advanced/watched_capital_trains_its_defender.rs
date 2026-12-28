@@ -93,8 +93,12 @@ impl AdvancedAi {
     /// A war declaration opens the road between these two rivals, not an
     /// unknown tile or a third major's borders. The observed positions have
     /// to belong to separate armoured units with a short dry approach.
-    fn watched_capital_truce_armor(g: &Game, pid: usize, cid: u32) -> Option<(f64, f64)> {
-        let rival = 1;
+    fn watched_capital_truce_armor_for(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        rival: usize,
+    ) -> Option<(usize, f64, f64)> {
         if !Self::watched_capital_has_hostile_truce(g, pid, rival) {
             return None;
         }
@@ -184,14 +188,41 @@ impl AdvancedAi {
         // Pricing the recruit against 103 discarded the legal AT Crew at 85
         // with its matchup bonus, even though it could contest the escort.
         // Count that same kind of ready guard so a second one isn't ordered.
-        (ready >= 2).then_some((ratio, second_strongest))
+        (ready >= 2).then_some((rival, ratio, second_strongest))
+    }
+
+    fn watched_capital_truce_armor(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        general: bool,
+    ) -> Option<(usize, f64, f64)> {
+        if !general {
+            return Self::watched_capital_truce_armor_for(g, pid, cid, 1);
+        }
+        g.players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid && rival.alive && rival.is_major() && g.has_met(pid, rival.id)
+            })
+            .filter_map(|rival| Self::watched_capital_truce_armor_for(g, pid, cid, rival.id))
+            .max_by(|a, b| {
+                a.2.total_cmp(&b.2)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| b.0.cmp(&a.0))
+            })
     }
 
     fn rearm_watched_native_capital(&self, g: &mut Game, pid: usize) -> bool {
+        let general = self.plays_planning_rules();
         if !self.capital_walls_before_the_surprise
-            || g.difficulty != "deity"
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !battle_planner::DangerField::native_duel_city_trade(g, pid)
+            || if general {
+                pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty()
+            } else {
+                g.difficulty != "deity"
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || !battle_planner::DangerField::native_duel_city_trade(g, pid)
+            }
         {
             return false;
         }
@@ -219,8 +250,10 @@ impl AdvancedAi {
                 return false;
             };
             (rival, ratio, strength, false)
-        } else if let Some((ratio, strength)) = Self::watched_capital_truce_armor(g, pid, capital) {
-            (1, ratio, strength, true)
+        } else if let Some((rival, ratio, strength)) =
+            Self::watched_capital_truce_armor(g, pid, capital, general)
+        {
+            (rival, ratio, strength, true)
         } else {
             return false;
         };
@@ -267,6 +300,11 @@ impl AdvancedAi {
         }) {
             return false;
         }
+        let max_quote = if general {
+            NATIVE_REARM_MAX_QUOTE.max(g.game_speed.scale(NATIVE_REARM_MAX_QUOTE))
+        } else {
+            NATIVE_REARM_MAX_QUOTE
+        };
         let choice = g
             .rules
             .units
@@ -281,7 +319,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(capital, &item)?;
                 (turns.is_finite()
                     && turns > 0.0
-                    && turns <= NATIVE_REARM_MAX_QUOTE
+                    && turns <= max_quote
                     && g.can_produce(pid, capital, &item))
                 .then_some((unit, strength, turns))
             })
