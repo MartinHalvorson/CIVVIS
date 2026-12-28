@@ -21,7 +21,7 @@ from contextlib import closing
 from pathlib import Path
 
 import civ6_lab as lab
-from civ6_control import cpl, cpl_conduct, cpl_draft, cpl_records, cpl_remap, install, rival_fair, rival_mods, rivals
+from civ6_control import cpl, cpl_conduct, cpl_draft, cpl_records, cpl_remap, cpl_victory, install, rival_fair, rival_mods, rivals
 
 TEAMS = tuple(side - 1 for side in cpl_draft.TEAMS)
 SEATS = ",".join(str(i) for i, team in enumerate(TEAMS) if team == 1)
@@ -63,6 +63,8 @@ def setup(start: str, selected: str, preset: dict, draft=None) -> dict:
     game, terrain = preset["Game"], preset["Map"]
     # Apply the event settings after the MPH preset. A private fixture cannot
     # claim to be an official game. There is no interactive draft or cast.
+    # BBG 7.5.1 uses the configuration ID in its lobby but reads the parameter ID
+    # in the gameplay manifest. Verify the resolved rules in database().
     values = dict(MPH_PRESET=cpl.PRESETS["premier"], MPH_OFFICIAL_GAME=False, PRIVATE_GAME=True,
                   KICK_VOTE=False, CITY_STATE_COUNT=12, NO_TEAMS=False, GAME_ALLIES_SHARE_VISIBILITY=True,
                   GAME_NO_GOODY_HUTS=False, GAME_NO_BARBARIANS=True, GAME_REALISM=int(game["GAME_REALISM"]),
@@ -73,7 +75,7 @@ def setup(start: str, selected: str, preset: dict, draft=None) -> dict:
                   NO_TRADING_CAPTIVES=False, ALLIANCE_MILITARY=True, ALLIANCE_ECONOMIC=True,
                   ALLIANCE_CULTURAL=True, ALLIANCE_RELIGIOUS=True, ALLIANCE_RESEARCH=True, CPL_BAN_FORMAT=0,
                   EXCLUDE_NATURAL_WONDERS=game["EXCLUDE_NATURAL_WONDERS"],
-                  BARBS_SETTING=int(game["BARBS_SETTING"]), BBGVictorySpeedSlider=5,
+                  BARBS_SETTING=int(game["BARBS_SETTING"]), BBGVictorySpeedSlider=5, VictoryMasterSlider=5,
                   BBCC_SETTING=int(game["BBCC_SETTING"]), BBCC_SETTING_YIELD=int(game["BBCC_SETTING_YIELD"]),
                   SettlersConfig=-1, RH_AI_CONFIG_MP_COMPAT=2, CIVVIS_BONUSES="difficulty")
     values.update({v: True for v in lab.civ6_play.VICTORY_TYPES})
@@ -358,7 +360,8 @@ def database(path: Path, *, immediate_gold: bool = False) -> dict:
                         " OR ResourceType='RESOURCE_CVS_POMEGRANATES'")
         if len(extras) != 6:
             raise ValueError("missing BBG Expanded resource definitions")
-        return dict(gold_policy=cpl_records.gold_policy(db, immediate_gold),
+        return dict(victories=cpl_victory.check(db),
+                    gold_policy=cpl_records.gold_policy(db, immediate_gold),
                     congress=cpl_conduct.check_missions(db, rival_fair.NEVER),
                     stock_disabled=True, eligible_wonders=len(wonders - excluded), roster=cpl_draft.verify_roster(db),
                     rhai_disabled=len(active), rhai_absent=sorted(listed - active),
@@ -490,6 +493,10 @@ def compare(first: dict, other: dict) -> list[str]:
         errors.append("expected one intervention and one control")
     if any(run["errors"] or run["technical_review"] for run in (first, other)):
         errors.append("one or both games failed validation")
+    for game in (first, other):
+        database = (game.get("inputs") or {}).get("database", {})
+        if database.get("victories", {}).get("profile") != "bbg_default":
+            errors.append(f"unverified BBG Default victory rules for {game['side']}")
     for key in ("requested", "inputs", "opposing_teams_active_together"):
         if first.get(key) != other.get(key) or first.get(key) is None:
             errors.append(f"unverified pair {key}")

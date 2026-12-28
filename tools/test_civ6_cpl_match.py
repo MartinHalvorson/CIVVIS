@@ -78,7 +78,7 @@ class MatchChecks(unittest.TestCase):
         (self.path / "Automation.log").write_text("\n".join(lines + ["CPLACTIVE 1 0 0,1", "CPLACTIVE 2 3 3", review]))
         (self.path / "events.jsonl").write_text("".join(json.dumps(row) + "\n" for row in self.events))
         result = match.audit(self.path, self.request, control, BUILD, ending, until)
-        result["inputs"] = {"host": "test"}
+        result["inputs"] = {"host": "test", "database": {"victories": {"profile": "bbg_default"}}}
         return result
 
     def test_actual_victory_uses_the_team_not_observer_won(self):
@@ -98,6 +98,10 @@ class MatchChecks(unittest.TestCase):
             changed = copy.deepcopy(control)
             changed["observed"][key] = "different"
             self.assertIn(f"unmatched {key}", match.compare(game, changed))
+        previous = copy.deepcopy([game, control])
+        for arm in previous:
+            del arm["inputs"]["database"]["victories"]
+        self.assertIn("unverified BBG Default victory rules for control", match.compare(*previous))
         control["inputs"]["host"] = "different"
         self.assertTrue(match.compare(game, control))
 
@@ -184,7 +188,15 @@ class MatchChecks(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT * FROM TraitModifiers").fetchall(), keep)
         self.assertEqual(conn.execute("SELECT * FROM GlobalParameters").fetchone(), ("CIVVIS_CPL_UNASSISTED", "1"))
 
+    def test_lobby_and_manifest_must_both_select_default_victories(self):
+        for key in ("VictoryMasterSlider", "BBGVictorySpeedSlider"):
+            self.assertEqual(self.request["GameValues"][key], 5)
+            self.values["game." + key] = "1"
+            self.assertTrue(any(key in msg for msg in self.audit()["errors"]))
+            self.values["game." + key] = "5"
+
     def test_host_database_rejects_a_fair_marker_without_disabled_effects(self):
+        from test_civ6_cpl_victory import install
         path = self.path / "DebugGameplay.sqlite"
         db = sqlite3.connect(path)
         self.addCleanup(db.close)
@@ -225,9 +237,12 @@ class MatchChecks(unittest.TestCase):
         db.executemany("INSERT INTO Features VALUES (?,1)", [(name,) for name in wonders])
         db.executemany("INSERT INTO Resources VALUES (?)", [(f"RESOURCE_P0K_{i}",) for i in range(6)])
         db.execute("INSERT INTO Modifiers VALUES (?,?)", (match.rival_fair.bonuses("rhai-5")[0], "CIVVIS_NOBODY"))
+        install(db)
         db.commit()
         self.assertEqual(match.database(path)["rhai_disabled"], 1)
-        for sql in ("DELETE FROM EmergencyAlliances WHERE EmergencyType='EMERGENCY_SEND_AID'",
+        self.assertEqual(match.database(path)["victories"]["profile"], "bbg_default")
+        for sql in ("UPDATE Resolutions SET EarliestEra='ERA_MODERN'",
+                    "DELETE FROM EmergencyAlliances WHERE EmergencyType='EMERGENCY_SEND_AID'",
                     "UPDATE EmergencyAlliances SET MemberRequirementSet='OPEN' WHERE EmergencyType='EMERGENCY_MILITARY'",
                     "UPDATE EmergencyAlliances SET MemberRequirementSet='CIVVIS_NOBODY' WHERE EmergencyType='EMERGENCY_WORLDS_FAIR'",
                     "DELETE FROM CivilizationLeaders WHERE LeaderType='LEADER_THEODORA'",
