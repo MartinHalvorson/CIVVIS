@@ -25,8 +25,7 @@ checks against the same database. It fails if even one test skips.
    seeds from the fixture name. It reads the raw observer log, recorded lobby,
    board, game receipt and `Player_Stats.csv`. The [opening balance
    check](CPL_OPENING.md) compares all 20 seats in order. Missing evidence,
-   a changed draft, a technical hold
-   or old settings should fail. Do not edit an archive to make it pass.
+   a changed draft, a technical hold or mismatched settings should fail. Do not edit an archive to make it pass.
 3. After the host exits, keep its `DebugGameplay.sqlite` and sibling
    `DebugConfiguration.sqlite` together. Use an offline copy before that
    profile starts another game. The database must resolve to the same rules
@@ -48,6 +47,15 @@ all nine Premier maps. Two games on one map count once toward this requirement.
 Each board passes through the real scrimmage importer with the clear-start
 requirement. The first board also exercises the rejection cases in the replay
 suite. The checker does not launch a game or change a controller.
+
+For a current RHAI comparison, include
+`--stock-database "$STOCK/DebugGameplay.sqlite"` from the matching
+[stock-AI control](CPL_RHAI.md). Keep its configuration file alongside
+it. This requires the shared gameplay profile and checks all differences
+against the reference. The receipt identifies both databases. Without
+that argument, `stock_comparison` is null. A legacy opening check can
+still establish coverage of that earlier build. Keep it separate from
+new games.
 
 The checker rebuilds the Gathering Storm database from the installed
 game files in a temporary directory. It applies the pinned BBG SQL and

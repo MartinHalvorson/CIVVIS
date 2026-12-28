@@ -100,6 +100,17 @@ report(fixture)
                 else:
                     q.inspect_start(Path("simulator"), self.root, "expected")
 
+    def test_stock_control_uses_real_drift_gate_and_includes_only_summary(self):
+        stock, rival = self.root / "stock", self.root / "rhai"
+        proof = dict(differences_sha256="abc", compared=442, identical=374, additional_tables=27,
+                     changed_ai_starting_units=0, unattached_ai_rows=1)
+        with patch.object(q.balance_audit, "compare", return_value={**proof, "residual": {"row": 1}}) as check:
+            self.assertEqual(q.compare_controls(stock, rival), proof)
+            check.assert_called_once_with(stock, rival, immediate=True, domestic=False)
+        with patch.object(q.balance_audit, "compare", side_effect=ValueError("reference drift")):
+            with self.assertRaisesRegex(ValueError, "reference drift"):
+                q.compare_controls(stock, rival)
+
     def test_two_copies_of_one_map_cannot_cover_the_rotation(self):
         db = self.root / "DebugGameplay.sqlite"
         cli = self.root / "cli"

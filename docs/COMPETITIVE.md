@@ -17,7 +17,7 @@ before applying any team setting.
 **For private RHAI matches**, use the [Firaxis lab](CIV6_LAB.md#private-cpl-practice-against-rhai).
 It loads the four pinned gameplay mods, checks the draft, verifies that
 neither side receives difficulty bonuses and records the starting board.
-The RHAI database applies to all eight seats. One team adds the CIVVIS
+The [shared RHAI rules](CPL_RHAI.md) apply to all eight seats. One team adds the CIVVIS
 controller. A second game on the same board measures RHAI alone. Neither
 game is an official CPL match. The event prohibits scripts.
 

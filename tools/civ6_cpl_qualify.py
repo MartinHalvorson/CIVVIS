@@ -18,6 +18,7 @@ import subprocess
 import sys
 import unittest
 
+import civ6_cpl_balance as balance_audit
 import civ6_cpl_match as match
 from civ6_control import cpl, cpl_board, cpl_draft, cpl_endowment, cpl_records, cpl_rules
 
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 TESTS = ("test_civ6_cpl*.py", "test_cpl*.py", "test_bbg_combat_classes.py")
 REQUIRED = {"test_civ6_cpl_match", "test_civ6_cpl_victory", "test_cpl_replay", "test_cpl_transcripts",
-            "test_bbg_combat_classes", "test_civ6_cpl_rules"}
+            "test_bbg_combat_classes", "test_civ6_cpl_rules", "test_civ6_cpl_rhai", "test_civ6_cpl_endowment"}
 LUA = {"cpl_board_test.lua", "cpl_conduct_test.lua", "cpl_remap_test.lua"}
 
 
@@ -123,15 +124,25 @@ def run_lua(folder: Path) -> int:
     return len(fixtures)
 
 
-def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> dict:
+def compare_controls(stock: Path, database: Path) -> dict:
+    proof = balance_audit.compare(stock, database, immediate=True, domestic=False)
+    return {key: proof[key] for key in ("differences_sha256", "compared", "identical", "additional_tables",
+                                        "changed_ai_starting_units", "unattached_ai_rows")}
+
+
+def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool,
+            stock: Path | None = None) -> dict:
     if not openings:
         raise ValueError("at least one private opening is required")
     stack = cpl.checked(cpl.cache())
     if problem := match.rival_mods.problem(match.RHAI):
         raise ValueError(problem)
     files = dict(cli=cli, database=database, configuration=database.with_name("DebugConfiguration.sqlite"))
+    if stock is not None:
+        files.update(stock=stock, stock_configuration=stock.with_name("DebugConfiguration.sqlite"))
     hashes = {key: cpl_records.digest(p) for key, p in files.items()}
-    rules = match.database(database, immediate_gold=True)
+    rules = match.database(database, immediate_gold=True, require_balance=stock is not None)
+    controls = compare_controls(stock, database) if stock is not None else None
     boards = [check_opening(p, stack, rules) for p in openings]
     maps = sorted({entry["map"] for entry in boards})
     missing = sorted(set(cpl_draft.MAPS) - set(maps))
@@ -145,6 +156,8 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> 
     balance = cpl_rules.check_balance(match.lab.assets(), cpl.cache() / "BetterBalancedGame")
     os.environ.update(CIVVIS_CPL_DATABASE=str(database), CIVVIS_CPL_VICTORY_DATABASE=str(database),
                       CIVVIS_CPL_CLI=str(cli), CIVVIS_CPL_OPENING=str(openings[0] / cpl_board.FILE))
+    if stock is not None:
+        os.environ["CIVVIS_CPL_STOCK_DATABASE"] = str(stock)
     lua = run_lua(TOOLS / "civ6_control")
     modules = test_modules(TOOLS)
     cases = run_tests(modules)
@@ -152,7 +165,7 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> 
             or cpl_rules.fingerprint(ROOT) != rules_id or cpl.checked(cpl.cache()) != stack):
         raise ValueError("evidence changed during the checks")
     return dict(scope="private Premier rules and starts", maps=maps, untested_maps=missing,
-                rhai_balance=rules.get("rhai_balance", "legacy"),
+                rhai_balance=rules.get("rhai_balance", "legacy"), stock_comparison=controls,
                 boards=boards, mods=stack["mods"], rhai=rival(), hashes=hashes, python=cases,
                 rules_fingerprint=rules_id, balance=balance, python_modules=modules, lua=lua, skipped=0)
 
@@ -160,6 +173,8 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path, help="offline DebugGameplay.sqlite")
+    parser.add_argument("--stock-database", type=Path,
+                        help="also require the current profile and compare a paired private stock control")
     parser.add_argument("--cli", required=True, type=Path, help="locally built civvis executable")
     parser.add_argument("--opening", required=True, action="append", type=Path,
                         help="private <fixture>/<map>/<side> directory (repeatable)")
@@ -169,7 +184,8 @@ def main():
         db, cli = args.database.resolve(strict=True), args.cli.resolve(strict=True)
         openings = [path.resolve(strict=True) for path in args.opening]
         os.chdir(ROOT)
-        return qualify(db, cli, openings, args.all_maps)
+        stock = args.stock_database.resolve(strict=True) if args.stock_database else None
+        return qualify(db, cli, openings, args.all_maps, stock)
     except (ValueError, KeyError, IndexError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 
