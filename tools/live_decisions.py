@@ -53,6 +53,10 @@ LAST_TURN = 170
 #: The share of moved decisions that is worth a note to the pull requests.
 WORTH_A_NOTE = 0.01
 CONTEXT = "live-decisions"
+#: The decider's note when it could not read the frame (`no_board` in
+#: `src/bin/civvis_orders/session.rs`). It orders nothing then, so two builds
+#: that both lose the board would agree on every decision.
+NO_BOARD = "no revealed terrain or no state yet"
 
 
 def newest_games(rows: Iterable[dict], per_lane: int = GAMES_PER_LANE) -> list[dict]:
@@ -134,6 +138,9 @@ def replay(binary: Path, log: Path, last_turn: int = LAST_TURN) -> dict[str, Any
                 except (BrokenPipeError, ValueError):
                     trouble = f"no answer on turn {event['turn']}"
                     break
+                if str(answer.get("note")).startswith(NO_BOARD):
+                    trouble = f"no board on turn {event['turn']}"
+                    break
                 decisions.append([event["turn"], event.get("frame") or 0, orders_of(answer)])
             try:
                 decider.stdin.close()
@@ -185,7 +192,7 @@ def compare(old: dict, new: dict) -> dict[str, Any]:
 def line_of(result: dict) -> str:
     """The commit status: GitHub takes 140 characters."""
     if result["trouble"]:
-        return f"civvis_orders stopped in {len(result['trouble'])} recorded live games"
+        return f"civvis_orders stopped or lost the board in {len(result['trouble'])} recorded live games"
     if not result["games"]:
         return "First record: no earlier one holds the same games"
     return (f"{result['changed']:,} of {result['decisions']:,} recorded live decisions "
