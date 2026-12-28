@@ -886,6 +886,9 @@ impl Game {
         if first {
             if !technology {
                 self.retire_civic_policies(pid, node);
+                if node == "code_of_laws" {
+                    self.caesar_adopts_code_of_laws(pid);
+                }
             }
             self.players[pid].envoys_free +=
                 effects.get("free_envoys").copied().unwrap_or(0.0) as i64;
