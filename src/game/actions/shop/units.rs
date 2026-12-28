@@ -181,7 +181,11 @@ impl Shop<'_, '_> {
             discount -= buyer.card_surcharge();
         }
         match unit.as_str() {
-            "missionary" | "apostle" => discount += buyer.missionary_discount(),
+            "missionary" => {
+                discount +=
+                    buyer.missionary_discount() + game.philip_missionary_discount(buyer.pid);
+            }
+            "apostle" => discount += buyer.missionary_discount(),
             "guru" => discount += buyer.guru_discount(),
             // Both are `MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST`,
             // discounting both Gold and Faith purchases.
