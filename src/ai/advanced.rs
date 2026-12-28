@@ -9010,6 +9010,10 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
+    /// queue held only by a backlog Builder or a bound city's Granary. See
+    /// `advanced/temple_claim_outranks_builders.rs`. Off by default.
+    temple_claim_outranks_builders: bool,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
@@ -10824,6 +10828,9 @@ mod stranded_scientist_passes_the_claim;
 /// `sweden-builds-open-air-museums`: see
 /// `advanced/sweden_builds_open_air_museums.rs`.
 mod sweden_builds_open_air_museums;
+/// `temple-claim-outranks-builders`: see
+/// `advanced/temple_claim_outranks_builders.rs`.
+mod temple_claim_outranks_builders;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;

@@ -14946,6 +14946,89 @@ fn a_visible_rival_naval_raider_is_not_hidden_by_our_own_stealth_rule() {
     );
 }
 
+// civvis-t12-20261224T205307Z, turn 144, frame 1. On the first board
+// this raider fell back to a Privateer (40/50). Later syncs dropped it.
+#[test]
+fn rhai_visible_nuclear_sub_keeps_its_strength_only_while_observed() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 144,
+        width: 30,
+        height: 30,
+        chunk: 1,
+        plots: vec![plot(20, 9, "TERRAIN_COAST")],
+    }]);
+    let sub = StateUnit {
+        id: 22020176,
+        player: 1,
+        kind: "UNIT_RH_AI_NUCLEAR_SUB".to_string(),
+        class: Some("PROMOTION_CLASS_NAVAL_RAIDER".to_string()),
+        x: 20,
+        y: 9,
+        combat: 80.0,
+        ranged: 85.0,
+        moves: 5.0,
+        hp: 88.0,
+        ..StateUnit::default()
+    };
+    let mut state = StateSnapshot {
+        turn: 144,
+        rivals: vec![StateRival {
+            player: 1,
+            civ: "CIVILIZATION_ROME".to_string(),
+            at_war: true,
+            units: vec![sub],
+            ..StateRival::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 650, 0);
+    for (turn, hp) in [(144, 88), (145, 63)] {
+        if turn > state.turn {
+            state.turn = turn;
+            state.rivals[0].units[0].hp = f64::from(hp);
+            mirror.sync(&snapshot, &state, 0);
+        }
+        let uid = mirror.foreign_uid_of[&22020176];
+        let observed = &mirror.game.units[&uid];
+        assert_eq!(observed.kind.as_str(), "nuclear_submarine");
+        assert_eq!(observed.hp, hp);
+        assert_ne!(observed.owner, 0);
+        assert!(mirror.game.unit_visible_to(uid, 0));
+        let profile = &mirror.game.rules.units[observed.kind];
+        assert_eq!((profile.strength, profile.ranged_strength), (80.0, 85.0));
+        assert!(!mirror
+            .unmapped
+            .iter()
+            .any(|s| s == "UNIT_RH_AI_NUCLEAR_SUB"));
+    }
+    state.turn += 1;
+    state.rivals[0].units.clear();
+    mirror.sync(&snapshot, &state, 0);
+    assert!(!mirror.foreign_uid_of.contains_key(&22020176));
+    assert!(!mirror
+        .game
+        .units
+        .values()
+        .any(|u| u.kind == "nuclear_submarine"));
+}
+
+#[test]
+fn rhai_bombers_resolve_to_their_own_combat_profiles() {
+    let rules = crate::rules::Rules::embedded();
+    for (host, expected, stats) in [
+        ("UNIT_RH_NUCLEAR_BOMBER", "bomber", (85.0, 110.0)),
+        ("UNIT_RH_NUCLEAR_JET_BOMBER", "jet_bomber", (90.0, 120.0)),
+    ] {
+        assert_eq!(
+            resolved_civvis_unit_name(&rules, host).as_deref(),
+            Some(expected)
+        );
+        let profile = &rules.units[expected];
+        assert_eq!((profile.strength, profile.bombard_strength), stats);
+    }
+    assert!(resolved_civvis_unit_name(&rules, "UNIT_RH_UNKNOWN").is_none());
+}
+
 #[test]
 fn a_seated_but_cityless_minors_ground_is_still_blocked() {
     // Borders are visible before centres are: a city-state's territory can

@@ -1,0 +1,66 @@
+-- Test the installed observer with the Firaxis report and growth interfaces.
+local root = assert(arg[0]:match("^(.*[/\\])"))
+local file = assert(io.open(root .. "cpl_conduct.lua", "r"))
+local conduct = assert((loadstring or load)(file:read("*a") .. "\nreturn CplConduct"))()
+file:close()
+local messages, callback, turn = {}, nil, 1
+local function constant(value) return function() return value end end
+local function record(line) messages[line] = true end
+Game = {GetCurrentGameTurn=function() return turn end}
+Events = {TurnBegin={Add=function(read) callback=read end}}
+local city = {
+    GetX=constant(12), GetY=constant(19), GetOriginalOwner=constant(8), GetOwner=constant(8),
+    GetGrowth=constant({GetHousing=constant(7), GetHousingFromWater=constant(6)})
+}
+local player = {
+    GetID=constant(0), GetTeam=constant(0),
+    GetCities=constant({GetCapitalCity=constant(city)}),
+    GetTreasury=constant({GetGoldYield=constant(4), GetTotalMaintenance=constant(5)})
+}
+PlayerManager = {GetAliveMajors=constant({player})}
+Players = {[0]=player, [1]={GetTeam=constant(1),IsAlive=constant(true)}}
+PlayerConfigurations = {[8]={GetCivilizationTypeName=constant("CIVILIZATION_GENEVA")}}
+Cities = {GetCityInPlot=function(x, y) assert(x==12 and y==19) return city end}
+DealItemTypes = {GOLD=7}
+DealItemSubTypes = {NONE=-1}
+local payer = 1
+local payment = {GetEnactedTurn=constant(2), GetDuration=constant(2), GetAmount=constant(3)}
+local deal = {FindItemsByType=function(_, kind, sub, source)
+    assert(kind==7 and sub==-1)
+    if source==payer then return {payment} end
+end}
+DealManager = {GetPlayerDeals=function(a, b) assert(a==0 and b==1) return {deal} end}
+conduct.watch({[8]=city}, 2, record)
+callback()
+assert(next(messages)==nil)
+turn=2
+callback()
+assert(messages["CPLHOLD 2 CIVILIZATION_GENEVA=8"] and messages["CPLFUNDS 2 1 1"])
+assert(messages["CPLHOME 2 0 12,19 6 7"] and messages["CPLNET 2 0 incoming"])
+turn=3
+city.GetOwner=constant(0)
+payer=0
+callback()
+assert(messages["CPLHOLD 3 CIVILIZATION_GENEVA=0"])
+assert(not messages["CPLNET 3 0 outgoing"])
+Players[1].GetTeam=constant(0)
+callback()
+assert(messages["CPLNET 3 0 outgoing"])
+turn=4
+Cities.GetCityInPlot=constant(nil)
+callback()
+assert(messages["CPLHOLD 4 CIVILIZATION_GENEVA=empty"])
+assert(not messages["CPLNET 4 0 outgoing"] and not messages["CPLHOME 4 0 12,19 6 7"])
+turn=5
+Cities.GetCityInPlot=constant(city)
+city.GetOriginalOwner=constant(9)
+payment.GetDuration=constant(0)
+callback()
+assert(messages["CPLHOLD 5 CIVILIZATION_GENEVA=replaced"] and not messages["CPLNET 5 0 outgoing"])
+turn=6
+player.GetTreasury=nil
+city.GetOriginalOwner=nil
+callback()
+assert(messages["CPLHOLD 6 CIVILIZATION_GENEVA=unknown"] and messages["CPLNET 6 0 unknown"])
+assert(messages["CPLFUNDS 6 0 1"])
+print("CPL conduct observer passed")
