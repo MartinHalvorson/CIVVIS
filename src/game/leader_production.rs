@@ -14,8 +14,8 @@ use super::*;
 enum LeaderProduction {
     /// Great Turkish Bombard: +50% toward siege units.
     Ottomans,
-    /// Ta-Seti: +30% toward ranged land units. Amanitore: +20% toward
-    /// districts, and +20% more with a Nubian Pyramid beside the City Center.
+    /// Ta-Seti: +30% toward ranged units, including ships in BBG. Amanitore
+    /// gains +20% toward districts and a further +20% with a Nubian Pyramid.
     Nubia,
     /// Harald Hardrada: +50% toward naval melee units.
     Hardrada,
@@ -207,17 +207,34 @@ impl Game {
                     (LeaderProduction::Ottomans, "siege")
                     | (LeaderProduction::Hardrada, "naval_melee") => 50.0,
                     (LeaderProduction::Nubia, "ranged") => 30.0,
+                    (LeaderProduction::Nubia, "naval_ranged")
+                        if self.base_ruleset.uses_bbg() && self.unit_era(unit) <= 7 =>
+                    {
+                        // BBG's eight production modifiers cover Ancient through Information.
+                        30.0
+                    }
                     _ => 0.0,
                 }
             }
             Item::District { district, pos } => match row {
                 LeaderProduction::Nubia => {
-                    let pyramid = self.nbrs(city.pos).into_iter().any(|beside| {
-                        self.map.get(beside).is_some_and(|tile| {
-                            tile.improvement == Some(crate::name!("nubian_pyramid"))
+                    let pyramid = crate::name!("nubian_pyramid");
+                    let bonus = if self.base_ruleset.uses_bbg() {
+                        // The improvement grants the bonus to its own city.
+                        city.owned_tiles.iter().any(|pos| {
+                            let tile = &self.map.tiles[pos];
+                            tile.improvement == Some(pyramid)
+                                && !tile.pillaged
+                                && tile.owner_city == Some(city.id)
                         })
-                    });
-                    if pyramid {
+                    } else {
+                        self.nbrs(city.pos).into_iter().any(|beside| {
+                            self.map
+                                .get(beside)
+                                .is_some_and(|tile| tile.improvement == Some(pyramid))
+                        })
+                    };
+                    if bonus {
                         40.0
                     } else {
                         20.0

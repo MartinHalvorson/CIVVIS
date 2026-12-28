@@ -81,6 +81,9 @@
   "Norway": {
     "note": "Knarr: +50% Production toward Holy Sites. Units can cross Ocean with Shipbuilding, and pay no extra Movement to embark or land. Naval melee units heal in neutral waters.\nThunderbolt of the North: +50% Production toward naval melee units, and all of them can raid the coast."
   },
+  "Nubia": {
+    "note": "Ta-Seti: +30% Production toward land and naval ranged units, which earn 50% more experience. A Mine pays +1 Production on a strategic resource and +2 Gold on a bonus or luxury one.\nKandake of Meroë: +20% Production toward districts, or +40% in a city with a working Nubian Pyramid. The Pyramid earns +1 Production per adjacent Encampment or Aerodrome and +2 Gold and +1 Culture per adjacent Government Plaza or Diplomatic Quarter."
+  },
   "Ottomans": {
     "note": "Great Turkish Bombard: +50% Production toward siege units, which have +3 Combat Strength against districts. Conquered cities lose no citizens. A city the Ottomans did not found has +1 Amenity and +4 Loyalty a turn.\nGrand Vizier: A Governor nobody else has, Ibrahim. One more Governor title with Gunpowder."
   },
