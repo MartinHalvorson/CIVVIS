@@ -10105,9 +10105,6 @@ mod civilian_coordination;
 /// into it, stack with a summoned guard when they must. Opt-in gene
 /// `civilian-out-of-reach`. See `advanced/civilian_safety.rs`.
 mod civilian_safety;
-/// `planted-woods-feed-late-production`: see
-/// `advanced/planted_woods_feed_late_production.rs`.
-mod planted_woods_feed_late_production;
 /// Coastal city-site scoring genes: a Harbor-eligible coast baseline and a
 /// resource-aware version. See `advanced/coastal_sites.rs`.
 mod coastal_sites;
@@ -10124,6 +10121,9 @@ mod culture_defensive_research;
 /// Two Deity habits: chase eurekas with Builders and with the production
 /// queue. Two opt-in genes; see `advanced/deity_habits.rs`.
 mod deity_habits;
+/// `planted-woods-feed-late-production`: see
+/// `advanced/planted_woods_feed_late_production.rs`.
+mod planted_woods_feed_late_production;
 /// `science-ladder-takes-the-merchant-republic`: a Science aim on Monarchy or
 /// Theocracy climbs to Exploration first. See
 /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
