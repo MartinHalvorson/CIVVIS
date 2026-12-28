@@ -24,7 +24,7 @@ class LeagueLobby(unittest.TestCase):
         if '<option value="fair4">' in app:
             options["difficulty"].append("fair4")
         program = "const choices = " + json.dumps(options) + ";\n"
-        for name in ("setupDifficulty", "syncChallengeOption", "readSetting", "readOptionalWholeSetting", "readVictorySetting",
+        for name in ("setupDifficulty", "applyQueuedDifficulty", "syncChallengeOption", "readSetting", "readOptionalWholeSetting", "readVictorySetting",
                      "worldSetupInputError", "selectedSimulationSettings", "newSimulationPayload",
                      "startPresetGame"):
             start = setup.index(f"function {name}(")
@@ -124,6 +124,12 @@ assert.equal(setupDifficulty("prince", [null,0,0,0,0,0,0,1], 8, false), "prince"
 assert.equal(setupDifficulty("prince", [2,0], 2, false), "prince");
 assert.equal(setupDifficulty("settler", [0,0], 2, false), "settler");
 field("difficulty").value = "fair4";
+applyQueuedDifficulty({players: 2}, false);
+assert.equal(field("difficulty").value, "fair4");
+applyQueuedDifficulty({players: 2, difficulty: "prince", seat_cheat_levels: [null, 1]}, false);
+assert.equal(field("difficulty").value, "prince");
+applyQueuedDifficulty({players: 2, difficulty: "prince", seat_cheat_levels: [0, 0]}, true);
+assert.equal(field("difficulty").value, "fair4");
 syncChallengeOption(true);
 assert.equal(field("difficulty").value, "prince");
 const fair = field("difficulty").options.find(o => o.value === "fair4");

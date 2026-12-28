@@ -328,6 +328,13 @@ function setupDifficulty(rung, levels, players, spectate) {
     if (levels[seat] !== 0) return rung;
   return "fair4";
 }
+// A cached engine can describe the queued map without its handicap. In
+// that case retain the setting just read from the active world's seats.
+function applyQueuedDifficulty(settings, spectate) {
+  if (!settings.difficulty) return;
+  document.getElementById("difficulty").value = setupDifficulty(
+    settings.difficulty, settings.seat_cheat_levels, settings.players, spectate);
+}
 function syncChallengeOption(civ6) {
   // The external game has its own setup. Never send it a simulator option.
   const select = document.getElementById("difficulty");
@@ -531,9 +538,7 @@ function applyQueuedSimulationSettings(settings) {
   // the queued assignment is read back as the rule that would produce it.
   syncTeams();
   document.getElementById("teams").value = teamRuleFromArray(settings.teams);
-  if (settings.difficulty || readSetting("difficulty") === "fair4")
-    document.getElementById("difficulty").value = setupDifficulty(
-      settings.difficulty || "prince", settings.seat_cheat_levels, settings.players, SPEC);
+  applyQueuedDifficulty(settings, SPEC);
   if (!tactics) {
     document.getElementById("maptype").value = settings.map;
     if (settings.shape) document.getElementById("mapshape").value = settings.shape;
