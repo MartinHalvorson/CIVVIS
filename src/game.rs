@@ -14816,6 +14816,11 @@ impl Game {
             let power = UnitPowerTable::get(&self.rules);
             // `unit_unembarked_strength` is the attack-side value.
             s -= self.government_attack_strength(u);
+            // BBG 7.5.1 dlc_vikings.sql puts ATTACKING_REQUIREMENT_SET
+            // on SPEAR_OF_FIONN_ADJUST_COMBAT_STRENGTH.
+            if self.base_ruleset.uses_bbg() {
+                s -= self.fionn_strength(u);
+            }
             s += self.belief_defense_strength(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
@@ -15660,13 +15665,22 @@ impl Game {
             return Err("invalid swap".into());
         }
         // What a charge finds on the other tile has to leave with the other party.
+        // A foreign unit there keeps everybody off but a Trader's company and the
+        // other faith layer, as in `can_stop`: a levied soldier may stand on its
+        // city-state's Builder, and nobody else may take that place.
+        let religious = |kind: Name| self.rules.units[kind].class == "religious";
         let staying = |at: Pos, leaving: &[u32], arriving: &[u32]| {
             self.unit_ids_at(at).iter().any(|stays| {
-                let kind = self.units[stays].kind;
+                let (kind, foreign) = (self.units[stays].kind, self.units[stays].owner != pid);
                 !leaving.contains(stays)
-                    && arriving
-                        .iter()
-                        .any(|id| self.shares_stacking_layer(self.units[id].kind, kind))
+                    && arriving.iter().any(|id| {
+                        let comes = self.units[id].kind;
+                        if foreign {
+                            kind != "trader" && religious(kind) == religious(comes)
+                        } else {
+                            self.shares_stacking_layer(comes, kind)
+                        }
+                    })
             })
         };
         if staying(to, &parties[1].0, &parties[0].0) || staying(from, &parties[0].0, &parties[1].0)

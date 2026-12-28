@@ -54,7 +54,14 @@ same conquest. The reviewer counts signals separately from captures and
 uses the identity log to distinguish captures and other transfers.
 
 `Governors.csv` shows assignments. A governor can go straight to a new
-city without a separate departure row. Amani's five-turn restriction
+city without a separate departure row. Two leaders can play the same
+civilization. The host pairs each assignment with a player number, includes
+that number in suzerainty changes and records Amani's city, establishment
+and influence at each turn boundary. The reviewer checks those players
+against the draft. Missing callbacks, unmatched records and older games
+with ambiguous Amani or Victor assignments need review.
+
+Amani's five-turn restriction
 depends on the player losing suzerainty as a consequence of a voluntary
 move. The observer records within-turn changes from governor and influence
 events as well as turn-start readings. A loss or insufficient evidence
@@ -97,12 +104,26 @@ disables the duration option for the gold deal item, verifies the loaded
 database and checks actual deals. A recurring gold item under this policy
 holds the result for review. Other deal terms keep their usual durations.
 
-**Observed limitation.** In two full-length practice runs Firaxis used
-30-turn gold payments to buy resources despite loading
-`DealItems.AllowDurationTrade = 0` for gold. In one run the first such deal
-occurred on turn 113. Use the default monitored policy for the league's
-income rule. Keep the stricter experiment separate even if neither side
-ever shows negative income.
+### CIVVIS luxury offers
+
+The private game marks both teams with the same
+`CIVVIS_CPL_UNASSISTED` database setting. In these games the CIVVIS
+luxury buyer first tries to exchange spare copies. If it needs Gold,
+it offers a lump sum equal to its usual 30 payments. An opening bid of
+two per turn becomes 60 now. The buyer checks the host's cap and the
+actual amount and duration, reserves 60 Gold, and deducts outstanding
+offers from the available balance. It skips an unaffordable offer. This
+is a choice of trading strategy for private practice. Ordinary games
+keep their per-turn offers. The host continues checking the actual deals
+on both sides, including trades initiated by the underlying AI.
+
+**Observed limitation.** The gold item’s duration flag alone did not
+prevent recurring payments. In two private games before this change,
+all 34 recurring offers that became deals came from CIVVIS seats and
+matched the luxury buyer’s two-to-eight Gold bids over 30 turns. The
+first such purchase in one game was on turn 113. Keep the original
+games under review. Use the monitored policy for the league income
+rule and keep stricter experiments separate.
 
 ## Opening housing
 
@@ -114,3 +135,36 @@ without fresh water. Both Mayab leaders ignore water for housing, so the
 practice check uses their four starting housing including the Palace and
 the BBG capital modifier. These thresholds are the lab’s interpretation
 of full housing, subject to a league ruling.
+
+## Combat stacks on a recorded decision board
+
+The [Premier League rules on unit stacking](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
+require a player in active combat to separate units of the same category
+at the beginning of the turn. Making room cannot include attacking. Check
+the exceptions for responding to an attack, and the deletion or relobby
+procedure when units cannot separate.
+
+To find turns to inspect in a private practice recording, use one native
+seat's events, or the exchanges saved by a verified Workshop trial with
+`--save-benchmark`. Use `--no-wrap-x` on a map without east-west wrapping.
+
+```sh
+python3 -m tools.civ6_control.cpl_stacks --events run/events.jsonl.gz --wrap-x
+python3 -m tools.civ6_control.cpl_stacks --trial private/game.jsonl.gz --wrap-x
+```
+
+Each seat contributes one opening per observed turn, regardless of replans.
+`threatened` counts openings when an enemy land or naval unit is in sight
+within three hexes of an owned City Center, completed Encampment or Harbor,
+including their replacements. The reviewer checks that same radius around
+each threatened site for groups of land, naval, support or religious units.
+`on_site` distinguishes units at the facility itself. Units without a
+recognized class can escape detection. Check `unclassified_own_combat`
+for unmatched combat units. No other seat's observations fill gaps in sight.
+
+`still_together` reports whether two or more of the original units still
+share the original tile on the last later board of that turn. A null value
+means there was no second look. A unit might have died or left sight. Check
+the turn save and action order before drawing conclusions. The first board
+can come after a player has acted, and neither board can establish intent,
+which opponent moved first or whether a stack persisted to the end.
