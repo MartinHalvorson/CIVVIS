@@ -652,6 +652,35 @@ impl AdvancedAi {
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
             (GrandStrategy::Science, "industrial_zone") => 150.0,
             (GrandStrategy::Religion, "holy_site") => 210.0,
+            // Once a Religion seat has established a core Holy Site base,
+            // keep Campuses and Industrial Zones competitive so it does
+            // not fall an era behind on science and production and get
+            // rolled by rival armies before its Apostles finish the map.
+            (GrandStrategy::Religion, "campus")
+                if self.plays_planning_rules()
+                    && g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|c| {
+                            g.city_has_district_family(&g.cities[c], crate::name!("holy_site"))
+                        })
+                        .count()
+                        >= 2 =>
+            {
+                140.0
+            }
+            (GrandStrategy::Religion, "industrial_zone")
+                if self.plays_planning_rules()
+                    && !core_capped
+                    && g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|c| {
+                            g.city_has_district_family(&g.cities[c], crate::name!("holy_site"))
+                        })
+                        .count()
+                        >= 2 =>
+            {
+                130.0
+            }
             (GrandStrategy::Culture, "theater_square") => 850.0,
             (GrandStrategy::Culture, "preserve") => 210.0,
             (GrandStrategy::Diplomacy, "diplomatic_quarter") => 360.0,
