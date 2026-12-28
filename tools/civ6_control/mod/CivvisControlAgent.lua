@@ -32486,21 +32486,28 @@ end;
 -- plot. UnitPanel.lua:416 checks for a partner on the same tile.
 -- Wait for this exact pair at the submitted destination, even if a
 -- move event drops the tower's watch at an intermediate step.
-CivvisQueue.siegeLinkState = function(pid, unit, wait)
+CivvisQueue.partnerState = function(pid, unit, wait)
 	return try(function()
-		local person = CivvisSolo.person();
-		if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
-				or type(person) ~= "number" or person < 0 or person == pid
-				or UI.HasSentTurnComplete() ~= false then return "closed"; end
+		if wait.merge then
+			if Game.GetCurrentGameTurn() ~= wait.turn or not CivvisFrames.activeRival(pid) then return "closed"; end
+			if unitTypeName(unit) ~= wait.kind or unit:GetX() ~= wait.fromX or unit:GetY() ~= wait.fromY then
+				return "changed";
+			end
+		else
+			local person = CivvisSolo.person();
+			if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
+					or type(person) ~= "number" or person < 0 or person == pid
+					or UI.HasSentTurnComplete() ~= false then return "closed"; end
+		end
 		local partner = liveUnit(pid, wait.id);
 		if not partner or unitTypeName(partner) ~= wait.kind then return "missing"; end
-		if unit:GetX() == wait.x and unit:GetY() == wait.y
-				and partner:GetX() == wait.x and partner:GetY() == wait.y then return "ready"; end
+		if partner:GetX() ~= wait.x or partner:GetY() ~= wait.y then return "wait"; end
+		if wait.merge or (unit:GetX() == wait.x and unit:GetY() == wait.y) then return "ready"; end
 		return "wait";
 	end, "unknown");
 end;
 
-CivvisQueue.siegeLinkWait = function(pid, row)
+CivvisQueue.partnerWait = function(pid, turn, row)
 	if cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true or tonumber(row.x) ~= pid then return nil; end
 	return try(function()
 		local id = tonumber(row.y);
@@ -32508,11 +32515,25 @@ CivvisQueue.siegeLinkWait = function(pid, row)
 		local to = walk and walk.expect;
 		if not to or to.capped or walk.opening_verb ~= "MOVE_TO" or #walk.rows > 0
 				or CivvisQueue.departing[id] ~= true then return nil; end
-		local kind = unitTypeName(liveUnit(pid, id));
-		if kind ~= "UNIT_BATTERING_RAM" and kind ~= "UNIT_SIEGE_TOWER" then return nil; end
+		local partner = liveUnit(pid, id);
 		local unit = liveUnit(pid, tonumber(row.subject));
+		if not partner or not unit then return nil; end
+		local kind = unitTypeName(partner);
 		local wait = { id = id, kind = kind, x = to.x, y = to.y };
-		if CivvisQueue.siegeLinkState(pid, unit, wait) ~= "wait" then return nil; end
+		-- Dec 25 campaign T145. One Ironclad requests a Fleet while
+		-- its twin is walking to the adjacent tile. Keep the exact pair
+		-- and the original command. A merge never orders its own walk.
+		if row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY" then
+			local x, y = unit:GetX(), unit:GetY();
+			if kind == "?" or kind ~= unitTypeName(unit)
+					or Map.GetPlotDistance(x, y, partner:GetX(), partner:GetY()) <= 1
+					or Map.GetPlotDistance(x, y, to.x, to.y) ~= 1 then return nil; end
+			wait.merge, wait.turn, wait.fromX, wait.fromY = true, turn, x, y;
+			if CivvisQueue.partnerState(pid, unit, wait) == "wait" then return wait; end
+			return nil;
+		end
+		if kind ~= "UNIT_BATTERING_RAM" and kind ~= "UNIT_SIEGE_TOWER" then return nil; end
+		if CivvisQueue.partnerState(pid, unit, wait) ~= "wait" then return nil; end
 		local x, y = unit:GetX(), unit:GetY();
 		if x == to.x and y == to.y then return wait; end
 		for _, swap in pairs(CivvisQueue.pending) do
@@ -33073,12 +33094,13 @@ CivvisQueue.drain = function(player, pid, turn)
 				end
 				-- The link is this unit's first order. Recheck while paced.
 				-- applyOrder still calls CanStartCommand with the original partner.
-				if ready and entry.siege_link and entry.next == 1 then
-					local status = CivvisQueue.siegeLinkState(pid, unit, entry.siege_link);
+				if ready and entry.partner_wait and entry.next == 1 then
+					local status = CivvisQueue.partnerState(pid, unit, entry.partner_wait);
 					if status ~= "ready" then
 						if status ~= "wait" or entry.wait >= grace then
 							local why = status == "wait" and "timeout" or status;
-							CivvisQueue.refuseRest(subject, entry, "queue_siege_link_" .. why);
+							local prefix = entry.partner_wait.merge and "queue_merge_" or "queue_siege_link_";
+							CivvisQueue.refuseRest(subject, entry, prefix .. why);
 						end
 						ready = false;
 					end
@@ -37142,7 +37164,7 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] and not (visits and row.kind == "delegation") and not CivvisTrade.sessionOrder(row) then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
-			local departureWait, sentryWake, exchange, healBeforeWalk, siegeLink;
+			local departureWait, sentryWake, exchange, healBeforeWalk, partnerWait;
 			local hold = isUnit and CivvisBoard.civilianHoldReason(row);
 			if queueOn and isUnit and firstRun[subject] == nil and not hold then
 				if reciprocalFirsts ~= nil then
@@ -37154,8 +37176,8 @@ local function applyOrders(player, pid, turn, rows)
 						or CivvisQueue.approachWait(player, pid, row, rows, index, ordered, turn);
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
-					elseif row.verb == "ENTER_FORMATION" then
-						siegeLink = CivvisQueue.siegeLinkWait(pid, row);
+					elseif row.verb == "ENTER_FORMATION" or row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY" then
+						partnerWait = CivvisQueue.partnerWait(pid, turn, row);
 					elseif movingGurus and departureWait == nil and row.verb == "MOVE_TO" then
 						healBeforeWalk = CivvisQueue.healBeforeWalk(pid, subject, rows, index, movingGurus);
 					end
@@ -37205,14 +37227,14 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.pending[subject].paced_first = true;
 				firstRun[subject] = {};
 				emit("queue_guru_wait", { turn = turn, unit = subject });
-			elseif sentryWake ~= nil or siegeLink ~= nil then
+			elseif sentryWake ~= nil or partnerWait ~= nil then
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.pending[subject].sentry_wake = sentryWake;
-				CivvisQueue.pending[subject].siege_link = siegeLink;
-				if siegeLink then
-					emit("queue_siege_link_wait", { turn = turn, unit = subject,
-						partner = siegeLink.id, at = { siegeLink.x, siegeLink.y } });
+				CivvisQueue.pending[subject].partner_wait = partnerWait;
+				if partnerWait then
+					emit(partnerWait.merge and "queue_merge_wait" or "queue_siege_link_wait", { turn = turn, unit = subject,
+						partner = partnerWait.id, at = { partnerWait.x, partnerWait.y } });
 				end
 				-- Like a paced first order, a final refusal invalidates its tail.
 				CivvisQueue.pending[subject].paced_first = true;
