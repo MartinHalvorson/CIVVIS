@@ -1,5 +1,6 @@
 use super::*;
 use crate::doctrine::{build, position};
+use crate::game::expected_damage;
 use crate::hex;
 
 fn open_field() -> Game {
@@ -2958,4 +2959,129 @@ fn a_frozen_rival_still_swims_the_bay() {
             .any(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile))),
         "{stood:?}"
     );
+}
+
+fn league_front(rules: crate::setup::BaseRuleset) -> Game {
+    use crate::game::GameOptions;
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset: rules,
+        barbarians: false,
+        ..GameOptions::new(2, 36, 22, 4_175, 300, 0)
+    });
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    for tile in g.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("grassland");
+    }
+    g.map.clear_rivers();
+    g.found_city_for(0, (2, 8), None);
+    g.found_city_for(1, (22, 8), None);
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.current = 0;
+    g
+}
+
+#[test]
+fn league_danger_and_return_fire_use_the_blow_that_will_land() {
+    use crate::setup::BaseRuleset::{Bbg, Civ6, CplPractice};
+    for rules in [Civ6, Bbg, CplPractice] {
+        let base = league_front(rules);
+        for (kind, ranged) in [("warrior", false), ("archer", true)] {
+            let mut g = base.clone();
+            let from = (15, 8);
+            let target = (16, 8);
+            let unit = g.spawn_test_unit(kind, 0, from);
+            let guard = g.spawn_test_unit("warrior", 1, target);
+            let preview = g.combat_forecast(0, unit, target, ranged).unwrap();
+            let att = preview.attacker_strength;
+            let def = preview.defender_strength;
+            let mut candidate = Candidate {
+                shooter: 0,
+                target: 0,
+                from,
+                ranged,
+                att,
+                def_base: def,
+                host: None,
+                kill_only: false,
+            };
+            let mut field = DangerField::new(&g, 1);
+            let dealt = candidate.damage_on(&g, def);
+            let back = candidate.return_on(&g, def);
+            assert_eq!(field.danger(target, guard), dealt);
+            let upper = field.upper_danger(target, guard);
+            let action = if ranged {
+                Action::Ranged { unit, target }
+            } else {
+                Action::Attack { unit, target }
+            };
+            let floor = melee_health_floor(&g, 0, &action);
+            g.apply(0, &action).unwrap();
+            if rules.uses_bbg() {
+                assert_eq!(dealt, preview.damage_dealt.round());
+                assert_eq!(upper, dealt);
+                assert_eq!(dealt, f64::from(100 - g.units[&guard].hp));
+                if !ranged {
+                    assert_eq!(back, f64::from(100 - g.units[&unit].hp));
+                    assert_eq!(floor, Some((unit, g.units[&unit].hp)));
+                }
+            } else {
+                assert_eq!(dealt, expected_damage(att, def));
+                assert_eq!(back, expected_damage(def, att));
+                assert_eq!(upper, (dealt * crate::game::BLOW_HIGH_SHARE).ceil());
+                assert!(upper > dealt);
+            }
+            candidate.host = Some((7.0, 13.0));
+            assert_eq!(candidate.damage_on(&g, def), 7.0);
+            assert_eq!(candidate.return_on(&g, def), 13.0);
+        }
+    }
+}
+
+#[test]
+fn league_breach_and_finish_bounds_are_not_stock_rolls() {
+    use crate::ai::advanced::open_city_objective::open_city_take_turns;
+    use crate::setup::BaseRuleset::{Bbg, Civ6, CplPractice};
+    for rules in [Civ6, Bbg, CplPractice] {
+        let g = league_front(rules);
+        let take = |attack, hp| open_city_take_turns(&g, &[(attack, 100, 1)], 20.0, hp, 1);
+        if rules.uses_bbg() {
+            assert_eq!((g.combat_roll_min(), g.combat_roll_max()), (1.0, 1.0));
+            assert_eq!(take(20.0, 30), Some(1));
+            assert_eq!(take(20.0, 31), None);
+            assert_eq!(take(90.0, 200), Some(1));
+            assert_eq!(g.expected_damage(90.0, 20.0), 100.0);
+        } else {
+            assert_eq!(g.combat_roll_min(), crate::game::BLOW_LOW_SHARE);
+            assert_eq!(g.combat_roll_max(), crate::game::BLOW_HIGH_SHARE);
+            assert_eq!(take(20.0, 30), None);
+            assert_eq!(take(90.0, 200), None);
+        }
+    }
+}
+
+#[test]
+fn league_apostles_read_the_same_exchange_before_moving_and_attacking() {
+    use crate::setup::BaseRuleset::{Bbg, CplPractice};
+    for rules in [Bbg, CplPractice] {
+        let mut g = league_front(rules);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".into());
+        g.players[1].religion = Some("B".into());
+        let target = (16, 8);
+        let unit = g.spawn_test_unit("apostle", 0, (15, 8));
+        let guard = g.spawn_test_unit("apostle", 1, target);
+        let read = g.theological_exchange_preview(unit, target).unwrap();
+        assert_eq!(
+            g.theological_exchange_preview_with_defender_at(unit, guard, target),
+            Some(read)
+        );
+        g.apply(0, &Action::TheologicalAttack { unit, target })
+            .unwrap();
+        assert_eq!(read.0, f64::from(100 - g.units[&guard].hp));
+        assert_eq!(read.1, f64::from(100 - g.units[&unit].hp));
+    }
 }

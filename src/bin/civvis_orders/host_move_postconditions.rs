@@ -45,7 +45,7 @@ pub(super) fn observed_endpoint(
     })
 }
 
-pub(super) const ARRIVAL_KINDS: &[&str] = &["orders_peek_wake", "host_move"];
+pub(super) const ARRIVAL_KINDS: &[&str] = &["orders_peek_wake", "orders_dispatch", "host_move"];
 
 type Endpoint = (u32, i64, (i32, i32));
 type RaidTile = (usize, u32, (i32, i32));
@@ -96,6 +96,7 @@ impl ArrivalLog {
             kind,
             "state"
                 | "orders_peek_wake"
+                | "orders_dispatch"
                 | "host_move"
                 | "move_refused"
                 | "order_refused"
@@ -145,8 +146,20 @@ impl ArrivalLog {
                 });
             return;
         }
-        if kind == "orders_peek_wake" {
+        if matches!(kind, "orders_peek_wake" | "orders_dispatch") {
             if let Some(frame) = value_u32(event, "frame") {
+                // A scheduled Solo poll can deliver a plan without a peek.
+                // This dates the response, not the arrival. Require a fresh
+                // answer for the same computer seat and observed board.
+                if kind == "orders_dispatch"
+                    && (!seat.computer
+                        || value_u32(event, "seen").unwrap_or(0) == 0
+                        || !self.state_frames.get(&(turn, frame)).is_some_and(|board| {
+                            board.generation == self.generation && same_seat(&board.seat, seat)
+                        }))
+                {
+                    return;
+                }
                 self.wakes.entry((turn, frame)).or_insert_with(|| Wake {
                     seat: seat.clone(),
                     generation: self.generation,

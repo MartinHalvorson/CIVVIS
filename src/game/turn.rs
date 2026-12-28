@@ -305,6 +305,7 @@ impl Game {
                             && u.attacks_left == attacks
                             && !u.moved
                             && !u.zoc_stopped
+                            && !u.escorted_zoc
                             && u.started_turn_in_zoc == started_in_zoc
                             && u.hp == new_hp
                             && u.fortify_turns == new_fortify
@@ -330,6 +331,7 @@ impl Game {
                 u.attacks_left = upd.attacks;
                 u.moved = false;
                 u.zoc_stopped = false;
+                u.escorted_zoc = false;
                 u.started_turn_in_zoc = upd.started_in_zoc;
                 u.hp = (u.hp + upd.heal).min(100);
                 u.fortify_turns = upd.new_fortify;

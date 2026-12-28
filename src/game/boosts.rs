@@ -889,10 +889,15 @@ impl Game {
             }
             self.players[pid].envoys_free +=
                 effects.get("free_envoys").copied().unwrap_or(0.0) as i64;
+            let hwarang = !technology
+                && node == "feudalism"
+                && self.league_seondeok(pid)
+                && !self.host_gives_to(pid);
             *self.players[pid]
                 .counters
                 .entry("district_governor_titles".to_string())
-                .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
+                .or_insert(0) +=
+                effects.get("governor_titles").copied().unwrap_or(0.0) as i64 + i64::from(hwarang);
             if technology {
                 if node == "castles" {
                     self.castles_bring_a_spy(pid);

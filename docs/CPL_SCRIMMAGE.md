@@ -66,6 +66,32 @@ The option selects `duel_no_religious_victory` and accepts only those
 three limits. It cannot change a team match. Check the resolved
 `lobby.victories` and starting positions with `--inspect-starts` first.
 
+### Isolate friendship
+
+[PPL Duel](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml#L439-L471) disables
+[declarations of friendship](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/sql/mph_diplomacy_no_fs.sql).
+A friendship prevents a declaration of war. In this engine it is also
+a prerequisite for an alliance. Use the same opponents, map, seed and
+deadline in both runs.
+
+```sh
+run_civvis_duel --duel-no-religious-victory 137 --duel-pacts on
+run_civvis_duel --duel-no-religious-victory 137 --duel-pacts off
+```
+
+With `off`, both seats are barred from signing friendships or alliances.
+They can still trade, declare war and make peace. The switch does not
+force war or reproduce all the preset's diplomacy and resource settings.
+It applies to duels only and can also be used without a deadline change.
+
+An explicit switch records `lobby.duel_pacts` and `games[].relations`.
+The referee counts turns observed before planning, how many were in
+contact, under a pact (including alliances), allied or at war, and the
+first turn observed at war (`null` if none). A change that begins and ends
+between samples can go uncounted. A forbidden pact seen at a sample or
+at game end invalidates the pair. Neither agent receives the counts.
+Omitting the switch preserves the regular rules and output.
+
 ## What gets checked
 
 By default both formats use Ancient starts, Online speed with the full 250-turn cap,
