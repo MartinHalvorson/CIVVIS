@@ -432,3 +432,55 @@ fn stacked_builders_religious_units_and_host_great_people_step_apart_safely() {
     assert_eq!(ai.step_stacked_soldiers_apart(&mut danger_g, 0), 0);
     assert_eq!(danger_g.units[&mobile].pos, danger_home);
 }
+
+/// An idle Great Person of the host shares the capital with a Settler: the
+/// Settler stays inside. A Builder steps out, but not into the sea and not
+/// where a Horseman four tiles off can take it.
+#[test]
+fn no_settler_steps_out_and_no_builder_steps_into_reach_or_the_sea() {
+    let (mut g, home) = board();
+    let settler = spawn(&mut g, "settler", 0, home);
+    g.great_person_plots.insert(home, 0);
+    assert_eq!(gene_on().step_stacked_soldiers_apart(&mut g, 0), 0);
+    assert_eq!(g.units[&settler].pos, home);
+
+    // Two Settlers, one of them out of movement: the other stays as well.
+    let (mut g, home) = board();
+    let tired = spawn(&mut g, "settler", 0, home);
+    g.units.get_mut(&tired).unwrap().moves_left = 0.0;
+    let fresh = spawn(&mut g, "settler", 0, home);
+    assert_eq!(gene_on().step_stacked_soldiers_apart(&mut g, 0), 0);
+    assert_eq!(g.units[&fresh].pos, home);
+
+    // One dry tile beside the capital, the sea on the other five.
+    let shore = |g: &mut Game, home: Pos, dry: Pos| {
+        for pos in g.nbrs(home) {
+            if pos != dry {
+                g.map.tiles.get_mut(&pos).unwrap().terrain = name!("coast");
+            }
+        }
+        g.players[0].techs.insert(name!("sailing"));
+        g.board_written();
+    };
+    let (mut g, home) = board();
+    let dry = at(11, 10);
+    shore(&mut g, home, dry);
+    let builder = spawn(&mut g, "builder", 0, home);
+    g.great_person_plots.insert(home, 0);
+    assert_eq!(gene_on().step_stacked_soldiers_apart(&mut g, 0), 1);
+    assert_eq!(g.units[&builder].pos, dry);
+
+    // The same shore with a Horseman four tiles from the dry tile.
+    let (mut g, home) = board();
+    shore(&mut g, home, dry);
+    war(&mut g, 0, 1);
+    let raider = spawn(&mut g, "horseman", 1, at(15, 10));
+    assert_eq!(g.wdist(g.units[&raider].pos, dry), 4);
+    assert!(g.threat_reach(raider).into_iter().any(|pos| pos == dry));
+    let builder = spawn(&mut g, "builder", 0, home);
+    g.great_person_plots.insert(home, 0);
+    let mut ai = gene_on();
+    ai.enable_live_settler_capture_lessons();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 0);
+    assert_eq!(g.units[&builder].pos, home);
+}
