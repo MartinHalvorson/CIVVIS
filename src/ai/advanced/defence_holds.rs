@@ -67,6 +67,7 @@ impl AdvancedAi {
                 .get(&cid)
                 .is_some_and(|city| g.city_max_wall_hp(city) == 0)
                 && self.post_peace_defense_hold_threat(g, pid).is_some())
+            || self.frontier_wall_still_wanted(g, pid, cid)
     }
 
     pub(super) fn defence_holds_under_fire(

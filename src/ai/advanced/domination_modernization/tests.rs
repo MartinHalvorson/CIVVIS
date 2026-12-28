@@ -127,7 +127,10 @@ fn native_duel_emergency_requires_a_fresh_breach_and_a_payable_local_host_quote(
             "income deficit" => g.players[0].gold_per_turn = -1.0,
             "upkeep" => g.players[0].gold = 125.0,
             "peace" => g.at_war.clear(),
-            "other setup" => g.victory_conditions.science = true,
+            "other setup" => {
+                g.victory_conditions.science = true;
+                ai.set_rival_rules_frozen();
+            }
             _ => unreachable!(),
         }
         let gold = g.players[0].gold;
@@ -141,6 +144,14 @@ fn native_duel_emergency_requires_a_fresh_breach_and_a_payable_local_host_quote(
             "{case}"
         );
     }
+
+    // Live planning seats spend the emergency ranged upgrade on general speeds
+    // and victory rules too.
+    let (mut g, mut ai, plan, units, _) = native_emergency_fixture();
+    g.game_speed = crate::setup::GameSpeed::Quick;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    assert!(ai.fund_native_duel_emergency_ranged_upgrade(&mut g, 0, &plan));
+    assert_eq!(g.units[&units[0]].kind, "crossbowman");
 }
 
 #[test]

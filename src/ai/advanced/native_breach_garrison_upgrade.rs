@@ -13,10 +13,11 @@ impl AdvancedAi {
         pid: usize,
         ordinary_floor: f64,
     ) -> bool {
+        let general = self.plays_planning_rules();
         if pid != crate::game::MIRRORED_SEAT
             || g.host_unit_facts.is_empty()
-            || g.difficulty != "deity"
-            || crate::mirror::modeled_major_player_count(g) != 6
+            || (!general
+                && (g.difficulty != "deity" || crate::mirror::modeled_major_player_count(g) != 6))
         {
             return false;
         }
@@ -78,7 +79,7 @@ impl AdvancedAi {
         };
         // An observed column from one warring major, not a global power ratio.
         // Preserve a potentially lethal shot from the garrison this turn.
-        let mut contacts = [(0_u8, false); 6];
+        let mut contacts: BTreeMap<usize, (u8, bool)> = BTreeMap::new();
         let range = g.unit_attack_range(uid);
         for pos in g.wdisk(center, OUTER_RING) {
             if !g.host_observed.contains(&pos) {
@@ -88,7 +89,7 @@ impl AdvancedAi {
             for &enemy_id in g.unit_ids_at(pos) {
                 let enemy = &g.units[&enemy_id];
                 if enemy.owner == pid
-                    || enemy.owner >= contacts.len()
+                    || (!general && enemy.owner >= 6)
                     || !g.is_at_war(pid, enemy.owner)
                     || g.is_embarked(enemy)
                 {
@@ -111,14 +112,14 @@ impl AdvancedAi {
                     return false;
                 }
                 if enemy.hp >= 35 && spec.strength.max(spec.ranged_attack_strength()) >= 35.0 {
-                    let (count, touching) = &mut contacts[enemy.owner];
+                    let (count, touching) = contacts.entry(enemy.owner).or_insert((0, false));
                     *count = count.saturating_add(1);
                     *touching |= distance <= 1;
                 }
             }
         }
         if !contacts
-            .into_iter()
+            .into_values()
             .any(|(count, touching)| count >= 2 && touching)
             || g.apply(pid, &Action::UpgradeUnit { unit: uid }).is_err()
         {

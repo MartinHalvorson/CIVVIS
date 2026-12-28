@@ -647,17 +647,149 @@ impl AdvancedAi {
             && (plan.strategy == GrandStrategy::Recovery
                 || plan.threatened_city == Some(cid)
                 || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4));
-        value
-            + if skip_host_competition {
-                0.0
-            } else {
-                host_competition_gpp_scores
-                    .into_iter()
-                    .map(|(kind, score)| {
-                        self.host_competition_score_value(g, pid, kind, score, turns)
-                    })
-                    .sum::<f64>()
+        let competition_bonus = if skip_host_competition {
+            0.0
+        } else {
+            host_competition_gpp_scores
+                .into_iter()
+                .map(|(kind, score)| self.host_competition_score_value(g, pid, kind, score, turns))
+                .sum::<f64>()
+        };
+        if self.plays_planning_rules()
+            && project == "theater_square_festival"
+            && competition_bonus <= 0.0
+        {
+            let homeless = Self::homeless_great_work_needs(g, pid);
+            if homeless[0] + homeless[1] + homeless[2] >= 2 {
+                return -10_000.0;
             }
+        }
+        value + competition_bonus
+    }
+
+    /// Count homeless Great Writers, Great Artists, and Great Musicians
+    /// (`[writing, art, music]`) that currently cannot activate for lack of
+    /// reachable Great Work slots.
+    pub(super) fn homeless_great_work_needs(g: &Game, pid: usize) -> [usize; 3] {
+        let player = &g.players[pid];
+        let mut needs = [0usize; 3];
+        for need in &player.live_great_person_activation_needs {
+            if need.required_great_work.is_some() {
+                continue;
+            }
+            match need.kind.as_str() {
+                "writer" => needs[0] += 1,
+                "artist" => needs[1] += 1,
+                "musician" => needs[2] += 1,
+                _ => {}
+            }
+        }
+        if needs == [0, 0, 0] && !player.gpp.is_empty() {
+            for (idx, (gp_kind, work_kind)) in [
+                ("writer", "writing"),
+                ("artist", "art"),
+                ("musician", "music"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let points = player.gpp.get(gp_kind).copied().unwrap_or(0.0);
+                if points > 0.0
+                    && points + f64::EPSILON >= g.gp_cost(pid, gp_kind)
+                    && !g.can_house_additional_great_work(pid, work_kind)
+                {
+                    needs[idx] += 1;
+                }
+            }
+        }
+        needs
+    }
+
+    /// How many Great Work slots `spec` opens that match an idle homeless Great
+    /// Writer, Artist, or Musician (`[writing, art, music]`), and whether
+    /// `building` is an intermediate Theater Square prerequisite rung needed to
+    /// unlock that homeless creator's slot building.
+    pub(super) fn homeless_great_work_building_match(
+        g: &Game,
+        building: Name,
+        spec: &crate::rules::BuildingSpec,
+        homeless: [usize; 3],
+    ) -> (usize, bool) {
+        if homeless[0] + homeless[1] + homeless[2] == 0 {
+            return (0, false);
+        }
+        let mut matching_slots = 0usize;
+        for (slot_kind, &count) in &spec.great_work_slots {
+            if count <= 0 {
+                continue;
+            }
+            let matches = match slot_kind.as_str() {
+                "writing" => homeless[0] > 0,
+                "art" | "religious_art" => homeless[1] > 0,
+                "music" => homeless[2] > 0,
+                "any" => true,
+                _ => false,
+            };
+            if matches {
+                matching_slots += count as usize;
+            }
+        }
+        let prereq = matching_slots == 0
+            && ((g.building_is_family(building, crate::name!("amphitheater"))
+                && (homeless[1] > 0 || homeless[2] > 0))
+                || (g.building_is_family(building, crate::name!("art_museum")) && homeless[2] > 0));
+        (matching_slots, prereq)
+    }
+
+    /// Strategic bonus for starting another Theater Square in `cid` when
+    /// homeless Great Writers, Artists, or Musicians are stranded because
+    /// existing Theater Squares have already built their slot buildings (or
+    /// multiple creators are waiting simultaneously).
+    pub(super) fn homeless_theater_square_bonus(g: &Game, pid: usize, cid: u32) -> f64 {
+        let homeless = Self::homeless_great_work_needs(g, pid);
+        let total = homeless[0] + homeless[1] + homeless[2];
+        if total == 0 {
+            return 0.0;
+        }
+        let mut queued_theaters = 0usize;
+        let mut existing_theater_has_room = false;
+        for other_cid in g.player_city_ids(pid) {
+            let other = &g.cities[&other_cid];
+            if other_cid != cid
+                && other.queue.iter().any(|item| {
+                    matches!(
+                        item,
+                        Item::District { district, .. }
+                            if g.district_family(*district) == crate::name!("theater_square")
+                    )
+                })
+            {
+                queued_theaters += 1;
+            }
+            if !g.city_has_district_family(other, crate::name!("theater_square")) {
+                continue;
+            }
+            let lacks_family = |family: Name| {
+                !other
+                    .buildings
+                    .iter()
+                    .any(|built| g.building_is_family(*built, family))
+            };
+            if (homeless[0] > 0 && lacks_family(crate::name!("amphitheater")))
+                || (homeless[1] > 0
+                    && lacks_family(crate::name!("art_museum"))
+                    && lacks_family(crate::name!("archaeological_museum")))
+                || (homeless[2] > 0
+                    && g.players[pid].techs.contains(&crate::name!("radio"))
+                    && lacks_family(crate::name!("broadcast_center")))
+            {
+                existing_theater_has_room = true;
+            }
+        }
+        if queued_theaters >= total || (existing_theater_has_room && total < 2) {
+            return 0.0;
+        }
+        520.0 + (total.saturating_sub(1).min(3) as f64) * 100.0
     }
 
     /// What Bread and Circuses is worth to `city`: the loyalty it saves there.
@@ -2712,6 +2844,163 @@ mod siege_role_and_walls_tests {
             frozen.production_value(&unwalled_g, 0, home, &walls, &recovery, &unwalled_counts),
             0.0,
             "frozen rival chair preserves legacy 0.0 unthreatened wall score"
+        );
+    }
+
+    #[test]
+    fn homeless_great_creators_lift_veto_drive_new_theaters_and_cap_festivals() {
+        let mut g = Game::new_full(2, 24, 16, 404_099, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        g.barb_naval_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+        }
+        let city_a = g.found_city_for(0, (6, 8), None);
+        let city_b = g.found_city_for(0, (12, 8), None);
+        g.found_city_for(1, (18, 8), None);
+        g.cities.get_mut(&city_a).unwrap().pop = 7;
+        g.cities.get_mut(&city_b).unwrap().pop = 7;
+        g.players[0].civics.extend([
+            crate::name!("drama_poetry"),
+            crate::name!("humanism"),
+            crate::name!("opera_ballet"),
+        ]);
+        g.players[0].techs.insert(crate::name!("radio"));
+
+        // City A has a completed Theater Square whose Amphitheater and Art
+        // Museum are already built (full). City B has no Theater Square yet.
+        let theater_pos = g
+            .wdisk(g.cities[&city_a].pos, 1)
+            .into_iter()
+            .find(|&p| p != g.cities[&city_a].pos)
+            .unwrap();
+        g.map.tiles.get_mut(&theater_pos).unwrap().district = Some(crate::name!("theater_square"));
+        g.cities
+            .get_mut(&city_a)
+            .unwrap()
+            .districts
+            .insert(crate::name!("theater_square"), theater_pos);
+        g.cities
+            .get_mut(&city_a)
+            .unwrap()
+            .buildings
+            .push(crate::name!("amphitheater"));
+        g.cities
+            .get_mut(&city_a)
+            .unwrap()
+            .buildings
+            .push(crate::name!("art_museum"));
+
+        let new_theater_pos = g
+            .wdisk(g.cities[&city_b].pos, 1)
+            .into_iter()
+            .find(|&p| p != g.cities[&city_b].pos)
+            .unwrap();
+        let new_theater = Item::District {
+            district: crate::name!("theater_square"),
+            pos: new_theater_pos,
+        };
+        let broadcast_center = Item::Building {
+            building: crate::name!("broadcast_center"),
+        };
+        let festival = Item::Project {
+            project: crate::name!("theater_square_festival"),
+        };
+        let recovery = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+
+        let sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let cult_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let culture_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        let counts = sci_ai.counts(&g, 0);
+
+        // Baseline: without homeless creators, a Science seat vetoes Broadcast Center,
+        // Recovery scores no homeless-creator bonus on a new Theater Square, and a
+        // Culture seat values Theater Square Festival positively.
+        assert_eq!(
+            sci_ai.production_value(&g, 0, city_a, &broadcast_center, &recovery, &counts),
+            -10_000.0
+        );
+        let baseline_theater =
+            sci_ai.production_value(&g, 0, city_b, &new_theater, &recovery, &counts);
+        let baseline_festival =
+            cult_ai.production_value(&g, 0, city_a, &festival, &culture_plan, &counts);
+        assert!(
+            baseline_festival > 0.0,
+            "Culture seat values Theater Square Festival without homeless creators (got {baseline_festival:.1})"
+        );
+
+        // Add two homeless creators (one Artist whose museum slots are full,
+        // and one Musician waiting for a Broadcast Center).
+        let need = |kind: &str| crate::game::LiveGreatPersonActivationNeed {
+            kind: kind.to_string(),
+            individual: None,
+            required_district: None,
+            required_missing_building: None,
+            required_great_work: None,
+        };
+        g.players[0]
+            .live_great_person_activation_needs
+            .extend([need("artist"), need("musician")]);
+
+        // 1. Non-Culture veto lifts for matching slot building and strongly values it.
+        let homeless_broadcast =
+            sci_ai.production_value(&g, 0, city_a, &broadcast_center, &recovery, &counts);
+        assert!(
+            homeless_broadcast > 0.0,
+            "homeless Musician must lift Science veto on Broadcast Center (got {homeless_broadcast:.1})"
+        );
+
+        // 2. City B without a Theater Square gains a strong bonus even in Recovery.
+        let homeless_theater =
+            sci_ai.production_value(&g, 0, city_b, &new_theater, &recovery, &counts);
+        assert!(
+            homeless_theater > baseline_theater + 5.0,
+            "full existing Theaters + homeless creators must drive new Theater Square in City B: {homeless_theater:.1} vs {baseline_theater:.1}"
+        );
+
+        // 3. Theater Square Festival is refused when 2+ creators are already homeless.
+        assert_eq!(
+            cult_ai.production_value(&g, 0, city_a, &festival, &culture_plan, &counts),
+            -10_000.0,
+            "refuse Theater Square Festival while 2+ Great Creators are already homeless"
+        );
+
+        // 4. Frozen rivals preserve legacy veto and scores.
+        let mut frozen_sci = sci_ai;
+        frozen_sci.set_rival_rules_frozen();
+        let mut frozen_cult = cult_ai;
+        frozen_cult.set_rival_rules_frozen();
+        assert_eq!(
+            frozen_sci.production_value(&g, 0, city_a, &broadcast_center, &recovery, &counts),
+            -10_000.0
+        );
+        assert_eq!(
+            frozen_sci.production_value(&g, 0, city_b, &new_theater, &recovery, &counts),
+            baseline_theater
+        );
+        assert_eq!(
+            frozen_cult.production_value(&g, 0, city_a, &festival, &culture_plan, &counts),
+            baseline_festival
         );
     }
 }

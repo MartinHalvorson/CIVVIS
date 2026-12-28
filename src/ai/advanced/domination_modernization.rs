@@ -5,6 +5,7 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 mod all_lane_return;
+pub(super) use all_lane_return::UpgradeReturnBill;
 
 /// The cards that cheapen an upgrade, the latest first. The middle one is the league's.
 const UPGRADE_CARDS: [&str; 3] = [
@@ -475,17 +476,19 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         let v = &g.victory_conditions;
+        let duel_profile = g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.diplomatic
+            && !v.religious
+            && crate::mirror::modeled_major_player_count(g) == 2;
+        let general = self.plays_planning_rules();
         if pid != crate::game::MIRRORED_SEAT
             || self.native_duel_emergency_upgrade_turn == Some(g.turn)
             || g.host_observed.is_empty()
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.diplomatic
-            || v.religious
-            || crate::mirror::modeled_major_player_count(g) != 2
+            || (!general && !duel_profile)
         {
             return false;
         }
@@ -498,8 +501,20 @@ impl AdvancedAi {
         let capital_column = self
             .native_capital_crossbow_watch(g, pid)
             .filter(|(_, threat)| match threat {
-                CapitalCrossbowThreat::Siege => g.is_at_war(pid, 1),
-                CapitalCrossbowThreat::FieldArmy => !g.is_at_war(pid, 1),
+                CapitalCrossbowThreat::Siege => {
+                    if general {
+                        g.at_war_with_a_major(pid)
+                    } else {
+                        g.is_at_war(pid, 1)
+                    }
+                }
+                CapitalCrossbowThreat::FieldArmy => {
+                    if general {
+                        !g.at_war_with_a_major(pid)
+                    } else {
+                        !g.is_at_war(pid, 1)
+                    }
+                }
                 CapitalCrossbowThreat::HoldBill => false,
             });
         if !wartime_plan && capital_column.is_none() {

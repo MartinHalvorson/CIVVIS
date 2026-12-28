@@ -1194,7 +1194,7 @@ impl AdvancedAi {
     }
 
     fn hasten_the_walls(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
-        if let Some((capital, turns)) = Self::native_duel_limes_window(g, now.pid) {
+        if let Some((capital, turns)) = self.native_duel_limes_window(g, now.pid) {
             deck.limes = Some(Limes::ForTheCapital);
             deck.lead_with("limes");
             think!(self.journal(), Policies, Detail, "Limes hastens the walls of {}", g.cities[&capital].name;

@@ -22,21 +22,23 @@ impl AdvancedAi {
         goal: &str,
     ) -> bool {
         let rules = &g.victory_conditions;
+        let general = self.plays_planning_rules();
         if !matches!(
             goal,
             "shipbuilding" | "celestial_navigation" | "cartography"
         ) || pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.map_script != MapScript::Pangaea
-            || g.game_speed != GameSpeed::Online
-            || !rules.domination
-            || !rules.score
-            || rules.religious
-            || rules.diplomatic
-            || rules.culture
-            || rules.science
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || (!general
+                && (g.map_script != MapScript::Pangaea
+                    || g.game_speed != GameSpeed::Online
+                    || !rules.domination
+                    || !rules.score
+                    || rules.religious
+                    || rules.diplomatic
+                    || rules.culture
+                    || rules.science
+                    || crate::mirror::modeled_major_player_count(g) != 2
+                    || self.active_victory_target(g) != Some(VictoryTarget::Domination)))
             || g.players.iter().any(|enemy| {
                 enemy.id != pid && enemy.alive && !enemy.is_barbarian && g.is_at_war(pid, enemy.id)
             })
@@ -227,8 +229,14 @@ mod tests {
                 "war" => {
                     game.at_war.insert((0, 1));
                 }
-                "religion" => game.victory_conditions.religious = true,
-                "continents" => game.map_script = MapScript::Continents,
+                "religion" => {
+                    game.victory_conditions.religious = true;
+                    ai.set_rival_rules_frozen();
+                }
+                "continents" => {
+                    game.map_script = MapScript::Continents;
+                    ai.set_rival_rules_frozen();
+                }
                 "missing target" => ai.plan.as_mut().unwrap().target_city = None,
                 _ => unreachable!(),
             }
@@ -237,5 +245,24 @@ mod tests {
                 "{case}"
             );
         }
+    }
+
+    #[test]
+    fn planning_rules_skips_navigation_premium_on_dry_continents_campaigns() {
+        let (mut game, mut ai) = duel();
+        game.map_script = MapScript::Continents;
+        game.game_speed = GameSpeed::Standard;
+        game.victory_conditions = VictoryConditions::default();
+        ai.victory_target = Some(VictoryTarget::Science);
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.native_duel_navigation_is_optional(&game, 0, "celestial_navigation"));
+        assert!(ai.native_duel_navigation_is_optional(&game, 0, "celestial_navigation"));
+
+        // If the target city sits across water, keep the navigation premium.
+        for pos in game.nbrs(RIVAL) {
+            game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+        }
+        assert!(!ai.native_duel_navigation_is_optional(&game, 0, "celestial_navigation"));
     }
 }

@@ -121,7 +121,15 @@ impl AdvancedAi {
         // Keep a small cash buffer and six turns of any current deficit.
         // Emergency defence already runs before this pass, and a threatened
         // home city vetoes the exception entirely.
-        let base_floor = if domination { 40.0 } else { 60.0 };
+        // Off the Domination lane the missing defenders and the upgrades that
+        // are being saved for keep their Gold too, as they do from the other
+        // peacetime buyers.
+        let base_floor = if domination {
+            40.0
+        } else {
+            self.purchase_upkeep_floor(g, pid, 60.0)
+                + self.watched_capital_defender_reserve(g, pid).max(0.0)
+        };
         let floor = base_floor + 6.0 * (-g.players[pid].gold_per_turn).max(0.0);
         let mut options = g
             .legal_plot_purchases(pid)

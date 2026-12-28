@@ -13,18 +13,17 @@ impl AdvancedAi {
     /// first upgrade landed five turns into the war with a frontier city gone.
     pub(super) fn native_duel_ranged_defense_goal(&self, g: &Game, pid: usize) -> Option<Name> {
         let victory = &g.victory_conditions;
+        let duel_profile = g.game_speed == crate::setup::GameSpeed::Online
+            && victory.domination
+            && victory.score
+            && !victory.science
+            && !victory.culture
+            && !victory.diplomatic
+            && !victory.religious
+            && crate::mirror::modeled_major_player_count(g) == 2;
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || !victory.domination
-            || !victory.score
-            || victory.science
-            || victory.culture
-            || victory.diplomatic
-            || victory.religious
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || g.are_friends(pid, 1)
-            || g.are_allied(pid, 1)
+            || (!self.plays_planning_rules() && !duel_profile)
         {
             return None;
         }
@@ -46,9 +45,15 @@ impl AdvancedAi {
         let turns = (g.host_remaining_research_cost(pid, tech)? / science)
             .ceil()
             .max(1.0);
-        if turns > NATIVE_DUEL_RANGED_RESEARCH_TURNS
-            || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
-        {
+        let max_turns = if self.plays_planning_rules() {
+            g.game_speed
+                .scale(NATIVE_DUEL_RANGED_RESEARCH_TURNS * 2.0)
+                .ceil()
+                .max(NATIVE_DUEL_RANGED_RESEARCH_TURNS)
+        } else {
+            NATIVE_DUEL_RANGED_RESEARCH_TURNS
+        };
+        if turns > max_turns || turns >= f64::from(g.max_turns.saturating_sub(g.turn)) {
             return None;
         }
         // The native policy banks interrupted work. Give an incumbent
@@ -77,7 +82,29 @@ impl AdvancedAi {
                         .is_some_and(|city| city.owner == pid)
             })
             .collect();
-        if archers.len() < MIN_ARCHERS || g.military_power(1) < 0.9 * g.military_power(pid) {
+        let our_power = g.military_power(pid);
+        let rivals: Vec<usize> = if self.plays_planning_rules() {
+            g.players
+                .iter()
+                .filter(|other| {
+                    other.id != pid
+                        && other.alive
+                        && other.is_major()
+                        && !g.are_friends(pid, other.id)
+                        && !g.are_allied(pid, other.id)
+                        && g.military_power(other.id) >= 0.9 * our_power
+                })
+                .map(|other| other.id)
+                .collect()
+        } else if !g.are_friends(pid, 1)
+            && !g.are_allied(pid, 1)
+            && g.military_power(1) >= 0.9 * our_power
+        {
+            vec![1]
+        } else {
+            Vec::new()
+        };
+        if archers.len() < MIN_ARCHERS || rivals.is_empty() {
             return None;
         }
 
@@ -90,31 +117,34 @@ impl AdvancedAi {
                 if !archers.iter().any(|unit| near(unit.pos)) {
                     return false;
                 }
-                let mut gun = false;
-                let mut taker = false;
-                for unit in g.units.values().filter(|u| {
-                    u.owner == 1
-                        && u.hp >= 40
-                        && near(u.pos)
-                        && !g.is_embarked(u)
-                        && g.host_observed.contains(&u.pos)
-                }) {
-                    let spec = &g.rules.units[unit.kind];
-                    if spec.class != "military"
-                        || !matches!(spec.domain.as_deref(), None | Some("land"))
-                    {
-                        continue;
+                rivals.iter().any(|&rival| {
+                    let mut gun = false;
+                    let mut taker = false;
+                    for unit in g.units.values().filter(|u| {
+                        u.owner == rival
+                            && u.hp >= 40
+                            && near(u.pos)
+                            && !g.is_embarked(u)
+                            && g.host_observed.contains(&u.pos)
+                    }) {
+                        let spec = &g.rules.units[unit.kind];
+                        if spec.class != "military"
+                            || !matches!(spec.domain.as_deref(), None | Some("land"))
+                        {
+                            continue;
+                        }
+                        if spec.ranged_attack_strength().max(spec.bombard_strength) >= ranged_power
+                        {
+                            gun = true;
+                        } else if spec.is_melee_capable() && spec.strength >= ranged_power {
+                            taker = true;
+                        }
+                        if gun && taker {
+                            return true;
+                        }
                     }
-                    if spec.ranged_attack_strength().max(spec.bombard_strength) >= ranged_power {
-                        gun = true;
-                    } else if spec.is_melee_capable() && spec.strength >= ranged_power {
-                        taker = true;
-                    }
-                    if gun && taker {
-                        return true;
-                    }
-                }
-                false
+                    false
+                })
             })
             .then_some(tech)
     }
