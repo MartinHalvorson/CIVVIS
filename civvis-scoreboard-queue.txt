@@ -4,8 +4,6 @@
 # covering all 4 columns, 0-star Fair RHAI builds, stale Firaxis cells, and RHAI v5 cheat tiers (aligned with Series 1-4).
 science c6ndr DIFFICULTY_PRINCE rhai-5-fair
 science c6ndr DIFFICULTY_PRINCE rhai-fair
-civvis c6 DIFFICULTY_PRINCE rhai-5-fair
-civvis c6 DIFFICULTY_PRINCE rhai-fair
 diplomatic c6 DIFFICULTY_IMMORTAL
 religious c6nd DIFFICULTY_DEITY rhai-5
 religious c6 DIFFICULTY_IMMORTAL rhai-5
