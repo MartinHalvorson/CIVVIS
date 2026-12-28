@@ -1728,7 +1728,8 @@ until the next one or the rival's next government:
 | We say so and the host does not | 11 | 6 |
 
 Past governments are no guide: one in four units of a former Oligarchy had its
-bonus. An embarked unit never has either. `Game::observed_rival_cards` keeps the
+bonus. No preview names either for an embarked unit, but it has both ("A unit at sea keeps
+every bonus"). `Game::observed_rival_cards` keeps the
 cards with the other host facts, because a planning view blanks a rival's own
 deck.
 
@@ -2612,7 +2613,8 @@ How each is read:
   coast, Ocean, continent and territory. Parks, the border a Cossack stands
   beside and most neighbors are the unit's own tile's. "Whose tile a combat row
   asks about" has the list and how each was read.
-- **An embarked unit defends with none of it**, as it does without Oligarchy's.
+- **An embarked unit defends with all of it**, whatever the preview says ("A unit at sea
+  keeps every bonus").
 - **A Carolean fights by the Movement it has before the blow**, so the strengths
   of a melee attack are read before the attack is paid for. Fortifying takes a
   unit's Movement here and not in the host: a Carolean that dug in without
@@ -2703,7 +2705,8 @@ when it was ordered to strike and the tile it struck:
 
 A Digger had its +10 in 49 of 49 previews of a fight on coastal land, 41 of them
 struck, and in none of 39 farther inland or beside a lake. The 7 struck while
-embarked had no bonus of any kind. Defender of the Faith was in 163 strikes from
+embarked had no bonus of any kind in the preview, which leaves out all of theirs ("A unit
+at sea keeps every bonus"). Defender of the Faith was in 163 strikes from
 its owner's land, 62 of them at targets off it.
 
 What changed:
@@ -15132,11 +15135,38 @@ strikes that named it were off by exactly that figure for 428 Jet Bombers, 235 B
 Giant Death Robots, 6 Missile Cruisers and 5 Artillery, and right for none. It now counts
 in Ranged, Bombard and Anti-Air Strength too (`unpaid_fuel_strength`).
 
-**An embarked unit fights with its era's Strength and nothing else.** Of 2,253 logged
-fights with an embarked defender, in 150 games, every one named at most its wounds and its
-player's fuel: a Corps or an Army has its 10 or 17 inside the base, and terrain, Support,
-matchups, leaders, cards and Visibility never count. The simulator added all of those, and
-not the fuel. A city's own shot at one follows the same rule here, which no preview shows.
+**A unit at sea keeps every bonus (2026-12-27).** It has its player's era Strength in place
+of its kind's own, and all the rest as on land: cards, promotions, its own ability, Support, terrain, leader
+and difficulty. This section said until today that it has nothing else, from 2,253 previews
+that name only its wounds and its player's fuel. The preview is wrong and the fight is not.
+`0xad5998` works out what a fighter brings and also writes the preview's lines. For an
+embarked unit it prints "Adjusted base strength when embarked" and stops, but only when it
+was given lines to write (`0xad5c94`). A real fight (`0x370b14`) gives it none, and it goes on
+to add everything.
+
+The damage shows it. The Strength of our embarked units behind 576 hits by Barbarians, less
+the era's, a Corps' and the wounds', in games without a mod that changes rules (least
+squares):
+
+| The unit has | Shot at | Struck by a ship |
+|---|---:|---:|
+| nothing of these | 0.8 ± 0.3 | -1.0 ± 0.4 |
+| Tortoise (+10 against shots) | 9.9 ± 0.9 | 3 fights |
+| Discipline (+5 against Barbarians) | 3.5 ± 0.9 | 3 fights |
+| a Reef under it (+3) | 2.2 ± 0.9 | 3.6 ± 1.6 |
+| each unit of ours beside it (Support, +2 in melee) | 0.9 ± 0.4 | 1.9 ± 0.7 |
+
+On Deity the computer players' embarked units took what a Strength 4.8 ± 0.3 above the
+preview's would, over 380 of our attacks: their difficulty bonus is 4.
+
+**A unit at sea does not strike back (2026-12-27).** In melee the game skips the defender's
+blow if it is embarked (`0x370bc8`). In 330 logged games 639 of 640 such attacks on our units
+cost the attacker nothing, and the last was on a Giant Death Robot, which fights in water as
+on land. CIVVIS let the unit strike back. `Game::strikes_back` says who does.
+
+**Not changed:** the controllers still count on a blow back when they weigh such an attack,
+and on a live board the planner still takes the host's preview for what an embarked enemy
+brings.
 
 **Not measured:** fights between aircraft, which still have none of these but the two
 cards.
