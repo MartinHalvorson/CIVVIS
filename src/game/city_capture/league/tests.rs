@@ -188,6 +188,15 @@ fn only_the_captor_passes_up_another_city_state_after_losing_the_first() {
     assert!(g.city_can_be_razed_by(0, &g.cities[&first]));
     g.do_keep_city(0, first).unwrap();
     assert!(blocked(&g));
+    let archer = g.spawn_test_unit("archer", 0, pos);
+    let mut view = g.player_decision_view(0);
+    view.set_planning_role(PlanningRole::Seat);
+    assert!(!view.strike_blocked(archer, target));
+    let mut practice = g.clone();
+    practice.base_ruleset = BaseRuleset::CplPractice;
+    assert!(!blocked(&practice), "the second city can be razed");
+    practice.capture_city(second, 0);
+    must_raze(practice, second);
     assert!(!g.strike_blocked(id, target), "game rules stay unchanged");
     assert!(!g.league_city_state_kept(1));
     g.turn += 1;
@@ -419,9 +428,33 @@ fn air_battle_with(base_ruleset: BaseRuleset, support: &str) -> (Game, u32, Pos)
 }
 
 #[test]
-fn a_league_aircraft_can_attack_the_escort_but_cannot_single_out_anti_air() {
+fn a_league_aircraft_can_target_an_active_gun_and_takes_return_fire() {
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        for support in ["anti_air_gun", "mobile_sam"] {
+            let (mut g, unit, target) = air_battle_with(rules, support);
+            let gun = g.priority_support_target_at(0, target).unwrap();
+            g.units.get_mut(&gun).unwrap().hp = 1;
+            let priority = Action::PriorityTarget { unit, target };
+            let mut planner = g.player_decision_view(0);
+            planner.set_planning_role(PlanningRole::Seat);
+            assert!(planner.legal_actions(0).contains(&priority));
+            let mut live = planner.clone();
+            live.host_observed = Arc::new(live.map.tiles.keys().copied().collect());
+            assert!(live.apply(0, &priority).is_err());
+            for board in [&mut planner, &mut g] {
+                board.apply(0, &priority).unwrap();
+                assert!(!board.units.contains_key(&gun));
+                assert!(board.units.get(&unit).is_none_or(|jet| jet.hp < 100));
+            }
+        }
+    }
+}
+
+#[test]
+fn league_aircraft_cannot_pick_off_embarked_anti_air_without_return_fire() {
     for support in ["anti_air_gun", "mobile_sam"] {
         let (mut g, unit, target) = air_battle(support);
+        g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("coast");
         let priority = Action::PriorityTarget { unit, target };
         let direct = Action::AirStrike { unit, target };
         let mut planner = g.player_decision_view(0);
@@ -459,6 +492,7 @@ fn practice_rechecks_the_escorted_unit_when_the_air_order_arrives() {
         let medic = g.priority_support_target_at(0, target).unwrap();
         g.remove_unit(medic);
         let anti_air = g.spawn_test_unit(kind, 2, target);
+        g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("coast");
         assert_eq!(g.priority_support_target_at(0, target), Some(anti_air));
         for menu in [
             g.legal_actions(0),

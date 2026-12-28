@@ -149,7 +149,7 @@ impl SimultaneousCensus {
                 continue;
             }
             // A priority order names a tile. Between planning and resolution
-            // another player can replace the Medic there with a Mobile SAM.
+            // another player can replace the Medic there with an embarked SAM.
             // Check the actual support unit without exposing it to the planner.
             if let Action::PriorityTarget { unit, target } = action {
                 if g.priority_support_target_at(seat, *target)
@@ -1026,7 +1026,7 @@ mod tests {
     use std::sync::{Arc, Barrier, Mutex};
 
     #[test]
-    fn an_anti_air_replacement_invalidates_a_planned_priority_target() {
+    fn an_embarked_anti_air_replacement_invalidates_a_planned_priority_target() {
         let mut g = Game::new_with(GameOptions {
             teams: vec![Some(0), Some(0), Some(1), Some(1)],
             turn_structure: TurnStructure::Simultaneous,
@@ -1043,6 +1043,7 @@ mod tests {
             .unwrap();
         g.found_city_for(0, base, None);
         let jet = g.spawn_test_unit("jet_fighter", 0, base);
+        g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("coast");
         g.spawn_test_unit("modern_armor", 2, target);
         let medic = g.spawn_test_unit("medic", 2, target);
         let order = Action::PriorityTarget { unit: jet, target };
@@ -1052,6 +1053,7 @@ mod tests {
 
         g.remove_unit(medic);
         let replacement = g.spawn_test_unit("mobile_sam", 2, target);
+        assert!(g.is_embarked(&g.units[&replacement]));
         let mut census = SimultaneousCensus::default();
         let log = g.log.len();
         census.commit_orders(
