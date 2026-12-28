@@ -3751,8 +3751,7 @@ impl Game {
     }
 
     pub(super) fn defer_or_refresh_visibility(&mut self, pid: usize, all: bool) {
-        // Nobody looks at a planning seat's world. See `flush_deferred_visibility`.
-        if self.visibility_suppressed || self.planning_role == PlanningRole::Seat {
+        if self.visibility_suppressed {
             return;
         }
         if self.visibility_batch.depth > 0 {

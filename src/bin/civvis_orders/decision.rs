@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use civvis::ai::finishing::WarFinishingVolley;
 use civvis::ai::{AdvancedAi, HostFrameMovement, PlanReport};
-use civvis::game::{Action, Game, PlanningRole};
+use civvis::game::{Action, Game};
 use civvis::hex;
 use civvis::mirror::{self, LiveMirror, Snapshot, StateSnapshot};
 
@@ -265,10 +265,8 @@ impl<'a> Turn<'a> {
             });
 
         let mut planned = game.clone_for_live_orders();
-        // The plan ends with an `EndTurn` of which nothing is read here but whose turn
-        // comes next. Like a plan of the simulator's, it leaves out that seat's upkeep
-        // and what every seat sees at the close. See `PlanningRole`.
-        planned.set_planning_role(PlanningRole::Seat);
+        // Of the `EndTurn` a plan closes with only whose turn comes next is read.
+        planned.close_without_a_next_turn();
         // A hostile seen as the frame opened stays known while our own units walk out
         // of sight of it. See `Game::rival_unit_sight`.
         planned.mark_observed_by(0);
