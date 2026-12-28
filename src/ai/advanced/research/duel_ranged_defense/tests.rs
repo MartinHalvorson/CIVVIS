@@ -183,6 +183,7 @@ fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
 fn live_planning_seat_prompts_archer_upgrade_on_general_speeds_and_rules() {
     let (mut g, mut ai, _, _, _, _) = native_peacetime_column();
     g.game_speed = crate::setup::GameSpeed::Quick;
+    g.players[0].gold = 250.0;
     g.victory_conditions = VictoryConditions::default();
     ai.victory_target = Some(VictoryTarget::Science);
     assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), Some(tech()));
