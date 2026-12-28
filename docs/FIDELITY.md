@@ -7732,11 +7732,22 @@ when it gives the bonus. CIVVIS asked every turn.
 | Australia, 3 Housing | none in 2 cities: Perth for 43 turns, Goulburn for its last 7 | all 3, in Geelong, Bibrax and Toowoomba |
 | A Lighthouse, 2 more Housing than its 1 | none in 3 cities: Pella, Muscat, Nagara Jayasri | 3 in all, in the three cities that built nothing else meanwhile; at least 3 in five more |
 | Gitarja, 2 Faith from the City Center | none in 21 cities, 514 readings (2026-12-27); where the sea was always there, paid on all 54,053 | paid in Banjarmasin, founded beside it afterwards |
+| Ships from the City Center | none in 5,599 readings of 992 games, 1,233 of them after a thaw; where the water was always open, listed in all 401,460 | listed in all 263 readings of the cities whose only open water was sunk land from the start |
+
+The last row (2026-12-28) counts cities without a finished Harbor, in turns when another
+city of ours listed a ship. A thaw is the same: a Center beside nothing but Ice launches
+no ship after the Ice is gone. The Harbor opens the city to ships on the turn it is
+finished, as in every city. CIVVIS let such a Center train and buy ships at once.
 
 A city that changes hands is asked again, and so is a new Lighthouse. The city keeps the
-answers in `CityKeepsakes::sea_came_late`, `water_came_late` and `lighthouse_came_first`.
+answers in `CityKeepsakes::sea_came_late`, `water_came_late`, `port_came_late` and
+`lighthouse_came_first`.
 
-🟡 Whether a captured city is asked again is not in the logs. Nor is a City Park, a Moai
+A captured city is asked again: Kurgus, Bibrax, Rome, St. Louis and Stirling were seen as
+cities before the sea came and taken after it, and each listed ships at once. Arpinum and
+Alexandretta, taken before it came, never did.
+
+🟡 For the other bonuses that is not in the logs. Nor is a City Park, a Moai
 or an Aquatics Center whose coast came late: CIVVIS still asks those every turn. A live
 board does not know which came first; there the host's own Housing corrects the sum.
 
@@ -14470,11 +14481,15 @@ cannot share a tile with:
 | a land soldier | a land soldier, and there is no Encampment | 247 | 12,372 |
 | a land soldier | a land soldier, and the Encampment is free | 262 | 6 |
 | a land soldier | a land soldier, and so does the Encampment | 0 | 88 |
+| Lahore's Nihang, for Faith (2026-12-28) | a land soldier, and there is no Encampment | 2 | 4,908 |
+| Lahore's Nihang, for Faith | no land soldier, and there is no Encampment | 32,069 | 4 |
 | a ship | a ship, and there is no Harbor | 0 | 344 |
 | a ship | a ship, and the Harbor is free | 70 | 2 |
 | a support unit | a support unit | 0 | 423 |
 | a Builder or Settler | a civilian or Great Person | 4 | 4,919 |
 | a Naturalist or Rock Band | a civilian or Great Person | 2 | 2,822 |
+
+CIVVIS sold a Nihang on top of any soldier. The two rows are from 323 games with Lahore.
 
 A Trader of somebody else's that rests in the City Center on its way takes no room
 either. In 40 games the host listed 898 soldiers, 198 civilians and 66 religious units

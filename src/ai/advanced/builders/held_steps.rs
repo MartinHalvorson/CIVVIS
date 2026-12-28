@@ -48,59 +48,64 @@ impl AdvancedAi {
             return false;
         };
         let unit = &g.units[&uid];
+        let at_non_barb_war = g.players.iter().any(|p| {
+            p.id != pid && p.alive && !p.is_barbarian && !p.is_free_city && g.is_at_war(pid, p.id)
+        });
         if !self.builders_work_through_raiders
             || unit.pos != *from
             || unit.moves_left <= 0.0
             || unit.moves_left < g.unit_max_moves(uid)
             || unit.linked_to.is_some()
             || self.builder_support.contains_key(&uid)
-            || g.players.iter().any(|p| {
-                p.id != pid
-                    && p.alive
-                    && !p.is_barbarian
-                    && !p.is_free_city
-                    && g.is_at_war(pid, p.id)
-            })
+            || (at_non_barb_war && !self.plays_planning_rules())
         {
             return false;
         }
+        let planning_rules = self.plays_planning_rules();
         let choice = {
             let _memo = g.query_memo();
             let known = self.battlefront_visibility(g, pid);
             let reach = self.barbarian_reach(g, pid, *from, civilian_safety::REACH_SCAN_RADIUS);
+            let war_reach = (planning_rules && at_non_barb_war)
+                .then(|| self.builder_reach(g, pid, *from, civilian_safety::REACH_SCAN_RADIUS));
             let threats = self.visible_barbarian_capture_threats(g, pid, &known);
             // The control mod also uses BaseMoves when no native path is
-            // available. Avoid spending the retry inside that same radius.
+            // available. Avoid spending the retry inside that same radius, and
+            // during major/minor wars also guard against visible war soldiers.
             let nearby: Vec<_> = g
                 .units
                 .values()
                 .filter_map(|u| {
-                    if Some(u.owner) != g.barb_pid
-                        || !g.sees(&known, u.pos)
-                        || !g.unit_visible_to(u.id, pid)
-                    {
+                    let hostile = Some(u.owner) == g.barb_pid
+                        || (planning_rules
+                            && at_non_barb_war
+                            && u.owner != pid
+                            && g.is_at_war(pid, u.owner));
+                    if !hostile || !g.sees(&known, u.pos) || !g.unit_visible_to(u.id, pid) {
                         return None;
                     }
                     let spec = &g.rules.units[u.kind];
                     let radius = if u.kind == "scout" {
                         2
                     } else {
-                        spec.moves as i32
+                        (spec.moves as i32).max(2)
                     };
                     (spec.class == "military" && g.wdist(*from, u.pos) <= radius + 4)
                         .then_some((u.pos, radius))
                 })
                 .collect();
-            self.builder_jobs_ranked(g, pid, uid, strategy, reserved)
-                .into_iter()
-                .find_map(|pos| {
-                    if pos == *from || held.contains(&pos) || g.wdist(*from, pos) > 4 {
+            let ranked = self.builder_jobs_ranked(g, pid, uid, strategy, reserved);
+            let pick_job = |max_dist: i32, require_worked_or_resource: bool| {
+                ranked.iter().copied().find_map(|pos| {
+                    if pos == *from || held.contains(&pos) || g.wdist(*from, pos) > max_dist {
                         return None;
                     }
                     let tile = g.map.get(pos)?;
                     let city = tile.owner_city?;
                     if tile.improvement.is_some()
-                        || (tile.resource.is_none() && !self.city_works_the_tile(g, pid, city, pos))
+                        || (require_worked_or_resource
+                            && tile.resource.is_none()
+                            && !self.city_works_the_tile(g, pid, city, pos))
                     {
                         return None;
                     }
@@ -118,6 +123,7 @@ impl AdvancedAi {
                                 .is_none_or(|c| c.owner != pid)
                             || BasicAi::movement_hazard_damage(g, pid, *step) > 0.0
                             || reach.covers(g, *step)
+                            || war_reach.as_ref().is_some_and(|wr| wr.covers(g, *step))
                             || Self::barbarian_capture_reaches(g, *step, &threats)
                             || nearby
                                 .iter()
@@ -131,6 +137,8 @@ impl AdvancedAi {
                         .next()?;
                     Some((pos, improvement))
                 })
+            };
+            pick_job(4, true).or_else(|| planning_rules.then(|| pick_job(6, false)).flatten())
         };
         let Some((pos, improvement)) = choice else {
             return false;

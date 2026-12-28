@@ -1752,3 +1752,113 @@ fn breach_relief_focus_fire() {
         "3+ adjacent melee capturers must not trigger the 1-2 sole-taker focus-fire window"
     );
 }
+
+#[test]
+fn siege_and_recon_do_not_displace_garrison_or_beat_true_shooters_for_centre() {
+    // 1. A strong melee garrison is never swapped out for an adjacent Siege engine.
+    let (mut g, city) = front();
+    let musket = spawn(&mut g, "musketman", 0, city);
+    let beside = ring_tile_toward(&g, city, at(12, 8));
+    let trebuchet = spawn(&mut g, "trebuchet", 0, beside);
+    spawn(&mut g, "knight", 1, at(11, 8));
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(
+        g.units[&musket].pos, city,
+        "melee garrison stays in the centre instead of swapping with a Trebuchet"
+    );
+    assert_ne!(g.units[&trebuchet].pos, city);
+
+    // Frozen rivals keep the legacy swap behavior.
+    let (mut fg, fcity) = front();
+    let fmusket = spawn(&mut fg, "musketman", 0, fcity);
+    let fbeside = ring_tile_toward(&fg, fcity, at(12, 8));
+    let ftreb = spawn(&mut fg, "trebuchet", 0, fbeside);
+    spawn(&mut fg, "knight", 1, at(11, 8));
+    let mut frozen = v2_on();
+    frozen.rival_rules_frozen = true;
+    frozen.hold_the_cities(&mut fg, 0, &BTreeSet::new());
+    assert_eq!(fg.units[&ftreb].pos, fcity);
+    assert_eq!(fg.units[&fmusket].pos, fbeside);
+
+    // 2. On an empty centre, a true ranged defender at distance 2 beats a
+    //    closer Trebuchet at distance 1.
+    let (mut g2, city2) = front();
+    let beside2 = ring_tile_toward(&g2, city2, at(12, 8));
+    let treb2 = spawn(&mut g2, "trebuchet", 0, beside2);
+    let xbow2 = spawn(&mut g2, "crossbowman", 0, at(6, 8));
+    spawn(&mut g2, "knight", 1, at(11, 8));
+    let mut ai2 = v2_on();
+    ai2.hold_the_cities(&mut g2, 0, &BTreeSet::new());
+    assert_eq!(
+        g2.units[&xbow2].pos, city2,
+        "true ranged Crossbowman takes empty centre ahead of adjacent Trebuchet"
+    );
+    assert_ne!(g2.units[&treb2].pos, city2);
+
+    // 3. A Trebuchet sitting in the centre swaps out for an adjacent Crossbowman.
+    let (mut g3, city3) = front();
+    let treb3 = spawn(&mut g3, "trebuchet", 0, city3);
+    let beside3 = ring_tile_toward(&g3, city3, at(6, 8));
+    let xbow3 = spawn(&mut g3, "crossbowman", 0, beside3);
+    spawn(&mut g3, "knight", 1, at(11, 8));
+    let mut ai3 = v2_on();
+    ai3.hold_the_cities(&mut g3, 0, &BTreeSet::new());
+    assert_eq!(g3.units[&xbow3].pos, city3);
+    assert_eq!(g3.units[&treb3].pos, beside3);
+    assert_eq!(ai3.defend_hold_plan.posts[&xbow3].role, HoldRole::Centre);
+
+    // 4. A Trebuchet sitting in the centre swaps out for a stronger adjacent
+    //    melee garrison when no true ranged defender is adjacent.
+    let (mut g4, city4) = front();
+    let treb4 = spawn(&mut g4, "trebuchet", 0, city4);
+    let beside4 = ring_tile_toward(&g4, city4, at(6, 8));
+    let musket4 = spawn(&mut g4, "musketman", 0, beside4);
+    spawn(&mut g4, "knight", 1, at(11, 8));
+    let mut ai4 = v2_on();
+    ai4.hold_the_cities(&mut g4, 0, &BTreeSet::new());
+    assert_eq!(g4.units[&musket4].pos, city4);
+    assert_eq!(g4.units[&treb4].pos, beside4);
+}
+
+#[test]
+fn siege_threat_uses_minus_17_unit_attack_against_defenders_and_full_bombard_against_city() {
+    let (mut g, city) = front();
+    let ring_pos = ring_tile_toward(&g, city, at(12, 8));
+    let swordsman = spawn(&mut g, "swordsman", 0, ring_pos);
+    g.units.get_mut(&swordsman).unwrap().hp = 45;
+    let bombard_pos = at(10, 8);
+    spawn(&mut g, "bombard", 1, bombard_pos);
+    spawn(&mut g, "bombard", 1, at(10, 7));
+
+    let live = v2_on();
+    let mut frozen = v2_on();
+    frozen.rival_rules_frozen = true;
+
+    let live_threats = live.hold_threats(&g, 0, city, true);
+    let frozen_threats = frozen.hold_threats(&g, 0, city, true);
+    assert_eq!(live_threats.len(), 2);
+    for t in &live_threats {
+        assert!(
+            (t.attack - 55.0).abs() < 1e-6,
+            "city attack keeps full bombard: {}",
+            t.attack
+        );
+        assert!(
+            (t.unit_attack - 38.0).abs() < 1e-6,
+            "unit attack applies -17 siege penalty: {}",
+            t.unit_attack
+        );
+    }
+    for t in &frozen_threats {
+        assert!((t.unit_attack - 55.0).abs() < 1e-6);
+    }
+
+    let tile = g.units[&swordsman].pos;
+    let live_death = post_death_chance(&g, swordsman, tile, &live_threats);
+    let frozen_death = post_death_chance(&g, swordsman, tile, &frozen_threats);
+    assert!(
+        live_death + 0.05 < frozen_death,
+        "applying -17 siege penalty lowers predicted unit death chance: live={live_death}, frozen={frozen_death}"
+    );
+}

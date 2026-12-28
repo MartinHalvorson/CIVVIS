@@ -1766,7 +1766,8 @@ impl Game {
         &mut self,
         observations: BTreeMap<Name, Vec<Name>>,
     ) -> Result<(), String> {
-        if let Some(base) = self.host_civic_base_rules.take() {
+        let before = self.host_civic_base_rules.take();
+        if let Some(base) = &before {
             if self.host_research_base_rules.is_some() {
                 let mut rules = Arc::clone(&self.rules);
                 let restored = Rules::edit(&mut rules);
@@ -1774,7 +1775,7 @@ impl Game {
                 restored.index_civic_ancestors();
                 self.rules = rules;
             } else {
-                self.rules = base;
+                self.rules = Arc::clone(base);
             }
         }
         self.host_revealed_civics = Arc::new(BTreeSet::new());
@@ -1804,10 +1805,10 @@ impl Game {
             self.host_revealed_civics = Arc::new(revealed);
             return Ok(());
         }
-        let base = self
-            .host_research_base_rules
-            .as_ref()
-            .map(Arc::clone)
+        // The rules under a tech tree that was laid again carry the civic tree
+        // that stood then, so the civics' own base outlives it.
+        let base = before
+            .or_else(|| self.host_research_base_rules.clone())
             .unwrap_or_else(|| Arc::clone(&self.rules));
         let mut rules = Arc::clone(&self.rules);
         let observed = Rules::edit(&mut rules);
@@ -12245,6 +12246,9 @@ pub struct Game {
     /// read. The committed game never carries a role, so nothing here can
     /// reach an authoritative byte; see the `do_end_turn` branches.
     planning_role: PlanningRole,
+    /// On a live seat's plan: its `EndTurn` hands the turn on and begins nobody's.
+    /// See [`Game::close_without_a_next_turn`].
+    close_unread: bool,
     /// The seat this board is an observation of, if it is one: its decision
     /// view (`player_decision_view`) or the live seat's planning board
     /// (`mark_observed_by`). Every rival unit on such a board is one the seat
@@ -12283,7 +12287,8 @@ pub struct Game {
     visibility_suppressed: bool,
     /// The mirror rebuilds this board and writes seat 0's memory of it when it
     /// stands. What its cities and units see on their way there is explored and
-    /// counted for the turn, but not remembered.
+    /// counted for the turn, but not remembered: not by seat 0, whose memory
+    /// follows, and not by another seat, which plans nothing on such a board.
     memory_follows: bool,
     pub rng: Rng,
     pub seed: u64,
@@ -15641,12 +15646,22 @@ impl Game {
         branch
     }
 
-    /// Mark this world as simultaneous-planning scaffolding (or ordinary,
-    /// with [`PlanningRole::Off`]). Only the simultaneous driver calls this,
-    /// and only on worlds it will discard; a committed game never carries a
-    /// role. See [`PlanningRole`] for what each role elides.
+    /// Mark this world as planning scaffolding (or ordinary, with
+    /// [`PlanningRole::Off`]). Only for worlds that will be discarded; a
+    /// committed game never carries a role. See [`PlanningRole`] for what each
+    /// role elides.
     pub fn set_planning_role(&mut self, role: PlanningRole) {
         self.planning_role = role;
+    }
+
+    /// This board is a live seat's plan: read are the orders it was given and the board
+    /// as they leave it. Its `EndTurn` settles what the seat leaves behind and hands the
+    /// turn on, but does not begin the next seat's, and looks round for the seat's own
+    /// side alone. Until then everything is kept as in a game, for the orders are made
+    /// from the log and from the path each unit walked, which a
+    /// [`PlanningRole::Seat`] does not write down.
+    pub fn close_without_a_next_turn(&mut self) {
+        self.close_unread = true;
     }
 
     /// A standing Encampment remains a combat target at zero HP until a
@@ -17088,9 +17103,9 @@ impl Game {
                 break;
             }
         }
-        let nxt = match nxt {
-            Some(x) if x != self.current => x,
-            _ => return,
+        // The last player alive, playing on past its victory, follows itself.
+        let Some(nxt) = nxt else {
+            return;
         };
         let wrapped = nxt <= self.current;
         // This is a player-turn boundary, not a world-turn boundary. Ground
@@ -17102,6 +17117,10 @@ impl Game {
         self.players[nxt].turn_visible.clear();
         self.players[nxt].turn_units.clear();
         self.current = nxt;
+        if self.close_unread {
+            self.turn += u32::from(wrapped);
+            return;
+        }
         if wrapped {
             if self.planning_role == PlanningRole::Rolling {
                 // The prepare walk's loop condition is `turn == cycle_turn`:
@@ -17431,6 +17450,8 @@ mod visibility_tests;
 mod combat_scenarios;
 #[cfg(test)]
 mod fortify_order_tests;
+#[cfg(test)]
+mod live_plan_close_tests;
 
 #[cfg(test)]
 mod combat_row_rules_tests;

@@ -6763,7 +6763,8 @@
   #actionoptions:empty { display: none; }
   .action-option {
     width: 100%; margin: 0; padding: 7px 9px; text-align: left; min-width: 0;
-    display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+    /* The name keeps its words whole; the note beside it is what gives way. */
+    display: grid; grid-template-columns: 22px minmax(min-content, 1fr) auto; align-items: center; gap: 8px;
     border-radius: 10px; border: 1px solid #2c4239; background: #ffffff08; color: var(--text);
   }
   .action-option:hover { transform: none; border-color: var(--gold); background: #17261f; }
@@ -6775,13 +6776,13 @@
   .action-option.danger { border-color: #6b3f3c; }
   .action-option-icon { text-align: center; color: var(--gold-bright); font-size: 14px; line-height: 1; }
   .action-option-name {
-    min-width: 0; overflow-wrap: anywhere; line-height: 1.25;
+    min-width: 0; overflow-wrap: break-word; line-height: 1.25;
     font-size: var(--type-secondary); font-weight: 700;
   }
   .action-option-name small { color: var(--muted); font-weight: 700; }
   .action-option-note {
     color: var(--muted); font-size: var(--type-label); font-weight: 750;
-    letter-spacing: .03em; white-space: nowrap; font-variant-numeric: tabular-nums;
+    letter-spacing: .03em; text-align: right; font-variant-numeric: tabular-nums;
   }
   .action-option-detail {
     grid-column: 2 / -1; color: var(--muted); font-size: var(--type-label); font-weight: 600; line-height: 1.35;

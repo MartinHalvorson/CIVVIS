@@ -1328,6 +1328,21 @@ A strong stand-in that played for Religion itself won 20 of its 32 games while n
 it, and 1 of 32 since. The last row also lets a strategy leave a lost race, as on civvis.ai. It
 was no stronger, so inside Civilization VI a rival keeps its strategy.
 
+All these games were played with the strategies of civvis.ai. **CIVVIS competition tactics**, on
+by default for a new Single Player game (#11494), adds about 180 settings to each rival that were
+chosen for one seat of ours against other AIs. As a table of five they are weaker with them. Two
+rounds of games on other maps, 160 a level and round, counted as above:
+
+| | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---:|---:|---:|---:|
+| Strategies of civvis.ai | 6 of 160 | 83 | 8 of 160 | 104 |
+| Competition tactics | 56 of 160 | 107 | 16 of 160 | 115 |
+| The same, SwingVote founding no religion (one round) | 14 of 80 | 93 | | |
+
+SwingVote founded one on Deity for its Mahabodhi Temple. It no longer does beside a rival that
+plays for Religion. The stand-in hardly attacks, so these games do not show what the settings do
+for a rival's defence.
+
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
 fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn
