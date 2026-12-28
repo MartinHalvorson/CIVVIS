@@ -317,3 +317,30 @@ fn a_medic_ground_spec_ops_and_other_formats_retain_priority_target() {
         g.apply(0, &priority).unwrap();
     }
 }
+
+#[test]
+fn cpl_practice_keeps_its_league_rules_and_expanded_deposits_on_reload() {
+    let mut game = Game::new_with(GameOptions {
+        teams: vec![Some(0), Some(1), Some(1), Some(0)],
+        turn_structure: TurnStructure::Simultaneous,
+        base_ruleset: BaseRuleset::CplPractice,
+        barbarians: false,
+        ..GameOptions::new(4, 44, 28, 734_161, 250, 2)
+    });
+    let pos = (12, 12);
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.terrain = Name::new("plains");
+    tile.feature = None;
+    tile.improvement = None;
+    tile.hills = false;
+    tile.resource = Some(Name::new("p0k_opal"));
+    let saved = serde_json::to_string(&game).unwrap();
+    let restored: Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored.base_ruleset, BaseRuleset::CplPractice);
+    assert!(restored.league_team_seat(0));
+    assert_eq!(
+        restored.rules.tile_yields(&restored.map.tiles[&pos]).gold,
+        3.0
+    );
+    assert_eq!(restored.rules.resources["spices"].yields.gold, 1.0);
+}

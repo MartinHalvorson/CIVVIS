@@ -1,0 +1,51 @@
+{
+  "camp": {
+    "resources": [
+      "deer",
+      "furs",
+      "honey",
+      "ivory",
+      "truffles",
+      "p0k_penguins"
+    ]
+  },
+  "mine": {
+    "resources": [
+      "aluminum",
+      "amber",
+      "coal",
+      "copper",
+      "diamonds",
+      "iron",
+      "jade",
+      "mercury",
+      "niter",
+      "salt",
+      "silver",
+      "uranium",
+      "p0k_opal"
+    ]
+  },
+  "plantation": {
+    "resources": [
+      "bananas",
+      "citrus",
+      "cocoa",
+      "coffee",
+      "cotton",
+      "dyes",
+      "incense",
+      "olives",
+      "silk",
+      "spices",
+      "sugar",
+      "tea",
+      "tobacco",
+      "wine",
+      "cvs_pomegranates",
+      "p0k_maple",
+      "p0k_papyrus",
+      "p0k_plums"
+    ]
+  }
+}

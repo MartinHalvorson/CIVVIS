@@ -125,7 +125,7 @@ pub(super) fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -
     let listed = match &tile.feature {
         Some(feature) => !rules.features[feature].natural_wonder && spec.feature.contains(feature),
         None if in_a_lake => spec.terrain.contains(&crate::name!("coast")),
-        None => spec.terrain.contains(&tile.terrain),
+        None => spec.on_bare_ground(tile.terrain, tile.hills),
     };
     if !listed || spec.hills.is_some_and(|hills| hills != tile.hills) {
         return false;
@@ -701,3 +701,6 @@ impl Generator<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

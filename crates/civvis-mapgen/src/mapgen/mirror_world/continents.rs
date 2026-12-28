@@ -660,7 +660,7 @@ pub(super) fn fits(rules: &Rules, tile: &crate::world::Tile, resource: Name) -> 
     let by_feature = tile
         .feature
         .is_some_and(|feature| spec.feature.contains(&feature));
-    let by_terrain = tile.feature.is_none() && spec.terrain.contains(&tile.terrain);
+    let by_terrain = tile.feature.is_none() && spec.on_bare_ground(tile.terrain, tile.hills);
     (by_feature || by_terrain) && spec.hills.is_none_or(|want| want == tile.hills)
 }
 
@@ -672,8 +672,11 @@ fn plant(rules: &Rules, tile: &mut crate::world::Tile, resource: Name) {
         return;
     };
     if let Some(open) = open_ground_for(spec) {
-        if !spec.terrain.contains(&tile.terrain) {
+        if !spec.on_bare_ground(tile.terrain, tile.hills) {
             tile.terrain = open;
+            if !spec.on_bare_ground(open, tile.hills) {
+                tile.hills = false;
+            }
         }
         tile.feature = None;
     } else if let Some(cover) = cover_for(spec) {
