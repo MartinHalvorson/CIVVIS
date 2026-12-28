@@ -390,7 +390,7 @@ impl<'a> Menu<'a> {
     /// Whether the city has a place to train the unit (`Game::training_places`).
     #[inline]
     fn has_a_place_for(&self, unit: &Unit) -> bool {
-        if self.city.center_pillaged {
+        if self.city.center_pillaged || unit.row.is_aircraft {
             return self.game.has_training_place(self.city, unit.name);
         }
         !unit.row.is_ship
@@ -705,9 +705,10 @@ impl<'a> Menu<'a> {
     }
 
     /// Whether the city has a district of the `family` to build in, out of enemy hands.
+    /// A City Center founded on flooded ground takes no building, a Flood Barrier included.
     fn has_whole_district(&self, family: Name) -> bool {
         if family == crate::name!("city_center") {
-            !self.city.center_pillaged
+            !self.city.center_pillaged && !self.game.map.tiles[&self.city.pos].flooded
         } else {
             self.working().unoccupied.contains(family)
         }
@@ -738,9 +739,13 @@ impl<'a> Menu<'a> {
                 return false;
             }
         }
+        // One that is begun goes on when the sea has taken the last of the lowland.
+        let has_begun =
+            || game.item_invested_production(cid, &Item::Building { building: name }) > 0.0;
         (spec.worship_belief.is_none() || game.worship_house_is_open(cid, city, name))
             && (!effect(crate::name!("protect_coastal_lowlands"))
-                || !game.coastal_lowland_tiles(city).is_empty())
+                || !game.coastal_lowland_tiles(city).is_empty()
+                || has_begun())
             && (!effect(crate::name!("requires_river_city"))
                 || game.map.tiles[&city.pos].has_river())
     }
@@ -898,9 +903,11 @@ impl<'a> Menu<'a> {
             && game.project_resource_ready(pid, self.cid, name)
             // A pillaged Factory or plant will do: the host lists them all the same.
             && row.buildings.iter().all(|&needed| self.built().contains(needed))
-            && row
-                .makes_plant
-                .is_none_or(|target| self.power_plant().is_some_and(|plant| plant != target))
+            // The plant the Global Energy Treaty bans is not made by conversion either.
+            && row.makes_plant.is_none_or(|target| {
+                self.power_plant().is_some_and(|plant| plant != target)
+                    && !game.congress_forbids_building(target)
+            })
     }
 
     fn has_working_district(&self, family: Name) -> bool {

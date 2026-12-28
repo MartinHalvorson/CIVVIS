@@ -506,3 +506,57 @@ fn the_great_bomb_projects_are_worked_on_in_the_city_center() {
     assert!(!on_offer(&game, city, &project("manhattan_project")));
     assert!(!on_offer(&game, city, &granary), "nor a building there");
 }
+
+/// 621 logged menus of 21 cities founded on flooded ground: no building of the City
+/// Center to build or to buy, and with Computers no Flood Barrier in 124 of them.
+#[test]
+fn a_center_on_flooded_ground_takes_no_building() {
+    let (mut game, city, _) = capital();
+    let player = &mut game.players[0];
+    player.gold = 5_000.0;
+    for tech in ["pottery", "masonry", "computers"] {
+        player.techs.insert(crate::name::Name::new(tech));
+    }
+    let center = game.cities[&city].pos;
+    game.map.tiles.get_mut(&center).unwrap().coastal_lowland = 1;
+    let building = |name: &str| Item::Building {
+        building: crate::name::Name::new(name),
+    };
+    let of_the_center = ["monument", "granary", "walls", "flood_barrier"];
+    for name in of_the_center {
+        assert!(on_offer(&game, city, &building(name)), "{name}");
+    }
+    game.map.tiles.get_mut(&center).unwrap().flooded = true;
+    game.query_memo.producible.borrow_mut().clear();
+    for name in of_the_center {
+        assert!(!on_offer(&game, city, &building(name)), "{name}");
+    }
+    let bought = |action: &Action| matches!(action, Action::BuyBuilding { building, .. } if of_the_center.contains(&building.as_str()));
+    assert!(!game.legal_actions(0).iter().any(bought));
+    assert!(on_offer(&game, city, &unit("builder")));
+}
+
+/// With the last of the lowland sunk, 281 logged menus kept a Flood Barrier that had been
+/// begun and 2,442 had none.
+#[test]
+fn a_flood_barrier_that_is_begun_outlives_the_lowland() {
+    let (mut game, city, pos) = capital();
+    let barrier = Item::Building {
+        building: crate::name!("flood_barrier"),
+    };
+    (game.players[0].techs).insert(crate::name!("computers"));
+    game.map.tiles.get_mut(&pos).unwrap().coastal_lowland = 1;
+    assert!(on_offer(&game, city, &barrier));
+    game.map.tiles.get_mut(&pos).unwrap().submerged = true;
+    game.query_memo.producible.borrow_mut().clear();
+    assert!(!on_offer(&game, city, &barrier));
+    let home = game.cities.get_mut(&city).unwrap();
+    home.queue = vec![barrier.clone()];
+    home.production = 12.0;
+    assert!(on_offer(&game, city, &barrier));
+    assert!(game.pause_city_production(city));
+    assert!(
+        on_offer(&game, city, &barrier),
+        "nor is it lost when set aside"
+    );
+}
