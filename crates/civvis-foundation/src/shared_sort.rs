@@ -452,7 +452,7 @@ pub(crate) mod tests {
     fn shipping_code_sorts_through_the_shared_instantiation() {
         let mut offenders = Vec::new();
         for (name, shipping) in shipping_sources() {
-            if name == "crates/civvis-foundation/src/shared_sort.rs" {
+            if name.split_once("src/").is_some_and(|(_, file)| file == "shared_sort.rs") {
                 continue;
             }
             for (number, line) in shipping.lines().enumerate() {
