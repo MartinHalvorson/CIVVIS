@@ -117,10 +117,11 @@ if context == "qd_offerautomator" then
     local popupClose, surpriseSession = OnPopupCloseRequested, OnSurpriseSession
     local continueFetch, nextFetch = ContinueAIOfferFetch, ContinueToNextAIOfferFetch
     local continueExchange, nextExchange = ContinueAIGoldExchange, ContinueToNextAIGoldExchange
-    local continueMtg = ContinueMultiTurnGoldUpdate
+    local continueMtg, endMtg = ContinueMultiTurnGoldUpdate, EndMultiTurnGoldUpdate
+    local inspectDeal = SendDealForInspection
 
     local fetchJob, exchangeJob, mtgJob, hasPending = nil, nil, nil, false
-    -- Our own terms are before Civ VI's AI; and the row whose Gold it has just let us change.
+    -- The rival whose own terms are before Civ VI's AI, and the row whose Gold has just been changed.
     local named, converted = false, nil
     local drafts, quoted, accepting = {}, {}, {}
     local sessionToken, openingFor = 0, nil
@@ -296,7 +297,7 @@ if context == "qd_offerautomator" then
                 if first and deal then
                     if job.asking then AddAIOfferedItemsToDeal(deal, other) else AddHumanOfferedItemsToDeal(deal, other) end
                     if quoteDeal(other, job.pid, deal, job.asking and "purchase" or "sale") and validDeal(deal) then
-                        named = true
+                        named = other
                         return SendDealForInspection(deal, other, sessionId)
                     end
                     clearTable(job.pid, other)
@@ -336,31 +337,52 @@ if context == "qd_offerautomator" then
             hasPending = true
             return startExchange(pid, rivals, isPlayerOTG, ...)
         end
-        exchangeJob = newJob(pid, rivals)
+        exchangeJob, named = newJob(pid, rivals), false
         exchangeJob.isPlayerOTG = isPlayerOTG == true
         if ExposedMembers then ExposedMembers.CivvisRivalsQDExchange = nil end
         return startExchange(pid, exchangeJob.all, isPlayerOTG, ...)
     end
     LuaEvents.QD_StartAIGoldExchange.Add(OnStartAIGoldExchange)
 
-    -- Gold for Gold is a loan. The rival names the best it will do, and Civ VI's AI takes that or not.
-    ContinueAIGoldExchange = function(lastAction, answer, sessionId, ...)
-        local job, other = exchangeJob, nil
-        for _, id in ipairs(job and lastAction and job.ours or {}) do
-            if DiplomacyManager.FindOpenSessionID(job.pid, id) == sessionId then other = id end
+    -- Gold for Gold is a loan. Quick Deals feels its way to the best rate Civ VI's AI gives on all the Gold of a rival. One
+    -- of ours lends a stranger little, so it looks for the rate on that.
+    SendDealForInspection = function(deal, other, ...)
+        local job = exchangeJob
+        if deal and job and job.isOurs[other] and not job.isPlayerOTG then
+            job.credit = job.credit or {}
+            job.credit[other] = job.credit[other] or api() and api()("credit", other, job.pid) or math.huge
+            local over = GetPlayerGoldInDeal(deal, other).OneTimeGold - job.credit[other]
+            if over > 0 then UpdatePlayerGoldInDeal(deal, other, -math.ceil(over), 0) end
         end
-        if not other then return continueExchange(lastAction, answer, sessionId, ...) end
-        if lastAction == 0 then
-            local deal = outgoing(job.pid, other)
-            if deal and quoteDeal(other, job.pid, deal, "exchange", {isPlayerOTG = job.isPlayerOTG}) and validDeal(deal) then
-                return SendDealForInspection(deal, other, sessionId)
+        return inspectDeal(deal, other, ...)
+    end
+
+    -- Then as in a search for goods: the rival's own rate, once, when the best of Civ VI's AI is not worth it.
+    ContinueToNextAIGoldExchange = function(other, sessionId, ...)
+        local job = exchangeJob
+        if job and job.isOurs[other] then
+            if not takes(job, other) then
+                local deal, first = clearTable(job.pid, other), job.isOurs[other] ~= "named"
+                job.isOurs[other] = "named"
+                if first and deal and quoteDeal(other, job.pid, deal, "exchange", {isPlayerOTG = job.isPlayerOTG}) and validDeal(deal) then
+                    named = other
+                    return SendDealForInspection(deal, other, sessionId)
+                end
+                clearTable(job.pid, other)
             end
-            clearTable(job.pid, other)
-        elseif answer ~= DealProposalAction.ACCEPTED or not takes(job, other) then
-            clearTable(job.pid, other)
+            askedIn[pairKey(job.pid, other)] = sessionId
         end
-        askedIn[pairKey(job.pid, other)] = sessionId
-        return nextExchange(other, sessionId)
+        return nextExchange(other, sessionId, ...)
+    end
+
+    ContinueAIGoldExchange = function(lastAction, answer, sessionId, ...)
+        local other = named
+        if exchangeJob and other and lastAction == DealProposalAction.INSPECT then
+            named = false
+            if answer ~= DealProposalAction.ACCEPTED then clearTable(exchangeJob.pid, other) end
+            return ContinueToNextAIGoldExchange(other, sessionId)
+        end
+        return continueExchange(lastAction, answer, sessionId, ...)
     end
 
     EndAIGoldExchange = function(...)
@@ -399,7 +421,7 @@ if context == "qd_offerautomator" then
             return
         end
         converted = nil
-        mtgJob = {pid = pid, other = other, turn = turn, token = sessionToken, quote = q, opts = {
+        mtgJob = {pid = pid, other = other, turn = turn, token = sessionToken, opts = {
             delta = delta,
             isPlayerMTG = isPlayerMTG == true,
             isGoldExchange = isGoldExchange == true,
@@ -408,11 +430,20 @@ if context == "qd_offerautomator" then
     end
     LuaEvents.QD_StartMultiTurnGoldUpdate.Add(OnStartMultiTurnGoldUpdate)
 
-    -- The arrows of a row trade Gold now against Gold a turn, at the rival's price. Civ VI's AI has to take the new
-    -- terms as well, or the row keeps the old ones.
+    -- The arrows of a row trade Gold now against Gold a turn. The rival names its price for that, and when it has none or
+    -- Civ VI's AI refuses it, Quick Deals looks for the terms of Civ VI's AI. The row keeps its old ones unless both agree.
+    local function restore(job)
+        local deal = outgoing(job.pid, job.other)
+        for who, was in pairs(job.was or {}) do
+            local now = GetPlayerGoldInDeal(deal, who)
+            UpdatePlayerGoldInDeal(deal, who, was.OneTimeGold - now.OneTimeGold, was.MultiTurnGold - now.MultiTurnGold)
+        end
+        return deal
+    end
+
     ContinueMultiTurnGoldUpdate = function(other, lastAction, answer, sessionId, ...)
         local job = mtgJob
-        if not job then return continueMtg(other, lastAction, answer, sessionId, ...) end
+        if not job or job.native then return continueMtg(other, lastAction, answer, sessionId, ...) end
         local pid, deal = job.pid, outgoing(job.pid, job.other)
         other = job.other
         if lastAction == nil then
@@ -420,28 +451,39 @@ if context == "qd_offerautomator" then
             if open == nil then return continueMtg(other) end
             lastAction, sessionId = 0, open
         end
+        job.session = sessionId
         if lastAction == 0 then
             job.was = {[pid] = GetPlayerGoldInDeal(deal, pid), [other] = GetPlayerGoldInDeal(deal, other)}
-            if termsKey(deal) == job.quote.key and quoteDeal(other, pid, deal, "mtg", job.opts) and validDeal(deal) then
+            if quoteDeal(other, pid, deal, "mtg", job.opts) and validDeal(deal) then
                 return SendDealForInspection(deal, other, sessionId)
             end
-        elseif answer == DealProposalAction.ACCEPTED and isCurrent(job) and takes(job, other) then
-            local offer = GetPlayerOfferInDeal(deal, pid, other, job.opts.isPlayerMTG or job.opts.isGoldExchange)
+        elseif answer == DealProposalAction.ACCEPTED then
+            DiplomacyManager.CloseSession(sessionId)
+            return EndMultiTurnGoldUpdate()
+        end
+        job.native = true
+        restore(job)
+        return continueMtg(other, 0, 0, sessionId)
+    end
+
+    EndMultiTurnGoldUpdate = function(...)
+        local job = mtgJob
+        mtgJob = nil
+        if job then
+            local pid, other = job.pid, job.other
+            local deal = outgoing(pid, other)
+            local offer = isCurrent(job) and takes(job, other)
+                and GetPlayerOfferInDeal(deal, pid, other, job.opts.isPlayerMTG or job.opts.isGoldExchange)
             if offer then
                 offer.Civvis = true
                 offer.CivvisKey, offer.CivvisTurn, offer.CivvisToken = termsKey(deal), job.turn, job.token
                 converted = offer
+            else
+                restore(job)
             end
-        else
-            for who, was in pairs(job.was) do
-                local now = GetPlayerGoldInDeal(deal, who)
-                UpdatePlayerGoldInDeal(deal, who, was.OneTimeGold - now.OneTimeGold, was.MultiTurnGold - now.MultiTurnGold)
-            end
+            askedIn[pairKey(pid, other)] = job.session
         end
-        mtgJob = nil
-        askedIn[pairKey(pid, other)] = sessionId
-        DiplomacyManager.CloseSession(sessionId)
-        return EndMultiTurnGoldUpdate()
+        return endMtg(...)
     end
 
     LuaEvents.QD_StartAIOfferAccept.Remove(startAccept)
@@ -553,7 +595,11 @@ LuaEvents.QD_EndMultiTurnGoldUpdate.Remove(endMtg)
 OnEndMultiTurnGoldUpdate = function(offers, controlInstance, ...)
     local state = ExposedMembers and ExposedMembers.CivvisRivalsQDState
     local ours = state and not ContextPtr:IsHidden() and state.takeConverted()
-    if ours then offers = {ours} end
+    if ours then
+        offers = {ours}
+    elseif state and offers and offers[1] and state.isManaged(offers[1].PlayerId, Game.GetLocalPlayer()) then
+        offers = {}
+    end
     if not ContextPtr:IsHidden() and offers and #offers > 0 and offers[1].Civvis then
         local offer = offers[1]
         reviewable[offer.PlayerId] = {

@@ -531,7 +531,7 @@ local function harness()
                 at = at + 1
                 qd.ContinueAIGoldExchange()
             end
-            -- Quick Deals feels its way to the best rate in many steps. Here the first is the best.
+            -- Quick Deals asks for less Gold a turn until Civ VI's AI refuses, or for more until it agrees.
             function qd.ContinueAIGoldExchange(last, answer, session)
                 local other = list[at]
                 if not other then return qd.EndAIGoldExchange() end
@@ -543,9 +543,22 @@ local function harness()
                     local lender, payer = isPlayerOTG and me or other, isPlayerOTG and other or me
                     qd.UpdatePlayerGoldInDeal(on(other), lender, h.nativeExchangeAI, 0)
                     qd.UpdatePlayerGoldInDeal(on(other), payer, 0, h.nativeExchangeHuman)
+                    update = nil
                     qd.SendDealForInspection(on(other), other, session)
-                else
+                elseif isPlayerOTG or answer == say.REJECTED and update == -1 then
+                    if update then qd.UpdatePlayerGoldInDeal(on(other), me, 0, 1) end
                     qd.ContinueToNextAIGoldExchange(other, session)
+                else
+                    local turnly = qd.GetPlayerGoldInDeal(on(other), me).MultiTurnGold
+                    if answer == say.ACCEPTED and (update == 1 or turnly == 1) then return qd.ContinueToNextAIGoldExchange(other, session) end
+                    update = answer == say.ACCEPTED and -1 or 1
+                    if turnly + update > h.income[me] then
+                        talks.CloseSession(session)
+                        at = at + 1
+                        return qd.ContinueAIGoldExchange()
+                    end
+                    qd.UpdatePlayerGoldInDeal(on(other), me, 0, update)
+                    qd.SendDealForInspection(on(other), other, session)
                 end
             end
             function qd.OnStartAIGoldExchange(pid, aiList, otg)
@@ -559,14 +572,26 @@ local function harness()
                 if last == nil then
                     h.probes[#h.probes + 1] = other
                     talk(other, function(open) qd.ContinueMultiTurnGoldUpdate(0, 0, open) end)
+                    return
+                end
+                local turnly, lump, sign = me, other, 1
+                if not update.isPlayerMTG then turnly, lump = other, me end
+                if not update.isGoldExchange then lump, sign = turnly, -1 end
+                if last == 0 then
+                    update.old = newDeal(on(other).items)
+                    qd.UpdatePlayerGoldInDeal(on(other), turnly, 0, update.delta)
+                    qd.UpdatePlayerGoldInDeal(on(other), lump, sign * 20 * update.delta, 0)
+                    qd.SendDealForInspection(on(other), other, session)
                 else
+                    if answer ~= say.ACCEPTED then h.drafts[me .. ":" .. other] = update.old end
+                    offers[1] = qd.GetPlayerOfferInDeal(on(other), me, other, update.isPlayerMTG or update.isGoldExchange)
                     talks.CloseSession(session)
                     qd.EndMultiTurnGoldUpdate()
                 end
             end
             function qd.OnStartMultiTurnGoldUpdate(pid, other, delta, ctrl, isPlayerMTG, isGoldExchange, ratio)
                 if not start("MTG", pid, other, delta, ctrl, isPlayerMTG, isGoldExchange, ratio) then return end
-                control = ctrl
+                control, update = ctrl, {delta = delta, isPlayerMTG = isPlayerMTG, isGoldExchange = isGoldExchange}
                 qd.ContinueMultiTurnGoldUpdate(other)
             end
 
@@ -1013,19 +1038,42 @@ do
     h.fetch({RIVAL}, furs)
     assert(#sale.rows == 0, "it wants no Furs")
 
-    -- Exchange and the arrows of a row.
+    -- Exchange. Civ VI's AI lends at four times what it gives, and the rival no more than 60: the row is both.
     sale.hidden, exch.hidden = true, false
+    local function rate(deal)
+        local lent, back = 0, 0
+        for item in deal:Items() do
+            if item:GetDuration() == 0 then lent = lent + item:GetAmount() else back = back + item:GetAmount() * 30 end
+        end
+        return back / math.max(lent, 1)
+    end
+    h.civTakes = function(_, deal) return rate(deal) >= 4 end
     h.exchange({RIVAL, STOCK}, false)
-    assert(#exch.rows == 1 and exch.rows[1].PlayerId == STOCK, "no loan that Civ VI's AI refuses")
+    local loan = byPlayer(exch.rows)[RIVAL]
+    assert(#exch.rows == 1 and loan.Civvis and loan.OfferedItems[1].Amount == 60 and loan.MultiTurnGold == 8, "Civ VI's rate on what the rival lends")
+    -- Its arrows: the rival's own price is no good to Civ VI's AI, whose terms are fine with the rival.
+    h.arrow(RIVAL, -1, exch.controls[RIVAL], true, true)
+    local less = exch.lastMtgOffer
+    assert(less and less.Civvis and less.MultiTurnGold == 7 and less.OfferedItems[1].Amount == 40, "both agree to less")
+    -- Neither agrees to more: the row keeps its terms, and they can still be opened.
+    h.civTakes = constant(false)
+    exch.lastMtgOffer = nil
+    h.arrow(RIVAL, 1, exch.controls[RIVAL], true, true)
+    local kept = exch.lastMtgOffer
+    assert((kept == nil or kept.MultiTurnGold == 7 and kept.OfferedItems[1].Amount == 40) and not auto.HasJobRunning())
+    exch.OnAcceptDeal(RIVAL)
+    assert(#h.detailsOpened == 2)
+    h.luaEvents.QDDealPopup_CloseRequest()
+    -- What Civ VI's AI would now give on the arrows is not worth it to the rival: its own price goes to the row instead.
     h.civTakes = constant(true)
     h.exchange({RIVAL}, false)
-    local before = byPlayer(exch.rows)[RIVAL]
-    assert(before.MultiTurnGold == 4)
-    h.civTakes = constant(false)
+    assert(byPlayer(exch.rows)[RIVAL].MultiTurnGold == 4)
     h.arrow(RIVAL, -1, exch.controls[RIVAL], true, true)
-    assert(exch.lastMtgOffer == nil and not auto.HasJobRunning(), "the row keeps its terms")
-    exch.OnAcceptDeal(RIVAL)
-    assert(#h.detailsOpened == 2, "and they can still be opened")
+    assert(exch.lastMtgOffer.MultiTurnGold == 3 and h.dealScreenAccepts(RIVAL))
+    -- And nothing is listed that Civ VI's AI refuses at any rate.
+    h.civTakes = constant(false)
+    h.exchange({RIVAL, STOCK}, false)
+    assert(#exch.rows == 0 and not auto.HasJobRunning())
 
     -- The window is closed while Civ VI thinks: the answer opens and lists nothing.
     h = harness()
