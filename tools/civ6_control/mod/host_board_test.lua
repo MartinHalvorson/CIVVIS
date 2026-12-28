@@ -637,6 +637,60 @@ do
 	frames.activeRival, UnitManager.GetReachableMovement, Map.GetAdjacentPlot = original, reachable, adjacent
 end
 
+-- An Apostle crossing a line of galleys can land on the far shore
+-- instead of going all the way back. Keep the old landing unless the
+-- host proves both the path and the absence of a coastal raid.
+do
+	local frames = rawget(_G, "CivvisFrames")
+	local original, reachable = frames.activeRival, UnitManager.GetReachableMovement
+	local function trial(label, expected, change)
+		reset()
+		frames.activeRival = function(pid) return pid == PID end
+		local id = 10354725
+		local unit = { id = id, kind = "UNIT_APOSTLE", x = 32, y = 16, moves = 5, embarked = true }
+		host.units[id] = unit
+		for x = 29, 31 do
+			host.barbarians[x] = { id = x, x = x, y = 16, kind = "UNIT_GALLEY", moves = 0 }
+		end
+		local origin, want, near, far = plotIndex(32,16), plotIndex(31,16), plotIndex(28,16), plotIndex(35,14)
+		local land = { IsWater = function() return false end, IsCity = function() return false end,
+			GetDistrictType = function() return -1 end }
+		terrainPlots[origin] = { IsWater = function() return true end }
+		terrainPlots[want], terrainPlots[near], terrainPlots[far] = terrainPlots[origin], land, land
+		UnitManager.GetReachableMovement = function() return { near, far } end
+		for _, tile in ipairs({want, near, far}) do
+			host.paths[id .. ":" .. tile] = { plots = {origin, tile}, turns = {0, 1} }
+		end
+		local leg = row(id, "MOVE_TO", 31, 16)
+		leg.frame = 1
+		local rows = {leg}
+		if change then change(unit,host.barbarians[29],rows,near,far) end
+		board.holdVisibleBuilderCaptureLegs(PID, 189, rows)
+		check("barbarian coast " .. label, leg.x .. "," .. leg.y, expected)
+		check("barbarian coast error " .. label, lastEvent("agent_error"), nil)
+	end
+	trial("other shore", "28,16")
+	trial("missionary", "28,16", function(u) u.kind = "UNIT_MISSIONARY" end)
+	trial("passive", "28,16", function(u,g) g.abilities = {"ABILITY_TEST_PASSIVE"} end)
+	trial("raider", "35,14", function(u,g) g.abilities = {"ABILITY_COASTAL_RAID"} end)
+	trial("unknown", "35,14", function(u,g) g.ability_unknown = true end)
+	trial("another vessel", "35,14", function(u,g) g.kind = "UNIT_CARAVEL" end)
+	trial("fog", "35,14", function() host.hidden["28:16"] = true end)
+	trial("land path", "35,14", function(u,g,rows,tile)
+		host.paths[g.id .. ":" .. tile] = { plots = {plotIndex(29,16), tile}, turns = {0,1} }
+	end)
+	trial("too late", "35,14", function(u,g,rows,tile) host.paths[u.id .. ":" .. tile].turns[2] = 2 end)
+	trial("other threat", "35,14", function()
+		host.barbarians[51] = { id = 51, x = 28, y = 17, kind = "UNIT_WARRIOR", moves = 0 }
+	end)
+	trial("other landing", "35,14", function(u,g,rows)
+		host.units[52] = {id = 52, x = 26, y = 15, kind = "UNIT_MISSIONARY", moves = 3}
+		rows[2] = row(52, "MOVE_TO", 28, 16)
+	end)
+	trial("no prior escape", "31,16", function(u,g,rows,tile,far) host.paths[u.id .. ":" .. far] = nil end)
+	frames.activeRival, UnitManager.GetReachableMovement = original, reachable
+end
+
 -- 1. A same-turn path is not capped.
 reset()
 host.units[10] = { id = 10, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2 }
