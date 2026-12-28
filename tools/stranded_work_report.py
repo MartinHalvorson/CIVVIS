@@ -156,22 +156,26 @@ def commentless_closes(now: datetime.datetime) -> list[str]:
     pull requests and looking for them there covered a week in August and half
     a day in December: on 2026-12-24 it found none, and four had been closed
     the day before.
+
+    The search only says where to look: its index went on answering "no
+    comments" for an hour after 20 of them had one (2026-12-28). So each one
+    found is asked how many it has now.
     """
     since = now - datetime.timedelta(days=CLOSE_WINDOW_DAYS)
     query = (f"repo:{REPOSITORY} is:pr is:closed is:unmerged comments:0 "
              f"closed:>={since.isoformat(timespec='seconds')}Z")
     found = graphql(f"{{ search(query: {json.dumps(query)}, type: ISSUE, first: 100) "
                     "{ issueCount nodes { ... on PullRequest "
-                    "{ number title closedAt headRefName } } } }")["search"]
+                    "{ number title closedAt headRefName comments { totalCount } } } } }")["search"]
     rows = [
         f"- [#{pull['number']}]({github_url('pull', str(pull['number']))}) "
         f"{pull['headRefName']} closed "
         f"{pull['closedAt'][:16]} with no stated reason — "
         f"{pull['title'][:80]}"
-        for pull in found["nodes"]
+        for pull in found["nodes"] if not pull["comments"]["totalCount"]
     ]
-    if found["issueCount"] > len(rows):
-        rows.append(f"\n_{found['issueCount'] - len(rows)} more are not listed._")
+    if found["issueCount"] > len(found["nodes"]):
+        rows.append(f"\n_{found['issueCount'] - len(found['nodes'])} more are not listed._")
     return rows
 
 

@@ -183,6 +183,7 @@ impl Game {
         self.next_id += 1;
         let mut city = City::new(cid, pid, pos);
         city.roster_place = self.next_city_place(pid);
+        city.keepsakes.missed = self.gifts_that_have_ended(pid);
         city.is_capital = is_major
             && !self
                 .cities

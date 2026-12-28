@@ -89,6 +89,16 @@ check("the last turn's blow settles nothing", #settled, 0)
 late.CivvisSolo.fought({ player = 3, unit = 5, turn = 215, victim = 2, district = 77 })
 check("this turn's does", settled[1], 1)
 
+-- A delayed fight by the same unit must not spend this turn's reserve.
+late.CivvisFrames.pendingStrikes = { [2] = { player = 3, unit = 5, turn = 8, group = { owner = 2, id = 19 } } }
+late.UnitManager.GetUnit = function() return {} end
+late.CivvisSolo.fought({ player = 3, unit = 5, turn = 214, victim = 2, target = 19 })
+late.CivvisSolo.fought({ player = 3, unit = 5, turn = 215, victim = 4, target = 19 })
+late.CivvisSolo.fought({ player = 3, unit = 5, turn = 215, victim = 2, target = 20 })
+check("only the current volley can settle the field attack", #settled, 1)
+late.CivvisSolo.fought({ player = 3, unit = 5, turn = 215, victim = 2, target = 19 })
+check("confirmed attack against the intended defender", settled[2], 2)
+
 -- Every turn the game names goes through the same place.
 local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local read, bare = 0, {}
