@@ -1,8 +1,11 @@
-//! Terrain profiles used by the three Better Balanced Maps league choices.
+//! Terrain profiles and starting resources for Better Balanced Maps practice.
 //!
 //! The simulator uses its own seeded relief. BBM's geometry and density
 //! constraints are applied to that field. See docs/CPL_MAPS.md.
 use super::{shipped::Grid, MapScript};
+
+mod deposits;
+pub use deposits::balance_resources;
 
 #[cfg(test)]
 mod tests;

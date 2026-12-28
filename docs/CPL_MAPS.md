@@ -65,6 +65,23 @@ smoothing, mountain corrections or last-mile yield balancing. Check the
 actual opening before accepting a game for a comparison. A technical
 remap is a property of the drawn board. It can differ between engines.
 
+## Starting resources
+
+Generated Balanced Premier 4v4 starts use the resource checks in BBM
+1.40.1's [CleanSpawnTile](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBM_SpawnBalancing.lua#L127-L158)
+and [ApplyGaranteedStrategics](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBM_SpawnBalancing.lua#L1552-L1656).
+The simulator clears resources under the Settlers and tries to move
+each one three tiles away. It removes late strategic deposits within
+two tiles. Horses and Iron get a walkable site in the first two rings
+if possible, with the third ring as a fallback. When Niter, Coal, Oil,
+Aluminum or Uranium is absent within five tiles, the generator tries
+the fourth ring and then the fifth.
+
+BBM can flatten hills or clear features to make room. The simulator
+keeps the terrain, features, villages and other deposits intact. A
+relocation or placement can fail if no legal plot remains. Imported
+openings keep every host resource.
+
 ## Housing on the coast
 
 On a flat Balanced 4v4 practice map in this pool, the simulator checks each
