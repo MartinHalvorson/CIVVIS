@@ -285,6 +285,7 @@ class Lanes(unittest.TestCase):
         shutil.copy(BETA / "cache_bust.py", beta / "cache_bust.py")
         shutil.copy(BETA / "minify_html.py", beta / "minify_html.py")
         shutil.copy(BETA / "link_preview.py", beta / "link_preview.py")
+        shutil.copy(BETA / "touch_words.py", beta / "touch_words.py")
         shutil.copy(BETA / "bake_openings.mjs", beta / "bake_openings.mjs")
         shutil.copy(BETA / "held_versions.py", beta / "held_versions.py")
         # The serving shell, one per deployment.
@@ -834,6 +835,48 @@ class Lanes(unittest.TestCase):
 
 
 class Script(unittest.TestCase):
+    def test_engine_parts_are_reused_only_if_the_lane_copy_decodes_exactly(self):
+        publish = (BETA / "publish.sh").read_text(encoding="utf-8")
+        start = publish.index("pack_engine_part() {")
+        function = publish[start:publish.index("\n}", start) + 2]
+        # A copy stands in for brotli. Corruption, stale content and a decoder
+        # failing after writing all the right bytes must each force a repack.
+        script = r"""
+set -euo pipefail
+brotli() {
+    if [ "$1" = -d ]; then
+        cat "$3"
+        return "$decode"
+    fi
+    echo "$*" >> packed
+    cp "$7" "$6"
+}
+engine_cache="engine cache"
+commit_ref=stable
+decode=0
+mkdir "$engine_cache"
+file="lane part.wasm"
+printf 'first' > "$file"
+pack_engine_part "$file"
+rm "$file.br"
+pack_engine_part "$file"
+cmp "$file.br" "$file"
+test "$(wc -l < packed)" -eq 1
+printf 'other' > "$file"
+pack_engine_part "$file"
+cmp "$file.br" "$file"
+test "$(wc -l < packed)" -eq 2
+decode=1
+pack_engine_part "$file"
+test "$(wc -l < packed)" -eq 3
+decode=0
+commit_ref=""
+pack_engine_part "$file"
+test "$(wc -l < packed)" -eq 4
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["bash", "-c", function + script], cwd=directory, check=True)
+
     def test_the_engine_is_compressed_while_the_pages_are_made(self):
         # The slowest file to compress, on one core: started last, it was
         # most of a minute at the end of each lane with nothing beside it.
@@ -880,6 +923,9 @@ class Script(unittest.TestCase):
                 # shared link is drawn from (beta/link_preview_test.py).
                 "beta/link_preview.py",
                 "beta/minify_html.py",
+                # Writes the lane's own app_touch.js into its pages, and does
+                # nothing in a lane from before it (beta/touch_words_test.py).
+                "beta/touch_words.py",
                 # Runs the engine's build, or names the engine a run kept of
                 # exactly that build; what it names was compiled from the
                 # lane's own revision (tools/test_engine_cache.py).

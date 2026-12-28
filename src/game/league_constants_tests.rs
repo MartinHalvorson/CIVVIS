@@ -131,6 +131,70 @@ fn a_league_unit_is_dug_in_after_one_turn() {
 }
 
 #[test]
+fn league_steel_waits_for_one_set_of_renaissance_walls() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = three_majors(774_721, false);
+        game.base_ruleset = base;
+        game.rules = Rules::base(base);
+        let city = game.player_city_ids(0)[0];
+        let steel = crate::name!("steel");
+        for (kind, expected) in [
+            ("medieval_walls", false),
+            ("renaissance_walls", base.uses_bbg()),
+        ] {
+            game.cities
+                .get_mut(&city)
+                .unwrap()
+                .buildings
+                .push(Name::new(kind));
+            game.check_boosts(0);
+            assert_eq!(game.players[0].boosted_techs.contains(&steel), expected);
+        }
+    }
+}
+
+#[test]
+fn future_techs_keep_their_column_costs_in_league_play_and_saves() {
+    use crate::setup::{BaseRuleset, FutureEra};
+    let drawn = [
+        "advanced_ai",
+        "advanced_power_cells",
+        "cybernetics",
+        "predictive_systems",
+        "seasteads",
+        "smart_materials",
+    ];
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let initial = Rules::base(base);
+        let listed = if base.uses_bbg() { 2310.0 } else { 2200.0 };
+        for name in drawn {
+            assert_eq!(initial.techs[name].cost, listed);
+            assert_eq!(initial.techs[name].random_costs, [2200.0, 2300.0]);
+        }
+        for mode in [FutureEra::Classic, FutureEra::Modified] {
+            let rules = Rules::for_game(730, None, base, mode);
+            let layout = rules.future_tree_layout();
+            let replay = Rules::for_game(730, Some(&layout), base, mode);
+            let prices = drawn.map(|name| rules.techs[name].cost);
+            assert!(prices.contains(&2200.0) && prices.contains(&2300.0));
+            assert!(prices.iter().all(|&v| v == 2200.0 || v == 2300.0));
+            assert_eq!(prices, drawn.map(|name| replay.techs[name].cost));
+            let mission = if base.uses_bbg() { 2625.0 } else { 2500.0 };
+            assert_eq!(rules.techs["offworld_mission"].cost, mission);
+        }
+    }
+}
+
+#[test]
 fn league_technologies_ahead_of_the_world_cost_more_and_civics_do_not() {
     let share = |league: bool| {
         let game = three_majors(774_704, league);
@@ -236,9 +300,5 @@ fn a_league_game_has_no_disaster_but_a_wonders_eruption() {
     let parameters = &game.rules.parameters;
     assert_eq!(parameters.meteor_showers_per_game, [0; 5]);
     assert_eq!(parameters.reactor_accidents_per_game[0], 0.0);
-    for turn in 1..=game.max_turns {
-        game.turn = turn;
-        game.process_meteors();
-    }
-    assert_eq!(game.meteor_strikes, 0);
+    assert_eq!(game.disaster_rate("meteor_shower"), 0.0);
 }

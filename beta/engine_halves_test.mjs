@@ -20,7 +20,7 @@ const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex"
 
 // ------------------------------------------------------ an engine made by hand
 //
-// It counts what it is asked at 512 and answers `{"k":"C","n":<how many>}`,
+// It counts what it is asked at 512 and answers `{"k":"C","n":<its last digit>}`,
 // or `"R"` to a request longer than 100 bytes, by way of functions that
 // nothing else calls: one called by its name, and one through the table. A
 // request that is stopped on that way has been counted, and has left the
@@ -40,7 +40,7 @@ const FUNCTIONS = {
     0x41, 0xd2, 0x00, 0x10, 4, 0x05, 0x41, 0xc3, 0x00, 0x10, 3, 0x0b,  // rare('R') : common('C')
     ...STACK, 0x41, 16, 0x6a, 0x24, 0]],                               // and back
   common: [1, [
-    ...ANSWER, 0x20, 0, 0x3a, 0, 10, ...ANSWER, 0x41, 48, ...COUNT, 0x28, 2, 0, 0x6a, 0x3a, 0, 17, ...ANSWER]],
+    ...ANSWER, 0x20, 0, 0x3a, 0, 10, ...ANSWER, 0x41, 48, ...COUNT, 0x28, 2, 0, 0x41, 10, 0x70, 0x6a, 0x3a, 0, 17, ...ANSWER]],
   rare: [1, [0x20, 0, 0x41, 1, 0x11, 1, 0]],                           // through the table's place 1
   rarer: [1, [0x20, 0, 0x45, 0x04, 0x40, 0x00, 0x0b, 0x20, 0, 0x10, 3]],  // back to common
   panic: [4, [0x41, 0x80, 0x18]],
@@ -68,12 +68,38 @@ const alone = async (bytes, imports = {}) => (await WebAssembly.instantiate(byte
 // ------------------------------------------------------------- what is counted
 
 const engine = tool.engineOf(ENGINE);
+const plain = await alone(ENGINE);
 const noted = await alone(tool.noting(engine)), notes = tool.placeNotes(noted, engine.bodies.length);
+assert.equal(noted.memory.buffer.byteLength, plain.memory.buffer.byteLength, "counting must leave the game's heap where it was");
 assert.deepEqual([ask(noted), ask(noted)], [{ k: "C", n: 1 }, { k: "C", n: 2 }], "an engine that takes notes answers as it did");
 const wanted = notes();
 assert.deepEqual([...wanted], [1, 1, 1, 1, 0, 0, 0, 0], "a function is noted when it is entered, and no other");
 ask(noted, LONG);
 assert.deepEqual([...notes()], [1, 1, 1, 1, 1, 1, 0, 0]);
+assert.equal(noted.memory.grow(1), plain.memory.grow(1), "allocations must start on the same page during profiling and play");
+assert.deepEqual([...notes()], [1, 1, 1, 1, 1, 1, 0, 0], "growing the heap keeps the notes");
+assert.deepEqual([...wanted], [1, 1, 1, 1, 0, 0, 0, 0], "an earlier snapshot stays unchanged");
+
+// Boundary bits, repeated calls and a partial last word. This engine's
+// single memory cannot grow, and separate instances have separate notes.
+{
+  const ids = Array.from({ length: 65 }, (_, i) => i);
+  const many = tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8),
+    section(1, list([0x60, 0, 0])),
+    section(3, list(...ids.map(() => 0))),
+    section(4, list([0x70, 0, 0])),
+    section(5, list([1, 1, 1])),
+    section(6, list([I32, 1, 0x41, 0, 0x0b])),
+    section(7, list([text("memory"), 2, 0], ...ids.map((i) => [text("f" + i), 0, i]))),
+    section(9, list()),
+    section(10, list(...ids.map(() => [2, 0, 0x0b]))),
+  ].flat(Infinity)));
+  const bytes = tool.noting(many), a = await alone(bytes), b = await alone(bytes);
+  const readA = tool.placeNotes(a, ids.length), readB = tool.placeNotes(b, ids.length);
+  for (const i of [31, 32, 0, 32, 63, 64]) a["f" + i]();
+  assert.deepEqual([...readA()], ids.map((i) => Number([0, 31, 32, 63, 64].includes(i))));
+  assert.deepEqual([...readB()], ids.map(() => 0));
+}
 
 // ------------------------------------------------------------------- two parts
 
@@ -274,7 +300,9 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     // This engine has no worlds to play: it is asked, and has no turns to go on to.
     const world = { seed: 1, play: (ask_) => ask_("GET", "/n") };
     fs.writeFileSync(path.join(lane, "shim.js"), shim);
-    const made = await tool.publish(lane, { worlds: [world, { ...world, seed: 2 }] });
+    const cache = path.join(lane, "counts");
+    const made = await tool.publish(lane, { cache, worlds: [world, { ...world, seed: 2 }] });
+    assert.ok(!fs.existsSync(cache), "caller-supplied worlds never share a lane's counts");
     const table = JSON.parse(/const ENGINE_HALVES = (.*);$/m.exec(read("shim.js").toString("utf8"))[1]);
     assert.deepEqual(table, made.table);
     const sent = [table.first, table.second].map((address) => {
@@ -286,6 +314,32 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     assert.deepEqual(table.bytes, sent.map((bytes) => bytes.length));
     assert.deepEqual(Buffer.from(whole(...sent)), Buffer.from(ENGINE));
     assert.deepEqual(read("civvis.wasm"), Buffer.from(ENGINE), "the engine itself is as it was");
+
+    // Two publishes of the same opening. Worker threads read the bank just as
+    // they do on the site. The small engine answers without advancing a turn.
+    const run = async (hit, { seed = 5, bytes = ENGINE, dir = cache } = {}) => {
+      const bank = { settings: { ms: 0 }, seeds: { [seed]: "a" } };
+      fs.writeFileSync(path.join(lane, "shim.js"), shim.replace("BANK = null", "BANK = " + JSON.stringify(bank)));
+      fs.writeFileSync(path.join(lane, "civvis.wasm"), bytes);
+      const log = [], result = await tool.publish(lane, { cache: dir, say: (line) => log.push(line) });
+      assert.equal(log.some((line) => line.includes("reusing opening function counts")), hit);
+      return { result, shim: read("shim.js"), parts: [result.table.first, result.table.second].map((url) => read(url.split("?")[0])) };
+    };
+    const cold = await run(false);
+    assert.deepEqual(await run(true), cold);
+    const [entry] = fs.readdirSync(cache), file = path.join(cache, entry), good = fs.readFileSync(file);
+    const changed = Buffer.from(good);
+    changed[changed.length - 1] ^= 1;
+    fs.writeFileSync(file, changed);
+    assert.deepEqual(await run(false), cold, "a flipped bit is a miss");
+    assert.deepEqual(fs.readFileSync(file), good);
+    await run(false, { seed: 6 });
+    await run(false, { bytes: other });
+    assert.equal(fs.readdirSync(cache).length, 3);
+    assert.deepEqual(await run(false, { dir: file }), cold, "unwritable storage still publishes");
+    fs.writeFileSync(path.join(lane, "worker.js"), "function wholeEngine() { return new Uint8Array(); }");
+    await assert.rejects(run(true), /worker.js does not make the engine/, "a hit still checks the worker");
+    fs.writeFileSync(path.join(lane, "worker.js"), WORKER);
     // A lane whose page or thread knows nothing of parts has none.
     fs.writeFileSync(path.join(lane, "shim.js"), "nothing of parts\n");
     assert.equal(await tool.publish(lane, { worlds: [world] }), null);
@@ -304,6 +358,10 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.deepEqual(worlds.map(({ page, seed, turns: watched }) => [page, seed, watched]),
     [["", 5, turns], ["", 6, turns], ["fronts", 9, turns], ["play", 4, 0]]);
   const saidOf = (world) => { const said = []; world.play((method, target, body) => said.push([`${method} ${target.split("?")[0]}`, body])); return said; };
+  const reads = [];
+  worlds[0].play((_, target) => reads.push(target));
+  assert.ok(reads.some((target) => target.endsWith("&baked=5:1:0:0")));
+  assert.ok(reads.some((target) => target.endsWith("&planet=1")));
   assert.deepEqual(saidOf(worlds[2]).slice(0, 2),
     [["POST /new", { spectate: true, force: true, state: false }], ["POST /view", { player: 3, state: false }]]);
   assert.ok(!saidOf(worlds[2]).some(([what]) => what === "POST /action"));

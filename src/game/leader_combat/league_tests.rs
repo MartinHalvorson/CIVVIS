@@ -58,7 +58,7 @@ fn a_leaders_own_strength_is_smaller_and_reaches_other_units() {
     // Ambiorix has Warrior Monks where the game has Ranged units.
     let mut game = league("Gaul");
     game.spawn_test_unit("warrior", 0, (3, 4));
-    assert_eq!(edge(&game), [1.0, 0.0, 1.0, 1.0]);
+    assert_eq!(edge(&game), [2.0, 0.0, 2.0, 2.0], "it and the enemy");
     assert_eq!(of_itself(&mut game, "warrior_monk"), 1.0);
 
     let mut game = league("Japan");
@@ -119,6 +119,9 @@ fn cyrus_attacks_better_in_any_war() {
     let mut game = league("Persia");
     assert_eq!(edge(&game), [3.0, 3.0, 0.0, 0.0]);
     let warrior = game.spawn_test_unit("warrior", 0, OURS);
+    // The Ancient Warrior also has BBG's -5 against districts.
+    assert_eq!(game.ability_against_district(&game.units[&warrior]), -2.0);
+    game.players[0].techs.insert(crate::name!("iron_working"));
     assert_eq!(game.ability_against_district(&game.units[&warrior]), 3.0);
     game.leader_declared_war(0, "surprise_war");
     game.turn += 1;

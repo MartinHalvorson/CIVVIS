@@ -66,6 +66,22 @@ fn canada_farms_flat_tundra_and_its_hills_with_civil_engineering() {
     assert!(!may_farm(&rome, plot));
 }
 
+/// `Improvement_ValidTerrains` has the Outback Station on Desert Hills and on no other.
+#[test]
+fn an_outback_station_stands_on_desert_hills_alone() {
+    for (terrain, on_hills) in [("desert", true), ("grassland", false), ("plains", false)] {
+        let (mut australia, plot) = on("Australia", terrain);
+        australia.players[0].civics.insert(crate::name!("guilds"));
+        let offered = |g: &Game| {
+            g.valid_builder_improvements(0, plot)
+                .contains(&crate::name!("outback_station"))
+        };
+        assert!(offered(&australia), "{terrain}");
+        australia.map.tiles.get_mut(&plot).unwrap().hills = true;
+        assert_eq!(offered(&australia), on_hills, "{terrain} Hills");
+    }
+}
+
 /// civvis-t12-20261222T111250Z, Canada: a Mine on Snow Hills with no upgrade
 /// yet paid 4 Production, 1 for the hill, 1 for the Mine and 2 for the trait.
 #[test]

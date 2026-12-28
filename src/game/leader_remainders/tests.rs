@@ -81,15 +81,40 @@ fn a_kill_pays_tamar_faith_and_gorgo_culture() {
 fn a_kill_pays_more_in_the_league() {
     for (civ, faith, science) in [("Georgia", 45.0, 0.0), ("Macedon", 0.0, 18.0)] {
         let (mut g, ..) = seat(civ, None);
-        let mut rules = (*g.rules).clone();
-        rules.abilities.trait_leader_faith_kills = 100.0;
-        rules.abilities.bbg_science_on_kills = 40.0;
-        g.rules = rules.into();
+        let abilities = &mut g.edit_rules().abilities;
+        abilities.trait_leader_faith_kills = 100.0;
+        abilities.bbg_science_on_kills = 40.0;
         let before = (g.players[0].faith, g.players[0].research_overflow);
         g.pay_leader_for_a_kill(0, 45.0);
         let paid = (g.players[0].faith, g.players[0].research_overflow);
         assert_eq!(paid.0 - before.0, g.one_time_yield(faith), "{civ}");
         assert_eq!(paid.1 - before.1, g.one_time_yield(science), "{civ}");
+    }
+}
+
+#[test]
+fn league_tamar_earns_one_faith_per_active_envoy_without_needing_a_religion() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, _, minor) = seat("Georgia", None);
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let income = if rules.uses_bbg() { 6.0 } else { 0.0 };
+        assert_eq!(g.player_policy_yields(0).faith, income);
+        play_as(&mut g, "Georgia", Some("LEADER_TRAJAN"));
+        assert_eq!(g.player_policy_yields(0).faith, 0.0);
+        play_as(&mut g, "Georgia", Some("LEADER_TAMAR"));
+        g.players[0]
+            .counters
+            .insert("emergency_gold_per_envoy".into(), 1);
+        let paid = g.player_policy_yields(0);
+        assert_eq!((paid.gold, paid.faith), (6.0, income));
+        g.players[minor].alive = false;
+        assert_eq!(g.player_policy_yields(0), Yields::default());
     }
 }
 
@@ -148,6 +173,7 @@ fn philips_inquisitors_have_a_fourth_charge_and_leave_no_heresy() {
         g.units.get_mut(&inquisitor).unwrap().religion = Some("Ours".to_string());
         g.do_remove_heresy(0, inquisitor).unwrap();
         assert_eq!(g.cities[&home].pressure["Rival"], left, "{civ}");
+        assert_eq!(g.cities[&home].pressure["Ours"], 150.0, "{civ}");
     }
 }
 

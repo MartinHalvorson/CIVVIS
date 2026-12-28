@@ -1441,9 +1441,22 @@ local function endScreen(attempt)
 	-- first is a worse choice than a human would make and a far better one than
 	-- staring at the dialog until the timeout, which is the current behaviour.
 	if type(OnHideScreen) == "function" then OnHideScreen(); return true; end
-	if NAME == "ChooseArtifact" and type(OnButton1) == "function" then
-		OnButton1();
-		return true;
+	if NAME == "ChooseArtifact" then
+		if type(ExposedMembers) == "table"
+				and type(ExposedMembers.CivvisArtifactPrefersTarget) == "function"
+				and type(OnButton2) == "function" then
+			local ok, preferTarget = pcall(ExposedMembers.CivvisArtifactPrefersTarget,
+				type(Game) == "table" and type(Game.GetLocalPlayer) == "function"
+					and Game.GetLocalPlayer() or nil);
+			if ok and preferTarget == true then
+				OnButton2();
+				return true;
+			end
+		end
+		if type(OnButton1) == "function" then
+			OnButton1();
+			return true;
+		end
 	end
 	-- The between-turns congress screen must be HIDDEN, not merely unlocked.
 	-- `ReleaseEventLock` lets the event playback continue but leaves the modal
@@ -2623,15 +2636,17 @@ else
 			pcall(function() if type(ms_currentViewMode) == "number" then mode = ms_currentViewMode; end end);
 			local session = -1;
 			pcall(function() if type(ms_ActiveSessionID) == "number" then session = ms_ActiveSessionID; end end);
-			local fading = "nil";
+			-- A view may have neither control. Emit JSON null so its close
+			-- remains readable between a visit and the queued deal.
+			local fading = "null";
 			pcall(function()
-				if Controls ~= nil and Controls.BlackFadeAnim ~= nil then
-					fading = tostring(not Controls.BlackFadeAnim:IsStopped());
-				end
+				local stopped = Controls and Controls.BlackFadeAnim and Controls.BlackFadeAnim:IsStopped();
+				if type(stopped) == "boolean" then fading = tostring(not stopped); end
 			end);
-			local popup = "nil";
+			local popup = "null";
 			pcall(function()
-				if m_PopupDialog ~= nil then popup = tostring(m_PopupDialog:IsOpen()); end
+				local open = m_PopupDialog and m_PopupDialog:IsOpen();
+				if type(open) == "boolean" then popup = tostring(open); end
 			end);
 			detail = string.format(',"rung":%d,"mode":%d,"session":%d,"fading":%s,"popup":%s',
 			                       rung, mode, session, fading, popup);
@@ -2728,6 +2743,57 @@ else
 			end
 			if closes % GIVE_UP_AFTER == 0 then remaining = RETRY_SECONDS; end
 		end
+	end
+
+	-- DiplomacyActionView.lua:2479 can return a local initiator to the
+	-- overview after closing a session. A hidden context gets no update tick.
+	-- Only the native lab seat asks for this check. Let the shipped Close()
+	-- release its own reference, including when session closure comes later.
+	if NAME == "DiplomacyActionView" and cfg.LabSeatHandoff == true
+			and cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+		local waiting = nil;
+		local function inspect(id, turn, after)
+			if type(id) ~= "number" or Game.GetCurrentGameTurn() ~= turn then return; end
+			if not CivvisHarness.live() or operatorHolds() or CivvisHotseatScreen.personTurn() then return; end
+			local pid = Game.GetLocalPlayer();
+			if pid < 0 or (after and after.player ~= pid) then return; end
+			local open = ExposedMembers.CivvisSoloOpen;
+			if type(open) == "table" and open.borrowed == true then return; end
+			local ledger = ExposedMembers.CivvisEventLocks;
+			if not ledger or ledger.count ~= 1 or ledger.overflow ~= 0 then return; end
+			local lock = ledger.held[id];
+			if not lock or lock.ctx ~= NAME or lock.turn ~= turn then return; end
+			if after and after.at ~= lock.at then return; end
+			local active = ms_ActiveSessionID;
+			if active ~= nil and DiplomacyManager.IsSessionIDOpen(active) ~= false then
+				if not after then
+					waiting = { id = id, turn = turn, player = pid, session = active, at = lock.at };
+				end
+				return;
+			end
+			if ContextPtr:IsHidden() ~= true or type(Close) ~= "function" then return; end
+			if m_PopupDialog and m_PopupDialog:IsOpen() then return; end
+			if Controls.BlackFadeAnim and not Controls.BlackFadeAnim:IsStopped() then return; end
+			if DiplomacyManager.HasQueuedSession(pid) ~= false then return; end
+			local majors = PlayerManager.GetAliveMajorIDs();
+			if #majors < 2 then return; end
+			for _, other in ipairs(majors) do
+				if other ~= pid and DiplomacyManager.FindOpenSessionID(pid, other) ~= nil then return; end
+			end
+			Close();
+			report("lab_view_closed", string.format(',"turn":%d,"id":%d,"after_session":%s,"released":%s',
+				turn, id, tostring(after ~= nil), tostring(ledger.held[id] == nil)));
+		end
+		LuaEvents.CivvisLabCheckView.Add(function(id, turn)
+			waiting = nil;
+			pcall(inspect, id, turn);
+		end);
+		Events.DiplomacySessionClosed.Add(function(session)
+			local w = waiting;
+			if not w or w.session ~= session then return; end
+			waiting = nil;
+			pcall(inspect, w.id, w.turn, w);
+		end);
 	end
 
 	ContextPtr:SetUpdate(tick);

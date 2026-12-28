@@ -46,6 +46,60 @@ fn install_power_plant(game: &mut Game, city: u32, plant: &str) {
 }
 
 #[test]
+fn league_building_power_income_is_separate_from_base_yields() {
+    use crate::setup::BaseRuleset;
+    for base_ruleset in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let g = Game::new_with(GameOptions {
+            base_ruleset,
+            barbarians: false,
+            ..GameOptions::new(2, 30, 20, 880_144, 120, 0)
+        });
+        for (building, stock, league) in [
+            ("research_lab", [0., 0., 5.], [0., 0., 3.]),
+            ("stock_exchange", [0., 7., 0.], [0., 12., 0.]),
+            ("food_market", [2., 0., 0.], [5., 0., 0.]),
+            ("shopping_mall", [0., 2., 0.], [0., 10., 0.]),
+        ] {
+            let mut game = g.clone();
+            game.players[0].civ = "Rome".into();
+            let founder = game
+                .player_unit_ids(0)
+                .into_iter()
+                .find(|unit| game.units[unit].kind == "settler")
+                .unwrap();
+            let city = game.found_city_for(0, game.units[&founder].pos, None);
+            let code = Name::new(building);
+            let district = game.rules.buildings[code].district.unwrap();
+            install_test_district(&mut game, city, district.as_str());
+            game.cities.get_mut(&city).unwrap().buildings.push(code);
+            let needed = game.city_power_demand(&game.cities[&city]);
+            assert!(needed > 0.0);
+            game.players[0].city_power.insert(city, needed - 1.0);
+            let before = game.city_yields_before_palace(city, None);
+            game.players[0].city_power.insert(city, needed);
+            let powered = game.city_yields_before_palace(city, None);
+            let difference = [
+                powered.food - before.food,
+                powered.gold - before.gold,
+                powered.science - before.science,
+            ];
+            let expected = if base_ruleset.uses_bbg() {
+                league
+            } else {
+                stock
+            };
+            assert_eq!(difference, expected, "{base_ruleset:?} {building}");
+            game.players[0].city_power.insert(city, 0.0);
+            assert_eq!(game.city_yields_before_palace(city, None), before);
+        }
+    }
+}
+
+#[test]
 fn coal_is_burned_in_whole_units_and_powered_yields_stop_when_stock_runs_out() {
     let (mut game, city) = power_game();
     install_power_plant(&mut game, city, "coal_power_plant");
@@ -440,14 +494,16 @@ fn a_unit_of_fuel_emits_twice_as_much_on_online_speed() {
             .techs
             .remove(&Name::new("advanced_power_cells"));
         game.spawn_unit("infantry", 0, game.cities[&city].pos);
-        game.players[0]
-            .strategic_resources
-            .insert(crate::name!("oil"), 1.0);
-        game.process_strategic_resources(0);
+        for _ in 0..2 {
+            game.players[0]
+                .strategic_resources
+                .insert(crate::name!("oil"), 1.0);
+            game.process_strategic_resources(0);
+        }
         (plant, game.players[0].co2_emissions)
     };
-    assert_eq!(emitted(GameSpeed::Standard), (3_280.0, 980.0));
-    assert_eq!(emitted(GameSpeed::Online), (6_560.0, 1_960.0));
+    assert_eq!(emitted(GameSpeed::Standard), (3_280.0, 1_960.0));
+    assert_eq!(emitted(GameSpeed::Online), (6_560.0, 3_920.0));
 }
 
 #[test]
@@ -510,38 +566,51 @@ fn unit_fuel_upkeep_emits_half_the_plant_rate_and_advanced_cells_halves_it() {
         .techs
         .remove(&Name::new("advanced_power_cells"));
     game.spawn_unit("infantry", 0, game.cities[&city].pos);
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("oil"), 1.0);
+    let total_after = |game: &mut Game, turns: u32| {
+        for _ in 0..turns {
+            game.players[0]
+                .strategic_resources
+                .insert(crate::name!("oil"), 1.0);
+            game.process_strategic_resources(0);
+            assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 0.0);
+        }
+        game.players[0].co2_emissions
+    };
 
-    game.process_strategic_resources(0);
-    assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 0.0);
-    assert_eq!(game.players[0].co2_emissions, 980.0);
+    // Two turns make a whole Oil, and nothing is counted for the half.
+    assert_eq!(total_after(&mut game, 1), 0.0);
+    assert_eq!(total_after(&mut game, 1), 1_960.0);
 
     game.players[0]
         .techs
         .insert(crate::name!("advanced_power_cells"));
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("oil"), 1.0);
-    game.process_strategic_resources(0);
-    assert_eq!(game.players[0].co2_emissions, 1_470.0);
+    assert_eq!(total_after(&mut game, 3), 1_960.0);
+    assert_eq!(total_after(&mut game, 1), 3_920.0);
 }
 
 #[test]
 fn a_turns_pollution_above_the_average_reduces_favor_and_is_capped_at_twenty() {
     let (mut game, _) = power_game();
-    for id in 1..6 {
+    for _ in 0..5 {
+        let id = game.players.len();
         game.players
             .push(Player::new(id, &format!("Rival {id}"), false));
     }
+    let rival = game.players.len() - 1;
     let penalty = |game: &mut Game, ours: f64, theirs: f64| {
         game.players[0].co2_this_turn = ours * Game::CO2_PER_POINT;
-        game.players[1].co2_this_turn = theirs * Game::CO2_PER_POINT;
+        game.players[rival].co2_this_turn = theirs * Game::CO2_PER_POINT;
         game.carbon_favor_penalty(0)
     };
     // Rows of six-player logs where nobody else emitted yet.
-    for (ours, favor) in [(6.0, 1.0), (13.0, 3.0), (19.0, 5.0), (27.0, 7.0)] {
+    for (ours, favor) in [
+        (6.0, 1.0),
+        (7.0, 2.0),
+        (13.0, 3.0),
+        (14.0, 4.0),
+        (19.0, 5.0),
+        (27.0, 7.0),
+    ] {
         assert_eq!(penalty(&mut game, ours, 0.0), favor, "{ours} points");
     }
     assert_eq!(
@@ -549,14 +618,14 @@ fn a_turns_pollution_above_the_average_reduces_favor_and_is_capped_at_twenty() {
         10.0,
         "a rival's share counts"
     );
-    assert_eq!(game.carbon_favor_penalty(1), 0.0, "below the average");
+    assert_eq!(game.carbon_favor_penalty(rival), 0.0, "below the average");
     assert_eq!(penalty(&mut game, 200.0, 0.0), 20.0, "at most 20");
 
     // The lifetime total is not what is charged.
     game.players[0].co2_emissions = 900_000.0;
     assert_eq!(penalty(&mut game, 0.0, 0.0), 0.0);
     // A fallen civilization still divides, and no longer emits.
-    game.players[1].alive = false;
+    game.players[rival].alive = false;
     assert_eq!(penalty(&mut game, 26.0, 60.0), 7.0);
 }
 
@@ -808,4 +877,29 @@ fn a_card_goes_with_the_wonder_the_sea_takes() {
     assert!(!game.cities[&city].wonders.contains_key(&wonder));
     assert_eq!(game.players[0].policies.len(), held - 1);
     assert!(game.policies_fit(0, &game.players[0].policies));
+}
+
+#[test]
+fn only_a_major_civilization_needs_power() {
+    let (mut game, city) = power_game();
+    install_power_plant(&mut game, city, "coal_power_plant");
+    install_test_district(&mut game, city, "campus");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("research_lab"));
+    let coal = crate::name!("coal");
+    game.players[0].strategic_resources.insert(coal, 5.0);
+    game.process_power(0);
+    assert_eq!(game.city_power_demand(&game.cities[&city]), 3.0);
+    assert_eq!(game.strategic_stockpile(0, coal), 4.0);
+
+    // The same city as a city-state's: no demand, no coal, and lit.
+    game.players[0].is_minor = true;
+    game.players[0].strategic_resources.insert(coal, 5.0);
+    game.process_power(0);
+    assert_eq!(game.city_power_demand(&game.cities[&city]), 0.0);
+    assert_eq!(game.strategic_stockpile(0, coal), 5.0);
+    assert!(game.city_is_powered(&game.cities[&city]));
 }

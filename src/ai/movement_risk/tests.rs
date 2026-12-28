@@ -122,6 +122,9 @@ fn movement_risk_forecasts_a_visible_storm_without_foreseeing_random_events() {
     let chance = g.storm_strike_chance(&g.storms[0], next);
     assert!((0.25..=1.0).contains(&chance), "{chance}");
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 50.0 * chance);
+    // On its last turn it strikes half as often.
+    g.storms[0].ends = g.turn + 2;
+    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 25.0 * chance);
     g.storms[0].ends = g.turn + 1;
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 0.0);
     g.storms.clear();

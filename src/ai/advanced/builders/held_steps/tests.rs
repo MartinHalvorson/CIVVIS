@@ -59,7 +59,7 @@ fn the_held_builder_takes_the_other_worked_tile() {
 fn unrelated_receipts_and_the_next_frame_have_no_effect() {
     let (g, mut ai, uid) = scenario();
     let held = |ai: &mut AdvancedAi| {
-        ai.work_after_held_step(&mut g.clone(), 0, uid, PLAN, &HashSet::new())
+        ai.work_after_held_step(&mut g.clone(), 0, uid, PLAN, &FastSet::default())
     };
     hold(&mut ai, &g, uid, ID + 1, EAST);
     assert!(!held(&mut ai));
@@ -73,18 +73,60 @@ fn unrelated_receipts_and_the_next_frame_have_no_effect() {
 fn the_retry_respects_reservations_visibility_movement_and_danger() {
     let (mut g, mut ai, uid) = scenario();
     hold(&mut ai, &g, uid, ID, EAST);
-    assert!(!ai.work_after_held_step(&mut g, 0, uid, PLAN, &HashSet::from([WEST])));
+    assert!(!ai.work_after_held_step(&mut g, 0, uid, PLAN, &FastSet::from_iter([WEST])));
     let mut fog = g.clone();
     Arc::make_mut(&mut fog.host_observed).remove(&WEST);
-    assert!(!ai.work_after_held_step(&mut fog, 0, uid, PLAN, &HashSet::new()));
+    assert!(!ai.work_after_held_step(&mut fog, 0, uid, PLAN, &FastSet::default()));
     let mut partial = g.clone();
     partial.units.get_mut(&uid).unwrap().moves_left = 1.0;
-    assert!(!ai.work_after_held_step(&mut partial, 0, uid, PLAN, &HashSet::new()));
+    assert!(!ai.work_after_held_step(&mut partial, 0, uid, PLAN, &FastSet::default()));
     g.players[1].is_barbarian = true;
     g.barb_pid = Some(1);
     g.at_war.extend([(0, 1), (1, 0)]);
     let raider = g.spawn_test_unit("warrior", 1, (3, 5));
     assert!(g.threat_reach(raider).contains(&WEST));
-    assert!(!ai.work_after_held_step(&mut g, 0, uid, PLAN, &HashSet::new()));
+    assert!(!ai.work_after_held_step(&mut g, 0, uid, PLAN, &FastSet::default()));
     assert_eq!(g.units[&uid].pos, HOME);
+}
+
+#[test]
+fn held_builder_redirects_during_distant_major_war_and_avoids_nearby_enemy() {
+    let (mut g, mut ai, uid) = scenario();
+    g.at_war.extend([(0, 1), (1, 0)]);
+    hold(&mut ai, &g, uid, ID, EAST);
+
+    // Frozen rivals keep the legacy major-war bailout.
+    let mut frozen_g = g.clone();
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(!frozen.work_after_held_step(&mut frozen_g, 0, uid, PLAN, &FastSet::default()));
+
+    // With no major-war soldier threatening WEST, live planning redirects there.
+    let mut safe_g = g.clone();
+    assert!(ai
+        .clone()
+        .work_after_held_step(&mut safe_g, 0, uid, PLAN, &FastSet::default()));
+    assert_eq!(safe_g.units[&uid].pos, WEST);
+
+    // A visible major-war soldier within reach of WEST still blocks the redirect.
+    let mut danger_g = g.clone();
+    danger_g.spawn_test_unit("warrior", 1, (3, 5));
+    assert!(!ai.work_after_held_step(&mut danger_g, 0, uid, PLAN, &FastSet::default()));
+    assert_eq!(danger_g.units[&uid].pos, HOME);
+}
+
+#[test]
+fn held_builder_falls_back_to_safe_unworked_tile_when_no_worked_tile_is_free() {
+    let (mut g, mut ai, uid) = scenario();
+    let city = g.city_at(HOME).unwrap();
+    // Only EAST is worked; WEST is owned and observed but unworked.
+    Arc::make_mut(&mut g.observed_city_worked_tiles).insert(city, vec![EAST]);
+    hold(&mut ai, &g, uid, ID, EAST);
+
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(!frozen.work_after_held_step(&mut g.clone(), 0, uid, PLAN, &FastSet::default()));
+
+    assert!(ai.work_after_held_step(&mut g, 0, uid, PLAN, &FastSet::default()));
+    assert_eq!(g.units[&uid].pos, WEST);
 }

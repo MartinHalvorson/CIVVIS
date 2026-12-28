@@ -158,7 +158,7 @@ class AuditNames(unittest.TestCase):
 
 
 class BothRulesets(unittest.TestCase):
-    """The game's rules and the league's changes to them ship together."""
+    """The game's rules and what others change in them ship together."""
 
     def test_a_folder_is_read_without_its_manifest(self):
         card = '{"siege": {"effects": {"siege_production_pct": 50}}}'
@@ -168,8 +168,13 @@ class BothRulesets(unittest.TestCase):
             self.assertEqual(keys, {"siege_production_pct": {"league/policies.json"}})
             self.assertIn("siege", inert.data_strings(Path(root) / "league"))
 
+    def test_premier_practice_ships_tree_effects(self):
+        tree_file = inert.REPO / "mods/cpl-practice/tree_effects.json"
+        self.assertIn(tree_file, inert.rules_files())
+        self.assertIn("art_tourism_pct", inert.data_strings())
+
     def test_the_league_ships_effects_of_its_own(self):
-        game, league = (set(inert.effect_keys(root)) for root in inert.SHIPPED_RULES)
+        game, league, *_ = (set(inert.effect_keys(root)) for root in inert.SHIPPED_RULES)
         self.assertGreater(len(game), 500)
         self.assertIn("siege_production_pct", league - game)
 

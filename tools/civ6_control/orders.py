@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+import os
 from pathlib import Path
 
 
@@ -15,6 +16,23 @@ def orders_db_path(run_dir: Path, configured: str | None = None) -> Path:
     default inside the run directory gives every live game an immutable path.
     """
     return Path(configured).expanduser() if configured else Path(run_dir) / "orders.sqlite"
+
+
+def mod_path(path: Path | str, *, windows: bool | None = None) -> str:
+    """A path as the mod will put it into SQL (`OrdersDb`, its ATTACH target).
+
+    ⚠ The mod's `sqlSafe` (CivvisControlAgent.lua) strips every apostrophe and
+    every backslash, so a Windows path would reach ATTACH as
+    `C:Usersnamecivvis-civ6-runs...` and the mod would open some other file.
+    Windows and SQLite both accept forward slashes (including paths with spaces
+    such as `C:/Temp/civvis runs/orders.sqlite`, quoted inside `ATTACH DATABASE
+    '...' AS civvis`), so on Windows every backslash becomes a forward slash;
+    elsewhere it is `str(path)`, as it always was. A path holding an apostrophe
+    cannot be attached on any system (`civ6_hotseat.orders_db_path_error`, `doctor`).
+    """
+    on_win = (os.name == "nt") if windows is None else windows
+    raw = str(path)
+    return raw.replace("\\", "/") if on_win else raw
 
 
 def reset_orders_db(path: Path) -> None:

@@ -28,6 +28,13 @@
     "plunder_amount": 20
   },
   "city_park": {
+    "effects": {
+      "adjacent_water_amenity": null,
+      "amenity": 1,
+      "liang_culture": null
+    },
+    "housing": 2,
+    "one_per_city": true,
     "requires_flat": true,
     "yields": {
       "culture": 2,
@@ -47,6 +54,9 @@
     }
   },
   "fishery": {
+    "effects": {
+      "liang_production": null
+    },
     "housing": 1,
     "tech": "celestial_navigation"
   },
@@ -63,17 +73,32 @@
     }
   },
   "geothermal_plant": {
+    "effects": {
+      "power": 3,
+      "power_after_synthetic_materials": 3
+    },
     "plunder_amount": 35,
     "plunder_type": "science",
     "tech": "chemistry"
   },
   "golf_course": {
     "civic": "games_recreation",
+    "effects": {
+      "adjacent_city_center_gold": 1,
+      "adjacent_entertainment_complex_amenity": 1,
+      "amenity": 1,
+      "amenity_after_guilds": 1,
+      "housing_after_globalization": null,
+      "housing_after_urbanization": 1
+    },
     "yields": {
       "culture": 1
     }
   },
   "great_wall": {
+    "effects": {
+      "adjacent_great_wall_gold": 1
+    },
     "plunder_amount": 35,
     "yields": {
       "gold": null,
@@ -108,7 +133,11 @@
   },
   "mission": {
     "civic": "theology",
+    "effects": {
+      "science_after_cultural_heritage": null
+    },
     "plunder_amount": 20,
+    "same_adjacent_valid": false,
     "tech": null
   },
   "moai": {
@@ -137,7 +166,13 @@
       "grassland_floodplains",
       "plains_floodplains"
     ],
+    "flat_terrain": [
+      "grassland",
+      "plains"
+    ],
+    "one_per_city": true,
     "plunder_amount": 20,
+    "same_adjacent_valid": false,
     "tech": null,
     "terrain": [
       "desert",
@@ -159,6 +194,12 @@
     "civic": "diplomatic_service",
     "plunder_amount": 20
   },
+  "outback_station": {
+    "effects": {
+      "adjacent_appeal": 1
+    },
+    "flat_terrain": null
+  },
   "pairidaeza": {
     "housing": 1,
     "plunder_amount": 20
@@ -167,6 +208,9 @@
     "plunder_amount": 20
   },
   "plantation": {
+    "effects": {
+      "flat_production": 1
+    },
     "plunder_amount": 20
   },
   "polder": {
@@ -187,6 +231,11 @@
     }
   },
   "seaside_resort": {
+    "effects": {
+      "appeal_tourism": null,
+      "gold_tourism": 1
+    },
+    "min_appeal": 2,
     "plunder_amount": 35,
     "requires_flat": null
   },
@@ -200,6 +249,9 @@
     }
   },
   "stepwell": {
+    "effects": {
+      "food_after_professional_sports": null
+    },
     "yields": {
       "faith": 1
     }
@@ -213,6 +265,7 @@
   "ziggurat": {
     "disaster_resistant": true,
     "housing": 1,
-    "plunder_amount": 35
+    "plunder_amount": 35,
+    "same_adjacent_valid": false
   }
 }

@@ -38,7 +38,7 @@ struct TradeRouteNames {
 }
 
 #[inline]
-fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
+pub(super) fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
     let mut i = buf.len();
     loop {
         i -= 1;
@@ -87,7 +87,34 @@ pub(super) struct TradingPostRouteCtx {
     pub(super) foreign_post_gold: f64,
 }
 
+/// `TRADE_ROUTE_GOLD_CULTURAL_DOMINANCE`, for a route to a civilization its sender
+/// culturally dominates.
+const CULTURAL_DOMINANCE_ROUTE_GOLD: f64 = 4.0;
+
 impl Game {
+    /// These Governor grants last only while Reyna holds a post. The
+    /// Harbormaster check uses the buildings of that city alone.
+    fn reyna_trade_capacity(&self, pid: usize) -> i64 {
+        if !self.base_ruleset.uses_bbg() || self.players[pid].governor_roster.is_empty() {
+            return 0;
+        }
+        let Some(cid) = self.established_governor_city(pid, crate::name!("reyna")) else {
+            return 0;
+        };
+        let mut slots = self.governor_effect(pid, cid, crate::name!("trade_route_capacity"));
+        let both = self.governor_effect(pid, cid, crate::name!("market_lighthouse_capacity"));
+        if both > 0.0 {
+            let city = &self.cities[&cid];
+            let names = TradeRouteNames::get();
+            if self.city_has_active_building_family(city, names.market)
+                && self.city_has_active_building_family(city, names.lighthouse)
+            {
+                slots += both;
+            }
+        }
+        slots as i64
+    }
+
     /// Foreign Trade, leader abilities and trade buildings grant route slots.
     /// Commercial Hubs and Harbors unlock their respective trade building.
     pub fn trade_capacity(&self, pid: usize) -> i64 {
@@ -118,6 +145,7 @@ impl Game {
             0
         };
         let leader_routes = contacts
+            + self.reyna_trade_capacity(pid)
             + self.golden_age_trade_routes(pid)
             + self.pax_britannica_trade_routes(pid)
             + self.satrapies_trade_routes(pid)
@@ -134,6 +162,7 @@ impl Game {
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let city = &self.cities[&cid];
+                cap += self.husuni_capacity(city);
                 // Market and Lighthouse are the same either/or capacity tier.
                 // This follows the installed rules database: both attach
                 // MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_CAPACITY, while the base
@@ -199,19 +228,20 @@ impl Game {
 
     /// TRADE_ROUTE_TURN_DURATION_BASE and Eras_XP2.TradeRouteMinimumEndTurnChange.
     /// Online halves the minimum, while the Trader still moves one tile per turn.
-    fn trade_route_minimum(speed: GameSpeed, world_era: usize) -> u32 {
+    fn trade_route_minimum(&self, world_era: usize) -> u32 {
         let extra = match world_era {
+            _ if !self.rules.parameters.trade_routes_lengthen_by_era => 0,
             0 | 1 => 0,
             2 | 3 => 10,
             4..=6 => 20,
             _ => 30,
         };
-        (20 + extra) * speed.cost_percent() / 100
+        (20 + extra) * self.game_speed.cost_percent() / 100
     }
 
     /// The first complete round trip strictly beyond the current minimum.
     pub(crate) fn trade_route_duration(&self, one_way_distance: u32, world_era: usize) -> u32 {
-        let minimum = Self::trade_route_minimum(self.game_speed, world_era);
+        let minimum = self.trade_route_minimum(world_era);
         Self::round_trip_duration(one_way_distance, minimum)
     }
 
@@ -225,8 +255,8 @@ impl Game {
     /// the difference between the two durations is exactly the extra laps.
     /// This preserves the original departure even across multiple era changes.
     pub(super) fn extend_trade_routes_for_era(&mut self, previous: usize) {
-        let old = Self::trade_route_minimum(self.game_speed, previous);
-        let new = Self::trade_route_minimum(self.game_speed, self.world_era);
+        let old = self.trade_route_minimum(previous);
+        let new = self.trade_route_minimum(self.world_era);
         if new <= old {
             return;
         }
@@ -272,6 +302,21 @@ impl Game {
             // here so a preview and the origin's food budget see it too.
             if !self.players[city.owner].governor_roster.is_empty() {
                 ys.food += self.governor_effect(city.owner, city.id, names.incoming_trade_food);
+                ys.production += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_production"),
+                );
+                ys.science += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_science"),
+                );
+                ys.culture += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_culture"),
+                );
             }
         } else {
             ys.gold += 3.0;
@@ -282,16 +327,17 @@ impl Game {
         // civvis-20260816T200454Z (the model, skipping them, read +4/+5), and
         // the ledger fell back into step exactly as each was repaired.
         if !city.districts.is_empty() {
-            let by_table = super::city::BuildingYieldTable::get(&self.rules);
             for (d, _) in city.districts.iter() {
-                let fam = by_table.district_family_of(*d);
+                let fam = self.rules.district_family_of(*d);
                 if fam == names.campus {
                     if domestic {
                         ys.food += 1.0;
                     } else {
                         ys.science += 1.0;
                     }
-                } else if fam == names.holy_site {
+                } else if fam == names.holy_site
+                    || (self.base_ruleset.uses_bbg() && fam == crate::name!("preserve"))
+                {
                     if domestic {
                         ys.food += 1.0;
                     } else {
@@ -305,7 +351,10 @@ impl Game {
                     }
                 } else if fam == names.entertainment_complex || fam == names.water_park {
                     ys.food += 1.0;
-                } else if fam == names.encampment || fam == names.industrial_zone {
+                } else if fam == names.encampment
+                    || fam == names.industrial_zone
+                    || (self.base_ruleset.uses_bbg() && fam == crate::name!("aerodrome"))
+                {
                     ys.production += 1.0;
                 } else if fam == names.commercial_hub || fam == names.harbor {
                     if domestic {
@@ -320,7 +369,8 @@ impl Game {
                     } else {
                         ys.gold += 2.0;
                     }
-                } else if fam == names.diplomatic_quarter {
+                } else if fam == names.diplomatic_quarter && *d != crate::name!("pochteca_enclave")
+                {
                     if domestic {
                         ys.food += 1.0;
                         ys.production += 1.0;
@@ -352,8 +402,35 @@ impl Game {
                 yields.gold += self.offered_way_gold(owner, origin, dest);
             }
             yields = self.with_leader_route_yields(origin, dest, yields);
+            self.expanded_route_yields(origin, dest, &mut yields);
         }
         yields
+    }
+
+    /// What Sovereignty's first option adds to a Trade Route to a city-state of its type.
+    ///
+    /// `MINOR_CIV_*_SEND_TRADE_ROUTE_BONUS` gives every such route 1 of the type's yield, or
+    /// 2 Gold. `GameCore_XP2.dll` (`b5d6e0`) adds the row only while the resolution is in
+    /// force for the type, and doubles it then; without it a route gets nothing of the kind.
+    fn sovereignty_route_yields(&self, host: usize) -> Yields {
+        let mut paid = Yields::default();
+        let host = &self.players[host];
+        if !host.is_city_state() {
+            return paid;
+        }
+        let kind = self.cs_type(&host.civ);
+        if host.civ == "Free Cities" || !self.congress_effect_active("sovereignty", "A", kind) {
+            return paid;
+        }
+        match kind {
+            "scientific" => paid.science = 2.0,
+            "cultural" => paid.culture = 2.0,
+            "religious" => paid.faith = 2.0,
+            "industrial" | "militaristic" => paid.production = 2.0,
+            "trade" => paid.gold = 4.0,
+            _ => {}
+        }
+        paid
     }
 
     pub(super) fn trade_route_yields_for_city(
@@ -366,23 +443,23 @@ impl Game {
         let mut yields = self.route_yields_for_city(city, domestic);
         let player = &self.players[owner];
         if !domestic {
-            // Gathering Storm ships city-state `SEND_TRADE_ROUTE_BONUS` rows,
-            // but the host does not apply those rows to origin route yields.
-            // Keep this absent for host parity; Sovereignty A consequently has
-            // no route-yield change in the installed game either.
+            if !self.active_congress_effects.is_empty() {
+                yields.add(self.sovereignty_route_yields(city.owner));
+            }
             yields.gold += city.great_person_foreign_route_gold;
+            // The league's Trade Policy, which may take more than there is.
+            if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
+                yields.gold += policy.guest_route_gold;
+            }
+            if let Some(policy) = self.congress_side_on("trade_policy", owner) {
+                yields.gold += policy.own_route_gold;
+            }
             // A Feitoria belongs to the foreign destination rather than the
             // route's origin. Every Portuguese international route arriving
             // at that city receives its production-and-gold contract bonus.
             if player.civ == "Portugal" {
-                let feitorias = city
-                    .owned_tiles
-                    .iter()
-                    .filter(|position| {
-                        let tile = &self.map.tiles[position];
-                        tile.improvement == Some(names.feitoria) && !tile.pillaged
-                    })
-                    .count() as f64;
+                let feitorias = self
+                    .count_tiles_in_reach(city, |tile| tile.improvement == Some(names.feitoria));
                 let effects = &self.rules.improvements[names.feitoria].effects;
                 yields.gold +=
                     feitorias * effects.get("foreign_route_gold").copied().unwrap_or(0.0);
@@ -392,6 +469,9 @@ impl Game {
                         .copied()
                         .unwrap_or(0.0);
             }
+            if self.culturally_dominates(owner, city.owner) {
+                yields.gold += CULTURAL_DOMINANCE_ROUTE_GOLD;
+            }
         }
         if !player.counters.is_empty() {
             let gp_strategic_gold = player
@@ -400,8 +480,7 @@ impl Game {
                 .copied()
                 .unwrap_or(0) as f64;
             if gp_strategic_gold != 0.0 {
-                yields.gold +=
-                    gp_strategic_gold * self.city_connected_strategic_resources(city) as f64;
+                yields.gold += gp_strategic_gold * self.route_resources(city, "strategic");
             }
             if domestic {
                 // Raja Todar Mal: half a Gold a specialty district there.
@@ -423,12 +502,13 @@ impl Game {
     /// Gold to that city's outgoing international routes.
     #[cfg(test)]
     pub(super) fn trading_dome_origin_route_gold(&self, origin: u32) -> f64 {
-        self.trading_dome_origin_route_gold_for_city(&self.cities[&origin])
+        self.trading_dome_origin_yields(&self.cities[&origin]).0
     }
 
-    pub(super) fn trading_dome_origin_route_gold_for_city(&self, city: &City) -> f64 {
+    /// Gold and Faith from one scan of the unpillaged Trading Domes.
+    pub(super) fn trading_dome_origin_yields(&self, city: &City) -> (f64, f64) {
         if !self.trading_dome_stands() {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let dome = TradeRouteNames::get().trading_dome;
         let tiles = self.map.tiles.values().as_slice();
@@ -446,45 +526,27 @@ impl Game {
             })
             .count();
         if count == 0 {
-            return 0.0;
+            return (0.0, 0.0);
         }
-        count as f64
+        if self.base_ruleset.uses_bbg() {
+            return if self.grants_city_state_unique_bonus(city.owner, "Samarkand") {
+                (2.0 * count as f64, count as f64)
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        let gold = count as f64
             * self.rules.improvements[dome]
                 .effects
                 .get("international_trade_gold_at_origin")
                 .copied()
-                .unwrap_or(0.0)
-    }
-
-    /// Improved strategic-resource copies controlled by one city. Great
-    /// Person trade effects count copies at the destination, not empire-wide
-    /// access or resources imported through diplomacy.
-    pub(super) fn city_connected_strategic_resources(&self, city: &City) -> usize {
-        let tiles = self.map.tiles.values().as_slice();
-        city.owned_tiles
-            .iter()
-            .filter(|&&position| {
-                let tile = self
-                    .map
-                    .tiles
-                    .index_of(position)
-                    .map(|i| &tiles[i])
-                    .unwrap_or_else(|| &self.map.tiles[&position]);
-                let Some(resource) = tile.resource else {
-                    return false;
-                };
-                let Some(spec) = self.rules.resources.get_interned(resource) else {
-                    return false;
-                };
-                spec.class == "strategic"
-                    && self.tile_connects_resource(tile, resource, position == city.pos)
-            })
-            .count()
+                .unwrap_or(0.0);
+        (gold, 0.0)
     }
 
     /// Whether `pid` may start a route between the two cities, and if not, why.
     /// `reaches` answers whether a Trader gets from the one to the other.
-    fn validate_trade_route(
+    pub(super) fn validate_trade_route(
         &self,
         pid: usize,
         origin: u32,
@@ -511,15 +573,11 @@ impl Game {
             return Err("host rejected that trade route");
         }
         if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
-            let mut pid_buf = [0u8; 20];
-            let mut dest_buf = [0u8; 20];
-            if self.congress_effect_active("trade_policy", "B", fmt_usize_stack(pid, &mut pid_buf))
-                || self.congress_effect_active(
-                    "trade_policy",
-                    "B",
-                    fmt_usize_stack(dc.owner, &mut dest_buf),
-                )
-            {
+            let banned = |of| {
+                let policy = self.congress_side_on("trade_policy", of);
+                policy.is_some_and(|side| side.embargo)
+            };
+            if banned(pid) || banned(dc.owner) {
                 return Err("World Congress embargoes that trade route");
             }
         }
@@ -527,6 +585,9 @@ impl Game {
         // range and trading posts. A current offer for this exact pair is
         // stronger evidence than the search of `trade_routes/range.rs`.
         if !self.observed_route_options.contains_key(&(origin, dest)) {
+            if self.observed_empty_route_menus.contains(&origin) {
+                return Err("host offers no routes from this city");
+            }
             if !reaches(origin_city.pos, dc.pos) {
                 return Err("destination out of range");
             }
@@ -635,10 +696,13 @@ impl Game {
         });
         self.keep_route_way(pid, origin, dest);
         if self.host_observed.is_empty() {
-            self.lay_road(self.cities[&origin].pos, self.road_level_for(pid));
+            let start = self.cities[&origin].pos;
+            self.lay_road(start, self.road_level_at(pid, start));
         }
         self.remove_unit(uid); // the trader services the route until it ends
         self.plant_ortoo_post(pid, dest);
+        let host = self.cities[&dest].owner;
+        self.quest_is_met_by(pid, host, "send_trade_route");
         Ok(())
     }
 
@@ -647,7 +711,15 @@ impl Game {
     /// from their namesake eras (each route's PrereqEra). Railroads are
     /// never trader-laid - they are engineer-built only.
     pub(super) fn road_level_for(&self, pid: usize) -> u8 {
-        (Self::road_level_of(self.player_era(pid)) + self.satrapies_road_level(pid)).min(4)
+        Self::road_level_of(self.player_era(pid))
+    }
+
+    /// The road `pid` lays on `pos`: the best it knows, and one level better on Persia's
+    /// land, whoever lays it (`ac95d4` asks the tile's owner).
+    pub(super) fn road_level_at(&self, pid: usize, pos: Pos) -> u8 {
+        let landlord = self.territory_owner_at(pos);
+        let better = landlord.map_or(0, |owner| self.satrapies_road_level(owner));
+        (self.road_level_for(pid) + better).min(4)
     }
 
     fn road_level_of(era: usize) -> u8 {
@@ -682,7 +754,7 @@ impl Game {
         if Self::road_level_of(self.player_era(pid)) <= Self::road_level_of(before) {
             return;
         }
-        let level = self.road_level_for(pid);
+        let level = (self.road_level_for(pid) + self.satrapies_road_level(pid)).min(4);
         let worse: Vec<Pos> = self
             .player_city_ids(pid)
             .iter()
@@ -728,9 +800,8 @@ impl Game {
         if steps.is_empty() {
             return;
         }
-        let level = self.road_level_for(pid);
         for pos in steps {
-            self.lay_road(pos, level);
+            self.lay_road(pos, self.road_level_at(pid, pos));
             self.claim_nihithaw_land(pid, pos);
         }
         self.value_route_ways(pid);
@@ -952,13 +1023,10 @@ impl Game {
         let mut key_buf = [0u8; 32];
         const PREFIX: &[u8] = b"trading_post_city:";
         key_buf[..PREFIX.len()].copy_from_slice(PREFIX);
-        // The way of a route on the road, or the one a new route would take.
         let offered;
-        let on_the_road =
-            |route: &TradeRoute| (route.origin, route.dest) == (origin_city.id, dest_city.id);
-        let way: &[Pos] = match self.kept_way(origin_city.id, dest_city.id) {
-            Some(way) if self.routes.iter().any(on_the_road) => &way.tiles,
-            _ => {
+        let way: &[Pos] = match self.way_on_the_road(origin_city.id, dest_city.id) {
+            Some(way) => &way.tiles,
+            None => {
                 offered = self.trade_route_way(owner, origin_city.pos, dest_city.pos);
                 offered.as_ref().map_or(&[], |way| &way.tiles)
             }
@@ -1055,34 +1123,34 @@ impl Game {
         if owner == pid || !self.players[owner].is_major() {
             return;
         }
-        let post_key = format!("trading_post_in:{owner}");
-        let added = match self.players[pid].counters.entry(post_key) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(1);
-                true
-            }
-            std::collections::btree_map::Entry::Occupied(_) => false,
+        // Once for each civilization (`616d78`), and for the last of them the Moment of a
+        // post with every living one in its place: 30 of 30 logged ones came alone.
+        let post_in = |game: &Self, host: usize, but: Option<u32>| {
+            let posts = &game.players[pid].counters;
+            game.player_city_ids(host).into_iter().any(|cid| {
+                Some(cid) != but && posts.contains_key(&format!("trading_post_city:{cid}"))
+            })
         };
-        if added {
-            self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
-            self.boost_from_first_post(pid);
+        if post_in(self, owner, Some(city)) {
+            return;
         }
-        let every_other_major = self
-            .players
-            .iter()
+        let post_key = format!("trading_post_in:{owner}");
+        let first_here = self.players[pid].counters.insert(post_key, 1).is_none();
+        let everywhere = (self.players.iter())
             .filter(|player| player.id != pid && player.alive && player.is_major())
-            .all(|player| {
-                self.players[pid]
-                    .counters
-                    .contains_key(&format!("trading_post_in:{}", player.id))
-            });
-        if every_other_major {
+            .all(|player| post_in(self, player.id, None));
+        if everywhere {
             self.first_historic_moment(
                 pid,
                 "trading_posts_in_every_civilization",
                 Some("MOMENT_TRADING_POST_CONSTRUCTED_IN_EVERY_CIV"),
                 Some("MOMENT_TRADING_POST_CONSTRUCTED_IN_EVERY_CIV_FIRST_IN_WORLD"),
             );
+        } else if first_here {
+            self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
+        }
+        if first_here {
+            self.boost_from_first_post(pid);
         }
     }
 

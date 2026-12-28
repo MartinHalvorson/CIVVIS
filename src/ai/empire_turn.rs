@@ -162,10 +162,11 @@ impl BasicAi {
             "plantation_culture" | "plantation_food" | "plantation_gold" => {
                 worked_by("plantation", &[])
             }
-            "fishing_boats_production" | "fishing_boats_food" | "fishing_boats_gold" => {
-                worked_by("fishing_boats", &[])
-            }
-            "resource_mine_faith" => worked_by("mine", &["bonus", "luxury"]),
+            "fishing_boats_production"
+            | "fishing_boats_food"
+            | "fishing_boats_gold"
+            | "fishing_boats_culture" => worked_by("fishing_boats", &[]),
+            "resource_mine_faith" | "resource_mine_gold" => worked_by("mine", &["bonus", "luxury"]),
             "strategic_improved_production" | "strategic_improved_faith" => {
                 any_improved(&["strategic"])
             }
@@ -174,6 +175,21 @@ impl BasicAi {
                 owned_plots(&feature_is(&["geothermal_fissure", "volcanic_soil"]))
             }
             "breathtaking_appeal_faith" => owned_plots(&|_, position| g.tile_appeal(position) >= 4),
+            // The plot tests of the league and of the older rule sets, which
+            // `game/city/pantheon_ground.rs` pays.
+            "staple_resource_food"
+            | "wetland_production"
+            | "improved_floodplains_production"
+            | "geothermal_faith"
+            | "volcanic_soil_faith"
+            | "beside_volcano_faith"
+            | "charming_appeal_faith"
+            | "charming_plot_faith"
+            | "festive_plantation_food"
+            | "traditional_plantation_culture"
+            | "strategic_mine_production" => workable_plots()
+                .filter(|&position| g.pantheon_ground_reaches(effect, position))
+                .count() as f64,
             // ⚠ The three Holy Site adjacency pantheons — Desert Folklore,
             // Dance of the Aurora, Sacred Path — are deliberately NOT priced
             // here, and the reason is the shape of this function rather than
@@ -257,8 +273,12 @@ impl BasicAi {
         // every headless civilization waited forever. Claim every earned and
         // currently activatable person before founding a Religion or valuing
         // paid patronage later in the turn.
+        // Both governors retire an earned Merchant to found a Corporation.
+        // General recruitment would spend those same points on the named
+        // effect first. It still gets the Merchant if no Industry qualifies.
+        self.corporations(g, pid);
         Self::claim_free_great_people(g, pid);
-        if choose_government {
+        if choose_government && g.government_is_free_to_change(pid) {
             for gname in GOV_PRIORITY {
                 if let Some(spec) = g.rules.governments.get(gname) {
                     let ok = spec
@@ -375,7 +395,19 @@ impl BasicAi {
             // Prophet race, Divine Spark's +1 Prophet point a turn on every
             // Holy Site is worth more than Fertility Rites' Builder: the race
             // closes at t31-44 and live G202334Z lost it 18 points to 30.
-            let prefix: &[&str] = if self.expansion_pantheon && self.pantheon_for_the_prophet_race {
+            // Before Gathering Storm neither gave a unit, and the shipped order
+            // leads there too.
+            let expansion_pantheon = self.expansion_pantheon
+                && g.rules
+                    .beliefs
+                    .pantheon
+                    .get("religious_settlements")
+                    .is_some_and(|spec| {
+                        ["free_settler", "settler_production_pct"]
+                            .into_iter()
+                            .any(|gift| spec.effects.get(gift).is_some_and(|amount| *amount > 0.0))
+                    });
+            let prefix: &[&str] = if expansion_pantheon && self.pantheon_for_the_prophet_race {
                 &[
                     "religious_settlements",
                     "divine_spark",
@@ -384,7 +416,7 @@ impl BasicAi {
                     "god_of_the_open_sky",
                     "god_of_the_sea",
                 ]
-            } else if self.expansion_pantheon {
+            } else if expansion_pantheon {
                 &[
                     "religious_settlements",
                     "fertility_rites",
@@ -466,7 +498,7 @@ impl BasicAi {
         // the victory lane does not invest in a religious race; otherwise a
         // domination seat can hold its Prophet unused through a rival's win.
         // Game::apply still enforces the founding prerequisites and free beliefs.
-        if g.players[pid].prophet_pending {
+        if g.players[pid].prophet_pending && !self.founds_no_religion {
             let mut followers: Vec<String> = [
                 "work_ethic",
                 "choral_music",

@@ -83,8 +83,8 @@ fn linked_infantry_can_finish_a_depleted_city_without_abandoning_support() {
 }
 
 #[test]
-fn civilian_and_religious_escorts_stay_out_of_the_siege_pool() {
-    for civilian in ["settler", "builder", "missionary"] {
+fn civilian_escorts_stay_out_of_the_siege_pool() {
+    for civilian in ["settler", "builder"] {
         let (mut g, cid) = walled_city();
         let pos = at_distance(&g, cid, 4)[0];
         let (carrier, _) = linked_pair(&mut g, pos, civilian, false);

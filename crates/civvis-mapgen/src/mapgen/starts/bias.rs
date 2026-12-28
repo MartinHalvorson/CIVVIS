@@ -14,12 +14,16 @@
 //! City-states are dealt the same way after the majors, over shorter ranges.
 
 use super::*;
-use crate::rules::StartBias;
+use crate::rules::{StartBias, StartPlacement};
+
+mod premier;
 
 /// What one kind of row asks a start for, in the order the script asks.
 enum Wanted<'a> {
     Resource(&'a [String]),
     Feature(&'a [Name]),
+    AvoidFeature(&'a [Name]),
+    Placement(StartPlacement),
     Terrain(Vec<(Name, Option<bool>)>),
     River,
 }
@@ -91,7 +95,9 @@ pub fn assign_city_states_by_bias(
 }
 
 fn major_bias<'a>(rules: &'a Rules, civ: &str) -> Option<&'a StartBias> {
-    if !leader_roster::uses_civ6_mechanics(civ) {
+    if !leader_roster::uses_civ6_mechanics(civ)
+        && !civvis_rules::premier::expanded::has_identity(rules, civ)
+    {
         return None;
     }
     rules.civs.get(civ)?.start_bias.as_ref()
@@ -114,6 +120,14 @@ fn last_tier(bias: &StartBias) -> i32 {
         .max(bias.feature_tier)
         .max(bias.resource_tier)
         .max(bias.river_tier)
+        .max(i32::from(bias.placement.is_some()))
+        .max(
+            bias.additional
+                .iter()
+                .map(|row| row.tier)
+                .max()
+                .unwrap_or(0),
+        )
 }
 
 fn rows_of(bias: &StartBias, tier: i32) -> Vec<Rows<'_>> {
@@ -129,6 +143,34 @@ fn rows_of(bias: &StartBias, tier: i32) -> Vec<Rows<'_>> {
             wanted: Wanted::Feature(&bias.feature),
             count: bias.feature.len(),
         });
+    }
+    for row in bias.additional.iter().filter(|row| row.tier == tier) {
+        if !row.resource.is_empty() {
+            rows.push(Rows {
+                wanted: Wanted::Resource(&row.resource),
+                count: row.resource.len(),
+            });
+        }
+        if !row.feature.is_empty() {
+            rows.push(Rows {
+                wanted: Wanted::Feature(&row.feature),
+                count: row.feature.len(),
+            });
+        }
+        if !row.avoid_feature.is_empty() {
+            rows.push(Rows {
+                wanted: Wanted::AvoidFeature(&row.avoid_feature),
+                count: row.avoid_feature.len(),
+            });
+        }
+    }
+    if tier == 1 {
+        if let Some(condition) = bias.placement {
+            rows.push(Rows {
+                wanted: Wanted::Placement(condition),
+                count: 1,
+            });
+        }
     }
     let terrain: Vec<(Name, Option<bool>)> = bias
         .terrain
@@ -257,12 +299,7 @@ impl Lists {
 /// The starts on a list that answer a row. Features and terrain put the start
 /// with the most of it first; the others keep their order.
 fn answers(wm: &WorldMap, list: &[Pos], wanted: &Wanted<'_>, minor: bool) -> Vec<Pos> {
-    let near = |start: Pos, range: i32, high: i32| -> Vec<Pos> {
-        wm.disk(start, range)
-            .into_iter()
-            .filter(|plot| offset_walk_reaches(wm, start, *plot, -range, high, range))
-            .collect()
-    };
+    let near = |start: Pos, range: i32, high: i32| sites::script_walk(wm, start, -range, high);
     let holds = |plot: Pos, test: &dyn Fn(&Tile) -> bool| wm.get(plot).is_some_and(test);
     match wanted {
         Wanted::Resource(resources) => {
@@ -309,6 +346,18 @@ fn answers(wm: &WorldMap, list: &[Pos], wanted: &Wanted<'_>, minor: bool) -> Vec
                 (beside > 0).then(|| beside + usize::from(holds(start, &lies)))
             })
         }
+        Wanted::Placement(condition) => premier::choose(wm, list, *condition),
+        Wanted::AvoidFeature(features) => list
+            .iter()
+            .copied()
+            .filter(|site| {
+                !wm.disk_any(*site, 3, |at| {
+                    wm.tiles[&at]
+                        .feature
+                        .is_some_and(|kind| features.contains(&kind))
+                })
+            })
+            .collect(),
         Wanted::River => {
             let on_river = |range: i32| -> Vec<Pos> {
                 let flows = |tile: &Tile| tile.has_river();

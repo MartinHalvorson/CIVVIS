@@ -4,7 +4,15 @@ use super::*;
 
 /// Two players on bare Grassland, with no city yet.
 fn board() -> Game {
-    let mut game = Game::new_full(2, 44, 26, 7, 200, 0, false);
+    board_with(BaseRuleset::Civ6)
+}
+
+fn board_with(base_ruleset: BaseRuleset) -> Game {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 44, 26, 7, 200, 0)
+    });
     for tile in game.map.tiles.values_mut() {
         tile.terrain = "grassland".into();
         tile.hills = false;
@@ -81,6 +89,82 @@ fn a_city_builds_its_walls_one_tier_at_a_time() {
     assert_eq!(tiers("Georgia"), ["walls", "medieval_walls", "tsikhe"]);
 }
 
+#[test]
+fn standing_walls_strengthen_city_and_district_by_their_own_tiers() {
+    for (rules, minor, defense) in [
+        (BaseRuleset::Civ6, false, [3, 6, 9]),
+        (BaseRuleset::Civ6, true, [3, 6, 9]),
+        (BaseRuleset::Bbg, false, [0, 6, 9]),
+        (BaseRuleset::Bbg, true, [1, 7, 10]),
+        (BaseRuleset::CplPractice, false, [0, 6, 9]),
+        (BaseRuleset::CplPractice, true, [1, 7, 10]),
+    ] {
+        let mut game = board_with(rules);
+        game.players[0].civ = "Rome".to_string();
+        let city = found(&mut game, 0, 10, 10);
+        game.players[0].is_minor = minor;
+        let fort = beside(&game, city);
+        let soldier = game.spawn_unit("warrior", 1, game.nbrs(game.cities[&city].pos)[1]);
+        let battle = |game: &Game| game.city_melee_exchange_strengths(soldier, city).unwrap().1;
+        let district = |game: &Game, hp| game.district_strength_from_health(city, fort, 100, hp);
+        let base = battle(&game);
+        let unfortified = district(&game, 0);
+        for (wall, extra) in ["walls", "medieval_walls", "renaissance_walls"]
+            .into_iter()
+            .zip(defense)
+        {
+            game.cities
+                .get_mut(&city)
+                .unwrap()
+                .buildings
+                .push(Name::new(wall));
+            game.cities.get_mut(&city).unwrap().wall_hp = 1;
+            assert_eq!(
+                battle(&game),
+                base + f64::from(extra),
+                "{rules:?} {minor} {wall}"
+            );
+            assert_eq!(
+                district(&game, 1),
+                unfortified + f64::from(extra),
+                "{rules:?} {minor} {wall}"
+            );
+        }
+        assert_eq!(district(&game, 0), unfortified);
+        game.cities.get_mut(&city).unwrap().wall_hp = 0;
+        assert_eq!(battle(&game), base);
+        assert_eq!(district(&game, 1), unfortified + f64::from(defense[2]));
+        game.cities.get_mut(&city).unwrap().wall_hp = 1;
+        Arc::make_mut(&mut game.observed_city_strength).insert(city, 77.0);
+        assert_eq!(game.city_banner_strength(city), 77.0);
+    }
+}
+
+#[test]
+fn the_league_tsikhe_replaces_ancient_walls_and_allows_medieval_walls() {
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let mut game = board_with(rules);
+        game.players[0].civ = "Georgia".to_string();
+        let city = found(&mut game, 0, 10, 10);
+        assert_eq!(game.next_wall(0, city), None);
+        let base = game.city_strength(city);
+        for (tech, building, max, strength) in [
+            ("masonry", "tsikhe", 100, 2.0),
+            ("castles", "medieval_walls", 175, 8.0),
+            ("siege_tactics", "renaissance_walls", 250, 11.0),
+        ] {
+            game.players[0].techs.insert(Name::new(tech));
+            let building = Name::new(building);
+            assert_eq!(game.next_wall(0, city), Some(Item::Building { building }));
+            game.cities.get_mut(&city).unwrap().buildings.push(building);
+            assert_eq!(game.city_max_wall_hp(&game.cities[&city]), max);
+            game.cities.get_mut(&city).unwrap().wall_hp = max;
+            assert_eq!(game.city_strength(city), base + strength);
+            assert_eq!(game.next_wall(0, city), None);
+        }
+    }
+}
+
 /// `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER`: `TERRAIN_COAST`, and no lake.
 #[test]
 fn the_mausoleum_pays_on_the_coast_and_not_on_a_lake() {
@@ -154,7 +238,7 @@ fn the_colosseum_steadies_cities_near_its_own_plot() {
     // apart by a board where only the Loyalty is left.
     assert!(loyalty(&mut game, Some(near)) >= without + 2.0);
     assert_eq!(loyalty(&mut game, Some(far)), without);
-    let rules = std::sync::Arc::make_mut(&mut game.rules);
+    let rules = game.edit_rules();
     rules.wonders.get_mut("colosseum").unwrap().amenity = 0.0;
     let without = loyalty(&mut game, None);
     for (site, more) in [(near, 2.0), (far, 0.0)] {
@@ -292,7 +376,7 @@ fn a_district_costs_half_as_much_faith_as_gold() {
         ["faith", "gold"].map(|paid| game.purchase_quote(0, &buy_campus(city, site, paid)))
     };
     let (reynas, city) = governed_city("reyna", "contractor");
-    let production = reynas.district_cost_for_placement(0, "campus", true);
+    let production = reynas.district_cost_for_placement(0, "campus");
     let gold = (production * 4.0 / 5.0).floor() * 5.0;
     assert_eq!(quotes(&reynas, city), [None, Some(gold)]);
 
@@ -391,6 +475,19 @@ fn a_district_the_hosts_menu_leaves_out_is_not_for_sale() {
     game.replace_host_menus(menu_of(&monument), BTreeMap::new(), BTreeMap::new());
     assert!(game.apply(0, &buy).is_err());
     assert!(!game.legal_purchase_actions(0).contains(&buy));
+}
+
+/// A site beyond the edge of the board names no tile to weigh.
+#[test]
+fn a_site_beyond_the_board_is_not_on_the_menu() {
+    let (mut game, city) = governed_city("reyna", "contractor");
+    let campus = crate::name!("campus");
+    let site = campus_site(&game, city);
+    let sites = BTreeMap::from([(campus, BTreeSet::from([site, (9_000, 9_000)]))]);
+    let menu = BTreeMap::from([(city, sites)]);
+    game.replace_host_menus(BTreeMap::new(), BTreeMap::new(), menu);
+    let kept = &game.host_district_plots[&city][&campus];
+    assert_eq!(kept.iter().copied().collect::<Vec<_>>(), [site]);
 }
 
 /// `CITY_HAS_GARRISON_UNIT` walks every defended district of the city: the

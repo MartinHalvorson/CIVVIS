@@ -58,10 +58,23 @@ pub(super) fn append(
                     .filter(|order| order.verb.as_deref() == Some("MOVE_TO"))
             }));
         }
+        if matches!(action, Action::Trade { offer, .. } if !offer.great_works.is_empty())
+            && (ai.culture_keeps_its_great_works(&mirror_state.game) || work_sale::queued(orders))
+        {
+            crossed.skipped.record(mirror_state, positions, action);
+            continue;
+        }
         let Some(mut order) = translate_with_pos(action, mirror_state, state, positions) else {
             crossed.skipped.record(mirror_state, positions, action);
             continue;
         };
+        if let Action::Spread { unit } = action {
+            if let (Some(actor), Some(&intended)) = (order.subject, positions.get(unit)) {
+                crossed
+                    .bound_work
+                    .bind_spread(actor, intended, &mirror_state.game);
+            }
+        }
         if let Some(site) = planned_game.log.work_site(index) {
             crossed.bound_work.bind(&mut order, site);
         }
@@ -136,6 +149,119 @@ mod tests {
         );
         crossed.skipped.note(&mut note);
         (orders, note, ours)
+    }
+
+    #[test]
+    fn a_shortened_walk_can_still_spread_only_to_the_planned_city() {
+        use civvis::hex::offset_to_axial;
+        let (snapshot, mut state) = crate::tests::local_barbarian_defense_board();
+        state.cities.push(mirror::StateCity {
+            id: 8,
+            name: "Other".to_string(),
+            x: 8,
+            y: 4,
+            pop: 4,
+            ..Default::default()
+        });
+        state.units = vec![mirror::StateUnit {
+            id: 91,
+            kind: "UNIT_APOSTLE".to_string(),
+            x: 7,
+            y: 4,
+            spread_charges: Some(4),
+            ..Default::default()
+        }];
+        let mirror = mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+        let unit = mirror.uid_of[&91];
+        let mut planned = mirror.game.clone();
+        let start = planned.log.len();
+        for x in [6, 5] {
+            planned.log.push(
+                0,
+                Action::Move {
+                    unit,
+                    to: offset_to_axial(x, 4),
+                },
+            );
+        }
+        planned.log.push(0, Action::Spread { unit });
+        let mut orders = vec![];
+        let work = append(
+            &AdvancedAi::new(),
+            &mirror,
+            &state,
+            &planned,
+            start,
+            &mut Default::default(),
+            &mut Default::default(),
+            &mut orders,
+            &mut vec![],
+        )
+        .bound_work;
+        assert_eq!(orders.len(), 3);
+        let spread = orders.pop().unwrap();
+        assert_eq!(spread.verb.as_deref(), Some("SPREAD_RELIGION"));
+        assert_eq!(spread.pos, None);
+        let check = |arrival: Option<(i32, i32)>, expected: usize| {
+            let mut steps = Vec::new();
+            if let Some(pos) = arrival {
+                steps.push(Order {
+                    kind: "unit",
+                    subject: Some(91),
+                    verb: Some("MOVE_TO".into()),
+                    pos: Some(pos),
+                });
+            }
+            steps.push(Order {
+                kind: spread.kind,
+                subject: spread.subject,
+                verb: spread.verb.clone(),
+                pos: spread.pos,
+            });
+            assert_eq!(
+                work.defer_unreached(&mut steps, &state),
+                expected,
+                "{arrival:?}"
+            );
+            assert_eq!(
+                steps
+                    .iter()
+                    .any(|row| row.verb.as_deref() == Some("SPREAD_RELIGION")),
+                expected == 0
+            );
+            assert_eq!(
+                steps
+                    .iter()
+                    .filter(|row| row.verb.as_deref() == Some("MOVE_TO"))
+                    .count(),
+                usize::from(arrival.is_some())
+            );
+        };
+        check(Some((5, 4)), 0);
+        check(Some((4, 4)), 0);
+        check(Some((3, 4)), 0);
+        check(Some((6, 4)), 1);
+        check(Some((8, 4)), 1);
+        check(None, 1);
+        // No charge of another unit can depend on this unit's walk.
+        let mut other = vec![
+            Order {
+                kind: "unit",
+                subject: Some(22),
+                verb: Some("MOVE_TO".into()),
+                pos: Some((5, 4)),
+            },
+            spread,
+            Order {
+                kind: "unit",
+                subject: Some(22),
+                verb: Some("SPREAD_RELIGION".into()),
+                pos: None,
+            },
+        ];
+        assert_eq!(work.defer_unreached(&mut other, &state), 1);
+        assert_eq!(other.len(), 2);
+        assert!(other.iter().all(|row| row.subject == Some(22)));
     }
 
     fn warrior() -> Action {

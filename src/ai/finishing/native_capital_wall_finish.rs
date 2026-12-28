@@ -66,7 +66,7 @@ pub(super) fn native_capital_wall_finish(
         let strengths = game.city_unit_strike_strengths(cid, target)?;
         if !strengths.0.is_finite()
             || !strengths.1.is_finite()
-            || finishing_damage_at_strengths(strengths, crate::game::BLOW_LOW_SHARE) < defender.hp
+            || finishing_damage_at_strengths(game, strengths, game.combat_roll_min()) < defender.hp
         {
             return None;
         }

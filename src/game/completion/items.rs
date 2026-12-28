@@ -21,11 +21,20 @@ impl Game {
                 self.complete_unit(pid, cid, item, *unit, *formation)
             }
             Item::Building { building } => {
+                if !self.cities[&cid].buildings.contains(building) {
+                    self.pay_ramses_for_a_building(pid, item);
+                }
                 self.complete_building(pid, cid, *building);
                 true
             }
             Item::District { district, pos } => self.complete_district(pid, cid, *district, *pos),
-            Item::Wonder { wonder, pos } => self.complete_wonder(pid, cid, *wonder, *pos),
+            Item::Wonder { wonder, pos } => {
+                let finished = self.complete_wonder(pid, cid, *wonder, *pos);
+                if finished {
+                    self.pay_ramses_for_a_building(pid, item);
+                }
+                finished
+            }
             Item::Repair { repair, pos } => self.complete_repair(cid, *repair, *pos),
             Item::Project { project } => self.complete_project(pid, cid, item, *project),
             Item::Product { product } => self.complete_product(pid, cid, *product),
@@ -57,15 +66,18 @@ impl Game {
         self.settle_resource_commitment(cid, item);
         self.finish_new_unit(pid, cid, placed, formation);
         let class = self.rules.units[unit].class.as_str();
-        if matches!(class, "military" | "support") {
-            self.pay_for_a_trained_unit(pid, cid, item);
+        let pays = matches!(class, "military" | "support");
+        if pays {
+            self.pay_for_a_trained_unit(pid, cid, unit);
         }
-        let single = formation == 0;
-        if (single && self.has_scythian_training_copy(pid, unit)) || self.arsenal_copies(pid, unit)
-        {
+        // A copy is a Corps or an Army where the first is one, and pays as much again.
+        if self.has_scythian_training_copy(pid, unit) || self.arsenal_copies(pid, unit) {
             if let Some(copy) = self.place_city_unit(cid, unit) {
                 self.set_unit_formation(copy, formation);
                 self.apply_training_district_effects(cid, copy);
+            }
+            if pays {
+                self.pay_for_a_trained_unit(pid, cid, unit);
             }
         }
         true
@@ -91,6 +103,9 @@ impl Game {
             self.cities.get_mut(&cid).unwrap().pop -= 1;
         }
         self.janissary_takes_a_citizen(pid, cid, &unit);
+        if self.base_ruleset == BaseRuleset::CplPractice && unit == "gadrauht" {
+            self.gadrauht_takes_a_citizen(pid, cid);
+        }
         bump(&mut self.players[pid], &format!("trained:{unit}"));
         if formation == 1 {
             bump(&mut self.players[pid], "corps");
@@ -135,6 +150,9 @@ impl Game {
         if effect("reactor_accident_risk") > 0.0 {
             city.reactor_age = 0;
         }
+        if effect("coastal_city_housing") > 0.0 {
+            city.keepsakes.lighthouse_came_first = 0;
+        }
         self.drop_work_excluded_by(cid, building);
         self.note_dedicated_building(pid, &building, &spec);
         self.note_building_completed_moments(pid, &building);
@@ -142,9 +160,13 @@ impl Game {
         if building == "intelligence_agency" {
             self.grant_spy(pid, cid);
         }
+        for _ in 0..effect("missionaries") as usize {
+            self.place_new_unit("missionary", pid, self.cities[&cid].pos);
+        }
         if stands_in(self, crate::name!("government_plaza")) {
             self.earn_government_legacy(pid, spec.government_tier);
             bump(&mut self.players[pid], "district_governor_titles");
+            self.grant_plaza_reward(pid, cid, building);
         }
         if spec.is_wall() {
             self.raise_walls(cid, spec.outer_defense);
@@ -163,6 +185,7 @@ impl Game {
         let faith_pct =
             self.governor_effect(pid, cid, crate::name!("building_completion_faith_pct"));
         self.players[pid].faith += spec.cost * faith_pct / 100.0;
+        self.expanded_completion(cid, building);
     }
 
     /// Add a new tier of walls to the City Center and to every district that defends itself.
@@ -213,18 +236,30 @@ impl Game {
     // ---- districts
 
     fn complete_district(&mut self, pid: usize, cid: u32, district: Name, pos: Pos) -> bool {
-        if !self.district_sites(cid, district).contains(&pos) {
+        // The menu leaves out a begun one that lies on flooded ground, but a city at
+        // work on it when the flood came goes on and finishes it there.
+        let tile = &self.map.tiles[&pos];
+        let is_begun =
+            (tile.district_foundation.as_ref()).is_some_and(|it| it.district == district);
+        if !(tile.flooded && is_begun) && !self.district_sites(cid, district).contains(&pos) {
             return false;
         }
         let spec = self.rules.districts[district].clone();
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
         let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
-        self.clear_for_building(pos, kept);
+        // Its foundation's price, or today's where it never had one.
+        let item = Item::District { district, pos };
+        let price = self.item_cost_for_city(pid, cid, &item);
+        if !self.clear_for_district(pid, district, pos, kept) {
+            return false;
+        }
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(district);
         tile.district_foundation = None;
         let city = self.cities.get_mut(&cid).unwrap();
         city.districts.insert(district, pos);
+        city.district_prices.retain(|(name, _)| *name != district);
+        city.district_prices.push((district, price));
         if self.district_is_family(district, crate::name!("dam")) {
             self.clear_dams_that_lost_the_river(pos);
         }
@@ -232,9 +267,19 @@ impl Game {
         // City Center comes with the founding and never passes here.
         self.dedication_trigger(pid, "district", 1);
         if spec.specialty {
-            self.players[pid].districts_finished_now += 1;
+            let family = self.district_family(district);
+            self.players[pid]
+                .district_families_finished_now
+                .push(family);
+            self.compare_district_family(pid, family);
         }
         self.note_district_completed_moments(pid, &district, pos);
+        let family = self.district_family(district);
+        self.quest_is_met(pid, "zone_district_type", family.as_str());
+        if family == crate::name!("holy_site") {
+            let kept = &mut self.cities.get_mut(&cid).unwrap().keepsakes;
+            kept.holy_site_came_later = i16::from(kept.came_following.is_some());
+        }
         self.launch_from_dockyard(pid, &district, pos);
         if self.district_has_defenses(district) {
             let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
@@ -255,18 +300,25 @@ impl Game {
         if effect("unlock_apprenticeship") > 0.0 {
             self.teach_apprenticeship(pid);
         }
+        self.expanded_completion(cid, district);
         self.send_convert_apostle(pid, cid, district);
         self.emancipation_raises_a_unit(pid, cid, district);
-        if effect("culture_bomb") > 0.0 || self.district_claims_land(pid, district) {
+        // `MAJOR_PLAYERS_ACTIVATE_PRESERVE_CULTURE_BOMB`, `CaptureOwnedTerritory` False.
+        if effect("culture_bomb") > 0.0 && self.players[pid].is_major() {
+            self.culture_bomb(cid, pos, false);
+        }
+        if self.district_claims_land(pid, district) {
             self.culture_bomb(cid, pos, true);
         }
-        if self.congress_effect_active("border_control_treaty", "A", &pid.to_string()) {
+        let treaty = self.congress_side_on("border_control_treaty", pid);
+        if treaty.is_some_and(|side| side.culture_bombs) {
             self.culture_bomb(cid, pos, true);
         }
         if effect("free_heavy_cavalry") > 0.0 {
             self.grant_heavy_cavalry(pid, cid);
         }
         self.first_district_gift(pid, cid, district, spec.specialty);
+        self.put_up_start_buildings(cid, self.district_family(district));
         true
     }
 
@@ -334,6 +386,7 @@ impl Game {
         if repair != "district" {
             if !city.ruined.remove(&repair) {
                 city.pillaged_buildings.remove(&repair);
+                city.repaid_buildings.remove(&repair);
                 city.building_eras.insert(repair, self.world_era);
             }
             return true;
@@ -378,6 +431,8 @@ impl Game {
             // `Game::terrestrial_laser_stations_in`.
             if project == "terrestrial_laser_station" {
                 bump(&mut self.players[pid], &terrestrial_laser_key(cid));
+            } else if project == "lagrange_laser_station" {
+                bump(&mut self.players[pid], &lagrange_laser_key(cid));
             }
         } else {
             let player = &mut self.players[pid];
@@ -385,10 +440,19 @@ impl Game {
                 // Another of our cities was first.
                 return true;
             }
+            if project == "exoplanet_expedition" {
+                player
+                    .counters
+                    .insert(EXPEDITION_CITY.to_string(), i64::from(cid));
+            }
             self.note_project_founded_moment(pid, &project);
         }
-        for (kind, points) in self.project_completion_gpp_awards(pid, cid, &project) {
-            *self.players[pid].gpp.entry(kind).or_insert(0.0) += points;
+        let awards = self.project_completion_gpp_awards(pid, &project);
+        self.score_great_person_point_competition(pid, awards.values().sum());
+        for (kind, points) in awards {
+            let player = &mut self.players[pid];
+            *player.gpp.entry(kind.clone()).or_insert(0.0) += points;
+            *player.project_points.entry(kind).or_insert(0.0) += points;
         }
         for (name, amount) in &spec.effects {
             let key = format!("project_effect:{name}");
@@ -414,6 +478,7 @@ impl Game {
                 player.diplomatic_favor += effect("diplomatic_favor");
             }
             "cothon_capital_move" => self.move_the_palace_to(cid),
+            "court_festival" => self.hold_a_court_festival(pid, &spec),
             "launch_earth_satellite" => self.show_the_world(pid),
             "launch_moon_landing" => self.moon_landing_inspires(pid),
             "exoplanet_expedition" => {
@@ -471,11 +536,14 @@ impl Game {
         city.reactor_age = 0;
     }
 
-    /// The Moon Landing pays ten turns of the empire's Science as Culture.
+    /// The Moon Landing pays the ruleset's multiple of current Science as Culture.
     fn moon_landing_inspires(&mut self, pid: usize) {
         let cities = self.player_city_ids(pid).into_iter();
         let science: f64 = cities.map(|city| self.city_yields(city).science).sum();
-        self.study_with_culture(pid, 10.0 * science);
+        self.study_with_culture(
+            pid,
+            self.rules.parameters.moon_landing_culture_multiplier * science,
+        );
     }
 
     fn complete_product(&mut self, pid: usize, cid: u32, product: Name) -> bool {

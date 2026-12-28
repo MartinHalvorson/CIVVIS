@@ -24,7 +24,21 @@ impl AdvancedAi {
     /// offered a seven-turn Fighter from the empty capital queue. The later
     /// war opened on t172 and the next board had lost all outer and city HP.
     fn native_capital_bomber_contact(&self, g: &Game, pid: usize) -> Option<u32> {
-        if g.difficulty != "deity"
+        self.native_capital_bomber_contact_for(g, pid, false)
+    }
+
+    pub(self) fn native_capital_bomber_contact_for(
+        &self,
+        g: &Game,
+        pid: usize,
+        war_only: bool,
+    ) -> Option<u32> {
+        let general = self.plays_planning_rules();
+        if general {
+            if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
+                return None;
+            }
+        } else if g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Pangaea
             || !battle_planner::DangerField::native_duel_city_trade(g, pid)
             || !g.has_met(pid, 1)
@@ -32,16 +46,31 @@ impl AdvancedAi {
         {
             return None;
         }
-        if !g.is_at_war(pid, 1)
-            && (g.are_friends(pid, 1)
-                || g.are_allied(pid, 1)
-                || g.peace_treaty_until(pid, 1).is_some()
-                || g.players[1]
+        let rival_threatens = |rival: usize| {
+            if rival == pid
+                || !g
+                    .players
+                    .get(rival)
+                    .is_some_and(|p| p.alive && p.is_major())
+                || !g.has_met(pid, rival)
+                || g.same_team(pid, rival)
+            {
+                return false;
+            }
+            if g.is_at_war(pid, rival) {
+                return true;
+            }
+            !war_only
+                && !g.are_friends(pid, rival)
+                && !g.are_allied(pid, rival)
+                && g.peace_treaty_until(pid, rival).is_none()
+                && g.players[rival]
                     .observed_diplomatic_state
                     .get(&pid)
                     .map(String::as_str)
-                    != Some("DENOUNCED"))
-        {
+                    == Some("DENOUNCED")
+        };
+        if !general && !rival_threatens(1) {
             return None;
         }
         let cid = Self::capital_watch_city(g, pid)?;
@@ -50,7 +79,11 @@ impl AdvancedAi {
             return None;
         }
         let reachable = g.units.values().filter(|unit| {
-            if unit.owner != 1 || unit.hp < 50 || !bomber_spec(&g.rules.units[unit.kind]) {
+            if (!general && unit.owner != 1)
+                || (general && !rival_threatens(unit.owner))
+                || unit.hp < 50
+                || !bomber_spec(&g.rules.units[unit.kind])
+            {
                 return false;
             }
             let from = g.air_operation_origin(unit.id);
@@ -60,6 +93,14 @@ impl AdvancedAi {
                 && g.wdist_capped(from, city.pos, range) <= range
         });
         (reachable.take(2).count() == 2).then_some(cid)
+    }
+
+    fn capital_fighter_turn_cap(&self, g: &Game) -> f64 {
+        if self.plays_planning_rules() {
+            MAX_FIGHTER_TURNS.max(g.game_speed.scale(MAX_FIGHTER_TURNS))
+        } else {
+            MAX_FIGHTER_TURNS
+        }
     }
 
     fn native_capital_local_fighter(g: &Game, pid: usize, cid: u32) -> Option<u32> {
@@ -115,7 +156,16 @@ impl AdvancedAi {
             return false;
         };
         let c = &g.cities[&cid];
-        if g.is_at_war(pid, 1)
+        let general = self.plays_planning_rules();
+        let defer_to_ground_aa = if general {
+            self.native_capital_bomber_contact_for(g, pid, true) == Some(cid)
+                && g.producible_items(pid, cid)
+                    .iter()
+                    .any(|item| ground::is_ground_cover_item(g, item))
+        } else {
+            g.is_at_war(pid, 1)
+        };
+        if defer_to_ground_aa
             || confirmed_defense_city == Some(cid)
             || !c.queue.is_empty()
             || Self::native_capital_local_fighter(g, pid, cid).is_some()
@@ -133,6 +183,7 @@ impl AdvancedAi {
         {
             return false;
         }
+        let max_turns = self.capital_fighter_turn_cap(g);
         let candidate = g
             .producible_items(pid, cid)
             .into_iter()
@@ -154,7 +205,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let turns = g.host_production_turns(cid, &item)?;
-                if !(0.0 < turns && turns <= MAX_FIGHTER_TURNS)
+                if !(0.0 < turns && turns <= max_turns)
                     || turns + PATROL_RUNWAY >= f64::from(g.max_turns.saturating_sub(g.turn))
                     || !Self::native_capital_interceptor_runway(g, pid, cid, &item, turns, true)
                 {
@@ -215,9 +266,10 @@ impl AdvancedAi {
         {
             return false;
         }
+        let max_turns = self.capital_fighter_turn_cap(g);
         g.host_production_turns(cid, item).is_some_and(|turns| {
             0.0 < turns
-                && turns <= MAX_FIGHTER_TURNS
+                && turns <= max_turns
                 && Self::native_capital_interceptor_runway(g, pid, cid, item, turns, false)
         })
     }
@@ -395,7 +447,7 @@ mod tests {
 
     #[test]
     fn ordinary_peace_missing_evidence_and_committed_queues_do_not_train_a_fighter() {
-        let (g, ai, cid, _, _) = bogota();
+        let (g, base_ai, cid, _, _) = bogota();
         for control in [
             "one bomber",
             "unseen",
@@ -411,6 +463,7 @@ mod tests {
             "outside Deity",
         ] {
             let mut g = g.clone();
+            let mut ai = base_ai.clone();
             let bomber = g.player_unit_ids(1)[0];
             match control {
                 "one bomber" => g.remove_unit(bomber),
@@ -421,6 +474,7 @@ mod tests {
                 "neutral" => g.players[1].observed_diplomatic_state.clear(),
                 "war" => {
                     g.at_war.insert((0, 1));
+                    ai.set_rival_rules_frozen();
                 }
                 "short gold" => {
                     g.players[0].gold = 5.0;
@@ -448,7 +502,10 @@ mod tests {
                 "local cover" => {
                     g.spawn_test_unit("fighter", 0, FIELD);
                 }
-                "outside Deity" => g.difficulty = "immortal".into(),
+                "outside Deity" => {
+                    g.difficulty = "immortal".into();
+                    ai.set_rival_rules_frozen();
+                }
                 _ => unreachable!(),
             }
             assert!(
@@ -456,6 +513,39 @@ mod tests {
                 "{control}"
             );
         }
-        assert!(!ai.reserve_native_capital_fighter(&mut g.clone(), 0, Some(cid)));
+        assert!(!base_ai.reserve_native_capital_fighter(&mut g.clone(), 0, Some(cid)));
+    }
+
+    #[test]
+    fn planning_rules_fighter_cover_works_across_maps_difficulties_and_any_rival_seat() {
+        let (mut g, ai, cid, _, _) = bogota();
+        g.difficulty = "emperor".into();
+        g.game_speed = crate::setup::GameSpeed::Standard;
+        g.map_script = crate::setup::MapScript::Continents;
+        g.victory_conditions = crate::game::VictoryConditions::default();
+        // Add another major seat as the hostile bomber threat.
+        let rival = g.players.len();
+        let mut extra = g.players[1].clone();
+        extra.id = rival;
+        g.players.push(extra);
+        g.players[0].met.insert(rival);
+        g.players[rival]
+            .observed_diplomatic_state
+            .insert(0, "DENOUNCED".into());
+        for uid in g.player_unit_ids(1) {
+            g.remove_unit(uid);
+        }
+        for _ in 0..2 {
+            g.spawn_test_unit("bomber", rival, BOMBER_BASE);
+        }
+        // Wartime fighter cover also activates before Mobile SAM is unlocked.
+        g.at_war.insert((0, rival));
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.reserve_native_capital_fighter(&mut g.clone(), 0, None));
+
+        assert!(ai.reserve_native_capital_fighter(&mut g, 0, None));
+        assert_eq!(g.cities[&cid].queue.first(), Some(&fighter()));
+        assert!(ai.native_capital_air_cover_queue_holds(&g, 0, cid, &fighter()));
     }
 }

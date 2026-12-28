@@ -679,3 +679,136 @@ fn a_second_airfield_rises_during_the_beeline_for_half_the_launch_wing() {
         "the second airfield: {queued:?}"
     );
 }
+
+#[test]
+fn air_surge_skips_damaged_second_front_city_for_safe_bomber_city() {
+    let (mut g, mut ai, _, first, second) = stealth_fixture();
+    ai.victory_target = Some(crate::ai::advanced::VictoryTarget::Domination);
+    // Make `first` faster than `second` so `air_surge_fast_claim` would prefer
+    // `first` unless it is held as damaged.
+    let first_centre = g.cities[&first].pos;
+    let mut ring: Vec<_> = g.cities[&first]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|pos| g.wdist(first_centre, *pos) == 1 && g.map.tiles[pos].district.is_none())
+        .collect();
+    ring.sort_unstable();
+    for (index, pos) in ring.into_iter().enumerate() {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = name!("plains");
+        tile.hills = true;
+        tile.improvement = Some(name!("mine"));
+        if index == 0 {
+            tile.resource = Some(name!("aluminum"));
+        }
+    }
+    let second_centre = g.cities[&second].pos;
+    if let Some(pos) = g.cities[&second]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| g.wdist(second_centre, *pos) == 1 && g.map.tiles[pos].district.is_none())
+    {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = name!("plains");
+        tile.hills = true;
+        tile.improvement = Some(name!("mine"));
+    }
+    let defender = Item::Unit {
+        unit: name!("infantry"),
+    };
+    let bomber = Item::Unit {
+        unit: name!("jet_bomber"),
+    };
+    g.cities.get_mut(&first).unwrap().queue = vec![defender.clone()];
+    g.cities.get_mut(&first).unwrap().hp = 140;
+    g.cities.get_mut(&second).unwrap().queue.clear();
+    ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
+    assert!(g.can_produce(0, first, &bomber));
+    assert!(g.can_produce(0, second, &bomber));
+
+    let mut live_g = g.clone();
+    let mut live_ai = ai.clone();
+    assert!(live_ai.air_surge_production_keeping_defense(&mut live_g, 0, None));
+    assert_eq!(
+        live_g.cities[&first].queue.first(),
+        Some(&defender),
+        "damaged second-front city keeps its defender instead of ping-ponging to a Bomber"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&bomber),
+        "safe rear city takes the Bomber claim instead"
+    );
+
+    // Frozen rival chairs keep their historical pre-fix behavior.
+    let mut frozen_g = g;
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    assert!(frozen_ai.air_surge_production_keeping_defense(&mut frozen_g, 0, None));
+    assert_eq!(
+        frozen_g.cities[&first].queue.first(),
+        Some(&bomber),
+        "frozen rival chair stays bit-identical"
+    );
+}
+
+#[test]
+fn scoring_counts_queued_bombers_but_only_campaigns_need_target_range() {
+    let (mut g, mut ai, _, first, second) = fixture();
+    let bomber = Item::Unit {
+        unit: name!("bomber"),
+    };
+    let goal = ai.air_wing_bomber_goal(&g, 0);
+    assert!(goal >= AIR_SURGE_LAUNCH_BOMBERS);
+    let score = |g: &Game, ai: &AdvancedAi| {
+        let _frame = ai.open_air_surge_status_frame();
+        ai.air_surge_city_production_value(g, 0, first, &bomber, 2.0)
+    };
+    let expected = |missing: usize| {
+        Some(AIR_SURGE_BOMBER_VALUE + AIR_SURGE_SCARCITY_STEP * missing as f64 - 16.0)
+    };
+    for (objective, in_range) in [(g.cities[&second].pos, true), ((26, 12), false)] {
+        ai.air_surge_plan.as_mut().unwrap().objective_pos = objective;
+        let plan = ai.air_surge_plan.as_ref().unwrap();
+        assert_eq!(ai.air_surge_status(&g, 0, plan).wing_in_range, in_range);
+        assert_eq!(score(&g, &ai), expected(goal));
+    }
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .queue
+        .push(bomber.clone());
+    assert_eq!(score(&g, &ai), expected(goal - 1));
+}
+
+#[test]
+fn unrelated_production_does_not_count_the_air_wing() {
+    let (g, ai, _, first, _) = fixture();
+    let bomber = Item::Unit {
+        unit: name!("bomber"),
+    };
+    let expected = ai.air_surge_city_production_value(&g, 0, first, &bomber, 2.0);
+    assert!(expected.is_some());
+    let _frame = ai.open_air_surge_status_frame();
+    for item in [
+        Item::Building {
+            building: name!("monument"),
+        },
+        Item::Project {
+            project: name!("campus_research_grants"),
+        },
+    ] {
+        assert_eq!(
+            ai.air_surge_city_production_value(&g, 0, first, &item, 2.0),
+            None
+        );
+    }
+    assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(None)));
+    assert_eq!(
+        ai.air_surge_city_production_value(&g, 0, first, &bomber, 2.0),
+        expected
+    );
+    assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(Some(_))));
+}

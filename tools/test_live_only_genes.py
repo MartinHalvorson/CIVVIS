@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 
 import genes
@@ -67,6 +68,14 @@ class HowItIsRead(unittest.TestCase):
         browser = "#[wasm_bindgen]\n" + "pub fn shown() {\n    ai.a_gene_enabled();\n}\n"
         self.assertFalse(found({**game, "src/wasm.rs": browser}), "the browser calls it")
 
+    def test_a_file_for_bench_seats_that_play_as_live_ones_is_no_reader(self):
+        reader = "fn vote(ai: &AdvancedAi) {\n    if ai.a_gene {}\n}\nstatic ON: bool = AI.a_gene;\n"
+        for path in live.PLAYS_AS_LIVE:
+            self.assertTrue(found({path: reader}))
+            text = (live.ROOT / path).read_text(encoding="utf-8")
+            self.assertIn("if !self.keeps_its_assignment", text, f"{path} must turn every other seat away")
+        self.assertFalse(found({"src/ai/advanced/diplomacy.rs": reader}))
+
     def test_what_the_reading_cannot_follow_counts_as_read(self):
         self.assertFalse(found({"src/ai/advanced/a.rs": "static ON: bool = AI.a_gene;\n"}), "outside a function")
         for body in ("self.a_gene = true;\n        self.enable_b();", "self.set(Flag::A);"):
@@ -86,6 +95,19 @@ class TheList(unittest.TestCase):
                          "chance: add them to tools/live_only_genes.json")
         self.assertEqual(sorted(listed - today), [], "a simulated game reads these now (or they are gone), so batches "
                          "can judge them: take them out of tools/live_only_genes.json")
+
+    def test_a_rival_inside_civ_vi_gets_only_what_self_play_cannot_judge(self):
+        """`RIVAL_GENES`: what a strategy of the website also plays with in the mod. A gene that
+        simulated games act on would make it another player than the one they rank."""
+        agent = (live.ROOT / "src/bin/civvis_orders/agent.rs").read_text(encoding="utf-8")
+        body = agent.split("const RIVAL_GENES: [&str;", 1)[1].split("];", 1)[0]
+        tags = re.findall(r'^    "([a-z0-9-]+)",$', body, re.M)
+        self.assertEqual(len(tags), int(body.split("]", 1)[0]))
+        self.assertEqual(tags, sorted(set(tags)))
+        # Its rule for the Settler lens is played in self-play as well. The one it is named
+        # for needs a person at the table (`Game::observed_person_rivals`).
+        partly = {"person-units-threaten-civilians"}
+        self.assertEqual(set(tags) - live.listed(), partly)
 
     def test_the_list_is_sorted_and_each_is_a_gene_a_batch_would_judge(self):
         tags = json.loads(live.LIST.read_text(encoding="utf-8"))["genes"]

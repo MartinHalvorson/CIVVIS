@@ -38,11 +38,11 @@ fn a_camp_is_added_on_the_logged_turns_and_no_others() {
 
 #[test]
 fn a_running_world_gets_a_camp_a_turn_until_it_has_what_it_wants() {
-    let mut game = Game::new_full(6, 74, 46, 4_176, 500, 0, true).with_opening_camps();
+    let mut game = Game::new_full(6, 74, 46, 4_177, 500, 0, true).with_opening_camps();
     let mut full = 0;
     for _ in 0..20 {
         let before = game.barb_camps.len();
-        let wanted = game.barbarian_camps_wanted(&game.watched_by_the_majors());
+        let wanted = game.barbarian_camps_wanted(&game.watched_by_civilizations());
         game.turn += 1;
         game.barbarian_phase();
         assert_eq!(game.barb_camps.len(), before + usize::from(before < wanted));

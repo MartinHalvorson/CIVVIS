@@ -5,7 +5,7 @@
 //! Which cities: a pad counts from the moment it is committed, whether it is
 //! standing, placed or queued (`city_has_spaceport_commitment`,
 //! `science_spaceport_commitments`), and the highest-production cities carry the
-//! open slots (`science_spaceport_candidates`,
+//! open slots (`spaceport_candidate`,
 //! `science_spaceport_retained_cities`, `science_spaceport_city_is_admitted`).
 //! What they build: `space_race_production` runs the pass, in which
 //! `rebalance_science_spaceport_queues` replaces surplus or slower pads and
@@ -23,6 +23,24 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+/// A placed foundation or a queued pad takes precedence over a new site.
+/// Within each group prefer larger production, then the smaller city id.
+struct LaunchSite {
+    committed: bool,
+    production: f64,
+    city: u32,
+}
+
+impl LaunchSite {
+    fn rank(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .committed
+            .cmp(&self.committed)
+            .then_with(|| other.production.total_cmp(&self.production))
+            .then_with(|| self.city.cmp(&other.city))
+    }
+}
+
 impl AdvancedAi {
     /// The number of Spaceports the current Science plan is allowed to keep
     /// building. The milestones deliberately stage the investment; the hard
@@ -38,14 +56,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        [
-            "launch_earth_satellite",
-            "launch_moon_landing",
-            "launch_mars_colony",
-            "exoplanet_expedition",
-        ]
-        .into_iter()
-        .any(|project| {
+        LAUNCHES.into_iter().any(|project| {
             g.players[pid].science_projects.contains(project)
                 || Self::science_project_is_queued(g, pid, project)
         })
@@ -68,7 +79,7 @@ impl AdvancedAi {
         {
             // The drive starts its second pad as soon as the Earth Satellite
             // is underway, so it is ready for the later parallel laser phase.
-            Self::science_drive_desired_pads(completed).max(
+            Self::science_drive_desired_pads(g, pid).max(
                 if self.victory_planning
                     && Self::science_project_is_queued(g, pid, "launch_mars_colony")
                 {
@@ -181,11 +192,18 @@ impl AdvancedAi {
         })
     }
 
-    /// Cities that can carry the still-unfilled Spaceport slots, in production
-    /// order. A queued or placed pad counts as a candidate so an already-good
-    /// commitment is retained; a completed pad is permanent and therefore
-    /// outside this list.
-    fn science_spaceport_candidates(&self, g: &Game, pid: usize) -> Vec<u32> {
+    /// Completed pads are permanent. Only unfinished cities can compete
+    /// for the rest of the launch sites.
+    fn unfilled_spaceports(&self, g: &Game, pid: usize, cities: &[u32]) -> usize {
+        let completed = cities
+            .iter()
+            .filter(|&&cid| Self::city_has_spaceport(g, cid))
+            .count();
+        self.science_spaceport_target(g, pid)
+            .saturating_sub(completed)
+    }
+
+    fn spaceport_candidate(g: &Game, pid: usize) -> impl Fn(u32, bool) -> Option<LaunchSite> + '_ {
         let pad = crate::name!("spaceport");
         let player = &g.players[pid];
         let pad_unlocked = g.rules.districts.get_interned(pad).is_some_and(|spec| {
@@ -196,64 +214,47 @@ impl AdvancedAi {
                     .as_ref()
                     .is_none_or(|c| player.civics.contains(c))
         });
-        let _memo = g.query_memo();
-        let mut candidates: Vec<(f64, u32)> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| {
-                !Self::city_has_spaceport(g, *cid)
-                    && (Self::city_has_spaceport_commitment(g, *cid)
-                        || (pad_unlocked
-                            && g.district_sites(*cid, pad).into_iter().any(|pos| {
-                                g.can_produce(pid, *cid, &Item::District { district: pad, pos })
-                            })))
+        move |city, committed_only| {
+            if Self::city_has_spaceport(g, city) {
+                return None;
+            }
+            let committed = Self::city_has_spaceport_commitment(g, city);
+            if !(committed
+                || (!committed_only
+                    && pad_unlocked
+                    && g.district_sites(city, pad).into_iter().any(|pos| {
+                        g.can_produce(pid, city, &Item::District { district: pad, pos })
+                    })))
+            {
+                return None;
+            }
+            Some(LaunchSite {
+                committed,
+                production: g.city_yields(city).production,
+                city,
             })
-            .map(|cid| (g.city_yields(cid).production, cid))
-            .collect();
-        candidates.sort_by_shared(|left, right| {
-            right
-                .0
-                .total_cmp(&left.0)
-                .then_with(|| left.1.cmp(&right.1))
-        });
-        candidates.into_iter().map(|(_, cid)| cid).collect()
+        }
     }
 
-    /// The unfinished launch-site cities the plan should retain. Completed
-    /// pads cannot be moved, so a legacy run that already has three simply
-    /// stops every additional queue rather than trying to undo them.
+    /// The unfinished launch-site cities the plan should retain.
     pub(super) fn science_spaceport_retained_cities(&self, g: &Game, pid: usize) -> BTreeSet<u32> {
-        let completed = g
-            .player_city_ids(pid)
+        let cities = g.player_city_ids(pid);
+        let remaining = self.unfilled_spaceports(g, pid, &cities);
+        if remaining == 0 {
+            return BTreeSet::new();
+        }
+        let _memo = g.query_memo();
+        let candidate = Self::spaceport_candidate(g, pid);
+        let mut candidates: Vec<_> = cities
             .into_iter()
-            .filter(|cid| Self::city_has_spaceport(g, *cid))
-            .count();
-        let target = self
-            .science_spaceport_target(g, pid)
-            .max(completed)
-            .min(SCIENCE_SPACEPORT_CAP);
-        let candidates = self.science_spaceport_candidates(g, pid);
-        let committed: Vec<u32> = candidates
-            .iter()
-            .copied()
-            .filter(|cid| Self::city_has_spaceport_commitment(g, *cid))
+            .filter_map(|city| candidate(city, false))
             .collect();
-        // Preserve cities that have already paid the irreversible placement
-        // cost first. Only genuinely uncommitted cities may fill the slots
-        // left after those foundations and queued pads are accounted for.
-        let mut retained: BTreeSet<u32> = committed
-            .iter()
-            .copied()
-            .take(target.saturating_sub(completed))
-            .collect();
-        let open = target.saturating_sub(completed + committed.len());
-        retained.extend(
-            candidates
-                .into_iter()
-                .filter(|cid| !Self::city_has_spaceport_commitment(g, *cid))
-                .take(open),
-        );
-        retained
+        candidates.sort_by_shared(LaunchSite::rank);
+        candidates
+            .into_iter()
+            .take(remaining)
+            .map(|site| site.city)
+            .collect()
     }
 
     /// Whether this city is one of the highest-production cities still needed
@@ -266,8 +267,32 @@ impl AdvancedAi {
         pid: usize,
         cid: u32,
     ) -> bool {
-        self.science_spaceport_retained_cities(g, pid)
-            .contains(&cid)
+        let cities = g.player_city_ids(pid);
+        let mut remaining = self.unfilled_spaceports(g, pid, &cities);
+        if remaining == 0 || !cities.contains(&cid) {
+            return false;
+        }
+        let _memo = g.query_memo();
+        let candidate = Self::spaceport_candidate(g, pid);
+        let Some(wanted) = candidate(cid, false) else {
+            return false;
+        };
+        // The generic governor asks only about this city. Once enough
+        // better sites are known, later cities cannot put it back in.
+        // Only another committed site can displace a queued or placed pad.
+        for other in cities
+            .into_iter()
+            .filter(|&city| city != cid)
+            .filter_map(|city| candidate(city, wanted.committed))
+        {
+            if other.rank(&wanted).is_lt() {
+                remaining -= 1;
+                if remaining == 0 {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Replace surplus or slower in-progress Spaceports with the best useful
@@ -415,10 +440,18 @@ impl AdvancedAi {
         }
     }
 
-    /// The science lane's production pass: the Spaceport queues rebalanced,
-    /// then `science_production`.
+    /// The science lane's production pass: on planning seats, schedule active
+    /// endgame launches first so `science_spaceport_target` reflects newly
+    /// queued launches before excess Spaceports are rebalanced; frozen/legacy
+    /// seats preserve the historical rebalance-first order.
     pub(super) fn space_race_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !g.victory_conditions.science || self.victory_target == Some(VictoryTarget::Domination) {
+            return;
+        }
+        if self.plays_planning_rules() && self.schedule_science_endgame(g, pid) {
+            self.rebalance_science_spaceport_queues(g, pid, plan);
+            self.science_spaceport_production(g, pid);
+            self.repair_stalled_science_project_queues(g, pid);
             return;
         }
         self.rebalance_science_spaceport_queues(g, pid, plan);
@@ -437,17 +470,7 @@ impl AdvancedAi {
     /// the project's progress by its normal item key, repairs the launch site,
     /// and lets the next science pass resume the same rung.
     pub(super) fn repair_stalled_science_project_queues(&self, g: &mut Game, pid: usize) {
-        let is_science_project = |project: &str| {
-            matches!(
-                project,
-                "launch_earth_satellite"
-                    | "launch_moon_landing"
-                    | "launch_mars_colony"
-                    | "exoplanet_expedition"
-                    | "lagrange_laser_station"
-                    | "terrestrial_laser_station"
-            )
-        };
+        let is_science_project = Game::is_space_race_project;
         if !g.cities.values().any(|city| {
             city.owner == pid
                 && matches!(
@@ -534,17 +557,12 @@ impl AdvancedAi {
         // only in a city with nothing else queued. One answer per turn; the
         // three tests below read it.
         let races_science = self.space_race_lane(g, pid);
-        let completed = g.players[pid].science_projects.clone();
-        let project = if !completed.contains("launch_earth_satellite") {
-            "launch_earth_satellite"
-        } else if !completed.contains("launch_moon_landing") {
-            "launch_moon_landing"
-        } else if !completed.contains("launch_mars_colony") {
-            "launch_mars_colony"
-        } else if !completed.contains("exoplanet_expedition") {
-            "exoplanet_expedition"
-        } else {
-            "lagrange_laser_station"
+        let open = Self::open_launches(g, pid);
+        let unclaimed = |project: &&&str| !Self::science_project_is_queued(g, pid, project);
+        let project = match open.first() {
+            // Only the parts of a colony can be open together.
+            Some(first) => open.iter().find(unclaimed).unwrap_or(first),
+            None => "lagrange_laser_station",
         };
         let project_item = Item::Project {
             project: Name::new(project),
@@ -688,3 +706,6 @@ impl AdvancedAi {
 #[cfg(test)]
 #[path = "spaceports_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod admission_tests;

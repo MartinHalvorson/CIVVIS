@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Report rules-data effect keys the engine never reads.
 
-CIVVIS' data files, the game's in ``data/`` and the league's in
-``mods/better-balanced-game/``, name effects; the engine consumes them by string. Nothing
+CIVVIS' data files, the game's in ``data/`` and in ``mods/`` what the league and the
+older rule sets change in them, name effects; the engine consumes them by string. Nothing
 enforces the join, so a key can sit in ``data/*.json`` doing nothing -- because
 it was mistyped, because the code that read it was refactored away, or because
 a rebase in a shared checkout dropped the consumer and left the data behind.
@@ -74,10 +74,11 @@ EFFECT_HOLDERS = ("effects", "adjacency", "adjacent_yields", "great_person_point
 SKIP_FILES = {"governments.json"}
 
 
-# The two folders of rules the engine ships: the game's, and the league's changes
-# to it, which `Rules::better_balanced_game` embeds. An effect only a league card
-# has is as real as one of the game's, and one nobody reads is as dead.
-SHIPPED_RULES = (REPO / "data", REPO / "mods" / "better-balanced-game")
+# The folders of rules the engine ships: the game's, and what the league and the
+# game's two older rule sets change in it, which `Rules::base` embeds. An effect only
+# a league card has is as real as one of the game's, and one nobody reads is as dead.
+SHIPPED_RULES = (REPO / "data", *(REPO / "mods" / name for name in (
+    "better-balanced-game", "rise-and-fall", "standard-rules", "cpl-practice")))
 
 
 def rules_files(root: Path | None = None) -> list[Path]:
@@ -142,7 +143,8 @@ BELIEF_YIELD_WAIVERS = {
     "gold_per_followers": (
         "Vanilla Tithe (TITHE_GOLD_FOLLOWER, +1 Gold per 4 followers). "
         "Expansion2_RemoveData.xml deletes it; Gathering Storm's Tithe is "
-        "TITHE_GOLD_CITY, +3 Gold per following city, which `tithe` supplies."
+        "TITHE_GOLD_CITY, +3 Gold per following city, which `tithe` supplies. "
+        "The overlays of the two older rule sets have the older one."
     ),
     "culture_per_foreign_followers": (
         "Vanilla World Church (WORLD_CHURCH_CULTURE_FOREIGN_FOLLOWER, +1 "
@@ -152,7 +154,8 @@ BELIEF_YIELD_WAIVERS = {
     "faith_per_foreign_city": (
         "Vanilla Pilgrimage (PILGRIMAGE_FAITH_FOREIGN_CITY, +2 Faith per "
         "foreign following city). Deleted by Expansion2; Gathering Storm's is "
-        "PILGRIMAGE_FAITH_CITY, +2 Faith per following city."
+        "PILGRIMAGE_FAITH_CITY, +2 Faith per following city. "
+        "The overlays of the two older rule sets have the older one."
     ),
 }
 

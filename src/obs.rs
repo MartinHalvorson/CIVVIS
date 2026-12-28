@@ -277,7 +277,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     } = MapTiles::known_to(&viewer, page_request);
     let units = units_and_cities::units(&viewer, for_the_page);
     let (cities, city_metrics) = units_and_cities::cities(&viewer, for_the_page);
-    let players = Standings::new(&viewer, city_metrics).rows();
+    let players = Standings::new(g, pid, omniscient, city_metrics).rows();
 
     let mut observation = world(&viewer);
     // Moved in, not written in the literal of `world`: `json!` copies whatever
@@ -408,7 +408,7 @@ fn world_politics_json(g: &Game, pid: usize, omniscient: bool) -> Value {
             .map(|(since, first, second)| json!({"first": first, "second": second, "since": since}))
             .collect::<Vec<_>>(),
         "attitudes": attitudes,
-        "partial": !g.observed_leader_types.is_empty(),
+        "partial": g.leaders_come_from_a_host(),
     })
 }
 
@@ -431,7 +431,7 @@ fn world_politics_attitudes(g: &Game, civs: Vec<usize>) -> Value {
         "denounced" => 'D',
         _ => '-',
     };
-    let rows: Vec<String> = if g.observed_leader_types.is_empty() {
+    let rows: Vec<String> = if !g.leaders_come_from_a_host() {
         g.relationship_states_among(&civs)
             .into_iter()
             .enumerate()
@@ -817,35 +817,42 @@ fn front_json(g: &Game, war: &crate::game::WarRecord, explored: Option<&BTreeSet
 /// The tail of a civilization's event stream. Bounded because an observation
 /// is sent every frame and a long game accumulates thousands.
 ///
-/// The omniscient feed rotates through every seat, so per-item "researched"
-/// and "adopted" entries would multiply by the number of civilizations and
-/// drown the combined chronicle; its science and culture story is told by the
-/// era-first world events instead. A civilization's own perspective keeps its
-/// full personal log.
+/// The omniscient feed is every civilization's news, whoever is to move: a
+/// picture lands at the end of a turn, and the news of that seat alone was
+/// one civilization's log under the whole world's name. Its per-item
+/// "researched" and "completed the civic" entries would drown the rest, so
+/// they are left out. A civilization's own perspective keeps its full log.
 fn recent_events(g: &Game, pid: usize, omniscient: bool) -> Vec<Value> {
     const RECENT: usize = 60;
-    let mut events: Vec<_> = g
-        .chronicle
-        .events
-        .iter()
-        .rev()
-        .filter(|event| {
+    let mut events: Vec<&crate::game::Event> = Vec::with_capacity(RECENT);
+    for event in g.chronicle.events.iter().rev() {
+        let wanted = if omniscient {
+            !matches!(event.category.as_str(), "Science" | "Culture")
+        } else {
             event.player == pid
-                && (!omniscient || !matches!(event.category.as_str(), "Science" | "Culture"))
-        })
-        .take(RECENT)
-        .collect();
+        };
+        // One war or treaty is noted for each side in turn. The world is told once.
+        let repeated = omniscient
+            && events
+                .last()
+                .is_some_and(|last| last.turn == event.turn && last.text == event.text);
+        if wanted && !repeated {
+            events.push(event);
+        }
+        if events.len() == RECENT {
+            break;
+        }
+    }
     events.reverse();
     events
         .into_iter()
         .map(|event| {
             json!({
                 "turn": event.turn,
-                // Whose event this is. The omniscient feed rotates through the
-                // seats, so "the civilization being observed" is a different
-                // answer on the next frame and the browser cannot infer this
-                // from the frame it arrived on — which is what the event log's
-                // civ filter needs, and the text only spells out in prose.
+                // Whose event this is. The omniscient feed holds every seat's,
+                // so the browser cannot infer this from the frame it arrived
+                // on — which is what the event log's civ filter needs, and the
+                // text only spells out in prose.
                 "player": event.player,
                 "category": event.category,
                 "text": event.text,
@@ -1004,13 +1011,16 @@ fn unit_move_trails_json(
 ///
 /// Domination is two figures: the original capitals that decide it, and the
 /// cities this civilization holds out of every city on the map, which is the
-/// meter the tracker draws.
+/// meter the tracker draws. `unmet` is how many civilizations and city-states
+/// the seat has not met, whose cities are in no count yet: without it a seat
+/// alone on its island held "2 of 2 cities on the map".
 fn victory_progress_json(
     g: &Game,
     pid: usize,
     leading_score: i64,
     cities: usize,
     city_total: usize,
+    unmet: usize,
     religious_city_total: Option<usize>,
 ) -> Value {
     // The arithmetic lives on `Game` so the victory tracker and the AI read the
@@ -1055,6 +1065,7 @@ fn victory_progress_json(
             "target": r.capital_target,
             "cities": cities,
             "city_total": city_total,
+            "unmet": unmet,
         },
         "score": {
             "progress": round1(r.score),
@@ -1349,7 +1360,7 @@ fn tile_doc<'a>(
         // it. Only the owner can unlock the payment. Never infer a rival's
         // missing research from an incomplete host roster or a fog memory.
         resource_inactive: live
-            && g.observed_leader_types.is_empty()
+            && !g.leaders_come_from_a_host()
             && resource_entry
                 .zip(owner.owner)
                 .is_some_and(|((res, idx), pid)| {
@@ -1724,8 +1735,11 @@ mod player_rows;
 mod units_and_cities;
 mod viewer;
 mod world;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use map_tiles::opening_tile_marks;
 use map_tiles::MapTiles;
 use own_empire::own_empire;
+pub(crate) use player_rows::SpectatorRows;
 use player_rows::Standings;
 use viewer::Viewer;
 use world::world;
@@ -1958,7 +1972,17 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     out.put("power_supply", power_supply);
     out.put("powered", powered);
     out.put("growth_need", g.growth_cost(city.pop));
+    // What is left to grow on once the Citizens have eaten, below 0 where they
+    // go hungry. The page divided by all the Food the city makes instead.
+    let surplus = g.city_growth_surplus(city.owner, city.id, yields.food, housing, amenity_surplus);
+    out.put("food_surplus", (surplus * 100.0).round() / 100.0);
     out.put("queue_cost", queue_cost);
+    // How many times its Production goes into the build at hand, where a
+    // policy, a wonder or a trait makes it more or less than once.
+    let speed = g.item_prod_mult(city.owner, city.id, city.queue.first());
+    if speed != 1.0 {
+        out.put("queue_speed", (speed * 100.0).round() / 100.0);
+    }
     out.put("loyalty", round1(city.loyalty));
     out.put("loyalty_per_turn", round1(loyalty_per_turn));
     out.put("defense", round1(g.city_strength(city.id)));

@@ -77,7 +77,68 @@ impl<'a> UnitReadback<'a> {
                 Verdict::of(founded, "no_city")
             }
 
-            "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" => self.strike(),
+            "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PRIORITY_TARGET" => self.strike(),
+            "PARADROP" | "MOVE_JUMP" => match order.pos {
+                Some(at) => self.still_ours(|unit| {
+                    let reason = if self.op == "MOVE_JUMP" {
+                        "not_jumped"
+                    } else {
+                        "not_paradropped"
+                    };
+                    Verdict::of(hex(unit) == at, reason)
+                }),
+                None => Verdict::failed("no_destination"),
+            },
+            "BUILD_RAILROAD" => {
+                let Some(site) = order.pos else {
+                    return Verdict::failed("no_railroad_site");
+                };
+                // A route from the opening sweep predates the order. The
+                // Engineer spends no charge on rail, so only a later plot
+                // observation can tell us what was actually built.
+                let plot = tiles
+                    .plot_later_in_turn(site, turn, before.frame)
+                    .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)));
+                plot.map_or(Verdict::Unverifiable, |p| {
+                    Verdict::of(
+                        p.rt.as_deref() == Some("ROUTE_RAILROAD") && !p.rp,
+                        "no_railroad",
+                    )
+                })
+            }
+            "BUILD_ROAD" | "PILLAGE_ROUTE" | "REPAIR_ROUTE" | "REMOVE_IMPROVEMENT" => {
+                let Some(site) = order.pos else {
+                    return Verdict::failed("no_work_site");
+                };
+                // A walk may precede the work. Neither the starting tile nor
+                // the loss of the unit proves anything about the destination.
+                let Some(p) = tiles
+                    .plot_later_in_turn(site, turn, before.frame)
+                    .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)))
+                    .filter(|p| p.vis)
+                else {
+                    return Verdict::Unverifiable;
+                };
+                let route = p.rt.as_deref().is_some_and(|rt| !rt.is_empty());
+                match self.op {
+                    "BUILD_ROAD" => Verdict::of(
+                        !p.rp
+                            && matches!(
+                                p.rt.as_deref(),
+                                Some(
+                                    "ROUTE_ANCIENT_ROAD"
+                                        | "ROUTE_MEDIEVAL_ROAD"
+                                        | "ROUTE_INDUSTRIAL_ROAD"
+                                        | "ROUTE_MODERN_ROAD"
+                                )
+                            ),
+                        "no_road",
+                    ),
+                    "PILLAGE_ROUTE" => Verdict::of(route && p.rp, "route_not_pillaged"),
+                    "REPAIR_ROUTE" => Verdict::of(route && !p.rp, "route_not_repaired"),
+                    _ => Verdict::of(p.im.is_none() && !p.np, "not_removed"),
+                }
+            }
             "COASTAL_RAID" => {
                 // The raider stays at sea. The proof is the shore tile it named.
                 let shore = order.pos.and_then(|pos| tiles.plot(pos));
@@ -118,6 +179,23 @@ impl<'a> UnitReadback<'a> {
             "REPAIR" => {
                 verify_builder_repair(turn, before.frame, self.id, order.pos, tiles, evidence)
             }
+            // A Merchant can also disappear by using its normal effect.
+            // Only the requested upgrade proves the Corporation was founded.
+            "IMPROVE" if self.arg == "IMPROVEMENT_CORPORATION" => {
+                let Some(site) = order.pos else {
+                    return Verdict::failed("no_destination");
+                };
+                match tiles
+                    .plot_later_in_turn(site, turn, before.frame)
+                    .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)))
+                {
+                    Some(plot) => {
+                        Verdict::of(plot.im.as_deref() == Some(self.arg), "no_improvement")
+                    }
+                    None => Verdict::Unverifiable,
+                }
+            }
+            "IMPROVE" if self.work_did_not_start() => Verdict::Unverifiable,
             "IMPROVE"
             | "DESIGNATE_PARK"
             | "EXCAVATE"
@@ -215,6 +293,14 @@ impl<'a> UnitReadback<'a> {
 
     /// A `MOVE_TO` whose unit does not stand on `want`.
     fn fell_short_of(&self, want: Hex) -> Verdict {
+        // A later route can end closer to a forbidden tile. Check the
+        // issuing frame before inferring progress from the final position.
+        if self
+            .events("order_refused")
+            .any(|event| host_move_refusal::would_declare_war(event, self.all.before.frame, want))
+        {
+            return Verdict::failed("would_declare_war");
+        }
         let (was, now) = match (self.was, self.now) {
             (Some(was), Some(now)) => (was, now),
             // A Settler founds where it walked to, and a Builder spends its last charge
@@ -325,8 +411,21 @@ impl<'a> UnitReadback<'a> {
         let by_air = verb == "AIR_ATTACK";
         let by_land = matches!(verb, "ATTACK" | "RANGE_ATTACK");
         let harmed = pos.is_some_and(|pos| target_harmed(before, after, pos));
-        let refusal = strike_refusal_reason(evidence, turn, id, pos);
-        if combat_evidence(evidence, turn, id, pos) || (by_air && harmed && refusal.is_none()) {
+        let mut refusal = strike_refusal_reason(evidence, turn, id, pos);
+        if let Some(reason) = refusal
+            .as_ref()
+            .filter(|reason| verb == "RANGE_ATTACK" && reason.starts_with("host_refused_"))
+        {
+            if let Some(frame) = self.refused_shot_frame() {
+                if before.frame == frame {
+                    return Verdict::Failed(reason.clone());
+                }
+                refusal = None;
+            }
+        }
+        if combat_evidence(evidence, turn, id, pos)
+            || (by_air && refusal.is_none() && (harmed || self.city_hit_before_healing()))
+        {
             return Verdict::Verified;
         }
         // The host kept the blow in reserve, or logged an air fight without its target.
@@ -337,9 +436,13 @@ impl<'a> UnitReadback<'a> {
         let overkill = by_land
             && matches!(refusal.as_deref(), None | Some("host_refused_strike"))
             && sibling_killed_target_at(evidence, turn, before, after, id, pos);
-        // The host logs no fight of a computer player's seat that a person cannot see.
-        let unseen = harmed && unseen_fights::could_have_landed(evidence, turn, id, verb, pos);
-        if overkill || (refusal.is_none() && (unsaid || unseen)) {
+        if overkill
+            || (refusal.is_none()
+                && (unsaid || unseen_fights::could_have_landed(self.all, id, harmed)))
+        {
+            return Verdict::Unverifiable;
+        }
+        if verb == "RANGE_ATTACK" && refusal.is_none() && self.cancelled_after_move() {
             return Verdict::Unverifiable;
         }
         let unproven = by_land && harmed;
@@ -353,10 +456,170 @@ impl<'a> UnitReadback<'a> {
         }))
     }
 
+    /// A failed approach drops its queued follow-up in CivvisQueue.refuseRest.
+    /// Only the move failed. Require the original frame and destination, as
+    /// the host can shorten a move or drain the queue on a later frame.
+    fn cancelled_after_move(&self) -> bool {
+        let before = self.all.before;
+        if !before.seat.order_queue || self.events("strike").next().is_some() {
+            return false;
+        }
+        let Some(frame) = self.all.later.frames.iter().find(|f| {
+            f.turn == self.all.turn && f.frame == before.frame && f.before.frame == before.frame
+        }) else {
+            return false;
+        };
+        let mut sequence = frame
+            .orders
+            .iter()
+            .filter(|o| o.kind == "unit" && o.subject == Some(self.id));
+        let Some(walk) = sequence.next() else {
+            return false;
+        };
+        if walk.verb.as_deref() != Some("MOVE_TO")
+            || sequence.next() != Some(self.all.order)
+            || sequence.next().is_some()
+        {
+            return false;
+        }
+        let Some(to) = walk.pos else { return false };
+        let Some(was) = self.was else { return false };
+        if self.op == "IMPROVE" && (self.all.order.pos != Some(to) || hex(was) == to) {
+            return false;
+        }
+        let mut rejected = self
+            .events("order_refused")
+            .filter(|e| e["issued_frame"] == before.frame);
+        let Some(event) = rejected.next() else {
+            return false;
+        };
+        event["ctx"] == "agent"
+            && event["verb"] == "MOVE_TO"
+            && (event["why"] == "move_no_path"
+                || (self.op == "IMPROVE"
+                    && was.kind == "UNIT_BUILDER"
+                    && event["why"] == "builder_barbarian_capture_hold"))
+            && event["unit_kind"] == was.kind
+            && event["issued_want"] == serde_json::json!(to)
+            && event["after_fallback"] != true
+            && rejected.next().is_none()
+    }
+
+    /// A single refusal for two shots on the same city or unit. The queue's
+    /// `order_refused` names the frame, while `range_attack_refused` gives
+    /// the reason. Only split them when each attempt and the one refusal
+    /// have an exact match. The other frame still needs its own proof.
+    fn refused_shot_frame(&self) -> Option<u32> {
+        // Unit IDs are local to a player. An occupied city, a stack or a
+        // replacement on the same tile cannot identify a single defender.
+        fn lone_unit(state: &civvis::mirror::StateSnapshot, at: Hex) -> Option<(i64, i64, &str)> {
+            let mut targets = foreign_units_by_owner(state).filter(|(_, u)| hex(u) == at);
+            let (owner, u) = targets.next()?;
+            (targets.next().is_none()
+                && owner >= 0
+                && owner != i64::from(state.seat.local_player)
+                && u.id > 0
+                && !u.kind.is_empty()
+                && own_city_at(state, at).is_none()
+                && foreign_city_at(state, at).is_none())
+            .then_some((owner, u.id, u.kind.as_str()))
+        }
+
+        let at = self.all.order.pos?;
+        let mut attempts = self.all.later.frames.iter().flat_map(|frame| {
+            frame
+                .orders
+                .iter()
+                .filter(|o| *o == self.all.order)
+                .map(move |_| frame)
+        });
+        let (first, second) = (attempts.next()?, attempts.next()?);
+        if attempts.next().is_some()
+            || first.frame == second.frame
+            || first.frame != first.before.frame
+            || second.frame != second.before.frame
+        {
+            return None;
+        }
+        if let Some(owner) = foreign_city_owner_at(&first.before, at) {
+            if foreign_city_owner_at(&second.before, at) != Some(owner) {
+                return None;
+            }
+        } else {
+            let target = lone_unit(&first.before, at)?;
+            if first.before.turn != self.all.turn
+                || second.before.turn != self.all.turn
+                || !host_move_postconditions::same_seat(&first.before.seat, &second.before.seat)
+                || lone_unit(&second.before, at) != Some(target)
+            {
+                return None;
+            }
+        }
+        let here = |event: &&Value| event_hex(event) == Some(at);
+        let shot = |event: &&Value| here(event) && event["verb"] == "RANGE_ATTACK";
+        if self.events("strike").filter(shot).count() != 2
+            || self.events("range_attack_refused").filter(here).count() != 1
+        {
+            return None;
+        }
+        let mut receipts = self.events("order_refused").filter(shot);
+        let receipt = receipts.next()?;
+        let refused = u32::try_from(receipt["frame"].as_u64()?).ok()?;
+        (receipt["ctx"] == "agent"
+            && receipt["why"] == "RANGE_ATTACK"
+            && receipts.next().is_none()
+            && (refused == first.frame || refused == second.frame))
+            .then_some(refused)
+    }
+
+    /// A city can heal before the next turn's readback. At Brundisium
+    /// the same Jet Fighter took the city from 20 HP to zero three turns
+    /// running. All three mornings it was back at 20 HP, which grounded
+    /// the plane against this target for ten turns.
+    fn city_hit_before_healing(&self) -> bool {
+        let Readback {
+            order,
+            before,
+            turn,
+            ..
+        } = *self.all;
+        let Some(at) = order.pos else {
+            return false;
+        };
+        let (Some(city), Some(owner)) = (
+            foreign_city_at(before, at),
+            foreign_city_owner_at(before, at),
+        ) else {
+            return false;
+        };
+        // One plane's spent attack and a different unit's damage cannot
+        // establish which shot landed. Keep the existing verdict if shared.
+        if before.turn != turn || !unseen_fights::lone_shot(self.all, self.id, at) {
+            return false;
+        }
+        self.spent_sortie(|state| {
+            foreign_city_owner_at(state, at) == Some(owner)
+                && foreign_city_at(state, at).is_some_and(|now| {
+                    now.id == city.id
+                        && (now.damage > city.damage || now.wall_damage > city.wall_damage)
+                })
+        })
+    }
+
     /// AirPillage and AirStrike both cross as AIR_ATTACK. A raid may take
     /// out a building without pillaging its district. With no defender's HP
     /// to check, spending the attack proves neither damage nor refusal.
     fn spent_terrain_sortie(&self) -> bool {
+        let Some(pos) = self.all.order.pos else {
+            return false;
+        };
+        let before = self.all.before;
+        foreign_city_at(before, pos).is_none()
+            && !foreign_units(before).any(|unit| hex(unit) == pos)
+            && self.spent_sortie(|_| true)
+    }
+
+    fn spent_sortie(&self, observed: impl Fn(&civvis::mirror::StateSnapshot) -> bool) -> bool {
         let Readback {
             order,
             turn,
@@ -371,11 +634,6 @@ impl<'a> UnitReadback<'a> {
         let Some(attacks) = plane.attacks_remaining.filter(|&n| n > 0) else {
             return false;
         };
-        if foreign_city_at(before, pos).is_some()
-            || foreign_units(before).any(|unit| hex(unit) == pos)
-        {
-            return false;
-        }
         // Two launches cannot share the evidence of one spent attack.
         let mut launches = evidence.iter().filter(|event| {
             event["kind"] == "strike" && event["turn"] == turn && event["unit"] == self.id
@@ -400,6 +658,7 @@ impl<'a> UnitReadback<'a> {
                             .attacks_remaining
                             .is_some_and(|n| (0..attacks).contains(&n))
                 })
+                && observed(state)
         })
     }
 
@@ -467,19 +726,62 @@ impl<'a> UnitReadback<'a> {
         }
     }
 
+    /// The host abandoned the follow-up before it tried the improvement.
+    /// A dropped walk says nothing about whether the host would accept
+    /// that job. A second request for the same work may have succeeded.
+    fn work_did_not_start(&self) -> bool {
+        let Some(site) = self.all.order.pos else {
+            return false;
+        };
+        // A Builder held back from a barbarian has no walk to finish.
+        // Its queue records just the refusal of the original move.
+        let dropped = self.events("queue_follow_up_unlanded").any(|event| {
+            event["next_verb"] == self.all.verb()
+                && event["want"][0] == site.0
+                && event["want"][1] == site.1
+        });
+        (dropped || self.cancelled_after_move())
+            && self
+                .all
+                .later
+                .same_turn_orders
+                .iter()
+                .filter(|o| *o == self.all.order)
+                .count()
+                == 1
+    }
+
     /// Whether the plot, the unit's charges or the host's log shows the work done. A unit
     /// that spends its last charge is used up.
     fn worked_the_land(&self) -> bool {
         self.spent(|unit| unit.build_charges)
             || self.was.is_some_and(|unit| {
-                let plot = self.all.tiles.plot(hex(unit));
+                let start = hex(unit);
+                if self.op == "IMPROVE" && !self.arg.is_empty() {
+                    // The turn 192 Builder left a Turtles reef with boats
+                    // for another one. The original boats prove nothing
+                    // about the site named in the plan.
+                    if let Some(site) = self.all.order.pos.filter(|&p| p != start) {
+                        let turn = self.all.turn;
+                        let tiles = self.all.tiles;
+                        let fresh = tiles
+                            .plot_later_in_turn(site, turn, self.all.before.frame)
+                            .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)));
+                        return fresh.is_some_and(|plot| plot.im.as_deref() == Some(self.arg))
+                            || self
+                                .all
+                                .events("improved")
+                                .any(|e| event_hex(e) == Some(site) && e["im"] == self.arg);
+                    }
+                }
+                let plot = self.all.tiles.plot(start);
                 let built = plot.and_then(|plot| plot.im.as_deref());
                 let wanted = match self.op {
                     "IMPROVE" if !self.arg.is_empty() => Some(self.arg),
                     "DESIGNATE_PARK" => Some("IMPROVEMENT_NATIONAL_PARK"),
                     _ => None,
                 };
-                (wanted.is_some() && built == wanted) || self.improved(hex(unit))
+                (wanted.is_some() && built == wanted) || self.improved(start)
             })
             || (self.op == "EXCAVATE" && self.artifact_found())
             || (self.op == "IMPROVE" && !self.arg.is_empty() && self.old_improvement_cleared())
@@ -507,6 +809,9 @@ impl<'a> UnitReadback<'a> {
         started.any(|event| {
             event["want"].as_str() == Some(self.arg)
                 && event_hex(event).is_some_and(|site| {
+                    if self.all.order.pos.is_some_and(|target| target != site) {
+                        return false;
+                    }
                     let old = event["previous"].as_str();
                     let plot = self.all.tiles.plot(site);
                     plot.is_none_or(|plot| old.is_none_or(|old| plot.im.as_deref() != Some(old)))

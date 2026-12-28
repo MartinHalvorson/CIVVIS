@@ -503,7 +503,7 @@ class ThePublishJobCarriesIt(unittest.TestCase):
             with self.subTest(lane=lane):
                 restore = job.index(f"        id: engine-{lane}\n        uses: actions/cache/restore@v4\n")
                 build = job.index(f"      - name: Build the {lane} lane\n")
-                save = job.index(f"        if: steps.{lane}.outputs.built == 'true'\n        uses: actions/cache/save@v4\n")
+                save = job.index(f"        if: steps.{lane}.outputs.built == 'true' && !inputs.rehearsal\n        uses: actions/cache/save@v4\n")
                 self.assertLess(restore, build)
                 self.assertLess(build, save)
                 took = job[restore:build]
@@ -523,18 +523,18 @@ class ThePublishJobCarriesIt(unittest.TestCase):
         built, and compiled it again every time (2026-12-14 to 12-23)."""
         job = self.job()
         paths = re.findall(r"uses: actions/cache/(?:restore|save)@v4\n        with:\n          path: (\S+)\n", job)
-        self.assertEqual([path for path in paths if path != "engine-profile"], ["engines/kept"] * 4)
+        self.assertEqual([path for path in paths if path != "engine-profile"], ["~/git-objects"] + ["engines/kept"] * 4)
         # One directory, so the first lane's engine is gone from it before the
         # second lane's is looked for, and is not kept again with it.
         emptied = job.index("        run: rm -rf engines/kept\n")
-        self.assertLess(job.index("        if: steps.stable.outputs.built == 'true'\n"), emptied)
+        self.assertLess(job.index("        if: steps.stable.outputs.built == 'true' && !inputs.rehearsal\n"), emptied)
         self.assertLess(emptied, job.index("        id: engine-test\n"))
         self.assertEqual(job.count("rm -rf engines"), 1)
 
     def test_the_lanes_are_resolved_before_any_engine_is_looked_for(self):
         job = self.job()
         self.assertLess(job.index("      - name: Resolve the two lanes\n"), job.index("        id: engine-stable\n"))
-        self.assertEqual(job.count("actions/cache/restore@v4"), 3)            # the third is the record of a game
+        self.assertEqual(job.count("actions/cache/restore@v4"), 4)            # objects, two engines, one game
         self.assertEqual(job.count("actions/cache/save@v4"), 3)               # and here, a new compiler's first
         self.assertEqual(job.count("--engine-cache"), 2)
 

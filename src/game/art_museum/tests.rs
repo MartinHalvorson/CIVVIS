@@ -92,12 +92,12 @@ fn a_few_peoples_works_are_worth_more_than_their_kind() {
     assert_eq!(extras(&[("writing", "Homer")]), paid(0, 0.0, 0.0));
     // A second Tohaku in the museum falls from 4 Tourism to 1, not to 2.
     assert_eq!(
-        extras(&[("art", "Hasegawa Tohaku"), ("art", "Hasegawa Tohaku")]),
+        extras(&[("art", "Hasegawa Tōhaku"), ("art", "Hasegawa Tōhaku")]),
         paid(0, -2.0, 1.0)
     );
     assert_eq!(
         person_key("LOC_GREAT_PERSON_INDIVIDUAL_KAMAL_UD_DIN_BEHZAD_NAME"),
-        person_key("Kamal ud-Din Behzad")
+        person_key("Kamāl ud-Dīn Behzād")
     );
 }
 
@@ -342,7 +342,7 @@ fn the_empires_museums_pay_for_the_theme_and_the_hosts_housing_stands() {
         }
     }
     game.grant_great_work(0, "art", 3, "Boris Orlovsky");
-    game.turn += ART_LOCK_TURNS;
+    game.turn += game.rules.parameters.great_work_art_lock_time;
     let themed = |game: &Game| -> usize {
         game.housed_great_work_pieces_uncached(0)
             .iter()

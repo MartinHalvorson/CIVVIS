@@ -1,5 +1,6 @@
 use super::*;
 use crate::ai::advanced::tests::{strategic_wonder_fixture, wonder_plan};
+use crate::game::CongressEffect;
 
 /// The Mahabodhi Temple (two points) a Diplomatic seat can finish, with
 /// most of its cost already in so the 30-turn bar is about the claim, not
@@ -385,7 +386,7 @@ fn a_religious_seat_on_the_statues_road_claims_the_statue_beside_the_temple() {
 /// points and all but a sliver of its cost in: a finisher at its last turn.
 fn finisher_board() -> (Game, u32, Item) {
     let (mut game, city, item) = mahabodhi_board();
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap()
@@ -645,7 +646,8 @@ fn a_finisher_is_started_past_the_thirty_turn_bar() {
 
     // Two points are not a finisher: the bar stands.
     let mut lesser = far.clone();
-    std::sync::Arc::make_mut(&mut lesser.rules)
+    lesser
+        .edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap()
@@ -970,4 +972,52 @@ fn a_calibrated_rival_seat_is_offered_no_statue_site() {
     assert!(!serde_json::to_string(&game)
         .unwrap()
         .contains("ai_leaves_the_statue"));
+}
+
+/// The board of a held finisher with a law of the last session in force for
+/// `turns` more turns.
+fn finisher_board_with_a_session_in(turns: u32) -> (Game, u32, Item) {
+    let (mut game, city, statue) = finisher_board();
+    game.active_congress_effects = vec![CongressEffect {
+        resolution: "trade_policy".to_string(),
+        outcome: "A".to_string(),
+        target: "0".to_string(),
+        expires: game.turn + turns + 1,
+    }];
+    (game, city, statue)
+}
+
+/// `diplo-seat-statue-is-the-finisher`: Game 4 of the third filmed series held
+/// its Statue from ten points and lost it to a rival. Fourteen points draw no
+/// vote, so there is nothing to hide; fifteen do.
+#[test]
+fn a_finisher_that_leaves_the_seat_under_fifteen_lands_at_once() {
+    let (mut game, city, statue) = finisher_board_with_a_session_in(3);
+    let seat = finisher_seat();
+    game.players[0].dvp = 10;
+    assert!(seat.diplo_finisher_release(&game, 0, 4.0).is_some());
+    assert_eq!(seat.diplo_finisher_held(&game, 0, city), None);
+    game.players[0].dvp = 11;
+    assert_eq!(seat.diplo_finisher_release(&game, 0, 4.0), None);
+    assert_eq!(seat.diplo_finisher_held(&game, 0, city), Some(statue));
+}
+
+/// A session further off than the hold is worth releases it; a near one, and a
+/// board that names none, keeps it.
+#[test]
+fn a_finisher_waits_only_for_a_session_that_is_near() {
+    let near = finisher_board()
+        .0
+        .standard_duration(DIPLO_FINISHER_SESSION_NEAR);
+    let seat = finisher_seat();
+    let held = |turns: u32| {
+        let (mut game, city, statue) = finisher_board_with_a_session_in(turns);
+        game.players[0].dvp = 13;
+        seat.diplo_finisher_held(&game, 0, city) == Some(statue)
+    };
+    assert!(held(0) && held(near));
+    assert!(!held(near + 1));
+    let (mut unknown, city, statue) = finisher_board();
+    unknown.players[0].dvp = 13;
+    assert_eq!(seat.diplo_finisher_held(&unknown, 0, city), Some(statue));
 }

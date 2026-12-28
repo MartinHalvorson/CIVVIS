@@ -4,8 +4,7 @@
 //! from the engine's own arithmetic once; from then on a turn costs
 //! microseconds instead of a board clone.
 
-use super::dice::{blow_scale, effective_strength, mean_damage};
-use crate::game::BLOW_FACES;
+use super::dice::{blow_scale, effective_strength, CombatRules};
 
 pub const NO_TILE: u16 = u16::MAX;
 pub const NO_UNIT: u16 = u16::MAX;
@@ -47,6 +46,7 @@ pub struct Unit {
     pub fort: u8,
     pub flags: u8,
     pub range: u8,
+    pub adjacent_shot: f32,
     pub class: u8,
     pub acted: bool,
 }
@@ -84,6 +84,7 @@ pub struct CitySpec {
 /// Everything about a battle that does not change while it is fought.
 #[derive(Clone, Debug, Default)]
 pub struct Board {
+    pub combat: CombatRules,
     pub tiles: usize,
     pub nbrs: Vec<[u16; 6]>,
     /// Bit `d`: the edge to `nbrs[tile][d]` crosses a river.
@@ -96,8 +97,10 @@ pub struct Board {
     pub edge: Vec<u16>,
     pub city_at: Vec<u8>,
     pub cities: Vec<CitySpec>,
-    /// Heal per turn by tile and side.
+    /// Heal per turn by tile and side for a soldier with supplies.
     pub heal: Vec<[u8; 2]>,
+    /// A missing strategic resource blocks only the soldier that needs it.
+    pub supplied: Vec<bool>,
     pub flank: [f32; 2],
     pub support: [f32; 2],
     pub n: usize,
@@ -117,6 +120,15 @@ pub struct Board {
 }
 
 impl Board {
+    #[inline]
+    fn healing(&self, unit: usize, tile: usize, side: usize) -> u8 {
+        if self.supplied[unit] {
+            self.heal[tile][side]
+        } else {
+            0
+        }
+    }
+
     #[inline]
     pub fn d(&self, a: u16, b: u16) -> u8 {
         self.dist[a as usize * self.tiles + b as usize]
@@ -334,10 +346,11 @@ impl<'b> Sim<'b> {
         (mix(key) >> 40) as f32 / 16_777_216.0
     }
 
-    /// One face of the blow's die, 24 to 35 (`game::damage`).
+    /// One face of the game's die. Keep the draw even for a fixed blow.
     #[inline]
     fn roll(&mut self, unit: usize) -> f32 {
-        crate::game::BLOW_LOW as f32 + (self.chance(unit) * BLOW_FACES as f32).floor()
+        let die = self.b.combat;
+        die.low + (self.chance(unit) * die.faces as f32).floor()
     }
 
     #[inline]
@@ -351,6 +364,12 @@ impl<'b> Sim<'b> {
     fn damage_to_city(&mut self, att: f32, def: f32, unit: usize) -> i16 {
         let rolled = blow_scale(att, def) * self.roll(unit);
         (rolled.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP) as i16
+    }
+
+    /// `blow_on_a_city`: one roll for the city, one for its walls.
+    fn blow_on_a_city(&mut self, att: f32, def: f32, unit: usize) -> (i16, i16) {
+        let city = self.damage_to_city(att, def, unit);
+        (city, self.damage_to_city(att, def, unit))
     }
 
     #[inline]
@@ -422,7 +441,7 @@ impl<'b> Sim<'b> {
         };
         let att = self.b.melee_att[i * n + j] + flank;
         let def = self.b.melee_def[i * n + j]
-            + 3.0 * d.fort as f32
+            + self.b.combat.fortification(d.fort)
             + self.b.defense[target as usize]
             + support
             + river;
@@ -434,13 +453,21 @@ impl<'b> Sim<'b> {
 
     /// `ranged_strike_strengths`, read from the model.
     pub fn ranged_strengths(&self, i: usize, j: usize) -> (f32, f32) {
+        self.ranged_strengths_from(i, j, self.s.units[i].tile)
+    }
+
+    fn ranged_strengths_from(&self, i: usize, j: usize, stand: u16) -> (f32, f32) {
         let (a, d) = (self.s.units[i], self.s.units[j]);
         let n = self.b.n;
+        let mut attack = self.b.ranged_att[i * n + j];
+        if a.adjacent_shot != 0.0 && self.b.d(stand, d.tile) == 1 {
+            attack += a.adjacent_shot;
+        }
         (
-            effective_strength(self.b.ranged_att[i * n + j], a.hp as i32),
+            effective_strength(attack, a.hp as i32),
             effective_strength(
                 self.b.ranged_def[i * n + j]
-                    + 3.0 * d.fort as f32
+                    + self.b.combat.fortification(d.fort)
                     + self.b.defense[d.tile as usize],
                 d.hp as i32,
             ),
@@ -605,7 +632,8 @@ impl<'b> Sim<'b> {
     }
 
     /// `city_take_damage`: a Siege Tower's blow (`bypass`) passes the walls.
-    fn city_takes(&mut self, c: usize, dmg: i16, wall_mult: f32, bypass: bool) {
+    fn city_takes(&mut self, c: usize, blow: (i16, i16), wall_mult: f32, bypass: bool) {
+        let (dmg, on_walls) = blow;
         let (wall, max) = (self.s.city_wall[c], self.b.cities[c].wall_max);
         if wall > 0 && max > 0 {
             let through = if bypass {
@@ -614,9 +642,9 @@ impl<'b> Sim<'b> {
                 crate::game::Game::city_damage_through_walls(dmg as i32, wall as i32, max as i32)
                     as i16
             };
-            let hit = ((dmg as f32 * wall_mult).round() as i16).max(1);
+            let hit = crate::game::Game::wall_loss(on_walls as i32, wall_mult as f64) as i16;
             self.s.city_wall[c] = (wall - hit).max(0);
-            self.s.city_hp[c] -= through.max(1);
+            self.s.city_hp[c] -= through;
         } else {
             self.s.city_hp[c] -= dmg;
         }
@@ -644,8 +672,8 @@ impl<'b> Sim<'b> {
             self.s.units[i].hp as i32,
         );
         let def = self.city_strength(c);
-        let out = self.damage_to_city(att, def, i);
         let back = self.damage(def, att, i);
+        let out = self.blow_on_a_city(att, def, i);
         // A Battering Ram beside the city: full damage to the walls.
         let (ram, tower) = self.wall_support(i, c);
         self.city_takes(c, out, if ram { 1.0 } else { 0.15 }, tower);
@@ -669,7 +697,7 @@ impl<'b> Sim<'b> {
         );
         let def = self.city_strength(c);
         let was = self.s.city_hp[c];
-        let dmg = self.damage_to_city(att, def, i);
+        let dmg = self.blow_on_a_city(att, def, i);
         let siege = self.s.units[i].has(F_SIEGE);
         self.city_takes(c, dmg, if siege { 1.0 } else { 0.5 }, false);
         self.s.city_hp[c] = if was <= 0 || (self.s.city_hp[c] <= 0 && siege) {
@@ -1245,9 +1273,10 @@ impl<'b> Sim<'b> {
                     // false), so price the blow before flooding or scanning
                     // `self.reach` for a firing stand.
                     let mut pre_v: Option<f32> = None;
-                    if best.is_some() {
+                    // A Tiger moving to fire needs the actual stand first.
+                    if best.is_some() && (in_range || me.adjacent_shot == 0.0) {
                         let (att, def) = self.ranged_strengths(i, j);
-                        let dealt = mean_damage(att, def);
+                        let dealt = self.b.combat.mean_damage(att, def);
                         let v = self.blow_value(i, dealt, 0.0, other.hp, other.value);
                         if v <= best_value {
                             continue;
@@ -1287,8 +1316,8 @@ impl<'b> Sim<'b> {
                     };
                     contact = true;
                     let v = pre_v.unwrap_or_else(|| {
-                        let (att, def) = self.ranged_strengths(i, j);
-                        let dealt = mean_damage(att, def);
+                        let (att, def) = self.ranged_strengths_from(i, j, stand);
+                        let dealt = self.b.combat.mean_damage(att, def);
                         self.blow_value(i, dealt, 0.0, other.hp, other.value)
                     });
                     if v > best_value {
@@ -1304,8 +1333,8 @@ impl<'b> Sim<'b> {
                     let mut pre_v: Option<f32> = None;
                     if best.is_some() {
                         let (att, def) = self.melee_strengths(i, j);
-                        let dealt = mean_damage(att, def);
-                        let taken = mean_damage(def, att);
+                        let dealt = self.b.combat.mean_damage(att, def);
+                        let taken = self.b.combat.mean_damage(def, att);
                         let v = self.blow_value(i, dealt, taken, other.hp, other.value);
                         if v <= best_value {
                             continue;
@@ -1387,8 +1416,8 @@ impl<'b> Sim<'b> {
                     contact = true;
                     let v = pre_v.unwrap_or_else(|| {
                         let (att, def) = self.melee_strengths(i, j);
-                        let dealt = mean_damage(att, def);
-                        let taken = mean_damage(def, att);
+                        let dealt = self.b.combat.mean_damage(att, def);
+                        let taken = self.b.combat.mean_damage(def, att);
                         self.blow_value(i, dealt, taken, other.hp, other.value)
                     });
                     if v > best_value {
@@ -1405,7 +1434,7 @@ impl<'b> Sim<'b> {
                 let tile = self.b.cities[c].tile;
                 let range = self.b.d(me.tile, tile);
                 if me.shoots() && (range as i32) <= me.range as i32 {
-                    let dealt = mean_damage(
+                    let dealt = self.b.combat.mean_city_damage(
                         effective_strength(
                             self.b.city_ranged[i * self.b.cities.len() + c],
                             me.hp as i32,
@@ -1437,14 +1466,14 @@ impl<'b> Sim<'b> {
                         self.b.city_melee[i * self.b.cities.len() + c],
                         me.hp as i32,
                     );
-                    let taken = mean_damage(city_str, me_city_att);
+                    let taken = self.b.combat.mean_damage(city_str, me_city_att);
                     if self.s.city_wall[c] > 0
                         && self.s.city_hp[c] > 30
                         && taken * 2.0 > me.hp as f32
                     {
                         continue;
                     }
-                    let dealt = mean_damage(me_city_att, city_str);
+                    let dealt = self.b.combat.mean_city_damage(me_city_att, city_str);
                     let v = (dealt - taken) * 0.5 + self.city_pull(c, side);
                     if v <= best_value {
                         continue;
@@ -1550,7 +1579,8 @@ impl<'b> Sim<'b> {
             let tiles = self.b.tiles;
             for &(t, _) in &self.reach {
                 let ti = t as usize;
-                let bonus = self.b.heal[ti][side as usize] as f32 * 0.1 + self.b.defense[ti] * 0.1;
+                let bonus =
+                    self.b.healing(i, ti, side as usize) as f32 * 0.1 + self.b.defense[ti] * 0.1;
                 let prune_d: i32 = if pick_score == f32::MIN {
                     -1
                 } else {
@@ -1636,16 +1666,16 @@ impl<'b> Sim<'b> {
     #[inline(never)]
     pub fn begin_side(&mut self, side: u8) {
         let side_idx = side as usize;
-        for u in &mut self.s.units {
+        for (i, u) in self.s.units.iter_mut().enumerate() {
             if !u.alive() || u.side != side {
                 continue;
             }
             if !u.acted {
                 if u.hp < 100 {
-                    let heal = self.b.heal[u.tile as usize][side_idx] as i16;
+                    let heal = i16::from(self.b.healing(i, u.tile as usize, side_idx));
                     u.hp = (u.hp + heal).min(100);
                 }
-                if u.fort < 2 {
+                if u.fort < self.b.combat.fort_limit {
                     u.fort += 1;
                 }
             }
@@ -1682,7 +1712,7 @@ impl<'b> Sim<'b> {
                 if let Some(j) = target {
                     let def = effective_strength(
                         self.b.melee_def[j * self.b.n + j]
-                            + 3.0 * self.s.units[j].fort as f32
+                            + self.b.combat.fortification(self.s.units[j].fort)
                             + self.b.defense[self.s.units[j].tile as usize],
                         self.s.units[j].hp as i32,
                     );

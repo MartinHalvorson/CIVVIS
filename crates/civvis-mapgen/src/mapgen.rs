@@ -24,6 +24,8 @@ mod lowlands;
 mod mirror_world;
 mod natural_wonders;
 mod portals;
+mod premier;
+pub use premier::{balance_resources as balance_premier_resources, band as in_east_west_band};
 mod resources;
 mod rivers;
 mod rows;
@@ -523,7 +525,7 @@ fn flat_land(
             }
             land
         }
-        MapScript::Pangaea | MapScript::TacticsPlanet => {
+        MapScript::Pangaea | MapScript::EastWest | MapScript::TacticsPlanet => {
             // A compact oval gives every seat comparable hinterland while
             // retaining a single coast-to-coast supercontinent. The stock
             // scripts cut their coastline out of a fractal rather than a
@@ -606,7 +608,11 @@ fn flat_land(
             land
         }
         MapScript::TeninsBall => tennis_ball_land(wm, poles),
-        MapScript::Lakes | MapScript::Highlands | MapScript::SevenSeas => {
+        MapScript::Lakes
+        | MapScript::Highlands
+        | MapScript::RichHighlands
+        | MapScript::RichRiverlands
+        | MapScript::SevenSeas => {
             // The basins this leaves behind are the map's water. They are cut
             // from the field rather than grown, so they arrive in the range of
             // sizes the fractal happens to hold: most of them small enough to
@@ -2005,6 +2011,10 @@ pub struct MapOptions {
     /// How many of the majors open at sea ([`crate::rules::CivSpec::starts_at_sea`]).
     /// Their starts are the last of the majors'.
     pub starts_at_sea: usize,
+    /// West side of the uncast 4v4 table, when the lobby has one.
+    pub first_team_west: Option<bool>,
+    /// Feature ids omitted by the lobby's natural wonder selection.
+    pub excluded_natural_wonders: &'static [&'static str],
 }
 
 /// Generate a world with the supplied identities' exact True Start addresses.
@@ -2105,6 +2115,7 @@ pub fn generate_with_script_and_leader_starts(
         ),
         None => (script, topology, poles, num_natural_wonders),
     };
+    let script = premier::terrain(script);
     // Nothing on a battlefield exists to be developed or discovered, so the
     // arena seats no city-states and plants no natural wonders whatever the
     // size profile that reached this call would have asked for.
@@ -2163,8 +2174,16 @@ pub fn generate_with_script_and_leader_starts(
     // land, its hills and mountains and its climate arrive together, the way
     // `GeneratePlotTypes` and `GenerateTerrainTypes` hand them over. See
     // `mapgen/stock.rs`.
-    let mut stock_ground = draws_by_stock_script(script, width, height)
-        .map(|stock| paint_stock_world(&mut wm, stock, poles, options.world_age, rng));
+    let mut stock_ground = draws_by_stock_script(script, width, height).map(|stock| {
+        paint_stock_world(
+            &mut wm,
+            stock,
+            poles,
+            options.world_age,
+            asked_script == MapScript::EastWest,
+            rng,
+        )
+    });
     let mut land = match &blocks {
         Some(plan) => plan.land.clone(),
         None if script.is_fixed_geography() => earth_land_from_cache(&wm, earth.as_ref().unwrap()),
@@ -2380,12 +2399,18 @@ pub fn generate_with_script_and_leader_starts(
     // graph (rather than the tile-center graph) keeps every consecutive segment
     // joined at a hex corner and never sends a channel through a tile.
     //
-    // Inland Sea and Highlands lay theirs from the mouth up instead
-    // (`mapgen/shipped/sea_rivers.rs`). That walk goes by the points of the
-    // compass on the script's own grid, so a world of another shape takes the
-    // other one.
-    let courses = if let Some(table_mountains) = &table_mountains {
-        rivers_from_the_sea(&mut wm, table_mountains, rng)
+    // A flat stock world runs its script's own walk, which goes by the points
+    // of the compass on the script's grid. Inland Sea and Highlands lay theirs
+    // from the mouth up. A world of another shape takes the other walk.
+    let by_the_script =
+        topology == MapTopology::Flat && draws_by_stock_script(script, width, height).is_some();
+    let courses = if by_the_script {
+        rivers_by_the_script(
+            &mut wm,
+            table_mountains.as_ref(),
+            asked_script == MapScript::RichRiverlands,
+            rng,
+        )
     } else {
         let plots: Vec<Pos> = rows
             .south_to_north(&wm)
@@ -2458,6 +2483,7 @@ pub fn generate_with_script_and_leader_starts(
         rules,
         num_natural_wonders,
         script,
+        options.excluded_natural_wonders,
         rng,
     );
     land.retain(|position| !rules.is_water(&wm.tiles[position]));
@@ -2491,7 +2517,18 @@ pub fn generate_with_script_and_leader_starts(
         assign_continents(&mut wm, &land, num_continents);
     }
     if !script.is_battlefield() {
-        resources::place_resources(&mut wm, rules, script, rows, rng);
+        let distribution = match asked_script {
+            MapScript::RichHighlands | MapScript::RichRiverlands => asked_script,
+            _ => script,
+        };
+        resources::place_resources(
+            &mut wm,
+            rules,
+            distribution,
+            options.start_position,
+            rows,
+            rng,
+        );
     }
 
     // --- the arena's own ground, laid over whatever the world passes made of
@@ -3294,20 +3331,29 @@ fn adjacent_feature_count(wm: &WorldMap, pos: Pos, feature: &str) -> usize {
 }
 
 /// The ordinary-feature rule Firaxis ships for an Oasis. `TERRAIN_DESERT`
-/// names the flat Desert terrain, while `NoRiver`, `NoCoast`, and
-/// `NoAdjacentFeatures` constrain the tile and its ring. The adjacent land
+/// names the flat Desert terrain, while `NoRiver` ([`clear_of_rivers`]),
+/// `NoCoast`, and `NoAdjacentFeatures` constrain the tile and its ring. The adjacent land
 /// itself does not have to be Desert.
 fn oasis_ground_and_ring_are_valid(wm: &WorldMap, pos: Pos) -> bool {
     wm.get(pos).is_some_and(|tile| {
         tile.terrain == "desert"
             && !tile.hills
-            && !tile.has_river()
+            && clear_of_rivers(wm, pos)
             && wm.neighbors(pos).into_iter().all(|neighbor| {
                 wm.get(neighbor).is_none_or(|adjacent| {
                     adjacent.terrain != "coast" && adjacent.feature.is_none()
                 })
             })
     })
+}
+
+/// `Features.NoRiver`: no river past the plot itself, and none past a plot
+/// beside it.
+fn clear_of_rivers(wm: &WorldMap, pos: Pos) -> bool {
+    std::iter::once(pos)
+        .chain(wm.neighbors(pos))
+        .filter_map(|plot| wm.get(plot))
+        .all(|tile| !tile.has_river())
 }
 
 fn oasis_site_is_valid(wm: &WorldMap, pos: Pos) -> bool {
@@ -3388,7 +3434,7 @@ fn add_features(
                 Some(plots) => (plots > pole_reach, (plots - pole_reach + 1) / 2),
                 None => (rows.latitude(wm, pos) < 0.78 * 0.9, from_equator),
             };
-            if terrain != "coast" || !warm {
+            if terrain != "coast" || !warm || !clear_of_rivers(wm, pos) {
                 continue;
             }
             reefable += 1;
@@ -3535,24 +3581,32 @@ fn plot_elevation(wm: &WorldMap, pos: Pos) -> i32 {
     }
 }
 
-/// A corner of `pos` with dry land on all three sides, Civ VI's
-/// `GetInlandCorner`. A river has to start somewhere it can run between two
-/// banks, so a headwater whose every corner touches water is no headwater.
-fn inland_corner(wm: &WorldMap, pos: Pos, is_water: &impl Fn(Pos) -> bool) -> Option<RiverCorner> {
+/// A corner of `pos` with dry land on all three sides, drawn at random: what
+/// Civ VI's `GetInlandCorner` does with four corners it knows by the compass.
+/// A river has to start somewhere it can run between two banks, so a headwater
+/// whose every corner touches water is no headwater.
+fn inland_corner(
+    wm: &WorldMap,
+    pos: Pos,
+    is_water: &impl Fn(Pos) -> bool,
+    rng: &mut Rng,
+) -> Option<RiverCorner> {
     if is_water(pos) {
         return None;
     }
+    let mut dry: Vec<RiverCorner> = Vec::new();
     for neighbor in wm.neighbors(pos) {
         if is_water(neighbor) {
             continue;
         }
         for third in shared_neighbors(wm, pos, neighbor) {
-            if third != pos && !is_water(third) {
-                return Some(canonical_corner(pos, neighbor, third));
+            let corner = canonical_corner(pos, neighbor, third);
+            if third != pos && !is_water(third) && !dry.contains(&corner) {
+                dry.push(corner);
             }
         }
     }
-    None
+    (!dry.is_empty()).then(|| dry[rng.below(dry.len())])
 }
 
 /// Civ VI's `RIVER_PLOTS_PER_EDGE`: a landmass is worth about one river edge

@@ -110,6 +110,15 @@ class ItFindsWhatDiscoveryFinds(unittest.TestCase):
         self.assertLessEqual(nested, set(names))
         self.assertEqual(len(names), len(set(names)))
 
+    def test_long_files_near_the_end_of_the_alphabet_start_early(self):
+        # The ranker used to start 306th of 315 and finish alone. The
+        # Wasm pruning and web asset tests started 312th and 313th.
+        jobs = runner.files_at_a_time(4, hosted=True)
+        order = runner.start_order(runner.test_files())
+        self.assertIn("test_train_decision_ranker.py", order[:jobs])
+        self.assertIn("test_wasm_gene_prune.py", order[:2 * jobs])
+        self.assertIn("test_web_assets.py", order[:2 * jobs])
+
     def test_the_slow_files_named_first_still_exist(self):
         names = set(runner.test_files())
         self.assertEqual([name for name in runner.START_FIRST if name not in names], [])
@@ -231,7 +240,7 @@ class APassStillSaysWhatItWasAskedToSay(unittest.TestCase):
 
 
 class AFailureIsSettledAlone(unittest.TestCase):
-    def settle(self, verdicts: dict):
+    def settle(self, verdicts: dict, *, retry: bool = True):
         """`verdicts` maps a name to its exit statuses, in the order run."""
         calls: list[str] = []
 
@@ -241,10 +250,26 @@ class AFailureIsSettledAlone(unittest.TestCase):
 
         lines: list[str] = []
         results, only_alone = runner.run_all(
-            sorted(verdicts), jobs=2, run=run, say=lines.append)
+            sorted(verdicts), jobs=2, retry=retry, run=run, say=lines.append)
         passed = runner.report(results, only_alone, wall=1.0, jobs=2,
                                say=lines.append)
         return passed, only_alone, calls, "\n".join(lines)
+
+    def test_strict_check_does_not_retry_a_failure(self):
+        passed, only_alone, calls, said = self.settle(
+            {"test_a.py": [0], "test_b.py": [1]}, retry=False)
+        self.assertFalse(passed)
+        self.assertEqual(only_alone, [])
+        self.assertEqual(sorted(calls), ["test_a.py", "test_b.py"])
+        self.assertIn("output of test_b.py", said)
+
+    def test_strict_rejects_an_empty_selection_of_tests(self):
+        empty = result("test_a.py", tests=0)
+        with mock.patch.object(runner, "test_files", return_value=[empty.name]), \
+                mock.patch.object(runner, "run_all", return_value=([empty], [])) as ran, \
+                mock.patch.object(runner.sys, "stderr"):
+            self.assertEqual(runner.main(["--strict"]), 1)
+        self.assertFalse(ran.call_args.kwargs["retry"])
 
     def test_red_twice_is_a_failure(self):
         passed, only_alone, calls, said = self.settle(

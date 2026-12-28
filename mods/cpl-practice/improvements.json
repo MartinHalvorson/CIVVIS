@@ -1,0 +1,106 @@
+{
+  "camp": {
+    "resources": [
+      "deer",
+      "furs",
+      "honey",
+      "ivory",
+      "truffles",
+      "p0k_penguins"
+    ]
+  },
+  "conuco": {
+    "civic": "craftsmanship",
+    "plunder_amount": 20,
+    "plunder_type": "culture",
+    "requires_adjacent_resource_classes": [
+      "bonus",
+      "luxury"
+    ],
+    "same_adjacent_valid": false,
+    "terrain": [
+      "grassland",
+      "plains",
+      "tundra"
+    ],
+    "unique_to": "Taino",
+    "yields": {
+      "culture": 1
+    }
+  },
+  "fishing_boats": {
+    "resources": [
+      "amber",
+      "crabs",
+      "fish",
+      "pearls",
+      "turtles",
+      "whales",
+      "p0k_penguins"
+    ]
+  },
+  "hunters_house": {
+    "effects": {
+      "faith_tourism_after_flight": 1
+    },
+    "feature": [
+      "forest"
+    ],
+    "housing": 1.0,
+    "plunder_amount": 50,
+    "plunder_type": "heal",
+    "requires_adjacent_resource_classes": [
+      "bonus",
+      "luxury"
+    ],
+    "same_adjacent_valid": false,
+    "terrain": [
+      "desert",
+      "grassland",
+      "plains",
+      "snow",
+      "tundra"
+    ],
+    "unique_to": "Thule",
+    "yields": {}
+  },
+  "mine": {
+    "resources": [
+      "aluminum",
+      "amber",
+      "coal",
+      "copper",
+      "diamonds",
+      "iron",
+      "jade",
+      "mercury",
+      "niter",
+      "salt",
+      "silver",
+      "uranium",
+      "p0k_opal"
+    ]
+  },
+  "plantation": {
+    "resources": [
+      "bananas",
+      "citrus",
+      "cocoa",
+      "coffee",
+      "cotton",
+      "dyes",
+      "incense",
+      "olives",
+      "silk",
+      "spices",
+      "sugar",
+      "tea",
+      "tobacco",
+      "wine",
+      "cvs_pomegranates",
+      "p0k_maple",
+      "p0k_papyrus",
+      "p0k_plums"
+    ]
+  }
+}

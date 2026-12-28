@@ -960,7 +960,7 @@ class TournamentsPage(unittest.TestCase):
             '      <a class="site-link" href="../../home/">Home</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
-            'title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>\n'
+            'title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>\n'
             '        <div class="site-menu">\n',
             PAGE,
         )
@@ -978,11 +978,11 @@ class TournamentsPage(unittest.TestCase):
         self.assertIn(
             '          <span class="site-group">Thought exercises</span>\n'
             '          <a class="site-link sub-link" href="../../edge-of-tomorrow" '
-            'title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
+            'title="Play one civilization, and jump back to a checkpoint when a timeline goes wrong.">CIVVIS: Edge of Tomorrow</a>\n'
             '          <a class="site-link sub-link" href="../../doctor-strange" '
-            'title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
+            'title="Branch one world into parallel timelines and simulate rival AI strategies side by side.">Doctor Strange\'s CIVVIS</a>\n'
             '          <a class="site-link sub-link" href="../../moneyball" '
-            'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>\n'
+            'title="Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.">CIVVIS: Moneyball</a>\n'
             '        </div>\n'
             '      </div>\n'
             "    </nav>",
@@ -990,7 +990,7 @@ class TournamentsPage(unittest.TestCase):
         )
         self.assertIn('  .site-link[aria-current="page"],\n  .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }\n', PAGE)
         self.assertIn("<title>Tournaments · CIVVIS.ai</title>", PAGE)
-        self.assertIn('<meta name="description" content="CIVVIS tournaments: series of verification games ', PAGE)
+        self.assertIn('<meta name="description" content="CIVVIS tournaments: series of games that each test a question, ', PAGE)
         # The Debugger is AI Debugger in this list again (operator
         # 2026-11-21: "AI Debugger (rename plz)", after a day as Strategy
         # Debugger and Strat Debugger), and every name stands on one line
@@ -1795,7 +1795,7 @@ class Drawn(unittest.TestCase):
         legends = self.dev.evaluate("""[...document.querySelectorAll('#tour-benchmark .tour-bench-box')].map((box) =>
           [box.querySelector('tbody td').textContent, box.querySelector('.tour-legend').textContent.split('; ')[1]])""")
         self.assertEqual([said for _, said in legends], [
-            "hover a day for its record.", "hover a day for its record. 2 games against AI mods are left out."])
+            "hover over or tap a day for its record.", "hover over or tap a day for its record. 2 games against AI mods are left out."])
         self.assertTrue(legends[1][0].startswith("10% 1–9"), legends)
         # Under the benchmark, one chart: a head a kind of game, and under it
         # a line a period with its dates, whose games they are, and the win
@@ -1984,7 +1984,7 @@ class Drawn(unittest.TestCase):
         self.assertGreater(totals["tournaments"], 1)
         self.assertEqual(seen["line"], (
             f"All {totals['tournaments']} tournaments: {totals['games']} games, {totals['wins']}–{totals['losses']} "
-            f"({100 * totals['wins'] / totals['games']:.1f}% won). The benchmark’s games are counted apart."))
+            f"({100 * totals['wins'] / totals['games']:.1f}% won). The benchmark’s games and those against AI mods are counted apart."))
         self.assertRegex(seen["table"], r"^[\d,]+ tournament and benchmark games against Civilization VI’s own AI")
 
     def test_the_firaxis_benchmark_renders_at_the_bottom_without_double_elo_border(self):

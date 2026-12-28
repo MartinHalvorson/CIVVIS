@@ -393,13 +393,7 @@ fn surgical_legal_helpers_cover_religious_and_empire_branches() {
     let rival_apostle = game.spawn_unit("apostle", rival_pid, nbr);
     game.units.get_mut(&rival_apostle).unwrap().religion = Some("RivalFaith".to_string());
 
-    for kind in game
-        .rules
-        .great_people_by_kind
-        .keys()
-        .cloned()
-        .collect::<Vec<_>>()
-    {
+    for kind in game.great_person_classes().collect::<Vec<_>>() {
         let cost = game.gp_cost(pid, kind.as_str());
         game.players[pid].gpp.insert(kind.to_string(), cost + 50.0);
     }

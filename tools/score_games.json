@@ -1,0 +1,116 @@
+{
+ "duel": {
+  "turn": 125,
+  "fitted_on": {
+   "125": 56490,
+   "150": 50926
+  },
+  "weights": {
+   "125": {
+    "one": 1.482,
+    "king": 0.173,
+    "production": 3.36,
+    "science": 0.178,
+    "culture": 1.18,
+    "military": 1.163,
+    "cities": 0.233,
+    "population": 1.684,
+    "districts": 1.712,
+    "walled": 0.226,
+    "fighters": 0.691,
+    "wonders": 0.618,
+    "techs": 0.53,
+    "net_gold": 0.17,
+    "amenity_balance": 0.145,
+    "kills": 0.034,
+    "own_production": -0.411
+   },
+   "150": {
+    "one": -0.256,
+    "king": -0.053,
+    "production": 2.05,
+    "science": 0.372,
+    "culture": 1.414,
+    "military": 2.693,
+    "cities": 0.475,
+    "population": 0.842,
+    "districts": 2.397,
+    "walled": 0.029,
+    "fighters": -0.086,
+    "wonders": 0.497,
+    "techs": 0.528,
+    "net_gold": 0.237,
+    "amenity_balance": 0.124,
+    "kills": 0.031,
+    "own_production": 0.413
+   }
+  }
+ },
+ "six": {
+  "turn": 150,
+  "fitted_on": {
+   "125": 25483,
+   "150": 17693
+  },
+  "weights": {
+   "125": {
+    "one": -0.316,
+    "diplomatic": 3.696,
+    "science_lane": -1.878,
+    "production_v_best": 0.748,
+    "science_v_best": 0.533,
+    "culture_v_best": -0.067,
+    "military_v_best": -1.129,
+    "cities_v_best": 0.794,
+    "production_v_mean": 2.231,
+    "science_v_mean": -2.266,
+    "military_v_mean": 0.241,
+    "cities_v_mean": -0.445,
+    "tourism_v_mean": 0.118,
+    "own_cities": 1.288,
+    "own_production": -2.587,
+    "own_science": 2.756,
+    "own_culture": 0.648,
+    "own_faith": 0.049,
+    "own_wonders": 0.12,
+    "own_walled": -0.559,
+    "techs_v_best": 0.863,
+    "civics_v_best": 0.127,
+    "techs_v_mean": -0.965,
+    "rivals_left": 0.682,
+    "best_tourism": -0.309,
+    "diplomatic_cities": -0.487,
+    "diplomatic_production": -0.57
+   },
+   "150": {
+    "one": -0.648,
+    "diplomatic": 3.021,
+    "science_lane": -2.445,
+    "production_v_best": 0.645,
+    "science_v_best": -0.147,
+    "culture_v_best": -0.986,
+    "military_v_best": -1.296,
+    "cities_v_best": 0.101,
+    "production_v_mean": 3.631,
+    "science_v_mean": -2.87,
+    "military_v_mean": 0.758,
+    "cities_v_mean": -0.64,
+    "tourism_v_mean": 0.148,
+    "own_cities": 0.63,
+    "own_production": -3.694,
+    "own_science": 3.839,
+    "own_culture": 1.099,
+    "own_faith": -0.009,
+    "own_wonders": 0.026,
+    "own_walled": -0.203,
+    "techs_v_best": 1.271,
+    "civics_v_best": 0.64,
+    "techs_v_mean": -1.252,
+    "rivals_left": 0.818,
+    "best_tourism": 0.029,
+    "diplomatic_cities": 0.342,
+    "diplomatic_production": -1.014
+   }
+  }
+ }
+}

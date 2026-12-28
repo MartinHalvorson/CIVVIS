@@ -16,9 +16,6 @@ const HOLY_SITE: f64 = 2.0;
 const HOLY_CITY: f64 = 4.0;
 /// `RELIGION_SPREAD_ADJACENT_CITY_DISTANCE`.
 const RANGE: f64 = 10.0;
-/// `ALLIANCE_ADD_RELIGIOUS_PRESSURE`, in percent, and the Level it takes.
-const ALLIED_PCT: f64 = 20.0;
-const ALLIED_LEVEL: i32 = 3;
 
 impl Game {
     /// Pressure `city` exerts a turn for the religion it follows, before that
@@ -63,27 +60,86 @@ impl Game {
             + if prints { later } else { 0.0 }
     }
 
-    /// How many plots away `city` presses. Itinerant Preachers add 30%, in the
-    /// founder's own cities like Scripture.
-    pub(super) fn pressure_range(&self, city: &City, religion: &str) -> i32 {
-        let farther = if self.religion_founder(religion) == Some(city.owner) {
-            self.religion_belief_effect(religion, crate::name!("pressure_range_pct"))
-        } else {
-            0.0
-        };
+    /// How many plots away the cities of `religion` press. Itinerant Preachers add
+    /// 30%, in every city of the faith: the game asks its founder's belief
+    /// (`0x9fe940` with the founder's religion), not the city's owner's.
+    pub(super) fn pressure_range(&self, religion: &str) -> i32 {
+        let farther = self.religion_belief_effect(religion, crate::name!("pressure_range_pct"));
         (RANGE * (1.0 + farther / 100.0)).floor() as i32
     }
 
-    /// What a Level 3 Religious Alliance multiplies the pressure of `presser`'s
-    /// cities on `target` by, whatever faith they carry: "Bonus Religious Pressure
-    /// in cities with no followers of your ally's Religion".
-    pub(super) fn allied_pressure(&self, presser: usize, target: &City) -> f64 {
-        let ally = self.alliance_partner(presser, "religious", ALLIED_LEVEL);
-        let faith = ally.and_then(|ally| self.players[ally].religion.as_deref());
-        if faith.is_some_and(|faith| self.religious_followers_in_city(target, faith) <= 0.0) {
-            1.0 + ALLIED_PCT / 100.0
-        } else {
-            1.0
+    /// The religion `pid` founded presses for the turn that begins.
+    ///
+    /// The game does this once a round, on the founder's own turn (`0x9fcf24`):
+    /// every city that follows the religion, whoever owns it, presses on the cities
+    /// in its range and on those a Trade Route joins it to. A religion whose founder
+    /// has left the game is therefore not spread this way any more.
+    pub(super) fn process_pressure(&mut self, pid: usize) {
+        if !self.cities.values().any(|city| !city.pressure.is_empty()) {
+            return;
+        }
+        self.wake_beliefs();
+        if let Some(religion) = self.players[pid].religion.clone() {
+            let cities: Vec<u32> = self.cities.keys().copied().collect();
+            // Exodus of the Evangelists pays for the first time each city takes
+            // the founder's religion.
+            let before = self.religions_of(&cities);
+            for &source in &cities {
+                self.press_from(source, &religion, &cities);
+            }
+            self.cities_turned(&before);
+        }
+        self.check_religious_victory();
+    }
+
+    /// `source` presses `religion` on `cities`, if that is what it follows: its own
+    /// pressure on those in range, and what a Trade Route carries on its far end, 1
+    /// to the route's destination and 0.5 back to its origin.
+    fn press_from(&mut self, source: u32, religion: &str, cities: &[u32]) {
+        let city = &self.cities[&source];
+        if self.city_religion(city) != Some(religion) {
+            return;
+        }
+        let local =
+            self.governor_effect(city.owner, source, crate::name!("religious_pressure_pct"))
+                + self.city_active_project_effect(city, "religious_pressure_pct");
+        let strength = self.passive_pressure_base(city, religion)
+            * (1.0 + self.belief_pressure_pct(city, religion) / 100.0)
+            * (1.0 + local / 100.0);
+        let range = self.pressure_range(religion);
+        let mut pressed: Vec<(u32, f64)> = cities
+            .iter()
+            .filter(|target| **target != source)
+            .filter(|target| self.wdist(city.pos, self.cities[target].pos) <= range)
+            .map(|target| (*target, strength))
+            .collect();
+        let parameters = &self.rules.parameters;
+        for route in &self.routes {
+            let (target, share) = if route.origin == source {
+                let share = parameters.religion_spread_trade_route_pressure_for_destination;
+                (route.dest, share)
+            } else if route.dest == source {
+                let share = parameters.religion_spread_trade_route_pressure_for_origin;
+                (route.origin, share)
+            } else {
+                continue;
+            };
+            if self.cities.contains_key(&target) {
+                pressed.push((target, share * self.leader_route_pressure(route.owner)));
+            }
+        }
+        pressed.retain(|(target, _)| {
+            let target = &self.cities[target];
+            !self.city_ignores_foreign_religion(target, religion)
+                && !self.religious_alliance_blocks_pressure(target, religion)
+        });
+        for (target, amount) in pressed {
+            let rows = &mut self.cities.get_mut(&target).unwrap().pressure;
+            if let Some(held) = rows.get_mut(religion) {
+                *held += amount;
+            } else {
+                rows.insert(religion.to_string(), amount);
+            }
         }
     }
 
@@ -91,9 +147,10 @@ impl Game {
     /// ignores religious pressure from Religions not founded by the Governor's
     /// player". A player that founded none is not kept from any.
     ///
-    /// Only the pressure of cities and Trade Routes and what a theological kill
-    /// adds ask this. A Missionary's spread, a Great Person's burst and an
-    /// Emergency's do not.
+    /// The pressure of cities and Trade Routes asks this, and what a
+    /// theological kill or a Great Person under Vatican City adds, which goes
+    /// through one function (`0x9fc9c0`). A Missionary's spread and an
+    /// Emergency's burst do not.
     pub(super) fn city_ignores_foreign_religion(&self, city: &City, religion: &str) -> bool {
         self.players[city.owner]
             .religion

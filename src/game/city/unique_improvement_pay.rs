@@ -13,7 +13,7 @@ impl Game {
     /// What `improvement` would add on `pos` for `pid`, over its printed
     /// yields. Zero for an improvement no civilization or city-state owns.
     ///
-    /// The Open-Air Museum is left out: its Culture is the city's rather than
+    /// The Open-Air Museum is left out: its Culture is the empire's rather than
     /// the plot's, and `sweden-builds-open-air-museums` prices it whole.
     pub(crate) fn unique_improvement_clauses(
         &self,
@@ -43,6 +43,15 @@ impl Game {
             self.add_improvement_appeal_yields(tables, pos, improvement, &mut yields);
         });
         yields
+    }
+
+    /// The kinds of terrain (Snow, Tundra, Desert, Plains, Grassland) that
+    /// `pid`'s cities stand on. Hills count as their flat ground.
+    pub(crate) fn kinds_of_terrain_settled(&self, pid: usize) -> usize {
+        self.cities.with_ids_for_owner(pid, |cids| {
+            let ground = |cid: &u32| self.map.tiles[&self.cities[cid].pos].terrain;
+            cids.iter().map(ground).collect::<BTreeSet<_>>().len()
+        })
     }
 
     /// What `improvement` on `pos` pays for the plot's Appeal.

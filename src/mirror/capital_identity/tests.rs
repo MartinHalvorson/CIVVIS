@@ -123,6 +123,39 @@ fn rival_occupier_keeps_the_original_founder_and_sync_tracks_recapture() {
         .city_has_palace(&mirror.game.cities[&named(&mirror.game, "Plymouth")]));
 }
 
+/// The host's word that London is still occupied brings its garrison's Loyalty to the
+/// board, and the peace that cedes the city ends it.
+#[test]
+fn a_garrison_holds_a_city_the_host_calls_occupied() {
+    let (snapshot, mut state) = fixture();
+    state.units.push(
+        serde_json::from_value(serde_json::json!({
+            "id": 70, "kind": "UNIT_WARRIOR", "x": 8, "y": 8, "hp": 100, "moves": 2
+        }))
+        .unwrap(),
+    );
+    let mut mirror = LiveMirror::new(&snapshot, &state, 3, 364003, 500, 0);
+    let read = |mirror: &LiveMirror| {
+        let id = named(&mirror.game, "London");
+        let city = &mirror.game.cities[&id];
+        // What our rules make of it, not the host's own figure.
+        let mut ours = mirror.game.clone();
+        std::sync::Arc::make_mut(&mut ours.observed_city_loyalty_per_turn).clear();
+        (city.occupied_from, ours.city_loyalty_per_turn(city))
+    };
+    let (nobody, plain) = read(&mirror);
+    assert_eq!(nobody, None);
+    state.cities[1].occupied_from = Some(1);
+    mirror.sync(&snapshot, &state, 0);
+    let (former, held) = read(&mirror);
+    assert_eq!(former, Some(1));
+    assert!((held - plain - 8.0).abs() < 1e-9, "{plain} {held}");
+    // Our own city taken back is nobody's conquest.
+    state.cities[1].occupied_from = Some(0);
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(read(&mirror), (None, plain));
+}
+
 #[test]
 fn current_capital_alone_does_not_complete_domination() {
     let (snapshot, mut state) = fixture();
@@ -134,6 +167,48 @@ fn current_capital_alone_does_not_complete_domination() {
     let game = rebuild_from_state(&snapshot, &state, 3, 364002, 500, 0).game;
     assert_eq!(game.victory_races(0, 0).controlled_capitals, 1);
     assert!(!game.cities[&named(&game, "Plymouth")].is_capital);
+}
+
+/// "One more turn" after a Domination victory: the winner still holds every original
+/// Capital, so the first unit lost on the board crowned it again and the rest of the
+/// turn's orders were refused ("game over").
+#[test]
+fn a_game_played_on_after_a_domination_victory_takes_every_order() {
+    let (snapshot, mut state) = fixture();
+    let london = state.cities.pop().unwrap();
+    let home = state.cities.pop().unwrap();
+    let next = state.rivals[1].cities.pop().unwrap();
+    let plymouth = state.rivals[0].cities.pop().unwrap();
+    state.rivals[0].cities = vec![home, london, next];
+    state.rivals[1].cities = vec![city(5, "Last", 24, false, true, 2)];
+    state.cities = vec![plymouth];
+    state.units = [(7, 12), (8, 14)]
+        .map(|(id, x)| StateUnit {
+            id,
+            kind: "UNIT_WARRIOR".into(),
+            x,
+            y: 8,
+            hp: 100.0,
+            moves: 2.0,
+            ..Default::default()
+        })
+        .to_vec();
+    let disband_both = |state: &StateSnapshot| {
+        let mut game = rebuild_from_state(&snapshot, state, 3, 364020, 500, 0).game;
+        let units = game.player_unit_ids(0);
+        let taken: Vec<bool> = units
+            .iter()
+            .map(|unit| game.apply(0, &Action::DisbandUnit { unit: *unit }).is_ok())
+            .collect();
+        (taken, game.winner, game.turn_limit())
+    };
+    // The Capitals alone end a game that is still to be won.
+    assert_eq!(
+        disband_both(&state),
+        (vec![true, false], Some(1), Some(500))
+    );
+    state.played_on = Some(true);
+    assert_eq!(disband_both(&state), (vec![true, true], None, None));
 }
 
 #[test]

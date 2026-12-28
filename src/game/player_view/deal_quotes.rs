@@ -56,6 +56,10 @@ impl Game {
             quotes
                 .iter()
                 .filter(|deal| !self.is_at_war(viewer, deal.partner))
+                .filter(|deal| {
+                    self.check_league_terms(viewer, &deal.offer, &deal.request)
+                        .is_ok()
+                })
                 .cloned()
                 .collect()
         })
@@ -77,9 +81,7 @@ impl Game {
         let quote = quotes.iter().find(|deal| {
             deal.partner == to && deal.offer.same_goods(offer) && deal.request.same_goods(request)
         })?;
-        if offer.gold + offer.gold_per_turn > self.players[from].gold
-            || request.gold + request.gold_per_turn > self.players[to].gold
-        {
+        if offer.gold > self.players[from].gold || request.gold > self.players[to].gold {
             return None;
         }
         let gained = (request.gold_worth() - offer.gold_worth())

@@ -3,6 +3,8 @@ use crate::ai::{AdvancedAi, BasicAi, GrandStrategy};
 use crate::name::Name;
 use crate::setup::GameSpeed;
 
+mod league_buildings;
+
 pub(super) fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) {
     let mut game = Game::new_full(players, 28, 18, seed, 300, 0, false);
     let mut cities = Vec::new();
@@ -19,13 +21,13 @@ pub(super) fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) 
     (game, cities)
 }
 
-fn add_city_state(game: &mut Game, name: &str) -> usize {
+pub(super) fn add_city_state(game: &mut Game, name: &str) -> usize {
     let id = game.players.len();
     game.players.push(Player::new(id, name, true));
     id
 }
 
-fn make_suzerain(game: &mut Game, leader: usize, minor: usize) {
+pub(super) fn make_suzerain(game: &mut Game, leader: usize, minor: usize) {
     match game.players[leader]
         .envoys
         .iter_mut()
@@ -79,7 +81,7 @@ pub(super) fn install_district(game: &mut Game, city_id: u32, district: &str) ->
     position
 }
 
-fn assert_close(actual: f64, expected: f64) {
+pub(super) fn assert_close(actual: f64, expected: f64) {
     assert!(
         (actual - expected).abs() < 1e-9,
         "expected {expected}, got {actual}"
@@ -369,7 +371,7 @@ fn basic_ai_spends_toa_and_legion_charges_on_their_unique_improvements() {
 
 #[test]
 fn basic_ai_routes_a_charged_toa_to_its_only_legal_pa_site() {
-    let (mut game, cities) = game_with_capitals(1, 89_106);
+    let (mut game, cities) = game_with_capitals(1, 89_108);
     let city = cities[0];
     let center = game.cities[&city].pos;
     let sites: Vec<Pos> = game.cities[&city]
@@ -449,7 +451,7 @@ fn advanced_ai_spends_nau_charge_only_on_an_open_foreign_feitoria_site() {
 
 #[test]
 fn advanced_ai_routes_a_nau_to_the_best_reachable_feitoria_site() {
-    let seed = crate::rng::fixture_seed("NAUFEITORIAROUTE", 89_108);
+    let seed = crate::rng::fixture_seed("NAUFEITORIAROUTE", 89_109);
     let (mut game, cities) = game_with_capitals(2, seed);
     let foreign_city = cities[1];
     let center = game.cities[&foreign_city].pos;
@@ -521,9 +523,9 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
         let _memo = game.query_memo();
         assert!(!game.grants_city_state_unique_bonus(0, "Geneva"));
         assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
-        assert!(game.query_memo.city_state_names.get().is_some());
+        assert!(game.memo.city_state_names.get().is_some());
     }
-    assert_eq!(game.query_memo.city_state_names.get(), None);
+    assert_eq!(game.memo.city_state_names.get(), None);
     let kabul = add_city_state(&mut game, "Kabul");
     make_suzerain(&mut game, 1, kabul);
     install_alliance(&mut game, 0, 1, "economic", 3);
@@ -543,7 +545,7 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
     };
     let unguarded = read();
     assert!(unguarded.contains(&true));
-    assert_eq!(game.query_memo.city_state_names.get(), None);
+    assert_eq!(game.memo.city_state_names.get(), None);
     {
         let _memo = game.query_memo();
         assert!(game.grants_city_state_unique_bonus(0, "Kabul"));
@@ -551,8 +553,8 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
             let _nested = game.query_memo();
             assert_eq!(read(), unguarded);
         }
-        assert!(game.query_memo.city_state_names.get().is_some());
-        assert_eq!(game.clone().query_memo.city_state_names.get(), None);
+        assert!(game.memo.city_state_names.get().is_some());
+        assert_eq!(game.clone().memo.city_state_names.get(), None);
     }
     game.players[kabul].alive = false;
     let _memo = game.query_memo();
@@ -603,8 +605,7 @@ fn city_state_trade_route_and_sovereignty_match_gathering_storm_host() {
 
     let ordinary = game.trade_route_yields(0, city);
     assert_close(ordinary.gold, 3.0);
-    // The installed Gathering Storm host does not apply its shipped
-    // city-state SEND_TRADE_ROUTE_BONUS trait rows to route origins. This
+    // The shipped city-state SEND_TRADE_ROUTE_BONUS rows wait for Sovereignty. This
     // destination has no district, so there is no other source of Science.
     assert_close(ordinary.science, 0.0);
 
@@ -616,9 +617,11 @@ fn city_state_trade_route_and_sovereignty_match_gathering_storm_host() {
     });
     let sovereign = game.trade_route_yields(0, city);
     assert_close(sovereign.gold, ordinary.gold);
-    // Sovereignty A modifies that host-side city-state bonus, which is already
-    // absent in Gathering Storm; it must not invent a Science yield.
-    assert_close(sovereign.science, ordinary.science);
+    assert_close(sovereign.science, 2.0);
+    for (kind, paid) in [("cultural", 0.0), ("scientific", 2.0)] {
+        game.active_congress_effects[0].target = kind.into();
+        assert_close(game.trade_route_yields(0, city).science, paid);
+    }
 
     let suzerain = add_city_state(&mut game, "Hattusa");
     make_suzerain(&mut game, 0, suzerain);
@@ -734,11 +737,17 @@ fn geneva_kabul_and_yerevan_apply_yields_experience_and_promotion_choice() {
     game.award_unit_combat_xp(attacker, &opponent, false, true, false);
     assert_eq!(game.units[&attacker].xp, 8);
     game.units.get_mut(&attacker).unwrap().xp = 0;
-    game.award_initiated_combat_xp(attacker, 3.0);
+    game.award_initiated_combat_xp(attacker, 1, 3.0);
     assert_eq!(
         game.units[&attacker].xp, 6,
         "Kabul also doubles fixed XP from initiated district combat"
     );
+    // It adds to what else the unit has: 3 with +50% and +100% is 7.5.
+    let unit = game.units.get_mut(&attacker).unwrap();
+    (unit.xp, unit.xp_bonus_pct) = (0, 50.0);
+    game.award_initiated_combat_xp(attacker, 1, 3.0);
+    assert_eq!(game.units[&attacker].xp, 8);
+    game.units.get_mut(&attacker).unwrap().xp_bonus_pct = 0.0;
 
     game.players[minor].civ = "Kandy".to_string();
     let apostle = game.spawn_test_unit("apostle", 0, game.cities[&cities[0]].pos);
@@ -811,6 +820,39 @@ fn hattusa_stockholm_and_vilnius_use_resources_gpp_and_real_adjacency() {
             .culture,
         ordinary * 2.0,
     );
+
+    // The host pays a district whole numbers: 1 stays 1 under an Alliance of
+    // level 1 (57 of 57 logged readings), and is 2 with a card that doubles it
+    // (89 of 90), not 1.5 and 2.5. From 2 it pays 3.
+    let culture = |game: &Game| {
+        game.district_yields(crate::name!("theater_square"), theater)
+            .culture
+    };
+    let near: Vec<Pos> = game
+        .nbrs(theater)
+        .into_iter()
+        .filter(|position| *position != game.cities[&city].pos && *position != campus)
+        .collect();
+    game.players[0].alliances.clear();
+    for &position in &near {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        (tile.wonder, tile.district) = (None, None);
+    }
+    for &position in &near {
+        game.board_written();
+        if culture(&game) == 1.0 {
+            break;
+        }
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.district = Some(crate::name!("campus"));
+    }
+    assert_close(culture(&game), 1.0);
+    install_alliance(&mut game, 0, 1, "research", 1);
+    game.board_written();
+    assert_close(culture(&game), 1.0);
+    game.players[0].policies.insert(crate::name!("aesthetics"));
+    game.board_written();
+    assert_close(culture(&game), 2.0);
 }
 
 #[test]
@@ -955,6 +997,7 @@ fn suzerains_improve_repair_and_accumulate_city_state_resources() {
     )
     .unwrap();
     assert_close(game.strategic_resource_rate(0, "iron"), 2.0);
+    assert_eq!(game.players[0].improved_abroad, vec![resource]);
 
     game.map.tiles.get_mut(&resource).unwrap().pillaged = true;
     game.units.get_mut(&builder).unwrap().moves_left = 2.0;
@@ -1462,21 +1505,13 @@ fn kilwa_scales_total_type_yields_and_matching_production_categories() {
     let unit = Item::Unit {
         unit: crate::name!("warrior"),
     };
-    let mut no_production_kilwa = game.clone();
-    no_production_kilwa
-        .cities
-        .get_mut(&host)
-        .unwrap()
-        .wonders
-        .remove(&Name::new("kilwa_kisiwani"));
-    assert_close(
-        game.item_prod_mult(0, host, Some(&unit)),
-        no_production_kilwa.item_prod_mult(0, host, Some(&unit)) + 0.30,
-    );
-    assert_close(
-        game.item_prod_mult(0, second, Some(&unit)),
-        no_production_kilwa.item_prod_mult(0, second, Some(&unit)) + 0.15,
-    );
+    let pct = |city: u32, order| game.order_production_pct(&game.cities[&city], order);
+    assert_eq!(pct(host, OrderKind::Unit), 30.0);
+    assert_eq!(pct(second, OrderKind::Unit), 15.0);
+    assert_eq!(pct(host, OrderKind::Building), 0.0, "for Industrial ones");
+    assert_eq!(game.item_prod_mult(0, host, Some(&unit)), 1.0);
+    let ordered = game.city_production_for_item(host, &unit);
+    assert!(ordered > game.city_yields(host).production);
 }
 
 #[test]
@@ -1615,6 +1650,12 @@ fn leading_sent_envoys_expand_borders_and_strengthen_the_city_state() {
     let warrior = game.spawn_unit("warrior", minor, minor_position);
     let mut without_envoys = game.clone();
     without_envoys.players[1].envoys.clear();
+    // The largest delegation counts, whoever sent it: the other one is left, with 2.
+    assert_close(
+        game.city_strength(minor_city) - without_envoys.city_strength(minor_city),
+        1.0,
+    );
+    without_envoys.players[0].envoys.clear();
     // The city's own strength, not its units': the host's combat previews
     // name no Envoy in any blow with a city-state's unit.
     assert_close(
@@ -1824,7 +1865,7 @@ fn holy_cities_press_four_times_and_jerusalem_makes_every_holy_site_one() {
                 .unwrap_or(0.0)
         };
         let before = read(game);
-        game.process_pressure(1);
+        game.process_pressure(0);
         read(game) - before
     };
     assert_close(gained(&mut game), 1.0);
@@ -1888,6 +1929,29 @@ fn levying_an_army_costs_gold_once_and_returns_the_units_to_the_minor_bill() {
     assert_eq!(game.units[&id].owner, minor);
     assert_close(game.unit_gold_maintenance(minor), home);
     assert_close(game.unit_gold_maintenance(0), own);
+}
+
+/// `ba6380` in the installed library: a unit with any strength, or one of the
+/// class SUPPORT, is priced and levied. A Builder is neither.
+#[test]
+fn a_battering_ram_is_hired_with_the_army_and_a_builder_is_not() {
+    let (mut game, _) = game_with_capitals(2, 89_118);
+    game.players[0].gold = 10_000.0;
+    let minor = add_city_state(&mut game, "Geneva");
+    make_suzerain(&mut game, 0, minor);
+    let sites: Vec<_> = (game.map.tiles.keys().copied())
+        .filter(|pos| game.city_at(*pos).is_none() && game.unit_ids_at(*pos).is_empty())
+        .take(3)
+        .collect();
+    let warrior = game.spawn_unit("warrior", minor, sites[0]);
+    let alone = game.levy_cost(0, minor).unwrap();
+    let builder = game.spawn_unit("builder", minor, sites[1]);
+    assert_eq!(game.levy_cost(0, minor), Some(alone));
+    let ram = game.spawn_unit("battering_ram", minor, sites[2]);
+    assert!(game.levy_cost(0, minor).unwrap() > alone);
+    game.do_levy_military(0, minor).unwrap();
+    let owners = [warrior, ram, builder].map(|unit| game.units[&unit].owner);
+    assert_eq!(owners, [0, 0, minor]);
 }
 
 /// The host refuses a second levy while the first runs (52 refusals in 72 live
@@ -2050,8 +2114,8 @@ fn raven_king_movement_and_strength_follow_only_active_hungarian_levies() {
 }
 
 #[test]
-fn tamars_envoys_count_double_at_a_city_state_of_her_faith() {
-    let (mut game, _) = game_with_capitals(2, 89_054);
+fn tamars_envoys_count_double_for_the_faith_of_most_of_the_empire() {
+    let (mut game, cities) = game_with_capitals(2, 89_054);
     let minor = add_city_state(&mut game, "Geneva");
     let site = game
         .map
@@ -2070,20 +2134,25 @@ fn tamars_envoys_count_double_at_a_city_state_of_her_faith() {
     // Meeting a city-state grants the first-discovery Envoy; this test counts
     // only the ones sent below.
     game.players[0].envoys.clear();
-    let faith = "test_faith".to_string();
     game.players[0].civ = "Georgia".to_string();
-    game.players[0].religion = Some(faith.clone());
-    game.players[0].envoys_free = 2;
-
-    game.do_send_envoy(0, minor).unwrap();
-    assert_eq!(game.raw_envoys_at(0, minor), 1);
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .pressure
-        .insert(faith, 100.0);
-    game.do_send_envoy(0, minor).unwrap();
-    assert_eq!(game.raw_envoys_at(0, minor), 3);
+    game.players[0].religion = Some("founded".to_string());
+    let mut landed = |ours: &str, theirs: &str| {
+        for (city, religion) in [(cities[0], ours), (city, theirs)] {
+            let city = game.cities.get_mut(&city).unwrap();
+            city.pressure = BTreeMap::from([(religion.to_string(), 1_000.0)]);
+        }
+        game.players[0].envoys.clear();
+        game.players[0].envoys_free = 1;
+        game.do_send_envoy(0, minor).unwrap();
+        game.raw_envoys_at(0, minor)
+    };
+    assert_eq!(landed("founded", "founded"), 2);
+    assert_eq!(landed("followed", "followed"), 2);
+    assert_eq!(
+        landed("followed", "founded"),
+        1,
+        "founding it is not enough"
+    );
 }
 
 #[test]
@@ -2416,17 +2485,27 @@ fn nan_madol_pays_the_city_center_and_wonder_plots_too() {
         "the coastal City Center is a district plot: {before} -> {with_center}"
     );
     // A wonder with no Culture and no Amenity of its own, so the only Culture
-    // that moves is Nan Madol's.
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .wonders
-        .insert(crate::name!("great_library"), wonder_pos);
-    game.map.tiles.get_mut(&wonder_pos).unwrap().wonder = Some(crate::name!("great_library"));
+    // that moves is Nan Madol's. It pays from the day the wonder is begun: 1,393 readings
+    // of cities with an unfinished one on the coast show 2 for each, and none shows less.
+    let library = crate::name!("great_library");
+    let tile = game.map.tiles.get_mut(&wonder_pos).unwrap();
+    tile.wonder_foundation = Some(library);
+    game.board_written();
+    let begun = game.city_yields(city).culture;
+    assert!(
+        (begun - with_center - 2.0).abs() < 1e-9,
+        "the wonder begun by the sea pays Nan Madol's 2: {with_center} -> {begun}"
+    );
+    let tile = game.map.tiles.get_mut(&wonder_pos).unwrap();
+    tile.wonder_foundation = None;
+    tile.wonder = Some(library);
+    let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+    wonders.insert(library, wonder_pos);
+    game.board_written();
     let with_wonder = game.city_yields(city).culture;
     assert!(
-        (with_wonder - with_center - 2.0).abs() < 1e-9,
-        "the coastal wonder plot pays Nan Madol's 2: {with_center} -> {with_wonder}"
+        (with_wonder - begun).abs() < 1e-9,
+        "and no more once it stands: {begun} -> {with_wonder}"
     );
 }
 
@@ -2467,6 +2546,68 @@ fn envoy_and_tributary_policy_income_is_the_players_not_the_capitals() {
     assert!((game.player_yield_extras(0).science - with_raj.science).abs() < 1e-9);
 }
 
+/// The game keeps Nan Madol's change to a district apart from its adjacency (`4e4288`),
+/// so whatever pays the adjacency again as Tourism leaves its Culture out.
+#[test]
+fn nan_madol_s_culture_is_no_part_of_a_district_s_adjacency() {
+    let (mut game, cities) = game_with_capitals(2, 77_102);
+    let campus = crate::name!("campus");
+    let site = crate::game::install_test_district(&mut game, cities[0], "campus");
+    let shore = (game.nbrs(site).into_iter())
+        .find(|pos| *pos != game.cities[&cities[0]].pos)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&shore).unwrap();
+    tile.terrain = crate::name!("coast");
+    tile.feature = None;
+    let read = |game: &Game| {
+        let city = &game.cities[&cities[0]];
+        (
+            game.district_yields_for_city(city, campus, site, None)
+                .culture,
+            game.district_adjacency_for_city(city, campus, site),
+        )
+    };
+    let (culture, beside) = read(&game);
+    let minor = add_city_state(&mut game, "Nan Madol");
+    make_suzerain(&mut game, 0, minor);
+    assert_eq!(read(&game), (culture + 2.0, beside));
+}
+
+/// `ROYAL_NAVY_DOCKYARD_GOLD_FROM_FOREIGN_CONTINENT` changes the district's base, which
+/// a card's percentage takes together with the adjacency.
+#[test]
+fn a_card_for_harbors_pays_the_dockyard_s_gold_abroad_twice() {
+    let (mut game, cities) = game_with_capitals(2, 77_102);
+    game.players[0].civ = "England".to_string();
+    let home = game.cities[&cities[0]].pos;
+    let far = (game.map.tiles.iter())
+        .find(|(pos, tile)| {
+            tile.owner_city.is_none()
+                && game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+                && game.wdist(home, **pos) >= 4
+        })
+        .map(|(pos, _)| *pos)
+        .unwrap();
+    let city = game.found_city_for(0, far, None);
+    let dockyard = crate::name!("royal_navy_dockyard");
+    let site = crate::game::install_test_district(&mut game, city, "royal_navy_dockyard");
+    let continent = game.map.tiles[&home].continent;
+    let gold = |game: &mut Game, at: Option<usize>| {
+        game.map.tiles.get_mut(&far).unwrap().continent = at;
+        game.district_yields_for_city(&game.cities[&city], dockyard, site, None)
+            .gold
+    };
+    let near = gold(&mut game, continent);
+    let abroad = continent.map(|it| it + 1);
+    assert_eq!(gold(&mut game, abroad), near + 2.0);
+    game.players[0]
+        .policies
+        .insert(crate::name!("naval_infrastructure"));
+    assert_eq!(gold(&mut game, continent), 2.0 * near);
+    assert_eq!(gold(&mut game, abroad), 2.0 * (near + 2.0));
+}
+
 #[test]
 fn wolin_pays_the_great_person_of_the_killers_own_class() {
     // `ABILITY_WOLIN_LAND_UNITS` and `ABILITY_WOLIN_NAVAL_UNITS` hang the
@@ -2482,10 +2623,10 @@ fn wolin_pays_the_great_person_of_the_killers_own_class() {
 
     // A land unit that sinks a ship earns General points.
     game.record_kill(0, Some("warrior"), &galley);
+    let paid = |game: &Game, strength: f64| game.one_time_yield((strength * 0.25).floor());
     assert_close(
         points(&game, "general"),
-        game.game_speed
-            .scale(game.rules.units["galley"].strength * 0.25),
+        paid(&game, game.rules.units["galley"].strength),
     );
     assert_close(points(&game, "admiral"), 0.0);
 
@@ -2494,10 +2635,26 @@ fn wolin_pays_the_great_person_of_the_killers_own_class() {
     game.record_kill(0, Some("galley"), &warrior);
     assert_close(
         points(&game, "admiral"),
-        game.game_speed
-            .scale(game.rules.units["warrior"].strength * 0.25),
+        paid(&game, game.rules.units["warrior"].strength),
     );
     assert_close(points(&game, "general"), 0.0);
+
+    // Logged on Online: a Cuirassier paid 8 and a Corps of them 9, a Corps of
+    // Ironclads 10 and one of Crossbowmen 5.
+    game.game_speed = GameSpeed::Online;
+    for (kind, formation, points_paid) in [
+        ("cuirassier", 0, 8.0),
+        ("cuirassier", 1, 9.0),
+        ("ironclad", 1, 10.0),
+        ("crossbowman", 1, 5.0),
+    ] {
+        game.players[0].gpp.clear();
+        let mut killed = warrior.clone();
+        killed.kind = Name::new(kind);
+        killed.formation = formation;
+        game.record_kill(0, Some("warrior"), &killed);
+        assert_close(points(&game, "general"), points_paid);
+    }
 
     // Aircraft, carriers and the Giant Death Robot are on neither list.
     game.players[0].gpp.clear();
@@ -2674,3 +2831,194 @@ fn johannesburg_counts_improved_resources_and_not_the_one_under_the_city() {
     tile.improvement = Some(crate::name!("farm"));
     assert_eq!(paid(&game), none + 1.0);
 }
+
+#[test]
+fn sovereignty_silences_every_cultural_city_state_but_vilnius() {
+    let (mut game, _) = game_with_capitals(2, 89_122);
+    let minor = add_city_state(&mut game, "Kumasi");
+    make_suzerain(&mut game, 0, minor);
+    game.active_congress_effects.push(CongressEffect {
+        resolution: "sovereignty".to_string(),
+        outcome: "B".to_string(),
+        target: "cultural".to_string(),
+        expires: game.turn + 1,
+    });
+    assert_eq!(game.cs_type("Kumasi"), game.cs_type("Vilnius"));
+    assert!(!game.grants_city_state_unique_bonus(0, "Kumasi"));
+    game.players[minor].civ = "Vilnius".to_string();
+    assert!(
+        game.grants_city_state_unique_bonus(0, "Vilnius"),
+        "its rows never ask whether the bonus is switched on"
+    );
+}
+
+#[test]
+fn hunza_counts_the_tiles_of_the_way_and_not_the_line() {
+    let (mut game, cities) = game_with_capitals(2, 89_123);
+    let minor = add_city_state(&mut game, "Hattusa");
+    make_suzerain(&mut game, 0, minor);
+    let (origin, dest) = (cities[0], cities[1]);
+    let route = TradeRoute {
+        owner: 0,
+        origin,
+        dest,
+        ends: game.turn + 20,
+    };
+    game.routes.push(route.clone());
+    let there = game.cities[&dest].pos;
+    let mut added = |steps: usize| {
+        game.route_ways = vec![RouteWay {
+            origin,
+            dest,
+            share: 0,
+            tiles: vec![there; steps],
+        }];
+        game.players[minor].civ = "Hattusa".to_string();
+        let without = game.whole_route_yields(&route).gold;
+        game.players[minor].civ = "Hunza".to_string();
+        game.whole_route_yields(&route).gold - without
+    };
+    // The tile the route starts on is one of the five.
+    assert_close(added(3), 0.0);
+    assert_close(added(4), 1.0);
+    assert_close(added(8), 1.0);
+    assert_close(added(9), 2.0);
+}
+
+#[test]
+fn ayutthaya_pays_a_tenth_of_the_price_as_it_is_asked() {
+    let (mut game, _) = game_with_capitals(1, 89_124);
+    let minor = add_city_state(&mut game, "Ayutthaya");
+    make_suzerain(&mut game, 0, minor);
+    game.game_speed = GameSpeed::Online;
+    let before = game.players[0].civic_overflow;
+    // 65 at Standard speed, 32 on Online.
+    game.note_building_completed_moments(0, "granary");
+    assert_close(game.players[0].civic_overflow - before, 3.2);
+}
+
+/// Two more cities for `player`, near `home`.
+pub(super) fn two_cities_near(game: &mut Game, player: usize, home: Pos) -> Vec<u32> {
+    let mut near = Vec::new();
+    for _ in 0..2 {
+        let site = game
+            .wdisk(home, 9)
+            .into_iter()
+            .find(|&position| {
+                game.map.get(position).is_some_and(|tile| {
+                    tile.owner_city.is_none()
+                        && game.rules.is_passable(tile)
+                        && !game.rules.is_water(tile)
+                }) && game
+                    .cities
+                    .values()
+                    .all(|city| game.wdist(city.pos, position) >= 4)
+            })
+            .expect("room for two more cities near the capital");
+        near.push(game.found_city_for(player, site, None));
+    }
+    near
+}
+
+/// `citizens` of `city`, all of them of `religion`.
+pub(super) fn convert_whole(game: &mut Game, city: u32, religion: &str, citizens: i32) {
+    let city = game.cities.get_mut(&city).unwrap();
+    city.pressure = BTreeMap::from([(religion.to_string(), 1_000.0)]);
+    city.pop = citizens;
+}
+
+#[test]
+fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
+    let (mut game, cities) = game_with_capitals(2, 89_125);
+    let home = game.cities[&cities[0]].pos;
+    let minor = add_city_state(&mut game, "Vatican City");
+    make_suzerain(&mut game, 0, minor);
+    let near = two_cities_near(&mut game, 0, home);
+    convert_whole(&mut game, cities[0], "Theirs", 9);
+    for &city in &near {
+        convert_whole(&mut game, city, "Ours", 5);
+    }
+    let held = |game: &Game, city: u32, religion: &str| {
+        let pressure = &game.cities[&city].pressure;
+        pressure.get(religion).copied().unwrap_or(0.0)
+    };
+
+    // The largest city follows another faith than the other two.
+    let mut spread = game.clone();
+    spread.vatican_great_person_pressure(0, None);
+    assert_close(held(&spread, near[0], "Ours"), 1_400.0);
+    assert_close(held(&spread, cities[0], "Ours"), 400.0);
+    assert_close(held(&spread, cities[0], "Theirs"), 1_000.0);
+
+    // Without a faith in more than half the cities there is none to spread.
+    let mut split = game.clone();
+    split.cities.get_mut(&near[1]).unwrap().pressure.clear();
+    split.vatican_great_person_pressure(0, None);
+    assert_close(held(&split, near[0], "Ours"), 1_000.0);
+    assert_close(held(&split, cities[0], "Theirs"), 1_000.0);
+}
+
+#[test]
+fn chinguetti_counts_the_faith_of_most_of_the_empire() {
+    let (mut game, cities) = game_with_capitals(2, 89_127);
+    let home = game.cities[&cities[0]].pos;
+    let minor = add_city_state(&mut game, "Chinguetti");
+    make_suzerain(&mut game, 0, minor);
+    let near = two_cities_near(&mut game, 0, home);
+    convert_whole(&mut game, cities[0], "Theirs", 9);
+    for &city in &near {
+        convert_whole(&mut game, city, "Ours", 5);
+    }
+    let paid = |game: &Game, origin: u32| {
+        let route = TradeRoute {
+            owner: 0,
+            origin,
+            dest: cities[1],
+            ends: game.turn + 20,
+        };
+        let with = game.clone().whole_route_yields(&route).faith;
+        let mut without = game.clone();
+        without.players[minor].civ = "Hattusa".to_string();
+        with - without.whole_route_yields(&route).faith
+    };
+    let followers = game.religious_followers_in_city(&game.cities[&near[0]], "Ours");
+    assert!(followers > 0.0);
+    assert_close(paid(&game, near[0]), followers);
+    assert_close(paid(&game, cities[0]), 0.0);
+
+    // The religion you founded comes first.
+    game.players[0].religion = Some("Theirs".to_string());
+    let theirs = game.religious_followers_in_city(&game.cities[&cities[0]], "Theirs");
+    assert_close(paid(&game, near[0]), 0.0);
+    assert_close(paid(&game, cities[0]), theirs);
+}
+
+#[test]
+fn two_half_prices_for_a_levy_leave_a_quarter() {
+    let (mut game, cities) = game_with_capitals(2, 89_126);
+    game.game_speed = GameSpeed::Online;
+    game.players[0].civ = "Greece".to_string();
+    let minor = add_city_state(&mut game, "Geneva");
+    make_suzerain(&mut game, 0, minor);
+    let site = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| game.city_at(*pos).is_none() && game.unit_ids_at(*pos).is_empty())
+        .unwrap();
+    // 250 at Standard speed, 125 on Online.
+    let hired = game.spawn_unit("pike_and_shot", minor, site);
+    assert_eq!(game.levy_cost(0, minor), Some(125.0));
+    game.units.get_mut(&hired).unwrap().formation = 1;
+    assert_eq!(game.levy_cost(0, minor), Some(125.0), "a Corps is one unit");
+
+    game.players[0].civ = "Sumeria".to_string();
+    assert_eq!(game.levy_cost(0, minor), Some(62.0));
+    install_district(&mut game, cities[0], "government_plaza");
+    let home = game.cities.get_mut(&cities[0]).unwrap();
+    home.buildings.push(crate::name!("foreign_ministry"));
+    assert_eq!(game.levy_cost(0, minor), Some(31.0));
+}
+
+mod league;

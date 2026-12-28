@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live_decisions as live
 
-#: A decider that says how many events it has seen, and gives up on turn `STOP`.
+#: A decider that says how many events it has seen, gives up on turn `stop` and has no board on turn `blind`.
 DECIDER = """#!{python}
 import json, sys
 folder = sys.argv[sys.argv.index("--mirror") + 1]
@@ -24,6 +24,9 @@ lane = sys.argv[sys.argv.index("--victory") + 1]
 for asked in sys.stdin:
     if int(asked) == {stop}:
         sys.exit("the board made no sense")
+    if int(asked) == {blind}:
+        print(json.dumps({{"orders": [], "note": "{no_board}"}}), flush=True)
+        continue
     seen = len(open(folder + "/events.jsonl").readlines())
     print(json.dumps({{"orders": [
         {{"kind": "order_verified", "subject": seen}},
@@ -73,9 +76,9 @@ class TheReplay(unittest.TestCase):
         with gzip.open(self.folder / "science--g.gz", "wt") as log:
             log.writelines(json.dumps(event) + "\n" for event in events)
 
-    def decider(self, stop: int = -1) -> Path:
-        path = self.folder / f"decider{stop}"
-        path.write_text(DECIDER.format(python=sys.executable, stop=stop))
+    def decider(self, stop: int = -1, blind: int = -1) -> Path:
+        path = self.folder / f"decider{stop}{blind}"
+        path.write_text(DECIDER.format(python=sys.executable, stop=stop, blind=blind, no_board=live.NO_BOARD))
         path.chmod(0o755)
         return path
 
@@ -91,6 +94,13 @@ class TheReplay(unittest.TestCase):
         self.assertEqual(1, len(game["decisions"]))
         self.assertIn("no answer on turn 2", game["trouble"])
         self.assertIn("the board made no sense", game["trouble"])
+
+    def test_a_build_that_loses_the_board_is_told(self):
+        game = live.record(self.decider(blind=2), self.folder, "new", 1)["games"][0]
+        self.assertEqual(1, len(game["decisions"]))
+        self.assertIn("no board on turn 2", game["trouble"])
+        source = (live.REPO / "src/bin/civvis_orders/session.rs").read_text(encoding="utf-8")
+        self.assertIn(live.NO_BOARD, source, "the decider words it otherwise now")
 
     def test_a_panic_is_named_and_not_the_line_after_it(self):
         said = ("warming up\n\nthread 'main' panicked at src/game/pathfinding.rs:2306:13:\n"

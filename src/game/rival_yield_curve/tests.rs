@@ -118,6 +118,34 @@ fn rhai_rivals_follow_their_own_curve() {
 }
 
 #[test]
+fn rhai_in_a_duel_makes_more_production_late_and_less_culture() {
+    let six = |order, turn| live_yields(order, turn, true).unwrap();
+    let duel = |order, turn| live_yields_of(order, turn, true, true).unwrap();
+    for order in 4..=7 {
+        assert_eq!(duel(order, 100.0)[0], six(order, 100.0)[0]);
+        assert_eq!(duel(order, 150.0)[0], six(order, 150.0)[0] * 1.4);
+        assert!(duel(order, 80.0)[2] < 0.8 * six(order, 80.0)[2]);
+        assert_eq!(live_yields_of(order, 400.0, true, true), {
+            let last = six(order, 400.0);
+            Some([last[0] * 1.32, last[1] * 0.92, last[2] * 0.83])
+        });
+    }
+    assert_eq!(
+        duel(3, 150.0),
+        six(3, 150.0),
+        "Prince lies on its own curve"
+    );
+    for (rhai, two) in [(true, false), (false, true)] {
+        assert_eq!(
+            live_yields_of(5, 150.0, rhai, two),
+            live_yields(5, 150.0, rhai),
+            "six players, or the unmodded AI"
+        );
+    }
+    assert_eq!(live_yields_of(5, 29.0, true, true), None);
+}
+
+#[test]
 fn a_game_without_it_is_as_it_was() {
     let mut g = field(false);
     let before = g.handicap_yield_pct(1);
@@ -168,16 +196,56 @@ fn rivals_draw_the_visitors_live_ones_do_and_we_draw_our_own() {
 }
 
 #[test]
-fn a_field_of_rhai_keeps_its_own_tourism() {
+fn a_field_of_rhai_draws_the_visitors_live_rhai_does() {
     let mut g = field(true);
+    g.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
+    for pid in 0..3 {
+        // A Holy City each: 8 Tourism whatever the city makes.
+        g.players[pid].holy_city = g.player_city_ids(pid).first().copied();
+    }
+    let ours = g.tourism_per_turn(0);
+    for _ in 0..40 {
+        g.follow_live_yields();
+    }
+    // Seats 1 and 2 have 5 and 6 citizens, and the turn is read on the Online
+    // scale: ask for RHAI's pace a turn either side of 100.
+    let made = (g.tourism_per_turn(1) + g.tourism_per_turn(2)) / 11.0;
+    let (low, high) = (rhai_tourism(7, 99.0), rhai_tourism(7, 102.0));
+    assert!(
+        low.unwrap() < made && made < high.unwrap(),
+        "{made} a citizen against {low:?} to {high:?}"
+    );
+    assert!(
+        made < live_tourism(7, 99.0).unwrap(),
+        "RHAI draws fewer visitors than the unmodded AI at turn 100"
+    );
+    assert_eq!(g.tourism_per_turn(0), ours, "our own seat is not a rival");
+}
+
+#[test]
+fn below_deity_a_field_of_rhai_keeps_its_own_tourism() {
+    let mut g = field(true);
+    g.difficulty = "immortal".to_string();
     g.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
     g.players[1].holy_city = g.player_city_ids(1).first().copied();
     for _ in 0..5 {
         g.follow_live_yields();
     }
     let curve = g.ai_yield_curve.unwrap();
-    assert_eq!(curve.tourism, 1.0);
+    assert_eq!(curve.tourism, 1.0, "RHAI's Tourism is read at Deity alone");
     assert_ne!(curve.production, 1.0, "its yields still follow RHAI's");
+}
+
+#[test]
+fn rhai_tourism_is_straight_between_two_marks_and_flat_past_the_last() {
+    assert_eq!(rhai_tourism(7, 39.0), None, "the median game has none yet");
+    assert_eq!(rhai_tourism(6, 100.0), None, "unread below Deity");
+    assert_eq!(rhai_tourism(7, 100.0), Some(0.82));
+    let between = rhai_tourism(7, 90.0).unwrap();
+    assert!((between - (0.52 + 0.82) / 2.0).abs() < 1e-9);
+    assert_eq!(rhai_tourism(7, 400.0), Some(3.41));
+    let pace = [40.0, 60.0, 100.0, 150.0, 175.0].map(|turn| rhai_tourism(7, turn).unwrap());
+    assert!(pace.windows(2).all(|two| two[0] < two[1]), "{pace:?}");
 }
 
 #[test]
@@ -192,4 +260,219 @@ fn a_save_from_before_the_tourism_factor_reads_one() {
     let old: RivalYieldCurve =
         serde_json::from_str(r#"{"production":1.5,"science":0.8,"culture":0.9}"#).unwrap();
     assert_eq!(old.tourism, 1.0);
+}
+
+/// A game of six at `level`, seat 0 ours, whose rivals play RHAI v5 and differ.
+fn six_unlike_rivals(level: &str, seed: u64) -> Game {
+    let mut options = GameOptions::new(6, 60, 38, 88_231, 250, 0);
+    options.speed = "online".to_string();
+    options.difficulty = level.to_string();
+    options.handicap_exempt.insert(0);
+    options.ai_yield_curve = Some(RivalYieldCurve::of_rhai().with_unlike_rivals(seed));
+    Game::new_with(options)
+}
+
+#[test]
+fn the_rivals_of_a_deity_game_part_in_culture_and_twice_over_in_tourism() {
+    for seed in [0, 5, 10, 15, 20] {
+        let mut g = six_unlike_rivals("deity", seed);
+        let shares = |g: &Game| [1, 2, 3, 4, 5].map(|pid| g.culture_share(pid));
+        // The curve reads turn 39 as 39.4 and turn 74 as 74.7: they part from
+        // 40 to 110.
+        g.turn = 39;
+        g.follow_live_yields();
+        assert_eq!(shares(&g), [1.0; 5], "alike so far");
+        g.turn = 74;
+        g.follow_live_yields();
+        let halfway = shares(&g);
+        let parted = g.ai_yield_curve.unwrap().parted;
+        assert!((parted - 0.5).abs() < 0.01, "half of the way: {parted}");
+        g.turn = 110;
+        g.follow_live_yields();
+        let all = shares(&g);
+        for (half, all) in halfway.iter().zip(all) {
+            assert!((half - (1.0 + (all - 1.0) * parted)).abs() < 1e-9);
+        }
+        let mut dealt = all;
+        dealt.sort_by(f64::total_cmp);
+        assert_eq!(dealt, CULTURE_SHARES, "each rival has a place of its own");
+        assert_eq!(all[0], CULTURE_SHARES[(seed / 5) as usize]);
+        let field = g.ai_yield_curve.unwrap().tourism;
+        for (pid, share) in (1..6).zip(all) {
+            let tourism = g.live_tourism_factor(pid);
+            let run = g.runaway_factor(pid);
+            assert!((tourism - field * share * share * run).abs() < 1e-9);
+        }
+        assert_eq!(g.culture_share(0), 1.0, "our seat is no rival");
+        assert_eq!(g.live_tourism_factor(0), 1.0);
+    }
+}
+
+#[test]
+fn rivals_part_at_deity_alone_and_only_when_asked() {
+    let mut lower = six_unlike_rivals("emperor", 0);
+    let mut alike = six_unlike_rivals("deity", 0);
+    alike.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
+    for g in [&mut lower, &mut alike] {
+        g.turn = 110;
+        g.follow_live_yields();
+        assert!((1..6).all(|pid| g.culture_share(pid) == 1.0));
+    }
+}
+
+#[test]
+fn each_deity_game_is_dealt_a_field_level_that_its_seed_alone_decides() {
+    let dealt = |seed| RivalYieldCurve::of_rhai().with_unlike_rivals(seed);
+    assert_eq!(dealt(7), dealt(7), "both arms of a pair meet one field");
+    let games: Vec<[f64; 2]> = (0..1_000).map(|seed| dealt(seed).levels).collect();
+    for which in 0..2 {
+        for level in LEVELS {
+            let share = games.iter().filter(|game| game[which] == level).count();
+            assert!((70..=130).contains(&share), "a tenth each: {share}");
+        }
+    }
+    let together: f64 = games.iter().map(|game| game[0] * game[1]).sum();
+    assert!(
+        (together / 1_000.0).abs() < 0.1,
+        "one says nothing of the other"
+    );
+    assert_eq!(RivalYieldCurve::of_rhai().field_levels(), [1.0; 3]);
+}
+
+#[test]
+fn a_field_follows_the_live_curve_times_its_own_level() {
+    let mut g = field(true);
+    // Four majors or more at Deity against RHAI is what was read.
+    let mut six = six_unlike_rivals("deity", 0);
+    for pid in 0..6 {
+        let at = six
+            .units
+            .values()
+            .find(|unit| unit.owner == pid && unit.kind == "settler")
+            .map(|unit| unit.pos)
+            .expect("a settler");
+        let cid = six.found_city_for(pid, at, None);
+        six.cities.get_mut(&cid).unwrap().pop = 6;
+    }
+    let mut curve = six.ai_yield_curve.unwrap();
+    curve.levels = [1.036, -1.036];
+    six.ai_yield_curve = Some(curve);
+    for game in [&mut g, &mut six] {
+        game.turn = 100;
+        for _ in 0..40 {
+            game.follow_live_yields();
+        }
+    }
+    let live = live_yields(7, 100.0, true).unwrap();
+    let made = [1, 2, 3, 4, 5].map(|pid| a_citizen(&six, pid));
+    let mean = |i: usize| made.iter().map(|one| one[i]).sum::<f64>() / 5.0;
+    let [science, culture, tourism] = curve.field_levels();
+    assert!(science > 1.2 && culture < 0.8 && tourism < culture);
+    assert!(
+        (mean(1) / (live[1] * science) - 1.0).abs() < 0.02,
+        "Science"
+    );
+    assert!(
+        (mean(2) / (live[2] * culture) - 1.0).abs() < 0.02,
+        "Culture"
+    );
+    assert_eq!(g.ai_yield_curve.unwrap().levels, [0.0; 2]);
+}
+
+/// A game of six unlike rivals in which every seat holds a city of six with a
+/// Holy City's Tourism, and a rival starts to run away on `from`.
+fn six_with_a_runaway(level: &str, from: Option<u8>) -> Game {
+    let mut g = six_unlike_rivals(level, 0);
+    for pid in 0..6 {
+        let at = g
+            .units
+            .values()
+            .find(|unit| unit.owner == pid && unit.kind == "settler")
+            .map(|unit| unit.pos)
+            .expect("a settler");
+        let cid = g.found_city_for(pid, at, None);
+        g.cities.get_mut(&cid).unwrap().pop = 6;
+        g.players[pid].holy_city = Some(cid);
+    }
+    let mut curve = g.ai_yield_curve.unwrap();
+    curve.levels = [0.0; 2];
+    curve.runaway_from = from;
+    g.ai_yield_curve = Some(curve);
+    g
+}
+
+#[test]
+fn three_deity_games_in_ten_are_dealt_a_runaway_that_the_seed_alone_decides() {
+    let dealt = |seed| {
+        RivalYieldCurve::of_rhai()
+            .with_unlike_rivals(seed)
+            .runaway_from
+    };
+    let games: Vec<_> = (0..1_000).map(dealt).collect();
+    for start in [70, 100, 130] {
+        let share = games.iter().filter(|&&from| from == Some(start)).count();
+        assert!((70..=130).contains(&share), "a tenth each: {share}");
+    }
+    assert!((0..50).all(|seed| dealt(seed) == dealt(seed)));
+    assert_eq!(
+        RivalYieldCurve::of_rhai().runaway_from,
+        None,
+        "only if asked"
+    );
+    let old: RivalYieldCurve =
+        serde_json::from_str(r#"{"production":1.5,"science":0.8,"culture":0.9}"#).unwrap();
+    assert_eq!((old.runaway_from, old.runaway, old.run), (None, None, 0.0));
+}
+
+#[test]
+fn the_rival_that_makes_the_most_culture_runs_away_and_stays_the_runaway() {
+    let mut g = six_with_a_runaway("deity", Some(90));
+    let runaway = |g: &Game| g.ai_yield_curve.unwrap().runaway.map(usize::from);
+    let largest = 3;
+    let cid = g.player_city_ids(largest)[0];
+    g.cities.get_mut(&cid).unwrap().pop = 30;
+    // Turn 89 is 89.9 on the curve's scale.
+    g.turn = 89;
+    g.follow_live_yields();
+    assert_eq!(runaway(&g), None, "not before its turn");
+    g.turn = 92;
+    g.follow_live_yields();
+    assert_eq!(runaway(&g), Some(largest));
+    g.cities.get_mut(&cid).unwrap().pop = 1;
+    g.turn = 125;
+    g.follow_live_yields();
+    assert_eq!(runaway(&g), Some(largest), "picked once");
+    for pid in 0..6 {
+        let factor = if pid == largest { RUNAWAY } else { 1.0 };
+        assert_eq!(g.runaway_factor(pid), factor);
+    }
+    for (level, from) in [("emperor", Some(70)), ("deity", None)] {
+        let mut without = six_with_a_runaway(level, from);
+        without.turn = 125;
+        without.follow_live_yields();
+        assert_eq!(runaway(&without), None, "{level}, {from:?}");
+    }
+}
+
+#[test]
+fn a_runaways_neighbours_make_what_the_field_does() {
+    let made = |from: Option<u8>| {
+        let mut g = six_with_a_runaway("deity", from);
+        g.turn = 110;
+        for _ in 0..40 {
+            g.follow_live_yields();
+        }
+        let runaway = g.ai_yield_curve.unwrap().runaway.map(usize::from);
+        (runaway, [1, 2, 3, 4, 5].map(|pid| g.tourism_per_turn(pid)))
+    };
+    let ((runaway, with), (none, without)) = (made(Some(70)), made(None));
+    assert_eq!(none, None);
+    let runaway = runaway.expect("one runs away");
+    for (pid, (with, without)) in (1..6).zip(with.into_iter().zip(without)) {
+        let expected = if pid == runaway { RUNAWAY } else { 1.0 } / NO_RUNAWAY;
+        assert!(
+            (with / without / expected - 1.0).abs() < 0.02,
+            "{with} against {without}, expected {expected} times"
+        );
+    }
 }

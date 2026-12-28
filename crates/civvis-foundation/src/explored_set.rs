@@ -20,8 +20,7 @@
 //! once, as the eager clone always did, and a write that changes nothing
 //! (inserting a tile already seen) copies nothing at all.
 
-use std::collections::{BTreeSet, HashSet};
-use std::hash::BuildHasherDefault;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -34,7 +33,7 @@ fn next_explored_state_id() -> u64 {
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::fast_map::FastHasher;
+use crate::fast_map::FastSet;
 use crate::Pos;
 
 const BIT_W: u32 = 128;
@@ -55,7 +54,7 @@ struct Sets {
     /// axial `q` tiles — in L1 cache so `overflow` stays empty.
     bits: Vec<u64>,
     /// Fallback hashed index only for out-of-range coordinates.
-    overflow: HashSet<Pos, BuildHasherDefault<FastHasher>>,
+    overflow: FastSet<Pos>,
     /// Lazily materialized ordered view for `Deref<Target = BTreeSet<Pos>>`,
     /// iteration, `Debug`, and `Serialize`. Kept empty on `Clone` so
     /// copy-on-write forks only copy the compact ~736-byte bitset.
@@ -297,6 +296,17 @@ impl ExploredSet {
         self.sets.bits.as_slice()
     }
 
+    /// The offset columns (`q + (r >> 1)`) this ground lies in, bit `col & 63`
+    /// of word `col >> 6`, and the positions outside the inline grid for the
+    /// caller to place. No walk over the ground.
+    pub fn columns(&self) -> ([u64; 2], impl Iterator<Item = &Pos>) {
+        let rows = self.sets.bits.as_chunks::<2>().0;
+        let columns = rows
+            .iter()
+            .fold([0; 2], |seen, row| [seen[0] | row[0], seen[1] | row[1]]);
+        (columns, self.sets.overflow.iter())
+    }
+
     #[inline]
     pub fn insert(&mut self, pos: Pos) -> bool {
         // Asked on the shared copy first, so a tile already seen — most of
@@ -335,7 +345,7 @@ impl ExploredSet {
                 state_id: next_explored_state_id(),
                 len: 0,
                 bits: Vec::new(),
-                overflow: HashSet::default(),
+                overflow: FastSet::default(),
                 ordered: OnceLock::new(),
             });
         }
@@ -485,7 +495,7 @@ impl From<BTreeSet<Pos>> for ExploredSet {
     fn from(ordered: BTreeSet<Pos>) -> Self {
         let len = ordered.len();
         let mut bits = Vec::new();
-        let mut overflow = HashSet::default();
+        let mut overflow = FastSet::default();
         for &pos in &ordered {
             if let Some((word, mask)) = Sets::bit_slot(pos) {
                 if word >= bits.len() {
@@ -515,7 +525,7 @@ impl FromIterator<Pos> for ExploredSet {
             state_id: next_explored_state_id(),
             len: 0,
             bits: Vec::new(),
-            overflow: HashSet::default(),
+            overflow: FastSet::default(),
             ordered: OnceLock::new(),
         };
         for pos in iter {

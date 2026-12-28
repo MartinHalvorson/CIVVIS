@@ -1,7 +1,7 @@
 //! Movement pays for the enemy's next turn, not just adjacent enemies.
 //! City-shot sharing is a planning allowance, never a reduction in the
 //! conservative damage used to price losing an individual unit.
-use super::{AttackEnvelopes, BasicAi, EnvelopeReach, COMBAT_ROLL_MAX};
+use super::{AttackEnvelopes, BasicAi, EnvelopeReach};
 use crate::game::{effective_strength, Game};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
@@ -159,7 +159,7 @@ impl BasicAi {
                         && g.line_of_sight_from(pos, target)
                         && (sea || !g.map.get(pos).is_some_and(|t| g.rules.is_water(t)))
                         && Self::movement_hazard_damage(g, pid, pos) == 0.0
-                        && envelopes.damage(g, pid, friend.id, pos).total * COMBAT_ROLL_MAX
+                        && envelopes.damage(g, pid, friend.id, pos).total * g.combat_roll_max()
                             < f64::from(friend.hp - 15)
                     {
                         candidates.push((dist, pos));
@@ -300,9 +300,10 @@ impl BasicAi {
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         let score = |pos| {
             let distance = g.wdist(pos, target);
-            // A routed detour is actual progress even if hex distance grows.
+            // The road's step is a step nearer even if hex distance grows, and
+            // worth one more than a tile that is only nearer in a straight line.
             let progress = if Some(pos) == routed {
-                distance.min(g.wdist(here, target) - 1)
+                distance.min(g.wdist(here, target) - 2)
             } else {
                 distance
             };
@@ -397,9 +398,7 @@ impl BasicAi {
                     if sees(storm.pos) {
                         damage += chance
                             * f64::from(g.storm_harm(&storm.kind, pid, position))
-                            * g.rules.disasters[&storm.kind]
-                                .damage(storm.severity)
-                                .expected_land_damage();
+                            * g.storm_damage_next_turn(storm);
                     }
                 }
             }
@@ -476,11 +475,12 @@ impl MovementRiskFrame {
             g.unit_strength(&attacker, false)
         };
         let defense = g.unit_strength(enemy, true) + g.tile_defense_bonus(enemy.pos);
-        let damage = crate::game::blow_centre(
-            effective_strength(attack, attacker.hp),
-            effective_strength(defense, enemy.hp),
-        )
-        .clamp(1.0, f64::from(enemy.hp.max(1)));
+        let damage = g
+            .planned_blow(
+                effective_strength(attack, attacker.hp),
+                effective_strength(defense, enemy.hp),
+            )
+            .clamp(1.0, f64::from(enemy.hp.max(1)));
         // Contact and the approach that opens it both have objective value.
         // This never reduces the independent loss-of-unit penalty below.
         damage * if distance <= range { 1.0 } else { 0.55 }
@@ -507,7 +507,7 @@ impl MovementRiskFrame {
                 })
             {
                 let cover = self.envelopes.damage(g, pid, guard.id, position);
-                if cover.total * COMBAT_ROLL_MAX < f64::from(guard.hp - 15) {
+                if cover.total * g.combat_roll_max() < f64::from(guard.hp - 15) {
                     incoming.total = cover.total * 0.1 + hazard * 0.9;
                     incoming.worst = (cover.worst * 0.1).max(hazard);
                 }
@@ -532,8 +532,7 @@ impl MovementRiskFrame {
                         g.unit_strength(&standing, true) + g.tile_defense_bonus(position),
                         standing.hp,
                     );
-                    let shot =
-                        crate::game::expected_damage(g.city_ranged_strength(city.id), defense);
+                    let shot = g.expected_damage(g.city_ranged_strength(city.id), defense);
                     // Only the objective city's one shot is shared. Another
                     // city and its encampment keep their independent budgets.
                     charged -= shot * (1.0 - 1.0 / self.ready.min(6) as f64);
@@ -551,7 +550,7 @@ impl MovementRiskFrame {
         let wounds = 1.0 + (100.0 - hp).max(0.0) / 100.0;
         // Focus fire remains possible: never divide the loss penalty by the
         // number of friends. The highest roll of a single shot stays fatal.
-        let worst = (incoming.worst * COMBAT_ROLL_MAX).max(hazard);
+        let worst = (incoming.worst * g.combat_roll_max()).max(hazard);
         let loss = ((total - hp * 0.65).max(0.0) / hp).powi(2) * 100.0
             + if worst >= hp { 100.0 } else { 0.0 };
         let escort = if position == self.target

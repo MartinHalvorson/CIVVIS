@@ -208,7 +208,7 @@ impl AdvancedAi {
         if Self::outearns_the_claim(now, deck, claim.card, claim.current) {
             return false;
         }
-        Self::rule_of_legacy_and_walls(g, now, deck, pass, claim)
+        self.rule_of_legacy_and_walls(g, now, deck, pass, claim)
             .or_else(|| self.rule_of_the_economy(g, now, deck, claim))
             .or_else(|| self.rule_of_the_upkeep(g, now, deck, claim))
             .unwrap_or_else(|| {
@@ -219,6 +219,7 @@ impl AdvancedAi {
 
     /// Republican Legacy, Bastions and Limes: `None` when the claim is about none of them.
     fn rule_of_legacy_and_walls(
+        &self,
         g: &Game,
         now: &Outlook,
         deck: &Deck,
@@ -230,7 +231,8 @@ impl AdvancedAi {
         // legacy, in fewer cities. Both can still stack with it.
         // The slot check must have room for the wildcard.
         if claim.card == "gov_classical_republic" {
-            return Some(matches!(current, "liberalism" | "insulae"));
+            return Self::legacy_takes_the_seat(deck, current)
+                .or(Some(matches!(current, "liberalism" | "insulae")));
         }
         if current == "gov_classical_republic" && matches!(claim.card, "liberalism" | "insulae") {
             return Some(false);
@@ -243,17 +245,23 @@ impl AdvancedAi {
                 return Some(front.can_replace(g, &claim.current, front.keep_limes(deck.limes)));
             }
         }
-        match deck.limes.filter(|_| claim.card == "limes")? {
-            // Do not borrow a wildcard from a different lane or
-            // buy the wall tempo with disbanding or lost upgrades.
-            Limes::ForTheCapital => Some(Self::native_duel_limes_can_replace(g, &claim.current)),
-            Limes::InWartime => Some(Self::wartime_limes_can_replace(
-                g,
-                now.pid,
-                &claim.current,
-                now.at_major_war,
-            )),
+        let limes = deck.limes.filter(|_| claim.card == "limes")?;
+        // Do not borrow a wildcard from a different lane or
+        // buy the wall tempo with disbanding or lost upgrades.
+        if limes == Limes::ForTheCapital && Self::native_duel_limes_can_replace(g, &claim.current) {
+            return Some(true);
         }
+        // The capital's window is asked for first. Where the wartime window is
+        // open as well, its wider list holds too.
+        let wartime = limes == Limes::InWartime
+            || (self.plays_planning_rules()
+                && self
+                    .wartime_limes_window(g, now.pid, now.at_major_war)
+                    .is_some());
+        Some(
+            wartime
+                && Self::wartime_limes_can_replace(g, now.pid, &claim.current, now.at_major_war),
+        )
     }
 
     /// The Economic cards that keep a seat, or take one, by a rule of their own.
@@ -340,6 +348,21 @@ impl AdvancedAi {
         // live Deity 2026-12-21T010720Z t92 kept Urban Planning at
         // -8.3 Gold a turn with 16 to save.
         let borrows_a_wildcard = leads_the_drain && !is_military && current != "praetorium";
+        let keeps_space_cell = self.plays_planning_rules()
+            && current == "integrated_space_cell"
+            && deck.wants("integrated_space_cell")
+            && !now.for_domination
+            && now.cities.iter().any(|cid| {
+                let city = &g.cities[cid];
+                city.queue.iter().any(|item| match item {
+                    Item::Project { project } => Game::is_space_project(project),
+                    Item::District { district, .. } => g.district_family(*district) == "spaceport",
+                    _ => false,
+                }) || city.districts.iter().any(|(&district, &pos)| {
+                    g.district_family(district) == "spaceport"
+                        && g.map.get(pos).is_none_or(|tile| !tile.pillaged)
+                })
+            });
         if claim.is_for_relief()
             && (deck.upkeep.funds_the_upgrades
                 || (self.policy_deck_hysteresis_2 && deck.upkeep.emergency))
@@ -350,6 +373,7 @@ impl AdvancedAi {
             return Some(
                 is_military
                     && !holds_off_tourism
+                    && !(keeps_space_cell && !deck.upkeep.emergency)
                     && !matches!(
                         current,
                         "professional_army"
@@ -364,6 +388,7 @@ impl AdvancedAi {
             return Some(
                 is_military
                     && !holds_off_tourism
+                    && !keeps_space_cell
                     && !matches!(
                         current,
                         "conscription" | "levee_en_masse" | "limitanei" | "praetorium"
@@ -426,7 +451,10 @@ impl AdvancedAi {
         if deck.pantheon && card == "god_king" && current == "urban_planning" {
             return true;
         }
-        if deck.craftsmen_stay && card == "craftsmen" && current == "logistics" {
+        if deck.craftsmen_stay
+            && matches!(card, "craftsmen" | "master_artisans")
+            && current == "logistics"
+        {
             return true;
         }
         if self.religion_orders_may_displace(g, now.pid, &deck.cards, card, current)
@@ -622,6 +650,7 @@ impl AdvancedAi {
     ) {
         let for_core_science =
             deck.science_core && matches!(card, "five_year_plan" | "rationalism");
+        let for_heritage = deck.heritage == Some(card);
         PolicyRulesTable::with_rules(&g.rules, |tbl| {
             let slot = tbl.slot_of(Name::new(card), &g.rules);
             let key = |current: &Name| {
@@ -649,10 +678,44 @@ impl AdvancedAi {
                         std::cmp::Reverse(rank.unwrap_or(usize::MAX)),
                     )
                 });
+                // `heritage-tourism-takes-the-held-art`: never evict core
+                // Culture/Science yield multipliers (such as Industrial-era
+                // `grand_opera`, which is +200% Theater Culture in BBG) merely
+                // because they belong to an earlier era than Modern/Atomic
+                // filler cards like `ecommerce` or `collectivization`.
+                let heritage = for_heritage.then(|| {
+                    let core_multiplier = matches!(
+                        name,
+                        "grand_opera"
+                            | "symphonies"
+                            | "aesthetics"
+                            | "five_year_plan"
+                            | "rationalism"
+                            | "natural_philosophy"
+                            | "empirical_method"
+                            | "master_artisans"
+                            | "craftsmen"
+                            | "online_communities"
+                            | "satellite_broadcasts"
+                            | "collective_activism"
+                            | "future_victory_culture"
+                            | "conscription"
+                            | "levee_en_masse"
+                            | "new_deal"
+                            | "liberalism"
+                            | "gov_classical_republic"
+                    );
+                    let rank = deck.cards.iter().position(|wanted| *wanted == name);
+                    (
+                        core_multiplier,
+                        std::cmp::Reverse(rank.unwrap_or(usize::MAX)),
+                    )
+                });
                 (
                     tbl.slot_of(*current, &g.rules) != slot,
                     !deck.without_yield.contains(name),
                     science,
+                    heritage,
                     tbl.era_of(*current, &g.rules),
                     *current,
                 )
@@ -661,6 +724,9 @@ impl AdvancedAi {
         });
         if deck.medina.is_some() && card == "medina_quarter" {
             Self::medina_quarter_weakest_first(g, &deck.cards, replaceable);
+        }
+        if card == "gov_classical_republic" && !deck.beside_the_legacy.is_empty() {
+            Self::least_worth_first(deck, replaceable);
         }
         // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
         // reading misses least, not the oldest card's.

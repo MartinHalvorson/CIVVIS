@@ -24,20 +24,21 @@ impl AdvancedAi {
     ) -> BTreeSet<u32> {
         let none = BTreeSet::new();
         let rules = &g.victory_conditions;
+        let duel_profile = g.difficulty == "deity"
+            && g.map_script == MapScript::Pangaea
+            && g.game_speed == GameSpeed::Online
+            && rules.domination
+            && rules.score
+            && !rules.religious
+            && !rules.diplomatic
+            && !rules.culture
+            && !rules.science
+            && crate::mirror::modeled_major_player_count(g) == 2
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination);
         if !self.air_surge_enabled()
             || pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.map_script != MapScript::Pangaea
-            || g.game_speed != GameSpeed::Online
-            || !rules.domination
-            || !rules.score
-            || rules.religious
-            || rules.diplomatic
-            || rules.culture
-            || rules.science
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || (!self.plays_planning_rules() && !duel_profile)
         {
             return none;
         }
@@ -460,14 +461,23 @@ mod tests {
     }
 
     #[test]
-    fn no_sortie_without_a_local_taker_same_turn_observation_or_the_duel() {
-        for blocked in ["home defender", "observation", "profile", "taker", "wall"] {
+    fn no_sortie_without_a_local_taker_same_turn_observation_or_frozen_duel_profile() {
+        for blocked in [
+            "home defender",
+            "observation",
+            "frozen profile",
+            "taker",
+            "wall",
+        ] {
             let (mut g, mut ai, mut plan, taker, _) = fixture();
             let city = plan.target_city.unwrap();
             match blocked {
                 "home defender" => plan.threatened_city = Some(g.found_city_for(0, (16, 10), None)),
                 "observation" => ai.observe_air_assault_frame(BTreeSet::from([TARGET]), 0),
-                "profile" => g.difficulty = "immortal".into(),
+                "frozen profile" => {
+                    g.difficulty = "immortal".into();
+                    ai.set_rival_rules_frozen();
+                }
                 "taker" => g.remove_unit(taker),
                 "wall" => g.cities.get_mut(&city).unwrap().wall_hp = 1,
                 _ => unreachable!(),
@@ -479,6 +489,20 @@ mod tests {
             );
             assert_eq!(g.log.len(), before, "{blocked}");
         }
+    }
+
+    #[test]
+    fn live_planning_seat_finishes_recovery_breach_across_general_maps_speeds_and_lanes() {
+        let (mut g, mut ai, plan, taker, bomber) = fixture();
+        g.difficulty = "emperor".into();
+        g.game_speed = GameSpeed::Quick;
+        g.map_script = MapScript::Continents;
+        g.victory_conditions = VictoryConditions::default();
+        ai.victory_target = Some(VictoryTarget::Science);
+        let city = plan.target_city.unwrap();
+        let reserved = ai.plan_air_city_assault(&mut g, 0, &plan);
+        assert_eq!(reserved, BTreeSet::from([taker, bomber]));
+        assert_eq!(g.cities[&city].owner, 0);
     }
 
     #[test]

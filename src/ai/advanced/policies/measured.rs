@@ -17,7 +17,6 @@
 use super::deck::{plan_cards, Deck, Outlook};
 use super::*;
 use crate::ai::{measured_worth, DECK_GROWTH_FOOD_SHARE};
-use crate::setup::BaseRuleset;
 
 /// The plan's own yield counts double, and what a treasury holds for less.
 const OWN_YIELD: f64 = 2.0;
@@ -30,7 +29,7 @@ const INFLUENCE: f64 = 1.5;
 impl AdvancedAi {
     /// Measures the cards that `outearns_the_claim` compares.
     pub(super) fn measure_the_league_deck(&self, g: &mut Game, now: &Outlook, deck: &mut Deck) {
-        if g.base_ruleset != BaseRuleset::Bbg {
+        if !g.base_ruleset.uses_bbg() {
             return;
         }
         let mut cards: Vec<Name> = g.players[now.pid]
@@ -45,7 +44,17 @@ impl AdvancedAi {
         let available = g.available_policies(now.pid);
         let asking = deck.cards.iter().map(|card| Name::new(card));
         cards.extend(asking.filter(|card| available.contains(card)));
+        deck.measured = self.worth_beside_the_deck(g, now, &cards);
+    }
 
+    /// What each of `cards` is worth beside the deck held now, the plan's own yield counted
+    /// double.
+    pub(super) fn worth_beside_the_deck(
+        &self,
+        g: &mut Game,
+        now: &Outlook,
+        cards: &[Name],
+    ) -> BTreeMap<Name, f64> {
         let mut worth = self.base.w.clone();
         if self.base.deck_prices_growth {
             worth.pol_growth = worth.pol_food * DECK_GROWTH_FOOD_SHARE;
@@ -65,9 +74,9 @@ impl AdvancedAi {
         }
         // Upkeep counts, or a discount on it would measure as nothing.
         let player_income = self.base.deck_reads_player_income;
-        deck.measured = measured_worth(g, now.pid, &worth, true, player_income, &cards)
+        measured_worth(g, now.pid, &worth, true, player_income, cards)
             .into_iter()
-            .collect();
+            .collect()
     }
 
     /// Whether the seated card is worth more than the plan's card that asks for its seat. A
@@ -79,11 +88,13 @@ impl AdvancedAi {
         card: &str,
         current: Name,
     ) -> bool {
-        let Some(worth) = deck.measured.get(&current) else {
+        let measured = deck.measured_for(current);
+        let Some(worth) = measured.get(&current) else {
             return false;
         };
+        let legacy_claim = current == "gov_classical_republic" && deck.wants(card);
         if deck.protected.contains(current.as_str())
-            || !plan_cards(now.objective).contains(&card)
+            || (!legacy_claim && !plan_cards(now.objective).contains(&card))
             || card.starts_with("future_")
             || card == "integrated_space_cell"
             || deck.is_spoken_for(card)
@@ -94,7 +105,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        let asking = deck.measured.get(&Name::new(card)).copied();
+        let asking = measured.get(&Name::new(card)).copied();
         *worth > asking.unwrap_or(0.0)
     }
 }

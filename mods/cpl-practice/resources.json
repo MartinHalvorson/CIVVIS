@@ -1,0 +1,108 @@
+{
+  "cvs_pomegranates": {
+    "class": "luxury",
+    "frequency": 2,
+    "yields": {
+      "faith": 1,
+      "food": 1
+    },
+    "terrain": [
+      "grassland",
+      "plains"
+    ],
+    "improvement": "plantation",
+    "feature": [
+      "grassland_floodplains",
+      "plains_floodplains"
+    ],
+    "hill_terrain": [
+      "plains"
+    ]
+  },
+  "p0k_maple": {
+    "class": "luxury",
+    "frequency": 2,
+    "yields": {
+      "food": 1,
+      "gold": 1
+    },
+    "terrain": [
+      "grassland",
+      "plains"
+    ],
+    "improvement": "plantation"
+  },
+  "p0k_opal": {
+    "class": "luxury",
+    "frequency": 2,
+    "yields": {
+      "gold": 3
+    },
+    "terrain": [
+      "plains"
+    ],
+    "improvement": "mine",
+    "hill_terrain": [
+      "desert",
+      "plains",
+      "tundra"
+    ]
+  },
+  "p0k_papyrus": {
+    "class": "luxury",
+    "frequency": 2,
+    "yields": {
+      "production": 1,
+      "science": 1
+    },
+    "terrain": [],
+    "improvement": "plantation",
+    "feature": [
+      "floodplains",
+      "grassland_floodplains",
+      "plains_floodplains",
+      "marsh"
+    ]
+  },
+  "p0k_penguins": {
+    "class": "luxury",
+    "frequency": 2,
+    "sea_frequency": 1,
+    "yields": {
+      "food": 1,
+      "science": 1
+    },
+    "terrain": [
+      "coast",
+      "desert",
+      "grassland",
+      "plains",
+      "snow",
+      "tundra"
+    ],
+    "hill_terrain": [
+      "desert",
+      "grassland",
+      "plains",
+      "snow",
+      "tundra"
+    ],
+    "improvement": "camp"
+  },
+  "p0k_plums": {
+    "class": "luxury",
+    "frequency": 2,
+    "yields": {
+      "culture": 1,
+      "food": 1
+    },
+    "terrain": [
+      "grassland",
+      "plains"
+    ],
+    "improvement": "plantation",
+    "hill_terrain": [
+      "grassland"
+    ]
+  }
+}

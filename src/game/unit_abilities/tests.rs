@@ -168,7 +168,7 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     ("dromon", "quadrireme", "units", open, [10.0, 10.0, 10.0, 0.0]),
     ("u_boat", "submarine", "ocean", ocean, [10.0, 10.0, 10.0, 0.0]),
     ("u_boat", "submarine", "coastal water", coastal_water, [0.0; 4]),
-    ("carolean", "pike_and_shot", "2.5 Movement left", some_movement, [6.0; 4]),
+    ("carolean", "pike_and_shot", "2.5 Movement left", some_movement, [7.5; 4]),
     ("carolean", "pike_and_shot", "none left", open, [0.0; 4]),
     ("carolean", "pike_and_shot", "dug in", dug_in, [9.0; 4]),
     ("carolean", "pike_and_shot", "dug in after a step", dug_in_after_a_step, [0.0; 4]),
@@ -391,6 +391,53 @@ fn two_allies(game: &mut Game, _: u32, _: [u32; 2]) {
     allied(game, &[7, 8], game.turn + 1);
 }
 
+#[test]
+fn huszars_follow_living_city_states_in_league_games_and_allies_in_stock() {
+    for (base, per_ally, per_state) in [
+        (BaseRuleset::Civ6, 3.0, 0.0),
+        (BaseRuleset::Bbg, 0.0, 2.0),
+        (BaseRuleset::CplPractice, 0.0, 2.0),
+    ] {
+        let mut game = board_of(5);
+        game.base_ruleset = base;
+        game.rules = crate::rules::Rules::base(base);
+        game.players[0].civ = "Hungary".into();
+        for (minor, name) in [(3, "Kumasi"), (4, "Geneva")] {
+            game.players[minor].is_minor = true;
+            game.players[minor].civ = name.into();
+        }
+        let horse = game.spawn_test_unit("huszar", 0, OURS);
+        let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
+        let archer = game.spawn_test_unit("archer", 1, SHOOTER);
+        let city = game.city_at(CITY).unwrap();
+        let exchanges = |g: &Game| {
+            [
+                g.melee_exchange_strengths(horse, theirs).unwrap().0,
+                g.melee_exchange_strengths(theirs, horse).unwrap().1,
+                g.ranged_strike_strengths(archer, horse, OURS).unwrap().1,
+                g.city_melee_exchange_strengths(horse, city).unwrap().0,
+            ]
+        };
+        let before = exchanges(&game);
+        let check = |g: &Game, bonus: f64| {
+            assert_eq!(g.ability_strength(&g.units[&horse]), bonus, "{base:?}");
+            assert_eq!(exchanges(g), before.map(|s| s + bonus), "{base:?}");
+        };
+        allied(&mut game, &[2], 100);
+        check(&game, per_ally);
+        game.players[0].envoys.extend([(3, 2), (4, 4)]);
+        check(&game, per_ally + per_state);
+        game.players[0].envoys[0].1 = 3;
+        check(&game, per_ally + 2.0 * per_state);
+        game.players[1].envoys.push((3, 3));
+        check(&game, per_ally + per_state);
+        game.players[1].envoys[0].1 = 4;
+        check(&game, per_ally + per_state);
+        game.players[4].alive = false;
+        check(&game, per_ally);
+    }
+}
+
 /// `REQUIREMENT_PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES`: an ally's is a
 /// friend's.
 #[test]
@@ -494,6 +541,8 @@ fn commander(game: &mut Game, leads: Leads, pos: Pos) {
         owner: 0,
         pos,
         leads,
+        unit: None,
+        person: None,
     };
     Arc::make_mut(&mut game.great_commanders).push(commander);
 }
@@ -510,8 +559,80 @@ fn general_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::Land(1), TWO_OFF);
 }
 
+#[test]
+fn league_hetairoi_follow_their_own_general_on_attack_and_defense() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        // Compare the same fights with and without a General behind the unit.
+        // A Horseman has the regular General aura but no Hetairoi ability.
+        let gain = |kind, at| -> Quotes {
+            let read = |with| {
+                quotes_under(crate::rules::Rules::base(base), kind, &|g, _, _| {
+                    g.base_ruleset = base;
+                    if with {
+                        commander(g, Leads::Land(1), at);
+                    }
+                })
+            };
+            let before = read(false);
+            let after = read(true);
+            std::array::from_fn(|i| after[i] - before[i])
+        };
+        for (at, expected) in [(OURS, 5.0), (BESIDE, 5.0), (TWO_OFF, 0.0)] {
+            let heavy = gain("hetairoi", at);
+            let light = gain("horseman", at);
+            let bonus: Quotes = std::array::from_fn(|i| heavy[i] - light[i]);
+            assert_eq!(bonus, [expected; 4], "{base:?} at {at:?}");
+        }
+        let mut g = board_of(3);
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let id = g.spawn_test_unit("hetairoi", 0, OURS);
+        allied(&mut g, &[2], 100);
+        commander(&mut g, Leads::Land(1), OURS);
+        Arc::make_mut(&mut g.great_commanders)[0].owner = 2;
+        commander(&mut g, Leads::EveryLandUnit, OURS);
+        assert_eq!(g.ability_strength(&g.units[&id]), 0.0);
+        commander(&mut g, Leads::Land(2), OURS);
+        commander(&mut g, Leads::Land(3), BESIDE);
+        assert_eq!(g.ability_strength(&g.units[&id]), 5.0);
+    }
+}
+
 fn comandante_on_it(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::EveryLandUnit, OURS);
+}
+
+#[test]
+fn a_league_cossack_keeps_local_strength_when_striking_out_of_its_own_territory() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let outgoing = if rules.uses_bbg() { 5.0 } else { 0.0 };
+        for (place, setup, expected) in [
+            (
+                "inside",
+                own_land_under_it as Setup,
+                [outgoing, 5.0, 5.0, outgoing],
+            ),
+            ("beside", own_land_beside, [5.0; 4]),
+            ("outside", own_land_two_off, [0.0; 4]),
+        ] {
+            let fight = |kind| {
+                quotes_under(crate::rules::Rules::base(rules), kind, &|game, id, foes| {
+                    game.base_ruleset = rules;
+                    setup(game, id, foes);
+                })
+            };
+            let unique = fight("cossack");
+            let plain = fight("cavalry");
+            let more: Quotes = std::array::from_fn(|i| unique[i] - plain[i]);
+            assert_eq!(more, expected, "{rules:?} {place}");
+        }
+    }
 }
 
 #[test]
@@ -735,15 +856,15 @@ fn an_allys_balloon_spots_for_a_siege_gun() {
     assert_eq!(game.unit_attack_range(gun), range + 1);
 }
 
+/// A unit at sea has its era's Strength for its own, and its ability as on land.
 #[test]
-fn a_unit_caught_at_sea_has_no_ability() {
-    for (kind, setup) in [
-        ("sabum_kibittum", horseman as Setup),
-        ("berserker", open),
-        ("carolean", some_movement),
-        ("redcoat", abroad),
-        ("digger", open),
-        ("cossack", own_land),
+fn a_unit_caught_at_sea_keeps_its_ability() {
+    for (kind, setup, gains) in [
+        ("sabum_kibittum", horseman as Setup, 17.0),
+        ("berserker", open, -5.0),
+        ("carolean", some_movement, 7.5),
+        ("redcoat", abroad, 10.0),
+        ("cossack", own_land, 5.0),
     ] {
         let mut game = board();
         let ours = game.spawn_test_unit(kind, 0, OURS);
@@ -759,8 +880,8 @@ fn a_unit_caught_at_sea_has_no_ability() {
         };
         setup(&mut game, ours, [foe, shooter]);
         assert_eq!(
-            game.melee_exchange_strengths(foe, ours).unwrap().1,
-            stock,
+            game.melee_exchange_strengths(foe, ours).unwrap().1 - stock,
+            gains,
             "{kind}"
         );
     }
@@ -890,10 +1011,15 @@ fn a_wounded_samurai_fights_as_a_whole_one() {
     };
     assert_eq!(attack("samurai", 100, None), (48.0, 48.0));
     assert_eq!(attack("samurai", 40, None), (48.0, 48.0));
-    assert_eq!(attack("man_at_arms", 40, None), (39.0, 39.0));
+    let wounds = crate::game::wounded_penalty(40);
+    assert_eq!(
+        attack("man_at_arms", 40, None),
+        (45.0 - wounds, 45.0 - wounds)
+    );
     // National Identity halves the penalty, and there is none to halve.
     let card = Some("national_identity");
-    assert_eq!(attack("man_at_arms", 40, card), (42.0, 42.0));
+    let half = 45.0 - wounds / 2.0;
+    assert_eq!(attack("man_at_arms", 40, card), (half, half));
     assert_eq!(attack("samurai", 40, card), (48.0, 48.0));
 }
 
@@ -943,6 +1069,185 @@ fn impi_and_p51s_learn_faster() {
         let uid = game.spawn_test_unit(kind, 0, OURS);
         assert_eq!(game.modified_xp(uid, 100.0), learns, "{kind}");
         game.remove_unit(uid);
+    }
+}
+
+fn each_league_and_stock(check: impl Fn(&mut Game, bool)) {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = board();
+        game.base_ruleset = rules;
+        game.rules = crate::rules::Rules::base(rules);
+        check(&mut game, rules.uses_bbg());
+    }
+}
+
+#[test]
+fn league_oromo_hills_change_the_allowance_and_fight_but_cost_a_full_step() {
+    each_league_and_stock(|game, league| {
+        game.players[0].civ = "Ethiopia".into();
+        set(game, &[THEIRS], |tile| tile.hills = true);
+        let id = game.spawn_test_unit("oromo_cavalry", 0, OURS);
+        assert_eq!(
+            game.unit_step_cost(id, OURS, THEIRS),
+            if league { 2.0 } else { 1.0 }
+        );
+        assert_eq!(game.unit_max_moves_at(id, OURS), 5.0);
+        assert_eq!(
+            game.unit_max_moves_at(id, THEIRS),
+            if league { 6.0 } else { 5.0 }
+        );
+        let unit = &game.units[&id];
+        assert_eq!(game.ability_ground_strength(unit, OURS), 0.0);
+        assert_eq!(
+            game.ability_ground_strength(unit, THEIRS),
+            if league { 4.0 } else { 0.0 }
+        );
+        // Menelik's old all-unit bonus must not stack with the new Oromo one.
+        assert_eq!(
+            game.rules.abilities.menelik_hills_combat,
+            if league { 0.0 } else { 4.0 }
+        );
+    });
+}
+
+#[test]
+fn league_okihtcitaw_keeps_its_promotion_and_compares_melee_strength_on_both_sides() {
+    each_league_and_stock(|game, league| {
+        let scout = game.spawn_unit("okihtcitaw", 0, OURS);
+        assert!(game.promotion_pending(scout));
+        for (kind, stronger) in [
+            ("okihtcitaw", false),
+            ("archer", false),
+            ("swordsman", true),
+        ] {
+            let foe = game.spawn_test_unit(kind, 1, THEIRS);
+            for attacking in [false, true] {
+                assert_eq!(
+                    game.ability_matchup(&game.units[&scout], &game.units[&foe], attacking),
+                    if league && stronger { 5.0 } else { 0.0 },
+                    "{kind}"
+                );
+            }
+            game.remove_unit(foe);
+        }
+    });
+}
+
+#[test]
+fn league_war_cart_shares_its_allowance_and_singles_out_barbarians() {
+    each_league_and_stock(|game, league| {
+        let cart = game.spawn_unit("war_cart", 0, OURS);
+        let civilian = game.spawn_unit("builder", 0, OURS);
+        let warrior = game.spawn_unit("warrior", 1, THEIRS);
+        let moves = game.unit_max_moves(cart);
+        assert!(moves > game.unit_max_moves(civilian));
+        game.apply(
+            0,
+            &Action::LinkUnits {
+                unit: cart,
+                with: civilian,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            game.unit_max_moves(civilian),
+            if league { moves } else { 2.0 }
+        );
+        for barbarian in [false, true] {
+            game.players[1].is_barbarian = barbarian;
+            for attacking in [false, true] {
+                assert_eq!(
+                    game.ability_matchup(&game.units[&cart], &game.units[&warrior], attacking),
+                    if league && barbarian { 4.0 } else { 0.0 },
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn only_the_league_corsair_can_cross_ocean_without_research() {
+    each_league_and_stock(|game, league| {
+        set(game, &[OURS, THEIRS], |tile| tile.terrain = "coast".into());
+        set(game, &[BESIDE], |tile| tile.terrain = "ocean".into());
+        let corsair = game.spawn_unit("barbary_corsair", 0, OURS);
+        let privateer = game.spawn_unit("privateer", 0, THEIRS);
+        assert!(game.unit_can_traverse(corsair, THEIRS));
+        assert_eq!(game.unit_can_traverse(corsair, BESIDE), league);
+        assert!(!game.unit_can_traverse(privateer, BESIDE));
+    });
+}
+
+#[test]
+fn the_league_raider_replaces_the_courser_and_trades_its_two_bonuses() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = board();
+        game.base_ruleset = rules;
+        game.rules = crate::rules::Rules::base(rules);
+        game.players[0].civ = "Mapuche".into();
+        owning(&mut game, &[OURS]);
+        let league = rules.uses_bbg();
+        let horse = crate::name!("horseman");
+        let courser = crate::name!("courser");
+        let raider = crate::name!("malon_raider");
+        let upgrade = if league { raider } else { courser };
+        assert_eq!(game.player_unit_replacement(0, courser), upgrade);
+        assert_eq!(game.player_unit_replacement(1, courser), courser);
+        assert_eq!(game.unit_upgrade_target(0, horse), None);
+        game.players[0].techs.insert(crate::name!("castles"));
+        assert_eq!(game.unit_upgrade_target(0, horse), Some(upgrade));
+        let id = game.spawn_unit("malon_raider", 0, OURS);
+        assert_eq!(game.promotion_pending(id), league);
+        let unit = &game.units[&id];
+        assert_eq!(
+            game.ability_ground_strength(unit, THEIRS),
+            if league { 0. } else { 5. }
+        );
+        assert_eq!(game.pillage_price(unit), if league { 3. } else { 1. });
+        game.units
+            .get_mut(&id)
+            .unwrap()
+            .promotions
+            .insert(crate::name!("depredation"));
+        assert_eq!(game.pillage_price(&game.units[&id]), 1.);
+    }
+}
+
+#[test]
+fn the_league_raider_is_quicker_on_flat_ground_even_in_woods() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = board();
+        game.base_ruleset = rules;
+        game.rules = crate::rules::Rules::base(rules);
+        game.players[0].civ = "Mapuche".into();
+        let id = game.spawn_unit("malon_raider", 0, OURS);
+        let flat = if rules.uses_bbg() { 6. } else { 4. };
+        let hills = if rules.uses_bbg() { 5. } else { 4. };
+        assert_eq!(game.unit_turn_moves_model(id), flat);
+        set(&mut game, &[OURS], |tile| {
+            tile.feature = Some(crate::name!("forest"))
+        });
+        assert_eq!(game.unit_turn_moves_model(id), flat);
+        set(&mut game, &[OURS], |tile| tile.hills = true);
+        assert_eq!(game.unit_turn_moves_model(id), hills);
+        assert_eq!(game.unit_max_moves_at(id, THEIRS), flat);
+        let plain = game.spawn_unit("courser", 1, THEIRS);
+        assert_eq!(game.unit_turn_moves_model(plain), 5.);
     }
 }
 
@@ -996,6 +1301,9 @@ fn cossacks_and_voi_chien_may_move_after_they_attack() {
 fn a_mamluk_heals_whatever_it_did() {
     for (kind, heals) in [("mamluk", true), ("knight", false)] {
         let mut game = board();
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("iron"), 1.0);
         let ours = game.spawn_test_unit(kind, 0, OURS);
         let unit = game.units.get_mut(&ours).unwrap();
         unit.hp = 50;
@@ -1004,6 +1312,29 @@ fn a_mamluk_heals_whatever_it_did() {
         unit.attacks_left = 0;
         game.begin_turn(0);
         assert_eq!(game.units[&ours].hp > 50, heals, "{kind}");
+    }
+}
+
+#[test]
+fn a_mamluk_still_needs_iron_to_heal() {
+    // Two Mamluks on a Gathering Storm board stayed wounded at zero Iron.
+    // One shared Iron restored both, even the one that moved.
+    let mut game = board();
+    let iron = crate::name!("iron");
+    let resting = game.spawn_test_unit("mamluk", 0, OURS);
+    let moving = game.spawn_test_unit("mamluk", 0, BESIDE);
+    game.units.get_mut(&resting).unwrap().hp = 35;
+    game.units.get_mut(&moving).unwrap().hp = 58;
+    for stock in [0.0, 1.0] {
+        game.players[0].strategic_resources.insert(iron, stock);
+        game.units.get_mut(&resting).unwrap().acted = false;
+        let unit = game.units.get_mut(&moving).unwrap();
+        unit.acted = true;
+        unit.moved = true;
+        game.begin_turn(0);
+        assert_eq!(game.units[&resting].hp > 35, stock > 0.0);
+        assert_eq!(game.units[&moving].hp > 58, stock > 0.0);
+        assert_eq!(game.strategic_stockpile(0, iron), stock);
     }
 }
 

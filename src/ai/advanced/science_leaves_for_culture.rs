@@ -15,15 +15,24 @@
 //! the strategy another Culture one. Waiting for turn 100 gained nothing.
 //! `docs/VICTORY_GENES.md`, section 12, has the tables.
 //!
-//! In a duel it leaves on the same reading, for the victory a stalled conquest
-//! takes there ([`AdvancedAi::stalled_duel_lane`]): Diplomacy where that decides
-//! a duel (67 of 139 won against 37 of 137 that stayed), and Culture with Religion
-//! closed (68 of 149 against 13 of 156). With only Diplomacy closed it stays. Above
-//! Prince it leaves a duel only with Religion closed (94 of 191 against 19 of 223).
+//! In a duel it leaves for the victory a stalled conquest takes there
+//! ([`AdvancedAi::stalled_duel_lane`]). On the same reading for Diplomacy, where
+//! that decides a duel (67 of 139 won against 37 of 137 that stayed). For Culture
+//! with Religion closed, **whatever the standing** (2026-12-26), at every
+//! difficulty: on the same maps that won 175 of 300 duels at Prince against 106 for
+//! a seat that stayed while it led, and 81 of 200 at Emperor against 54. With only
+//! Diplomacy closed it stays.
 //!
 //! Larger tables only at Prince and below: above it Science holds its own there.
-//! With three civilizations it won 85 of 335 against 43 of 368 that stayed. In
-//! teams and on a live board nothing changes.
+//! With three civilizations it won 85 of 335 against 43 of 368 that stayed. With
+//! every victory open and three to six players it leaves for Diplomacy instead
+//! ([`AdvancedAi::a_race_given_up_goes_to_diplomacy`], 2026-12-27): with three,
+//! 100 of 300 maps won against 52 by Culture; with six, 101 of 352 seats against
+//! 53 of 377. In teams and on a live board nothing changes.
+//!
+//! **With six civilizations and Diplomacy closed it stays** (2026-12-27). A Rock
+//! Band's concert pays less since #11413, and Culture decides fewer games: on the
+//! same 300 maps a seat that stayed won 56 and one that left for Culture 46.
 
 use super::*;
 
@@ -44,6 +53,10 @@ impl AdvancedAi {
         }
         let lane = match Self::rivals_without_teams(g, pid) {
             Some(1) => self.stalled_duel_lane(g, pid),
+            Some(2..) if self.a_race_given_up_goes_to_diplomacy(g, pid) => {
+                Some(VictoryTarget::Diplomacy)
+            }
+            Some(5) if !g.victory_conditions.diplomatic => None,
             Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
                 Some(VictoryTarget::Culture)
             }
@@ -57,7 +70,10 @@ impl AdvancedAi {
             return;
         }
         let standing = Self::science_standing(g, pid);
-        if standing.leads_outright() {
+        // Culture wins a duel without Religion before a lead in science does.
+        let duel_for_culture =
+            lane == VictoryTarget::Culture && Self::rivals_without_teams(g, pid) == Some(1);
+        if standing.leads_outright() && !duel_for_culture {
             return;
         }
         think!(self.journal(), Strategy, Strategy,

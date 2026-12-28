@@ -24,6 +24,8 @@ const WORDS: &[(&str, &str)] = &[
     ("hills_move_cost", "Hills do not slow it"),
     ("ignore_terrain_cost", "No ground slows it"),
     ("ignore_shores", "Going to sea and landing cost it no extra Movement"),
+    ("ignore_rivers", "Crossing a river costs it no extra Movement"),
+    ("jong/escort_mobility", "A unit that sails with it goes as far as it does"),
     ("escort_mobility", "A civilian or support unit that moves with it goes as far as it does"),
     ("force_retreat",
      "Pushes back a defender that survives its attack. One with nowhere to go takes more damage"),
@@ -35,8 +37,11 @@ const WORDS: &[(&str, &str)] = &[
     ("gold_on_kill_strength_pct", "Each kill pays Gold equal to {}% of the loser's Combat Strength"),
     ("culture_on_home_continent_kill_strength_pct",
      "Each kill on your Capital's continent pays Culture equal to {}% of the loser's Combat Strength"),
+    ("kill_general_points", "Each kill earns {} Great General points"),
+    ("pillage_cost", "Pillages for 1 Movement, where others pay 3"),
     ("heal_after_action", "Heals every turn, even one it moved or attacked in"),
     ("attack_after_move", "Can attack on a turn it has moved, as other siege units cannot"),
+    ("extra_attacks", "Can attack {} more time each turn"),
     ("move_after_attack", "Can move after it attacks, with the Movement it has left"),
     ("advanced_coastal_raid", "Can raid the coast from the water, pillaging land beside it, at no cost in Movement"),
     ("needs_two_citizens", "Only a city with 2 or more Population can train it"),
@@ -54,7 +59,7 @@ const WORDS: &[(&str, &str)] = &[
 
 /// What the engine gives one unit and no other. The lines with a figure the
 /// rules hold are in [`own_words`].
-fn engine_words(id: &str) -> &'static [&'static str] {
+fn engine_words(id: &str, spec: &UnitSpec) -> &'static [&'static str] {
     match id {
         "settler" => &[
             "Founds a new city, and is used up",
@@ -107,9 +112,24 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         ],
         "military_engineer" => &[
             "A charge can instead add 20% of the cost of an Aqueduct, a Canal, a Dam or a Flood Barrier the city is building",
-            "Once you have Steam Power, it lays railroads for 1 Iron and 1 Coal a tile. That uses no charge",
         ],
         "naturalist" => &["Creates one National Park, and is used up"],
+        "great_general" => &[
+            "Your land units of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
+            "Goes back to your nearest city if an enemy walks onto their tile",
+        ],
+        "comandante_general" => &[
+            "Only Simón Bolívar has them: one joins on the first turn of every era from the Classical on, ten in all",
+            "Your land units have +5 Combat Strength within 2 tiles, which adds to a Great General's",
+            "Retiring them uses their charge, and gives what the unit's panel says",
+            "Goes back to your nearest city if an enemy walks onto their tile",
+        ],
+        "great_admiral" => &[
+            "Your ships of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
+            "Goes back to your nearest city if an enemy sails onto their tile",
+        ],
         "archaeologist" => &[
             "Digs up an Artifact at an Antiquity Site or a Shipwreck, for the museum of the city that trained it",
         ],
@@ -141,7 +161,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         "viking_longship" => &[
             "+1 Movement when it starts its turn on Coast or a Lake",
             "Enemy zones of control do not stop it",
-            "Can raid the coast from the water, pillaging land beside it, for 3 Movement",
+            "Can raid the coast from the water, pillaging land beside it, with 3 Movement left; it then stays where it is that turn",
         ],
         "domrey" => &["Enemy units have to stop when they come beside it, as they do not for other siege units"],
         "janissary" => &["Training it takes 1 Population from a city you founded, if the city has 3 or more"],
@@ -157,12 +177,13 @@ fn engine_words(id: &str) -> &'static [&'static str] {
             "+10 Combat Strength against a unit whose own Combat Strength is higher",
             "+5 Combat Strength when it attacks a city or an Encampment",
         ],
-        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General on the map"],
+        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General"],
         "highlander" => &["+5 Combat Strength when the fight is on Hills or in Woods"],
         "hulche" => &["+5 Combat Strength when it attacks a wounded unit"],
         "huszar" => &["+3 Combat Strength for each alliance you have"],
         "jong" => &["+5 Combat Strength while it escorts another unit"],
         "khevsureti" => &["+7 Combat Strength when the fight is on Hills"],
+        "malon_raider" if spec.replaces.as_deref() == Some("courser") => &["+1 Movement when it starts its turn off Hills"],
         "malon_raider" => &["+5 Combat Strength when the fight is within 4 tiles of your land or an ally's"],
         "mountie" => &[
             "+5 Combat Strength within 2 tiles of a National Park, and 5 more if the park is yours",
@@ -174,11 +195,23 @@ fn engine_words(id: &str) -> &'static [&'static str] {
     }
 }
 
-/// What the engine gives one unit by a figure of `data/abilities.json`.
+/// What the engine gives one unit by a figure in the rules.
 fn own_words(rules: &Rules, id: &str) -> Vec<String> {
     let of = &rules.abilities;
     let strength = |amount: f64, when: &str| format!("{} Combat Strength {when}", signed(amount));
     match id {
+        "military_engineer" => vec![
+            format!(
+                "Lays a road on its tile for a charge, until you have {}",
+                title(&rules.railroad_tech())
+            ),
+            if rules.railroad_iron_only() {
+                "From then on it lays railroads, for 1 Iron a tile. That uses no charge"
+            } else {
+                "From then on it lays railroads, for 1 Iron and 1 Coal a tile. That uses no charge"
+            }
+            .to_string(),
+        ],
         "berserker" => vec![strength(
             of.unit_weak_when_defending,
             "when a melee attack hits it",
@@ -242,7 +275,7 @@ fn own_words(rules: &Rules, id: &str) -> Vec<String> {
 /// civilization has others who train the ordinary one (`LEADER_UNITS`).
 fn leader_of(id: &str) -> Option<&'static str> {
     Some(match id {
-        "rough_rider" => "Teddy Roosevelt",
+        "rough_rider" => "Teddy Roosevelt (Rough Rider)",
         "tagma" => "Basil II",
         "redcoat" => "Victoria",
         "viking_longship" => "Harald Hardrada",
@@ -274,7 +307,7 @@ fn kind_words(rules: &Rules, id: &str, spec: &UnitSpec) -> Vec<String> {
         "naval_raider" => {
             say("Enemies see it only from the next tile, or with a Destroyer, a Scout or a naval raider of their own");
             if spec.effects.get("advanced_coastal_raid").is_none() {
-                say("Can raid the coast from the water, pillaging land beside it, for 3 Movement");
+                say("Can raid the coast from the water, pillaging land beside it, with 3 Movement left; it then stays where it is that turn");
             }
         }
         "air_fighter" => {
@@ -364,7 +397,7 @@ fn robot_words(rules: &Rules) -> Vec<String> {
 
 /// Everything a unit does, one sentence each: its own first.
 fn does(rules: &Rules, id: &str, spec: &UnitSpec) -> Vec<String> {
-    let mut lines: Vec<String> = engine_words(id)
+    let mut lines: Vec<String> = engine_words(id, spec)
         .iter()
         .map(|line| line.to_string())
         .collect();
@@ -393,7 +426,7 @@ fn words_for(id: &str, key: &str) -> Option<&'static str> {
 }
 
 /// Whether nobody but Barbarians ever has it.
-fn is_barbarian(id: &str) -> bool {
+pub(super) fn is_barbarian(id: &str) -> bool {
     id.starts_with("barbarian_")
 }
 
@@ -403,6 +436,12 @@ fn is_barbarian(id: &str) -> bool {
 fn cost(id: &str, spec: &UnitSpec) -> String {
     if is_barbarian(id) {
         return "None: only Barbarians have it".to_string();
+    }
+    if id == "comandante_general" {
+        return "None: one joins with every era".to_string();
+    }
+    if matches!(id, "great_general" | "great_admiral") {
+        return "Great Person points".to_string();
     }
     let faith = spec.class == "religious"
         || matches!(id, "naturalist" | "rock_band" | "warrior_monk" | "nihang");
@@ -479,6 +518,14 @@ pub(super) fn unit_facts(rules: &Rules, id: &str, spec: &UnitSpec) -> Facts {
     for place in spec.requires_building.iter().chain(&spec.requires_district) {
         say("Requires", format!("{} in the city", title(place)));
     }
+    if !spec.requires_any_buildings.is_empty() {
+        let choices = spec
+            .requires_any_buildings
+            .iter()
+            .map(|place| title(place))
+            .collect::<Vec<_>>();
+        say("Requires", format!("{} in the city", choices.join(" or ")));
+    }
     // The dig, the concert and the park have sentences of their own.
     let builds: Vec<String> = spec
         .builds
@@ -518,10 +565,19 @@ pub(super) fn cost_fact(id: &str, spec: &UnitSpec) -> (String, String) {
     ("Cost".to_string(), cost(id, spec))
 }
 
+/// Whether the leader who plays the civilization here trains the unit. America is
+/// Lincoln's, and Rough Riders are one of the two Teddy Roosevelts'.
+pub(super) fn trained_here(id: &str) -> bool {
+    id != "rough_rider"
+}
+
 /// Whose unit it is.
 pub(super) fn owner_words(id: &str, civ: &str) -> String {
     match leader_of(id) {
-        Some(leader) => format!("{civ}. In Civ 6, only under {leader}"),
+        Some(leader) if trained_here(id) => format!("{civ}. In Civ 6, only under {leader}"),
+        Some(leader) => format!(
+            "{civ}. In Civ 6, only under {leader}, so not here, where Abraham Lincoln leads it"
+        ),
         None => civ.to_string(),
     }
 }
@@ -571,6 +627,61 @@ mod tests {
                     .any(|(own, _)| *own == *key || format!("{id}/{own}") == *key)
             });
             assert!(used, "no unit has {key}");
+        }
+    }
+
+    #[test]
+    fn the_engineer_and_research_agree_on_railroad_materials_and_unlock() {
+        use crate::setup::BaseRuleset;
+        for base in [
+            BaseRuleset::Civ6,
+            BaseRuleset::Bbg,
+            BaseRuleset::CplPractice,
+        ] {
+            let rules = Rules::base(base);
+            let lines = does(
+                &rules,
+                "military_engineer",
+                &rules.units["military_engineer"],
+            );
+            let words = super::super::work::tree_words(&rules);
+            let (unlock, other) = if base.uses_bbg() {
+                ("scientific_theory", "steam_power")
+            } else {
+                ("steam_power", "scientific_theory")
+            };
+            assert!(lines.iter().any(|line| line.contains(&title(unlock))));
+            assert!(!words
+                .get(other)
+                .is_some_and(|card| card.values().any(|line| line.contains("railroads"))));
+            let tech = &words[unlock];
+            for card in [lines, tech.values().cloned().collect()] {
+                let cost: Vec<_> = card
+                    .iter()
+                    .filter(|line| line.contains("railroads"))
+                    .collect();
+                assert_eq!(cost.len(), 1);
+                assert!(cost[0].contains("1 Iron"));
+                assert_eq!(cost[0].contains("1 Coal"), !base.uses_bbg());
+            }
+        }
+    }
+
+    #[test]
+    fn the_league_raider_page_drops_stock_pillaging_and_combat() {
+        use crate::setup::BaseRuleset;
+        for base in [
+            BaseRuleset::Civ6,
+            BaseRuleset::Bbg,
+            BaseRuleset::CplPractice,
+        ] {
+            let rules = Rules::base(base);
+            let lines = does(&rules, "malon_raider", &rules.units["malon_raider"]);
+            let shows = |words: &str| lines.iter().any(|line| line.contains(words));
+            assert_eq!(shows("Pillages for 1"), !base.uses_bbg());
+            assert_eq!(shows("+5 Combat Strength"), !base.uses_bbg());
+            assert_eq!(shows("+1 Movement when it starts"), base.uses_bbg());
+            assert_eq!(shows("Starts with a free promotion"), base.uses_bbg());
         }
     }
 
@@ -641,5 +752,11 @@ mod tests {
             "England. In Civ 6, only under Victoria"
         );
         assert_eq!(owner_words("hoplite", "Greece"), "Greece");
+        assert_eq!(
+            owner_words("rough_rider", "America"),
+            "America. In Civ 6, only under Teddy Roosevelt (Rough Rider), so not here, where \
+             Abraham Lincoln leads it"
+        );
+        assert_eq!(Rules::shipped().civs["America"].leader, "Abraham Lincoln");
     }
 }

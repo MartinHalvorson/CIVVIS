@@ -206,10 +206,13 @@ impl AdvancedAi {
         if !self.research_alliance_first {
             return false;
         }
-        let cooling = self
-            .research_alliance_asked
-            .get(&partner)
-            .is_some_and(|asked| g.turn < asked.saturating_add(ALLY_RETRY_TURNS));
+        // `alliance-remembers-the-refusal` keeps its own, finer note of the same ask:
+        // thirty turns for a refusal, five after the ask that only won the friendship.
+        let cooling = !self.alliance_remembers_the_refusal
+            && self
+                .research_alliance_asked
+                .get(&partner)
+                .is_some_and(|asked| g.turn < asked.saturating_add(ALLY_RETRY_TURNS));
         cooling || self.culture_trade_threats(g, pid).contains(&partner)
     }
 

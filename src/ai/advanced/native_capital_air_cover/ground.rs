@@ -15,6 +15,10 @@ fn ground_cover(spec: &crate::rules::UnitSpec) -> bool {
         && spec.anti_air_strength >= MIN_GROUND_AA_STRENGTH
 }
 
+pub(super) fn is_ground_cover_item(g: &Game, item: &Item) -> bool {
+    ground_cover_item(g, item)
+}
+
 fn ground_cover_item(g: &Game, item: &Item) -> bool {
     matches!(item, Item::Unit { unit } if {
         let spec = &g.rules.units[*unit];
@@ -32,12 +36,15 @@ impl AdvancedAi {
         pid: usize,
         host_occupied: impl FnOnce(u32) -> bool,
     ) {
-        self.native_capital_ground_queue_observation =
-            if g.difficulty == "deity" && DangerField::native_duel_city_trade(g, pid) {
-                Self::capital_watch_city(g, pid).map(|cid| (g.turn, cid, host_occupied(cid)))
-            } else {
-                None
-            };
+        self.native_capital_ground_queue_observation = if (self.plays_planning_rules()
+            && pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty())
+            || (g.difficulty == "deity" && DangerField::native_duel_city_trade(g, pid))
+        {
+            Self::capital_watch_city(g, pid).map(|cid| (g.turn, cid, host_occupied(cid)))
+        } else {
+            None
+        };
     }
 
     /// Keep the authoritative queue visible to ordinary scoring as well as
@@ -50,10 +57,15 @@ impl AdvancedAi {
     }
 
     fn wartime_air_cover_capital(&self, g: &Game, pid: usize) -> Option<u32> {
-        if !g.is_at_war(pid, 1) {
-            return None;
+        self.native_capital_bomber_contact_for(g, pid, true)
+    }
+
+    fn ground_cover_turn_cap(&self, g: &Game, base: f64) -> f64 {
+        if self.plays_planning_rules() {
+            base.max(g.game_speed.scale(base))
+        } else {
+            base
         }
-        self.native_capital_bomber_contact(g, pid)
     }
 
     /// An unembarked ground interceptor on one of the tiles a stock AA unit
@@ -133,6 +145,7 @@ impl AdvancedAi {
         }
         let available_income =
             g.players[pid].gold_per_turn - Self::committed_queue_upkeep(g, pid, Some(cid));
+        let max_turns = self.ground_cover_turn_cap(g, MAX_GROUND_COVER_TURNS);
         let offer = g
             .producible_items(pid, cid)
             .into_iter()
@@ -140,13 +153,7 @@ impl AdvancedAi {
                 let Item::Unit { unit } = item else {
                     return None;
                 };
-                let turns = Self::native_capital_ground_cover_turns(
-                    g,
-                    pid,
-                    cid,
-                    &item,
-                    MAX_GROUND_COVER_TURNS,
-                )?;
+                let turns = Self::native_capital_ground_cover_turns(g, pid, cid, &item, max_turns)?;
                 if available_income < Self::item_added_upkeep(g, &item)
                     || !Self::native_capital_interceptor_runway(g, pid, cid, &item, turns, true)
                 {
@@ -196,10 +203,10 @@ impl AdvancedAi {
         {
             return false;
         }
-        Self::native_capital_ground_cover_turns(g, pid, cid, item, MAX_HELD_GROUND_COVER_TURNS)
-            .is_some_and(|turns| {
-                Self::native_capital_interceptor_runway(g, pid, cid, item, turns, false)
-            })
+        let max_turns = self.ground_cover_turn_cap(g, MAX_HELD_GROUND_COVER_TURNS);
+        Self::native_capital_ground_cover_turns(g, pid, cid, item, max_turns).is_some_and(|turns| {
+            Self::native_capital_interceptor_runway(g, pid, cid, item, turns, false)
+        })
     }
 
     pub(in crate::ai::advanced) fn expedite_held_native_capital_ground_cover(

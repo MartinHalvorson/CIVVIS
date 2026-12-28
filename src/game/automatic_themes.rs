@@ -37,19 +37,22 @@ fn takes(slot: &str, work: &str) -> bool {
     }
 }
 
-/// A work's Culture and Faith before anything scales them.
-pub(super) fn printed_yields(piece: &GreatWorkPiece) -> (f64, f64) {
-    match piece.kind.as_str() {
-        "writing" if piece.doubles_tourism => (4.0, 0.0),
-        "writing" => (2.0, 0.0),
-        "art" | "religious_art" | "artifact" => (3.0, 0.0),
-        "music" => (4.0, 0.0),
-        "relic" => (0.0, 4.0),
-        _ => (0.0, 0.0),
-    }
-}
-
 impl Game {
+    /// Values for a themed piece before the Governor and the city's modifiers.
+    pub(super) fn printed_yields(&self, piece: &GreatWorkPiece) -> (f64, f64) {
+        if piece.kind == "writing"
+            && piece.doubles_tourism
+            && self.rules.parameters.great_work_rates.is_none()
+        {
+            return (4.0, 0.0);
+        }
+        if piece.kind == "any" {
+            return (0.0, 0.0);
+        }
+        let rate = self.rules.parameters.great_work(&piece.kind);
+        (rate.culture, rate.faith)
+    }
+
     /// Whether `pid`'s halls theme themselves. Kristina is Sweden's one leader,
     /// so her trait goes with the civilization's.
     pub(super) fn themes_its_own_halls(&self, pid: usize) -> bool {
@@ -68,7 +71,36 @@ impl Game {
         pieces: &[GreatWorkPiece],
     ) -> AutomaticThemes {
         let mut themes = AutomaticThemes::default();
-        if pieces.len() < 2 || !self.themes_its_own_halls(city.owner) {
+        if pieces.len() < 2 {
+            return themes;
+        }
+        if !self.themes_its_own_halls(city.owner) {
+            // The Austrian hall takes any three works by distinct creators.
+            // Preserve observed slots when the host provides them.
+            let hall = crate::name!("coffee_house");
+            if pieces.len() >= 3
+                && self.expanded_leader_is(city.owner, "LEADER_MER_MARIA_THERESA")
+                && self.city_has_active_building_family(city, hall)
+            {
+                let host_says = pieces.iter().any(|piece| piece.kept_in.is_some());
+                let mut authors = Vec::new();
+                themes.holds = vec![false; pieces.len()];
+                for (slot, piece) in pieces.iter().enumerate() {
+                    if (!host_says || piece.kept_in == Some(hall))
+                        && takes("any", &piece.kind)
+                        && !piece.creator.is_empty()
+                        && !authors.contains(&piece.creator.as_str())
+                    {
+                        authors.push(piece.creator.as_str());
+                        themes.holds[slot] = true;
+                        if authors.len() == 3 {
+                            themes.halls.push(hall);
+                            return themes;
+                        }
+                    }
+                }
+                return AutomaticThemes::default();
+            }
             return themes;
         }
         let buildings = city

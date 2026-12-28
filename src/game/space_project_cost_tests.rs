@@ -52,6 +52,58 @@ fn the_setting_survives_a_save_and_is_absent_unset() {
         .contains("ai_space_project_cost_pct"));
 }
 
+/// Rivals dealt unlike pay each their own price for each project, the same in the
+/// game, in the view they plan on and after a save; an exempt seat pays the
+/// ordinary one.
+#[test]
+fn unlike_rivals_pay_their_own_price_for_each_project() {
+    let launches = crate::rules::space_race::SPACE_RACE;
+    let game = |seed: u64| {
+        let mut g = Game::new_full(6, 40, 24, 4_291, 300, 0, false);
+        g.handicap_exempt.insert(0);
+        g.ai_space_project_cost_pct = Some(400);
+        g.ai_yield_curve = Some(super::RivalYieldCurve::of_rhai().with_unlike_rivals(seed));
+        g
+    };
+    let prices = |g: &Game, pid: usize| launches.map(|p| g.space_project_cost_scale(pid, p));
+    let g = game(983_000_000);
+    assert_eq!(prices(&g, 0), [1.0; 4], "the measured seat");
+    let all: Vec<f64> = (1..6).flat_map(|pid| prices(&g, pid)).collect();
+    assert!(
+        all.iter().all(|price| (1.5..=10.3).contains(price)),
+        "{all:?}"
+    );
+    assert!(
+        (1..6).any(|pid| prices(&g, pid) != prices(&g, 1)),
+        "alike rivals"
+    );
+    assert!(
+        (1..6).any(|pid| prices(&g, pid)[0] != prices(&g, pid)[1]),
+        "alike projects"
+    );
+    assert_ne!(prices(&g, 1), prices(&game(983_000_001), 1), "alike games");
+    let view = g.player_decision_view(1);
+    assert_eq!(
+        prices(&view, 1),
+        prices(&g, 1),
+        "a rival plans with what it pays"
+    );
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(prices(&restored, 3), prices(&g, 3));
+    // Over many games the middle price is the one the field is set.
+    let mut g = g;
+    let mut below = 0;
+    for seed in 0..200 {
+        g.ai_yield_curve = Some(super::RivalYieldCurve::of_rhai().with_unlike_rivals(seed));
+        let dealt = (1..6).flat_map(|pid| prices(&g, pid));
+        below += dealt.filter(|&price| price < 4.0).count();
+    }
+    assert!(
+        (1_800..=2_200).contains(&below),
+        "{below} of 4,000 below the middle"
+    );
+}
+
 /// `ai_late_science_pct`: from the late mark the rival's Science bonus is
 /// rescaled so its Science is that share; before it, and for an exempt seat,
 /// nothing changes.

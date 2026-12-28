@@ -46,10 +46,10 @@
 //! cost sat in the march to the defence, which this version releases.
 use super::battle_planner::{DangerField, STRUCTURE_SOURCE};
 use super::{AdvancedAi, ForceRole};
+use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use crate::Pos;
-use std::collections::HashMap;
 
 impl AdvancedAi {
     /// Our land siege guns with movement left, each with the tiles it can
@@ -121,14 +121,14 @@ impl AdvancedAi {
             let hp = f64::from(unit.hp);
             let mut tiles = vec![unit.pos];
             tiles.extend(g.reachable(uid));
-            let lethal: HashMap<Pos, f64> = tiles
+            let lethal: FastMap<Pos, f64> = tiles
                 .into_iter()
                 .filter_map(|tile| {
                     let blow = field
                         .contributions(tile, uid)
                         .iter()
                         .filter(|(source, _)| source.is_some_and(|id| id & STRUCTURE_SOURCE == 0))
-                        .map(|(_, blow)| (blow * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0))
+                        .map(|(_, blow)| (blow * g.combat_roll_max()).ceil().min(100.0))
                         .fold(0.0, f64::max);
                     (blow >= hp).then_some((tile, blow))
                 })
@@ -150,7 +150,7 @@ impl AdvancedAi {
             let hp = f64::from(unit.hp);
             let mut tiles = vec![unit.pos];
             tiles.extend(g.reachable(uid));
-            let mut lethal: HashMap<Pos, Vec<(u32, f64)>> = HashMap::new();
+            let mut lethal: FastMap<Pos, Vec<(u32, f64)>> = FastMap::default();
             for tile in tiles {
                 if !field.reaches_tile(tile) {
                     continue;
@@ -160,7 +160,7 @@ impl AdvancedAi {
                     .iter()
                     .filter_map(|(source, blow)| {
                         let id = (*source).filter(|id| id & STRUCTURE_SOURCE == 0)?;
-                        let upper = (blow * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0);
+                        let upper = (blow * g.combat_roll_max()).ceil().min(100.0);
                         (upper >= hp).then_some((id, upper))
                     })
                     .collect();

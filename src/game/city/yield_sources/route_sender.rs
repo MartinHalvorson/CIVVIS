@@ -1,8 +1,9 @@
 //! What a Trade Route pays the city that sends it.
 
 use super::*;
+use crate::game::modifiers::CardEffects;
 use crate::game::trade_routes::TradingPostRouteCtx;
-use std::cell::{Cell, OnceCell};
+use std::cell::OnceCell;
 
 /// What a policy card can add to a route its player sends. Each is one effect in
 /// `data/policies.json`.
@@ -115,7 +116,7 @@ struct RouteSender<'a> {
     owner: usize,
     /// The city-states whose own bonus the owner has, as `CS_BONUS_*`.
     suzerain_of: u16,
-    cards: [Cell<Option<f64>>; RouteCard::COUNT],
+    cards: CardEffects<'a, { RouteCard::COUNT }>,
     posts: OnceCell<TradingPostRouteCtx>,
     government: OnceCell<crate::rules::GovEffects>,
     everywhere: OnceCell<Yields>,
@@ -127,6 +128,7 @@ struct RouteSender<'a> {
 /// What the sending city adds to each of its routes to another player.
 struct Abroad {
     gold: f64,
+    faith: f64,
     production: f64,
     gold_per_specialty_district: f64,
     gold_per_luxury: f64,
@@ -159,45 +161,24 @@ impl Game {
             _ => Yields::default(),
         }
     }
-
-    /// What the player's cards add to a route, read off a table by [`RouteCard`]. `None` when
-    /// something else may add to them, or when the reads are being written down.
-    fn route_card_sums(&self, pid: usize) -> Option<[f64; RouteCard::COUNT]> {
-        let player = &self.players[pid];
-        if !player.attached_modifiers.is_empty() || self.query_memo.policy_reads_on.get() {
-            return None;
-        }
-        let mut sums = [0.0; RouteCard::COUNT];
-        let table = BuildingYieldTable::get(&self.rules);
-        if player.anarchy_turns == 0 && table.policy_trade_bloom != 0 {
-            for row in player
-                .policies
-                .iter()
-                .filter_map(|&card| table.policy_trade_row(card))
-            {
-                for (sum, adds) in sums.iter_mut().zip(row) {
-                    *sum += adds;
-                }
-            }
-        }
-        Some(sums)
-    }
 }
 
 impl<'a> RouteSender<'a> {
     fn new(game: &'a Game, city: &'a City, cs_mask: Option<u16>) -> Self {
         let owner = city.owner;
-        let wanted = CS_BONUS_CHINGUETTI | CS_BONUS_HUNZA | CS_BONUS_KUMASI | CS_BONUS_VENICE;
-        let cards = match game.route_card_sums(owner) {
-            Some(sums) => sums.map(|sum| Cell::new(Some(sum))),
-            None => [const { Cell::new(None) }; RouteCard::COUNT],
-        };
+        let wanted = CS_BONUS_CHINGUETTI
+            | CS_BONUS_HUNZA
+            | CS_BONUS_KUMASI
+            | CS_BONUS_VENICE
+            | CS_BONUS_MOGADISHU
+            | CS_BONUS_SINGAPORE;
+        let route_cards = &BuildingYieldTables::get(&game.rules).route_cards;
         Self {
             game,
             city,
             owner,
             suzerain_of: cs_mask.unwrap_or_else(|| game.city_yield_cs_bonus_mask(owner, wanted)),
-            cards,
+            cards: game.card_effects(owner, route_cards),
             posts: OnceCell::new(),
             government: OnceCell::new(),
             everywhere: OnceCell::new(),
@@ -223,7 +204,7 @@ impl<'a> RouteSender<'a> {
             .get_or_init(|| game.trading_post_route_ctx(owner));
         route.gold += game.trading_post_route_gold_with_ctx(owner, self.city, dest, *posts);
         if self.suzerain_of & CS_BONUS_HUNZA != 0 {
-            route.gold += (game.wdist(self.city.pos, dest.pos) / 5) as f64;
+            route.gold += (game.route_length(owner, self.city, dest) / 5) as f64;
         }
         route.add(*self.everywhere.get_or_init(|| self.adds_everywhere()));
         if domestic {
@@ -236,6 +217,7 @@ impl<'a> RouteSender<'a> {
             let government = self.government();
             route.food += government.allied_suzerain_trade_food;
             route.production += government.allied_suzerain_trade_production;
+            route.gold += government.allied_suzerain_trade_gold;
             // Wisselbanken is Democracy's policy twin at half rate: it
             // ships the same eight rows, ORIGIN and DESTINATION halves
             // of _FOR_ALLY_ROUTE and _FOR_SUZERAIN_ROUTE. This is the
@@ -247,12 +229,7 @@ impl<'a> RouteSender<'a> {
     }
 
     fn card(&self, card: RouteCard) -> f64 {
-        let known = &self.cards[card as usize];
-        known.get().unwrap_or_else(|| {
-            let adds = self.game.policy_effect(self.owner, card.effect());
-            known.set(Some(adds));
-            adds
-        })
+        self.cards.at(card as usize)
     }
 
     fn government(&self) -> &crate::rules::GovEffects {
@@ -281,8 +258,11 @@ impl<'a> RouteSender<'a> {
             ..Yields::default()
         };
         if self.suzerain_of & CS_BONUS_CHINGUETTI != 0 {
-            let founded = game.players[self.owner].religion.as_deref();
-            if let Some(religion) = founded.or_else(|| game.city_religion(city)) {
+            // The religion founded, or else the one of most of the empire's cities
+            // (`GameCore_XP2.dll` 0xa4e9c4), whatever this city itself follows.
+            if game.base_ruleset.uses_bbg() {
+                adds.faith += 4.0;
+            } else if let Some(religion) = game.religion_or_majority_of(self.owner) {
                 adds.faith += game.religious_followers_in_city(city, religion);
             }
         }
@@ -318,6 +298,7 @@ impl<'a> RouteSender<'a> {
         let abroad = self.abroad.get_or_init(|| self.adds_abroad());
         route.gold += game.route_way_gold(self.city.id, dest);
         route.gold += abroad.gold;
+        route.faith += abroad.faith;
         route.production += abroad.production;
         // E-Commerce pays only on international routes.
         route.gold += self.card(RouteCard::InternationalGold);
@@ -330,27 +311,25 @@ impl<'a> RouteSender<'a> {
         // is worth what the far city actually owns.
         let mut per_luxury = self.card(RouteCard::InternationalLuxuryGold) + abroad.gold_per_luxury;
         if self.suzerain_of & CS_BONUS_VENICE != 0 {
-            per_luxury += 1.0;
+            per_luxury += if game.base_ruleset.uses_bbg() {
+                2.0
+            } else {
+                1.0
+            };
         }
         if per_luxury != 0.0 {
-            route.gold += per_luxury * self.resources(dest, "luxury", i32::MAX);
+            route.gold += per_luxury * game.route_resources(dest, "luxury");
         }
         let per_strategic = self.card(RouteCard::InternationalStrategicGold);
         if per_strategic != 0.0 {
-            route.gold += per_strategic * self.resources(dest, "strategic", i32::MAX);
+            route.gold += per_strategic * game.route_resources(dest, "strategic");
         }
         if abroad.gold_per_specialty_district != 0.0 {
             let districts = game.city_specialty_district_count(dest) as f64;
             route.gold += abroad.gold_per_specialty_district * districts;
         }
         if let Some(alliance) = game.alliance_with(owner, dest.owner) {
-            match alliance.kind.as_str() {
-                "research" => route.science += 2.0,
-                "cultural" => route.culture += 2.0,
-                "economic" => route.gold += 4.0,
-                "religious" => route.faith += 2.0,
-                _ => {}
-            }
+            route.add(alliance.route_yields());
         }
         route.production += game.emergency_route_production(owner, dest.owner);
         if game.players[dest.owner].is_city_state() {
@@ -378,12 +357,25 @@ impl<'a> RouteSender<'a> {
         // SPECIALTY DISTRICT in the destination, international routes
         // only — not a flat 3 on every route.
         let reformed = game.dedication_active(self.owner, "reform_the_coinage");
+        let (gold, faith) = game.trading_dome_origin_yields(city);
+        // In BBG, Singapore attaches to each international route, including
+        // two routes to the same player. Stock counts distinct major partners.
+        let bbg_bonus = |mask| {
+            if game.base_ruleset.uses_bbg() && self.suzerain_of & mask != 0 {
+                2.0
+            } else {
+                0.0
+            }
+        };
         Abroad {
-            gold: game.trading_dome_origin_route_gold_for_city(city)
+            gold: gold
                 + game.origin_land_route_gold(city)
-                + self.religious_community_gold(),
+                + self.religious_community_gold()
+                + bbg_bonus(CS_BONUS_MOGADISHU),
+            faith,
             production: game
-                .city_building_effect(city, crate::name!("international_route_production")),
+                .city_building_effect(city, crate::name!("international_route_production"))
+                + bbg_bonus(CS_BONUS_SINGAPORE),
             gold_per_specialty_district: if reformed { 3.0 } else { 0.0 },
             gold_per_luxury,
         }
@@ -414,13 +406,14 @@ impl<'a> RouteSender<'a> {
         let (game, city) = (self.game, self.city);
         let counters = &game.players[self.owner].counters;
         let emergency = counters.get("emergency_city_state_route_gold");
+        let fadlan = counters.get("great_person:city_state_route_faith");
         let mut adds = Yields {
             food: self.card(RouteCard::CityStateFood),
             production: self.card(RouteCard::CityStateProduction),
             gold: self.card(RouteCard::CityStateGold) + emergency.copied().unwrap_or(0) as f64,
             science: self.card(RouteCard::CityStateScience),
             culture: self.card(RouteCard::CityStateCulture),
-            faith: self.card(RouteCard::CityStateFaith),
+            faith: self.card(RouteCard::CityStateFaith) + fadlan.copied().unwrap_or(0) as f64,
         };
         if self.suzerain_of & CS_BONUS_KUMASI != 0 {
             let active = city.districts.iter().filter(|(district, position)| {
@@ -428,7 +421,11 @@ impl<'a> RouteSender<'a> {
                     && game.district_is_active(city, district, **position)
             });
             let districts = active.count() as f64;
-            adds.culture += 2.0 * districts;
+            adds.culture += if game.base_ruleset.uses_bbg() {
+                2.0 + districts
+            } else {
+                2.0 * districts
+            };
             adds.gold += districts;
         }
         adds
@@ -442,6 +439,7 @@ impl<'a> RouteSender<'a> {
         let effects = &self.game.rules.wonders[sankore].effects;
         let of = |effect| effects.get_name(effect).unwrap_or(0.0);
         if domestic {
+            route.science += of(crate::name!("domestic_route_city_science"));
             route.faith += of(crate::name!("domestic_route_city_faith"));
         } else {
             route.science += of(crate::name!("incoming_foreign_route_science"));

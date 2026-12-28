@@ -24,7 +24,7 @@ pub(super) enum LeaderCombat {
     Trieu,
     /// Lady Six Sky: +5 within 6 tiles of the Capital.
     SixSky,
-    /// Ambiorix: +2 for each unit beside it that can fight.
+    /// Ambiorix: +2 for each unit beside it that can fight, whosever it is.
     Ambiorix,
     /// Hojo Tokimune: +5 on land beside the Coast, and for ships on it.
     Hojo,
@@ -117,7 +117,9 @@ impl Game {
             Some(row) => self.leader_row_unit_strength(row, u),
         };
         row + self.leader_war_strength(u.owner)
+            + self.expanded_strength(u)
             + self.emancipated_strength(u)
+            + self.caesar_promotion_strength(u)
             + self.gilgamesh_alliance_strength(u.owner)
     }
 
@@ -152,7 +154,8 @@ impl Game {
                     _ => self.league_reaches_a_monk(u),
                 } =>
             {
-                self.rules.abilities.ambiorix_neighbor_combat * self.fighters_beside(u) as f64
+                let beside = self.beside(u, false, |other| self.can_fight(other));
+                self.rules.abilities.ambiorix_neighbor_combat * beside as f64
             }
             LeaderCombat::Gorgo if self.reaches(Reach::Trait, u) => self.players[u.owner]
                 .policies
@@ -184,8 +187,10 @@ impl Game {
                 Some(row) => self.leader_row_ground_strength(row, u, ground),
             }
             + self.ability_ground_strength(u, ground)
+            + self.grenzer_strength(u, ground)
             + self.wonder_ground_strength(u, ground)
             + self.home_ground_cards(u, ground)
+            + self.government_ground_strength(u, ground)
     }
 
     #[cold]
@@ -217,7 +222,6 @@ impl Game {
             LeaderCombat::Hojo
                 if (self.reaches(Reach::OlderTrait, u) || self.league_reaches_a_monk(u))
                     && self.rules.units[u.kind].domain.as_deref() != Some("air")
-                    && !(ground == u.pos && self.is_embarked(u))
                     && self.on_the_coast(ground, tile) =>
             {
                 self.rules.abilities.hojo_tokimune_combat_bonus
@@ -239,22 +243,7 @@ impl Game {
     pub(super) fn on_the_coast(&self, pos: Pos, tile: &Tile) -> bool {
         matches!(tile.terrain.as_str(), "coast" | "lake")
             || (!self.rules.is_water(tile)
-                && self
-                    .nbrs(pos)
-                    .into_iter()
-                    .filter_map(|pos| self.map.get(pos))
-                    .any(|tile| tile.terrain == "coast"))
-    }
-
-    fn fighters_beside(&self, u: &Unit) -> usize {
-        self.nbrs(u.pos)
-            .into_iter()
-            .flat_map(|pos| self.unit_ids_at(pos))
-            .filter(|id| {
-                let other = &self.units[id];
-                other.owner == u.owner && self.rules.units[other.kind].class == "military"
-            })
-            .count()
+                && self.plot_borders(pos, |tile| self.makes_a_coast(tile)))
     }
 
     /// What `owner`'s units have of its leader's trait against anything of
@@ -334,13 +323,10 @@ impl Game {
     /// Religion agree, where either reading alone has 35 or 31 wrong. No log
     /// says which comes first when a player has both.
     pub(super) fn of_another_religion(&self, owner: usize, opponent: usize) -> bool {
-        let of = |player: usize| {
-            self.players[player]
-                .religion
-                .as_deref()
-                .or_else(|| self.majority_religion_of(player))
-        };
-        of(owner).is_some_and(|ours| of(opponent).is_some_and(|theirs| ours != theirs))
+        self.religion_or_majority_of(owner).is_some_and(|ours| {
+            self.religion_or_majority_of(opponent)
+                .is_some_and(|theirs| ours != theirs)
+        })
     }
 
     /// What `owner`'s units have of its leader's trait against this very unit.
@@ -380,6 +366,11 @@ impl Game {
             _ => 0.0,
         };
         own + self.enkidu_strength(u.owner, opponent.owner)
+            + if attacking {
+                self.olympias_attack(u)
+            } else {
+                0.0
+            }
     }
 
     /// `CLASS_UNIQUE_UNIT`: a civilization's own, Lahore's, and the two that only

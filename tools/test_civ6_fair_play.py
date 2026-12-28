@@ -84,6 +84,39 @@ class FairPlay(unittest.TestCase):
         self.assertGreater(len(re.findall(r"\bRequest\w*\(", agent)), 50)
         self.assertIn("PlayersVisibility[pid]", agent)
 
+    def test_the_agent_exports_no_private_rival_state(self):
+        # Civ VI's UI shows foreign tech/civic totals and age icons, never
+        # individual foreign tech/civic names, numeric foreign Era Score,
+        # foreign-to-foreign trade routes, or fogged rival food/production/unit
+        # counts (WorldRankings.lua:55,1104; ActionPanel_Expansion1.lua:45;
+        # TradeOverview.lua:70,157-160; DiplomacyRibbon.lua:519-540;
+        # ReportScreen.lua:206-241).
+        agent = code(MOD / "CivvisControlAgent.lua")
+        record = re.search(r"rivals\[#rivals \+ 1\] = \{(.*?)\n\t\t\t\};", agent, re.S)
+        self.assertIsNotNone(record, "rival export record moved")
+        body = record.group(1)
+        for hidden in ("tech_names", "civic_names", "era_score", "trade_routes"):
+            self.assertNotRegex(body, rf"\b{hidden}\s*=",
+                                f"rivals[] exports private rival field {hidden}")
+        self.assertNotIn("GetPlayerCurrentScore(otherId)", agent)
+        pub = re.search(
+            r"local function publicEmpireStats\(subject, suzerainCounts\)(.*?)\n\tend\n",
+            agent,
+            re.S,
+        )
+        self.assertIsNotNone(pub, "publicEmpireStats moved")
+        pub_body = pub.group(1)
+        self.assertIn("local isOwn = (pid ~= nil and subjectId >= 0 and subjectId == pid);", pub_body)
+        self.assertIn("food = isOwn and -1 or nil, production = isOwn and -1 or nil,", pub_body)
+        self.assertIn("unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,", pub_body)
+        self.assertIn("local roster = isOwn and try(function()", pub_body)
+        # The Gathering Storm TopPanel.lua:405-422 and CityBannerManager.lua:509-524
+        # restrict the inventory to its owner. The Lua test also counts API calls.
+        for field in ("nuclear_devices", "thermonuclear_devices"):
+            self.assertIn(f"{field} = isOwn and -1 or nil,", pub_body)
+            self.assertNotRegex(body, rf"\b{field}\s*=")
+        self.assertRegex(pub_body, r"if isOwn then\s+local weapons = try\(function\(\) return subject:GetWMDs\(\)")
+
     def test_the_mod_as_written_runs_no_gameplay_script(self):
         tree = ElementTree.parse(MOD / "CivvisControl.modinfo")
         self.assertEqual(tree.findall(".//AddGameplayScripts"), [])
@@ -102,14 +135,27 @@ class FairPlay(unittest.TestCase):
         # allies see test_rivals_become_friends_only_as_a_person_could.
         self.assertEqual(sorted(set(CHANGES.findall(turns))),
                          ["PlayerManager.SetLocalObserverTo", "PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
-                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship"])
+                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship", "player:SetProperty",
+                          "unit:SetProperty"])
+        # Save only the rival's plan and the named Merchant's assignment. No bonuses,
+        # resources, visibility or game rules belong in the handoff.
+        self.assertEqual(re.findall(r"player:SetProperty\(([^)]*)\)", turns),
+                         ['"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
+        self.assertEqual(re.findall(r"unit:SetProperty\(([^)]*)\)", turns),
+                         ['"CivvisCorporation1", job'])
+        self.assertIn('if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end '
+                      'local gp = unit:GetGreatPerson(); local job = gp and open.corporations[gp:GetIndividual()]; '
+                      'if job then unit:SetProperty("CivvisCorporation1", job); end', " ".join(turns.split()))
         self.assertEqual(re.findall(r"PlayerManager\.SetLocalObserverTo\(([^)]*)\)", turns), ["open.person"])
 
     def test_a_rival_declares_only_a_war_the_game_allows(self):
         turns = code(MOD / "CivvisSolo.lua")
         self.assertEqual(turns.count("DeclareWarOn("), 2, "the question and the declaration")
-        self.assertIn("if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then "
-                      "diplomacy:DeclareWarOn(order.Target, war, true)", turns)
+        # Check the same target and cause the game will receive. The bare
+        # target check can reject a legal Formal War after denouncement.
+        self.assertIn("local target = order.Target;", turns)
+        self.assertIn("if war ~= nil and diplomacy:CanDeclareWarOn(target, war, true) == true then "
+                      "diplomacy:DeclareWarOn(target, war, true); end", " ".join(turns.split()))
 
     def test_a_rival_makes_a_deal_alone_only_with_a_rival_whose_engine_agreed(self):
         # ACCEPTED settles a deal whatever the other side says, so it answers the mailbox
@@ -139,7 +185,12 @@ class FairPlay(unittest.TestCase):
         self.assertRegex(seat[refused:seat.index("SendAction(")],
                          r"return false;\s+end\s+local function send\(\)\s+CivvisSolo\.shipped\.DiplomacyManager\.$")
         self.assertEqual(re.findall(r'CivvisSolo\.act\((?:to|\w+), (?:kind|"\w+"), "(\w+)"\)', seat),
-                         ["DIPLOACTION_DENOUNCE"])
+                         ["DIPLOACTION_DENOUNCE", "DIPLOACTION_DIPLOMATIC_DELEGATION",
+                          "DIPLOACTION_RESIDENT_EMBASSY"])
+        # Delegations and embassies sent via SendAction go only to another CIVVIS
+        # rival, never bypassing the human player's accept/refuse screen.
+        self.assertIn('if kind == "DIPLOMATIC_DELEGATION" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then', seat)
+        self.assertIn('if kind == "RESIDENT_EMBASSY" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then', seat)
 
     def test_rivals_become_friends_only_as_a_person_could(self):
         # The other engine has said yes, and the game offers it (an alliance takes a
@@ -217,8 +268,14 @@ class FairPlay(unittest.TestCase):
         build = re.search(r"    pub fn build\(&self\) -> Box<dyn Ai \+ Send> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(build, "PlayerStrategy::build moved")
         made = re.findall(r"Box::new\((.*?)\)\s*[,\n]", build.group(1))
-        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "seated(ai)"],
-                         "a roster row is built some other way; say how it reads the board")
+        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "ai"],
+                         "check how this roster row reads the board")
+        # The table and the Workshop both call Named::planner, which seats
+        # the agent through fog. Neither route should change it afterwards.
+        self.assertRegex(build.group(1), r"let ai = named\s*\.planner\(\)\s*\.unwrap_or_else\([^;]+\);\s*Box::new\(ai\)")
+        workshop = re.search(r"pub fn planner_named\([^\n]+\{\n(.*?)\n\}\n", roster, re.S)
+        self.assertIsNotNone(workshop, "planner_named moved")
+        self.assertIn("Ok((named.planner()?, named.written()))", workshop.group(1))
         planner = re.search(r"    fn planner\(&self\) -> Result<AdvancedAi, String> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(planner, "Named::planner moved")
         self.assertIn("Ok(seated(ai))", planner.group(1))

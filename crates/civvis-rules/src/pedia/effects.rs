@@ -20,6 +20,7 @@ const WORDS: &[(&str, &str)] = &[
     ("free_trader", "A free Trader"),
     ("free_great_prophet", "A free Great Prophet, or an Apostle if you already have a religion"),
     ("apostles", "{} free Apostle{s}"),
+    ("missionaries", "{} free Missionar{ies}"),
     ("gurus", "{} free Guru{s}"),
     ("free_warrior_monks", "{} free Warrior Monk{s}"),
     ("free_archers", "{} free Archer{s}"),
@@ -87,7 +88,7 @@ const WORDS: &[(&str, &str)] = &[
     ("production_equal_industrial_adjacency", "Production equal to the Industrial Zone's adjacency bonus"),
     ("mountain_commercial_industrial_theater_adjacency",
      "Mountains give an adjacency bonus to your Commercial Hubs, Industrial Zones and Theater Squares"),
-    ("holy_site_woods_adjacency", "The Holy Site gets a bigger adjacency bonus from Woods"),
+    ("holy_site_woods_adjacency", "+{} more Faith for the Holy Site from each Woods beside it"),
     ("capture_city_production_pct",
      "+{}% Production in all your cities for {capture_city_duration} turns after you capture a city"),
     ("capture_city_duration", ""),
@@ -103,7 +104,7 @@ const WORDS: &[(&str, &str)] = &[
      "+{} Gold on each Trade Route from this city to another civilization for every Luxury there"),
     // Resources and Power.
     ("iron_per_turn", "+{} Iron a turn"),
-    ("strategic_resource_accumulation", "+{} a turn of each Strategic resource this city has improved"),
+    ("strategic_resource_accumulation", "Every source of a Strategic resource in this city gives {} more a turn for each different kind the city has improved"),
     ("strategic_stockpile", "Room to store {} more of each Strategic resource (at Standard speed)"),
     ("product_slots", "{} slots for Products, in the Monopolies and Corporations mode"),
     ("coal_per_power", "1 Coal makes {power_generated} Power for cities within {regional_range} tiles that need it"),
@@ -111,7 +112,7 @@ const WORDS: &[(&str, &str)] = &[
     ("uranium_per_power",
      "1 Uranium makes {power_generated} Power for cities within {regional_range} tiles that need it"),
     ("power_generated", ""),
-    ("co2_per_power", "{} CO2 for each Power it makes"),
+    ("co2_per_power", "{} CO₂ for each Power it makes"),
     ("reactor_accident_risk", "An aging reactor can have a nuclear accident"),
     ("renewable_power_generated", "+{} Power for this city, from water"),
     ("renewable_power_pct", "+{}% Power from your solar, wind, geothermal and hydroelectric plants"),
@@ -138,7 +139,7 @@ const WORDS: &[(&str, &str)] = &[
     ("anti_cavalry_production_pct", "+{}% Production toward anti-cavalry units"),
     ("corps_army_production_pct", "Corps and Armies can be trained here, for {}% less"),
     ("fleet_armada_production_pct", "Fleets and Armadas can be trained here, for {}% less"),
-    ("duplicate_naval_units", "A second ship each time you train one, except raiders"),
+    ("duplicate_naval_units", "A second ship each time you train one"),
     ("science_per_unit_cost_pct", "Science equal to {}% of the cost of each unit trained here, except civilians"),
     ("faith_purchase_land_units", "Land units can be bought with Faith"),
     ("builder_charge_space_project_pct",
@@ -171,7 +172,7 @@ const WORDS: &[(&str, &str)] = &[
      "Enemy Spies work as if {} level{s} lower here and in your cities with an Encampment"),
     ("spy_capture_or_kill_science_per_level", "{} Science for each level of an enemy Spy you capture or kill"),
     // Disasters.
-    ("flood_immunity", "Floods on this river do no damage"),
+    ("flood_immunity", "Floods on this river do no damage, but enrich the land half as often"),
     ("protect_coastal_lowlands", "Keeps the rising sea off this city's low coast"),
     ("cost_per_coastal_lowland", "Costs more for each low coastal tile and as the sea rises"),
     ("not_pillaged", "Cannot be pillaged"),
@@ -196,7 +197,7 @@ const WORDS: &[(&str, &str)] = &[
      "Your Relics and Holy Cities keep their full Tourism against players with The Enlightenment"),
     ("seaside_resort_tourism_pct", "+{}% Tourism from your Seaside Resorts"),
     ("city_improvement_park_tourism_pct", "+{}% Tourism from this city's improvements and National Parks"),
-    ("rock_concert_tourism", "A Rock Band's concert here starts at {} Tourism"),
+    ("rock_concert_tourism", "A Rock Band's concert here is worth {} Tourism more"),
 ];
 
 /// The effects that say who can build it rather than what it does.
@@ -217,6 +218,11 @@ const REQUIREMENTS: &[(&str, &str)] = &[
 /// sentence, "+2 Food, +1 Production, +2 Gold on each Desert tile …".
 const PLACES: &[(&str, &str)] = &[
     ("empire_marsh", "on each Marsh in your empire"),
+    ("empire_shrine", "from each Shrine in your empire"),
+    (
+        "empire_woods_rainforest",
+        "on each Woods and Rainforest tile in your empire",
+    ),
     ("empire_lake", "on each Lake tile in your empire"),
     ("city_floodplain", "on each Floodplains tile in this city"),
     ("city_coast", "on each Coast tile in this city"),
@@ -229,7 +235,7 @@ const PLACES: &[(&str, &str)] = &[
     ("city_mine_quarry", "from each Mine and Quarry in this city"),
     (
         "incoming_route_city",
-        "for each Trade Route that ends in this city",
+        "for each foreign Trade Route that ends in this city",
     ),
     (
         "domestic_route_city",
@@ -273,6 +279,7 @@ const PLACES: &[(&str, &str)] = &[
         "on each unimproved Coast and Lake tile in this city",
     ),
     ("coastal_resource", "on each sea resource in this city"),
+    ("visible_resource", "on each visible resource in this city"),
     ("coast_resource", "on each sea resource in this city"),
     ("reef", "on each Reef in this city"),
     (

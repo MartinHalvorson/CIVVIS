@@ -8,6 +8,8 @@ password, makes a new item or changes who can see one.
 
     python3 tools/civ6_control/workshop.py vdf OUT --item 3859997201 --public-beta --note "Version 9. ..."
     python3 tools/civ6_control/workshop.py verify OUT/content --play --after THE_LIVE_BUILD
+    python3 tools/workshop_trial.py OUT/content --turns 5 --reload --check-handoffs > OUT/handoffs.json
+    python3 tools/civ6_control/workshop_upload.py site OUT --build ID      # compares the site, without Steam
     python3 tools/civ6_control/workshop_upload.py check OUT --build ID     # asks Steam, changes nothing
     python3 tools/civ6_control/workshop_upload.py upload OUT --build ID    # players get it within minutes
     python3 tools/civ6_control/workshop_upload.py fetch OUT --build ID     # brings Steam's copy here and compares it
@@ -16,7 +18,9 @@ password, makes a new item or changes who can see one.
 ID is the build that was tested: `check OUT` without it prints the ID of the files in OUT.
 An upload stops before it sends anything if
 
+* the game and strategy sources, roster, settings or deals differ from the stamped site build;
 * the files are not that build, or are not a newer version than Steam's copy on this computer;
+* the packaged single-player handoffs fail their Lua 5.1 privacy and restoration checks;
 * the item belongs to another account, is not public, or has another title;
 * Civ VI is open or reserved (Steam counts this session as the game running);
 * this build was sent before: `OUT/upload-ID.json` says when. If a session ends without an
@@ -32,6 +36,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -42,6 +47,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
 from civ6_control import gamelock, rivals, steam_workshop  # noqa: E402
 
+SITE = "https://www.civvis.ai/civvis.wasm"
+PARITY = Path(__file__).resolve().parents[1] / "workshop_parity.mjs"
 APP = int(env.STEAM_APP_ID)
 ITEM = int(rivals.PUBLIC_ITEM)
 LOCK_TAG = "civvis-workshop-upload"
@@ -70,7 +77,7 @@ def require(condition, message: str) -> None:
 # --- the build -------------------------------------------------------------
 
 def contents(folder: Path) -> dict[str, str]:
-    """{name: text} of every file in `folder`, as `rivals.files()` gives it."""
+    """{name: text} of every file in `folder`, as `rivals.release()` gives it."""
     require(folder.is_dir(), f"no build at {folder}")
     paths = sorted(folder.iterdir())
     require(all(path.is_file() and not path.is_symlink() for path in paths),
@@ -104,8 +111,99 @@ def candidate(stage: Path, build: str | None) -> dict:
     for name, words in (("change note", note), ("page", text)):
         require(len(words.encode()) <= TEXT_BYTES, f"the {name} is longer than Steam takes")
         require(str(Path.home()) not in words, f"the {name} names a folder of this computer")
+    require(text == rivals.PUBLIC_DESCRIPTION, "the page differs from this release")
+    require(files == rivals.release(), "the staged item differs from the current tested planner and mod")
     return {"stage": stage, "files": files, "build": found, "version": number, "note": note,
             "description": text, "bytes": sum(len(body.encode()) for body in files.values())}
+
+
+def checked_site(new: dict, proof: dict | None) -> None:
+    # The release verifier compares the actual players and strategies.
+    # Bind that verdict to this particular payload at the handoff to Steam.
+    files = new["files"]
+    require(isinstance(proof, dict) and proof.get("build") == new["build"]
+            and proof.get("shared_source_match") is True and proof.get("agents") and proof.get("deals")
+            and re.fullmatch(r"[0-9a-f]{40}", str(proof.get("site_commit")))
+            and all(re.fullmatch(r"[0-9a-f]{64}", str(proof.get(key)))
+                    for key in ("wasm_sha256", "planner_sha256", "shared_sha256"))
+            and proof.get("setup_sha256") == hashlib.sha256(files["CivvisSetup.sql"].encode()).hexdigest()
+            and proof.get("rivals_sha256") == hashlib.sha256(files["CivvisRivals.lua"].encode()).hexdigest(),
+            "missing or incomplete site comparison for this build")
+
+
+def site_parity(new: dict, wasm: Path | None = None) -> dict:
+    """Compare these exact files to production or the trusted site artifact of a joint release."""
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            deployed = wasm is None
+            if deployed:
+                wasm = Path(folder) / "civvis.wasm"
+                subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error",
+                                "--max-time", "90", "--max-filesize", "134217728", "--output", wasm, SITE],
+                               check=True, timeout=100)
+            # The JS verifier loads the staged Lua. Only run the exact release
+            # that candidate() checked, even if someone restages during a download.
+            content = new["stage"] / "content"
+            require(contents(content) == new["files"], "the files changed before the site comparison")
+            proof = subprocess.run(["node", PARITY, "--release", wasm, content], check=True,
+                                   stdout=subprocess.PIPE, timeout=180)
+            data = json.loads(proof.stdout)
+            require(isinstance(data, dict) and data.get("wasm_sha256") == hashlib.sha256(wasm.read_bytes()).hexdigest(),
+                    "site module changed or missing from comparison")
+            data.update(build=new["build"], site=SITE if deployed else "supplied artifact")
+            checked_site(new, data)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise Refused(f"site comparison failed: {error}") from error
+    return data
+
+
+def check_handoffs(new: dict) -> None:
+    """Exercise the staged scripts, including the notification panel import."""
+    root = ET.fromstring(new["files"][rivals.MANIFEST])
+    registered = {node.text for node in root.findall("Files/File")}
+    for action, name in (("ImportFiles", "NotificationPanel_Civvis.lua"),
+                         ("AddGameplayScripts", "CivvisSolo.lua"),
+                         ("AddUserInterfaces", "CivvisSoloMark.xml")):
+        actions = root.findall(f"InGameActions/{action}")
+        require(name in registered and any(name in [f.text for f in a.findall("File")]
+                                           for a in actions if not a.get("criteria")),
+                f"missing handoff registration for {name}")
+    require("CivvisSoloMark.lua" in registered, "missing handoff controller")
+    content = new["stage"] / "content"
+    test = Path(__file__).resolve().parent / "mod" / "solo_seat_test.lua"
+    require(contents(content) == new["files"], "the files changed before the handoff test")
+    try:
+        result = subprocess.run(["lua5.1", test, "--handoff", content], check=True,
+                                capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        detail = getattr(error, "stderr", None)
+        reason = detail.decode(errors="replace").strip() if detail else str(error)
+        raise Refused(f"packaged handoff test failed: {reason}") from error
+    require(result.stdout.strip() == b"solo_seat_test: packaged handoffs ok",
+            "packaged handoff test did not finish")
+    require(contents(content) == new["files"], "the files changed during the handoff test")
+
+
+def checked_trial(new: dict) -> str:
+    """Bind the fresh game and reload to the exact files Steam would send."""
+    hashes = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in new["files"].items()}
+    payload = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
+    digest = hashlib.sha256(payload).hexdigest()
+    try:
+        body = (new["stage"] / "handoffs.json").read_bytes()
+        trial = json.loads(body)
+    except (OSError, ValueError) as error:
+        raise Refused("need handoffs.json from workshop_trial.py --reload --check-handoffs") from error
+    require(isinstance(trial, dict), "invalid handoff report")
+    for game, yields in ((trial, True), (trial.get("resume"), False)):
+        require(isinstance(game, dict) and game.get("tested") == {"package_sha256": digest}
+                and game.get("reported_applied") and isinstance(game.get("handoffs"), dict),
+                "missing handoff trial for this build")
+        proof = game["handoffs"]
+        require(game.get("seats") and game["seats"] == trial["seats"] == proof.get("seats")
+                and proof.get("yields") is yields and type(proof.get("restored")) is int and proof["restored"] > 0,
+                "incomplete handoff coverage")
+    return hashlib.sha256(body).hexdigest()
 
 
 def receipt(new: dict) -> Path:
@@ -313,10 +411,17 @@ def upload(client, new: dict, *, live_copy: Path | None = None) -> dict:
     require(sum(len(body.encode()) for body in before.values()) == live["bytes"],
             "Steam's copy here is not the live one: let Steam update it first")
     require(contents(new["stage"] / "content") == new["files"], "the files changed on the way")
+    proof = new.get("parity")
+    checked_site(new, proof)
+    check_handoffs(new)
+    trial = checked_trial(new)
+    require(contents(new["stage"] / "content") == new["files"], "the files changed before submission")
     note = receipt(new)
     try:
         with note.open("x", encoding="utf-8") as out:
-            json.dump({**report(new, live), "replaces": rivals.build_id(before), "started": int(time.time()),
+            json.dump({**report(new, live), "parity": proof, "handoffs_sha256": trial,
+                       "replaces": rivals.build_id(before),
+                       "started": int(time.time()),
                        "sha256": {name: hashlib.sha256(body.encode()).hexdigest()
                                   for name, body in new["files"].items()}}, out, indent=2)
     except FileExistsError:
@@ -358,10 +463,14 @@ def cover(client, picture: Path = COVER, *, seconds: float = 60) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("command", choices=("check", "upload", "fetch", "cover"))
+    ap.add_argument("command", choices=("site", "check", "upload", "fetch", "cover"))
     ap.add_argument("stage", type=Path, nargs="?", metavar="OUT", help="the folder `workshop.py vdf` wrote")
     ap.add_argument("--build", help="the build that was tested (12 hex digits); an upload needs it")
+    ap.add_argument("--site-wasm", type=Path, help="trusted stamped browser artifact for a joint release "
+                    "(site and upload default to the public civvis.wasm)")
     args = ap.parse_args(argv)
+    if args.site_wasm and args.command not in ("site", "upload"):
+        ap.error("--site-wasm is for site or upload")
     if args.build and not re.fullmatch("[0-9a-f]{12}", args.build):
         ap.error("--build takes the 12 hex digits `check` prints")
     if args.command == "cover":
@@ -369,10 +478,18 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("cover sends the picture alone: it takes no build")
     elif args.stage is None:
         ap.error(f"{args.command} needs OUT, the folder `workshop.py vdf` wrote")
-    elif args.command != "check" and not args.build:
+    elif args.command not in ("site", "check") and not args.build:
         ap.error(f"{args.command} needs --build: name the build that was tested")
     try:
         new = None if args.command == "cover" else candidate(args.stage, args.build)
+        # No game reservation or Steam connection during the browser check.
+        if args.command in ("site", "upload"):
+            new["parity"] = site_parity(new, args.site_wasm)
+            if args.command == "site":
+                print(json.dumps(new["parity"], indent=1))
+                return 0
+        if args.command == "upload":
+            checked_trial(new)  # Refuse missing live evidence before opening Steam too.
         with session() as client:
             result = cover(client) if new is None else {
                 "check": check, "upload": upload, "fetch": fetch}[args.command](client, new)

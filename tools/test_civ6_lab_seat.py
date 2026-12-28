@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -49,11 +50,42 @@ class LabSeat(unittest.TestCase):
                          map_seed=self.game.setup["MapSeed"], game_seed=self.game.setup["GameSeed"], rival_mods=[],
                          victories={key.removeprefix("VICTORY_").lower(): True for key in play.VICTORY_TYPES})
 
+    def test_player_profile_only_on_request(self):
+        self.assertNotIn("player_profile", self.game.report)
+        self.assertEqual(self.game.args.civvis_with, seat.lane_force.live_genome([], "science"))
+        self.args.player_profile = True
+        self.args.label = "player"
+        with mock.patch("workshop_lab_match.player_tags", return_value=["player-only"]) as flags:
+            player = seat.Seat(self.args, self.binary)
+        flags.assert_called_once_with(self.binary, "science")
+        self.assertTrue(player.report["player_profile"])
+        self.assertEqual(player.args.civvis_with, ["player-only"])
+        self.assertEqual(player.report["forced"], player.args.civvis_with)
+        self.assertEqual(player.setup, self.game.setup)
+
+    def test_only_the_player_profile_renders_the_world_in_its_private_home(self):
+        options = self.game.root / lab.OPTIONS / "GraphicsOptions.txt"
+        options.parent.mkdir(parents=True, exist_ok=True)
+        options.write_text("UIOnlyRendering 1\nQuality 1\n")
+        with mock.patch.object(lab.Game, "prepare"), mock.patch.object(lab, "BROKEN_OFF", threading.Event()):
+            self.game.prepare()
+            self.assertEqual(options.read_text(), "UIOnlyRendering 1\nQuality 1\n")
+            self.args.player_profile = True
+            with mock.patch("workshop_lab_match.player_tags", return_value=["one"]):
+                player = seat.Seat(self.args, self.binary)
+            player.prepare()
+            self.assertEqual(options.read_text(), "UIOnlyRendering 0\nQuality 1\n")
+            self.assertEqual(lab.GRAPHICS_OPTIONS["UIOnlyRendering"], 1)
+            options.write_text("Quality 1\n")
+            with self.assertRaisesRegex(RuntimeError, "UIOnlyRendering"):
+                player.prepare()
+
     def test_both_builds_get_the_same_map_a_different_database_and_no_rival_arm(self):
         self.args.label, self.args.home = "change", 2
         other = seat.Seat(self.args, self.binary)
         a, b = self.game.controller_config(), other.controller_config()
         self.assertTrue(a["CivvisDecides"] and a["Play"] and a["ExportState"])
+        self.assertTrue(a["LabSeatHandoff"] and b["LabSeatHandoff"])
         self.assertFalse(a["RivalMods"] or a.get("AiFixSeats"))
         self.assertEqual(a["VictoryLane"], "science")
         self.assertEqual(a["RunTag"], self.game.out.name)

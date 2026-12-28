@@ -1206,7 +1206,7 @@ if [ "${CIVVIS_ENGINE_HALVES:-1}" != "0" ] && command -v node >/dev/null \
     && grep -q "const ENGINE_HALVES = null;" "$out/shim.js"; then
   echo "==> the engine in two parts, for a first visit"
   cp "$out/shim.js" "$out/shim.js.before-halves"
-  node "$repo_root/beta/engine_halves.mjs" "$out" || {
+  node "$repo_root/beta/engine_halves.mjs" "$out" "${commit_ref:+$engine_cache}" || {
     echo "::warning::the engine could not be had in two parts; a first visit waits for all of it (beta/engine_halves.mjs)"
     rm -rf "$out/assets/engine-halves"
     cp "$out/shim.js.before-halves" "$out/shim.js"
@@ -1262,6 +1262,9 @@ fi
 # What a chat shows for a link to a page: its name, its words and a picture.
 python3 "$repo_root/beta/link_preview.py" "$out"
 
+# What a page says in its hovers, for a finger that holds or taps.
+python3 "$repo_root/beta/touch_words.py" "$out"
+
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
 # atlas dependency a URL derived from its actual bytes, so fresh HTML always
 # asks for fresh content while unchanged files remain reusable across builds.
@@ -1312,6 +1315,26 @@ page_files() {
 engine_part_files() {
   [ ! -d "$out/assets/engine-halves" ] || find "$out/assets/engine-halves" -type f -name '*.wasm'
 }
+# First visits take these parts in place of the whole engine. After a
+# promotion their inputs are often byte-for-byte the ones /test just packed.
+# The part's name includes a prefix of its digest. Use it for lookup, then
+# check the actual copy in the lane against the part we just generated.
+pack_engine_part() {
+  local file="$1" copy="" tmp
+  if [ -n "$commit_ref" ] && [ -n "$engine_cache" ]; then
+    copy="$engine_cache/part-q11-w24-${file##*/}.br"
+    if [ -f "$copy" ] && cp "$copy" "$file.br" 2>/dev/null &&
+        brotli -d -c "$file.br" 2>/dev/null | cmp -s - "$file"; then
+      return 0
+    fi
+    rm -f "$file.br"
+  fi
+  brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" || return 1
+  # Several lanes may populate a local cache together. A cache write is optional.
+  if [ -n "$copy" ] && tmp="$(mktemp "$copy.XXXXXX" 2>/dev/null)"; then
+    cp "$file.br" "$tmp" && mv -f "$tmp" "$copy" || rm -f "$tmp"
+  fi
+}
 page_copies=false
 if command -v brotli >/dev/null; then
   jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
@@ -1324,7 +1347,10 @@ if command -v brotli >/dev/null; then
   while IFS= read -r file; do
     [ "$file" = "$out/civvis.wasm" ] && continue
     case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
-    brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
+    case "$file" in
+      "$out"/assets/engine-halves/*.wasm) pack_engine_part "$file" & ;;
+      *) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" & ;;
+    esac
     pids+=($!)
     if [ "${#pids[@]}" -ge "$jobs" ]; then
       if [ "${BASH_VERSINFO[0]:-0}" -gt 5 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 5 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 1 ]; }; then

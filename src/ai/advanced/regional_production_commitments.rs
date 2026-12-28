@@ -3,14 +3,6 @@
 
 use super::*;
 
-fn regional_group(building: Name, spec: &crate::rules::BuildingSpec) -> &str {
-    if spec.regional_group.is_empty() {
-        spec.replaces.unwrap_or(building).as_str()
-    } else {
-        &spec.regional_group
-    }
-}
-
 impl AdvancedAi {
     /// Credit a regional production benefit once, against completed buildings
     /// and legal active commitments. Concurrent queues use estimated completion
@@ -40,7 +32,7 @@ impl AdvancedAi {
         } else {
             f64::INFINITY
         };
-        let group = regional_group(*building, spec);
+        let group = spec.regional_group_of(*building);
         let mut projection = g.clone();
         for source in g
             .cities
@@ -57,7 +49,7 @@ impl AdvancedAi {
             };
             let queued_spec = &g.rules.buildings[queued_building];
             if queued_spec.regional_range <= 0
-                || regional_group(*queued_building, queued_spec) != group
+                || queued_spec.regional_group_of(*queued_building) != group
                 || !g.can_produce(pid, source.id, queued)
             {
                 continue;

@@ -18,7 +18,8 @@ local function stub()
 end
 
 local EXPORTS = {
-	CivvisApplyOrders = true, CivvisResolveActions = true,
+	CivvisApplyOrders = true, CivvisResolveActions = true, CivvisExportState = true,
+	CivvisFrames = true,
 }
 local LOG = {}
 Automation = { Log = function(line) LOG[#LOG + 1] = line end }
@@ -55,6 +56,12 @@ Map = {
 
 local GP_INDIVIDUAL = 1001
 local GP_CLASS = 2001
+local function emptyTable()
+	return setmetatable({}, {
+		__index = function() return nil end,
+		__call = function() return emptyIterator() end,
+	})
+end
 GameInfo = setmetatable({
 	GreatPersonIndividuals = {
 		[GP_INDIVIDUAL] = {
@@ -81,7 +88,7 @@ GameInfo = setmetatable({
 			__index = function(_, name) return { Hash = name } end,
 		})
 	end
-	return stub()
+	return emptyTable()
 end })
 
 rawset(_G, "CivvisControlConfig", {
@@ -123,6 +130,9 @@ local function unitObject(u)
 		GetBuildCharges = function() return 0 end,
 		GetSpreadCharges = function() return 0 end,
 		GetReligionType = function() return -1 end,
+		GetAttacksRemaining = function() return 1 end,
+		GetRange = function() return 0 end,
+		GetReligiousStrength = function() return 0 end,
 	}
 end
 
@@ -176,6 +186,14 @@ local player = setmetatable({
 	GetTreasury = function()
 		return { GetGoldBalance = function() return 0 end }
 	end,
+	GetTechs = function() return nil end,
+	GetCulture = function() return nil end,
+	GetReligion = function() return nil end,
+	GetGovernors = function() return nil end,
+	GetTrade = function() return nil end,
+	GetInfluence = function() return nil end,
+	GetResources = function() return nil end,
+	GetEra = function() return 0 end,
 	IsTurnActive = function() return true end,
 }, { __index = function() return stub() end })
 Players = setmetatable({}, { __index = function(_, pid)
@@ -189,6 +207,7 @@ end })
 PlayerManager = {
 	GetAliveIDs = function() return { PID, 63 } end,
 	GetAliveMajorIDs = function() return { PID } end,
+	GetAliveMinors = function() return {} end,
 }
 PlayersVisibility = setmetatable({}, { __index = function()
 	return { IsVisible = function() return true end, IsRevealed = function() return true end }
@@ -204,8 +223,10 @@ local ran, runtime_err = pcall(chunk)
 assert(ran, "CivvisControlAgent.lua raised at chunk load: " .. tostring(runtime_err))
 local applyOrders = rawget(_G, "CivvisApplyOrders")
 local resolveActions = rawget(_G, "CivvisResolveActions")
+local exportState = rawget(_G, "CivvisExportState")
 assert(type(applyOrders) == "function", "CivvisApplyOrders is not exported")
 assert(type(resolveActions) == "function", "CivvisResolveActions is not exported")
+assert(type(exportState) == "function", "CivvisExportState is not exported")
 resolveActions()
 
 local failures = 0
@@ -339,6 +360,244 @@ do
 	test("sailing")
 	check("the host's normal route still wins", host.ops[1] and host.ops[1].operation, "UNITOPERATION_MOVE_TO")
 	check("no transfer with a sailing route", checked, false)
+
+	-- Santa Cruz at Braga, civvis-t12-20261225T100353Z t144, frame 1.
+	-- The Nau is on a highlight one tile off Porto. Only the host can
+	-- tell us which cities are available for a transfer on this frame.
+	local cfg = CivvisControlConfig
+	local oldSolo, oldShare, oldUI = rawget(_G, "CivvisSolo"), rawget(_G, "ExposedMembers"), rawget(_G, "UI")
+	local oldVisibility = PlayersVisibility
+	local oldSeat, oldNamed, oldEmbedded = cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded
+	local start, ship, porto, second = plotIndex(51, 38), plotIndex(49, 29), plotIndex(50, 29), plotIndex(49, 30)
+	local beforeAdjacent, beforeDistrict = Map.GetAdjacentPlot, GameInfo.Districts
+	GameInfo.Districts = {}
+	local function port(x, y)
+		local p = plot(x, y)
+		p.GetIndex = function() return plotIndex(x, y) end
+		p.GetOwner = function() return owner end
+		p.IsCity = function() return true end
+		return p
+	end
+	plots[porto], plots[second] = port(50, 29), port(49, 30)
+	GameInfo.Units.UNIT_PORTUGUESE_NAU = { UnitType = "UNIT_PORTUGUESE_NAU", Domain = "DOMAIN_SEA", Combat = 55 }
+	GameInfo.Units.UNIT_MUSKETMAN = { UnitType = "UNIT_MUSKETMAN", Domain = "DOMAIN_LAND", Combat = 55 }
+	GameInfo.Units.UNIT_TRADER = { UnitType = "UNIT_TRADER", Domain = "DOMAIN_SEA", Combat = 0 }
+	GameInfo.GreatPersonIndividuals[GP_INDIVIDUAL] = { GreatPersonIndividualType = "GREAT_PERSON_INDIVIDUAL_SANTA_CRUZ" }
+	local oldQueue = cfg.OrderQueue
+	local function voyage(case)
+		cfg.OrderQueue = oldQueue
+		reset(81)
+		LOG = {}
+		cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded = case ~= "other mode", true, case ~= "app"
+		CivvisSolo = { channel = { emit = function(_, _, line) LOG[#LOG + 1] = line end },
+			seat = PID, person = function() return 1 end, open = function() return case ~= "closed" end }
+		ExposedMembers = { CivvisSoloApp = {} }
+		UI = { HasSentTurnComplete = function() return false end }
+		PlayersVisibility = { [PID] = { IsVisible = function(_, x, y)
+			return not (case == "fog" and x == 49 and y == 29 or case == "hidden city" and x == 50)
+		end } }
+		local u = host.units[81]
+		u.kind, u.x, u.y = "UNIT_GREAT_ADMIRAL", 51, 38
+		host.units[82] = { id = 82, kind = "UNIT_PORTUGUESE_NAU", x = 49, y = 29, moves = 0 }
+		local row = { kind = "unit", subject = 81, verb = "MOVE_TO", x = 49, y = 29 }
+		local rows = { row }
+		host.highlights = { ship }
+		host.paths["81:" .. ship] = { plots = {start}, turns = {0} }
+		owner, menu, checked = PID, {plots = {porto}}, 0
+		Map.GetPlot = function(x, y)
+			if plotIndex(x, y) == ship then
+				return { IsWater = function() return case ~= "land" end, GetOwner = function() return PID end }
+			end
+			return plots[plotIndex(x, y)]
+		end
+		UnitManager.CanStartOperation = function(...)
+			local unit, operation, target, params = ...
+			if operation ~= op then return true end
+			checked = checked + 1
+			return select("#", ...) == 4 and target == nil and unit:GetID() == 81
+				and params and params.x == 50 and params.y == 29 and case ~= "refused"
+		end
+		local staging = case:match("^harbor") ~= nil
+		local braga = plotIndex(52, 38)
+		if staging then
+			cfg.OrderQueue = case ~= "harbor queue off"
+			CivvisQueue.reset(144)
+			menu = {}
+			plots[braga] = port(52, 38)
+			plots[start] = plot(51, 38)
+			plots[start].IsWater = function() return true end
+			plots[start].GetOwner = function() return PID end
+			plots[start].GetIndex = function() return start end
+			plots[start].GetDistrictType = function() return 141 end
+			local kind = case == "harbor commerce" and "DISTRICT_COMMERCIAL_HUB"
+				or case == "harbor royal" and "DISTRICT_ROYAL_NAVY_DOCKYARD"
+				or case == "harbor cothon" and "DISTRICT_COTHON" or "DISTRICT_HARBOR"
+			GameInfo.Districts[141] = { DistrictType = kind }
+			Map.GetAdjacentPlot = function(x, y, direction)
+				if direction ~= 4 then return nil end
+				if x == 51 and y == 38 and case ~= "harbor no home" then return plots[braga] end
+				if x == 49 and y == 29 and case ~= "harbor no port" then return plots[porto] end
+			end
+			host.paths["81:" .. braga] = { plots = {start, braga}, turns = {0, 1} }
+			if case == "harbor long route" then host.paths["81:" .. braga].turns[2] = 2
+			elseif case == "harbor wrong route" then host.paths["81:" .. braga].plots[2] = second
+			elseif case == "harbor no path" then host.paths["81:" .. braga] = nil
+			elseif case == "harbor stays" then host.highlights[2] = start
+			elseif case == "harbor ship leaving" then rows[2] = {kind = "unit", subject = 82, verb = "MOVE_TO", x = 48, y = 29}
+			elseif case == "harbor no offer" then menu = {plots = {}}
+			elseif case == "harbor unavailable" then menu = nil
+			elseif case == "harbor error" then menu = false
+			elseif case == "harbor other highlight" then
+				host.highlights[2] = reachable
+				host.paths["81:" .. reachable] = {plots = {start, reachable}, turns = {0, 3}}
+			end
+		end
+		if case == "linked" then u.formationCount = 2
+		elseif case == "not highlighted" then host.highlights = {}
+		elseif case == "already there" then host.highlights[2] = start
+		elseif case == "no ship" then host.units[82] = nil
+		elseif case == "embarked" then host.units[82].kind = "UNIT_MUSKETMAN"
+		elseif case == "civilian" then host.units[82].kind = "UNIT_TRADER"
+		elseif case == "other person" then u.kind = "UNIT_GREAT_SCIENTIST"
+		elseif case == "rival city" then owner = 1
+		elseif case == "empty" then menu.plots = {}
+		elseif case == "not adjacent" then menu.plots = {reachable}
+		elseif case == "second port" then menu.plots = {second, porto}
+		elseif case == "direct refused" then menu.plots = {ship, porto}
+		elseif case == "nearby" then u.x, u.y = 48, 29
+		elseif case == "sailing" then host.paths["81:" .. ship] = {plots = {start,ship}, turns = {0,1}}
+		elseif case == "follow up" then rows[2] = {kind = "unit", subject = 81, verb = "ACTIVATE_GREAT_PERSON"}
+		elseif case == "FORM_CORPS" or case == "FORM_ARMY" or case == "ENTER_FORMATION" then
+			rows[2] = {kind = "unit", subject = 83, verb = case, x = PID, y = case == "ENTER_FORMATION" and 81 or 82}
+		elseif case == "ship leaving" then rows[2] = {kind = "unit", subject = 82, verb = "MOVE_TO", x = 48, y = 29} end
+		if case:match("^activate") then
+			u.x, u.y = 49, 29
+			host.units[82].moves, host.canActivate = 3, case ~= "activate unavailable"
+			local activate = {kind = "unit", subject = 81, verb = "ACTIVATE_GREAT_PERSON"}
+			local sail = {kind = "unit", subject = 82, verb = "MOVE_TO", x = 48, y = 29}
+			rows = {sail, activate}
+			if case == "activate first" then rows = {activate, sail}
+			elseif case == "activate app" then cfg.SoloEmbedded = false
+			elseif case == "activate other mode" then cfg.SoloSeat = false
+			elseif case == "activate other class" then u.kind = "UNIT_GREAT_SCIENTIST"
+			elseif case == "activate land unit" then host.units[82].kind = "UNIT_MUSKETMAN"
+			elseif case == "activate cooldown" then host.charges = 0
+			elseif case == "activate stale" then host.highlights = {}
+			elseif case == "activate linked" then u.formationCount = 2
+			elseif case == "activate follow up" then rows[3] = {kind = "unit", subject = 82, verb = "FORTIFY"}
+			elseif case == "activate walk first" then table.insert(rows, 1, {kind = "unit", subject = 81, verb = "MOVE_TO", x = 50, y = 29})
+			elseif case == "activate formation" then rows[3] = {kind = "unit", subject = 83, verb = "FORM_CORPS", x = PID, y = 82}
+			elseif case == "activate attack" then sail.verb = "RANGE_ATTACK" end
+			local beforeOp, beforeCommand = UnitManager.RequestOperation, UnitManager.RequestCommand
+			local sent = {}
+			UnitManager.RequestCommand = function(w, command)
+				if w:GetID() == 81 and command == "UNITCOMMAND_ACTIVATE_GREAT_PERSON" then sent[#sent + 1] = "activate" end
+				return beforeCommand(w, command)
+			end
+			UnitManager.RequestOperation = function(w, operation, params)
+				if w:GetID() == 82 and operation == "UNITOPERATION_MOVE_TO" then sent[#sent + 1] = "sail" end
+				return beforeOp(w, operation, params)
+			end
+			applyOrders(player, PID, 182, rows)
+			UnitManager.RequestOperation, UnitManager.RequestCommand = beforeOp, beforeCommand
+			return table.concat(sent, ",")
+		end
+		applyOrders(player, PID, 144, rows)
+		if case:match("^harbor arrival") then
+			local function sent()
+				local actions = {}
+				for _, order in ipairs(host.ops) do if order.id == 81 then actions[#actions + 1] = order end end
+				return actions
+			end
+			check(case .. " one walk before arrival", #sent(), 1)
+			check(case .. " waits for arrival", CivvisQueue.pendingCount(), 1)
+			CivvisQueue.drain(player, PID, 144)
+			check(case .. " no transfer on old tile", checked, 0)
+			u.x, u.y, u.moves = 52, 38, 1
+			host.paths["81:" .. ship] = {plots = {braga}, turns = {0}}
+			menu = {plots = {porto}}
+			if case == "harbor arrival moved" then host.units[82].x = 48
+			elseif case == "harbor arrival replacement" then
+				host.units[83], host.units[82] = host.units[82], nil
+				host.units[83].id = 83
+			elseif case == "harbor arrival missing" then host.units[82] = nil
+			elseif case == "harbor arrival hidden" then host.highlights = {}
+			elseif case == "harbor arrival no menu" then menu = {}
+			elseif case == "harbor arrival stale" then u.moves = 0
+			elseif case == "harbor arrival closed" then CivvisSolo.open = function() return false end
+			elseif case == "harbor arrival route" then host.paths["81:" .. ship] = {plots = {braga, ship}, turns = {0, 1}}
+			elseif case == "harbor arrival refused" then UnitManager.CanStartOperation = function() return false end end
+			local turn = case == "harbor arrival late" and 145 or 144
+			CivvisQueue.drain(player, PID, turn)
+			local accepted = case == "harbor arrival"
+			check(case .. " requests", #sent(), accepted and 2 or 1)
+			check(case .. " rechecks the offered city", checked, accepted and 1 or 0)
+			if accepted then
+				check(case .. " uses the port", sent()[2] and sent()[2].x, 50)
+				check(case .. " checks landing", CivvisQueue.pendingCount(), 1)
+				u.x, u.y, u.moves = 50, 29, 0
+			end
+			CivvisQueue.drain(player, PID, turn)
+			check(case .. " no more actions", #sent(), accepted and 2 or 1)
+			check(case .. " drains", CivvisQueue.pendingCount(), 0)
+		end
+		return row
+	end
+	for _, case in ipairs({"embedded", "app", "second port"}) do
+		local row = voyage(case)
+		check(case .. " uses one checked transfer", checked, 1)
+		local sent = {}
+		for _, order in ipairs(host.ops) do if order.id == 81 then sent[#sent + 1] = order end end
+		check(case .. " issues one order to Santa Cruz", #sent, 1)
+		check(case .. " transfers to Porto", sent[1] and sent[1].operation, op)
+		check(case .. " watches Porto", row.x, 50)
+		check(case .. " keeps the ship as destination", row._civvis_move_want and row._civvis_move_want[1], 49)
+		check(case .. " records the waypoint", (lastEvent("gp_transfer_requested") or ""):find('"x":50', 1, true) ~= nil, true)
+	end
+	for _, case in ipairs({"activate", "activate app", "activate first"}) do
+		check(case .. " before the ship leaves", voyage(case), "activate,sail")
+		check(case .. " moved ahead only when needed", lastEvent("gp_before_sailing") ~= nil, case ~= "activate first")
+	end
+	for _, case in ipairs({"activate unavailable", "activate other mode", "activate other class", "activate land unit",
+			"activate cooldown", "activate stale", "activate linked", "activate follow up", "activate walk first",
+			"activate formation", "activate attack"}) do
+		voyage(case)
+		check(case .. " preserves original priority", lastEvent("gp_before_sailing"), nil)
+	end
+	for _, case in ipairs({"harbor", "harbor royal", "harbor cothon", "harbor other highlight"}) do
+		local row = voyage(case)
+		local sent = {}
+		for _, order in ipairs(host.ops) do if order.id == 81 then sent[#sent + 1] = order end end
+		check(case .. " walks only once", #sent, 1)
+		check(case .. " uses plain movement", sent[1] and sent[1].operation, GameInfo.UnitOperations.UNITOPERATION_MOVE_TO.Hash)
+		check(case .. " steps into Braga", sent[1] and sent[1].x, 52)
+		check(case .. " watches Braga", row.x, 52)
+		check(case .. " remembers ship", row._civvis_move_want and row._civvis_move_want[1], 49)
+		check(case .. " makes no transfer yet", checked, 0)
+	end
+	for _, case in ipairs({"harbor arrival", "harbor arrival moved", "harbor arrival missing", "harbor arrival replacement",
+			"harbor arrival hidden", "harbor arrival no menu", "harbor arrival stale", "harbor arrival closed",
+			"harbor arrival route", "harbor arrival late", "harbor arrival refused"}) do voyage(case) end
+	for _, case in ipairs({"harbor queue off", "harbor commerce", "harbor no home", "harbor no port", "harbor wrong route",
+			"harbor long route", "harbor stays", "harbor no path", "harbor ship leaving", "harbor no offer",
+			"harbor unavailable", "harbor error", "other mode", "closed", "fog", "hidden city", "land", "no ship", "not highlighted",
+			"already there", "linked", "civilian", "embarked", "other person", "empty", "rival city", "not adjacent",
+			"FORM_CORPS", "FORM_ARMY", "ENTER_FORMATION", "nearby", "follow up", "ship leaving", "refused", "direct refused", "sailing"}) do
+		local row = voyage(case)
+		check(case .. " checks only the chosen transfer", checked, (case == "refused" or case == "direct refused") and 1 or 0)
+		check(case .. " keeps the order", row.x, 49)
+		check(case .. " no alternate transfer", lastEvent("gp_transfer_requested"), nil)
+		for _, sent in ipairs(host.ops) do check(case .. " no teleport sent", sent.operation == op, false) end
+	end
+	plots[start], plots[plotIndex(52, 38)] = nil, nil
+	plots[porto], plots[second] = nil, nil
+	GameInfo.Units.UNIT_PORTUGUESE_NAU, GameInfo.Units.UNIT_MUSKETMAN, GameInfo.Units.UNIT_TRADER = nil, nil, nil
+	cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded = oldSeat, oldNamed, oldEmbedded
+	rawset(_G, "CivvisSolo", oldSolo)
+	rawset(_G, "ExposedMembers", oldShare)
+	rawset(_G, "UI", oldUI)
+	Map.GetAdjacentPlot, GameInfo.Districts = beforeAdjacent, beforeDistrict
+	PlayersVisibility = oldVisibility
 	host.highlights = nil
 	GameInfo.GreatPersonClasses[GP_CLASS], GameInfo.GreatPersonIndividuals[GP_INDIVIDUAL] = oldClass, oldPerson
 	GameInfo.Units.UNIT_GREAT_ADMIRAL = nil
@@ -644,6 +903,39 @@ do
 	check("a synchronous removal names the activation",
 		(lastEvent("unit_lost") or ""):find('"cause":"great_person_activation"', 1, true) ~= nil, true)
 	check("the removal consumes its marker", CivvisLedger.expected_gp_activation["74"], nil)
+
+	-- A multi-charge Great Person remains on the map after its first activation
+	-- request on turn 7. While the host is still draining that request on a
+	-- later frame of turn 7, neither exportState nor the fallback driver may
+	-- advertise or trigger a second activation or walk it off its tile.
+	CivvisControlConfig.OrderQueue = false
+	CivvisControlConfig.ExportState = true
+	CivvisControlConfig.CivvisDecides = true
+	CivvisPace.on = false
+	local frames = rawget(_G, "CivvisFrames")
+	reset(75)
+	host.canActivate = true
+	host.paths["75:" .. reachable] = { plots = { origin, reachable }, turns = { 0, 1 } }
+	frames.current = 0
+	applyOrders(player, PID, 7, { { kind = "unit", subject = 75, verb = "ACTIVATE_GREAT_PERSON" } })
+	check("multi-charge activation fires once on frame 0", #host.commands, 1)
+	LOG = {}
+	exportState(player, PID, 7, 1)
+	local sameTurnState = lastEvent("state") or ""
+	check("same-turn replan exports can_activate false after activation request",
+		sameTurnState:find('"can_activate":false', 1, true) ~= nil, true)
+	frames.current = 1
+	applyOrders(player, PID, 7, {})
+	check("same-turn replan fallback does not send a second activation", #host.commands, 1)
+	check("same-turn replan fallback does not walk the spent person away", #host.ops, 0)
+	LOG = {}
+	frames.current = 0
+	exportState(player, PID, 8, 0)
+	local nextTurnState = lastEvent("state") or ""
+	check("next turn exports can_activate true again for remaining charges",
+		nextTurnState:find('"can_activate":true', 1, true) ~= nil, true)
+	applyOrders(player, PID, 8, {})
+	check("next turn fallback can spend the remaining charge", #host.commands, 2)
 end
 
 if failures > 0 then

@@ -62,7 +62,7 @@
 //! the searcher looking at the world, which is right for exploring and says
 //! nothing about what a fog-honest player could have known.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Condvar, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,7 @@ use serde_json::{json, Value};
 
 use super::debugger::{as_number, Test};
 use super::Session;
+use crate::fast_map::{FastMap, FastSet};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 
@@ -415,13 +416,17 @@ impl Objective {
     /// The weighted sum of [`Objective::over`]: what the ranking reads after
     /// the Needs and Must Avoids.
     pub fn gain(&self, line: &Verdict, base: &Verdict) -> f64 {
+        self.weighted_gain(&self.over(line, base))
+    }
+
+    fn weighted_gain(&self, over: &[f64]) -> f64 {
         let weights = self
             .want
             .iter()
             .chain(&self.dont_want)
             .map(|aim| aim.weight);
-        self.over(line, base)
-            .into_iter()
+        over.iter()
+            .copied()
             .zip(weights)
             .map(|(over, weight)| over * weight)
             .sum()
@@ -507,15 +512,13 @@ fn key_of(asked: &Value) -> Result<String, String> {
 /// A key is looked up in the seat's row of the standings first
 /// (`obs::standing`: score, cities, population, gold_per_turn and yields,
 /// reached with a dot as in `yields.science`), which costs little. A key it
-/// does not have is looked up in the seat's entry of the omniscient
-/// observation, which is dear (60 to 80 ms of a 150 ms step at turn 80 of a
-/// six-seat game, `debugger::Read`) and built at most once a turn. `won` and
-/// `lost` are the game's own verdict: lost is the seat fallen, or the game
-/// won by somebody else.
+/// does not have is looked up in the spectator's player row, made at most
+/// once per seat and turn. `won` and `lost` are the game's own verdict: lost
+/// is the seat fallen, or the game won by somebody else.
 struct Reader<'a> {
     game: &'a Game,
     standings: BTreeMap<usize, Value>,
-    observed: Option<Value>,
+    observed: Option<crate::obs::SpectatorRows<'a>>,
 }
 
 impl<'a> Reader<'a> {
@@ -552,12 +555,8 @@ impl<'a> Reader<'a> {
         }
         let observed = self
             .observed
-            .get_or_insert_with(|| crate::obs::observation_spectator(game, 0));
-        let row = observed["players"]
-            .as_array()?
-            .iter()
-            .find(|row| row["id"] == json!(seat))?;
-        dig(row)
+            .get_or_insert_with(|| crate::obs::SpectatorRows::new(game, 0));
+        dig(observed.get(seat)?)
     }
 }
 
@@ -740,11 +739,11 @@ impl Line {
         });
         // The first Want, turn by turn, for the page's chart.
         if series && !objective.want.is_empty() {
-            out["chart"] = json!(self
+            out["chart"] = self
                 .series
                 .iter()
                 .map(|reading| json!([reading.turn, reading.want.first().copied().flatten()]))
-                .collect::<Vec<_>>());
+                .collect();
         }
         out
     }
@@ -758,13 +757,14 @@ pub struct Search {
     level: usize,
     queue: VecDeque<Plan>,
     /// Every plan played, being played or waiting, by its key.
-    seen: HashSet<String>,
+    seen: FastSet<String>,
     /// The plans of each Civ AI alone not yet in: the climb waits for them.
-    sweep: HashSet<String>,
+    sweep: FastSet<String>,
     /// How many copies a plan has failed on.
-    tries: HashMap<String, u32>,
+    tries: FastMap<String, u32>,
     lines: Vec<Line>,
-    by_key: HashMap<String, usize>,
+    alone: Vec<usize>,
+    feasible: usize,
     baseline: Option<usize>,
     best: Option<usize>,
     front: Vec<usize>,
@@ -780,11 +780,12 @@ impl Search {
             spec,
             level: 0,
             queue: VecDeque::new(),
-            seen: HashSet::new(),
-            sweep: HashSet::new(),
-            tries: HashMap::new(),
+            seen: FastSet::default(),
+            sweep: FastSet::default(),
+            tries: FastMap::default(),
             lines: Vec::new(),
-            by_key: HashMap::new(),
+            alone: Vec::new(),
+            feasible: 0,
             baseline: None,
             best: None,
             front: Vec::new(),
@@ -898,20 +899,23 @@ impl Search {
         self.played += u64::from(last.saturating_sub(self.spec.from));
         let verdict = self.spec.objective.judge(&series);
         let index = self.lines.len();
+        if plan.len() == 1 {
+            self.alone.push(index);
+            if plan[0].1 == self.spec.seated {
+                self.baseline = Some(index);
+            }
+        }
+        self.feasible += usize::from(verdict.feasible());
+        self.sweep.remove(&key);
         self.lines.push(Line {
             plan,
-            key: key.clone(),
+            key,
             last,
             series,
             verdict,
             gain: 0.0,
             over: Vec::new(),
         });
-        self.by_key.insert(key.clone(), index);
-        if self.lines[index].plan.len() == 1 && self.lines[index].plan[0].1 == self.spec.seated {
-            self.baseline = Some(index);
-        }
-        self.sweep.remove(&key);
         self.rank();
     }
 
@@ -963,48 +967,72 @@ impl Search {
         ahead
     }
 
-    /// Every line's standing again, now that one more is in. Until the
-    /// seated Civ AI's line alone is in, nothing is counted against it and
-    /// no line is the best.
+    /// Only the baseline can change the scores of lines already played.
+    /// It can arrive after its rivals, so rank all of them then, in the
+    /// order their answers came in. After that, rank just the new answer.
     fn rank(&mut self) {
-        let Some(base) = self.baseline.map(|at| self.lines[at].verdict.clone()) else {
-            return;
+        let Some(base) = self.baseline else { return };
+        let before = self.best;
+        let newest = self.lines.len() - 1;
+        let first = if base == newest {
+            self.best = None;
+            self.front.clear();
+            0
+        } else {
+            newest
         };
-        let objective = &self.spec.objective;
-        for line in &mut self.lines {
-            line.over = objective.over(&line.verdict, &base);
-            line.gain = objective.gain(&line.verdict, &base);
-        }
-        let before = self.best.map(|at| self.lines[at].key.clone());
-        let mut best = 0;
-        for at in 1..self.lines.len() {
-            if Search::better(&self.lines[at], &self.lines[best]) {
-                best = at;
+        for at in first..=newest {
+            let objective = &self.spec.objective;
+            let over = objective.over(&self.lines[at].verdict, &self.lines[base].verdict);
+            self.lines[at].gain = objective.weighted_gain(&over);
+            self.lines[at].over = over;
+            let lines = &self.lines;
+            let line = &lines[at];
+            if self
+                .best
+                .is_none_or(|best| Self::better(line, &lines[best]))
+            {
+                self.best = Some(at);
             }
-        }
-        self.best = Some(best);
-        self.front = (0..self.lines.len())
-            .filter(|&at| {
-                !self
-                    .lines
-                    .iter()
-                    .any(|other| Search::dominates(other, &self.lines[at]))
-            })
-            .collect();
-        self.front.sort_by_shared(|&one, &other| {
-            if Search::better(&self.lines[one], &self.lines[other]) {
-                std::cmp::Ordering::Less
-            } else if Search::better(&self.lines[other], &self.lines[one]) {
-                std::cmp::Ordering::Greater
+
+            // Dominance is transitive. A line off the front can rule
+            // nothing out that the front doesn't already rule out, and
+            // adding another result cannot bring an old one back.
+            if line.over.is_empty() {
+                // With just Needs and Must Avoids (the default), the entire
+                // front has the same number broken.
+                if let Some(&leader) = self.front.first() {
+                    match line.verdict.broken.cmp(&lines[leader].verdict.broken) {
+                        std::cmp::Ordering::Greater => continue,
+                        std::cmp::Ordering::Less => self.front.clear(),
+                        std::cmp::Ordering::Equal => {}
+                    }
+                }
             } else {
-                std::cmp::Ordering::Equal
+                if self
+                    .front
+                    .iter()
+                    .any(|&old| Self::dominates(&lines[old], line))
+                {
+                    continue;
+                }
+                self.front
+                    .retain(|&old| !Self::dominates(line, &lines[old]));
             }
-        });
+            // After all ties, as in a stable sort of the original answers.
+            let place = self
+                .front
+                .partition_point(|&old| !Self::better(line, &lines[old]));
+            self.front.insert(place, at);
+        }
         // What is waiting was made around lines a new best has passed: it is
         // let go, and the climb begins again around the new one, at its
         // widest stride.
-        let now = Some(self.lines[best].key.clone());
-        if before.is_some() && now != before && self.sweep.is_empty() {
+        if before
+            .zip(self.best)
+            .is_some_and(|(old, new)| self.lines[old].key != self.lines[new].key)
+            && self.sweep.is_empty()
+        {
             for plan in std::mem::take(&mut self.queue) {
                 self.seen.remove(&key(&plan));
             }
@@ -1090,19 +1118,9 @@ impl Search {
     /// What the search has found, for a page or a log.
     pub fn report(&self) -> Value {
         let objective = &self.spec.objective;
-        let feasible = self
-            .lines
-            .iter()
-            .filter(|line| line.verdict.feasible())
-            .count();
-        let alone: Vec<Value> = self
-            .lines
-            .iter()
-            .filter(|line| line.plan.len() == 1)
-            .map(|line| line.json(objective, false))
-            .collect();
-        json!({
-            "objective": objective.json(),
+        // The chart and lines are already documents. Move them in once.
+        // Running them through json! again copies every result on each update.
+        let mut report = json!({
             "from": self.spec.from,
             "end": self.spec.end,
             "letters": self.spec.letters,
@@ -1111,14 +1129,25 @@ impl Search {
             "played": self.played,
             "queued": self.queue.len(),
             "offered": self.offered,
-            "feasible": feasible,
+            "feasible": self.feasible,
             "stride": self.strides.get(self.level),
-            "best": self.best().map(|line| line.json(objective, true)),
-            "baseline": self.baseline().map(|line| line.json(objective, true)),
-            "front": self.front().take(FRONT_SAID).map(|line| line.json(objective, false)).collect::<Vec<_>>(),
             "front_size": self.front.len(),
-            "alone": alone,
-        })
+        });
+        let chart = |line: &Line| line.json(objective, true);
+        report["objective"] = objective.json();
+        report["best"] = self.best().map_or(Value::Null, chart);
+        report["baseline"] = self.baseline().map_or(Value::Null, chart);
+        report["front"] = self
+            .front()
+            .take(FRONT_SAID)
+            .map(|line| line.json(objective, false))
+            .collect();
+        report["alone"] = self
+            .alone
+            .iter()
+            .map(|&at| self.lines[at].json(objective, false))
+            .collect();
+        report
     }
 }
 

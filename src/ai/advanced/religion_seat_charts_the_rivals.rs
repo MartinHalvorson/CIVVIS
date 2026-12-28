@@ -201,8 +201,10 @@ impl BasicAi {
         Self::rival_cities_known(g, pid, rival) < wanted
     }
 
-    /// Living majors `pid` has met and knows too few cities of.
+    /// Living majors `pid` has met, still needs to convert (when `pid` has
+    /// founded a religion), and knows too few cities of.
     pub(crate) fn under_charted_majors(g: &Game, pid: usize) -> usize {
+        let own_faith = g.players[pid].religion.as_deref();
         g.players
             .iter()
             .filter(|rival| {
@@ -211,6 +213,9 @@ impl BasicAi {
                     && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
+                    && !own_faith.is_some_and(|faith| {
+                        AdvancedAi::religion_campaign_has_converted_civ(g, rival.id, faith)
+                    })
                     && Self::rival_is_under_charted(g, pid, rival.id)
             })
             .count()
@@ -338,7 +343,7 @@ impl AdvancedAi {
         // reachable fog in a bounded local horizon before spending the hull.
         let next = next.or_else(|| {
             let radius = g.unit_max_moves(uid).ceil().clamp(1.0, 8.0) as i32 + 3;
-            let frontier: std::collections::HashSet<_> = g
+            let frontier: crate::fast_map::FastSet<_> = g
                 .wdisk(unit.pos, radius)
                 .into_iter()
                 .filter(|pos| {
@@ -584,13 +589,8 @@ impl AdvancedAi {
                 && !g.players[pid].explored.contains(&position)
                 && !Self::religious_tile_in_reach(g, pid, position, &threats)
         };
-        // A goal already taken is kept while it is still worth the walk.
-        let kept = self.charting_goals.borrow().get(&uid).copied();
-        if let Some(goal) = kept.filter(|goal| open(*goal) && g.route_step(uid, *goal, 0).is_some())
-        {
-            return Some(goal);
-        }
         let mut unlocated = false;
+        let mut all_anchors: Vec<Pos> = Vec::new();
         let mut candidates: Vec<(i32, i32, Pos)> = Vec::new();
         {
             let seat = &g.players[pid];
@@ -600,6 +600,7 @@ impl AdvancedAi {
                     && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
+                    && !self.religion_campaign_releases_civ(g, rival.id, religion)
                     && BasicAi::rival_is_under_charted(g, pid, rival.id)
             }) {
                 let mut anchors: Vec<Pos> = g.cities.with_ids_for_owner(rival.id, |cids| {
@@ -617,6 +618,7 @@ impl AdvancedAi {
                         .map(|city| city.pos),
                 );
                 unlocated |= anchors.is_empty();
+                all_anchors.extend(anchors.iter().copied());
                 for anchor in anchors {
                     let reach = g.wdist(origin, anchor);
                     candidates.extend(
@@ -632,6 +634,31 @@ impl AdvancedAi {
                     );
                 }
             }
+        }
+        let unmet = g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && rival.is_major()
+                && !g.same_team(pid, rival.id)
+                && !g.has_met(pid, rival.id)
+        });
+        if !unmet && all_anchors.is_empty() && !unlocated {
+            self.charting_goals.borrow_mut().remove(&uid);
+            return None;
+        }
+        // A goal already taken is kept while it is still worth the walk and
+        // still serves an unconverted under-charted rival (so flipping a rival
+        // releases spreaders immediately instead of walking into its backfield).
+        let kept = self.charting_goals.borrow().get(&uid).copied();
+        if let Some(goal) = kept.filter(|goal| {
+            open(*goal)
+                && g.route_step(uid, *goal, 0).is_some()
+                && (all_anchors.is_empty()
+                    || all_anchors
+                        .iter()
+                        .any(|anchor| g.wdist(*anchor, *goal) <= CHARTING_RADIUS))
+        }) {
+            return Some(goal);
         }
         // The rival city nearest this unit first, then the unexplored ground
         // nearest that city: into the rival's land, not round the edge of ours.

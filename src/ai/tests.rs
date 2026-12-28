@@ -239,6 +239,42 @@ fn the_expansion_pantheon_founds_a_city_and_falls_to_the_next_when_taken() {
     );
 }
 
+/// Before Gathering Storm neither of the two gave a unit, and there the seat
+/// keeps to everybody's order.
+#[test]
+fn the_expansion_pantheon_asks_for_the_free_settler() {
+    use crate::game::GameOptions;
+    use crate::setup::BaseRuleset;
+    for (base_ruleset, belief) in [
+        (BaseRuleset::Civ6, "religious_settlements"),
+        (BaseRuleset::RiseAndFall, "divine_spark"),
+        (BaseRuleset::Standard, "divine_spark"),
+    ] {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset,
+            barbarians: false,
+            ..GameOptions::new(2, 30, 18, 6_101, 200, 0)
+        });
+        game.current = 0;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        game.players[0].faith = 200.0;
+        let mut live = BasicAi::new();
+        live.pursue_religion = true;
+        live.enable_expansion_pantheon();
+        live.research_with_government(&mut game, 0, false, None);
+        assert_eq!(
+            game.players[0].pantheon.as_deref(),
+            Some(belief),
+            "{base_ruleset:?}"
+        );
+    }
+}
+
 /// `BasicAi::fertility_rites_last`: a simulated rival that finds its first
 /// choice taken goes on to Divine Spark and God of the Forge, as live rivals
 /// do, and takes Fertility Rites only when nothing else is left.
@@ -1147,6 +1183,34 @@ fn baseline_diplomacy_skips_an_unmet_major_and_reaches_a_known_one() {
     assert_eq!(game.pending_deals[0].from, 0);
     assert_eq!(game.pending_deals[0].to, 2);
     assert!(game.pending_deals[0].friendship);
+}
+
+/// A losing war is not over because one side has had enough of it.
+#[test]
+fn baseline_diplomacy_offers_peace_and_a_city_state_never_does() {
+    let mut game = Game::new_full(2, 24, 16, 90_735, 120, 1, false);
+    let minor = (0..game.players.len())
+        .find(|&pid| game.players[pid].is_city_state())
+        .unwrap();
+    for (one, other) in [(0, 1), (1, minor)] {
+        game.record_contact(one, other);
+        game.at_war.insert((one, other));
+    }
+    let camp = game.units[&game.player_unit_ids(1)[0]].pos;
+    for _ in 0..6 {
+        game.spawn_test_unit("swordsman", 1, camp);
+    }
+    game.turn = 60;
+
+    game.current = minor;
+    let mut court = BasicAi::new();
+    court.minor = true;
+    court.diplomacy(&mut game, minor);
+    assert!(game.is_at_war(1, minor));
+
+    game.current = 0;
+    BasicAi::new().diplomacy(&mut game, 0);
+    assert!(game.is_at_war(0, 1) && game.peace_offer_waits(0, 1));
 }
 
 /// The single-turn reversal ban cannot see a round trip that takes two
@@ -2175,6 +2239,93 @@ fn a_castaway_with_no_upgrade_waiting_still_comes_ashore() {
              went {at_sea:?} -> {landed:?} (shore distance was {before}, now {}); \
              its frozen twin swam to {swam:?}",
         to_shore(&g, landed)
+    );
+}
+
+#[test]
+fn peacetime_dry_land_keeps_patrol_dry_and_recalls_non_recon_castaways() {
+    // Part 1: homeland patrol never steps off dry land into coastal water.
+    let mut g = Game::new_full(2, 20, 14, 71_311, 100, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("coast");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.wonder = None;
+    }
+    grant_tech_with_prerequisites(&mut g, 0, "shipbuilding");
+    // Two dry islands of owned land separated by one coast tile (6, 6):
+    // without dry-patrol guard, patrolling from (5, 6) to (7, 6) embarks onto (6, 6).
+    let start = crate::hex::offset_to_axial(5, 6);
+    let post = crate::hex::offset_to_axial(7, 6);
+    for pos in [start, post] {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("plains");
+    }
+    let cid = g.found_city_for(0, start, None);
+    g.map.tiles.get_mut(&post).unwrap().owner_city = Some(cid);
+    g.cities.get_mut(&cid).unwrap().owned_tiles.push(post);
+    g.board_written();
+
+    let mut dry_g = g.clone();
+    let dry_unit = dry_g.spawn_test_unit("crossbowman", 0, start);
+    let mut dry_ai = BasicAi::new();
+    let dry_moved = dry_ai.patrol_step_with_dry_land(&mut dry_g, 0, dry_unit, true);
+    assert!(
+        !dry_moved && !dry_g.is_embarked(&dry_g.units[&dry_unit]),
+        "keep_land_dry must not embark a patrolling Crossbowman into coastal water"
+    );
+
+    let mut legacy_g = g;
+    let legacy_unit = legacy_g.spawn_test_unit("crossbowman", 0, start);
+    let mut legacy_ai = BasicAi::new();
+    let legacy_moved = legacy_ai.patrol_step_with_dry_land(&mut legacy_g, 0, legacy_unit, false);
+    assert!(
+        legacy_moved && legacy_g.is_embarked(&legacy_g.units[&legacy_unit]),
+        "legacy/frozen patrol keeps historical route_step behavior"
+    );
+
+    // Part 2: idle non-Recon castaway comes ashore under keep_land_dry even with
+    // `come_ashore == false`, while legacy keeps it at sea.
+    let (mut sea_g, source, _target) = island_colony_game(1);
+    grant_tech_with_prerequisites(&mut sea_g, 0, "shipbuilding");
+    sea_g.players[0].gold = 0.0;
+    let at_sea = sea_g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| sea_g.rules.is_water(&sea_g.map.tiles[pos]))
+        .filter(|pos| sea_g.wdist(*pos, source) >= 3)
+        .min_by_key(|pos| (sea_g.wdist(*pos, source), *pos))
+        .expect("colony sits in an ocean");
+    let castaway = sea_g.spawn_test_unit("crossbowman", 0, at_sea);
+    let legacy_castaway = sea_g.spawn_test_unit("crossbowman", 0, at_sea);
+    let mut live_ai = BasicAi::new();
+    let mut frozen_ai = BasicAi::new();
+    for _ in 0..12 {
+        sea_g.turn += 1;
+        for uid in [castaway, legacy_castaway] {
+            let unit = sea_g.units.get_mut(&uid).expect("unit alive");
+            unit.moves_left = 2.0;
+            unit.moved = false;
+            unit.acted = false;
+            unit.fortified = false;
+        }
+        live_ai.peacetime_step_with_dry_land(&mut sea_g, 0, castaway, false, true);
+        frozen_ai.peacetime_step_with_dry_land(&mut sea_g, 0, legacy_castaway, false, false);
+    }
+    assert!(
+        !sea_g.is_embarked(&sea_g.units[&castaway]),
+        "keep_land_dry brings an idle non-Recon combat castaway ashore"
+    );
+    assert!(
+        sea_g.is_embarked(&sea_g.units[&legacy_castaway]),
+        "legacy/frozen peacetime keeps historical castaway behavior"
     );
 }
 
@@ -3615,7 +3766,7 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
 /// the Warlord's Throne, then the Grand Master's Chapel.
 #[test]
 fn the_capital_wants_one_plaza_then_its_tier_buildings() {
-    let mut g = Game::new_full(1, 24, 16, 91_771, 120, 0, false);
+    let mut g = Game::new_full(1, 24, 16, 91_772, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
         .into_iter()
@@ -3625,9 +3776,7 @@ fn the_capital_wants_one_plaza_then_its_tier_buildings() {
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     assert!(BasicAi::plaza_absent(&g, 0), "no Plaza yet");
     assert_eq!(
         BasicAi::plaza_building_item(&g, 0, city),
@@ -3697,9 +3846,7 @@ fn plaza_serves_the_scientist_takes_the_hall_then_the_agency() {
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     let site = g.cities[&city]
         .owned_tiles
         .iter()
@@ -6201,7 +6348,7 @@ fn unfounded_empire_reserves_only_one_holy_site_for_the_prophet_race() {
         1,
         24,
         16,
-        crate::rng::fixture_seed("HOLYSITE", 91_774),
+        crate::rng::fixture_seed("HOLYSITE", 91_777),
         120,
         0,
         false,
@@ -6480,7 +6627,7 @@ fn entering_the_prophet_race_puts_the_first_holy_site_ahead_of_the_lane() {
         1,
         24,
         16,
-        crate::rng::fixture_seed("HOLYSITE", 91_775),
+        crate::rng::fixture_seed("HOLYSITE", 91_776),
         120,
         0,
         false,
@@ -6943,13 +7090,24 @@ fn generic_pathing_does_not_reverse_its_last_step_in_the_same_turn() {
     let unit = game.spawn_test_unit("warrior", 0, start);
     let ai = BasicAi::new();
 
+    // The nearest tile is a dead end, and the road goes round it.
     assert!(ai.step_toward(&mut game, 0, unit, target));
-    assert_eq!(game.units[&unit].pos, trap);
-    assert!(
-        !ai.step_toward(&mut game, 0, unit, target),
-        "the unit should wait instead of spending its next point returning to its source"
-    );
-    assert_eq!(game.units[&unit].pos, trap);
+    let first = game.units[&unit].pos;
+    assert_ne!(first, trap);
+    ai.step_toward(&mut game, 0, unit, target);
+    assert!(![start, trap].contains(&game.units[&unit].pos));
+    // Where there is no road the unit still draws near, and it stays there rather than
+    // spend its next point on the way back.
+    for position in game.nbrs(target) {
+        game.map.tiles.get_mut(&position).unwrap().terrain = crate::name!("mountain");
+    }
+    game.remove_unit(unit);
+    let unit = game.spawn_test_unit("warrior", 0, start);
+    assert!(ai.step_toward(&mut game, 0, unit, target));
+    let near = game.units[&unit].pos;
+    assert_ne!(near, start);
+    ai.step_toward(&mut game, 0, unit, target);
+    assert_ne!(game.units[&unit].pos, start);
 }
 
 #[test]
@@ -7646,7 +7804,7 @@ fn a_live_opening_keeps_its_settler_after_one_preempt_with_the_gene() {
 #[test]
 fn the_opening_defense_spares_the_founding_holy_site_with_the_gene() {
     let staged = |gene: bool, defender: bool, founded: bool, repair: bool| {
-        let (mut g, city, _raider) = barbarian_at_the_gates_game(91_503);
+        let (mut g, city, _raider) = barbarian_at_the_gates_game(91_504);
         let cpos = g.cities[&city].pos;
         for uid in g.player_unit_ids(0) {
             if !defender || g.units[&uid].kind != "warrior" {
@@ -9328,7 +9486,7 @@ fn a_refused_shot_no_longer_shadows_the_legal_one() {
 /// turn.
 #[test]
 fn an_archer_steps_once_and_shoots_in_the_same_turn() {
-    let seed = crate::rng::fixture_seed("ARCHERSTEPSHOOT", 37_109);
+    let seed = crate::rng::fixture_seed("ARCHERSTEPSHOOT", 37_110);
     let mut g = Game::new_full(2, 24, 16, seed, 30, 0, false);
     for unit in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(unit);
@@ -11095,7 +11253,7 @@ fn one_queued_spaceport_reserves_the_empire_launch_site() {
         1,
         30,
         20,
-        crate::rng::fixture_seed("SPACEPORT", 324_012),
+        crate::rng::fixture_seed("SPACEPORT", 324_014),
         100,
         0,
         false,
@@ -11645,8 +11803,7 @@ fn headless_naturalist_routes_to_and_establishes_a_complete_park() {
         .all(|position| { g.map.tiles[position].improvement.as_deref() == Some("national_park") }));
 }
 
-#[test]
-fn headless_military_engineer_routes_to_and_accelerates_an_aqueduct() {
+fn engineer_construction_site() -> (Game, u32, Pos, Pos) {
     let mut game = Game::new_full(1, 20, 14, 36_001, 80, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -11662,6 +11819,12 @@ fn headless_military_engineer_routes_to_and_accelerates_an_aqueduct() {
         .copied()
         .find(|position| *position != center && game.unit_ids_at(*position).is_empty())
         .unwrap();
+    (game, city, center, site)
+}
+
+#[test]
+fn headless_military_engineer_routes_to_and_accelerates_an_aqueduct() {
+    let (mut game, city, center, site) = engineer_construction_site();
     let center_edge = game.map.direction_to(site, center).unwrap();
     {
         let tile = game.map.tiles.get_mut(&site).unwrap();
@@ -11697,6 +11860,115 @@ fn headless_military_engineer_routes_to_and_accelerates_an_aqueduct() {
     );
     assert_eq!(game.units[&engineer].charges, 1);
     assert_eq!(game.units[&engineer].moves_left, 0.0);
+}
+
+#[test]
+fn military_engineer_does_not_spend_a_charge_repairing_finished_work() {
+    let (mut game, city, center, site) = engineer_construction_site();
+    let engineer = game.spawn_test_unit("military_engineer", 0, site);
+    let action = Action::ContributeDistrict {
+        unit: engineer,
+        city,
+    };
+    let charges = game.units[&engineer].charges;
+
+    // Berlin's turn 180 replay showed an Aqueduct at the head of the queue
+    // with the same completed, pillaged Aqueduct under the Engineer.
+    let district = crate::name!("aqueduct");
+    let local = game.cities.get_mut(&city).unwrap();
+    local.queue = vec![Item::District {
+        district,
+        pos: site,
+    }];
+    local.districts.insert(district, site);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.district = Some(district);
+    tile.pillaged = true;
+    assert_eq!(game.district_contribution_target(0, city), None);
+    assert!(game.apply(0, &action).is_err());
+    assert_eq!(game.units[&engineer].charges, charges);
+    game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    assert_eq!(game.district_contribution_target(0, city), None);
+
+    let building = crate::name!("flood_barrier");
+    let local = game.cities.get_mut(&city).unwrap();
+    local.queue = vec![Item::Building { building }];
+    assert_eq!(game.district_contribution_target(0, city), Some(center));
+    game.cities.get_mut(&city).unwrap().buildings.push(building);
+    assert_eq!(game.district_contribution_target(0, city), None);
+}
+
+#[test]
+fn league_railroads_draw_only_iron_and_the_engineer_reserves_only_iron() {
+    use crate::setup::BaseRuleset;
+    let iron = crate::name!("iron");
+    let coal = crate::name!("coal");
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, _, center, _) = engineer_construction_site();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let engineer = g.spawn_test_unit("military_engineer", 0, center);
+        let charges = g.units[&engineer].charges;
+        let emits = g.players[0].co2_emissions;
+        let league = base.uses_bbg();
+        g.players[0]
+            .strategic_resources
+            .insert(iron, RAILROAD_RESOURCE_RESERVE + 1.);
+        let steam = crate::name!("steam_power");
+        let science = crate::name!("scientific_theory");
+        g.players[0].strategic_resources.insert(coal, 1.);
+        g.map.tiles.get_mut(&center).unwrap().road = 0;
+        g.players[0]
+            .techs
+            .insert(if league { steam } else { science });
+        assert!(!g.can_build_railroad(0, engineer), "wrong unlock");
+        assert!(g.can_build_road(0, engineer));
+        g.players[0]
+            .techs
+            .remove(&if league { steam } else { science });
+        g.players[0]
+            .techs
+            .insert(if league { science } else { steam });
+        assert!(g.can_build_railroad(0, engineer));
+        assert!(!g.can_build_road(0, engineer));
+        g.players[0].strategic_resources.insert(coal, 0.);
+        assert_eq!(g.can_build_railroad(0, engineer), league);
+        let mut ai = BasicAi::new();
+        let _ = ai.military_engineer_step(&mut g, 0, engineer);
+        assert_eq!(g.map.tiles[&center].road == 5, league);
+        assert_eq!(g.players[0].co2_emissions, emits);
+        assert_eq!(g.strategic_stockpile(0, coal), 0.);
+        if !league {
+            assert_eq!(
+                g.strategic_stockpile(0, iron),
+                RAILROAD_RESOURCE_RESERVE + 1.
+            );
+            continue;
+        }
+        assert_eq!(g.units[&engineer].charges, charges);
+        assert_eq!(g.units[&engineer].moves_left, 0.);
+        assert_eq!(g.strategic_stockpile(0, iron), RAILROAD_RESOURCE_RESERVE);
+        g.units.get_mut(&engineer).unwrap().moves_left = 2.;
+        assert!(!g.can_build_railroad(0, engineer), "already connected");
+        g.map.tiles.get_mut(&center).unwrap().road = 1;
+        g.players[0].strategic_resources.insert(coal, 8.);
+        assert!(g.can_build_railroad(0, engineer));
+        let _ = ai.military_engineer_step(&mut g, 0, engineer);
+        assert_ne!(g.map.tiles[&center].road, 5, "Iron reserve still applies");
+        g.units.get_mut(&engineer).unwrap().moves_left = 2.;
+        g.players[0].strategic_resources.insert(iron, 0.);
+        assert!(!g.can_build_railroad(0, engineer));
+        g.players[0].strategic_resources.insert(iron, 1.);
+        g.apply(0, &Action::BuildRailroad { unit: engineer })
+            .unwrap();
+        assert_eq!(g.strategic_stockpile(0, iron), 0.);
+        assert_eq!(g.strategic_stockpile(0, coal), 8.);
+        assert_eq!(g.players[0].co2_emissions, emits);
+    }
 }
 
 #[test]

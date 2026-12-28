@@ -798,15 +798,16 @@ def pinned_before_pricing(rules: dict) -> tuple[str, ...]:
 #: reads them like any other gene.
 #:
 #: ⭐ `settle-sooner` RELEASED (operator, 2026-12-24, asked whether to take it
-#: off this list: *"yes"*). The evidence floor turned it on with the release
-#: (z +7.02 over the newest 21 reports, +0.51 pp Prince self-play). The live
-#: seat plays the deployment genome, so it returns there too, where #8875 had
-#: taken it off the live list. Earlier `docs/DEITY_GENE_SCREEN.md` had it
-#: costing score share at Deity (z -2.64 in a 48-map 12-gene screen; dropped
-#: alone, +0.04 and +0.63), which did not reproduce in 300-map single-gene
-#: paired `rhai-5-live` screens on the live genome both before #9610 and after
-#: #9610 (post-#9610 commit f5ab8fc05a: alive t80 +3.0 pp, alive t100 +0.7 pp,
-#: cities lost -0.03, score ratio +0.002x, t100 prod +2.7, comp z +0.26).
+#: off this list: *"yes"*; confirmed 2026-12-28 with the Deity games below in
+#: hand). The evidence floor decides about it now like about any other gene, and
+#: on the day it was released it left it off: over the newest 20 reports its
+#: reading is z +1.84 after the compute charge, against a bar of 2. It had been
+#: +7.02 on 2026-12-24, and has been smaller in every twenty reports since.
+#: At Deity it does nothing that shows. #8875 had taken it off the live list for
+#: its score share (z -2.64 in a 48-map 12-gene screen), which 300-map
+#: single-gene screens against `rhai-5-live` before and after #9610 did not
+#: repeat, and in 1,280 whole games wins moved by -0.2 points (95%: -3.2 to
+#: +2.7). See #9109.
 OPERATOR_DEFAULT_OFF = (
     "band-plays-what-it-can-reach",
     "barbarian-bargain",

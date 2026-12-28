@@ -25,8 +25,8 @@
 //! at least [`WAR_CASTLE_POWER_RATIO`] times ours, the wall city is chosen:
 //! - our capital, if it stands behind a tier with a next one (Ancient Walls →
 //!   Castles, Medieval Walls → Siege Tactics), or else
-//! - the most populous such city with a land soldier of that rival within
-//!   [`WAR_CASTLE_FRONT_TILES`].
+//! - the most populous such city with a visible land soldier of that rival
+//!   within [`WAR_CASTLE_FRONT_TILES`].
 //!
 //! Its unlock becomes a research goal when:
 //! - the tech is unknown and legal (the host's eligibility, or every ancestor
@@ -121,10 +121,16 @@ impl AdvancedAi {
                 return Some((capital.id, wall, tech));
             }
         }
+        let visible = g.player_vision_frame(pid);
         let soldiers: Vec<Pos> = g
             .units
             .values()
-            .filter(|unit| rivals.contains(&unit.owner) && !g.is_embarked(unit))
+            .filter(|unit| {
+                rivals.contains(&unit.owner)
+                    && !g.is_embarked(unit)
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
+            })
             .filter(|unit| {
                 g.rules.units.get(unit.kind).is_some_and(|spec| {
                     spec.class == "military"

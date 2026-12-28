@@ -20,20 +20,36 @@ impl AdvancedAi {
         capital: u32,
     ) -> Option<(usize, f64, f64)> {
         let v = &g.victory_conditions;
+        let general = self.plays_planning_rules();
+        let (first_turn, last_turn) = if general {
+            (
+                (g.game_speed
+                    .scale(f64::from(CONTACT_FIRST_TURN) * 2.0)
+                    .round() as u32)
+                    .max(CONTACT_FIRST_TURN),
+                (g.game_speed
+                    .scale(f64::from(CONTACT_LAST_TURN) * 2.0)
+                    .round() as u32)
+                    .max(CONTACT_LAST_TURN),
+            )
+        } else {
+            (CONTACT_FIRST_TURN, CONTACT_LAST_TURN)
+        };
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.diplomatic
-            || v.religious
-            || !self.conquest_or_score_seat(g)
-            || !(CONTACT_FIRST_TURN..=CONTACT_LAST_TURN).contains(&g.turn)
-            || crate::mirror::modeled_major_player_count(g) != 3
+            || (!general
+                && (g.difficulty != "deity"
+                    || g.game_speed != crate::setup::GameSpeed::Online
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || !v.domination
+                    || !v.score
+                    || v.science
+                    || v.culture
+                    || v.diplomatic
+                    || v.religious
+                    || !self.conquest_or_score_seat(g)
+                    || crate::mirror::modeled_major_player_count(g) != 3))
+            || !(first_turn..=last_turn).contains(&g.turn)
             || g.player_city_ids(pid).len() > 2
         {
             return None;
@@ -223,5 +239,22 @@ mod tests {
         game.cities.get_mut(&capital).unwrap().buildings.clear();
         Arc::make_mut(&mut game.host_purchasable).clear();
         assert!(ai.native_contact_archer_offer(&game, 0, capital).is_none());
+    }
+
+    #[test]
+    fn planning_rules_contact_archer_works_on_any_map_speed_difficulty_and_lane() {
+        let (mut game, mut ai, capital, _) = opening();
+        game.difficulty = "emperor".into();
+        game.game_speed = crate::setup::GameSpeed::Standard;
+        game.map_script = crate::setup::MapScript::Continents;
+        game.victory_conditions = VictoryConditions::default();
+        game.turn = 40;
+        ai.victory_target = Some(VictoryTarget::Science);
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(frozen
+            .native_contact_archer_offer(&game, 0, capital)
+            .is_none());
+        assert!(ai.native_contact_archer_offer(&game, 0, capital).is_some());
     }
 }

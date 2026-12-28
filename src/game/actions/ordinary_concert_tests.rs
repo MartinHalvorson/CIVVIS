@@ -120,3 +120,83 @@ fn the_specialist_district_bonus_still_stacks_with_the_building() {
         );
     }
 }
+
+/// `af22c0` in the shipped library sums the tile, and `af1bac` opens it for one
+/// building that is not pillaged.
+#[test]
+fn every_concert_building_on_the_tile_adds_up() {
+    let (mut game, city, band, _) = foreign_stage("theater_square");
+    game.cities.get_mut(&city).unwrap().buildings.extend([
+        crate::name!("amphitheater"),
+        crate::name!("art_museum"),
+        crate::name!("broadcast_center"),
+    ]);
+    assert_eq!(game.rock_concert_tourism(0, band), Some(1_000.0));
+    let pillage = |game: &mut Game, building: Name| {
+        let city = game.cities.get_mut(&city).unwrap();
+        city.pillaged_buildings.insert(building);
+    };
+    pillage(&mut game, crate::name!("broadcast_center"));
+    assert_eq!(game.rock_concert_tourism(0, band), Some(1_000.0));
+    pillage(&mut game, crate::name!("amphitheater"));
+    assert_eq!(game.rock_concert_tourism(0, band), None);
+}
+
+/// Flower Power pays the host half as much again while it is at war with nobody
+/// else, and no other civilization anything (`91de90`).
+#[test]
+fn flower_power_pays_a_host_at_peace_half_as_much_again() {
+    let paid = |card: bool, at_war: bool, city_state: bool| {
+        let (mut game, city, band, _) = foreign_stage("theater_square");
+        let third = game.players.len();
+        for name in ["Third", "Fourth"] {
+            let id = game.players.len();
+            game.players.push(Player::new(id, name, city_state));
+        }
+        if card {
+            game.players[0]
+                .policies
+                .insert(crate::name!("flower_power"));
+        }
+        if at_war {
+            game.at_war.insert((1, third));
+        }
+        let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
+        buildings.push(crate::name!("amphitheater"));
+        assert_eq!(game.at_war_with_a_major(1), at_war && !city_state);
+        game.apply(0, &Action::PerformConcert { unit: band })
+            .unwrap();
+        let sent = &game.players[0].targeted_tourism;
+        assert_eq!(sent.keys().copied().collect::<Vec<_>>(), vec![1]);
+        sent[&1]
+    };
+    let plain = paid(false, false, false);
+    assert!(plain >= 187.0);
+    assert_eq!(paid(false, true, false), plain);
+    assert_eq!(paid(true, true, false), plain, "its host has a war");
+    assert_eq!(paid(true, true, true), plain, "and with a city-state too");
+    assert_eq!(paid(true, false, false), (1.5 * plain).floor());
+}
+
+/// 253 stretches of logged concerts in the land of a civilization with a Trade Route of ours
+/// and Open Borders brought 724 visitors, one for each 204 Tourism a player. The Tourism of a
+/// turn would have counted half as much again.
+#[test]
+fn open_borders_and_routes_leave_a_concert_as_it_is() {
+    let visitors_worth = |open: bool| {
+        let (mut game, city, band, _) = foreign_stage("theater_square");
+        let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
+        buildings.push(crate::name!("amphitheater"));
+        if open {
+            game.players[1].open_borders_until.insert(0, 999);
+            game.players[0].open_borders_until.insert(1, 999);
+            assert!(game.international_tourism_multiplier(0, 1, false) > 1.0);
+        }
+        game.apply(0, &Action::PerformConcert { unit: band })
+            .unwrap();
+        let paid = game.players[0].targeted_tourism[&1];
+        assert_eq!(game.tourism_pressure_against(0, 1), paid);
+        paid
+    };
+    assert_eq!(visitors_worth(true), visitors_worth(false));
+}

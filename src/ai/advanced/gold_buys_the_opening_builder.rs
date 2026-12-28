@@ -168,12 +168,15 @@ impl AdvancedAi {
         // (not already training one, price, city): the city training a
         // Builder first, then the cheapest, then the lowest id.
         let mut best: Option<(bool, i64, u32)> = None;
+        let visible = g.player_vision_frame(pid);
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             let attacked = city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= OPENING_BUILDER_ATTACK_MEMORY;
             let raided = g.units.values().any(|unit| {
                 BasicAi::is_barbarian_raider(g, unit)
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
                     && g.wdist(unit.pos, city.pos) <= crate::ai::HOME_THREAT_RADIUS
             });
             if attacked
