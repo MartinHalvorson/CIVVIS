@@ -1,0 +1,195 @@
+//! BBG's Mosque and religious Wonders change the reach and cost of later purchases.
+
+use super::*;
+use crate::game::Item;
+use crate::rules::Rules;
+use crate::setup::{BaseRuleset, GameSpeed};
+
+const RULES: [BaseRuleset; 3] = [
+    BaseRuleset::Civ6,
+    BaseRuleset::Bbg,
+    BaseRuleset::CplPractice,
+];
+
+fn temple(base: BaseRuleset) -> (Game, u32) {
+    let (mut game, city) = founded_two_cities();
+    game.base_ruleset = base;
+    game.rules = Rules::base(base);
+    game.game_speed = GameSpeed::Online;
+    game.players[0].civ = "Rome".into();
+    enable_faith_purchase(&mut game, city);
+    game.players[0].religion = Some("Home".into());
+    game.players[0]
+        .religion_beliefs
+        .push(crate::name!("mosque"));
+    game.players[0].civics.insert(crate::name!("theology"));
+    let c = game.cities.get_mut(&city).unwrap();
+    c.buildings.push(crate::name!("temple"));
+    c.pressure.insert("Home".into(), 1_000.0);
+    (game, city)
+}
+
+#[test]
+fn a_mosque_grants_one_preacher_and_local_charges() {
+    for base in RULES {
+        let (mut game, city) = temple(base);
+        let league = base.uses_bbg();
+        let mosque = crate::name!("mosque");
+        game.apply(
+            0,
+            &Action::BuyBuilding {
+                city,
+                building: mosque,
+                currency: "faith".into(),
+            },
+        )
+        .unwrap();
+        // A stale duplicate in the production queue must not repeat the grant.
+        game.complete_item(0, city, &Item::Building { building: mosque });
+        let preachers: Vec<_> = game
+            .units
+            .values()
+            .filter(|u| u.kind == "missionary")
+            .collect();
+        assert_eq!(preachers.len(), usize::from(league));
+        if league {
+            assert_eq!(preachers[0].religion.as_deref(), Some("Home"));
+            assert_eq!(preachers[0].charges, 5);
+        }
+        let price = if league { 80.0 } else { 70.0 };
+        assert_eq!(
+            game.unit_purchase_cost(0, city, "missionary", "faith"),
+            Some(price)
+        );
+        let faith = game.players[0].faith;
+        game.apply(
+            0,
+            &Action::Buy {
+                city,
+                unit: crate::name!("missionary"),
+                formation: 0,
+                currency: "faith".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(game.players[0].faith, faith - price);
+        let expected = if league { 5 } else { 4 };
+        let paid = game.units.values().filter(|u| u.kind == "missionary");
+        assert_eq!(
+            paid.filter(|u| u.charges == expected).count(),
+            1 + usize::from(league)
+        );
+        let home = game.cities[&city].pos;
+        for unit in ["apostle", "inquisitor", "guru"] {
+            let id = game.spawn_test_unit(unit, 0, home);
+            let charges = if unit == "guru" { 3 } else { expected };
+            assert_eq!(game.units[&id].charges, charges, "{base:?} {unit}");
+        }
+    }
+}
+
+#[test]
+fn meenakshi_grants_apostles_on_crowded_ground_and_faith_on_woods_and_rainforest() {
+    for base in RULES {
+        let (mut game, city) = temple(base);
+        let center = game.cities[&city].pos;
+        let wonder = crate::name!("meenakshi_temple");
+        let plot = game.nbrs(center)[0];
+        let c = game.cities.get_mut(&city).unwrap();
+        c.buildings.push(crate::name!("mosque"));
+        c.pressure.insert("Adopted".into(), 10_000.0);
+        let c = game.map.tiles.get_mut(&plot).unwrap();
+        c.terrain = crate::name!("grassland");
+        c.owner_city = Some(city);
+        c.resource = None;
+        c.feature = Some(crate::name!("forest"));
+        c.improvement = None;
+        let before = game.workable_tile_yields(plot).faith;
+        let spec = game.rules.wonders[wonder].clone();
+        let pos = game.nbrs(center)[1];
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .wonders
+            .insert(wonder, pos);
+        game.apply_wonder_completion_effects(0, city, "meenakshi_temple", pos, &spec);
+        let league = base.uses_bbg();
+        let granted: Vec<_> = game
+            .units
+            .values()
+            .filter(|u| u.kind == "guru" || u.kind == "apostle")
+            .collect();
+        assert_eq!(granted.len(), 2);
+        assert_ne!(granted[0].pos, granted[1].pos);
+        for unit in granted {
+            assert_eq!(unit.kind, if league { "apostle" } else { "guru" });
+            assert_eq!(unit.religion.as_deref(), Some("Adopted"));
+            assert_eq!(unit.charges, if league { 5 } else { 3 });
+        }
+        let price = if league { 230.0 } else { 200.0 };
+        assert_eq!(
+            game.unit_purchase_cost(0, city, "apostle", "faith"),
+            Some(price)
+        );
+        for feature in ["forest", "jungle", "marsh"] {
+            game.map.tiles.get_mut(&plot).unwrap().feature = Some(Name::new(feature));
+            let bonus = if league && feature != "marsh" {
+                1.0
+            } else {
+                0.0
+            };
+            assert_eq!(
+                game.workable_tile_yields(plot).faith,
+                before + bonus,
+                "{feature}"
+            );
+        }
+    }
+}
+
+#[test]
+fn hagia_sophia_pays_for_active_shrines_instead_of_empire_charges() {
+    for base in RULES {
+        let (mut game, city) = temple(base);
+        let home = game.cities[&city].pos;
+        let far = game
+            .map
+            .tiles
+            .values()
+            .find(|tile| {
+                game.rules.is_passable(*tile)
+                    && !game.rules.is_water(*tile)
+                    && game
+                        .cities
+                        .values()
+                        .all(|city| game.wdist(city.pos, tile.pos) >= 4)
+            })
+            .unwrap()
+            .pos;
+        let other = game.found_city_for(0, far, None);
+        let site = game.nbrs(far)[0];
+        let before = game.city_yields(city).science;
+        let mut with = game.clone();
+        with.cities
+            .get_mut(&other)
+            .unwrap()
+            .wonders
+            .insert(crate::name!("hagia_sophia"), site);
+        let change = if base.uses_bbg() { 2.0 } else { 0.0 };
+        assert_eq!(with.city_yields(city).science, before + change);
+        let id = with.spawn_test_unit("apostle", 0, home);
+        assert_eq!(with.units[&id].charges, if base.uses_bbg() { 3 } else { 4 });
+        for board in [&mut game, &mut with] {
+            board
+                .cities
+                .get_mut(&city)
+                .unwrap()
+                .pillaged_buildings
+                .insert(crate::name!("shrine"));
+        }
+        assert_eq!(
+            with.city_yields(city).science,
+            game.city_yields(city).science
+        );
+    }
+}

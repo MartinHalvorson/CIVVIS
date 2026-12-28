@@ -3971,7 +3971,7 @@ impl Game {
 
     /// The spread charges that `cid`'s buildings add go with the unit it sold. `spawn_unit`
     /// has given it those of the city it stands in, which may be another of its owner's or none.
-    fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
+    pub(super) fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
         let unit = &self.units[&uid];
         if !units::carries_spread_charges(&self.rules.units[unit.kind], unit.kind.as_str()) {
             return;
