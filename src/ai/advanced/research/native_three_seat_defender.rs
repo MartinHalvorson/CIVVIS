@@ -52,21 +52,27 @@ impl AdvancedAi {
         pid: usize,
     ) -> Option<NativeLineDefender> {
         let victory = &g.victory_conditions;
+        let duel_profile = g.difficulty == "deity"
+            && g.game_speed == GameSpeed::Online
+            && g.map_script == MapScript::Pangaea
+            && victory.domination
+            && victory.score
+            && !victory.science
+            && !victory.culture
+            && !victory.religious
+            && !victory.diplomatic
+            && crate::mirror::modeled_major_player_count(g) == 3
+            && self.conquest_or_score_seat(g);
         if pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != GameSpeed::Online
-            || g.map_script != MapScript::Pangaea
-            || !victory.domination
-            || !victory.score
-            || victory.science
-            || victory.culture
-            || victory.religious
-            || victory.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 3
-            || !self.conquest_or_score_seat(g)
             || g.players[pid].research.is_some()
+            || (!self.plays_planning_rules() && !duel_profile)
         {
+            return None;
+        }
+        // The Archers already standing upgrade into Crossbowmen, and every city
+        // strikes at their strength.
+        if self.plays_planning_rules() && self.standing_archers_machinery_goal(g, pid).is_some() {
             return None;
         }
 
@@ -148,8 +154,17 @@ impl AdvancedAi {
                     .ceil()
                     .max(1.0);
                 let field_turns = research_turns + training_turns;
+                let max_field = if self.plays_planning_rules() {
+                    g.game_speed
+                        .scale(MAX_FIELD_TURNS * 2.0)
+                        .ceil()
+                        .max(MAX_FIELD_TURNS)
+                } else {
+                    MAX_FIELD_TURNS
+                };
+                // Unscaled: the army six tiles off walks no slower on Marathon.
                 (research_turns <= MAX_RESEARCH_TURNS
-                    && field_turns <= MAX_FIELD_TURNS
+                    && field_turns <= max_field
                     && field_turns < f64::from(g.max_turns.saturating_sub(g.turn)))
                 .then_some((
                     (strength - current) / field_turns,

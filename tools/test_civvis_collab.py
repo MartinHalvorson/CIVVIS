@@ -950,6 +950,24 @@ class BranchTests(unittest.TestCase):
 
 
 class FreshnessTests(unittest.TestCase):
+    def test_paused_registry_claim_stops_before_worktree_but_validation_can_start(self):
+        machine, agent = "mbp-m4-max-128-1", "antigravity-dominate"
+        draft = pr(f"agent/{machine}/{agent}/prior", "", number=11604)
+        args = ["start", "trial", "--machine", machine, "--agent", agent, "--dry-run", "--path"]
+        with mock.patch.object(collab, "repo_root", return_value=Path("/repo")), \
+                mock.patch.object(collab.shutil, "which", return_value="gh"), \
+                mock.patch.object(collab, "require_sign_in"), \
+                mock.patch.object(collab, "git", return_value=machine) as git, \
+                mock.patch.object(collab, "existing_pr_claims", return_value=[draft]), \
+                contextlib.redirect_stderr(io.StringIO()) as errors, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(collab.main(args + [collab.REGISTRY_PATH]), 2)
+            self.assertIn("#11604", errors.getvalue())
+            self.assertEqual(collab.main(args + ["docs/gene_screens/fires/test.json"]), 0)
+            draft["isDraft"] = False
+            self.assertEqual(collab.main(args + [collab.REGISTRY_PATH]), 0)
+            self.assertFalse(any("worktree" in call.args for call in git.call_args_list))
+
     def test_start_identifies_a_sync_failure_only_before_creating_the_worktree(self):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(collab, "repo_root", return_value=Path(directory)), \
@@ -1311,6 +1329,23 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(sum("rev-list" in command for command in asked), 1)
             self.assertEqual(sum("rev-parse" in command for command in asked), 0)
             self.assertEqual(sum("for-each-ref" in command for command in asked), 1)
+
+            # Starting from a dirty feature tree still inspects that tree and
+            # main. Other checkouts keep their distances without a file scan.
+            asked.clear()
+            with mock.patch.object(collab, "run", side_effect=counting):
+                start = collab.worktree_freshness(trees["level"], origin_main, check_other_changes=False)
+            self.assertEqual(sum("status" in command for command in asked), 2)
+            expected = [row.copy() for row in rows]
+            for row in expected:
+                if row["branch"] not in ("main", "level"):
+                    row.pop("dirty", None)
+            self.assertEqual(start, expected)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                collab.print_refresh_report({"worktrees": start})
+            self.assertIn("behind: ahead 0, behind 1, files not checked", out.getvalue())
+            self.assertIn("level: ahead 0, behind 0, dirty", out.getvalue())
 
             # A git that does not know the field: each is walked, same answer.
             with mock.patch.object(collab, "branch_distances", return_value={}):
@@ -7232,7 +7267,7 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "install_push_guard"), \
                 mock.patch.object(collab, "install_managed_services",
                                   side_effect=lambda _root: order.append("services")), \
-                mock.patch.object(collab, "refresh_repository", return_value=self.refreshed), \
+                mock.patch.object(collab, "refresh_repository", return_value=self.refreshed) as refresh, \
                 mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
                 mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
                 mock.patch.object(collab, "site_published_without", return_value=[]), \
@@ -7244,6 +7279,8 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
             code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
                                 "--parent", str(self.base), *argv])
         self.assertEqual(code, self.exit_code, out.getvalue())
+        if not code:
+            refresh.assert_called_once_with(self.root, wait_seconds=30.0, check_other_changes=False)
         return order, out.getvalue().splitlines()
 
     shared = "disk:     shared"

@@ -1,6 +1,6 @@
 //! Import revealed civic-tree prerequisite facts without rerolling or revealing hidden nodes.
 
-use super::{civvis_node_name, Name, StateSnapshot};
+use super::{civvis_node, Name, StateSnapshot};
 use crate::game::Game;
 use crate::rules::Rules;
 use serde::Deserialize;
@@ -21,82 +21,129 @@ pub struct StateCivicTreeRow {
     pub can_progress: Option<bool>,
 }
 
-/// The civic tree a host showed last, and the rules that came of laying it over
-/// a board's current rules (which may already carry a host tech-tree overlay).
+/// The civic tree a host showed last, and what came of laying it over a board.
 struct ShownCivics {
+    /// The rules of that board, which may already carry a host tech-tree
+    /// overlay. Held, so that their address stays theirs.
     base: Arc<Rules>,
-    observations: BTreeMap<Name, Vec<Name>>,
-    rules: Arc<Rules>,
-    civic_base: Option<Arc<Rules>>,
+    rows: Vec<StateCivicTreeRow>,
+    /// The civic of each row.
+    nodes: Vec<Name>,
+    /// The rules with the tree and those without; None for a tree that says
+    /// what the board's rules already said.
+    laid: Option<(Arc<Rules>, Arc<Rules>)>,
     revealed: Arc<BTreeSet<Name>>,
+    eligibility: Eligibility,
 }
+
+type Eligibility = Arc<BTreeMap<usize, BTreeMap<Name, bool>>>;
 
 thread_local! {
     static SHOWN_CIVICS: RefCell<Option<ShownCivics>> = const { RefCell::new(None) };
 }
 
-fn lay(game: &mut Game, observations: BTreeMap<Name, Vec<Name>>) -> Result<(), String> {
-    if game.host_civic_base_rules.is_none() {
-        let current = Arc::clone(&game.rules);
-        let last = SHOWN_CIVICS.take();
-        if let Some(shown) = last.filter(|shown| {
-            Arc::ptr_eq(&shown.base, &current) && shown.observations == observations
-        }) {
-            game.rules = Arc::clone(&shown.rules);
-            game.host_civic_base_rules = shown.civic_base.clone();
-            game.host_revealed_civics = Arc::clone(&shown.revealed);
-            SHOWN_CIVICS.set(Some(shown));
-            return Ok(());
-        }
-        game.set_host_civic_prerequisites(observations.clone())?;
-        if game.host_civic_base_rules.is_some() {
-            SHOWN_CIVICS.set(Some(ShownCivics {
-                base: current,
-                observations,
-                rules: Arc::clone(&game.rules),
-                civic_base: game.host_civic_base_rules.clone(),
-                revealed: Arc::clone(&game.host_revealed_civics),
-            }));
-        }
-        return Ok(());
+fn eligibility(nodes: &[Name], rows: &[StateCivicTreeRow]) -> Eligibility {
+    let can = nodes
+        .iter()
+        .zip(rows)
+        .filter_map(|(node, row)| Some((*node, row.can_progress?)))
+        .collect();
+    Arc::new(BTreeMap::from([(0, can)]))
+}
+
+/// Lay the tree these rows show from what came of the last ones, if they show
+/// the same, as `research_tree::recall` does.
+fn recall(game: &mut Game, rows: &[StateCivicTreeRow]) -> bool {
+    if game.host_civic_base_rules.is_some() {
+        return false;
     }
-    game.set_host_civic_prerequisites(observations)
+    SHOWN_CIVICS.with_borrow_mut(|last| {
+        let Some(shown) = last.as_mut().filter(|shown| {
+            Arc::ptr_eq(&shown.base, &game.rules)
+                && shown.rows.len() == rows.len()
+                && (shown.rows.iter().zip(rows))
+                    .all(|(then, now)| then.t == now.t && then.requires == now.requires)
+        }) else {
+            return false;
+        };
+        let moved = |(then, now): (&StateCivicTreeRow, &StateCivicTreeRow)| {
+            then.can_progress != now.can_progress
+        };
+        if shown.rows.iter().zip(rows).any(moved) {
+            shown.rows = rows.to_vec();
+            shown.eligibility = eligibility(&shown.nodes, rows);
+        }
+        if let Some((rules, without)) = &shown.laid {
+            game.rules = Arc::clone(rules);
+            game.host_civic_base_rules = Some(Arc::clone(without));
+        }
+        game.host_revealed_civics = Arc::clone(&shown.revealed);
+        game.host_civic_eligibility = Arc::clone(&shown.eligibility);
+        true
+    })
+}
+
+/// The civic of each row, and the tree they show.
+type Named = (Vec<Name>, BTreeMap<Name, Vec<Name>>);
+
+fn named(rules: &Rules, rows: &[StateCivicTreeRow]) -> Result<Named, String> {
+    let mut nodes = Vec::with_capacity(rows.len());
+    let mut observations = BTreeMap::new();
+    for row in rows {
+        let node = civvis_node(&rules.civics, &row.t, "CIVIC_")
+            .ok_or_else(|| format!("unknown_node:{}", row.t))?;
+        let requires = row
+            .requires
+            .as_ref()
+            .ok_or_else(|| format!("missing_requires:{}", row.t))?;
+        let mut parents = Vec::new();
+        for parent in requires {
+            let name = civvis_node(&rules.civics, parent, "CIVIC_")
+                .ok_or_else(|| format!("unknown_prerequisite:{parent}"))?;
+            parents.push(name);
+        }
+        nodes.push(node);
+        if observations.insert(node, parents).is_some() {
+            return Err(format!("duplicate_node:{}", row.t));
+        }
+    }
+    Ok((nodes, observations))
+}
+
+/// [`Game::set_host_civic_prerequisites`], kept for the boards to come.
+fn lay(
+    game: &mut Game,
+    rows: &[StateCivicTreeRow],
+    (nodes, observations): Named,
+) -> Result<(), String> {
+    let fresh = game.host_civic_base_rules.is_none();
+    let base = Arc::clone(&game.rules);
+    // The rules of the last tree go before those of this one come.
+    SHOWN_CIVICS.set(None);
+    game.set_host_civic_prerequisites(observations)?;
+    let eligibility = eligibility(&nodes, rows);
+    game.host_civic_eligibility = Arc::clone(&eligibility);
+    if fresh {
+        let without = game.host_civic_base_rules.as_ref();
+        SHOWN_CIVICS.set(Some(ShownCivics {
+            base,
+            rows: rows.to_vec(),
+            nodes,
+            laid: without.map(|without| (Arc::clone(&game.rules), Arc::clone(without))),
+            revealed: Arc::clone(&game.host_revealed_civics),
+            eligibility,
+        }));
+    }
+    Ok(())
 }
 
 pub(super) fn apply(game: &mut Game, state: &StateSnapshot, unmapped: &mut Vec<String>) {
-    let observations = (|| {
-        let mut observations = BTreeMap::new();
-        let mut eligibility = BTreeMap::new();
-        for row in state.civic_tree.iter().flatten() {
-            let node = civvis_node_name(&game.rules.civics, &row.t, "CIVIC_")
-                .ok_or_else(|| format!("unknown_node:{}", row.t))?;
-            let requires = row
-                .requires
-                .as_ref()
-                .ok_or_else(|| format!("missing_requires:{}", row.t))?;
-            let mut parents = Vec::new();
-            for parent in requires {
-                let name = civvis_node_name(&game.rules.civics, parent, "CIVIC_")
-                    .ok_or_else(|| format!("unknown_prerequisite:{parent}"))?;
-                parents.push(Name::new(&name));
-            }
-            if let Some(can) = row.can_progress {
-                eligibility.insert(Name::new(&node), can);
-            }
-            if observations.insert(Name::new(&node), parents).is_some() {
-                return Err(format!("duplicate_node:{}", row.t));
-            }
-        }
-        Ok((observations, eligibility))
-    })();
-    let result = match observations {
-        Ok((observations, eligibility)) => {
-            let result = lay(game, observations);
-            if result.is_ok() {
-                game.host_civic_eligibility = Arc::new(BTreeMap::from([(0, eligibility)]));
-            }
-            result
-        }
+    let rows = state.civic_tree.as_deref().unwrap_or_default();
+    if recall(game, rows) {
+        return;
+    }
+    let result = match named(&game.rules, rows) {
+        Ok(named) => lay(game, rows, named),
         Err(error) => {
             game.set_host_civic_prerequisites(BTreeMap::new()).unwrap();
             Err(error)

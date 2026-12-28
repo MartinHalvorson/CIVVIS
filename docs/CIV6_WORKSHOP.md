@@ -716,14 +716,45 @@ above to verify real orders and handoffs.
    new match with the default civvis.ai lineup, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For **version 12** (build
+   from the revision that built the item.
+
+   Steam published **version 13** on [December 28, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   Build `6cbb43d68859` came from [`eeddf3d8dd`](https://civvis.ai/github/commit/eeddf3d8dda01a6e7bba1f93298874c8c95ccc6c).
+   The downloaded copy matched all 93 files, totaling 48,221,382 bytes
+   under Steam manifest `6479787771208862600`. For the log check above,
+   use that revision with the [tested planner pages](CIV6_PLANNER.md#reusing-the-pages-tested-with-the-site)
+   from [run 52214557223](https://civvis.ai/github/actions/runs/52214557223)
+   or the preserved release cache. A fresh compilation can produce different bytes.
+
+   To check just the files after the build artifacts expire, run this from
+   the subscription directory (`steamapps/workshop/content/289070/3859997201`).
+   It compares the same digest of filenames and file hashes as the game trials.
+   It cannot tell you which mod Civ VI loaded.
+
+   ```sh
+   python3 -B - <<'PYTHON'
+   import hashlib, json, pathlib
+
+   files = {}
+   for path in pathlib.Path.cwd().iterdir():
+       if path.is_symlink() or not path.is_file():
+           raise SystemExit(f"Unexpected entry: {path.name}")
+       files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+   encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
+   if hashlib.sha256(encoded).hexdigest() != "2cb08d8ee966de3e04021eb6470ceedccf87894ea4666e2fa6e08034a63dbeba":
+       raise SystemExit("Files differ from the published version 13")
+   print("Verified all 93 files of version 13 (6cbb43d68859)")
+   PYTHON
+   ```
+
+   For **version 12** (build
    `8a4d82c14c18`, [published December 26, 2026](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201)),
    use [`5800c35398`](https://civvis.ai/github/commit/5800c3539863f845c37e4d6a4c592b170f515f79).
-   All 38 files in the subscription match that revision. The stamp in
+   All 38 files in the version 12 subscription matched that revision. The stamp in
    `CivvisRivals.lua` is `43a439302568`. A later research change on the
    development branch kept the same version number and changed that script.
 
-   To run that check from a newer checkout, paste the following into a
+   For a version 12 log check from a newer checkout, paste the following into a
    POSIX shell at the repository root. It needs Git, Python 3.12 and the
    release commit in the local history. It reads the checker and its data
    into a temporary folder and leaves your branch and build alone.
@@ -1185,9 +1216,17 @@ and carries out orders. The controller handles delays in Settler
 movement and Governor appointments. Equal plans do not imply equal
 win rates.
 
+A strategy from the site also gets eight settings here that only matter in a
+real game. For example, a unit waits a turn before it fortifies after a move,
+a rival answers the trades other rivals offer it, and Settlers keep away from
+your soldiers and Scouts. Games played on civvis.ai never test these, so the
+site's players go without them. `RIVAL_GENES` in
+[agent.rs](../src/bin/civvis_orders/agent.rs) lists all eight with the reasons.
+
 The worker writes its name and deployment settings to the seat's
 `planner.log` when starting in quiet mode. Check for the source
-`strategies::planner_named` and the requested ID. A binary that cannot
+`strategies::planner_named` and the requested ID. The settings that only
+apply in Civ VI are listed there as `only_in_civ6`. A binary that cannot
 confirm this interface leaves the civvis.ai lineup to the mod. Earlier
 choices retain their fallback for older binaries. The standalone scripts
 work without the app.
@@ -1319,6 +1358,21 @@ spread religions by the game's own functions (#11334):
 A strong stand-in that played for Religion itself won 20 of its 32 games while nobody answered
 it, and 1 of 32 since. The last row also lets a strategy leave a lost race, as on civvis.ai. It
 was no stronger, so inside Civilization VI a rival keeps its strategy.
+
+All these games were played with the strategies of civvis.ai. **CIVVIS competition tactics**, on
+by default for a new Single Player game (#11494), adds about 180 settings to each rival that were
+chosen for one seat of ours against other AIs. As a table of five they are weaker with them. Two
+rounds of games on other maps, 160 a level and round, counted as above:
+
+| | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---:|---:|---:|---:|
+| Strategies of civvis.ai | 6 of 160 | 83 | 8 of 160 | 104 |
+| Competition tactics | 56 of 160 | 107 | 16 of 160 | 115 |
+| The same, SwingVote founding no religion (one round) | 14 of 80 | 93 | | |
+
+SwingVote founded one on Deity for its Mahabodhi Temple. It no longer does beside a rival that
+plays for Religion. The stand-in hardly attacks, so these games do not show what the settings do
+for a rival's defence.
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as

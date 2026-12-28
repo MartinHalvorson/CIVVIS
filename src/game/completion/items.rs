@@ -228,7 +228,12 @@ impl Game {
     // ---- districts
 
     fn complete_district(&mut self, pid: usize, cid: u32, district: Name, pos: Pos) -> bool {
-        if !self.district_sites(cid, district).contains(&pos) {
+        // The menu leaves out a begun one that lies on flooded ground, but a city at
+        // work on it when the flood came goes on and finishes it there.
+        let tile = &self.map.tiles[&pos];
+        let is_begun =
+            (tile.district_foundation.as_ref()).is_some_and(|it| it.district == district);
+        if !(tile.flooded && is_begun) && !self.district_sites(cid, district).contains(&pos) {
             return false;
         }
         let spec = self.rules.districts[district].clone();

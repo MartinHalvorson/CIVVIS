@@ -843,6 +843,14 @@ changes are of 0, because a city its old owner has ceded is no longer occupied.
 No logged game below Prince holds a captured city, so +7 follows the row alone,
 and Warlord is read as the row says it, outside the gate (see below).
 
+**The live board now learns both (2026-12-28).** It was never told that a city is
+occupied, so in the games replayed onto it the garrison's bonus was missing: beside the
+host's Loyalty a turn it stood 8 short in 91 readings and 5 short in 65. In 54 more, in four
+cities, it lacked the 20 of an Emergency fought over the city
+(`EMERGENCY_PREVENT_FREE_CITY_BUFF`), 43 times with the garrison's bonus on top. The control mod now sends whose
+the city was before the war that took it (`City:IsOccupied`,
+`City:GetOwnerBeforeOccupation`) and the name of the city each Emergency is about.
+
 This section used to ask for them to be wired in, `FREE_CITY_INFLUENCE` first. That would
 have been a wrong rule: the library multiplies a Free City's pressure on a major's city by
 that row (`2d8340`), and where there is no row, by 0. See "Who gets a city whose Loyalty is
@@ -952,6 +960,7 @@ pillaged districts everywhere and pillaged improvements nowhere.
 |---|---|---|---|
 | Ordinary, an improvement: a Mine, Quarry or Lumber Mill beside an Industrial Zone, a Quarry beside an Oppidum, a Farm or Plantation beside an Observatory | pays nothing | 420 games, Industrial Zones where it makes a difference: 112 readings without it, 15 with it, 53 fit neither | it paid |
 | Ordinary, a district | pays nothing | settled before, on Rome | the same |
+| Ordinary, the City Center after a nuclear strike | pays nothing while it is in ruins (2026-12-27) | 330 games: a Harbor beside its own was paid without it in all 38 readings; beside a whole one it was paid for it in 24,317 of 24,962 | it paid |
 | Japan's and Jadwiga's whole point a district | pays | Kraków's Holy Site beside its City Center and a pillaged Campus and Commercial Hub was paid 3, before the Campus was repaired and after. In Japan's games 39 of 46 changes of a neighbour moved nothing, and 6 of the other 7 were an Aqueduct or a Harbor, which have ordinary rows by name | nothing |
 | Ludwig's 2 Culture to a Wonder for a district | pays | 189 of 195 readings in 62 games | nothing |
 | Gaul's point for two Mines | pays | 17 of 19 changes that would have moved a district moved nothing | the same |
@@ -2310,7 +2319,7 @@ apart for many turns was one of these:
 | Rule | In the logs | CIVVIS had |
 |---|---|---|
 | An upgrade asks for the difference of two **whole** Production costs at the game's speed (the installed library, `0xaf3e14`) | Horseman to Black Army (80 to 205) 125 Gold on Online in 16 of 16 quotes and 60 with Professional Army in 11 of 11; Scout to Warak'aq (30 to 165) 135 in 6 of 6. The 23,532 other quotes do not tell the two apart | 130, 65 and 140 |
-| Japan's Electronics Factory leaves its 4 Culture behind when it is pillaged, and the repair adds 4 more (`ELECTRONICSFACTORY_CULTURE` is `Permanent`) | Fukuoka 4, 8, 12, then 16 after three repairs; all 9 factories ever pillaged did as told. Pillaged before Electricity, nothing is left; while pillaged, nothing is paid | always 4 |
+| Japan's Electronics Factory leaves its 4 Culture behind when it is pillaged, and the repair adds 4 more (`ELECTRONICSFACTORY_CULTURE` is `Permanent`) | Fukuoka 4, 8, 12, then 16 after three repairs; all 9 factories ever pillaged did as told. It outlives the building: the sea took Gifu's pillaged one, and the next, in another Industrial Zone, paid 8 at once. Pillaged before Electricity, nothing is left; while pillaged, nothing is paid | always 4 |
 | A Maya Farm is 1.5 Housing: 1 from Mayab beside the 0.5 of every Farm | 40 games: a city with two Farms has 3 Housing of them on 5,433 of 5,452 readings, with four 6 on 864 of 878, with a Farm and a Plantation 2 on 10,917 of 10,941 | 1 |
 | The 1 Housing an improvement gains later ([the six](#improvements-that-house-more-later-2026-12-25)), and a Maya Farm's 1, count at any distance from the city that has the plot. On a city-state's land they go to the builder's Capital. An improvement's own Housing counts within 3 tiles, for the city that has the plot | 35,067 of 35,067 readings of Indonesia with a Kampung (2,471 with one farther off or abroad), 37,516 of 37,519 of the Cree with a Mekewap (740). Farms the Maya made abroad count on 669 readings; 🟡 331 with one hidden or since lost do not fit | nothing beyond 3 tiles, or abroad |
 | Ludwig's Wonders pay "even if not finished", Culture and with Castles Tourism | 40 games: 3,455 of 3,697 readings with an unfinished one fit, and none fits the finished ones alone. Tourism rose on 13 of 13 turns on which one first paid | only the finished ones |
@@ -2326,7 +2335,13 @@ Person was used, so it gave captured cities Newton's and Einstein's Science. A l
 board has always been told.
 
 A Mosque's extra spread is `Permanent` too and does not add up: 4 after one to five
-repairs. 🟡 Whether a Hangar's and an Airport's slots do is not seen.
+repairs. A Hangar's and an Airport's slots do (2026-12-28, 179 games with a Hangar). With
+the building pillaged its slot stays: two planes at an Aerodrome with none whole, and a
+third on offer in 19 of 19 menus of two cities; in one of them four planes stayed. After
+four repairs in that city a fifth plane was on offer with four there, in 28 of 28 menus;
+in cities that had repaired neither building 0 of 31. CIVVIS took a pillaged building's
+slot away and gave it back once. 🟡 How many slots each repair adds is from the row alone:
+nobody filled them.
 
 ## How far a Trade Route reaches (2026-12-24)
 
@@ -7658,6 +7673,15 @@ Counted in 1,320 logged games, on districts whose only Coast is sunk land:
 | beside Coast that was always there | 43,811 | 951 | all |
 | no Coast beside it | 64,168 | 1,315 | none |
 
+**A Wonder's plot has them from the day the Wonder is begun (2026-12-27).** Menelik's
+Gondar read "+2 from Wonder" from the turn it began the Venetian Arsenal, 16 turns before
+that stood. In 2,310 logged games, 1,478 readings of cities with an unfinished Wonder by
+the sea: 1,393 show 2 Culture for each Wonder there, finished or not, 85 show more, and
+none less. Of 14,099 readings of other districts still being built, 14,059 show nothing.
+CIVVIS paid finished Wonders alone. A Theater Square still gets its adjacency from a
+finished Wonder only: of 28 begun beside one, none raised its Culture, and finishing did.
+🟡 A live board does not mark the ground of a Wonder begun, so there it is paid late.
+
 Placed before the flood and finished after it counts as after. Theodora's Holy Sites are
 left out, because their own Culture reads the same. CIVVIS asked every turn. A city now
 remembers which of its districts were there first (`LostLand::inland`), until the
@@ -7708,11 +7732,22 @@ when it gives the bonus. CIVVIS asked every turn.
 | Australia, 3 Housing | none in 2 cities: Perth for 43 turns, Goulburn for its last 7 | all 3, in Geelong, Bibrax and Toowoomba |
 | A Lighthouse, 2 more Housing than its 1 | none in 3 cities: Pella, Muscat, Nagara Jayasri | 3 in all, in the three cities that built nothing else meanwhile; at least 3 in five more |
 | Gitarja, 2 Faith from the City Center | none in 21 cities, 514 readings (2026-12-27); where the sea was always there, paid on all 54,053 | paid in Banjarmasin, founded beside it afterwards |
+| Ships from the City Center | none in 5,599 readings of 992 games, 1,233 of them after a thaw; where the water was always open, listed in all 401,460 | listed in all 263 readings of the cities whose only open water was sunk land from the start |
+
+The last row (2026-12-28) counts cities without a finished Harbor, in turns when another
+city of ours listed a ship. A thaw is the same: a Center beside nothing but Ice launches
+no ship after the Ice is gone. The Harbor opens the city to ships on the turn it is
+finished, as in every city. CIVVIS let such a Center train and buy ships at once.
 
 A city that changes hands is asked again, and so is a new Lighthouse. The city keeps the
-answers in `CityKeepsakes::sea_came_late`, `water_came_late` and `lighthouse_came_first`.
+answers in `CityKeepsakes::sea_came_late`, `water_came_late`, `port_came_late` and
+`lighthouse_came_first`.
 
-🟡 Whether a captured city is asked again is not in the logs. Nor is a City Park, a Moai
+A captured city is asked again: Kurgus, Bibrax, Rome, St. Louis and Stirling were seen as
+cities before the sea came and taken after it, and each listed ships at once. Arpinum and
+Alexandretta, taken before it came, never did.
+
+🟡 For the other bonuses that is not in the logs. Nor is a City Park, a Moai
 or an Aquatics Center whose coast came late: CIVVIS still asks those every turn. A live
 board does not know which came first; there the host's own Housing corrects the sum.
 
@@ -8473,6 +8508,22 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   Bank or a National History Museum. We put a fourth in the Palace.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
+
+## Sports Media and the Stadium (2026-12-27)
+
+`SPORTSMEDIA_STADIUMENTERTAINMENT` adds 1 Amenity in a city with a Stadium. The card was in
+CIVVIS's data and never paid: only a building that serves its own city alone was looked at,
+and a Stadium serves every city within 6 tiles. In 1,980 logged games, each city's
+"Amenities from civics" against what most cities of the empire without a Stadium had that
+turn:
+
+| City with a Stadium | One more | The same | Other |
+|---|---:|---:|---:|
+| under the card | 592 | 38 | 40 |
+| under the card, the Stadium pillaged | 7 | 21 | 0 |
+| without the card | 214 | 15,901 | 127 |
+
+Ludwig's Mainz had 7 Amenities before luxuries where CIVVIS counted 6.
 
 ## Amenities below zero (2026-12-23)
 
@@ -13435,6 +13486,16 @@ city that changes hands every pillaged building is three quarters done again (36
 2,736 repairs of districts that we had seen under construction, 37 of them in cities we
 had taken.
 
+**And so is the city's next one of the kind (2026-12-28).** A city may have several
+Neighborhoods (Mbanzas), Dams and Canals. While one stands, the menu asks for the next what
+that one was placed at, however far the technologies have come: in 640 logged games 87,500
+offers did, nearly all of them while another city paid more. The other 1,048, in 28
+cities, asked 1 to 5 more than the last price we had read before the first was placed.
+When the sea has taken a city's only Neighborhood, today's price counts again. A city that is taken keeps the price its former owner had: of 2,022 such
+offers 2,021 were not the price of a city without one, and from one turn to the next it
+never moved. CIVVIS asked today's price for each, up to 270 Production where the
+city pays 141.
+
 CIVVIS asked a quarter of the price on the first turn for every repair and cut it down:
 7 for a Monument on Online, and not 8.
 
@@ -13532,9 +13593,12 @@ project at the head of the queue while the city's Production went nowhere. Now t
 order leaves, its work waits, and the city keeps the turn for its next build.
 
 🟡 Two of four Wonders stopped when the one district beside them that we could see
-fell. Ours stops them all, since the menu leaves such a Wonder out. 🟡 Recommission
-Reactor asks for no district in the rows and stayed listed in some pillaged
-Industrial Zones and not in others; ours still waits for the repair.
+fell. Ours stops them all, since the menu leaves such a Wonder out.
+
+**Recommission Reactor is work of the City Center (2026-12-28).** Its row names no
+district. In 256 logged games with a nuclear plant it was listed on 293 of 293 menus with
+the Industrial Zone pillaged, the plant with it or not, and on 0 of 133 with the City
+Center in ruins; with both whole on 6,894 of 6,903. CIVVIS had it wait for the zone.
 
 ## An enemy on a district (2026-12-27)
 
@@ -13686,6 +13750,11 @@ share of Production alone comes to 5,517.
 Most of these games had RHAI in them, a mod that rewrites some rules for every
 player (`docs/CHEAT_SCALE.md`). The 24 without it say the same: of the first turns
 that fit one reading alone, 51 fit the work and 3 the city's Production.
+
+**The share is kept in 256ths** (2026-12-27), and what is over is dropped: 15% is 38 of them
+(14.84%) and 30% is 76 (29.69%). Porto, on 94 Production, was paid 27.906 Gold and not 28.2.
+In 330 logged games, 183 turns with a project tell the two apart and fit one of them: 176 the
+share in 256ths, 7 the whole percentage.
 
 **No more than the cost.** Of 53 projects begun and finished in one turn, 38 paid
 the share of exactly their cost, 11 of less and 4 of up to 2 Production more. In
@@ -14412,11 +14481,15 @@ cannot share a tile with:
 | a land soldier | a land soldier, and there is no Encampment | 247 | 12,372 |
 | a land soldier | a land soldier, and the Encampment is free | 262 | 6 |
 | a land soldier | a land soldier, and so does the Encampment | 0 | 88 |
+| Lahore's Nihang, for Faith (2026-12-28) | a land soldier, and there is no Encampment | 2 | 4,908 |
+| Lahore's Nihang, for Faith | no land soldier, and there is no Encampment | 32,069 | 4 |
 | a ship | a ship, and there is no Harbor | 0 | 344 |
 | a ship | a ship, and the Harbor is free | 70 | 2 |
 | a support unit | a support unit | 0 | 423 |
 | a Builder or Settler | a civilian or Great Person | 4 | 4,919 |
 | a Naturalist or Rock Band | a civilian or Great Person | 2 | 2,822 |
+
+CIVVIS sold a Nihang on top of any soldier. The two rows are from 323 games with Lahore.
 
 A Trader of somebody else's that rests in the City Center on its way takes no room
 either. In 40 games the host listed 898 soldiers, 198 civilians and 66 religious units
@@ -14609,7 +14682,8 @@ them both ways round.
 | Trader, with a free Trade Route | 25,208 of 25,239 | listed |
 | Trader, with none (Traders on a route or waiting count) | 52 of 130,378 | listed |
 | Trader, with the last route left to one another city trains | 22 of 5,567 | listed |
-| Trader for sale, with the last route left to one in training | 264 of 272 | sold |
+| Trader for sale, with the last route left to one another city trains | 8 of 46,625 | sold |
+| Trader for sale in the city that trains the last one itself | 770 of 776 | sold |
 | Battering Ram after Civil Engineering | 0 of 63,144 | listed |
 | Siege Tower after Civil Engineering | 0 of 59,469 | listed |
 | Repair of a building in a pillaged district | 5 of about 41,700 | listed |
@@ -14617,6 +14691,15 @@ them both ways round.
 | Manhattan Project without an Industrial Zone | 16,648 of 16,656 | not listed |
 | Manhattan Project with the City Center in ruins | 0 of 2,275 | listed |
 | a new City Center building with the Center in ruins | 0 of 4,262 | listed |
+| Repair Outer Defenses beside the ruined Center's own repair (1,323 games) | 0 of 217 | listed |
+| a City Center building, the Flood Barrier included, where the city was founded on flooded ground (567 games) | 0 of 621, in 21 cities | listed |
+| the first building of any other finished, whole district on flooded ground (794 games) | 0 of 342, in 35 games; on dry ground 123,946 of 124,779 | listed |
+| a Food Market or Shopping Mall with several finished Neighborhoods, the first placed on flooded ground (3,967 games) | 1 of 183, with a sound second one or not; with only a later one on such ground 217 of 217 | listed when any was whole |
+| a district begun on ground that is flooded now (662 games) | 0 of 1,132; on dry ground 173,627 of 175,128. A city at work on it when the flood comes goes on, 87 of 91, and 57 were finished; set aside, it waits for a Flood Barrier | listed |
+| a second Neighborhood, Dam or Canal while the city has one begun (441 games; `BuildQueue:HasBeenPlaced` in the game's own panel) | no city had two, in 10,369 readings with one | listed |
+| a Flood Barrier begun before the sea took the last of the lowland (662 games) | 281 of 281; one not begun 0 of 2,442 | not listed |
+| converting a power plant to the kind the Global Energy Treaty bans (567 games) | 0 of 814; to another kind 1,443 of 1,443, and under the treaty's second option 888 of 889 | listed |
+| an aircraft with the Aerodrome's slots all taken (442 games, Aluminum and Oil in stock) | 0 of 389 with 2 planes and no building, 0 of 99 with 3 and a Hangar, 0 of 31 with 4 and an Airport as well; with one slot free 1,838 of 1,839. The slot of the City Center changes nothing | listed, and the plane went to the City Center |
 
 A live board keeps a Trader on the map while its route runs, so there the game's
 own menu answers for the Trader. Our AI kept its own count: the pinned reference
@@ -15037,7 +15120,10 @@ Camp of the empire in reach. In 300 logged games:
 
 An improvement or a Temple that is pillaged pays nothing ("Closed: what a
 pillaged district is still worth"). A player's view of the board counts a
-rival's Temple only once it has seen it.
+rival's Temple only once it has seen it. Until 2026-12-27 a live board also lost it for as
+long as a city of ours worked on an ordinary Temple: `BUILDING_TEMPLE` was read as the
+beginning of `BUILDING_TEMPLE_ARTEMIS`, and a wonder of our own making is not standing yet.
+A University did the same to the University of Sankore.
 
 **Pamukkale.** `PAMUKKALE_AMENITY` asks whether the city has the feature, so its two
 tiles pay 1 between them and not 1 each. The second Amenity

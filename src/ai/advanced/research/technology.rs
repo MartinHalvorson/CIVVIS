@@ -336,14 +336,41 @@ impl AdvancedAi {
         let standing_army_fuel = self.standing_army_fuel_goal(g, pid);
         let arms_continuity = self.wartime_arms_continuity_goal(g, pid, plan);
         let frontier_archers = self.frontier_archers_goal(g, pid);
-        let modernization = self
-            .wartime_modernization_tech(g, pid)
-            .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech))
-            .map(Name::as_str);
+        // Once a Culture seat has empire-wide Urban Defenses (`steel`) and is
+        // in its late-game tourism window (`cold_war` or `conservation`) with
+        // no city currently threatened, let optional wartime army upgrades
+        // yield so `flight` -> `radio` -> `computers` (+25% Tourism, Broadcast
+        // Centers, Seaside Resorts, and Flight improvement Tourism) are not
+        // delayed for dozens of turns by unrelated military chains.
+        let culture_tourism_preempts_modernization = self.plays_planning_rules()
+            && objective == GrandStrategy::Culture
+            && self.phase_specialization_active(g)
+            && plan.threatened_city.is_none()
+            && g.players[pid].techs.contains(&crate::name!("steel"))
+            && (g.players[pid].civics.contains(&crate::name!("cold_war"))
+                || g.players[pid]
+                    .civics
+                    .contains(&crate::name!("conservation")))
+            && !g.players[pid].techs.contains(&crate::name!("computers"));
+        let modernization = (!culture_tourism_preempts_modernization)
+            .then(|| {
+                self.wartime_modernization_tech(g, pid)
+                    .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech))
+                    .map(Name::as_str)
+            })
+            .flatten();
         let wartime_defense_lifeline = self.wartime_defense_lifeline_goal(g, pid, plan);
+        let wartime_recovery = self.plays_planning_rules()
+            && plan.strategy == GrandStrategy::Recovery
+            && g.at_war_with_a_major(pid);
         let production = self
             .production_first_tech_goal(g, pid)
-            .or_else(|| self.named_production_technology_goal(g, pid, plan));
+            .or_else(|| self.named_production_technology_goal(g, pid, plan))
+            .filter(|tech| {
+                !wartime_recovery
+                    || *tech != crate::name!("industrialization")
+                    || g.available_techs(pid).contains(tech)
+            });
         let domination_campus = self.domination_campus_unlock_goal(g, pid);
         let domination_education = self.domination_education_goal(g, pid);
         let education_before_modernization = Self::domination_education_ahead_of_modernization(
@@ -920,7 +947,11 @@ impl AdvancedAi {
         };
         match goals.objective {
             GrandStrategy::Culture if self.phase_specialization_active(g) => {
-                first_unknown(&["printing", "radio", "computers"])
+                if self.plays_planning_rules() {
+                    first_unknown(&["printing", "flight", "radio", "computers"])
+                } else {
+                    first_unknown(&["printing", "radio", "computers"])
+                }
             }
             GrandStrategy::Diplomacy if self.phase_specialization_active(g) => {
                 first_unknown(&["seasteads"])
@@ -990,6 +1021,10 @@ impl AdvancedAi {
             || owns(goals.standing_archers_machinery)
             || owns(goals.wartime_defense_lifeline)
             || (self.plays_planning_rules() && owns(goals.modernization))
+            || (self.plays_planning_rules()
+                && goals.objective == GrandStrategy::Culture
+                && self.phase_specialization_active(g)
+                && matches!(goal, "printing" | "flight" | "radio" | "computers"))
             || (goals.founder_crossing && goal == "cartography")
         {
             self.admit_steps(g, pid, goal, available);
@@ -1449,8 +1484,14 @@ impl AdvancedAi {
             return Some("machinery");
         }
         // 3. `Ballistics` (Field Cannons, 60 CS, zero strategic resources).
+        // `ballistics` requires `metal_casting` (not `machinery`), so a seat
+        // that already reached `metal_casting` or lifted city strike >= 40 via
+        // Knights/Trebuchets/Bombards must still be allowed to climb into
+        // Field Cannons and Urban Defenses (`steel`).
         let ballistics = crate::name!("ballistics");
-        if known.contains(&machinery)
+        if (known.contains(&machinery)
+            || known.contains(&crate::name!("metal_casting"))
+            || Self::city_lift_basis(g, pid).1 >= 40.0)
             && !known.contains(&ballistics)
             && Self::city_lift_basis(g, pid).1 < 60.0
             && (g.world_era >= 4 || visible_enemy_cs >= 45.0)
@@ -1480,5 +1521,265 @@ impl TechnologyGoals {
     /// The ground upgrade the air rung took instead of the surge.
     fn recovery_ground(&self) -> Option<Name> {
         self.air.get().and_then(|air| air.ground)
+    }
+}
+
+#[cfg(test)]
+mod culture_tourism_tests {
+    use super::*;
+    use crate::ai::BasicAi;
+
+    fn culture_flight_board() -> (Game, AdvancedAi, StrategicPlan, u32) {
+        let mut g = Game::new_full(2, 40, 24, 936_417, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        g.barb_naval_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+        }
+        let home = g.found_city_for(0, (6, 12), None);
+        g.found_city_for(1, (26, 12), None);
+        g.players[0].techs.extend(
+            g.rules
+                .techs
+                .iter()
+                .filter(|(_, spec)| spec.era < 3)
+                .map(|(tech, _)| *tech),
+        );
+        g.players[0].techs.extend(
+            g.rules.tech_ancestors["flight"]
+                .iter()
+                .map(|tech| Name::new(tech)),
+        );
+        g.players[0].techs.insert(crate::name!("printing"));
+        // Leave an unrelated Classical tech (`celestial_navigation`, not an
+        // ancestor of Flight, Radio, or Steel) unresearched so the rolling era
+        // window excludes Modern-era `flight` and `radio`.
+        g.players[0]
+            .techs
+            .remove(&crate::name!("celestial_navigation"));
+        g.players[0].research = None;
+        g.current = 0;
+        g.turn = 140;
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.skip_opening_book();
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        (g, ai, plan, home)
+    }
+
+    #[test]
+    fn culture_seat_admits_flight_and_radio_past_the_rolling_era_window() {
+        let (mut g, ai, plan, _) = culture_flight_board();
+        assert!(g.available_techs(0).contains(&crate::name!("flight")));
+        assert!(
+            !BasicAi::era_window_techs(&g, 0).contains(&crate::name!("flight")),
+            "fixture: Renaissance backlog keeps Modern `flight` outside the rolling era window"
+        );
+        assert_eq!(
+            ai.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("flight"))
+        );
+
+        let mut frozen = ai.clone();
+        frozen.rival_rules_frozen = true;
+        assert_ne!(
+            frozen.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("flight")),
+            "frozen rivals stay inside the rolling era window"
+        );
+
+        g.players[0].techs.insert(crate::name!("flight"));
+        g.players[0].techs.insert(crate::name!("steam_power"));
+        assert!(g.available_techs(0).contains(&crate::name!("radio")));
+        assert_eq!(
+            ai.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("radio"))
+        );
+    }
+
+    #[test]
+    fn culture_seat_with_steel_and_cold_war_finishes_flight_before_optional_modernization() {
+        let (mut g, ai, plan, home) = culture_flight_board();
+        g.players[0].techs.extend(
+            g.rules.tech_ancestors["steel"]
+                .iter()
+                .map(|tech| Name::new(tech)),
+        );
+        g.players[0].techs.insert(crate::name!("steel"));
+        g.players[0].techs.insert(crate::name!("ballistics"));
+        g.players[0].civics.insert(crate::name!("cold_war"));
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.spawn_unit("field_cannon", 0, (6, 12));
+        g.spawn_unit("field_cannon", 0, (7, 12));
+
+        assert!(
+            ai.wartime_modernization_tech(&g, 0).is_some(),
+            "fixture: standing Field Cannon at war asks for wartime modernization"
+        );
+        assert_eq!(
+            ai.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("flight")),
+            "with Steel Urban Defenses and Cold War and no threatened city, finish Flight before optional modernization"
+        );
+
+        // If a city is actively threatened, wartime modernization resumes.
+        let mut threatened = plan.clone();
+        threatened.threatened_city = Some(home);
+        assert_ne!(
+            ai.technology_to_research(&g, 0, &threatened),
+            Some(crate::name!("flight"))
+        );
+    }
+
+    #[test]
+    fn wartime_recovery_prefers_walls_and_ballistics_over_naval_and_multi_step_industrialization() {
+        let mut g = Game::new_full(2, 32, 20, 818_421, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        g.barb_naval_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+        }
+        let home = g.found_city_for(0, (6, 10), None);
+        let enemy = g.found_city_for(1, (14, 10), None);
+        g.cities.get_mut(&home).unwrap().pop = 12;
+        g.cities
+            .get_mut(&home)
+            .unwrap()
+            .buildings
+            .extend([crate::name!("walls"), crate::name!("medieval_walls")]);
+        g.players[0].explored.insert(g.cities[&enemy].pos);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.turn = 180;
+        g.world_era = 4;
+        for dx in 0..4 {
+            g.spawn_test_unit("musketman", 1, (12 + dx, 10));
+        }
+
+        // 1. In wartime Recovery with Medieval Walls, Siege Tactics outranks
+        // Celestial Navigation in `tech_value`, whereas frozen rivals keep the
+        // legacy score.
+        let ai = AdvancedAi::new();
+        let mut frozen = AdvancedAi::new();
+        frozen.set_rival_rules_frozen();
+        let live_walls = ai.tech_value(&g, 0, "siege_tactics", GrandStrategy::Recovery);
+        let live_nav = ai.tech_value(&g, 0, "celestial_navigation", GrandStrategy::Recovery);
+        assert!(
+            live_walls > live_nav + 3.0,
+            "wartime Recovery must value Siege Tactics over Celestial Navigation: {live_walls:.1} vs {live_nav:.1}"
+        );
+        let frozen_walls = frozen.tech_value(&g, 0, "siege_tactics", GrandStrategy::Recovery);
+        assert!(
+            frozen_walls + 3.0 < live_walls,
+            "frozen rivals keep legacy wall tech valuation: {frozen_walls:.1} vs {live_walls:.1}"
+        );
+
+        // 2. `wartime_defense_lifeline_goal` requests Ballistics once
+        // Metal Casting is known even if Machinery was skipped.
+        g.players[0].techs.extend(
+            g.rules.tech_ancestors["ballistics"]
+                .iter()
+                .map(|t| Name::new(t)),
+        );
+        g.players[0].techs.insert(crate::name!("metal_casting"));
+        g.players[0].techs.remove(&crate::name!("machinery"));
+        g.spawn_unit("crossbowman", 0, (6, 10));
+        g.cities.get_mut(&home).unwrap().pop = 60;
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            home,
+            crate::rules::Yields {
+                science: 100.0,
+                ..Default::default()
+            },
+        );
+        g.board_written();
+        let recovery = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: Some(home),
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        assert_eq!(
+            ai.wartime_defense_lifeline_goal(&g, 0, &recovery),
+            Some("ballistics"),
+            "Metal Casting without Machinery must still climb to Ballistics under outmatched home war"
+        );
+    }
+
+    #[test]
+    fn a_recovery_shelled_from_the_sea_still_researches_ships() {
+        let home = (6, 10);
+        let mut g = Game::new_full(2, 32, 20, 818_421, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        g.barb_naval_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+        }
+        // The rival's city is an island; ours stands on the shore.
+        for pos in g.wdisk((14, 10), 7) {
+            if pos != (14, 10) {
+                g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+            }
+        }
+        g.found_city_for(0, home, None);
+        g.found_city_for(1, (14, 10), None);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.turn = 120;
+        g.spawn_test_unit("musketman", 0, home);
+        for tech in [
+            "sailing",
+            "shipbuilding",
+            "celestial_navigation",
+            "cartography",
+        ] {
+            g.players[0].techs.insert(Name::new(tech));
+        }
+        let ship = g.spawn_test_unit("frigate", 1, (13, 10));
+        g.board_written();
+        assert_eq!(
+            BasicAi::water_research_goal(&g, 0),
+            Some("square_rigging"),
+            "fixture: a naval war"
+        );
+        let ai = AdvancedAi::new();
+        let value = |g: &Game| ai.tech_value(g, 0, "square_rigging", GrandStrategy::Recovery);
+        assert!(!ai.enemy_warships_off_our_cities(&g, 0));
+        let far = value(&g);
+
+        g.relocate(ship, (8, 10));
+        g.board_written();
+        assert!(ai.enemy_warships_off_our_cities(&g, 0));
+        let near = value(&g);
+        // The value is divided by the root of the technology's cost.
+        assert!(near > 1.5 * far, "{near:.1} vs {far:.1}");
     }
 }

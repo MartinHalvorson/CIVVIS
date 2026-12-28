@@ -455,9 +455,9 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
     }
 }
 
-/// Among three or four civilizations ProdMaxxer names a victory at turn 75 and
+/// Among three, four or six civilizations ProdMaxxer names a victory at turn 75 and
 /// its opening goes on: Diplomacy with every victory open, Culture among four at
-/// Prince. Everywhere else it waits for turn 120.
+/// Prince. The other tables on level terms wait for turn 120.
 #[test]
 fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     let table = |players: usize, rung: &str| {
@@ -489,6 +489,7 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
         (table(4, "king"), VictoryTarget::Diplomacy),
         (table(4, "emperor"), VictoryTarget::Diplomacy),
         (table(4, "prince"), VictoryTarget::Culture),
+        (table(6, "prince"), VictoryTarget::Diplomacy),
         (
             without("diplomatic", table(4, "prince")),
             VictoryTarget::Culture,
@@ -500,13 +501,13 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     ] {
         let ai = named(&game);
         assert_eq!(ai.victory_target, Some(victory));
-        assert!(ai.production_first_open(&game), "the industry goes on");
+        assert!(ai.production_first_open(&game, 0), "the industry goes on");
         assert_eq!(
             ai.production_first_learning(&game, 0),
             Some(returns::LEARNING)
         );
         game.turn = 120;
-        assert!(!ai.production_first_open(&game));
+        assert!(!ai.production_first_open(&game, 0));
         assert_eq!(ai.production_first_learning(&game, 0), Some(LATE_LEARNING));
         assert!(ai.industry_outlives_the_opening(&game, 0), "and on");
         game.turn = 74;
@@ -517,15 +518,14 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     let mut live = table(4, "prince");
     live.host_observed = std::sync::Arc::new([(0, 0)].into());
     for (mut game, why) in [
-        (table(6, "prince"), "six players"),
+        (table(5, "prince"), "five players"),
+        (table(8, "prince"), "eight players"),
+        (
+            without("diplomatic", table(6, "prince")),
+            "six players with Diplomacy closed",
+        ),
         (three("diplomatic"), "three players with Diplomacy closed"),
         (three("religious"), "three players with Religion closed"),
-        (table(3, "immortal"), "three players above Emperor"),
-        (table(4, "immortal"), "four players above Emperor"),
-        (
-            without("diplomatic", table(4, "king")),
-            "four players above Prince with Diplomacy closed",
-        ),
         (without("culture", table(4, "prince")), "Culture is closed"),
         (live, "a live board"),
     ] {
@@ -549,6 +549,55 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     // The gene without the plan still turns to Science, on turn 120.
     let mut gene = armed();
     gene.production_first_names_its_victory(&table(4, "prince"), 0);
+    assert_eq!(gene.victory_target, None);
+}
+
+/// Above Prince ProdMaxxer's opening closes on turn 75 where it plays for no other
+/// victory beside it, and it turns to Science then.
+#[test]
+fn above_prince_prodmaxxer_turns_to_science_sooner() {
+    let table = |players: usize, rung: &str, turn: u32| {
+        let mut game = Game::new_full(players, 60, 40, 420_120, 250, 0, false);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        game.difficulty = rung.to_string();
+        game.turn = turn;
+        game
+    };
+    let named = |game: &Game| {
+        let mut ai = AdvancedAi::new();
+        ai.play_industry_first();
+        ai.production_first_names_its_victory(game, 0);
+        ai
+    };
+    for (players, rung) in [(6, "king"), (6, "deity"), (4, "immortal"), (3, "immortal")] {
+        let early = table(players, rung, 74);
+        assert!(named(&early).production_first_open(&early, 0));
+        assert_eq!(named(&early).victory_target, None, "still the opening");
+        let game = table(players, rung, 75);
+        let ai = named(&game);
+        assert_eq!(ai.victory_target, Some(VictoryTarget::Science), "{rung}");
+        assert!(!ai.production_first_open(&game, 0), "{rung}");
+        assert_eq!(ai.production_first_learning(&game, 0), Some(LATE_LEARNING));
+    }
+
+    let mut live = table(6, "king", 75);
+    live.host_observed = std::sync::Arc::new([(0, 0)].into());
+    for (mut game, why) in [
+        (table(5, "prince", 75), "on level terms"),
+        (table(2, "king", 75), "a duel"),
+        (live, "a live board"),
+    ] {
+        assert!(named(&game).production_first_open(&game, 0), "{why}");
+        assert_eq!(named(&game).victory_target, None, "{why}");
+        game.turn = 120;
+        assert_eq!(named(&game).victory_target, Some(VictoryTarget::Science));
+    }
+
+    // The gene without the plan keeps the longer opening.
+    let mut gene = armed();
+    let game = table(6, "king", 75);
+    gene.production_first_names_its_victory(&game, 0);
+    assert!(gene.production_first_open(&game, 0));
     assert_eq!(gene.victory_target, None);
 }
 
@@ -584,11 +633,14 @@ fn in_a_duel_the_plan_names_its_victory_at_turn_75_and_keeps_the_industry() {
         assert_eq!(maxxer_in_a_duel(&mut g, 74).victory_target, None);
         let ai = maxxer_in_a_duel(&mut g, 75);
         assert_eq!(ai.victory_target, Some(lane));
-        assert!(ai.production_first_open(&g), "{lane:?}: still the opening");
+        assert!(
+            ai.production_first_open(&g, 0),
+            "{lane:?}: still the opening"
+        );
         assert_eq!(ai.production_first_learning(&g, 0), Some(returns::LEARNING));
         for turn in [120, 240] {
             g.turn = turn;
-            assert!(!ai.production_first_open(&g));
+            assert!(!ai.production_first_open(&g, 0));
             assert_eq!(ai.production_first_learning(&g, 0), Some(LATE_LEARNING));
             assert!(
                 ai.industry_outlives_the_opening(&g, 0),
@@ -619,7 +671,7 @@ fn a_seat_assigned_diplomacy_stands_aside() {
     let (game, _) = producer_empire("PRODUCTIONFIRST", 6, 1);
     let mut assigned = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     assigned.enable_production_first();
-    assert!(!assigned.production_first_open(&game));
+    assert!(!assigned.production_first_open(&game, 0));
     assert_eq!(assigned.production_first_learning(&game, 0), None);
     let mut taught = game.clone();
     taught.players[0].techs.insert(crate::name!("construction"));
@@ -629,10 +681,10 @@ fn a_seat_assigned_diplomacy_stands_aside() {
     assert!(leaned.players[0].city_directives.is_empty());
 
     assigned.chose_its_lane = true;
-    assert!(assigned.production_first_open(&game));
+    assert!(assigned.production_first_open(&game, 0));
     let mut religious = AdvancedAi::targeting(VictoryTarget::Religion);
     religious.enable_production_first();
-    assert!(religious.production_first_open(&game));
+    assert!(religious.production_first_open(&game, 0));
 }
 
 /// The search leaves runs out that cannot win. Every run, tried here one by one,

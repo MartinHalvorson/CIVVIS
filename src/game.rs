@@ -12,7 +12,7 @@ pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use crate::idmap::IdMap;
@@ -827,6 +827,11 @@ mod victory;
 /// `game/visibility.rs`.
 mod visibility;
 pub(crate) use visibility::UnitVisionTable;
+/// The number the sight caches' keys and stamps are mixed into. See
+/// `game/vision_key.rs`.
+mod vision_key;
+pub(crate) use vision_key::vision_avalanche;
+use vision_key::{vision_key, vision_key_iter, VisionKey};
 /// Vision memo: the stamps and frames that let vision be reused. See
 /// `game/vision_memo.rs`.
 mod vision_memo;
@@ -1766,7 +1771,8 @@ impl Game {
         &mut self,
         observations: BTreeMap<Name, Vec<Name>>,
     ) -> Result<(), String> {
-        if let Some(base) = self.host_civic_base_rules.take() {
+        let before = self.host_civic_base_rules.take();
+        if let Some(base) = &before {
             if self.host_research_base_rules.is_some() {
                 let mut rules = Arc::clone(&self.rules);
                 let restored = Rules::edit(&mut rules);
@@ -1774,7 +1780,7 @@ impl Game {
                 restored.index_civic_ancestors();
                 self.rules = rules;
             } else {
-                self.rules = base;
+                self.rules = Arc::clone(base);
             }
         }
         self.host_revealed_civics = Arc::new(BTreeSet::new());
@@ -1804,10 +1810,10 @@ impl Game {
             self.host_revealed_civics = Arc::new(revealed);
             return Ok(());
         }
-        let base = self
-            .host_research_base_rules
-            .as_ref()
-            .map(Arc::clone)
+        // The rules under a tech tree that was laid again carry the civic tree
+        // that stood then, so the civics' own base outlives it.
+        let base = before
+            .or_else(|| self.host_research_base_rules.clone())
             .unwrap_or_else(|| Arc::clone(&self.rules));
         let mut rules = Arc::clone(&self.rules);
         let observed = Rules::edit(&mut rules);
@@ -2252,100 +2258,6 @@ impl HeightField {
         HeightField::grow(cache, tiles);
         Some(cache)
     }
-}
-
-/// Mix a few numbers into one, for cache keys that must change whenever any
-/// of their parts does.
-#[inline]
-fn vision_key(parts: &[u64]) -> u64 {
-    vision_key_iter(parts.iter().copied())
-}
-
-#[inline]
-fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
-    let mut key = VisionKey::new();
-    for part in parts {
-        key = key.with(part);
-    }
-    key.done()
-}
-
-/// A [`vision_key`] whose parts come one at a time.
-#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-#[derive(Clone, Copy)]
-struct VisionKey(u64);
-
-#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-impl VisionKey {
-    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-
-    #[inline]
-    fn new() -> Self {
-        Self(Self::SEED)
-    }
-
-    #[inline]
-    fn with(self, part: u64) -> Self {
-        let key = (self.0 ^ part).wrapping_mul(Self::SEED);
-        Self(key ^ (key >> 29))
-    }
-
-    #[inline]
-    fn done(self) -> u64 {
-        vision_avalanche(self.0)
-    }
-}
-
-/// See `civvis_foundation::residues`.
-#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-#[derive(Clone, Copy)]
-struct VisionKey(civvis_foundation::residues::Stamp);
-
-#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-impl VisionKey {
-    #[inline]
-    fn new() -> Self {
-        Self(civvis_foundation::residues::Stamp::from(1))
-    }
-
-    #[inline]
-    fn with(self, part: u64) -> Self {
-        Self(self.0.with(part))
-    }
-
-    #[inline]
-    fn done(self) -> u64 {
-        self.0.spread()
-    }
-}
-
-/// Spread every input bit over the whole word (MurmurHash3's `fmix64`).
-///
-/// Sight stamps are commutative wrapping sums of per-item keys (tiles,
-/// cities, units), so an item may move without re-hashing the rest. A sum
-/// is only as strong as its addends: one multiply after the last part
-/// leaves a one-bit change (a unit stepping one tile along x, a hill, a
-/// pillage) as a fixed difference of ±2^k·SEED, and two items stepping
-/// the opposite way cancel about once in a million. Twelve-player Pangaea
-/// hit it on turn 160: two Cuirassiers stepped apart and the seat was
-/// handed the sight frame of where they had stood.
-#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-#[inline]
-pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
-    key ^= key >> 33;
-    key = key.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    key ^= key >> 33;
-    key = key.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    key ^ (key >> 33)
-}
-
-/// Its cubes do the same for a sum; see `civvis_foundation::residues`.
-#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-#[inline]
-pub(crate) fn vision_avalanche(key: u64) -> u64 {
-    civvis_foundation::residues::Stamp::from(0)
-        .with(key)
-        .spread()
 }
 
 /// The immutable entries of a [`VisionCache`].
@@ -3798,7 +3710,7 @@ impl AttackReachFromFlood {
 #[derive(Default)]
 struct AttackReachCache {
     key: Option<(u32, u64)>,
-    reaches: HashMap<u32, Arc<AttackReachFromFlood>>,
+    reaches: crate::fast_map::FastMap<u32, Arc<AttackReachFromFlood>>,
     #[cfg(test)]
     computations: u64,
 }
@@ -7365,8 +7277,9 @@ pub struct City {
     pub ruined: BTreeSet<Name>,
     #[serde(default)]
     pub districts: Districts,
-    /// The Production each finished district was placed at, at this game's speed.
-    /// Repairing one costs a quarter of it. A district that is not listed, as on a
+    /// The Production each kind of finished district was placed at, at this game's
+    /// speed. The city's next one of the kind costs the same, and repairing one a
+    /// quarter of it. A district that is not listed, as on a
     /// live board or in an older save, is repaired at its bare price.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub district_prices: Vec<(Name, f64)>,
@@ -12244,6 +12157,9 @@ pub struct Game {
     /// read. The committed game never carries a role, so nothing here can
     /// reach an authoritative byte; see the `do_end_turn` branches.
     planning_role: PlanningRole,
+    /// On a live seat's plan: its `EndTurn` hands the turn on and begins nobody's.
+    /// See [`Game::close_without_a_next_turn`].
+    close_unread: bool,
     /// The seat this board is an observation of, if it is one: its decision
     /// view (`player_decision_view`) or the live seat's planning board
     /// (`mark_observed_by`). Every rival unit on such a board is one the seat
@@ -12282,7 +12198,8 @@ pub struct Game {
     visibility_suppressed: bool,
     /// The mirror rebuilds this board and writes seat 0's memory of it when it
     /// stands. What its cities and units see on their way there is explored and
-    /// counted for the turn, but not remembered.
+    /// counted for the turn, but not remembered: not by seat 0, whose memory
+    /// follows, and not by another seat, which plans nothing on such a board.
     memory_follows: bool,
     pub rng: Rng,
     pub seed: u64,
@@ -15640,12 +15557,22 @@ impl Game {
         branch
     }
 
-    /// Mark this world as simultaneous-planning scaffolding (or ordinary,
-    /// with [`PlanningRole::Off`]). Only the simultaneous driver calls this,
-    /// and only on worlds it will discard; a committed game never carries a
-    /// role. See [`PlanningRole`] for what each role elides.
+    /// Mark this world as planning scaffolding (or ordinary, with
+    /// [`PlanningRole::Off`]). Only for worlds that will be discarded; a
+    /// committed game never carries a role. See [`PlanningRole`] for what each
+    /// role elides.
     pub fn set_planning_role(&mut self, role: PlanningRole) {
         self.planning_role = role;
+    }
+
+    /// This board is a live seat's plan: read are the orders it was given and the board
+    /// as they leave it. Its `EndTurn` settles what the seat leaves behind and hands the
+    /// turn on, but does not begin the next seat's, and looks round for the seat's own
+    /// side alone. Until then everything is kept as in a game, for the orders are made
+    /// from the log and from the path each unit walked, which a
+    /// [`PlanningRole::Seat`] does not write down.
+    pub fn close_without_a_next_turn(&mut self) {
+        self.close_unread = true;
     }
 
     /// A standing Encampment remains a combat target at zero HP until a
@@ -17087,9 +17014,9 @@ impl Game {
                 break;
             }
         }
-        let nxt = match nxt {
-            Some(x) if x != self.current => x,
-            _ => return,
+        // The last player alive, playing on past its victory, follows itself.
+        let Some(nxt) = nxt else {
+            return;
         };
         let wrapped = nxt <= self.current;
         // This is a player-turn boundary, not a world-turn boundary. Ground
@@ -17101,6 +17028,10 @@ impl Game {
         self.players[nxt].turn_visible.clear();
         self.players[nxt].turn_units.clear();
         self.current = nxt;
+        if self.close_unread {
+            self.turn += u32::from(wrapped);
+            return;
+        }
         if wrapped {
             if self.planning_role == PlanningRole::Rolling {
                 // The prepare walk's loop condition is `turn == cycle_turn`:
@@ -17430,6 +17361,8 @@ mod visibility_tests;
 mod combat_scenarios;
 #[cfg(test)]
 mod fortify_order_tests;
+#[cfg(test)]
+mod live_plan_close_tests;
 
 #[cfg(test)]
 mod combat_row_rules_tests;

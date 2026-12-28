@@ -307,7 +307,7 @@ impl AdvancedAi {
         if !self.drained(g, pid) {
             return Vec::new();
         }
-        let available: HashSet<Name> = g.available_policies(pid).into_iter().collect();
+        let available: FastSet<Name> = g.available_policies(pid).into_iter().collect();
         let mut cards: Vec<(&'static str, f64)> = g
             .rules
             .policies

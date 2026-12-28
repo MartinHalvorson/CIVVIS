@@ -87,10 +87,11 @@
 
 use crate::shared_sort::SharedSort;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::assault_forecast;
 use super::{AdvancedAi, AppliedAttack, ForceDomain, ForceGroup, StrategicPlan};
+use crate::fast_map::FastSet;
 use crate::game::{effective_strength, expected_damage, Action, Game, RouteReach};
 use crate::think;
 use crate::Pos;
@@ -3901,7 +3902,7 @@ impl AdvancedAi {
                 // ring as this turn's movement reaches, to a tile outside the
                 // city's strike that passes the same danger test as the step.
                 if self.march_uses_its_moves {
-                    let goals: HashSet<Pos> = g.wdisk(city.pos, STAGING_FAR).into_iter().collect();
+                    let goals: FastSet<Pos> = g.wdisk(city.pos, STAGING_FAR).into_iter().collect();
                     let outside_and_safe = |g: &Game, pos: Pos, _: &[Pos]| {
                         g.wdist(pos, city.pos) > CITY_STRIKE_RANGE
                             && gun_danger.as_mut().is_none_or(|field| {
@@ -4151,7 +4152,7 @@ impl AdvancedAi {
         range: i32,
         step: Pos,
     ) -> Option<bool> {
-        let goals: HashSet<Pos> = g
+        let goals: FastSet<Pos> = g
             .wdisk(city.pos, range)
             .into_iter()
             .filter(|pos| *pos != city.pos)
@@ -5029,7 +5030,7 @@ impl AdvancedAi {
             }
         }
         for goal in goals {
-            let set: HashSet<Pos> = std::iter::once(*goal).collect();
+            let set: FastSet<Pos> = std::iter::once(*goal).collect();
             if let Some(next) = g
                 .route_step_to_any(uid, &set)
                 .filter(|pos| g.can_move(uid, *pos) && g.wdist(*pos, *goal) <= g.wdist(here, *goal))

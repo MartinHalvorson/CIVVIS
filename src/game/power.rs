@@ -281,6 +281,15 @@ impl Game {
         renewable + self.gov_effects(city.owner).power_per_city
     }
 
+    /// The Power `city` needs from plants, whether it gets it now or not: all
+    /// that its renewables leave short, and none while a project powers it.
+    pub(crate) fn city_plant_power_need(&self, city: &City) -> f64 {
+        if self.city_project_fully_powers(city) {
+            return 0.0;
+        }
+        (self.city_power_demand(city) - self.city_renewable_power(city)).max(0.0)
+    }
+
     pub fn city_power_supply(&self, city: &City) -> f64 {
         // Industrial Zone Logistics (and any future project with the same
         // ruleset flag) fully powers its city while it is running.  The turn

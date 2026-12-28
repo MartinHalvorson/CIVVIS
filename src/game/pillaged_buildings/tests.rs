@@ -130,3 +130,28 @@ fn a_shopping_mall_falls_with_its_own_neighborhood_alone() {
     assert!(repair_at(&mut game, first));
     assert!(!repair_at(&mut game, second), "it does not stand there");
 }
+
+/// 19 logged menus of two cities offered another aircraft with two planes at an Aerodrome
+/// whose Hangar was pillaged, and four planes stayed at one with both buildings pillaged.
+/// Never repaired, four fill both (31 of 31 menus); after four repairs a fifth was offered.
+#[test]
+fn a_hangar_keeps_its_slot_when_pillaged_and_adds_one_when_repaired() {
+    let (mut game, city, _) = controlled_game(41);
+    let field = crate::game::install_test_district(&mut game, city, "aerodrome");
+    let hangar = crate::name!("hangar");
+    game.cities.get_mut(&city).unwrap().buildings.push(hangar);
+    assert_eq!(game.air_capacity_at(0, field), 3);
+    for repairs in 1..=3 {
+        game.pillage_buildings(city, [hangar]);
+        game.pillage_buildings(city, [hangar]);
+        assert_eq!(game.air_capacity_at(0, field), 2 + repairs);
+        let repaired = Item::Repair {
+            repair: hangar,
+            pos: field,
+        };
+        assert!(game.complete_item(0, city, &repaired));
+        assert_eq!(game.air_capacity_at(0, field), 3 + repairs);
+    }
+    game.map.tiles.get_mut(&field).unwrap().pillaged = true;
+    assert_eq!(game.air_capacity_at(0, field), 0);
+}

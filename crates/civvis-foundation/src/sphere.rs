@@ -60,7 +60,7 @@
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -557,11 +557,22 @@ impl Sphere {
         }
         let from_index = self.index_of(from)? as usize;
         let target = self.index_of(to)?;
+        let row = self.short_sight_row(from_index)?;
+        let entry = &row[row
+            .binary_search_by_key(&target, |entry| entry.target)
+            .ok()?];
+        if i32::from(entry.distance) != steps {
+            return None;
+        }
+        Some(entry.arc.get_or_init(build))
+    }
+
+    fn short_sight_row(&self, from_index: usize) -> Option<&[ShortSightArcEntry]> {
         let rows = self
             .short_sight_arcs
             .get_or_init(|| self.short_sight_arc_rows(SHORT_SIGHT_ARC_BYTES))
             .as_ref()?;
-        let row = rows[from_index].get_or_init(|| {
+        Some(rows[from_index].get_or_init(|| {
             self.ring_indices[from_index]
                 .iter()
                 .filter(|(_, distance)| (2..=3).contains(distance))
@@ -572,14 +583,43 @@ impl Sphere {
                 })
                 .collect::<Vec<_>>()
                 .into_boxed_slice()
-        });
-        let entry = &row[row
-            .binary_search_by_key(&target, |entry| entry.target)
-            .ok()?];
-        if i32::from(entry.distance) != steps {
-            return None;
+        }))
+    }
+
+    /// Visit the centre, its neighbours and the rays to the rest of a
+    /// two- or three-step disk. The targets are cell indices. A sight
+    /// sweep wants the whole row, so look it up once and walk it in place.
+    /// A single shot and a sweep share the same directed arcs. On a miss
+    /// (including when the table would be too large) visit nothing.
+    pub fn visit_short_sight(
+        &self,
+        from: Pos,
+        radius: i32,
+        mut draw: impl FnMut(Pos, i32) -> ShortSightArc,
+        mut visit: impl FnMut(usize, &[Pos]),
+    ) -> bool {
+        if !(2..=3).contains(&radius) {
+            return false;
         }
-        Some(entry.arc.get_or_init(build))
+        let Some(index) = self.index_of(from).map(|id| id as usize) else {
+            return false;
+        };
+        let Some(row) = self.short_sight_row(index) else {
+            return false;
+        };
+        visit(index, &[]);
+        for &neighbor in &self.adjacent[index][..self.degree[index] as usize] {
+            visit(neighbor as usize, &[]);
+        }
+        for entry in row {
+            let steps = i32::from(entry.distance);
+            if steps <= radius {
+                let target = entry.target as usize;
+                let arc = entry.arc.get_or_init(|| draw(self.pos[target], steps));
+                visit(target, arc.interior());
+            }
+        }
+        true
     }
 
     fn short_sight_arc_rows(&self, budget: usize) -> Option<ShortSightArcRows> {
@@ -1778,7 +1818,7 @@ pub fn sphere(frequency: i32) -> Arc<Sphere> {
 
 /// The lattice of a solid at a given frequency, built once and shared.
 pub fn lattice(solid: Solid, frequency: i32) -> Arc<Sphere> {
-    type Built = HashMap<(Solid, i32), Arc<Sphere>>;
+    type Built = FastMap<(Solid, i32), Arc<Sphere>>;
     static BUILT: RwLock<Option<Built>> = RwLock::new(None);
     let key = (solid, frequency);
     {
@@ -1789,13 +1829,13 @@ pub fn lattice(solid: Solid, frequency: i32) -> Arc<Sphere> {
     }
     let made = Arc::new(build_solid(solid, frequency));
     let mut guard = BUILT.write().unwrap();
-    let built = guard.get_or_insert_with(HashMap::new);
+    let built = guard.get_or_insert_with(FastMap::default);
     Arc::clone(built.entry(key).or_insert(made))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashSet, VecDeque};
+    use std::collections::{HashMap, HashSet, VecDeque};
     use std::hint::black_box;
     use std::time::Instant;
 

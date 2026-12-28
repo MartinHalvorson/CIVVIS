@@ -171,8 +171,8 @@ fn district_projects_convert_live_production_and_stop_when_the_district_is_pilla
     // it while the project runs, and turn processing pays exactly that.
     let running = game.city_yields(city);
     assert!(
-        (running.science - base.science - 0.15 * base.production).abs() < 1e-9,
-        "15% of the Production rate as Science: {} -> {}",
+        (running.science - base.science - 38.0 / 256.0 * base.production).abs() < 1e-9,
+        "15%, in whole 256ths, of the Production rate as Science: {} -> {}",
         base.science,
         running.science
     );

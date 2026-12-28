@@ -550,4 +550,11 @@ fn a_broken_fort_wall_is_on_offer_by_itself() {
             "hit on turn {hit}, pillaged {pillaged}"
         );
     }
+    // Nor while the City Center lies in ruins.
+    g.set_defending_district_state(city, quiet);
+    assert!(g.can_produce(0, city, &mend_walls()));
+    g.cities.get_mut(&city).unwrap().center_pillaged = true;
+    g.query_memo.producible.borrow_mut().clear();
+    assert!(!g.can_produce(0, city, &mend_walls()));
+    assert!(!g.producible_items(0, city).contains(&mend_walls()));
 }

@@ -8,122 +8,122 @@
   "ratings": {
     "civ6:deity": {
       "bound": "lower",
-      "elo": 2201.5,
-      "games": 180,
-      "margin95": 54.0,
-      "sd": 27.7,
-      "wins": 131
+      "elo": 2240.7,
+      "games": 240,
+      "margin95": 46.0,
+      "sd": 23.6,
+      "wins": 172
     },
     "civ6:emperor": {
       "bound": "lower",
-      "elo": 1950.3,
-      "games": 180,
-      "margin95": 48.0,
-      "sd": 24.5,
-      "wins": 71
+      "elo": 2002.8,
+      "games": 240,
+      "margin95": 42.0,
+      "sd": 21.6,
+      "wins": 95
     },
     "civ6:immortal": {
       "bound": "lower",
-      "elo": 2138.6,
-      "games": 180,
-      "margin95": 55.0,
-      "sd": 28.0,
-      "wins": 117
+      "elo": 2172.3,
+      "games": 240,
+      "margin95": 46.0,
+      "sd": 23.3,
+      "wins": 151
     },
     "civ6:prince": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 525,
+      "games": 705,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "forward": {
       "bound": "lower",
-      "elo": 1766.5,
-      "games": 541,
-      "margin95": 42.0,
-      "sd": 21.3,
-      "wins": 76
+      "elo": 1831.4,
+      "games": 713,
+      "margin95": 35.0,
+      "sd": 17.9,
+      "wins": 109
     },
     "foundry": {
       "bound": "lower",
-      "elo": 1875.0,
-      "games": 540,
-      "margin95": 32.0,
-      "sd": 16.2,
-      "wins": 131
+      "elo": 1926.9,
+      "games": 718,
+      "margin95": 28.0,
+      "sd": 14.4,
+      "wins": 178
     },
     "holy": {
       "bound": "lower",
-      "elo": 1910.6,
-      "games": 531,
-      "margin95": 31.0,
-      "sd": 15.8,
-      "wins": 152
+      "elo": 1935.8,
+      "games": 710,
+      "margin95": 29.0,
+      "sd": 14.9,
+      "wins": 183
     },
     "jack": {
       "bound": "lower",
-      "elo": 1765.5,
-      "games": 547,
-      "margin95": 40.0,
-      "sd": 20.6,
-      "wins": 77
+      "elo": 1820.4,
+      "games": 728,
+      "margin95": 33.0,
+      "sd": 16.9,
+      "wins": 106
     },
     "moonshot": {
       "bound": "lower",
-      "elo": 1786.7,
-      "games": 538,
-      "margin95": 37.0,
-      "sd": 18.8,
-      "wins": 85
+      "elo": 1837.6,
+      "games": 717,
+      "margin95": 36.0,
+      "sd": 18.6,
+      "wins": 114
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 991.8,
-      "games": 556,
-      "margin95": 14.0,
-      "sd": 7.1,
+      "elo": 993.6,
+      "games": 740,
+      "margin95": 12.0,
+      "sd": 6.3,
       "wins": 0
     },
     "siege": {
       "bound": "lower",
-      "elo": 1806.8,
-      "games": 536,
-      "margin95": 42.0,
-      "sd": 21.3,
-      "wins": 90
+      "elo": 1856.3,
+      "games": 718,
+      "margin95": 34.0,
+      "sd": 17.6,
+      "wins": 122
     },
     "stock": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 525,
+      "games": 705,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "swing": {
       "bound": "lower",
-      "elo": 1762.5,
-      "games": 544,
-      "margin95": 42.0,
-      "sd": 21.5,
-      "wins": 76
+      "elo": 1822.2,
+      "games": 722,
+      "margin95": 33.0,
+      "sd": 16.9,
+      "wins": 107
     },
     "tourist": {
       "bound": "lower",
-      "elo": 1764.7,
-      "games": 540,
-      "margin95": 39.0,
-      "sd": 19.8,
-      "wins": 74
+      "elo": 1819.7,
+      "games": 723,
+      "margin95": 34.0,
+      "sd": 17.5,
+      "wins": 103
     },
     "wheels": {
       "bound": "upper",
-      "elo": 997.6,
-      "games": 542,
-      "margin95": 15.0,
-      "sd": 7.7,
+      "elo": 997.0,
+      "games": 726,
+      "margin95": 13.0,
+      "sd": 6.6,
       "wins": 0
     }
   },
@@ -140,15 +140,19 @@
     {
       "run": "2026-12-26-b7b4472",
       "tables": 360
+    },
+    {
+      "run": "2026-12-27-2663b94",
+      "tables": 360
     }
   ],
   "setup": "continents6-religion",
   "speed": "online",
-  "tables": 1080,
+  "tables": 1440,
   "turns": 250,
   "victories": {
-    "religious": 191,
-    "score-at-cap": 889
+    "religious": 276,
+    "score-at-cap": 1164
   },
   "victory_conditions": [
     "religious"

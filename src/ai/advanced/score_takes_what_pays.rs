@@ -843,6 +843,51 @@ impl AdvancedAi {
                 }))
     }
 
+    /// Whether this Culture seat is in its late Tourism closing window and has
+    /// no running `idle-army` war already underway. Declaring an elective war
+    /// once Flight/Radio (on a 5+ city empire) or Computers/Cold War/
+    /// Environmentalism is online diverts research off `Computers` (`+25%`
+    /// Tourism) onto military techs and breaks Open Borders (`+25%`) and Trade
+    /// Route (`+25%`) Tourism modifiers (Series 3 `022207Z-p4` t166).
+    fn culture_closing_committed(&self, g: &Game, pid: usize) -> bool {
+        if !g.victory_conditions.culture
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || self.score_take_state.war_base.is_some()
+        {
+            return false;
+        }
+        let player = &g.players[pid];
+        let endgame_tourism = player.techs.contains(&crate::name!("computers"))
+            || player.civics.contains(&crate::name!("cold_war"))
+            || player.civics.contains(&crate::name!("environmentalism"));
+        let late_tourism_empire = g.player_city_ids(pid).len() >= 5
+            && (player.techs.contains(&crate::name!("flight"))
+                || player.techs.contains(&crate::name!("radio")));
+        endgame_tourism || late_tourism_empire
+    }
+
+    /// Whether this Diplomacy seat is in its closing Diplomatic Victory window
+    /// and has no running `idle-army` war already underway. Starting an
+    /// elective conquest within 6 DVP of victory or while building the Statue
+    /// of Liberty generates Grievances and occupied-capital Favor penalties
+    /// right before the deciding World Congress votes.
+    fn diplomacy_closing_committed(&self, g: &Game, pid: usize) -> bool {
+        if !g.victory_conditions.diplomatic
+            || self.active_victory_target(g) != Some(VictoryTarget::Diplomacy)
+            || self.score_take_state.war_base.is_some()
+        {
+            return false;
+        }
+        let statue = crate::name!("statue_of_liberty");
+        let building_statue = g.player_city_ids(pid).iter().any(|cid| {
+            g.cities[cid]
+                .queue
+                .iter()
+                .any(|item| matches!(item, Item::Wonder { wonder, .. } if *wonder == statue))
+        });
+        g.players[pid].dvp + 6 >= crate::game::DIPLOMATIC_VICTORY_POINTS || building_statue
+    }
+
     /// The city the plan takes: the best paying city whose circumstances
     /// hold. `None` with the gene off or off the Score lane.
     pub(crate) fn score_take_pick(
@@ -856,7 +901,9 @@ impl AdvancedAi {
         }
         if self.plays_planning_rules()
             && self.idle_army_takes()
-            && self.exoplanet_launch_committed(g, pid)
+            && (self.exoplanet_launch_committed(g, pid)
+                || self.culture_closing_committed(g, pid)
+                || self.diplomacy_closing_committed(g, pid))
         {
             return None;
         }

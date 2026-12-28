@@ -22,9 +22,8 @@
 //! territory) applies to the destination and, where the caller says so, to
 //! the path.
 
-use std::collections::HashSet;
-
 use super::AdvancedAi;
+use crate::fast_map::FastSet;
 use crate::game::Game;
 use crate::Pos;
 
@@ -40,11 +39,11 @@ impl AdvancedAi {
     /// the step is already the best tile. The callers hold the gene gates:
     /// `march-uses-its-moves` for the Stage, pre-war and reinforcement
     /// marches, `siege-members-use-their-moves` for Invest and Reduce.
-    pub(super) fn march_destination<S: std::hash::BuildHasher>(
+    pub(super) fn march_destination(
         &self,
         g: &Game,
         uid: u32,
-        goals: &HashSet<Pos, S>,
+        goals: &FastSet<Pos>,
         step: Pos,
         mut accept: impl FnMut(&Game, Pos, &[Pos]) -> bool,
     ) -> Option<Pos> {

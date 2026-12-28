@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 
 import genes
@@ -94,6 +95,19 @@ class TheList(unittest.TestCase):
                          "chance: add them to tools/live_only_genes.json")
         self.assertEqual(sorted(listed - today), [], "a simulated game reads these now (or they are gone), so batches "
                          "can judge them: take them out of tools/live_only_genes.json")
+
+    def test_a_rival_inside_civ_vi_gets_only_what_self_play_cannot_judge(self):
+        """`RIVAL_GENES`: what a strategy of the website also plays with in the mod. A gene that
+        simulated games act on would make it another player than the one they rank."""
+        agent = (live.ROOT / "src/bin/civvis_orders/agent.rs").read_text(encoding="utf-8")
+        body = agent.split("const RIVAL_GENES: [&str;", 1)[1].split("];", 1)[0]
+        tags = re.findall(r'^    "([a-z0-9-]+)",$', body, re.M)
+        self.assertEqual(len(tags), int(body.split("]", 1)[0]))
+        self.assertEqual(tags, sorted(set(tags)))
+        # Its rule for the Settler lens is played in self-play as well. The one it is named
+        # for needs a person at the table (`Game::observed_person_rivals`).
+        partly = {"person-units-threaten-civilians"}
+        self.assertEqual(set(tags) - live.listed(), partly)
 
     def test_the_list_is_sorted_and_each_is_a_gene_a_batch_would_judge(self):
         tags = json.loads(live.LIST.read_text(encoding="utf-8"))["genes"]

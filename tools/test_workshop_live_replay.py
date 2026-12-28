@@ -294,14 +294,49 @@ for _, message in ipairs({
             self.assertIn("replay", t.exercise())
             check.assert_called_once()
 
-    def test_reject_mixed_timing_or_missing_saved_draw_before_launch(self):
-        for extra in (["--opening", "save"], ["--lineup", "split"], ["--lineup", "mixed"], ["--turns", "1"]):
+    def test_saved_specialists_use_their_own_settings_in_both_tactical_modes(self):
+        for key in ("mixed", "strong", "split"):
+            seats = [1, 3] if key == "split" else [1, 2]
+            second = seats[-1]
+            table = f"1=tourist,{second}=moonshot"
+            report = dict(lineup=key, seats=seats, ruleset=trial.RULESETS[0])
+            self.assertEqual(live.expected_plans(table, report),
+                             {1: "workshop:tourist", second: "workshop:moonshot"})
+            self.assertEqual(live.expected_plans(table, dict(report, live_rules=True)),
+                             {1: "culture", second: "science"})
+            self.assertEqual(live.expected_plans(None, dict(report, seats=[1])), {1: "workshop:jack"})
+            with self.assertRaises(ValueError):
+                live.expected_plans("1=tourist", dict(report, seats=[1]))
+            for bad in (None, "1=tourist", "1=tourist,1=moonshot", table + ",3=jack",
+                        table.replace("tourist", "unknown"), table.replace("tourist", "forward")):
+                with self.subTest(lineup=key, draw=bad), self.assertRaises(ValueError):
+                    live.expected_plans(bad, report)
+        with self.assertRaises(ValueError):
+            live.expected_plans("1=tourist,2=moonshot", report)
+        with self.assertRaises(ValueError):
+            live.expected_plans("1=tourist,3=holy", report)
+        seats = list(range(1, 8))
+        table = ",".join(f"{id}=moonshot" for id in seats)
+        self.assertEqual(set(live.expected_plans(table, dict(report, lineup="strong", seats=seats)).values()),
+                         {"workshop:moonshot"})
+
+    def test_cli_accepts_each_assigned_lineup_for_a_fresh_comparison(self):
+        for key in ("mixed", "strong", "split"):
+            args = ["trial", str(self.content), "--compare-native", str(self.source), "--lineup", key, "--turns", "3"]
+            with self.subTest(lineup=key), patch.object(sys, "argv", args), patch.object(sys, "platform", "darwin"), \
+                    patch.object(trial.shutil, "which", return_value="lua5.1"), patch.object(trial.signal, "signal"), \
+                    patch.object(trial, "verify", side_effect=RuntimeError("reached verification")):
+                with self.assertRaisesRegex(RuntimeError, "reached verification"):
+                    trial.main()
+
+    def test_reject_saved_timing_or_single_round_before_launch(self):
+        for extra in (["--opening", "save"], ["--lineup", "split", "--turns", "1"], ["--turns", "1"]):
             args = ["trial", str(self.content), "--compare-native", str(self.source)] + extra
             with patch.object(sys, "argv", args), patch.object(sys, "platform", "darwin"), \
                     patch.object(trial.argparse.ArgumentParser, "error", side_effect=ValueError) as error:
                 with self.assertRaises(ValueError):
                     trial.main()
-                self.assertIn("fresh site", error.call_args.args[0])
+                self.assertIn("fresh", error.call_args.args[0])
 
 
 if __name__ == "__main__":
