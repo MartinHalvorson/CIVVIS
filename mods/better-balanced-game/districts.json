@@ -26,6 +26,7 @@
         "culture": 1
       }
     },
+    "amenity": null,
     "cost": 20,
     "plunder_amount": 40
   },
@@ -69,7 +70,8 @@
   },
   "canal": {
     "cost": 36,
-    "plunder_amount": 40
+    "plunder_amount": 40,
+    "tech": "buttress"
   },
   "commercial_hub": {
     "adjacency": {
@@ -109,6 +111,9 @@
   },
   "diplomatic_quarter": {
     "plunder_amount": 20
+  },
+  "entertainment_complex": {
+    "amenity": 2
   },
   "government_plaza": {
     "plunder_amount": 20
@@ -195,6 +200,7 @@
       }
     },
     "cost": 30,
+    "housing": 1,
     "plunder_amount": 20
   },
   "oppidum": {

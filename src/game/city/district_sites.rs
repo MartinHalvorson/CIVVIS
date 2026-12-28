@@ -2169,9 +2169,11 @@ impl Game {
         let spec = &self.rules.districts[district];
         // The Thanh and Pochteca Enclave are eligible for the discount
         // even though neither counts in the specialty district average.
+        let league = self.base_ruleset.uses_bbg();
+        let enclave = district == crate::name!("pochteca_enclave");
         if district != names.thanh
-            && district != crate::name!("pochteca_enclave")
-            && (!spec.specialty || district == names.preserve)
+            && !enclave
+            && (!spec.specialty || (district == names.preserve && !league))
         {
             return 0.0;
         }
@@ -2183,8 +2185,13 @@ impl Game {
         if !underbuilt {
             0.0
         } else if family == names.government_plaza || family == names.diplomatic_quarter {
-            0.25
-        } else if matches!(district.as_str(), "dzong" | "taino_batey") {
+            // The Pochteca Enclave keeps its own 25% despite replacing the Quarter.
+            if league && !enclave {
+                0.20
+            } else {
+                0.25
+            }
+        } else if league {
             0.35
         } else {
             0.40

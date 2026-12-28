@@ -161,6 +161,23 @@ end)
 """
 
 
+def packaged_memory(content: Path) -> bool:
+    """An older package can only try the lab filter. Never apply both."""
+    key = b"CIVVIS_LAST_SEEN"
+    files = [content / "CivvisSetup.sql", content / "CivvisSoloBody.lua"]
+    menu, controller = [path.is_file() and key in path.read_bytes() for path in files]
+    if menu != controller:
+        raise ValueError("last sightings must be available in both setup and controller")
+    return menu
+
+
+def check_memory_setting(records: Path) -> None:
+    with records.open(encoding="utf-8", errors="replace") as stream:
+        settings = {line.rstrip() for line in stream if line.startswith("CIVVISLAB memory ")}
+    if settings != {"CIVVISLAB memory true"}:
+        raise ValueError("game did not enable CIVVIS last sightings")
+
+
 def gate_human(control: Path, turns: int, *, relative: bool = False, assigned: bool = False,
                fair_players: int = 0) -> None:
     """Dismiss the load screen as usual. Never drive a borrowed rival turn.
@@ -192,6 +209,10 @@ Events.LocalPlayerTurnBegin.Add(function()
     if Game.GetLocalPlayer() ~= 0 then return end
     local era = GameInfo.Eras[GameConfiguration.GetStartEra()]
     local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS")
+    local memory = GameConfiguration.GetValue("CIVVIS_LAST_SEEN")
+    if memory ~= nil then
+        Automation.Log("CIVVISLAB memory "..tostring(memory == true or memory == 1).."\n")
+    end
     Automation.Log("CIVVISLAB board "..tostring(GameConfiguration.GetStartTurn()).." "
         ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).." "..tostring(quick == true or quick == 1).."\n")
     local read = ExposedMembers.CivvisRivalsSite
@@ -290,6 +311,7 @@ class Trial(lab.Game):
         if last_seen and (not no_bonuses or not native):
             raise ValueError("tile memory requires --compare-native and --no-bonuses")
         self.last_seen = last_seen
+        self.use_saved_memory = last_seen and packaged_memory(content)
         self.no_bonuses, self.independent_seats = no_bonuses, independent_seats
         self.map_script, self.start_era = map_script, start_era
         self.later_start = first == 1 and start_era != DEFAULT_ERA
@@ -330,6 +352,8 @@ class Trial(lab.Game):
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
         # Exercise both profiles explicitly, even if the menu default changes.
         config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
+        if self.use_saved_memory:
+            config["GameValues"]["CIVVIS_LAST_SEEN"] = True
         if self.no_bonuses:
             config["GameValues"].update(CIVVIS_BONUSES="fair4", CIVVIS_OPEN_BOOK=False,
                                         CIVVIS_SHOW_STRATEGIES=False)
@@ -370,8 +394,11 @@ class Trial(lab.Game):
                 self.tested["independent_seats"] = True
             if self.last_seen:
                 self.tested["last_seen"] = True
+                if self.use_saved_memory:
+                    self.tested["packaged_memory"] = True
             workshop_live_replay.instrument(private, staged, self.content, check_sight=self.no_bonuses,
-                                             independent=self.independent_seats, last_seen=self.last_seen)
+                                             independent=self.independent_seats,
+                                             last_seen=self.last_seen and not self.use_saved_memory)
         if self.slot:
             self.slot.check(self.root)
             if target.exists() or target.is_symlink():
@@ -458,6 +485,8 @@ class Trial(lab.Game):
         expected = seats(self.size, self.lineup)
         records = self.out / "Automation.log"
         board = self.board(records, controllers[0])
+        if self.use_saved_memory:
+            check_memory_setting(records)
         result = workshop_game.verify(self.content, records, expected, self.until - self.first + 1)
         if result["first"] != self.first or result["last"] != self.until or not result["reported_applied"]:
             raise ValueError("incomplete fresh game or no applied orders")
