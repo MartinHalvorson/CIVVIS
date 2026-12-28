@@ -11770,6 +11770,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 				and pendingCaptureId == try(function() return city:GetID(); end, nil))
 				and try(function() return city:GetJustConqueredFrom(); end, nil) or nil,
 			original_owner = try(function() return city:GetOriginalOwner(); end, nil),
+			-- Whose it was before this war took it, while it counts as occupied
+			-- (`CityBannerManager.lua:1423`, `RazeCity_Expansion2.lua:30`): a
+			-- garrison there brings 8 Loyalty a turn, and none once it is ceded.
+			occupied_from = try(function()
+				return city:IsOccupied() and city:GetOwnerBeforeOccupation() or nil;
+			end, nil),
 			-- The NAME, not the hash. See `productionName`: shipping the raw hash
 			-- meant the mirror never knew what any city was already building, so
 			-- CIVVIS re-decided production every turn blind to work in progress.
@@ -12419,6 +12425,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 							-- WorldRankings.lua:1842-1848 counts original capitals and founders.
 							original_capital = try(function() return city:IsOriginalCapital(); end, nil),
 							original_owner = try(function() return city:GetOriginalOwner(); end, nil),
+							occupied_from = try(function()
+								return city:IsOccupied() and city:GetOwnerBeforeOccupation() or nil;
+							end, nil),
 							-- Defence is on the city banner when the city is
 							-- visible, so this is information a human has.
 							ranged_strength = cityRangedStrength(pid, city),
@@ -12989,6 +12998,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 							-- WorldRankings.lua:1842-1848 counts original capitals and founders.
 							original_capital = try(function() return city:IsOriginalCapital(); end, nil),
 							original_owner = try(function() return city:GetOriginalOwner(); end, nil),
+							occupied_from = try(function()
+								return city:IsOccupied() and city:GetOwnerBeforeOccupation() or nil;
+							end, nil),
 							ranged_strength = cityRangedStrength(pid, city),
 							defense = strength, damage = damage,
 							max_damage = maxDamage,
@@ -14570,6 +14582,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 					name = tostring(crisis.NameText or ""),
 					target = tonumber(crisis.TargetID) or -1,
 					target_city = tostring(crisis.TargetCityName or ""),
+					-- As the city's own row spells it, so the board can find it.
+					target_city_name = try(function()
+						return Locale.Lookup(crisis.TargetCityName);
+					end, nil),
 					turns_left = tonumber(crisis.TurnsLeft) or -1,
 					begun = crisis.HasBegun == true,
 					success = crisis.bSuccess == true,

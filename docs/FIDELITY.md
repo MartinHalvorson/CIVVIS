@@ -843,6 +843,14 @@ changes are of 0, because a city its old owner has ceded is no longer occupied.
 No logged game below Prince holds a captured city, so +7 follows the row alone,
 and Warlord is read as the row says it, outside the gate (see below).
 
+**The live board now learns both (2026-12-28).** It was never told that a city is
+occupied, so in the games replayed onto it the garrison's bonus was missing: beside the
+host's Loyalty a turn it stood 8 short in 91 readings and 5 short in 65. In 54 more, in four
+cities, it lacked the 20 of an Emergency fought over the city
+(`EMERGENCY_PREVENT_FREE_CITY_BUFF`), 43 times with the garrison's bonus on top. The control mod now sends whose
+the city was before the war that took it (`City:IsOccupied`,
+`City:GetOwnerBeforeOccupation`) and the name of the city each Emergency is about.
+
 This section used to ask for them to be wired in, `FREE_CITY_INFLUENCE` first. That would
 have been a wrong rule: the library multiplies a Free City's pressure on a major's city by
 that row (`2d8340`), and where there is no row, by 0. See "Who gets a city whose Loyalty is

@@ -21,4 +21,19 @@ for _,block in ipairs(blocks) do
  city.GetOriginalOwner=nil
  assert(original()==nil and founder()==nil, "unsupported observations must not invent history")
 end
+
+-- Whose a city was before the war that took it, only while it is occupied.
+local rows = 0
+for text in source:gmatch('occupied_from = (try%(function%(%).-\n%s*end, nil%))') do
+ rows = rows + 1
+ local former=assert(loadstring("return "..text)); setfenv(former,env)
+ city.IsOccupied=function() return true end
+ city.GetOwnerBeforeOccupation=function() return 0 end
+ assert(former()==0, "the first player's city is named by its number, 0")
+ city.IsOccupied=function() return false end
+ assert(former()==nil, "a ceded city is not occupied")
+ city.IsOccupied=nil
+ assert(former()==nil, "unsupported observations must not invent an occupation")
+end
+assert(rows == 3, "own, rival, and minor exports must all say who lost the city")
 print("capital identity export checks passed")
