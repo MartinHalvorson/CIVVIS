@@ -35,6 +35,12 @@ use std::rc::Rc;
 const MAYA_CAPITAL_RING: i32 = 6;
 const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
 
+// A complete radius-two disk arrives in axial (q, r) order, without
+// its center. Read the six inner plots first, then the twelve outer
+// ones, each in position order. Other site scores still see the original
+// slice, including the order that breaks ties between district sites.
+const WORK_ORDER: [usize; 18] = [4, 5, 8, 9, 12, 13, 0, 1, 2, 3, 6, 7, 10, 11, 14, 15, 16, 17];
+
 /// Stable insertion sort for tiny slices (at most 18 candidates / 12 beam
 /// states) to avoid `driftsort` dispatch overhead on every settled plot.
 #[inline]
@@ -739,7 +745,10 @@ impl AdvancedAi {
         let next_keys = &mut scratch.next_keys;
         let fast_keys = &mut scratch.fast_keys;
         candidates.clear();
-        for (slot_i, &(work, idx)) in positions_indexed.iter().enumerate() {
+        let by_ring = precomputed_rings.is_some() && positions_indexed.len() == WORK_ORDER.len();
+        for i in 0..positions_indexed.len() {
+            let slot_i = if by_ring { WORK_ORDER[i] } else { i };
+            let (work, idx) = positions_indexed[slot_i];
             if work == pos {
                 continue;
             }
@@ -827,6 +836,8 @@ impl AdvancedAi {
                 resource_value,
             });
         }
+        // No swaps on an interior disk, even if some jobs were filtered
+        // out. Across the map seam, wrapping can still change position order.
         if candidates.len() <= 24 {
             sort_small_by(candidates, |a, b| (a.ring, a.pos).cmp(&(b.ring, b.pos)));
         } else {
@@ -3669,6 +3680,8 @@ mod native_scout_retreat_tests;
 mod preview_tests;
 #[cfg(test)]
 mod rival_city_fog_tests;
+#[cfg(test)]
+mod work_order_tests;
 
 /// `CIVVIS_SETTLE_PREFILTER_AUDIT`: read once per process.
 fn settle_prefilter_audit() -> bool {
