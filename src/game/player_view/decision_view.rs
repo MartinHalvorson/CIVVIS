@@ -694,6 +694,7 @@ impl Game {
         let keeps = has_sight_bits && !self.query_memo.policy_reads_on.get();
         let own = &self.players[pid];
         let city_states_or_allies_may_pay = own.envoys.iter().any(|&(_, count)| count >= 3)
+            || self.emissary_minor(pid).is_some()
             || own
                 .governor_roster
                 .get(ViewNames::get().amani)

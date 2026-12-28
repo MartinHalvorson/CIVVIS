@@ -5112,6 +5112,10 @@ pub struct Unit {
     pub acted: bool,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub zoc_stopped: bool,
+    /// CPL practice. This passenger crossed a zone this turn only because
+    /// its escort ignored it. Breaking that link ends independent movement.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) escorted_zoc: bool,
     /// The host's own `Unit:IsEmbarked` reading, pinned to the position it was
     /// observed on. While the unit stands there it wins over the "its tile is
     /// water" derivation; a unit the board has moved, and an older export that
@@ -10351,13 +10355,13 @@ pub enum Action {
         target: Pos,
     },
     /// A Military Engineer lays a Railroad on its tile: engineer-built
-    /// only, no build charge, 1 Iron and 1 Coal from the stockpile per
+    /// only, no build charge, 1 Iron and, outside BBG, 1 Coal per
     /// tile (Routes_XP2 and Route_ResourceCosts).
     BuildRailroad {
         unit: u32,
     },
     /// A Military Engineer spends a build charge on the best road there is for its
-    /// tile. With Steam Power that is the Railroad, and this order is gone.
+    /// tile. Once Railroads are unlocked this order is gone.
     BuildRoad {
         unit: u32,
     },

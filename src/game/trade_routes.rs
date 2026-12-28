@@ -92,6 +92,29 @@ pub(super) struct TradingPostRouteCtx {
 const CULTURAL_DOMINANCE_ROUTE_GOLD: f64 = 4.0;
 
 impl Game {
+    /// These Governor grants last only while Reyna holds a post. The
+    /// Harbormaster check uses the buildings of that city alone.
+    fn reyna_trade_capacity(&self, pid: usize) -> i64 {
+        if !self.base_ruleset.uses_bbg() || self.players[pid].governor_roster.is_empty() {
+            return 0;
+        }
+        let Some(cid) = self.established_governor_city(pid, crate::name!("reyna")) else {
+            return 0;
+        };
+        let mut slots = self.governor_effect(pid, cid, crate::name!("trade_route_capacity"));
+        let both = self.governor_effect(pid, cid, crate::name!("market_lighthouse_capacity"));
+        if both > 0.0 {
+            let city = &self.cities[&cid];
+            let names = TradeRouteNames::get();
+            if self.city_has_active_building_family(city, names.market)
+                && self.city_has_active_building_family(city, names.lighthouse)
+            {
+                slots += both;
+            }
+        }
+        slots as i64
+    }
+
     /// Foreign Trade, leader abilities and trade buildings grant route slots.
     /// Commercial Hubs and Harbors unlock their respective trade building.
     pub fn trade_capacity(&self, pid: usize) -> i64 {
@@ -122,6 +145,7 @@ impl Game {
             0
         };
         let leader_routes = contacts
+            + self.reyna_trade_capacity(pid)
             + self.golden_age_trade_routes(pid)
             + self.pax_britannica_trade_routes(pid)
             + self.satrapies_trade_routes(pid)
@@ -287,6 +311,11 @@ impl Game {
                     city.owner,
                     city.id,
                     crate::name!("incoming_trade_science"),
+                );
+                ys.culture += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_culture"),
                 );
             }
         } else {

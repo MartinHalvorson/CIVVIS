@@ -552,9 +552,7 @@ impl<'a> Menu<'a> {
                 && (self.player.is_minor || self.settling_is_forbidden()))
             && !(self.player.is_minor && spec.major_civ_only)
             && !(self.city.pop < 2 && self.game.unit_needs_two_citizens(name))
-            && spec
-                .requires_building
-                .is_none_or(|building| self.has_whole(building))
+            && self.has_buildings(spec.requires_building.as_slice(), &spec.requires_any_buildings)
             && unit.row.district.is_none_or(|family| {
                 family == crate::name!("city_center") || self.working().all.contains(family)
             })

@@ -25,7 +25,7 @@ class Qualification(unittest.TestCase):
         self.assertIn("tests=(tools/civ6_control/mod/*_test.lua)", workflow)
         self.assertIn("premier=(tools/civ6_control/cpl_*_test.lua)", workflow)
         self.assertIn('tests+=("${premier[@]}")', workflow)
-        self.assertIn('for t in "${tests[@]}"', workflow)
+        self.assertIn('python3 tools/run_mod_tests.py "${tests[@]}"', workflow)
         self.assertIn("test_civ6_cpl_qualify", q.test_modules(q.TOOLS))
         with self.assertRaisesRegex(ValueError, "missing Premier test modules"):
             q.test_modules(self.root)
