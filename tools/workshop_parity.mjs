@@ -72,12 +72,13 @@ end
 
 function builtIn(content, roster, hasApp) {
   const loader = join(content, 'CivvisPlanner.lua');
+  const info = join(content, 'CivvisRivals.modinfo');
+  const version = existsSync(info)
+    ? Number(readFileSync(info, 'utf8').match(/<Mod\b[^>]*\bversion=["'](\d+)["']/)?.[1])
+    : null;
+  assert.ok(version === null || version > 0, 'missing Workshop version');
   if (!existsSync(loader) && hasApp) {
-    const info = join(content, 'CivvisRivals.modinfo');
-    if (existsSync(info)) {
-      const version = Number(readFileSync(info, 'utf8').match(/<Mod\b[^>]*\bversion="(\d+)"/)?.[1]);
-      assert.ok(version > 0 && version < 13, 'this Workshop version requires a built-in planner');
-    }
+    assert.ok(version === null || version < 13, 'this Workshop version requires a built-in planner');
     return null;
   }
   assert.ok(existsSync(loader), 'no built-in planner in this Workshop release');
@@ -93,6 +94,15 @@ function builtIn(content, roster, hasApp) {
   assert.deepEqual(names, Object.fromEntries(roster.map(row => [row.name, row.username])),
     'built-in planner roster differs from the site');
   const plans = new Map(roster.map(({name}, i) => [name, JSON.parse(output[i])]));
+  // A matched pair of older browser and Workshop planners can both lack
+  // #12079. Check the settings the packaged player actually enables.
+  if (version >= 15) {
+    for (const [name, plan] of plans) {
+      const active = [...plan.production_on, ...plan.treatments, ...(plan.only_in_civ6 ?? []), ...plan.forced];
+      assert.ok(!active.includes('nuclear-goal-needs-a-launcher'),
+        name + ' blocks nuclear projects. Rebuild the planner with #12079.');
+    }
+  }
   return {module, plans, shared: shared === '-' ? null : shared};
 }
 
