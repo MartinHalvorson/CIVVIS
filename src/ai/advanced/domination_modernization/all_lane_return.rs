@@ -17,7 +17,35 @@ const WARTIME_LAND_RETURN_RADIUS: i32 = 12;
 /// Maximum hex/route detour for a naval combat ship returning to owned water.
 const NAVAL_RETURN_RADIUS: i32 = 8;
 
+/// What a unit sent home will take from the treasury when it upgrades. The
+/// next unit to ask leaves that much alone.
+#[derive(Clone, Copy)]
+pub(in crate::ai::advanced) struct UpgradeReturnBill {
+    /// The turn it last walked. A unit under way asks again every turn, so a
+    /// bill older than last turn's is void.
+    turn: u32,
+    /// Its kind when it left: an upgraded unit has paid.
+    kind: Name,
+    gold: f64,
+    material: Option<(Name, f64)>,
+    lifts_cities: bool,
+}
+
 impl AdvancedAi {
+    /// The bills of our units on their way home to upgrade.
+    fn upgrade_returns_under_way(&self, g: &Game, pid: usize) -> Vec<UpgradeReturnBill> {
+        self.upgrade_returns
+            .iter()
+            .filter(|(uid, bill)| {
+                bill.turn + 1 >= g.turn
+                    && g.units
+                        .get(*uid)
+                        .is_some_and(|unit| unit.owner == pid && unit.kind == bill.kind)
+            })
+            .map(|(_, bill)| *bill)
+            .collect()
+    }
+
     /// Bring an obsolete land or naval combat unit back to owned territory so
     /// the next turn's upgrade pass can modernize it across every victory lane.
     ///
@@ -76,6 +104,9 @@ impl AdvancedAi {
             return None;
         }
         let here = unit.pos;
+        // Its own bill of last turn is asked for again below.
+        self.upgrade_returns.remove(&uid);
+        let under_way = self.upgrade_returns_under_way(g, pid);
         // Read the host's authoritative successor and bill when observed, then
         // verify cash, strategic resources, and solvency independently before
         // spending a single movement point.
@@ -92,8 +123,11 @@ impl AdvancedAi {
         let to = &g.rules.units[target];
         let gain = to.strength.max(to.ranged_attack_strength())
             - from.strength.max(from.ranged_attack_strength());
-        let lifts_cities =
-            self.one_upgrade_lifts_every_city && !g.player_city_ids(pid).is_empty() && {
+        // One unit lifts the cities. With it on its way, the next is ordinary.
+        let lifts_cities = self.one_upgrade_lifts_every_city
+            && !under_way.iter().any(|bill| bill.lifts_cities)
+            && !g.player_city_ids(pid).is_empty()
+            && {
                 let (melee, ranged) = Self::city_lift_basis(g, pid);
                 CityLift::of(g, uid, target, melee, ranged).qualifies()
             };
@@ -115,13 +149,20 @@ impl AdvancedAi {
                     && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target_pid))
             })
         });
-        let wartime_or_urgent =
-            at_war_major || conquest_planned || BasicAi::barbarian_military_gap(g, pid);
+        let urgent = at_war_major || BasicAi::barbarian_military_gap(g, pid);
+        let wartime_or_urgent = urgent || conquest_planned;
+        // The upgrade passes at home go down to the wartime floor for a war or
+        // a barbarian gap. For a war only planned, `fund_domination_upgrades`
+        // alone does, and it upgrades a Domination seat's land units.
+        let wartime_floor = urgent
+            || (conquest_planned
+                && !is_sea
+                && self.active_victory_target(g) == Some(VictoryTarget::Domination));
         let gpt = g.players[pid].gold_per_turn;
         let floor = if lifts_cities && gpt >= 0.0 {
             0.0
         } else {
-            let base = if wartime_or_urgent {
+            let base = if wartime_floor {
                 WARTIME_UPGRADE_FLOOR
             } else {
                 120.0
@@ -134,11 +175,21 @@ impl AdvancedAi {
                 return None;
             }
         }
+        let promised_gold: f64 = under_way.iter().map(|bill| bill.gold).sum();
+        let promised = |resource: Name| -> f64 {
+            under_way
+                .iter()
+                .filter_map(|bill| bill.material)
+                .filter(|(kind, _)| *kind == resource)
+                .map(|(_, amount)| amount)
+                .sum()
+        };
+        let material = to.requires_resource.map(|resource| (resource, resources));
         if !gold.is_finite()
             || gold < 0.0
-            || g.players[pid].gold - gold < floor
-            || to.requires_resource.is_some_and(|resource| {
-                g.strategic_stockpile(pid, resource) + f64::EPSILON < resources
+            || g.players[pid].gold - promised_gold - gold < floor
+            || material.is_some_and(|(resource, amount)| {
+                g.strategic_stockpile(pid, resource) - promised(resource) + f64::EPSILON < amount
             })
             || !self.air_resource_upgrade_preserves_wing(g, pid, uid, target, resources)
         {
@@ -176,20 +227,16 @@ impl AdvancedAi {
         };
         let has_cartography = g.players[pid].techs.contains(&crate::name!("cartography"));
         let mut homes: Vec<_> =
-            g.map
-                .tiles
-                .iter()
-                .filter_map(|(pos, tile)| {
-                    if !is_friendly_territory(g, *pos) || !g.rules.is_passable(tile) {
-                        return None;
-                    }
-                    let dist = g.wdist(here, *pos);
-                    if dist == 0 || dist > max_dist {
+            g.wdisk(here, max_dist)
+                .into_iter()
+                .filter_map(|pos| {
+                    let tile = g.map.get(pos)?;
+                    if pos == here || !is_friendly_territory(g, pos) || !g.rules.is_passable(tile) {
                         return None;
                     }
                     let domain_ok = if is_sea {
                         (g.rules.is_water(tile) && (tile.terrain != "ocean" || has_cartography))
-                            || g.city_at(*pos).is_some_and(|cid| {
+                            || g.city_at(pos).is_some_and(|cid| {
                                 g.cities[&cid].owner == pid && BasicAi::city_is_coastal(g, cid)
                             })
                     } else {
@@ -198,10 +245,10 @@ impl AdvancedAi {
                     if !domain_ok {
                         return None;
                     }
-                    let open = g.unit_ids_at(*pos).iter().all(|id| {
+                    let open = g.unit_ids_at(pos).iter().all(|id| {
                         *id == uid || g.rules.units[g.units[id].kind].class != "military"
                     });
-                    open.then_some((dist, *pos))
+                    open.then_some((g.wdist(here, pos), pos))
                 })
                 .collect();
         homes.sort_unstable();
@@ -242,6 +289,14 @@ impl AdvancedAi {
             next = step;
         }
         if acted {
+            let bill = UpgradeReturnBill {
+                turn: g.turn,
+                kind: g.units[&uid].kind,
+                gold,
+                material,
+                lifts_cities,
+            };
+            self.upgrade_returns.insert(uid, bill);
             // Arriving with movement left must not let the ordinary fallback
             // walk straight back out before the next turn's upgrade pass runs.
             self.base.fortify_or_stop(g, pid, uid);
