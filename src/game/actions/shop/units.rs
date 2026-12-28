@@ -112,8 +112,10 @@ impl Shop<'_, '_> {
     fn may_call(&self, unit: Name, kind: FaithOnly, spec: &crate::rules::UnitSpec) -> bool {
         let (game, buyer) = (self.buyer.game, self.buyer);
         let has_its_building = || {
-            spec.requires_building
-                .is_none_or(|building| game.city_has_building_family(self.city, building))
+            let has = |building| game.city_has_building_family(self.city, building);
+            spec.requires_building.is_none_or(has)
+                && (spec.requires_any_buildings.is_empty()
+                    || spec.requires_any_buildings.iter().copied().any(has))
         };
         match kind {
             FaithOnly::Preacher => {
