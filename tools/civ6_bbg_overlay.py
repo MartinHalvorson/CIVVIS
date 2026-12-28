@@ -1883,6 +1883,31 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def robot_air_defense_matches(tables: dict) -> bool:
+    """The Advanced AI promotion adds 20 to the Robot's separate AntiAirCombat."""
+    grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
+    promotion, tag = "PROMOTION_GDR_AA_DEFENSE", "CLASS_GIANT_DEATH_ROBOT"
+    held = ability_values.attachments(tables)
+    if held.get(grant) != {("TechnologyModifiers", "TECH_ADVANCED_AI")}:
+        return False
+    if held.get(bonus) != {("UnitPromotionModifiers", promotion)}:
+        return False
+    robots = {unit for unit, kind in tables["TypeTags"] if kind == tag and unit.startswith("UNIT_")}
+    if robots != {"UNIT_GIANT_DEATH_ROBOT"}:
+        return False
+    if ability_values.circumstances(tables, grant, set()) != {
+        "type": "MODIFIER_PLAYER_UNITS_GRANT_PROMOTION", "once": ("0", "0"), "for whom": None,
+        "to what": (None, (("REQUIREMENT_UNIT_TAG_MATCHES", "0", (("Tag", tag),), None),)),
+        "arguments": [("PromotionType", promotion)],
+    }:
+        return False
+    return ability_values.circumstances(tables, bonus, set()) == {
+        "type": "MODIFIER_SINGLE_UNIT_ADJUST_ANTI_AIR_STRENGTH_MODIFIER",
+        "once": ("0", "0"), "for whom": None, "to what": None,
+        "arguments": [("Amount", "20")],
+    }
+
+
 def tiger_matches(tables: dict, path: Path) -> bool:
     """Only an attacking Crouching Tiger firing at an adjacent enemy unit."""
     unit = "UNIT_CHINESE_CROUCHING_TIGER"
@@ -2018,6 +2043,11 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Plantations and railroads"] = 2
     else:
         problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
+    if robot_air_defense_matches(modded.tables):
+        ours.file("tree_effects")["techs"]["advanced_ai"]["gdr_anti_air_strength"] = 20
+        written["Advanced AI"] = 1
+    else:
+        problems.append("Giant Death Robot has a different Advanced AI air defense upgrade")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]

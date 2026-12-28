@@ -8,6 +8,15 @@ impl Game {
     /// training, purchases, upgrades, starting units and the AI unit catalogue.
     pub(super) fn withheld_expanded_unit(&self, pid: usize) -> Option<(Name, Name)> {
         match self.players[pid].civ.as_str() {
+            "Rome"
+                if self.observed_leader_types.get(&pid).map(String::as_str)
+                    != Some("LEADER_JULIUS_CAESAR") =>
+            {
+                Some((crate::name!("catapult"), crate::name!("onager")))
+            }
+            "Germany" if !self.led_by_default(pid, "Germany", "LEADER_BARBAROSSA") => {
+                Some((crate::name!("tank"), crate::name!("panzer")))
+            }
             "Poland" if !self.expanded_leader_is(pid, "LEADER_JFD_STANISLAW") => {
                 Some((crate::name!("cavalry"), crate::name!("uhlan")))
             }

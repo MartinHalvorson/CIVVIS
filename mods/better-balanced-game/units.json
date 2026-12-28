@@ -101,6 +101,7 @@
     "strength": 74
   },
   "giant_death_robot": {
+    "anti_air_strength": 120,
     "resource_maintenance": 2,
     "strength": 140
   },
@@ -260,6 +261,7 @@
     "range": 4
   },
   "mobile_sam": {
+    "anti_air_strength": 125,
     "moves": 5,
     "tech": "satellites"
   },
