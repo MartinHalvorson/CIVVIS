@@ -573,3 +573,54 @@ fn a_flood_barrier_that_is_begun_outlives_the_lowland() {
         "nor is it lost when set aside"
     );
 }
+
+/// A district begun on ground that is flooded was on none of 1,132 logged menus, and on
+/// 173,627 of 175,128 where the ground was dry. No city had two unfinished Neighborhoods,
+/// Dams or Canals in 10,369 readings.
+#[test]
+fn a_district_begun_on_flooded_ground_waits_for_the_barrier() {
+    for name in ["campus", "neighborhood"] {
+        let kind = crate::name::Name::new(name);
+        let (mut game, city, _) = capital();
+        let techs: Vec<_> = game.rules.techs.keys().copied().collect();
+        let civics: Vec<_> = game.rules.civics.keys().copied().collect();
+        game.players[0].techs.extend(techs);
+        game.players[0].civics.extend(civics);
+        game.board_written();
+        let offered = |game: &Game| -> Vec<Pos> {
+            let items = game.producible_items(0, city).into_iter();
+            items
+                .filter_map(|item| match item {
+                    Item::District { district, pos } if district == kind => Some(pos),
+                    _ => None,
+                })
+                .collect()
+        };
+        let sites = offered(&game);
+        assert!(sites.len() > 1, "{name}");
+        let item = |pos| Item::District {
+            district: kind,
+            pos,
+        };
+        game.do_produce(0, city, &item(sites[0])).unwrap();
+        game.board_written();
+        assert_eq!(
+            offered(&game),
+            [sites[0]],
+            "{name}: the begun one goes first"
+        );
+        assert!(!game.can_produce(0, city, &item(sites[1])), "{name}");
+
+        game.cities.get_mut(&city).unwrap().production = 7.0;
+        game.map.tiles.get_mut(&sites[0]).unwrap().flooded = true;
+        game.board_written();
+        assert_eq!(offered(&game), [], "{name}");
+        game.stop_work_on_pillaged_ground(city);
+        assert!(game.cities[&city].queue.is_empty(), "{name}");
+        // The barrier drains the ground, and the work paid is still there.
+        game.map.tiles.get_mut(&sites[0]).unwrap().flooded = false;
+        game.board_written();
+        assert_eq!(offered(&game), [sites[0]], "{name}");
+        assert_eq!(game.item_invested_production(city, &item(sites[0])), 7.0);
+    }
+}
