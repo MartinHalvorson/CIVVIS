@@ -60,7 +60,7 @@
 use super::open_city_front::{OPEN_CITY_MARCH, OPEN_CITY_ROAD_STEPS, OPEN_CITY_TIER_MARGIN};
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
 use super::{AdvancedAi, CITY_MAX_HP};
-use crate::game::{effective_strength, expected_damage, Game};
+use crate::game::{effective_strength, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;
 
@@ -109,6 +109,7 @@ pub(crate) struct OpenCityTake {
 /// [`CITY_HEAL`] at the end of a turn it survives. `None` when it
 /// stands after `horizon` turns.
 pub(crate) fn open_city_take_turns(
+    g: &Game,
     takers: &[(f64, i32, u32)],
     defence: f64,
     health: i32,
@@ -125,8 +126,8 @@ pub(crate) fn open_city_take_turns(
                 continue;
             }
             let attack = effective_strength(*strength, hp[i].round() as i32);
-            city -= expected_damage(attack, defence);
-            hp[i] -= expected_damage(defence, attack);
+            city -= g.expected_city_damage(attack, defence);
+            hp[i] -= g.expected_damage(defence, attack);
             if city <= 0.0 {
                 return Some(turn);
             }
@@ -274,7 +275,7 @@ impl AdvancedAi {
             .iter()
             .map(|taker| (taker.1, taker.2, taker.3))
             .collect();
-        let turns = open_city_take_turns(&reckoned, defence, city.hp, OPEN_CITY_TURNS)?;
+        let turns = open_city_take_turns(g, &reckoned, defence, city.hp, OPEN_CITY_TURNS)?;
         Some(OpenCityTake {
             rival: city.owner,
             city: cid,
