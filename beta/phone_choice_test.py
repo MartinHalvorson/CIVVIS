@@ -32,7 +32,9 @@ const box = id => ({id, innerHTML: "", classList: {
 const boxes = {actionpanel: box("actionpanel"), actionhead: box("actionhead"), actionoptions: box("actionoptions")};
 const document = {getElementById: id => boxes[id]}, matchMedia = () => ({matches: PHONE}), setTimeout = () => {};
 const SPEC = false, turnAdvancePending = false, autoplaying = false, state = {players: [{alive: true}]};
-let sel = null, actionHeadHtml = "", actionOptionsHtml = "", kind = null;
+let sel = null, actionHeadHtml = "", actionOptionsHtml = "", kind = null, order = null;
+const myUnits = () => [{id: 7, type: "settler", owner: 0}, {id: 8, type: "warrior", owner: 0}];
+const unitOrder = unit => unit.type === "warrior" ? "sleep" : order, actionOption = ({name, onclick}) => `${name}|${onclick}`;
 const civ6Frame = () => true, gameFinished = () => false, escapeAttr = text => text, publishSoloHeight = () => {}, drawTurnLoop = () => {};
 const actionOptionsFor = () => "<button>a choice</button>", send = action => did.push(action.type);
 const closeScreens = () => did.push("screens close"), endSitePick = () => did.push("tile choice ends");
@@ -43,6 +45,11 @@ const seen = {};
 for (kind of ["congress", "dedication", "deal", "research", "units", "capture", null]) {
   did.length = 0; paintActionCorner(); advanceTurn();
   seen[kind] = {asks: marks.asks, did: [...did]};
+}
+kind = null; seen.asleep = {};
+for (const [name, held, cities] of [["no city", "sleep", []], ["a city", "sleep", [{owner: 0}]], ["a rival's", "alert", [{owner: 2}]], ["on its way", null, []]]) {
+  order = held; state.cities = cities; did.length = 0; paintActionCorner(); advanceTurn();
+  seen.asleep[name] = {title: actionHeadHtml.match(/action-title">([^<]*)/)[1], offer: actionOptionsHtml, asks: marks.asks, did: [...did]};
 }
 console.log(JSON.stringify(seen));
 """
@@ -70,6 +77,13 @@ class BigButton(unittest.TestCase):
         seen = press(phone=True)
         for kind in ("research", "units"):
             self.assertEqual(seen[kind], {"asks": False, "did": ["tile choice ends", "screens close", "opens"]}, kind)
+
+    def test_a_settler_asleep_with_no_city_is_not_a_settled_turn(self) -> None:
+        # Seen in a real game: 80 turns of "Nothing is waiting" with no city founded.
+        found = {"title": "🏛 Found a city", "offer": "Wake your Settler|wakeUnit(7)", "asks": True, "did": ["end_turn"]}
+        settled = {"title": "Nothing is waiting", "offer": "", "asks": False, "did": ["end_turn"]}
+        for phone in (True, False):
+            self.assertEqual(press(phone)["asleep"], {"no city": found, "a city": settled, "a rival's": found, "on its way": settled})
 
     def test_a_captured_city_waits_and_a_settled_turn_ends(self) -> None:
         seen = press(phone=True)

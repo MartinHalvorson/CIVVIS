@@ -38209,7 +38209,7 @@ function drawTurnButton() {
     ? `${next.icon} ${next.button || next.label}` +
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
     : "Next turn";
-  button.title = next ? next.detail : "Everything is settled. End your turn.";
+  button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
 }
 
 // ---------------------------------------------------------- action corner
@@ -38360,6 +38360,14 @@ function actionOptionsFor(next) {
 const CORNER_CHOICES = ["deal", "congress", "dedication"];
 const PHONE_CORNER = matchMedia("(max-width: 640px)");
 function cornerAsks(next) { return !!next && civ6Frame() && CORNER_CHOICES.includes(next.kind); }
+// A Settler put to sleep before it founded anything asks for nothing again, and a
+// player with no city makes, studies and earns nothing. The turn may still end;
+// the corner does not call it settled, and offers the Settler.
+function settlerAsleepWithNoCity() {
+  if ((state.cities || []).some(city => city.owner === 0)) return null;
+  return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
+}
+function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38375,6 +38383,7 @@ function paintActionCorner() {
   const eliminated = state.players[0] && state.players[0].alive === false;
   const blockers = turnBlockers();
   const next = blockers.find(b => b.kind !== "capture") || blockers[0] || null;
+  const sleeper = next ? null : settlerAsleepWithNoCity();
   let eyebrow = "Next action", title, sub;
   if (autoplaying && !over && !eliminated) {
     eyebrow = "Auto-play"; title = "An agent is playing"; sub = "Stop it to take the seat back.";
@@ -38386,6 +38395,8 @@ function paintActionCorner() {
     eyebrow = "Turn in progress"; title = "Please wait"; sub = "The other civilizations are taking their turns.";
   } else if (next) {
     title = `${next.icon} ${escapeAttr(next.label)}`; sub = next.detail || "";
+  } else if (sleeper) {
+    title = "🏛 Found a city"; sub = "You have no city, so nothing is made, studied or earned. Your Settler is asleep.";
   } else {
     title = "Nothing is waiting"; sub = "Everything is settled — end your turn.";
   }
@@ -38395,9 +38406,10 @@ function paintActionCorner() {
   if (headHtml !== actionHeadHtml) { actionHeadHtml = headHtml; head.innerHTML = headHtml; }
   // Rebuilt only when it reads differently: this runs after every action, and
   // a list that is re-laid-out under the pointer loses its scroll and its hover.
-  const list = next && !autoplaying && !turnAdvancePending && !over && !eliminated ? actionOptionsFor(next) : "";
+  const list = autoplaying || turnAdvancePending || over || eliminated ? "" : next ? actionOptionsFor(next)
+    : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
-  panel.classList.toggle("asks", !!list && cornerAsks(next));
+  panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
   publishSoloHeight(panel, "--solo-action-height");
 }
 function advanceTurn(force = false) {
