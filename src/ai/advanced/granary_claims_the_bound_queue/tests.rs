@@ -818,12 +818,15 @@ fn recovery_siege_yields_peacetime_claims_and_keeps_frozen_parity() {
         },
     ));
 
+    let builder = unit("builder");
+    queue(&mut g, capital, builder.clone());
+
     let mut live = g.clone();
     ai.claim_bound_granaries(&mut live, 0, &plan);
     assert_eq!(
         head(&live, capital),
-        None,
-        "planning seat leaves non-threatened city idle for Recovery defenders"
+        Some(builder),
+        "planning seat does not claim Granary during besieged Recovery"
     );
 
     // A frozen rival chair preserves the pre-fix Granary claim.
