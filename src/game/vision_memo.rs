@@ -867,6 +867,9 @@ impl Game {
                 }
             }
             if !p.governor_roster.is_empty() {
+                if let Some(minor) = self.emissary_minor(p.id) {
+                    stamp = vision_key(&[stamp, 5, minor as u64]);
+                }
                 if let Some(state) = p.governor_roster.get_interned(amani) {
                     let est = self
                         .established_roster_governor(p.id, amani, state)

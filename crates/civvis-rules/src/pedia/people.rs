@@ -66,6 +66,26 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("city_siege_immunity", "The city cannot be put under siege"),
     ("city_state_envoys", "Counts as {} Envoy{s} in a city-state"),
     (
+        "trade_route_envoys",
+        "Each Envoy sent to a city-state connected by a trade route adds {} more",
+    ),
+    (
+        "nearby_commercial_district_production_pct",
+        "+{}% Production toward Commercial Hubs and Harbors in your cities within 15 tiles",
+    ),
+    (
+        "nearby_commercial_building_production_pct",
+        "+{}% Production toward City Center, Commercial Hub and Harbor buildings in your cities within 15 tiles",
+    ),
+    (
+        "nearby_levied_unit_strength",
+        "+{} Combat Strength for your levied units within 10 tiles",
+    ),
+    (
+        "suzerain_favor_per_city_state",
+        "Each eligible city-state pays its Suzerain +{} Diplomatic Favor per turn",
+    ),
+    (
         "city_state_envoys_multiplier",
         "Your Envoys in the city-state count double",
     ),
