@@ -1543,7 +1543,15 @@ pub(super) fn revise_policy_deck_with_bonus(
     candidates.sort();
     candidates.dedup();
 
+    let no_barbarians = g.barb_pid.is_none();
+    let has_pantheon = g.players[pid].pantheon.is_some();
     let rank = |card: &str| {
+        if no_barbarians && card == "discipline" {
+            return POLICY_PRIORITY.len() + 1;
+        }
+        if has_pantheon && card == "god_king" {
+            return POLICY_PRIORITY.len();
+        }
         POLICY_PRIORITY
             .iter()
             .position(|entry| *entry == card)
@@ -1698,6 +1706,9 @@ pub(super) fn revise_policy_deck_with_bonus(
     // and this guarantees the change can never reduce occupancy.
     if (g.players[pid].policies.len() as i64) < total {
         for card in POLICY_PRIORITY {
+            if (no_barbarians && card == "discipline") || (has_pantheon && card == "god_king") {
+                continue;
+            }
             let _ = g.apply(
                 pid,
                 &Action::SlotPolicy {
@@ -1705,6 +1716,48 @@ pub(super) fn revise_policy_deck_with_bonus(
                 },
             );
         }
+        if (g.players[pid].policies.len() as i64) < total {
+            for card in POLICY_PRIORITY {
+                let _ = g.apply(
+                    pid,
+                    &Action::SlotPolicy {
+                        policy: Name::new(card),
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod no_barbarians_policy_tests {
+    use super::*;
+
+    #[test]
+    fn no_barbarians_demotes_discipline_behind_other_military_cards() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 81_201, 200, 0);
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        g.players[0].civics.insert(crate::name!("code_of_laws"));
+        g.players[0]
+            .civics
+            .insert(crate::name!("military_tradition"));
+        g.players[0].policies.clear();
+        g.turn = POLICY_REVIEW_EVERY;
+
+        let w = Weights::default();
+        revise_policy_deck(&mut g, 0, &w, None, false, false, true);
+        assert!(
+            !g.players[0].policies.contains(&crate::name!("discipline")),
+            "with barbarians off, Discipline should not beat active military cards on ties: {:?}",
+            g.players[0].policies
+        );
     }
 }
 
