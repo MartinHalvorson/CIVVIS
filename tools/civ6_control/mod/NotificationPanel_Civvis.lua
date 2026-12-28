@@ -23,7 +23,8 @@ local function borrowed(id)
 	local viewer = ExposedMembers and ExposedMembers.CivvisSoloViewer;
 	return viewer ~= nil and id ~= viewer;
 end
-local changed, added = OnLocalPlayerChanged, OnNotificationAdded;
+local changed = OnLocalPlayerChanged;
+local added = OnNotificationAdded;
 if changed then
 	function OnLocalPlayerChanged(...)
 		if not borrowed(Game.GetLocalPlayer()) then return changed(...); end
