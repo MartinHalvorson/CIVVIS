@@ -8,4 +8,3 @@
 # civvis-61 12-12: #7025+#7027 (statue + WC join) read, Firaxis Deity Diplo-on
 diplomatic c6 DIFFICULTY_DEITY
 diplomatic c6 DIFFICULTY_DEITY
-diplomatic c6 DIFFICULTY_DEITY
