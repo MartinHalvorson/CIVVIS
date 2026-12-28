@@ -94,6 +94,10 @@ impl Shop<'_, '_> {
         match family.as_str() {
             "city_center" | "encampment" => buyer.is_suzerain_of(&buyer.valletta, "Valletta"),
             "commercial_hub" => game.buys_commercial_buildings_with_faith(buyer.pid),
+            "harbor" => {
+                game.base_ruleset.uses_bbg()
+                    && game.led_by_default(buyer.pid, "Indonesia", "LEADER_GITARJA")
+            }
             "campus" | "theater_square" => {
                 self.has_jesuit_education()
                     || (building == crate::name!("archaeological_museum")

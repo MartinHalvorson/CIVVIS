@@ -365,9 +365,23 @@ NOTES = {
     "promotions/line_of_battle": "+5 Ranged Strength against naval units.",
     "civs/Australia": [
         (
+            "A coastal city has +3 Housing.",
+            "A coastal city has +3 Housing. From Early Empire, a Charming City Center "
+            "has +1 Amenity and a Breathtaking one has +2. From Political Philosophy, "
+            "each Pasture pays +1 Production.",
+        ),
+        (
             "Twice the Production for 10 turns after another civilization declares war on "
             "Australia, and after Australia liberates a city",
             "Half as much Production again for 10 turns after Australia liberates a city",
+        ),
+    ],
+    "civs/Indonesia": [
+        ("Warships can be bought with Faith.", "Warships and Harbor buildings can be bought with Faith."),
+        (
+            "A City Center on the coast pays +2 Faith.",
+            "From Sailing, City Centers beside Coast or Lake give +2 Faith. Specialty "
+            "districts beside Coast or Lake give +1 Faith from Sailing and +2 from Shipbuilding.",
         ),
     ],
     "civs/Byzantium": [
@@ -1263,6 +1277,58 @@ def mana_matches(tables: dict) -> bool:
     ))
 
 
+def coastal_economies_match(tables: dict) -> bool:
+    """Check Gitarja's coastal districts and Australia's city and Pasture income."""
+    traits = tables["TraitModifiers"]
+
+    def pays(trait, name, effect, args, owner=None, subjects=(), mode="REQUIREMENTSET_TEST_ALL"):
+        if trait and (trait, name) not in traits:
+            return False
+        return ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_" + effect, "once": ("0", "0"), "arguments": args,
+            "for whom": (None, (owner,)) if owner else None,
+            "to what": (mode, subjects) if subjects else None,
+        }
+
+    def require(kind, key, value, inverse="0"):
+        return "REQUIREMENT_" + kind, inverse, ((key, value),), None
+
+    center = require("DISTRICT_TYPE_MATCHES", "DistrictType", "DISTRICT_CITY_CENTER")
+    shore = "REQUIREMENT_PLOT_ADJACENT_TO_COAST", "0", (), None
+    sailing = require("PLAYER_HAS_TECHNOLOGY", "TechnologyType", "TECH_SAILING")
+    shipbuilding = require("PLAYER_HAS_TECHNOLOGY", "TechnologyType", "TECH_SHIPBUILDING")
+    districts = (shore, *(require("PLOT_DISTRICT_TYPE_MATCHES", "DistrictType", "DISTRICT_" + kind, "1")
+                          for kind in ("AQUEDUCT", "CANAL", "CITY_CENTER", "DAM", "NEIGHBORHOOD", "SPACEPORT", "WONDER")))
+    for name, amount, targets in (
+        ("TRAIT_FAITH_CITY_CENTER", "2", (center, shore)),
+        ("BBG_FAITH_DISTRICT_INDO_BASE", "1", districts),
+        ("BBG_FAITH_DISTRICT_INDO_SHIPBUILDING", "1", (shipbuilding, *districts)),
+    ):
+        if not pays("TRAIT_LEADER_EXALTED_GODDESS", name, "PLAYER_DISTRICTS_ADJUST_YIELD_CHANGE",
+                    [("Amount", amount), ("YieldType", "YIELD_FAITH")], sailing, targets):
+            return False
+
+    if not pays("TRAIT_LEADER_EXALTED_GODDESS", "BBG_INDONESIA_FAITH_HARBOR_BUILDING",
+                "PLAYER_CITIES_ENABLE_BUILDING_FAITH_PURCHASE", [("DistrictType", "DISTRICT_HARBOR")]):
+        return False
+
+    land = "TRAIT_CIVILIZATION_LAND_DOWN_UNDER"
+    early = require("PLAYER_HAS_CIVIC", "CivicType", "CIVIC_EARLY_EMPIRE")
+    for grade, minimum in (("CHARMING", "2"), ("BREATHTAKING", "4")):
+        appeal = require("PLOT_IS_APPEAL_BETWEEN", "MinimumAppeal", minimum)
+        if not pays(land, f"BBG_AUSTRALIA_AMENITY_{grade}_EARLY_EMPIRE",
+                    "PLAYER_DISTRICTS_ADJUST_EXTRA_ENTERTAINMENT", [("Amount", "1")],
+                    subjects=(center, early, appeal)):
+            return False
+    pasture = "BBG_AUSTRALIA_PASTURE_PRODUCTION"
+    political = require("PLAYER_HAS_CIVIC", "CivicType", "CIVIC_POLITICAL_PHILOSOPHY")
+    plots = require("PLOT_IMPROVEMENT_TYPE_MATCHES", "ImprovementType", "IMPROVEMENT_PASTURE")
+    return pays(land, pasture, "PLAYER_CITIES_ATTACH_MODIFIER",
+                [("ModifierId", pasture + "_MODIFIER")], political) and pays(
+                    None, pasture + "_MODIFIER", "CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD",
+                    [("Amount", "1"), ("YieldType", "YIELD_PRODUCTION")], subjects=(plots,), mode=None)
+
+
 def envoy_faith_matches(tables: dict) -> bool:
     """Tamar receives the same per-Envoy grant as Merchant Confederation in Faith."""
     grant = "BBG_GEORGIA_FAITH_PER_ENVOY"
@@ -1689,6 +1755,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Lautaro has different Loyalty or Appeal modifiers")
     if not mana_matches(modded.tables):
         problems.append("Kupe has different opening, navigation or plot bonuses")
+    if not coastal_economies_match(modded.tables):
+        problems.append("Gitarja's coastal Faith or Australia's Appeal and Pasture bonuses changed")
     if not envoy_faith_matches(modded.tables):
         problems.append("Tamar has different envoy income")
     if not leader_beliefs_match(modded.tables):
