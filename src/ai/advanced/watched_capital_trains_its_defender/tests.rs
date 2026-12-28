@@ -605,13 +605,14 @@ fn planning_rules_truce_rearm_and_statue_screen_work_on_any_map_difficulty_and_r
     g.game_speed = crate::setup::GameSpeed::Standard;
     g.map_script = crate::setup::MapScript::Continents;
     g.victory_conditions = crate::game::VictoryConditions::default();
-    let mut seat2 = g.players[1].clone();
-    seat2.id = 2;
-    g.players.push(seat2);
-    g.players[0].met.insert(2);
-    power(&mut g, 2, 1930.0);
+    let rival = g.players.len();
+    let mut extra = g.players[1].clone();
+    extra.id = rival;
+    g.players.push(extra);
+    g.players[0].met.insert(rival);
+    power(&mut g, rival, 1930.0);
     for uid in g.player_unit_ids(1) {
-        g.units.get_mut(&uid).unwrap().owner = 2;
+        g.units.get_mut(&uid).unwrap().owner = rival;
     }
     let mut frozen = ai.clone();
     frozen.set_rival_rules_frozen();
