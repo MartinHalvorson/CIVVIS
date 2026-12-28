@@ -41,5 +41,18 @@
     },
     "note": "+5 Ranged Strength against naval units."
   },
-  "satchel_charges": null
+  "satchel_charges": null,
+  "sentry": {
+    "modifiers": [
+      "spyglass_bonus_sight"
+    ],
+    "note": "Sees 1 tile farther and through Woods and Rainforest."
+  },
+  "spyglass": {
+    "effects": {
+      "movement": 2
+    },
+    "modifiers": null,
+    "note": "+2 Movement."
+  }
 }

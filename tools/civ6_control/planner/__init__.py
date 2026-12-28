@@ -81,9 +81,12 @@ def _quoted(data: bytes) -> str:
 # word, or even one byte needing a long decimal escape, can also save
 # space. Each literal prefix has its own code. One substitution decodes
 # all of them without interpreting any bytes it just produced.
-_PREFIXES = b"~#|!"
+# Fields and words in the embedded rules recur between data segments.
+# None contains an escape prefix, so unmatched text can stay literal.
+_TEXT = re.compile(rb'"\w+":(?:null|true|false|\[\]|\{\})?|[a-zA-Z_]{4,}')
+_PREFIXES = b"~#|!^@;"
 _RUN = re.compile(rb"\xff{64}|\xff{16}|\x00{64}|\x00{2,32}|\xff{2,8}|[\x01-\x33]\x00{3}"
-                  rb"|[\x01-\x7f]\x00|[\x0e-\x1f\x7f-\xff" + _PREFIXES + rb"]")
+                  rb"|[\x01-\x7f]\x00|[\x0e-\x1f\x7f-\xff" + _PREFIXES + rb"]|" + _TEXT.pattern)
 _BLOCKS = ([b"\xff" * 64, b"\xff" * 16, bytes(64)]
            + [bytes(n) for n in range(2, 33)] + [b"\xff" * n for n in range(2, 9)]
            + [n.to_bytes(4, "little") for n in range(1, 52)]
@@ -95,6 +98,14 @@ _PACK = dict(zip(_BLOCKS, _CODES[:len(_BLOCKS)], strict=True))
 
 def _image(m: Module):
     """Expand the packed strings once while loading the pages. Every seat uses the same image."""
+    # Rank by approximate bytes saved after the decoder's entry for the
+    # original string. Keep the dictionary small even for long identifiers.
+    counts = Counter(word for _, data in m.data for word in _TEXT.findall(data) if len(word) <= 64)
+    savings = Counter({word: n * (len(word) - 2) - len(_literal(word)) - 10
+                       for word, n in counts.items() if n > 1})
+    free = _CODES[len(_PACK):]
+    words = [word for word, gain in savings.most_common(len(free)) if gain > 0]
+    codes = _PACK | dict(zip(words, free))
     ready = False
     # The engine has thousands of little segments. Keep each batch in write
     # order, starting at an absolute byte address followed by signed deltas.
@@ -104,7 +115,7 @@ def _image(m: Module):
     for pos, data in m.data:
         for i in range(0, len(data), 8192):
             piece = data[i:i+8192]
-            packed = _RUN.sub(lambda match: _PACK[match[0]], piece)
+            packed = _RUN.sub(lambda match: codes.get(match[0], match[0]), piece)
             # Compare the text the game reads, including decimal escapes.
             literal, encoded = _quoted(piece), _quoted(packed)
             plain = len(literal) <= len(encoded)
@@ -117,7 +128,7 @@ def _image(m: Module):
                 continue
             if not ready:
                 entries = ",".join(f'["{_literal(code)}"]="{_literal(block)}"'
-                                   for block, code in _PACK.items())
+                                   for block, code in codes.items())
                 yield f"""do
 local runs={{{entries}}}
 function M.packed(parts)

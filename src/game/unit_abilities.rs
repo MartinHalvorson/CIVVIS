@@ -243,6 +243,14 @@ impl Game {
     #[inline]
     pub(super) fn ability_ground_strength(&self, u: &Unit, ground: Pos) -> f64 {
         match self.ability_of(u) {
+            // OROMO_HILLS_COMBAT_BBG uses the same PLOT_IS_HILLS
+            // requirement as Khevsureti, on the tile under attack.
+            None if self.base_ruleset.uses_bbg()
+                && u.kind == "oromo_cavalry"
+                && self.map.get(ground).is_some_and(|tile| tile.hills) =>
+            {
+                4.0
+            }
             None => 0.0,
             Some(ability) => self.ability_strength_over(ability, u, ground),
         }
@@ -350,7 +358,7 @@ impl Game {
             Some(ability) => self.ability_strength_against(ability, opponent, attacking),
         };
         if self.base_ruleset.uses_bbg() {
-            ability + self.mounted_matchup(u, opponent)
+            ability + self.league_matchup(u, opponent)
         } else {
             ability
         }
