@@ -8,19 +8,20 @@ evidence archives at those commits were byte for byte the ones at HEAD; after
 #6961 rewrote every archive it was about 2.2 GB a run, 65-99 s of a job with
 a ten-minute limit.
 
-This runs the step the workflow runs, as it is written there, against a real
-shallow checkout, and holds the two halves of the bargain: the source file is
-readable at the fetched commit, and the old archive never arrived.
+Run the workflow step against a real shallow checkout. Two fetches supply
+both registries while the old archive stays behind.
 """
 
 from pathlib import Path
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 STEP = re.compile(
@@ -43,6 +44,33 @@ class TheProvenanceFetch(unittest.TestCase):
             ["git", "-C", str(repo), *args], text=True, stderr=subprocess.PIPE
         ).strip()
 
+    def test_retry_only_a_transient_failure_and_never_accept_a_missing_revision(self):
+        script = step_script("tests.yml")
+        commit = "a" * 40
+        ledger = {"sources": [{"build": {"commit": commit}}]}
+        responses = [
+            subprocess.CompletedProcess(["git"], 128, stderr="Could not resolve host: github.com\n"),
+            subprocess.CompletedProcess(["git"], 128, stderr="fatal: not our ref\n"),
+        ]
+        with patch.object(Path, "read_text", return_value=json.dumps(ledger)), \
+                patch("subprocess.run", side_effect=responses) as fetch, patch("time.sleep") as sleep, \
+                patch("sys.stderr"), self.assertRaises(subprocess.CalledProcessError):
+            exec(script, {})
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(fetch.call_args_list[0], fetch.call_args_list[1])
+        sleep.assert_called_once()
+
+    def test_empty_and_malformed_ledgers_never_fetch_a_default_branch(self):
+        script = step_script("tests.yml")
+        with patch("subprocess.run") as run:
+            with patch.object(Path, "read_text", return_value="{}"):
+                exec(script, {})
+            bad = {"reporting_batches": [{"build": {"commit": "--all"}}]}
+            with patch.object(Path, "read_text", return_value=json.dumps(bad)), \
+                    self.assertRaisesRegex(SystemExit, "invalid build commit"):
+                exec(script, {})
+            run.assert_not_called()
+
     def test_the_source_is_readable_and_the_old_archive_stays_behind(self):
         for workflow in ("tests.yml",):
             with self.subTest(workflow=workflow), tempfile.TemporaryDirectory() as directory:
@@ -62,6 +90,10 @@ class TheProvenanceFetch(unittest.TestCase):
                 self.git(origin, "commit", "-q", "-m", "The commit a screen played")
                 played = self.git(origin, "rev-parse", "HEAD")
                 old_archive = self.git(origin, "rev-parse", "HEAD:evidence.tar.xz")
+                registry.write_text("// the later batch's registry\n")
+                self.git(origin, "add", ".")
+                self.git(origin, "commit", "-q", "-m", "Another registry")
+                batch = self.git(origin, "rev-parse", "HEAD")
                 # HEAD holds a different archive under the same name, as it
                 # does once the archives have been rewritten.
                 registry.write_text("// the registry today\n")
@@ -73,7 +105,10 @@ class TheProvenanceFetch(unittest.TestCase):
                         {"path": "taken-on-trust.json", "unverified": True,
                          "build": {"commit": "0" * 40}},
                     ],
-                    "reporting_batches": [{"path": "a-batch.json", "build": {"commit": played}}],
+                    "reporting_batches": [
+                        {"path": "a-batch.json", "build": {"commit": batch}},
+                        {"path": "duplicate.json", "build": {"commit": played}},
+                    ],
                 }))
                 self.git(origin, "add", ".")
                 self.git(origin, "commit", "-q", "-m", "Today")
@@ -88,11 +123,23 @@ class TheProvenanceFetch(unittest.TestCase):
                 self.git(runner, "fetch", "-q", "--no-tags", "--depth=1", "origin", head)
                 self.git(runner, "checkout", "-q", "FETCH_HEAD")
 
+                trace = root / "trace.jsonl"
                 ran = subprocess.run(
                     [sys.executable, "-"], input=step_script(workflow), text=True,
                     cwd=runner, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    env={**os.environ, "GIT_TRACE2_EVENT": str(trace)},
                 )
                 self.assertEqual(ran.returncode, 0, ran.stdout)
+                events = [json.loads(line) for line in trace.read_text().splitlines()]
+                self.assertEqual(sum(event.get("event") == "cmd_name" and event["name"] == "fetch"
+                                     for event in events), 2)
+                for revision in (played, batch):
+                    missing = self.git(runner, "rev-list", "--objects", "--missing=print", revision)
+                    registry_id = self.git(origin, "rev-parse", f"{revision}:src/ai/advanced/genes.rs")
+                    self.assertNotIn("?" + registry_id, missing.splitlines())
+                    self.assertIn("?" + old_archive, missing.splitlines())
+                self.assertEqual(self.git(runner, "show", f"{batch}:src/ai/advanced/genes.rs"),
+                                 "// the later batch's registry")
 
                 missing = self.git(runner, "rev-list", "--objects", "--missing=print", played)
                 self.assertIn("?" + old_archive, missing.splitlines(),
