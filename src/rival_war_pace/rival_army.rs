@@ -416,7 +416,12 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64, losses: &mut Losses, targets: &
         let (want, most) = (live_army(order, g.turn), live_soldiers(order, g.turn));
         if mix {
             losses.settle(g, pid, targets, LIVE_REFILL);
-            wanted(want, most, losses.short)
+            let share = super::rival_cities::live_army_share(g, pid);
+            wanted(
+                want * share,
+                (most as f64 * share).round() as usize,
+                losses.short,
+            )
         } else {
             (want, most)
         }
