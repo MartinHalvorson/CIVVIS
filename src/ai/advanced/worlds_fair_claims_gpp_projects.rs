@@ -178,6 +178,7 @@ impl AdvancedAi {
                 }
             }
         }
+        drop(_memo);
         let Some((rate, turns, cid, item, award)) = best else {
             return;
         };
@@ -204,10 +205,11 @@ mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::super::tests::{strategic_wonder_fixture, wonder_plan};
     use super::*;
+    use crate::game::HostCompetition;
 
     fn fair_board(ours: f64, leader: f64, left: u32) -> (Game, u32) {
         let (mut g, _) = strategic_wonder_fixture(94_001, "mahabodhi_temple");
-        g.speed = crate::game::GameSpeed::Online;
+        g.speed = "online".to_string();
         g.victory_conditions.diplomatic = true;
         g.players[0].techs.insert(crate::name!("writing"));
         g.players[0].techs.insert(crate::name!("apprenticeship"));
