@@ -43,10 +43,12 @@ pub(in crate::game) enum UnitAbility {
     Jong,
     Khevsureti,
     Llanero,
+    Longbowman,
     MalonRaider,
     Mountie,
     Mustang,
     Nihang,
+    Panzer,
     Redcoat,
     RoughRider,
     SabumKibittum,
@@ -74,9 +76,11 @@ impl UnitAbility {
             "jong" => Self::Jong,
             "khevsureti" => Self::Khevsureti,
             "llanero" => Self::Llanero,
+            "longbowman" => Self::Longbowman,
             "malon_raider" => Self::MalonRaider,
             "mountie" => Self::Mountie,
             "nihang" => Self::Nihang,
+            "panzer" => Self::Panzer,
             "p51_mustang" => Self::Mustang,
             "redcoat" => Self::Redcoat,
             "rough_rider" => Self::RoughRider,
@@ -143,6 +147,18 @@ impl Game {
                     * self.beside(u, false, |other| {
                         other.owner == u.owner && other.levied_from.is_some()
                     }) as f64
+            }
+            // Expanded uses a single adjacency test for both units. An
+            // additional neighbor never adds another bonus.
+            UnitAbility::Longbowman | UnitAbility::Panzer => {
+                let beside = self.beside(u, false, |other| {
+                    other.kind == u.kind && self.is_friendly_player(u.owner, other.owner)
+                }) > 0;
+                match (ability, beside) {
+                    (UnitAbility::Longbowman, true) => 4.0,
+                    (UnitAbility::Panzer, false) => 3.0,
+                    _ => 0.0,
+                }
             }
             // `LLANERO_ADJACENCY_STRENGTH`.
             UnitAbility::Llanero => {
