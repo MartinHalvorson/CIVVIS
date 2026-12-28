@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use crate::rules::{CivSpec, Rules};
+use crate::leaders::{self, Leader};
+use crate::rules::{CivSpec, RuleSheet};
 
 /// The three deliberately ordered leader collections exposed by setup.
 ///
@@ -280,7 +281,7 @@ pub fn legacy_true_start(index: usize) -> TrueStartPoint {
 /// rule lookups remain safe.  Existing legacy rules rows are deliberately
 /// replaced too: no agenda, effects, bias, or unique content leaks through a
 /// historical name which happens to match an older modeled civilization.
-pub fn install_neutral_identities(rules: &mut Rules, identities: &[String]) {
+pub fn install_neutral_identities(rules: &mut RuleSheet, identities: &[String]) {
     for civ in identities {
         let Some(record) = entry(civ) else {
             continue;
@@ -318,6 +319,8 @@ pub struct BrowserLeaderPool<'a> {
     pub description: &'static str,
     pub available: bool,
     pub leaders: Vec<&'a LeaderRosterEntry>,
+    /// The leaders a seat has only when it asks for them by name.
+    pub other_leaders: Vec<&'static Leader>,
 }
 
 pub fn browser_pools() -> Vec<BrowserLeaderPool<'static>> {
@@ -331,6 +334,10 @@ pub fn browser_pools() -> Vec<BrowserLeaderPool<'static>> {
                 description: pool.description(),
                 available: !leaders.is_empty(),
                 leaders,
+                other_leaders: match pool {
+                    LeaderPool::Civ6 => leaders::others(None).collect(),
+                    _ => Vec::new(),
+                },
             }
         })
         .collect()
@@ -338,9 +345,12 @@ pub fn browser_pools() -> Vec<BrowserLeaderPool<'static>> {
 
 fn roster() -> &'static LeaderRoster {
     ROSTER.get_or_init(|| {
-        let document: RosterDocument =
-            serde_json::from_str(include_str!("../../../data/leader_roster.json"))
-                .unwrap_or_else(|error| panic!("leader_roster.json is malformed: {error}"));
+        #[cfg(target_arch = "wasm32")]
+        let roster = include_str!(concat!(env!("OUT_DIR"), "/data/leader_roster.json"));
+        #[cfg(not(target_arch = "wasm32"))]
+        let roster = include_str!("../../../data/leader_roster.json");
+        let document: RosterDocument = serde_json::from_str(roster)
+            .unwrap_or_else(|error| panic!("leader_roster.json is malformed: {error}"));
         assert_eq!(
             document.schema, "civvis.leader-roster.v1",
             "leader_roster.json has an unsupported schema"

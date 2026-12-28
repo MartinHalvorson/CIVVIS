@@ -12,9 +12,11 @@ are run by nothing here; `codesign` and `xcrun` are stood in for.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
+import runpy
 import sys
 import tempfile
 import unittest
@@ -86,6 +88,30 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(engine["built_from"], orders.name)
             self.assertEqual(engine["name"], pack.ORDERS_NAME)
             self.assertEqual(engine["sha256"], hashlib.sha256(orders.read_bytes()).hexdigest())
+
+    def test_only_the_mac_download_loses_local_symbols_before_signing(self):
+        for archive in (False, True):
+            with self.subTest(archive=archive), tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                orders = root / "custom-engine"
+                orders.write_bytes(THIN)
+                app = tree(root)
+                engine = app / "Contents/Frameworks/civvis_orders"
+                with (patch.object(sys, "platform", "darwin"),
+                      patch.object(pack, "ORDERS_NAME", engine.name),
+                      patch.object(pack, "pyinstaller_python", return_value=Path("python")),
+                      patch.object(pack, "git_revision", return_value="a" * 40),
+                      patch.object(pack, "notary_credentials", return_value=None),
+                      patch.object(pack, "player_path", return_value=app),
+                      patch.object(pack, "program_path", return_value=app / "Contents/MacOS/civvis-hotseat"),
+                      patch.object(pack.subprocess, "run") as run,
+                      patch.object(pack, "sign_macos_adhoc", side_effect=StopIteration),
+                      self.assertRaises(StopIteration)):
+                    pack.build(orders, root / "work", archive=archive)
+                self.assertIn("PyInstaller", run.call_args_list[0].args[0])
+                self.assertEqual(run.call_count, 2 if archive else 1)
+                if archive:
+                    run.assert_called_with(["strip", "-x", str(engine)], check=True)
 
     def test_windows_records_the_final_executable_in_the_download(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -284,6 +310,41 @@ class WindowsTest(unittest.TestCase):
 
 
 class InputsTest(unittest.TestCase):
+    def test_screen_arguments_and_diagnostic_marks_without_operator_reports(self):
+        hooks = HERE / "hotseat_app" / "hooks"
+
+        def skipped(name: str) -> set[str]:
+            return set(runpy.run_path(str(hooks / f"hook-{name}.py"))["excludedimports"])
+
+        screen_tools = skipped("live_screen")
+        ladder_tools = skipped("civ6_ladder")
+        self.assertEqual(screen_tools, {"genes", "genome_audit", "live_status", "live_ledger", "scoreboard_scheduler"})
+        self.assertEqual(ladder_tools, {"live_t9_status"})
+        for system in ("darwin", "win32"):
+            spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                                  manifest_file=Path("/stage/bundle.json"), mod=[], deploy=[], lanes=[],
+                                  version="2026.12.26", system=system)
+            analysis = next(call for call in ast.walk(ast.parse(spec)) if isinstance(call, ast.Call)
+                            and isinstance(call.func, ast.Name) and call.func.id == "Analysis")
+            options = {kw.arg: kw.value for kw in analysis.keywords}
+            self.assertIn("hookspath", options)
+            self.assertIn(str(hooks), ast.literal_eval(options["hookspath"]))
+            if "excludes" in options:
+                self.assertTrue((screen_tools | ladder_tools).isdisjoint(ast.literal_eval(options["excludes"])))
+
+        # A hook only removes imports from its own module. Exercise the
+        # functions the player uses with those imports unavailable.
+        with patch.dict(sys.modules, dict.fromkeys(screen_tools)):
+            screen = runpy.run_path(str(HERE / "live_screen.py"))
+            self.assertEqual(screen["split"]("a,b,a"), ["a", "b"])
+            self.assertEqual(screen["arms_of"]("a,b", "on,off"), {"a": "on", "b": "off"})
+        with patch.dict(sys.modules, dict.fromkeys(ladder_tools)), tempfile.TemporaryDirectory() as folder:
+            ladder = runpy.run_path(str(HERE / "civ6_ladder.py"))
+            marker = Path(folder) / "native-diagnostic.json"
+            marker.write_text('{"label":"replay"}', encoding="utf-8")
+            summary = ladder["with_diagnostic"]({}, Path(folder) / "summary.json")
+            self.assertEqual(summary["diagnostic"]["label"], "replay")
+
     def test_original_steam_item_can_use_the_bundled_bonus_scripts(self):
         for system in ("darwin", "win32"):
             spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
@@ -532,6 +593,17 @@ class SignatureVerificationAndPreflightTest(unittest.TestCase):
         )
         self.assertTrue(win_ready["ready_for_windows_signing"])
         self.assertEqual(win_ready["missing"], [])
+
+    def test_workflow_asks_defender_about_every_windows_build(self):
+        flow = (pack.REPO / ".github" / "workflows" / "hotseat-bundle.yml").read_text(encoding="utf-8")
+        step = flow.split("- name: Microsoft Defender finds nothing in the download (Windows)\n")[1].split("\n      - name:")[0]
+        self.assertRegex(step, r"\A\s+if: runner\.os == 'Windows'\n", "both Windows builds, whatever starts the run")
+        self.assertLess(step.index("-SignatureUpdate"), step.index("Scan $control"))
+        self.assertLess(step.index("Scan $control"), step.index("Scan $what"), "the test file is what proves the scanner sees")
+        self.assertIn("civvis-hotseat-*.zip", step)
+        self.assertRegex(step, r"if \(\$bad\) \{[^}]*exit 1")
+        # Whole, it would be taken for malware on a contributor's own computer.
+        self.assertNotIn("EICAR-STANDARD-ANTIVIRUS-" + "TEST-FILE", flow)
 
     def test_workflow_verifies_windows_authenticode_and_sha256sums_arm64(self):
         flow = (pack.REPO / ".github" / "workflows" / "hotseat-bundle.yml").read_text(encoding="utf-8")

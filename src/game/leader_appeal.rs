@@ -13,6 +13,7 @@
 //! `docs/FIDELITY.md`, "Appeal for Australia and Brazil", has what the logged
 //! games showed.
 
+use super::adjacency::AdjacencyFamily;
 use super::*;
 
 /// `RequiredAppeal` of the Charming and the Breathtaking rows.
@@ -32,7 +33,12 @@ impl Game {
     /// What a district of `family` at `at` earns `pid` for the Appeal of its
     /// own tile.
     #[inline]
-    pub(super) fn appeal_adjacency(&self, pid: usize, family: Name, at: Pos) -> Option<Yields> {
+    pub(super) fn appeal_adjacency(
+        &self,
+        pid: usize,
+        family: AdjacencyFamily,
+        at: Pos,
+    ) -> Option<Yields> {
         if self.players[pid].civ.as_bytes() != b"Australia" {
             return None;
         }
@@ -41,29 +47,16 @@ impl Game {
 
     #[cold]
     #[inline(never)]
-    fn land_down_under(&self, pid: usize, family: Name, at: Pos) -> Option<Yields> {
-        let mut paid = Yields::default();
-        let earned = if family == crate::name!("campus") {
-            &mut paid.science
-        } else if family == crate::name!("commercial_hub") {
-            &mut paid.gold
-        } else if family == crate::name!("holy_site") {
-            &mut paid.faith
-        } else if family == crate::name!("theater_square") {
-            &mut paid.culture
-        } else {
-            return None;
-        };
-        if !self.owns_civ_unique(pid, "Australia") {
+    fn land_down_under(&self, pid: usize, family: AdjacencyFamily, at: Pos) -> Option<Yields> {
+        use AdjacencyFamily::{Harbor, IndustrialZone};
+        if matches!(family, Harbor | IndustrialZone) || !self.owns_civ_unique(pid, "Australia") {
             return None;
         }
-        let appeal = self.tile_appeal(at);
-        *earned = match appeal {
-            BREATHTAKING.. => 3.0,
-            CHARMING.. => 1.0,
-            _ => return None,
-        };
-        Some(paid)
+        match self.tile_appeal(at) {
+            BREATHTAKING.. => Some(family.earns(3.0)),
+            CHARMING.. => Some(family.earns(1.0)),
+            _ => None,
+        }
     }
 
     /// Appeal the Rainforest on `tile` gives its neighbours over what every

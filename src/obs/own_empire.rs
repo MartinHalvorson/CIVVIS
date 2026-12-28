@@ -11,6 +11,17 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
     let p = viewer.player();
     let (monopoly_gold, monopoly_tourism) = g.monopoly_bonuses(pid);
     let exoplanet_target = g.exoplanet_target(pid);
+    let [tech_change, civic_change] = g.study_price_changes();
+    let favor_per_turn = if p.is_major() {
+        g.favor_per_turn(pid)
+    } else {
+        0.0
+    };
+    let gpp_per_turn: BTreeMap<String, f64> = g
+        .great_person_points_per_turn(pid)
+        .into_iter()
+        .map(|(kind, points)| (kind, round1(points)))
+        .collect();
     json!({
         "team": p.team,
         "gold": round1(p.gold), "faith": round1(p.faith),
@@ -43,6 +54,10 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         "outer_system_great_person": OUTER_SYSTEM_GREAT_PERSON,
         "sees_exoplanet": omniscient || p.science_projects.contains(EXOPLANET_EYE),
         "exoplanet_eye": EXOPLANET_EYE,
+        // What waits on each technology and civic not under study: its boost,
+        // and what was put into it before the player turned to another.
+        "banked_study": banked_study(g, pid),
+        "study_price_change": { "techs": tech_change, "civics": civic_change },
         "civics": p.civics, "civic": p.civic,
         "civic_progress": round1(p.civic_progress),
         "government": p.government,
@@ -65,11 +80,15 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
             })
         }).collect::<Vec<_>>(),
         "diplomatic_favor": round1(p.diplomatic_favor),
+        "favor_per_turn": round1(favor_per_turn),
         "power_fuel_consumed": p.power_fuel_consumed,
         "co2_emissions": round1(p.co2_emissions),
         "global_co2": round1(g.global_co2_emissions()),
         "trade_capacity": g.trade_capacity(pid),
         "gpp": p.gpp,
+        "gpp_per_turn": gpp_per_turn,
+        // The kinds it can have no more of, whose points come in as Faith.
+        "gpp_as_faith": p.gpp.keys().filter(|kind| !g.great_person_class_earnable(pid, kind)).collect::<Vec<_>>(),
         "gp_claimed": p.gp_claimed,
         // Which named person each kind is currently offering, and what it
         // costs. This is a world fact — it depends on who every other
@@ -87,6 +106,7 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
                     "gold": g.great_person_patronage_price(pid, kind, "gold").map(round1),
                     "faith": g.great_person_patronage_price(pid, kind, "faith").map(round1),
                     "effects": spec.effects.keys().collect::<Vec<_>>(),
+                    "pass": g.great_person_pass_price(pid, kind),
                     // Enough points is not always enough: a Great
                     // Scientist wants a Campus, a Great Writer wants an
                     // open Great Work slot. Say which, or the card reads
@@ -161,9 +181,17 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         "pantheon": p.pantheon,
         "religion": p.religion,
         "religion_beliefs": p.religion_beliefs,
+        "borrowed_beliefs": p.borrowed_beliefs,
         "prophet_pending": p.prophet_pending,
         "routes": g.routes.iter().filter(|r| r.owner == pid)
-            .map(|r| json!({"origin": r.origin, "dest": r.dest, "ends": r.ends}))
+            .map(|r| {
+                // What it pays, as the offer of the same route said it.
+                let pays = [r.origin, r.dest]
+                    .iter()
+                    .all(|city| g.cities.contains_key(city))
+                    .then(|| tenths(&g.quoted_route_yields(pid, r.origin, r.dest)));
+                json!({"origin": r.origin, "dest": r.dest, "ends": r.ends, "yields": pays})
+            })
             .collect::<Vec<_>>(),
         "resources": g.rules.resources.iter()
             .filter(|(_, spec)| matches!(spec.class.as_str(), "luxury" | "strategic"))
@@ -192,9 +220,39 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         "policies": p.policies,
         "policy_slots": g.gov_slots(pid),
         "policy_change_cost": g.policy_change_cost(pid),
+        "government_change_cost": g.government_change_cost(pid),
         "available_policies": g.available_policies(pid),
         "boosted_techs": p.boosted_techs,
         "boosted_civics": p.boosted_civics,
         "yields": tenths(&empire_output(g, pid)),
     })
+}
+
+/// The Science and Culture already paid toward each technology and civic that
+/// is neither known nor under study.
+fn banked_study(g: &Game, pid: usize) -> Value {
+    let p = &g.players[pid];
+    let techs: BTreeSet<Name> = p
+        .boosted_techs
+        .iter()
+        .chain(p.banked_eurekas.keys())
+        .copied()
+        .collect();
+    let civics: BTreeSet<Name> = p
+        .boosted_civics
+        .iter()
+        .chain(p.banked_inspirations.keys())
+        .copied()
+        .collect();
+    let techs: BTreeMap<&str, f64> = techs
+        .iter()
+        .filter(|node| !p.techs.contains(*node) && p.research.as_deref() != Some(node.as_str()))
+        .map(|node| (node.as_str(), round1(g.banked_science(pid, *node))))
+        .collect();
+    let civics: BTreeMap<&str, f64> = civics
+        .iter()
+        .filter(|node| !p.civics.contains(*node) && p.civic.as_deref() != Some(node.as_str()))
+        .map(|node| (node.as_str(), round1(g.banked_culture(pid, *node))))
+        .collect();
+    json!({ "techs": techs, "civics": civics })
 }

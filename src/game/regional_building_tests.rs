@@ -178,8 +178,8 @@ fn regional_prefilter_preserves_scope_expiry_after_pillage_and_repair() {
                 }
             }
         }
-        assert!(game.query_memo.regional.borrow().is_none());
-        assert!(game.query_memo.regional_slots.borrow().is_none());
+        assert!(!game.memo.regional.is_open());
+        assert!(!game.memo.regional_slots.is_open());
     }
 }
 
@@ -197,14 +197,15 @@ fn local_mall_amenities_follow_power_pillage_and_repair() {
         .buildings
         .push(crate::name!("shopping_mall"));
 
-    // The mall provides one local Amenity, and another with its one Power.
+    // The mall provides one local Amenity, and another with its one Power. It
+    // is its own pillaging that stops them, not the Neighborhood's.
     // Each state follows a completed query, including repair after pillage.
     for (power, building_pillaged, district_pillaged, bonus) in [
         (0.0, false, false, 1),
         (1.0, false, false, 2),
         (1.0, true, false, 0),
         (1.0, false, false, 2),
-        (1.0, false, true, 0),
+        (1.0, false, true, 2),
         (1.0, false, false, 2),
         (0.0, false, false, 1),
     ] {

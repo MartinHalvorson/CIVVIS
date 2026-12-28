@@ -1206,7 +1206,7 @@ if [ "${CIVVIS_ENGINE_HALVES:-1}" != "0" ] && command -v node >/dev/null \
     && grep -q "const ENGINE_HALVES = null;" "$out/shim.js"; then
   echo "==> the engine in two parts, for a first visit"
   cp "$out/shim.js" "$out/shim.js.before-halves"
-  node "$repo_root/beta/engine_halves.mjs" "$out" || {
+  node "$repo_root/beta/engine_halves.mjs" "$out" "${commit_ref:+$engine_cache}" || {
     echo "::warning::the engine could not be had in two parts; a first visit waits for all of it (beta/engine_halves.mjs)"
     rm -rf "$out/assets/engine-halves"
     cp "$out/shim.js.before-halves" "$out/shim.js"
@@ -1261,6 +1261,9 @@ fi
 
 # What a chat shows for a link to a page: its name, its words and a picture.
 python3 "$repo_root/beta/link_preview.py" "$out"
+
+# What a page says in its hovers, for a finger that holds or taps.
+python3 "$repo_root/beta/touch_words.py" "$out"
 
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
 # atlas dependency a URL derived from its actual bytes, so fresh HTML always

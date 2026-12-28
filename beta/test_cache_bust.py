@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import pathlib
 import shutil
 import subprocess
@@ -340,6 +341,37 @@ const began = asked.length;
 while (waiting.length) waiting.shift().onload();
 console.log(JSON.stringify({began, asked, notes: Object.fromEntries(notes)}));
 """
+
+
+class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
+    """The checks of a publish read every address a page writes from where the
+    page is. One written from the lane's root failed every publish."""
+
+    def test_the_publish_finds_each_part_from_the_page(self):
+        import cache_bust
+        import held_versions
+
+        with tempfile.TemporaryDirectory() as temporary:
+            lane = pathlib.Path(temporary)
+            (lane / "assets" / "engine-halves").mkdir(parents=True)
+            parts = []
+            for module in (b"first", b"second"):
+                version = hashlib.sha256(module).hexdigest()
+                parts.append(f"assets/engine-halves/{version[:16]}.wasm?v={version}")
+                (lane / parts[-1].split("?")[0]).write_bytes(module)
+            (lane / "civvis.wasm").write_bytes(b"whole")
+            (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s"};' % tuple(parts), encoding="utf-8")
+            pages = [lane / "home" / "index.html", lane / "charts" / "general" / "index.html"]
+            for page in pages:
+                page.parent.mkdir(parents=True)
+                page.write_text("<html><body><p>x</p></body></html>", encoding="utf-8")
+            self.assertEqual(cache_bust.prefetch_engine(lane, hashlib.sha256(b"whole").hexdigest()), 2)
+            self.assertEqual(held_versions.strangers(lane, held_versions.held(lane)), [])
+            for page in pages:
+                text = page.read_text(encoding="utf-8")
+                self.assertEqual(text.count("engine-halves/"), 2)
+                # What verify.py takes for a picture beside the page.
+                self.assertEqual(re.findall(r"""["'](assets/[^"']+)["']""", text), [])
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")

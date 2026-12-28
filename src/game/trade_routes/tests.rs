@@ -407,7 +407,10 @@ fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
         unit: escort,
         with: trader,
     };
-    game.apply(0, &link).unwrap();
+    assert!(game.apply(0, &link).is_err(), "nobody escorts a Trader");
+    // A game saved when one could be escorted still holds such a pair.
+    game.units.get_mut(&escort).unwrap().linked_to = Some(trader);
+    game.units.get_mut(&trader).unwrap().linked_to = Some(escort);
     assert!(game.apply(0, &order).is_err());
     assert_eq!(transfers(&game), Vec::new());
     assert_eq!(game.units[&trader].pos, home);
@@ -521,4 +524,25 @@ fn a_route_ends_when_its_city_state_follows_its_suzerain_into_war() {
     game.do_declare_war(0, 1).unwrap();
     game.do_end_turn();
     assert_eq!((game.routes.len(), traders(&game)), (1, 0));
+}
+
+/// `TRADE_ROUTE_GOLD_CULTURAL_DOMINANCE`.
+#[test]
+fn a_route_to_a_dominated_civilization_pays_four_more_gold() {
+    let mut game = Game::new_full(2, 44, 24, 86_945, 200, 0, false);
+    let settler = game.player_unit_ids(1)[0];
+    let there = game.found_city_for(1, game.units[&settler].pos, None);
+    let plain = game.trade_route_yields(0, there);
+    for (visitors, more) in [(10, 0.0), (11, 4.0)] {
+        let stats = Arc::make_mut(&mut game.observed_public_empire_stats);
+        for (pid, foreign) in [(0, visitors), (1, 0)] {
+            let seen = stats.entry(pid).or_default();
+            seen.foreign_tourists = Some(foreign);
+            seen.domestic_tourists = Some(10);
+        }
+        let paid = game.trade_route_yields(0, there);
+        assert_eq!(paid.gold, plain.gold + more, "{visitors} visitors");
+        assert_eq!(paid.culture, plain.culture);
+    }
+    assert!(!game.culturally_dominates(1, 0));
 }

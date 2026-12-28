@@ -582,6 +582,115 @@ check("10. another map still applies its city attack", attack(17), true)
 check("10. no gate for a city blow outside the benchmark",
 	until_(function() return endsAsked(17) > 0 end, 3) ~= nil, true)
 
+-- Solo has no second chance after the first End Turn. The embedded channel
+-- stops returning orders once that request closes the seat. Play the same
+-- delayed attack on a normal map, this time with the Workshop settings.
+world.nativeDuel, world.cityTarget = false, nil
+host.cities = { capital }
+CivvisControlConfig.Difficulty, CivvisControlConfig.MapSize = "DIFFICULTY_PRINCE", "MAPSIZE_STANDARD"
+CivvisControlConfig.GameSpeed, CivvisControlConfig.RunTag = "GAMESPEED_STANDARD", "embedded-p1"
+CivvisControlConfig.Hotseat, CivvisControlConfig.HotseatFastTurns = true, true
+CivvisControlConfig.SoloEmbedded, CivvisControlConfig.SoloSeat = true, true
+CivvisControlConfig.ReplanFrames = 2
+CivvisSolo = { seat = PID, open = function() return world.active end,
+	person = function() return 1 end, channel = {
+		closing = function(turn) return endsAsked(turn) > 0 end,
+		costly = function() return world.quick end,
+		emit = function(_, _, line) LOG[#LOG + 1] = line end,
+		ready = function(turn, frame)
+			local a = channel.ready[1]
+			if a and a.turn == turn and a.frame == frame and endsAsked(turn) == 0 then return a.count end
+		end,
+		rows = function() return channel.orders end,
+	} }
+player.GetDiplomacy = function()
+	return { IsAtWarWith = function(_, owner) return owner == 62 and not world.peace end }
+end
+CityManager.GetDistrictAt = function(x, y)
+	if x == 4 and y == 1 then return { GetID = function() return 327682 end } end
+end
+newTurn(18, 7)
+assert(attack(18, 0) and attack(18, 1))
+world.cityTarget, world.blocker = 62, UNITS
+assert(attack(18, 2))
+for _ = 1, 14 do step(0.05) end
+check("Solo waits before handing back the seat", endsAsked(18), 0)
+check("Solo keeps its blocker", count("dismissed", is("turn", 18)), 0)
+-- The person may not see combat. The new city in our own list is enough.
+world.cityTarget = PID
+local acquired = addCity(851970, 4, 1)
+step()
+check("the acquired city opens a production decision", frames.current, 3)
+answer(18, 3, { { seq = 0, kind = "produce", subject = acquired.id, verb = "UNIT_ROCKET_ARTILLERY", frame = 3 } })
+until_(function() return endsAsked(18) > 0 end, 12)
+check("the answer reaches the captured city before handoff",
+	acquired.producedAt ~= nil and firstEnd(18) ~= nil and acquired.producedAt < firstEnd(18).at, true)
+
+-- Quick turns, a queued strike after movement, and a fight which ends
+-- without a capture. The next ordinary move must never inherit a ticket.
+host.cities = { capital }
+world.quick, world.cityTarget = true, 62
+CivvisControlConfig.CapMovesToReach = false
+newTurn(19, 7)
+assert(attack(19, 0) and attack(19, 1))
+host.units[69].x = 2
+answer(19, 2, { row(0, 69, "MOVE_TO", 3, 1, 2), row(1, 69, "ATTACK", 4, 1, 2) })
+assert(until_(function() return ordersFor(19, 2) end, 10))
+check("the walk precedes the queued attack", moveRequests(19), 3)
+host.units[69].x = 3
+until_(function() return moveRequests(19) == 4 end, 8)
+check("the queued attack reaches the host", moveRequests(19), 4)
+frames.finishStrikeCombat(PID, 69, 19, 4, 1, { type = "unit", player = 62, id = 327682 })
+frames.finishAnonymousCombat(PID, 19)
+frames.releaseKilledTarget(19, 4, 1)
+for _ = 1, 5 do step() end
+check("Quick turns still wait for the queued strike", endsAsked(19), 0)
+hit[1].componentID = 69
+handlers.CombatVisBegin(hit)
+handlers.CombatVisEnd(hit)
+check("a matching visualization releases a surviving city", until_(function() return endsAsked(19) > 0 end, 4) ~= nil, true)
+
+CivvisControlConfig.ReplanFrames = 0
+world.refuseAttack = true
+newTurn(20, 7)
+assert(attack(20))
+check("a refusal never delays Solo", until_(function() return endsAsked(20) > 0 end, 3) ~= nil, true)
+world.refuseAttack = false
+newTurn(21, 7)
+assert(attack(21))
+check("no combat callback cannot trap a Solo turn", until_(function() return endsAsked(21) > 0 end, 35) ~= nil, true)
+check("the missing Solo callback times out once", count("city_blow_wait_timeout", is("turn", 21)), 1)
+newTurn(22, 7)
+answer(22, 0, { row(0, 72, "MOVE_TO", 3, 2, 0) })
+assert(until_(function() return ordersFor(22, 0) end, 10))
+host.units[72].y = 2
+check("ordinary movement has no city wait", until_(function() return endsAsked(22) > 0 end, 5) ~= nil, true)
+local function pending()
+	return frames.startCityBlow(PID, 72, 22, 3, 1, 4, 1)
+end
+check("no wait for a distant city", frames.startCityBlow(PID, 72, 22, 2, 1, 4, 1), nil)
+world.cityTarget = nil
+check("no wait for a field attack", pending(), nil)
+world.cityTarget = 62
+world.active = false
+check("no wait outside the seat's active turn", pending(), nil)
+world.active = true
+world.peace = true
+check("no wait for a city at peace", pending(), nil)
+world.peace = false
+PlayersVisibility[PID] = { IsVisible = function() return false end }
+check("no wait for a city in the fog", pending(), nil)
+PlayersVisibility[PID] = nil
+CivvisSolo.person = function() return PID end
+check("no wait on the person's own seat", pending(), nil)
+CivvisSolo.person = function() return 1 end
+CityManager.GetDistrictAt = nil
+check("a missing district id leaves a bounded chance to observe capture", pending() ~= nil, true)
+check("no immediate release on a stopped clock", frames.awaitCityBlow(22), true)
+for _ = 1, 240 do frames.awaitCityBlow(22) end
+check("a stopped clock still releases the seat", frames.awaitCityBlow(22), false)
+check("one timeout on a stopped clock", count("city_blow_wait_timeout", is("turn", 22)), 1)
+
 if failures > 0 then
 	say(string.format("\n%d check(s) failed", failures))
 	os.exit(1)

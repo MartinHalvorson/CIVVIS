@@ -198,6 +198,14 @@ pub(super) fn audit_previews(recording: &Recording) {
             let defense = number(host, "defender_total_strength").ok_or("no_total")?;
             let uid = *mirror.uid_of.get(&unit).ok_or("unit_unmapped")?;
             let target = civvis::hex::offset_to_axial(x as i32, y as i32);
+            // The host's preview of a fight leaves out all that an embarked
+            // defender brings to it, and the fight does not.
+            if mirror.game.unit_ids_at(target).iter().any(|did| {
+                let unit = &mirror.game.units[did];
+                unit.owner != mirror.game.units[&uid].owner && mirror.game.is_embarked(unit)
+            }) {
+                return Err("defender_at_sea");
+            }
             let (kind, owner, ours, theirs) = model_strengths(&mirror.game, uid, target, ranged)?;
             let civs = [mirror.game.units[&uid].owner, owner]
                 .map(|pid| mirror.game.players[pid].civ.to_string());

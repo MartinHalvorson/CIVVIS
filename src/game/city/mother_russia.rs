@@ -19,65 +19,115 @@
 //!   prices lowest (`Game::border_influence_cost`), and no third-ring resource
 //!   was taken though it prices lower.
 //!
-//! The Blizzard rows of Gathering Storm are not modelled. Peter's own trait is
-//! in `trade_routes/leader_routes.rs`.
+//! The Blizzard rows of Gathering Storm are in `Game::storm_harm`. Peter's own
+//! trait is in `trade_routes/leader_routes.rs`.
 
 use super::*;
 
-/// `StartingTilesForCity` 6, and `TRAIT_INCREASED_TILES` 5.
-const FOUNDING_TILES: usize = 11;
+/// `CivilizationLevels.StartingTilesForCity` of a civilization and of a city-state.
+const FOUNDING_TILES: usize = 6;
+const CITY_STATE_FOUNDING_TILES: usize = 5;
+/// `TRAIT_INCREASED_TILES`.
+const RUSSIAN_TILES: usize = 5;
 
 impl Game {
     pub(super) fn has_mother_russia(&self, pid: usize) -> bool {
         self.owns_civ_unique(pid, "Russia")
     }
 
-    /// What Mother Russia adds to `yields`, the pay of the plot at `pos` that
-    /// `city` owns. The caller has checked the civilization.
-    pub(super) fn add_mother_russia_plot(
-        city: &City,
-        pos: Pos,
-        tile: &crate::world::Tile,
-        yields: &mut Yields,
-    ) {
-        if tile.terrain != crate::name!("tundra") {
+    /// What Mother Russia adds to `yields`, the pay of a plot of hers of that `terrain`.
+    /// The caller has checked the civilization.
+    pub(super) fn add_mother_russia_plot(terrain: Name, yields: &mut Yields) {
+        if terrain != crate::name!("tundra") {
             return;
-        }
-        if pos == city.pos {
-            yields.food = yields.food.max(2.0);
-            yields.production = yields.production.max(1.0);
         }
         yields.production += 1.0;
         yields.faith += 1.0;
     }
 
-    /// The second-ring tiles a new Russian city opens with. Nothing for any
-    /// other civilization. Ties go to the lower position: the stock draw is
-    /// random, and a turn planned on a copy of the board has to find the same
-    /// land when it is played.
-    pub(in crate::game) fn claim_mother_russia_tiles(&mut self, cid: u32) {
+    /// How many tiles beside its center a new city of `owner` opens with.
+    fn opening_tiles(&self, owner: usize) -> usize {
+        if self.players[owner].is_minor {
+            return CITY_STATE_FOUNDING_TILES;
+        }
+        let settlements = self.pantheon_effect(owner, crate::name!("new_city_tiles")) as usize;
+        let russian = if self.has_mother_russia(owner) {
+            RUSSIAN_TILES
+        } else {
+            0
+        };
+        FOUNDING_TILES + settlements + russian + self.opening_era().tiles
+    }
+
+    /// Whether a city `pid` founds at `site` may open on a tile that `tells`, other than the
+    /// free tiles of its ring: one of the ring that a sister city gives up, or one farther out.
+    ///
+    /// For a forecast that reads the board without founding the city. Such a one looks at the
+    /// free ring alone, which is all that most cities get, and founds it on a copy where this
+    /// says there may be more to see. Farther out it asks every tile the borders could reach
+    /// for as many as are missing, not only those they would take.
+    pub(in crate::game) fn opens_on_more_than_its_free_ring(
+        &self,
+        pid: usize,
+        site: Pos,
+        tells: impl Fn(&crate::world::Tile) -> bool,
+    ) -> bool {
+        let Some(center) = self.map.tiles.index_of(site) else {
+            return false;
+        };
+        let tiles = self.map.tiles.values().as_slice();
+        let mut opened = 0;
+        for &at in self.map.neighbor_indices(center).as_slice() {
+            let tile = &tiles[at as usize];
+            let Some(owner) = tile.owner_city else {
+                opened += 1;
+                continue;
+            };
+            let sister = (self.cities.get(&owner)).is_some_and(|city| city.owner == pid);
+            let built_on =
+                tile.district.is_some() || tile.wonder.is_some() || tile.is_a_building_site();
+            if sister && !built_on {
+                if tells(tile) {
+                    return true;
+                }
+                opened += 1;
+            }
+        }
+        let missing = self.opening_tiles(pid).saturating_sub(opened);
+        if missing == 0 {
+            return false;
+        }
+        let reach = 5.min(1 + missing as i32);
+        self.map.disk(site, reach).into_iter().any(|at| {
+            let tile = self.map.get(at);
+            tile.is_some_and(|tile| tile.owner_city.is_none() && tells(tile))
+                && self.wdist(at, site) > 1
+        })
+    }
+
+    /// The tiles `city` holds that its Culture cannot have taken, for a board
+    /// read from the host, which does not say how a tile came: its center and
+    /// first ring, what it opened with, and what its Wonders brought. Bought
+    /// tiles cannot be told apart.
+    pub(crate) fn tiles_that_came_free(&self, city: &City) -> usize {
+        1 + self.opening_tiles(city.owner)
+            + city.wonders.len() * crate::game::completion::WONDER_FREE_TILES
+    }
+
+    /// The tiles a new city opens with past what it got of its first ring: one for each it
+    /// had to do without, five for Russia, and two for the league's Religious Settlements, by
+    /// the same kind of row (`BBG_RELIGIOUS_SETTLEMENT_TILE_GRAB_MODIFIER`). They are the ones
+    /// its borders would grow to. Of 107 logged cities that missed one to four tiles of the
+    /// ring, 91 opened with just as many beyond it and 8 of Russia's with five more. Ties go to
+    /// the lower position: the stock draw is random, and a turn planned on a copy of the board
+    /// has to find the same land when it is played.
+    pub(in crate::game) fn claim_opening_tiles(&mut self, cid: u32) {
         let Some(city) = self.cities.get(&cid) else {
             return;
         };
-        if !self.has_mother_russia(city.owner) {
-            return;
-        }
-        let (center, owner) = (city.pos, city.owner);
-        while self.cities[&cid].owned_tiles.len() <= FOUNDING_TILES {
-            let cheapest = self
-                .map
-                .disk(center, 2)
-                .into_iter()
-                .filter(|&pos| {
-                    self.wdist(pos, center) == 2
-                        && self
-                            .map
-                            .get(pos)
-                            .is_some_and(|tile| tile.owner_city.is_none())
-                })
-                .map(|pos| (self.border_influence_cost(owner, center, pos), pos))
-                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            let Some((_, pos)) = cheapest else {
+        let wanted = self.opening_tiles(city.owner);
+        while self.cities[&cid].owned_tiles.len() <= wanted {
+            let Some(&pos) = self.next_border_tiles(cid).first() else {
                 return;
             };
             let claimed = self.map.tiles.get_mut(&pos).unwrap();

@@ -14,7 +14,7 @@
 //! recaptured. The sea stays where it was and so does the price of a Flood
 //! Barrier: 1,600 in `civvis-t12-20261220T220542Z` from turn 197 to 251, while
 //! the level fell from 30 to -39. So the board needs the highest level so far.
-use super::{line_ranges_containing_rc, StateClimate, StateSnapshot};
+use super::{line_ranges_containing_rc, StateClimate, StateSnapshot, EVENTS_READ};
 
 #[derive(serde::Deserialize)]
 struct Board {
@@ -67,7 +67,13 @@ pub(super) fn note_rivals(raw: &str, start: usize, state: &mut StateSnapshot) {
         .iter()
         .rev()
         .filter(|(at, _)| *at < start)
-        .filter_map(|&(at, end)| serde_json::from_str::<Board>(&raw[at..end]).ok())
+        .filter_map(|&(at, end)| {
+            #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+            if !super::embedded_history::could_precede(raw, (at, end), state.turn) {
+                return None;
+            }
+            serde_json::from_str::<Board>(&raw[at..end]).ok()
+        })
         .find(|board| board.kind == "state" && board.turn < state.turn);
     if let Some((turn, climate)) = before.and_then(|board| Some((board.turn, board.climate?))) {
         note_rivals_since(state, turn, &climate);
@@ -80,12 +86,35 @@ pub(super) fn note_rivals(raw: &str, start: usize, state: &mut StateSnapshot) {
     if peak(climate) >= HIGHEST_RISE || climate.co2_total == Some(0.0) {
         return;
     }
-    let highest = ranges
-        .iter()
-        .take_while(|(at, _)| *at < start)
-        .filter_map(|&(at, end)| level_of(&raw[at..end]))
-        .max();
-    climate.peak_level = Some(peak(climate)).max(highest);
+    climate.peak_level = Some(peak(climate)).max(highest_before(raw, start, &ranges));
+}
+
+/// The highest level on the boards of a prefix of the kept log.
+#[derive(Default)]
+pub(super) struct Kept {
+    highest: Option<i64>,
+    /// Every board that starts before this byte has been looked at.
+    pub(super) seen: usize,
+}
+
+/// The highest level on the boards before the one that starts at `start`.
+fn highest_before(raw: &str, start: usize, boards: &[(usize, usize)]) -> Option<i64> {
+    EVENTS_READ.with_borrow_mut(|slot| {
+        let mut fresh = Kept::default();
+        let kept = match slot.as_mut().filter(|read| read.is_current_text(raw)) {
+            Some(read) => &mut read.climate,
+            None => &mut fresh,
+        };
+        if kept.seen > start {
+            *kept = Kept::default();
+        }
+        let new = boards.partition_point(|&(at, _)| at < kept.seen);
+        for &(at, end) in boards[new..].iter().take_while(|board| board.0 < start) {
+            kept.highest = kept.highest.max(level_of(&raw[at..end]));
+        }
+        kept.seen = start;
+        kept.highest
+    })
 }
 
 /// The level of the last sea-level rise: `RANDOM_EVENT_SEA_LEVEL_RISE7` takes
@@ -95,7 +124,7 @@ const HIGHEST_RISE: i64 = 8;
 /// The climate level on a board's line, without reading the rest of it: a
 /// board is a few hundred kilobytes and a game has some two thousand.
 fn level_of(line: &str) -> Option<i64> {
-    let climate = &line[line.find("\"climate\"")?..];
+    let climate = &line[memchr::memmem::find(line.as_bytes(), b"\"climate\"")?..];
     let level = &climate[climate.find("\"level\"")? + "\"level\"".len()..];
     let level = level.trim_start_matches([' ', ':']);
     let digits = level

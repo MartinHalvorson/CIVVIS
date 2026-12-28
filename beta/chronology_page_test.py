@@ -273,7 +273,7 @@ class TheFacts(unittest.TestCase):
         eighth = next(tournament for tournament in tournaments if tournament["start"] == "civvis-t8-")
         self.assertEqual(eighth["series_size"], 100)
         self.assertIn("no Diplomatic victory", eighth["conditions"])
-        even = one("Deity at even odds")
+        even = one("An even share of wins at Deity")
         self.assertIn("a hundred Deity games with the Diplomatic victory off, ends 21 to 79", even["detail"])
 
     def test_the_millionth_self_play_game_is_general_s_count(self):

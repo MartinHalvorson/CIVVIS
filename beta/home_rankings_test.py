@@ -290,7 +290,7 @@ class HomeRankings(unittest.TestCase):
             'const item = civRow(i, c.name, c.wins, c.losses,',
             'card.querySelector(".rank-title").textContent = civs.level ? "Against " + levelName(civs.level) + " AI" : "Against Civilization VI\\u2019s AI";',
             'sub.textContent = "Win rate as each civ" + (civs.since ? ", since " : "");',
-            'if (civs.since) sub.append(el("span", "rank-day", civs.since));',
+            'if (civs.since) sub.append(el("span", "rank-day", day(civs.since)));',
         ):
             self.assertIn(line, CIVS)
 

@@ -209,6 +209,11 @@ impl AdvancedAi {
             .filter(|&cid| only.is_none_or(|city| city == cid))
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
+                if self.plays_planning_rules()
+                    && self.paused_district_finish_item(g, pid, cid).is_some()
+                {
+                    return None;
+                }
                 let incoming = Self::capital_watch_seen(g, pid, city.pos, 3)
                     .filter(|unit| g.is_at_war(pid, unit.owner))
                     .map(|unit| g.wdist(city.pos, unit.pos))
@@ -233,6 +238,45 @@ impl AdvancedAi {
                         && g.can_produce(pid, cid, head))
                     .then(|| (true, incoming, cid, turns, head.clone()));
                 }
+                if self.plays_planning_rules() {
+                    let repair_walls = Item::Project {
+                        project: crate::name!("repair_outer_defenses"),
+                    };
+                    let repair_center = Item::Repair {
+                        repair: crate::name!("district"),
+                        pos: city.pos,
+                    };
+                    if g.can_produce(pid, cid, &repair_walls)
+                        || g.can_produce(pid, cid, &repair_center)
+                    {
+                        return None;
+                    }
+                }
+                let can_train = self.plays_planning_rules().then(|| g.can_train(pid, cid));
+                let obsolete_ranged_shooter = |unit| {
+                    let Some(can_train) = can_train.as_ref() else {
+                        return false;
+                    };
+                    let Some(spec) = g.rules.units.get(unit) else {
+                        return false;
+                    };
+                    let power = spec.strength.max(spec.ranged_attack_strength());
+                    let best_role_power = g
+                        .rules
+                        .units
+                        .iter()
+                        .filter(|(name, candidate)| {
+                            candidate.class == "military"
+                                && candidate.domain == spec.domain
+                                && candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                && can_train(**name)
+                        })
+                        .map(|(_, candidate)| {
+                            candidate.strength.max(candidate.ranged_attack_strength())
+                        })
+                        .fold(0.0_f64, f64::max);
+                    power + 5.0 < best_role_power
+                };
                 let shot = g
                     .rules
                     .units
@@ -246,8 +290,11 @@ impl AdvancedAi {
                         } else {
                             turns <= deadline + 1.0 && capital_runway(turns, false)
                         };
-                        (turns > 0.0 && can_arrive && g.can_produce(pid, cid, &item))
-                            .then_some((strength, turns, unit, item))
+                        (turns > 0.0
+                            && can_arrive
+                            && !obsolete_ranged_shooter(unit)
+                            && g.can_produce(pid, cid, &item))
+                        .then_some((strength, turns, unit, item))
                     })
                     .max_by(|a, b| {
                         a.0.total_cmp(&b.0)

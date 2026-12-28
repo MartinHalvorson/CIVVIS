@@ -9,13 +9,25 @@
 //! at Deity on 88 first, 86 second and 81 third cities of live games
 //! (docs/FIDELITY.md, "Extra Settlers and Builders come with the cities").
 
+use super::start_era::Place;
 use super::*;
 
-/// Placed in this order: a tile holds one civilian, and the Settler has the city's.
-const WITH_A_CITY: [(&str, &str); 2] = [
-    ("settler", "start_settlers_owed"),
-    ("builder", "start_builders_owed"),
+/// The kinds a new city may bring, in any start era. Placed in this order: a tile holds one
+/// civilian, and the Settler has the city's.
+const WITH_A_CITY: [&str; 7] = [
+    "settler",
+    "builder",
+    "trader",
+    "spearman",
+    "pikeman",
+    "pike_and_shot",
+    "at_crew",
 ];
+
+/// The counter of the units of a `kind` still to come with cities: `start_settlers_owed`.
+fn owed(kind: &str) -> String {
+    format!("start_{kind}s_owed")
+}
 
 /// The headings (`hex::DIRS`) a starting soldier tries: west, north-west,
 /// south-west, north-east, south-east, east.
@@ -49,39 +61,92 @@ impl Game {
         }
     }
 
-    /// At setup: the soldiers now, the others noted for the cities to come.
+    /// The same on the start tile itself, unless a unit of its class has that.
+    fn place_start_unit(&mut self, kind: &str, pid: usize, pos: Pos) {
+        let kind = self.player_unit_replacement(pid, Name::new(kind));
+        let class = &self.rules.units[kind].class;
+        let taken = self.unit_ids_at(pos).iter().any(|unit| {
+            let unit = &self.units[unit];
+            self.rules.units[unit.kind].class == *class
+        });
+        if taken {
+            self.place_start_soldier(&kind, pid, pos);
+        } else {
+            self.spawn_unit(&kind, pid, pos);
+        }
+    }
+
+    fn owe_start_units(&mut self, pid: usize, kind: &str, count: usize) {
+        debug_assert!(WITH_A_CITY.contains(&kind), "no city brings a {kind}");
+        *self.players[pid].counters.entry(owed(kind)).or_insert(0) += count as i64;
+    }
+
+    /// At setup: what every player of this start era has, and what a computer player has on
+    /// top for its difficulty. Those that come with cities are only noted.
     pub(super) fn deal_start_units(&mut self, pid: usize, pos: Pos) {
+        self.arming_no_city(pid, |game| game.place_start_units(pid, pos));
+    }
+
+    fn place_start_units(&mut self, pid: usize, pos: Pos) {
+        let era = self.opening_era();
+        for &(kind, count, place) in era.units {
+            let kind = self.opening_kind(kind);
+            if place == Place::City {
+                self.owe_start_units(pid, kind, count);
+                continue;
+            }
+            for _ in 0..count {
+                match place {
+                    Place::Beside => self.place_start_soldier(kind, pid, pos),
+                    _ => self.place_start_unit(kind, pid, pos),
+                }
+            }
+        }
         let bonus = self
             .ai_handicap_spec(pid)
             .map(|spec| spec.ai_bonus_units.clone())
             .unwrap_or_default();
         for (kind, count) in bonus {
-            match WITH_A_CITY.iter().find(|(civilian, _)| *civilian == kind) {
-                Some((_, owed)) => {
-                    self.players[pid]
-                        .counters
-                        .insert(owed.to_string(), count as i64);
-                }
-                None => {
-                    for _ in 0..count {
-                        self.place_start_soldier(&kind, pid, pos);
-                    }
-                }
+            if WITH_A_CITY.contains(&kind.as_str()) {
+                self.owe_start_units(pid, &kind, count);
+                continue;
+            }
+            // The table has the same number of every era's own soldier.
+            let kind = if kind == "warrior" {
+                self.opening_kind(era.soldier)
+            } else {
+                &kind
+            };
+            for _ in 0..count {
+                self.place_start_soldier(kind, pid, pos);
             }
         }
     }
 
-    /// A city `pid` has just founded at `pos` brings the next of them.
+    /// A city-state's, about its city: from Emperor up one more soldier for each level.
+    pub(super) fn deal_city_state_start_units(&mut self, pid: usize, pos: Pos) {
+        let era = self.opening_era();
+        let extra = self.difficulty_spec().order.saturating_sub(4);
+        let soldiers = std::iter::repeat_n(&era.city_state_soldier, extra);
+        self.arming_no_city(pid, |game| {
+            for kind in era.city_state_units.iter().chain(soldiers) {
+                let kind = game.opening_kind(kind);
+                game.place_city_state_starting_unit(kind, pid, pos);
+            }
+        });
+    }
+
+    /// A city `pid` has just founded at `pos` brings the next of them, one of each kind.
     pub(super) fn start_units_with_a_city(&mut self, pid: usize, pos: Pos) {
-        for (kind, owed) in WITH_A_CITY {
-            let left = self.players[pid].counters.get(owed).copied().unwrap_or(0);
+        for kind in WITH_A_CITY {
+            let owed = owed(kind);
+            let left = self.players[pid].counters.get(&owed).copied().unwrap_or(0);
             if left == 0 {
                 continue;
             }
-            self.players[pid]
-                .counters
-                .insert(owed.to_string(), left - 1);
-            if let Some(unit) = self.place_new_unit(kind, pid, pos) {
+            self.players[pid].counters.insert(owed, left - 1);
+            let kind = self.player_unit_replacement(pid, Name::new(kind));
+            if let Some(unit) = self.place_new_unit(&kind, pid, pos) {
                 self.units.get_mut(&unit).unwrap().moves_left = 0.0;
             }
         }
@@ -212,6 +277,32 @@ mod tests {
         assert_eq!(units(&game, 1, "gaesatae"), 2);
         assert_eq!(units(&game, 2, "warrior"), 2);
         assert_eq!(units(&game, 0, "warrior") + units(&game, 1, "warrior"), 0);
+    }
+
+    /// The first Aztec city of 48 logged games: 13 on its banner until another
+    /// Eagle Warrior is trained, and then 21.
+    #[test]
+    fn the_units_one_starts_with_arm_no_city() {
+        let mut options = GameOptions::new(2, 44, 30, 88_106, 100, 0);
+        options.civs = ["Aztec", "Rome"].map(str::to_string).to_vec();
+        options.barbarians = false;
+        let mut game = Game::new_with(options);
+        assert_eq!(units(&game, 0, "eagle_warrior"), 1);
+        found(&mut game, 0);
+        let city = game.player_city_ids(0)[0];
+        let at = game.cities[&city].pos;
+        for unit in game.units_at(at) {
+            game.remove_unit(unit);
+        }
+        assert_eq!(game.city_banner_strength(city), 13.0);
+        game.arming_no_city(0, |game| game.spawn_unit("swordsman", 0, at));
+        for unit in game.units_at(at) {
+            game.remove_unit(unit);
+        }
+        assert_eq!(game.city_banner_strength(city), 13.0, "nor does a prisoner");
+        let trained = game.spawn_unit("eagle_warrior", 0, at);
+        game.remove_unit(trained);
+        assert_eq!(game.city_banner_strength(city), 21.0);
     }
 
     #[test]

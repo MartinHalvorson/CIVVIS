@@ -5,6 +5,10 @@ edition = "2021"
 description = "CIVVIS world map, tile grid, portal topology, tile bitsets, and player tile memory"
 license = "MIT"
 
+[features]
+# See `civvis-foundation`.
+embedded-orders = []
+
 [dependencies]
 civvis-foundation = { path = "../civvis-foundation" }
 civvis-rules = { path = "../civvis-rules" }

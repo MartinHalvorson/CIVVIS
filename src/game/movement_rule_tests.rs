@@ -133,7 +133,7 @@ fn neighbor_fast_path_matches_the_generic_entry_gate_on_both_world_shapes() {
 #[test]
 fn no_improvement_opens_impassable_ground_or_changes_a_frontier_prior() {
     let (mut g, pos, _) = plain_board(6_107);
-    Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     let _memo = g.query_memo();
     let mut tile = g.map.tiles[&pos].clone();
     for flags in 0..8 {
@@ -661,6 +661,38 @@ fn adjacent_friendly_units_swap_and_both_pay_the_step() {
     );
     assert_eq!(g.units[&front].moves_left, 1.0);
     assert!(!g.units[&front].fortified && !g.units[&back].fortified);
+}
+
+/// An escort takes its Builder along, if there is room for it.
+#[test]
+fn a_swap_moves_the_whole_formation() {
+    let (mut g, start, _) = plain_board(6301);
+    let (middle, _) = straight_line(&g, start);
+    let front = g.spawn_unit("warrior", 0, middle);
+    let back = g.spawn_unit("warrior", 0, start);
+    let builder = g.spawn_unit("builder", 0, start);
+    g.units.get_mut(&back).unwrap().linked_to = Some(builder);
+    g.units.get_mut(&builder).unwrap().linked_to = Some(back);
+    g.begin_turn(0);
+    let swap = |g: &mut Game, unit, other| g.apply(0, &Action::Swap { unit, other });
+
+    let mut crowded = g.clone();
+    crowded.spawn_unit("settler", 0, middle);
+    assert!(
+        swap(&mut crowded, back, front).is_err(),
+        "a Settler is there"
+    );
+
+    swap(&mut g, back, front).expect("the Builder comes along");
+    for unit in [back, builder] {
+        assert_eq!(g.units[&unit].pos, middle);
+        assert_eq!(g.units[&unit].moves_left, 1.0);
+    }
+    assert_eq!(g.units[&front].pos, start);
+    assert_eq!(g.units[&back].linked_to, Some(builder));
+    // And back, asked of the one without a charge.
+    swap(&mut g, front, back).expect("either may ask");
+    assert_eq!(g.units[&builder].pos, start);
 }
 
 /// A swap is two moves, so a unit with nothing left cannot make one.

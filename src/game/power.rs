@@ -8,6 +8,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -24,6 +25,10 @@ pub const TERRESTRIAL_LASER_POWER: f64 = 5.0;
 pub(crate) fn terrestrial_laser_key(city: u32) -> String {
     format!("terrestrial_laser:{city}")
 }
+
+/// The counter that names the city a player's Exoplanet Expedition left from,
+/// on that player's `counters`. See `Game::expedition_light_year`.
+pub(crate) const EXPEDITION_CITY: &str = "expedition_city";
 
 /// One plant that burns fuel, on the turn its owner's cities are powered.
 struct FuelPlant {
@@ -80,14 +85,13 @@ impl Game {
             .collect()
     }
 
-    /// What a unit of fuel emits beside Standard speed. Online, where a build
-    /// costs half, counts double: one coal reads 6.56 points on the host's
-    /// climate screen, twice 4 Power at 820.
-    pub(super) fn emissions_factor(&self) -> f64 {
-        100.0 / f64::from(self.game_speed.cost_percent())
-    }
-
+    /// The Power a city's buildings ask for. Only a major civilization's city
+    /// asks for any (`329a3c`): a city-state's and a Free City's have none, so
+    /// they burn no fuel and their buildings pay as powered ones.
     pub fn city_power_demand(&self, city: &City) -> f64 {
+        if !self.players[city.owner].is_major() {
+            return 0.0;
+        }
         city.buildings
             .iter()
             .filter(|building| {
@@ -258,9 +262,9 @@ impl Game {
     }
 
     pub fn city_is_powered(&self, city: &City) -> bool {
-        crate::game::remembered(&self.query_memo.powered, city.id, || {
-            self.city_is_powered_uncached(city)
-        })
+        self.memo
+            .powered
+            .remembered(city.id, || self.city_is_powered_uncached(city))
     }
 
     pub(super) fn city_is_powered_uncached(&self, city: &City) -> bool {
@@ -378,10 +382,8 @@ impl Game {
             }
         }
 
-        let emissions = self.emissions_factor();
-        let mut emitted = 0.0;
         let mut total_consumed = 0.0;
-        for (&consumed, (resource, _, power, co2_per_power, _)) in burnt.iter().zip(&fuel_specs) {
+        for (&consumed, (resource, ..)) in burnt.iter().zip(&fuel_specs) {
             if consumed <= 0.0 {
                 continue;
             }
@@ -394,10 +396,9 @@ impl Game {
                 .entry(resource.to_string())
                 .or_insert(0.0) += consumed;
             total_consumed += consumed;
-            emitted += consumed * power * co2_per_power * emissions;
+            self.give_off_carbon(pid, Name::new(resource), consumed, Burner::Plant);
         }
 
-        self.players[pid].co2_emissions += emitted;
         let first_for_civ = self.players[pid]
             .counters
             .get("first_resource_power")

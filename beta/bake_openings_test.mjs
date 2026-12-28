@@ -29,7 +29,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import * as bake from "./bake_openings.mjs";
-import { brotliCopy, brotliName, globeGridOf, gridSeams, withSeams, modeOpening, modeRequests, modesWithEyes, writeBrotliCopies } from "./bake_openings.mjs";
+import { answersRead, brotliCopy, brotliName, globeGridOf, gridSeams, rawOpening, withSeams, modeOpening, modeRequests, modesWithEyes, writeBrotliCopies } from "./bake_openings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shimSource = fs.readFileSync(path.join(here, "shim.js"), "utf8");
@@ -143,10 +143,23 @@ assert.throws(() => modeOpening(pageEngine({ blind: true }).ask, pageEngine().as
 assert.throws(() => modeOpening(pageEngine({ above: true }).ask, pageEngine({ above: true }).ask, 92, requests.fronts, hold, true),
   /not seen through its first civilization's eyes/);
 
-// The page asks for the gene program in between, so both engines are asked it;
-// it is no part of the file.
+// The page asks for the gene program in between, so both engines are asked it.
 assert.ok(first.asked.includes("GET /gene-program") && second.asked.includes("GET /gene-program"));
-assert.deepEqual(Object.keys(world), ["state", "rules"]);
+
+// A file holds what its own lane's shim reads, and nothing else. This script
+// bakes for both lanes, and the stable one runs the shim of the last
+// promotion: a file without the gene program is one a shim from before
+// 2026-12-25 draws nothing from, and then no publish passes, a promotion
+// neither.
+const fileOf = (shim) => JSON.parse(rawOpening(world, globeGridOf(shim), answersRead(shim)).toString("utf8"));
+assert.deepEqual(Object.keys(fileOf(shimSource)), ["state", "rules"]);
+const before = `
+      .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
+    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), view };`;
+assert.deepEqual(fileOf(before), {
+  state: { seed: 91, turn: 1, spectate: false, map: "flat" }, rules: { rules: "flat" }, gene_program: { genes: true } });
+assert.deepEqual(answersRead("const OPENING_BANK = null;\n"), ["state", "rules", "gene_program"]);
+assert.throws(() => answersRead('left: new Set(["state", "clock"])'), /reads clock/);
 
 // ------------------------------------------------------- the globe's grid
 

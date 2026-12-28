@@ -116,6 +116,7 @@ MENU = r"""
 		GameConfiguration.SetParticipatingPlayerCount(players + GameConfiguration.GetHiddenPlayerCount());
 		GameConfiguration.SetHandicapType(cfg.Difficulty);
 		GameConfiguration.SetGameSpeedType(cfg.GameSpeed);
+		if cfg.StartEra then GameConfiguration.SetStartEra(cfg.StartEra); end
 		if cfg.MapSeed then MapConfiguration.SetValue("RANDOM_SEED", cfg.MapSeed); end
 		if cfg.GameSeed then GameConfiguration.SetValue("GAME_SYNC_RANDOM_SEED", cfg.GameSeed); end
 		if cfg.MaxTurns then
@@ -530,6 +531,10 @@ class Game:
         finally:
             place.close()
 
+    def launch_command(self) -> list[str]:
+        """A release trial can restrict this process's view of older installed mods."""
+        return [str(program())]
+
     def _play(self, place) -> str:
         # SDL then neither takes the focus nor shows a Dock icon: the user is working on this Mac.
         environ = dict(os.environ, HOME=str(self.root), CFFIXED_USER_HOME=str(self.root), SteamAppId="289070",
@@ -541,7 +546,7 @@ class Game:
         with open(self.out / "game.out", "w") as sink:
             # No lower priority: under `taskpolicy -c utility` a turn takes three times as long, even
             # with half the processors idle. ROOM keeps the Mac usable instead.
-            self.process = subprocess.Popen([str(program())], cwd=program().parent, env=environ, stdout=sink,
+            self.process = subprocess.Popen(self.launch_command(), cwd=program().parent, env=environ, stdout=sink,
                                             stderr=subprocess.STDOUT, start_new_session=True)
         (self.root / "pid").write_text(str(self.process.pid))
         seen, first, ending = -1, None, "stopped"

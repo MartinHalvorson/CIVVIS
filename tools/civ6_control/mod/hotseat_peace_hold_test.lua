@@ -114,7 +114,8 @@ CityManager = { GetDistrictAt = function(plot)
 	}
 end }
 PlayersVisibility = setmetatable({}, { __index = function()
-	return { IsVisible = function(_, x, y) return not board.hidden[x .. "," .. y] end }
+	return { IsVisible = function(_, x, y) return not board.hidden[x .. "," .. y] end,
+		IsUnitVisible = function(_, unit) return unit:GetX() ~= board.undetected end }
 end })
 
 local diplomacy = {
@@ -227,6 +228,9 @@ check("a falling city of ours lets the peace through", (peace(4)) ~= "peace_held
 -- ... but not a hurt city with no soldier of theirs in sight.
 board.hidden["31,30"] = true
 check("an unseen attacker reads no fall", (peace(4)), "peace_held_winning")
+board.hidden["31,30"], board.undetected = nil, 31
+check("an undetected attacker reads no fall on a visible plot", hold(2, 4).falling, nil)
+board.undetected = nil
 
 -- 7b. M3 T100113Z turn 192: Kerma, Nubia's own city, taken by the Ottomans
 -- that turn, read 80 of 200 with its walls gone and four of TouristTrap's

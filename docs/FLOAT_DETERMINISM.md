@@ -70,43 +70,116 @@ and reviewed per *function*, so the call two lines below the one being fixed is
 exactly what survives. That is a test now rather than a habit: see
 `a_file_that_uses_trig_uses_nothing_else` below.
 
-Deliberately **not** converted, so their platform behaviour is a recorded
+Deliberately **not** converted, so its platform behaviour is a recorded
 decision rather than an accident:
 
-- `src/fractal.rs` — plate drift calls `sin`/`cos`/`exp` on the flat path
-  too, and roughly forty wasm-versus-native pairs across six flat boards came
-  out bit-identical, so the platform implementations demonstrably agree on
-  the inputs it produces. Converting it would risk churning flat worlds for a
-  divergence nobody has ever observed. If a flat board ever diverges, this is
-  the first place to route through `trig`.
-- `src/game.rs` line-of-sight slerp (`acos`/`sin` along a globe sight line) —
-  game-state-affecting, but every globe pair whose generated maps matched
-  also played identical full games, so these calls agree in practice. If the
-  simulation loop ever reports "map identical, game diverged" on a globe,
-  convert this next.
-- AI evaluation `exp`/`ln` in `src/ai.rs` and `src/ai/advanced.rs`, and the
-  chairs' strike odds in `src/host_tactics.rs` — same empirical status.
-  Measured on 2026-12-25: 200 Deity games against `rhai-5-live` chairs, played
-  by one commit on an Apple Mac and on GitHub's x86 Linux runners
-  (`tools/hosted_games.py`), agree on every field of their 1,200 rows. The one
-  exception shows that the libraries do round differently: the sums of those
-  odds in `chair_tactics` part in the eighth digit or later in 107 of the games,
-  and no game took another turn for it.
-  ⚠ **One game has since.** Of 120 victory-clock games (`clock_export`, commit
-  77c7876aa3: three majors, Pangaea, Domination only), 119 rows are the same to
-  the last character on that Mac and on the runners. Seed 20270114150006 (start
-  era 1, a standard map) parts at turn 79, first in the
-  Production of two seats, and goes its own way from there. Three plays on the Mac agree and so
-  do two on different runners, so it is the platform and not chance. The call
-  that rounds differently has not been traced: the calls of this list are the
-  candidates. Until one is found and converted, play both arms of a paired test
-  on one kind of machine.
-  This used to carry a second objection: converting those
-  files re-pinned the `advanced_v1` byte-hash source contract. That hash is
-  gone (#1841); the anchor is now pinned by its decision stream, so a
-  conversion that changes no float result changes nothing to re-pin — and one
-  that DOES change a result will fail `advanced_v1_plays_the_same_game_it_always_did`,
-  which is the honest signal and was always the real question.
+- `crates/civvis-foundation/src/fractal.rs` — plate drift calls `sin`/`cos`/`exp`
+  on the flat path too, and roughly forty wasm-versus-native pairs across six
+  flat boards came out bit-identical, so the platform implementations
+  demonstrably agree on the inputs it produces. Converting it would risk
+  churning flat worlds for a divergence nobody has ever observed: 48 flat
+  boards also played the same game on an Apple chip and on an Intel runner to
+  turn 41 or later, so their maps were the same. If a flat board ever
+  diverges, this is the first place to route through `trig`.
+
+## A game, not only a map (2026-12-26)
+
+**Everything that plays a game calls [`crate::math`] or `crate::sphere::trig`,
+never the `f64` and `f32` methods `exp`, `ln`, `log10`, `powf`, `sin`, `cos`
+and `acos`.** Both modules are the `libm` crate, so every build computes the
+same bits.
+
+Until 2026-12-26 the list above had two more entries: the sight line on a globe
+(`acos` and `sin`, now in `src/game/visibility.rs`) and the `exp`, `ln` and
+`powf` of the rules and of the AI (a blow's strength, a city's growth
+threshold, the price of a border tile, the chairs' strike odds, war odds and
+moods). They were left because no game had been seen to part. Then games did:
+
+- **2026-12-25.** 200 Deity games against `rhai-5-live` chairs, played by one
+  commit on an Apple-chip Mac and on GitHub's Intel Linux runners
+  (`tools/hosted_games.py`), agreed on every field of their 1,200 rows, except
+  that the sums of the chairs' odds parted in the eighth digit or later in 107
+  of them. Of 120 victory-clock games (`clock_export`, commit 77c7876aa3), one
+  parted at turn 79 (seed 20270114150006), the same way on every play on each
+  kind of machine.
+- **2026-12-26.** Of 288 Deity games (commits 882f7ac936 and c6f5e0c32a, seeds
+  941000000 to 941000047, with every victory on and with Diplomatic off), 285
+  were the same reading for reading on the Mac and on the runners, and three
+  parted between turns 41 and 80. An Intel build of c6f5e0c32a
+  (`cargo build --target x86_64-apple-darwin`), run on that Mac under Rosetta,
+  played the runner's game on both maps tried. So it follows the chip the
+  build is for, not the operating system.
+
+Two things differ with the chip. Apple's math library is two libraries: over
+two million inputs each, its Apple-chip and Intel builds give different bits
+for `exp` on 0.27%, for `powf` with exponent 1.5, 1.3 and 0.1 on 0.15%, 0.14%
+and 0.19%, for `sin` and `cos` on 16% and 20%, for `acos` on 0.6% and for
+single-precision `exp` on 0.6%; never for `ln` or for `powf` with exponent 0.5.
+And the chips' own arithmetic differs where `total_cmp` can see it: a
+not-a-number made at run time (`0.0 / 0.0`, `inf - inf`, `0.0 * inf`) has its
+sign bit set on Intel and clear on Apple, and `min` of `0.0` and `-0.0` is
+`0.0` on Intel and `-0.0` on Apple (rustc 1.97.1).
+
+**Which of the two it is was settled by a build with a switch for each**
+(#10591, c6f5e0c32a plus the switches, built for both chips and played on the
+two maps known to part, seed 941000010 with every victory on and seed
+941000000 with Diplomatic off):
+
+| The build plays with | The two chips play |
+|---|---|
+| nothing changed | different games, from action 18,975 and from action 9,279 |
+| every `total_cmp` given one not-a-number and one zero | different games, from the same two actions |
+| every math call above on the `libm` crate | the same game, all 61,603 and all 66,095 actions |
+| both | the same game |
+
+It is the math library. No ordering saw a not-a-number in either game on either
+chip, nor in 300 more games counted on the Intel runners (5cec91027f, seeds
+943000000 to 943000149 on both shapes); the two orderings that saw zeros of
+each sign there (`diplomacy/missions_and_deals.rs`, a mission's host, and
+`tactics.rs`, an air strike's target) take them from plain arithmetic, which is
+the same on both chips. The first action that differed was a rival chair's each time: the tile a
+unit moves to, and the order two units attack in. A choice between two tiles
+or two targets that score nearly the same is decided by the last bit of an
+`exp`, and such near-ties are common enough to part one game in a hundred.
+
+**What holds it now** (`crates/civvis-foundation/src/math.rs`):
+
+- `the_play_path_calls_no_platform_math` walks `src/` and `crates/*/src/` and
+  fails on any call of a platform math method outside test files and outside
+  a short list of files that decide nothing in a game (statistics, ratings,
+  the search between games, `src/bin/`, and `fractal.rs` above). A new file is
+  under the rule by existing; an excuse needs a line there with its reason, and
+  `every_excused_file_still_needs_its_excuse` takes a stale one off.
+- `every_target_computes_these_bits` pins a digest of every function over the
+  ranges a game asks about. It holds on an Apple-chip build and on an Intel
+  build of the same Mac, with and without optimization, and the gate runs it
+  on Linux.
+- `a_whole_power_comes_out_whole`: a city's growth threshold truncates
+  `(pop - 1)^1.5`, so `powf` must give 8 for 4 and 27 for 9, exactly.
+
+Not converted and not a danger: `sqrt`, which the standard pins, and `powi`,
+which is repeated multiplication on every target.
+
+The conversion (#10631) merged after its acceptance test: 192 fresh Deity
+games (seeds 944000000 to 944000095, with every victory on and with Diplomatic
+off) played at b50b2e85f9 on an Apple-chip Mac and on the Intel runners, with
+no map differing in any seat's readings, final turn, winner or victory. An
+Intel build of that commit run under Rosetta played the same 192 games as the
+Apple build too. Seven more calls came in with the rivals' war odds (#10630)
+after those games and were converted before the merge; the source-walking
+test covers them, the 192 games do not. It costs
+no time that can be measured: the gate's paired cost reads +0.7% a turn inside
+a floor of 1%, and the same game on the Mac with and without it differs by
+under 2% either way over five pairs.
+
+The conversion changed games: a build from before it and one from after it
+play a different game on about one map in a hundred on the same machine, as
+the two chips did. A paired test must not put one arm on each side of it.
+
+To replay one game of a batch, keep its place in the batch:
+`--games N --start-seed S --slice K/N` plays game `K` alone. The measured
+seat's chair follows the game's index, so `--games 1` from that game's own
+seed seats it elsewhere and plays another game.
 
 ## What enforces it
 

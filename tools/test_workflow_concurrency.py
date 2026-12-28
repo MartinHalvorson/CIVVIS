@@ -65,6 +65,30 @@ def concurrency(source: str, key: str) -> str | None:
     return match.group(1) if match else None
 
 
+#: A run at work that a newer push to its pull request ends: always, or on a
+#: pull request only (a run on `main`, or one started by hand, is its own).
+ENDS_AT_THE_NEXT_PUSH = ("true", "${{ github.event_name == 'pull_request' }}")
+
+#: The workflows of a pull request whose replaced run is left to finish, each
+#: with why that costs nothing worth a line of YAML. A run that nobody will
+#: read holds one of the runners every gate shares: on 2026-12-26 `wasm-qualify`
+#: was here in all but name, at 172 runs of twelve minutes in six hours.
+LEFT_TO_FINISH = {
+    "cloudflare-usage-auto-3h.yml":
+        "On a pull request only when the check itself changes: 4 runs in a day, 76 s the longest.",
+    "live-decisions.yml":
+        "On a pull request only when the check itself changes: 1 run in a day.",
+    "wasm-paired-cost.yml":
+        "On a pull request only when the comparison itself changes: no run in a day.",
+    "site-rehearsal.yml":
+        "Its jobs are the publish workflow's, and the group there ends a rehearsal at the next push.",
+}
+
+
+def runs_on_pull_requests(source: str) -> bool:
+    return re.search(r"(?m)^  pull_request(_target)?:", _block(source, "on")) is not None
+
+
 def without_comments(source: str) -> str:
     return re.sub(r"(?m)^\s*#.*$", "", source)
 
@@ -163,6 +187,50 @@ class ARunThatCanBeReplacedTakesNothingAsTested(unittest.TestCase):
                 group = concurrency((WORKFLOWS / name).read_text(encoding="utf-8"), "group")
                 self.assertIsNotNone(group, f"{name} lost its concurrency group")
                 self.assertIn("github.event.pull_request.number", group)
+
+    def of_pull_requests(self) -> dict[str, str]:
+        found = {path.name: path.read_text(encoding="utf-8") for path in sorted(WORKFLOWS.glob("*.yml"))}
+        return {name: source for name, source in found.items() if runs_on_pull_requests(source)}
+
+    def test_a_replaced_run_of_a_pull_request_gives_up_its_runner(self):
+        """`ship` reads the checks of the newest commit. A run for an older one
+        that is left at work holds a runner the gate is waiting for, and where
+        the group is the pull request's the newer run stands behind it."""
+        checked = self.of_pull_requests()
+        # Were the parser to stop matching, there would be nothing to hold.
+        self.assertLessEqual({"tests.yml", "quality.yml", "wasm-qualify.yml", "speed.yml"}, set(checked))
+        for name, source in checked.items():
+            if name in LEFT_TO_FINISH:
+                continue
+            with self.subTest(workflow=name):
+                self.assertIn(
+                    concurrency(source, "cancel-in-progress"), ENDS_AT_THE_NEXT_PUSH,
+                    f"{name} runs on pull requests and leaves a replaced run at work: end it at the "
+                    "next push, or say in LEFT_TO_FINISH why it costs nothing")
+
+    def test_what_is_left_to_finish_is_still_left_to_finish(self):
+        """A name stays on that list only while it is true of the workflow."""
+        checked = self.of_pull_requests()
+        for name, why in LEFT_TO_FINISH.items():
+            with self.subTest(workflow=name):
+                self.assertTrue(why)
+                self.assertIn(name, checked, f"{name} no longer runs on pull requests")
+                self.assertNotIn(concurrency(checked[name], "cancel-in-progress"), ENDS_AT_THE_NEXT_PUSH)
+        # What `site-rehearsal.yml` is excused by.
+        publish = (WORKFLOWS / "to-test-auto-30.yml").read_text(encoding="utf-8")
+        self.assertIn("uses: ./.github/workflows/to-test-auto-30.yml", checked["site-rehearsal.yml"])
+        self.assertIn("inputs.rehearsal", concurrency(publish, "group"))
+        self.assertEqual(concurrency(publish, "cancel-in-progress"), "${{ inputs.rehearsal || false }}")
+
+    def test_an_engine_built_by_hand_is_never_ended_for_another(self):
+        """`wasm-qualify` builds an engine for a pull request and, started by
+        hand, for an experiment: the first is replaced by a push, the second
+        is its commit's own."""
+        source = (WORKFLOWS / "wasm-qualify.yml").read_text(encoding="utf-8")
+        group = concurrency(source, "group")
+        self.assertIn("github.event.pull_request.number", group)
+        self.assertIn("inputs.source_ref", group)
+        self.assertEqual(concurrency(source, "cancel-in-progress"), "${{ github.event_name == 'pull_request' }}")
 
 
 if __name__ == "__main__":

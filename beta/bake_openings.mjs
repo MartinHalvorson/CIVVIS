@@ -19,7 +19,9 @@
 // The state's globe is written shorter than the engine says it, and the shim
 // makes the engine's words of it again (`withSeams`). The page asks for the
 // gene program as well, which its first frame does without; that was 21 KB of
-// the file until 2026-12-25 and comes from the engine now.
+// the file until 2026-12-25 and comes from the engine now. A lane pinned to a
+// shim from before then draws nothing from a file without it, so its files
+// hold it still: a file holds what its own lane's shim reads (`answersRead`).
 // The two are asked after the requests the page makes before them (`/runtime`, the shim's
 // opening `/pace`, `/machine-metrics`), so the engine is in the state it will
 // be in for the visitor. The only settings the opening `/pace` carries are
@@ -111,8 +113,22 @@ export function modesWithEyes(shim) {
   return [...new Set(Object.values(new Function(`return ${pages[1]};`)()))].filter((mode) => eyes(mode) === true);
 }
 
+// Which of the engine's answers a shim reads from a file of its bank, by the
+// list it keeps of those it has not handed over yet. The two lanes run shims
+// of different ages and this one script bakes for both, so what goes in a
+// file is the shim's to say: on 2026-12-26 the gene program was left out of
+// every file, the stable lane's shim took none without it, and no publish
+// could pass. All three for a shim that has no such list.
+export function answersRead(shim) {
+  const found = /\bleft: new Set\((\[[^\]]*\])\)/.exec(shim);
+  const names = found ? JSON.parse(found[1]) : ["state", "rules", "gene_program"];
+  const unknown = names.filter((name) => !["state", "rules", "gene_program"].includes(name));
+  if (unknown.length) throw new Error(`the shim reads ${unknown.join(" and ")} from a world's file, which nothing here bakes`);
+  return names;
+}
+
 // The opening answers of the world one such request makes, as the engine's
-// own bytes: `{state, rules}`. `ask` and `again` are two
+// own bytes: `{state, rules, gene_program}`. `ask` and `again` are two
 // engines that have been asked nothing. The first is asked as a page that
 // waits for its world asks; the second as one drawing from the bank does,
 // which waits for nothing and so has its other reads in between.
@@ -143,8 +159,8 @@ export function modeOpening(ask, again, seed, request, settings, eyes = false) {
   ask("GET", "/runtime", "", seed);
   ask("POST", "/pace", JSON.stringify(settings), seed);
   ask("GET", "/machine-metrics", "", seed);
-  ask("GET", "/gene-program", "", seed);
   const opening = {
+    gene_program: ask("GET", "/gene-program", "", seed),
     state: ask("GET", "/state?painted=&viewer=baked&think=0&planet=1", "", seed),
     rules: ask("GET", "/rules", "", seed),
   };
@@ -152,8 +168,8 @@ export function modeOpening(ask, again, seed, request, settings, eyes = false) {
   if (eyes) again("POST", "/view", JSON.stringify({ player: view }), seed);
   again("POST", "/pace", JSON.stringify(settings), seed);
   again("GET", "/machine-metrics", "", seed);
-  again("GET", "/gene-program", "", seed);
   const second = {
+    gene_program: again("GET", "/gene-program", "", seed),
     state: again("GET", "/state?painted=&viewer=again&think=0&planet=1", "", seed),
     rules: again("GET", "/rules", "", seed),
   };
@@ -225,10 +241,13 @@ export function withSeams(state, grid) {
   }
 }
 
-// Raw uncompressed JSON of a world's opening answers, as `shim.js` reads it.
-function rawOpening(opening, grid) {
+// Raw uncompressed JSON of a world's opening answers, as `shim.js` reads it:
+// those of `names` (`answersRead`), and no others.
+export function rawOpening(opening, grid, names) {
   return Buffer.concat([
-    Buffer.from('{"state":'), withSeams(opening.state, grid), Buffer.from(',"rules":'), opening.rules, Buffer.from("}"),
+    ...["state", "rules", "gene_program"].filter((name) => names.includes(name)).flatMap((name, at) => [
+      Buffer.from(`${at ? "," : "{"}"${name}":`), name === "state" ? withSeams(opening.state, grid) : opening[name]]),
+    Buffer.from("}"),
   ]);
 }
 
@@ -305,6 +324,7 @@ async function main() {
   };
 
   const grid = globeGridOf(shim);
+  const names = answersRead(shim);
   const module = await WebAssembly.compile(fs.readFileSync(wasmPath));
 
   async function engine() {
@@ -334,6 +354,7 @@ async function main() {
   const seeds = {};
   let largest = 0;
   let sharedRules = null;
+  let sharedGeneProgram = null;
   const gzipAsync = promisify(zlib.gzip);
   const gzipJobs = [];
   const brotliJobs = [];
@@ -346,11 +367,11 @@ async function main() {
     ask("GET", "/runtime", "", seed);
     ask("POST", "/pace", JSON.stringify(settings), seed);
     ask("GET", "/machine-metrics", "", seed);
-    if (index === 0) ask("GET", "/gene-program", "", seed);
+    if (!sharedGeneProgram) sharedGeneProgram = ask("GET", "/gene-program", "", seed);
     const state = ask("GET", "/state?painted=&viewer=baked&think=0&planet=1", "", seed);
     if (!sharedRules) sharedRules = ask("GET", "/rules", "", seed);
     const checkList = index === 0
-      ? [["state", state], ["rules", sharedRules]]
+      ? [["state", state], ["rules", sharedRules], ["gene_program", sharedGeneProgram]]
       : [["state", state]];
     for (const [name, bytes] of checkList) {
       const parsed = JSON.parse(bytes.toString("utf8"));
@@ -358,7 +379,7 @@ async function main() {
         throw new Error(`seed ${seed}: the engine's ${name} answer is not a world (${bytes.toString("utf8").slice(0, 120)})`);
       }
     }
-    const raw = rawOpening({ state, rules: sharedRules }, grid);
+    const raw = rawOpening({ state, rules: sharedRules, gene_program: sharedGeneProgram }, grid, names);
     gzipJobs.push(gzipAsync(raw, { level: 9 }).then((packed) => {
       fs.writeFileSync(path.join(folder, `${seed}.json.gz`), packed);
       seeds[seed] = crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16);
@@ -401,7 +422,7 @@ async function main() {
         const again = await engine();
         const opening = modeOpening(
           ask, again, seed, request, { between_game_countdown_ms: settings.between_game_countdown_ms }, eyes);
-        const raw = rawOpening(opening, grid);
+        const raw = rawOpening(opening, grid, names);
         const entry = { preset: request, at: `${named}-`, seeds: {} };
         if (eyes) entry.view = opening.view;
         written[world] = entry;

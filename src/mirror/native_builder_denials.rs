@@ -14,6 +14,7 @@ pub enum BuilderWorkVerb {
     RemoveFeature,
     PlantForest,
     ClearContamination,
+    Repair,
 }
 
 impl BuilderWorkVerb {
@@ -23,6 +24,7 @@ impl BuilderWorkVerb {
             Self::RemoveFeature => "REMOVE_FEATURE",
             Self::PlantForest => "PLANT_FOREST",
             Self::ClearContamination => "CLEAR_CONTAMINATION",
+            Self::Repair => "REPAIR",
         }
     }
 
@@ -32,14 +34,16 @@ impl BuilderWorkVerb {
             Self::RemoveFeature => "cannot_REMOVE_FEATURE",
             Self::PlantForest => "cannot_PLANT_FOREST",
             Self::ClearContamination => "cannot_CLEAR_CONTAMINATION",
+            Self::Repair => "cannot_REPAIR",
         }
     }
 
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::HarvestResource,
         Self::RemoveFeature,
         Self::PlantForest,
         Self::ClearContamination,
+        Self::Repair,
     ];
 
     pub fn from_wire(verb: &str) -> Option<Self> {
@@ -164,5 +168,24 @@ mod tests {
         state.units[0].x += 1;
         state.units[0].moves = 1.0;
         assert!(before(&raw, start, &state).is_empty());
+    }
+
+    #[test]
+    fn cannot_repair_denial_is_attributed_to_the_standing_builder_and_tile() {
+        // Series 3 Game 5 (rhai5-ffa-20261227T140851Z-p3), Builder 7929887 on
+        // a drought-pillaged Farm at (11, 36) on t166.
+        let refused = r#"{"at":[11,36],"ctx":"agent","frame":0,"kind":"order_refused","max_moves":2,"moves":2,"turn":166,"unit":7929887,"unit_kind":"UNIT_BUILDER","verb":"REPAIR","why":"cannot_REPAIR","x":11,"y":36}"#;
+        let board = r#"{"kind":"state","turn":166,"frame":1,"units":[{"id":7929887,"kind":"UNIT_BUILDER","x":11,"y":36,"moves":2,"build_charges":3}]}"#;
+        let state: StateSnapshot = serde_json::from_str(board).unwrap();
+        let raw = format!("{refused}\n{board}\n");
+        let start = raw.find(board).unwrap();
+        assert_eq!(
+            before(&raw, start, &state),
+            BTreeSet::from([(7929887, (11, 36), BuilderWorkVerb::Repair)])
+        );
+        assert_eq!(
+            BuilderWorkVerb::from_wire("REPAIR"),
+            Some(BuilderWorkVerb::Repair)
+        );
     }
 }

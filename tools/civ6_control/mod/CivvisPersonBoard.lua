@@ -148,7 +148,8 @@ local function typeName(tableName, column, index)
 end
 
 -- A resource the seat can see, else nil. The engine's answer and the two
--- prerequisite columns both, as `visibleResourceName` in the agent has it.
+-- prerequisite columns both, as `visibleResourceName` in the agent has it: for
+-- Oil the engine's answer alone, since James Young shows it without Refining.
 -- Asked once per resource and look (`seat.resources`).
 function CivvisPersonBoard.resource(seat, player, plot)
 	local index = try(function() return plot:GetResourceType(); end, -1);
@@ -161,7 +162,7 @@ function CivvisPersonBoard.resource(seat, player, plot)
 			if row == nil or resources == nil or not resources:IsResourceVisible(row.Hash) then
 				return false;
 			end
-			if row.PrereqTech ~= nil then
+			if row.PrereqTech ~= nil and row.ResourceType ~= "RESOURCE_OIL" then
 				local tech = GameInfo.Technologies[row.PrereqTech];
 				if tech == nil or not player:GetTechs():HasTech(tech.Index) then return false; end
 			end
@@ -459,6 +460,24 @@ end
 
 -- ------------------------------------------------------------ publishing
 
+-- Dev Playtesting has the same observer standings as the test harness.
+-- install.py supplies just the two sets of readers in that install. This
+-- context has no agent, and a regular person's board has neither reader.
+do
+	local CivvisK = { readEra = try };
+	-- INSERT mirror totals
+	if CivvisK.mirrorStandings then
+		local function empireReaders(pid)
+			-- Returns the per-player reader and the table of suzerains.
+			-- INSERT public totals
+		end
+		function P.devStandings(pid)
+			local read, suzerains = empireReaders(pid);
+			return CivvisK.mirrorStandings(pid, PlayerManager.GetAliveMajorIDs(), nil, {}, read, suzerains);
+		end
+	end
+end
+
 -- Seconds, by the screen's clock (the one the cover and the watch stamp their
 -- records with: thousandths; `Automation.GetTime()` counts whole seconds, too
 -- coarse to say what a look cost); failing that, by this context's updates.
@@ -498,6 +517,8 @@ function CivvisPersonBoard.publish(pid, why)
 	if width <= 0 then return false; end
 	local state = P.state(pid, seat, player);
 	local mark = P.encode(state);
+	local rows = P.devStandings and try(function() return P.devStandings(pid); end, nil);
+	if rows then mark = mark .. P.encode(rows); end
 	if #plots == 0 and mark == seat.mark and seat.turn == turn then
 		if now - seat.wrote >= P.ALIVE then
 			seat.wrote = now;
@@ -527,6 +548,9 @@ function CivvisPersonBoard.publish(pid, why)
 	end
 	if whole then seat.swept = turn; end
 	state.turn, state.frame = turn, seat.frame;
+	if rows then
+		P.emit(run, "mirror_standings", { turn = turn, frame = seat.frame, local_player = pid, rows = rows });
+	end
 	P.emit(run, "state", state);
 	seat.mark, seat.wrote = mark, now;
 	P.emit(run, "person_board", {

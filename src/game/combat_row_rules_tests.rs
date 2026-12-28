@@ -169,7 +169,7 @@ fn an_air_strike_earns_experience_and_the_rewards_of_a_kill() {
 
 #[test]
 fn a_barbary_corsair_raids_without_spending_movement() {
-    for (kind, spent) in [("privateer", 3.0), ("barbary_corsair", 0.0)] {
+    for (kind, sails_on) in [("privateer", false), ("barbary_corsair", true)] {
         let (mut game, center, _) = controlled_game(512_008);
         let city = game.found_city_for(1, center, None);
         let target = *game.cities[&city]
@@ -192,7 +192,7 @@ fn a_barbary_corsair_raids_without_spending_movement() {
         };
         game.apply(0, &raid).unwrap();
         let left = game.units[&raider].moves_left;
-        assert_eq!(before - left, spent, "{kind}");
+        assert_eq!(left, if sails_on { before } else { 0.0 }, "{kind}");
         assert!(game.map.tiles[&target].pillaged);
     }
 }
@@ -250,8 +250,11 @@ fn an_encampment_wall_takes_what_a_city_wall_takes() {
     assert_eq!(share(&game, "swordsman", false), 0.15);
     assert_eq!(share(&game, "swordsman", true), 1.0);
     game.players[0].civ = "Byzantium".to_string();
-    assert_eq!(share(&game, "knight", false), 0.15, "not our faith");
+    // Basil founded no religion and the city follows none: the game takes the two
+    // for the same.
+    assert_eq!(share(&game, "knight", false), 1.0, "neither has a faith");
     game.players[0].religion = Some("ours".to_string());
+    assert_eq!(share(&game, "knight", false), 0.15, "not our faith");
     game.cities.get_mut(&city).unwrap().pop = 1;
     game.cities
         .get_mut(&city)

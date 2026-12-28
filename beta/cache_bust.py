@@ -214,7 +214,7 @@ ENGINE_PREFETCH = """<script data-engine-prefetch>
   const line = navigator.connection;
   if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
   const url = new URL("%(up)scivvis.wasm?v=%(version)s", location.href).href;
-  const parts = %(parts)s.map((part) => new URL("%(up)s" + part, location.href).href);
+  const parts = %(parts)s.map((part) => new URL(part, location.href).href);
   const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
   const keep = (key, value) => { try { localStorage.setItem(key, value); } catch (_) {} };
   let held = null;
@@ -262,9 +262,13 @@ def prefetch_engine(lane: pathlib.Path, wasm_version: str) -> int:
 
     Discovered, not listed: any `index.html` below the lane root is a page.
     The engine's address is the lane root's, as many directories up as the
-    page is deep. Returns how many pages carry it."""
+    page is deep. Each part is written with those directories in front of it:
+    what a page names is looked for from where the page is, by the checks of a
+    publish too (`check_pictures` in verify.py, held_versions.py), and a name
+    from the lane's root failed every publish of 2026-12-26. Returns how many
+    pages carry it."""
     carried = 0
-    parts = json.dumps(engine_parts(lane))
+    parts = engine_parts(lane)
     for page_path in sorted(lane.glob("*/**/index.html")):
         relative = page_path.relative_to(lane)
         if relative.parts[0] == "assets":
@@ -273,7 +277,8 @@ def prefetch_engine(lane: pathlib.Path, wasm_version: str) -> int:
         if "data-engine-prefetch" in text:
             continue
         up = "../" * (len(relative.parts) - 1)
-        snippet = ENGINE_PREFETCH % {"up": up, "version": wasm_version, "parts": parts}
+        snippet = ENGINE_PREFETCH % {"up": up, "version": wasm_version,
+                                     "parts": json.dumps([up + part for part in parts])}
         end = text.rfind("</body>")
         text = text[:end] + snippet + text[end:] if end != -1 else text + snippet
         page_path.write_text(text, encoding="utf-8")

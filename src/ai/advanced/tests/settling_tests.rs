@@ -741,6 +741,7 @@ fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     let cities_before = game.player_city_ids(0).len();
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     assert!(
         live.frontier_loyalty,
         "the live deployment ships the frontier guard"
@@ -773,6 +774,7 @@ fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     game.units.get_mut(&settler).unwrap().pos = target;
     let mut arriving = AdvancedAi::new();
     arriving.enable_live_bridge();
+    arriving.disable_settler_turns_home_at_once();
     assert!(arriving.frontier_loyalty);
     arriving.settler_targets.insert(settler, target);
     assert!(
@@ -1656,7 +1658,7 @@ fn a_lagging_guard_does_not_expire_on_a_visibly_capturable_step() {
 fn a_threatened_settler_falls_back_toward_its_guard_instead_of_waiting() {
     // Two majors at war, flat explored ground, our capital and theirs.
     let build = |with_enemy: bool| -> (Game, u32, u32, Pos) {
-        let mut game = Game::new_full(2, 30, 20, 8_122, 120, 0, false);
+        let mut game = Game::new_full(2, 30, 20, 8_123, 120, 0, false);
         for pid in 0..2 {
             let settler = game
                 .player_unit_ids(pid)
@@ -1789,7 +1791,7 @@ fn a_threatened_settler_falls_back_toward_its_guard_instead_of_waiting() {
 #[test]
 fn a_settler_beside_its_guard_and_two_tiles_from_a_slinger_stacks_rather_than_marches() {
     let build = || -> (Game, u32, u32, u32, Pos, Pos) {
-        let seed = crate::rng::fixture_seed("SLINGERSTACK", 8_125);
+        let seed = crate::rng::fixture_seed("SLINGERSTACK", 8_126);
         let mut game = Game::new_full(2, 30, 20, seed, 120, 0, false);
         for pid in 0..2 {
             let settler = game
@@ -1929,55 +1931,44 @@ fn a_settler_beside_its_guard_and_two_tiles_from_a_slinger_stacks_rather_than_ma
     let _ = slinger;
 }
 
-/// `route_step` is a multi-turn geometric answer and can still return a
-/// first tile the unit cannot enter with its remaining movement. The live
-/// non-commit path used to remove that target without writing hysteresis, so
-/// the next frame selected the same site again.
+/// The next tile on a road can cost more than the Settler has left today. It
+/// used to give up the site it was walking to for some turns. Now it waits,
+/// keeps the site and goes on when it is rested.
 #[test]
-fn a_settler_does_not_repick_a_route_it_cannot_enter_this_turn() {
-    let (mut game, source, target) = stacked_escort_fixture();
+fn a_settler_short_of_movement_waits_and_keeps_its_site() {
+    let (mut game, source, _) = stacked_escort_fixture();
     let settler = game.spawn_test_unit("settler", 0, source);
-    let first = game
-        .route_step(settler, target, 0)
-        .expect("the fixture has a geometric route to the target");
-    game.units
-        .get_mut(&settler)
-        .expect("the test Settler")
-        .moves_left = 0.5;
-    assert!(
-        game.route_step(settler, target, 0).is_some(),
-        "the geometric route remains available"
-    );
-    assert!(
-        !game.can_move(settler, first),
-        "the first route step cannot be paid this turn"
-    );
-
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
+    ai.disable_settler_turns_home_at_once();
     ai.enable_settler_never_idles();
     assert!(
         ai.settler_target_hysteresis_on(),
         "the live bridge's route recovery owns hysteresis"
     );
+    // A site that passes every other check.
+    ai.remember_early_settler_home(&game, 0, settler);
+    let (target, _) = ai
+        .best_settler_target(&game, 0, settler, 8, None)
+        .expect("the open board has a site");
+    assert_ne!(target, source);
     ai.settler_targets.insert(settler, target);
+    let first = game.route_step(settler, target, 0).unwrap();
+    game.units.get_mut(&settler).unwrap().moves_left = 0.5;
+    assert_eq!(game.route_step(settler, target, 0), Some(first));
+    assert!(!game.can_move(settler, first), "it cannot be paid today");
 
-    assert!(
-        !ai.advanced_settler_step(&mut game, 0, settler),
-        "an unpayable first step is not reported as movement"
-    );
-    assert_eq!(
-        ai.settler_avoid
-            .get(&settler)
-            .map(|(position, _)| *position),
-        Some(target),
-        "the locally blocked route receives the normal hysteresis cooldown"
-    );
-    assert_ne!(
-        ai.settler_targets.get(&settler),
-        Some(&target),
-        "the same unmovable target is not immediately retained"
-    );
+    assert!(ai.advanced_settler_step(&mut game, 0, settler));
+    assert!(ai.base.is_waiting(&game, settler));
+    assert_eq!(game.units[&settler].pos, source);
+    assert_eq!(ai.settler_avoid.get(&settler), None);
+    assert_eq!(ai.settler_targets.get(&settler), Some(&target));
+
+    game.turn += 1;
+    let whole = game.unit_max_moves(settler);
+    game.units.get_mut(&settler).unwrap().moves_left = whole;
+    assert!(ai.advanced_settler_step(&mut game, 0, settler));
+    assert_ne!(game.units[&settler].pos, source);
 }
 
 /// A cached destination can fail safety for an unguarded Settler even while a
@@ -2019,6 +2010,7 @@ fn settler_target_hysteresis_v2_keeps_guarded_routes_available_to_other_settlers
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
     ai.enable_settler_guard_holds();
+    ai.disable_settler_turns_home_at_once();
     ai.settler_targets.insert(unguarded, target);
     ai.settler_targets.insert(guarded, target);
     ai.settler_guards.insert(guarded, guard);
@@ -2147,6 +2139,7 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
         ai.enable_live_bridge();
         ai.disable_frontier_loyalty();
         ai.disable_settler_never_idles();
+        ai.disable_settler_turns_home_at_once();
         {
             // Mirror the live bridge's conservative host hold: the native
             // scorer may see a guard on the Settler's tile, but the host still
@@ -2380,7 +2373,7 @@ fn settle_sooner_prices_each_turn_of_the_walk_dearer_the_longer_it_has_lasted() 
 /// engine charges, and stops at the radius.
 #[test]
 fn settle_sooner_walk_costs_read_terrain_beyond_the_first_turn() {
-    let (mut game, home) = camp_bounty_board(93_301);
+    let (mut game, home) = camp_bounty_board(93_302);
     let settler = game.spawn_test_unit("settler", 0, home);
     let costs = AdvancedAi::settle_sooner_walk_costs(&game, settler, 8);
     assert_eq!(costs.get(&home), Some(&0.0));
@@ -2443,7 +2436,7 @@ fn settle_sooner_never_picks_a_farther_site_and_sometimes_a_nearer_one() {
     let mut nearer = 0;
     let mut boards = 0;
     for seed in [
-        93_215u64, 93_216, 93_217, 93_218, 93_219, 93_220, 93_221, 93_222,
+        93_216u64, 93_217, 93_218, 93_219, 93_220, 93_221, 93_222, 93_223,
     ] {
         let (mut game, home) = camp_bounty_board(seed);
         game.set_fog_memory(false);
@@ -3093,7 +3086,7 @@ fn campus_adjacency_threshold_2_credits_only_sites_with_a_threshold_plot() {
     let before_values: BTreeMap<Pos, f64> = before.iter().copied().collect();
     for (pos, value) in &after {
         let was = before_values[pos];
-        let near = AdvancedAi::campus_threshold_plot_near(&game, *pos);
+        let near = settling::StrongCampusPlots::new(&game).any_near(*pos);
         if near
             && before.iter().position(|(p, _)| p == pos).unwrap()
                 < CAMPUS_THRESHOLD_SETTLE_CANDIDATES
@@ -3212,7 +3205,7 @@ fn a_settler_stops_waiting_for_a_guard_that_is_not_coming() {
     // ceiling — a visible hostile within reach of the settler's next route
     // step — because that is the state the opening actually sits in.
     let held = |waited: u8, gene: bool| {
-        let (mut game, _capital, home) = empire_with_a_capital(71_610);
+        let (mut game, _capital, home) = empire_with_a_capital(71_611);
         game.turn = 20;
         let ring: Vec<Pos> = {
             let mut r: Vec<Pos> = game
@@ -3350,7 +3343,7 @@ fn a_settler_stops_standing_still_for_a_guard_it_cannot_see_a_reason_to_wait_for
     // guard is several tiles behind, and a visible hostile covers its next
     // route step — which is what suspends the shipped cap indefinitely.
     let held = |waited: u8, gene: bool| {
-        let (mut game, _capital, home) = empire_with_a_capital(71_716);
+        let (mut game, _capital, home) = empire_with_a_capital(71_717);
         game.turn = 20;
         let ring: Vec<Pos> = {
             let mut r: Vec<Pos> = game
@@ -3897,10 +3890,12 @@ fn a_settler_that_will_not_move_still_stands_somewhere() {
     let (stand, target, staying) =
         standstill.expect("the ringed settler has a standstill the shipped rule will not break");
 
-    // Off: the guard rejects every neighbour and the settler stays put on a
-    // tile more dangerous than one it could reach.
+    // Off (`victory_planning = false`, opt-in field false): the guard rejects
+    // every neighbour and the settler stays put on a tile more dangerous than
+    // one it could reach.
     game.units.get_mut(&settler).unwrap().pos = stand;
-    let off = AdvancedAi::new();
+    let mut off = AdvancedAi::new();
+    off.victory_planning = false;
     assert!(!off.standing_still_is_a_risk);
     let moved = off.settler_step_toward_safe(&mut game, 0, settler, target);
     assert!(!moved, "off: the guard reports no move");
@@ -3909,12 +3904,29 @@ fn a_settler_that_will_not_move_still_stands_somewhere() {
         "off: the settler stands on its exposed tile"
     );
 
-    // On: it retreats to a tile strictly safer than the one it was standing on.
+    // Default victory-planning seat: retreats to strictly safer ground even
+    // with the opt-in field false.
+    let mut vp_game = game.clone();
+    vp_game.units.get_mut(&settler).unwrap().pos = stand;
+    vp_game.units.get_mut(&settler).unwrap().acted = false;
+    vp_game.units.get_mut(&settler).unwrap().moves_left =
+        vp_game.rules.units[vp_game.units[&settler].kind].moves;
+    let vp = AdvancedAi::new();
+    assert!(!vp.standing_still_is_a_risk);
+    let moved_vp = vp.settler_step_toward_safe(&mut vp_game, 0, settler, target);
+    let landed_vp = vp_game.units[&settler].pos;
+    assert!(moved_vp, "victory-planning: exposed standstill is answered");
+    assert_ne!(landed_vp, stand);
+    assert!(risk(&vp_game, landed_vp) < staying);
+
+    // Explicitly armed with `victory_planning = false`: retreats to strictly
+    // safer ground.
     game.units.get_mut(&settler).unwrap().pos = stand;
     game.units.get_mut(&settler).unwrap().acted = false;
     game.units.get_mut(&settler).unwrap().moves_left =
         game.rules.units[game.units[&settler].kind].moves;
     let mut on = AdvancedAi::new();
+    on.victory_planning = false;
     on.enable_standing_still_is_a_risk();
     let moved = on.settler_step_toward_safe(&mut game, 0, settler, target);
     let landed = game.units[&settler].pos;

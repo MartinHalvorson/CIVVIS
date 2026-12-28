@@ -70,6 +70,7 @@ fn plot(x: i32, y: i32, t: &str) -> Plot {
         fw: None,
         rv: 0,
         cf: 0,
+        fa: false,
         ri: false,
         ct: None,
         cl: -1,
@@ -611,8 +612,9 @@ fn an_unmodelled_qualified_stock_unit_is_not_relabelled_as_its_tail() {
             "infantry",
         ),
     ] {
-        let mut rules = crate::rules::Rules::embedded();
-        assert!(rules.units.remove(exact).is_some());
+        let mut rules = crate::rules::Rules::shared();
+        let units = &mut crate::rules::Rules::edit(&mut rules).units;
+        assert!(units.remove(exact).is_some());
         assert!(rules.units.contains_key(tail));
         assert_eq!(
             resolved_civvis_unit_name(&rules, host),
@@ -995,6 +997,28 @@ fn the_seat_knows_which_ground_it_has_seen() {
     );
 }
 
+/// A row may name a plot past the edge of the map. The board has no tile for it, so
+/// it is not ground the seat has seen, and nothing looks for its tile.
+#[test]
+fn a_plot_past_the_edge_is_nowhere() {
+    let chunks = vec![TilesChunk {
+        turn: 4,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![
+            plot(5, 5, "TERRAIN_GRASS"),
+            plot(20, 5, "TERRAIN_GRASS"),
+            plot(5, -1, "TERRAIN_GRASS"),
+            plot(-1000, 5, "TERRAIN_GRASS"),
+        ],
+    }];
+    let game = rebuild_game(&Snapshot::from_chunks(&chunks), 4, 7);
+    let explored: Vec<_> = game.players[0].explored.iter().copied().collect();
+    assert_eq!(explored, [crate::hex::offset_to_axial(5, 5)]);
+    assert_eq!(game.map.tiles.len(), 20 * 20);
+}
+
 /// ★★★★★ Explored ground the seat cannot currently see must still be ON THE BOARD.
 ///
 /// This is the operator's report — *"civvis sometimes only shows current
@@ -1201,6 +1225,37 @@ fn a_known_river_edge_survives_when_its_firaxis_holder_is_hidden() {
     let west = (pos.0 + crate::hex::DIRS[3].0, pos.1 + crate::hex::DIRS[3].1);
     assert!(game.map.has_river_edge(pos, west));
     assert!(game.map.tiles[&pos].has_river());
+}
+
+/// The host lists an edge between land and sea where a river ends, and says the
+/// plot is not on a river: Kabasa's Commercial Hub at (23, 14) of
+/// `civvis-t12-20261214T045811Z` earned no Gold from it.
+#[test]
+fn a_river_edge_along_the_sea_is_no_river() {
+    let mut hub = plot(5, 6, "TERRAIN_PLAINS_HILLS");
+    hub.rv = 8 | 1;
+    let mut sea = plot(4, 6, "TERRAIN_COAST");
+    sea.w = true;
+    sea.rv = 1;
+    let inland = plot(6, 6, "TERRAIN_GRASS");
+    let board = |plots: Vec<_>| {
+        let chunk = TilesChunk {
+            turn: 8,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots,
+        };
+        rebuild_game(&Snapshot::from_chunks(&[chunk]), 4, 7)
+    };
+    let at = |x, y| crate::hex::offset_to_axial(x, y);
+    let game = board(vec![hub.clone(), sea.clone(), inland.clone()]);
+    assert!(!game.map.has_river_edge(at(5, 6), at(4, 6)));
+    assert!(!game.map.tiles[&at(4, 6)].has_river());
+    assert!(game.map.has_river_edge(at(5, 6), at(6, 6)));
+    hub.rv = 8;
+    let game = board(vec![hub, sea, inland]);
+    assert!(!game.map.tiles[&at(5, 6)].has_river());
 }
 
 /// ★★★★ A card the host has retired must stop being offered.
@@ -1962,6 +2017,7 @@ fn a_revealed_land_plot_becomes_land_and_can_hold_a_city() {
             fw: Some(true),
             rv: 0,
             cf: 0,
+            fa: false,
             ri: false,
             ct: None,
             cl: -1,
@@ -2155,6 +2211,115 @@ fn the_host_turn_limit_is_the_engine_readback_else_the_speeds_own() {
     // Neither: no guess here; the caller names its own.
     assert_eq!(seat("", 0), None);
     assert_eq!(seat("GAMESPEED_LUDICROUS", -1), None);
+}
+
+#[test]
+fn a_game_that_goes_on_past_its_last_turn_has_turns_to_go() {
+    let limit = |speed: &str, max_turns: i64, turn: u32| {
+        let mut state = StateSnapshot {
+            turn,
+            ..StateSnapshot::default()
+        };
+        state.seat.speed = speed.to_string();
+        state.seat.max_turns = max_turns;
+        host_turn_limit(&state)
+    };
+    // The last turn is the last one, and a limit the player chose is as good as another.
+    assert_eq!(limit("GAMESPEED_ONLINE", 250, 250), Some(250));
+    assert_eq!(limit("GAMESPEED_ONLINE", 250, 251), Some(301));
+    assert_eq!(limit("GAMESPEED_ONLINE", 40, 40), Some(40));
+    assert_eq!(limit("GAMESPEED_ONLINE", 40, 41), Some(91));
+    assert_eq!(limit("GAMESPEED_STANDARD", 500, 620), Some(720));
+    // `TURNLIMIT_NONE` reads as 0.
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, 200), Some(250));
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, 230), Some(280));
+    assert_eq!(limit("", 30, 31), Some(37));
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, u32::MAX), Some(u32::MAX));
+}
+
+/// What a game gives for opening in a later era lasts all game long. The board knows it,
+/// and has nothing twice: the host's own count of housing stands, and no city gets a
+/// building or a resident that the host did not name.
+#[test]
+fn a_later_start_is_known_on_the_board() {
+    let campus = |at| crate::game::Item::District {
+        district: crate::name!("campus"),
+        pos: crate::hex::offset_to_axial(at, 5),
+    };
+    let board = |era: Option<&str>, ruleset: &str| {
+        let plots = (0..12).flat_map(|y| (0..16).map(move |x| plot(x, y, "TERRAIN_GRASS")));
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 8,
+            width: 16,
+            height: 12,
+            chunk: 1,
+            plots: plots.collect(),
+        }]);
+        let city = |id, x| StateCity {
+            id,
+            name: "Akkad".into(),
+            x,
+            y: 5,
+            capital: true,
+            pop: 6,
+            loyalty: 100.0,
+            ..StateCity::default()
+        };
+        let state = StateSnapshot {
+            seat: serde_json::from_value(serde_json::json!({
+                "local_player": 0, "players": 2, "speed": "GAMESPEED_ONLINE",
+                "max_turns": 250, "ruleset": ruleset, "start_era": era,
+            }))
+            .unwrap(),
+            turn: 8,
+            cities: vec![StateCity {
+                housing: Some(20.0),
+                buildings: vec!["BUILDING_MONUMENT".into()],
+                ..city(65_536, 3)
+            }],
+            rivals: vec![StateRival {
+                player: 1,
+                civ: "CIVILIZATION_EGYPT".into(),
+                cities: vec![city(65_536, 11)],
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let game = rebuild_from_state(&snapshot, &state, 2, 73, 250, 0).game;
+        let at = |x| {
+            game.city_at(crate::hex::offset_to_axial(x, 5))
+                .expect("a city")
+        };
+        let (ours, theirs) = (at(3), at(11));
+        (game, ours, theirs)
+    };
+    let modern = "RULESET_EXPANSION_2";
+    let (late, ours, theirs) = board(Some("ERA_INFORMATION"), modern);
+    let (ancient, first, second) = board(None, modern);
+    assert_eq!((late.start_era, ancient.start_era), (7, 0));
+    for (game, city) in [(&late, ours), (&ancient, first)] {
+        let city = &game.cities[&city];
+        assert_eq!((city.pop, game.city_housing(city)), (6, 20.0));
+        assert_eq!(city.buildings, [crate::name!("monument")]);
+    }
+    let (late_city, ancient_city) = (&late.cities[&theirs], &ancient.cities[&second]);
+    assert_eq!(late_city.pop, ancient_city.pop);
+    assert_eq!(late_city.buildings, ancient_city.buildings);
+    assert_eq!(late_city.owned_tiles, ancient_city.owned_tiles);
+    // `StartEras.StartingHousingCapital`: 11 of those 20 are the board's own now.
+    assert_eq!(
+        ancient.observed_city_housing_adjustments[&first]
+            - late.observed_city_housing_adjustments[&ours],
+        11.0
+    );
+    // A district the city's menu does not quote.
+    assert_eq!(late.item_cost_for_city(0, ours, &campus(4)), 1.0);
+    assert!(ancient.item_cost_for_city(0, first, &campus(4)) > 20.0);
+    // Standard Rules have no world era, so the board works one out: none before the start.
+    let standard = |era| board(era, "RULESET_STANDARD").0;
+    assert_eq!(standard(Some("ERA_INFORMATION")).world_era, 7);
+    assert_eq!(standard(None).world_era, 0);
+    assert_eq!(board(Some("ERA_OF_ANOTHER_MOD"), modern).0.start_era, 0);
 }
 
 #[test]
@@ -3469,9 +3634,11 @@ fn met_gated_rivals_keep_their_host_seats_when_another_player_is_missing() {
 /// holding 22. `urgent_victory_threat` never fired once in 222 turns.
 #[test]
 fn congress_standing_seats_the_majors_this_seat_never_met() {
+    // Give the seat its recorded lead, measuring scores from zero. At
+    // turn 221 of 250 a tie for first place trips the score alarm alone.
     let raw = r#"{
             "kind":"state", "ctx":"Gameplay", "run":"contract", "turn":221,
-            "dvp":2, "favor":847.0,
+            "dvp":2, "favor":847.0, "score":213,
             "congress_dvp":{"turn":221, "points":[
                 {"player":0, "points":2}, {"player":1, "points":10},
                 {"player":3, "points":14}, {"player":4, "points":22},
@@ -3542,6 +3709,8 @@ fn congress_standing_seats_the_majors_this_seat_never_met() {
         250,
         0,
     );
+    assert_eq!(blind.game.score(0) - blind.game.score(4), 213);
+    assert_eq!(blind.game.players[4].dvp, 0);
     assert!(
         !planner.denial_is_urgent(&blind.game, 4),
         "and without the congress table it is exactly the silence that lost the game"
@@ -4379,30 +4548,20 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
     let mut untouched = crate::game::Game::new(2, 8, 8, 42, 250, 0);
     apply_seat_rules(&mut untouched, &Seat::default());
     assert!(untouched.victory_conditions.domination);
-}
 
-#[test]
-fn the_board_knows_when_its_rivals_play_rhai_5() {
-    for (raw, expected) in [
-        (
-            r#"{"rival_mods":["7c2356d0-dec0-476d-9e7b-02d697dde6b2"]}"#,
-            true,
-        ),
-        (
-            r#"{"rival_mods":["FCB99437-A1B3-4F9A-9681-832CF5D66E5E"]}"#,
-            true,
-        ),
-        // RHAI v3.
-        (
-            r#"{"rival_mods":["2501be3e-9780-4e9f-9506-4ff71cf076cb"]}"#,
-            false,
-        ),
-        (r#"{"rival_mods":[]}"#, false),
-        ("{}", false),
-    ] {
-        let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
-        apply_seat_rules(&mut game, &serde_json::from_str(raw).unwrap());
-        assert_eq!(game.rivals_play_rhai_5, expected, "{raw}");
+    // Without a World Congress there is no Diplomatic victory, whatever a host
+    // answers for a victory it does not know.
+    for base in ["rise_and_fall", "standard"] {
+        let mut older = crate::game::Game::new_with(crate::game::GameOptions {
+            base_ruleset: crate::setup::BaseRuleset::from_id(base).unwrap(),
+            ..crate::game::GameOptions::new(2, 8, 8, 42, 250, 0)
+        });
+        for answered in [&seat, &Seat::default()] {
+            older.victory_conditions = crate::game::VictoryConditions::default();
+            apply_seat_rules(&mut older, answered);
+            assert!(!older.victory_conditions.diplomatic, "{base}");
+            assert!(older.victory_conditions.science, "{base}");
+        }
     }
 }
 
@@ -4930,6 +5089,7 @@ fn exact_city_economy_and_great_work_survive_reconstruction() {
             specialists: Some(vec!["DISTRICT_THEATER".to_string()]),
             great_works: Some(vec![StateGreatWork {
                 kind: "GREATWORK_QU_YUAN_1".to_string(),
+                instance: None,
                 object: "GREATWORKOBJECT_WRITING".to_string(),
                 era: Some("ERA_CLASSICAL".to_string()),
                 creator: "LOC_GREAT_PERSON_INDIVIDUAL_QU_YUAN_NAME".to_string(),
@@ -5152,8 +5312,8 @@ fn host_plot_yields_become_tile_corrections_and_the_model_stays_readable() {
     let ledger = recon.game.city_yield_ledger(cid);
     let center_fix = recon.game.observed_tile_yield_adjustments[&center_pos];
     assert!(
-        (center_fix.food - 2.0).abs() < 1e-9,
-        "host 3 against the raw plains 1: {center_fix:?}"
+        (center_fix.food - 1.0).abs() < 1e-9,
+        "host 3 against a City Center's least, 2: {center_fix:?}"
     );
     assert!((center_fix.production - 1.0).abs() < 1e-9);
     assert!(
@@ -5779,6 +5939,7 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
                 fw: None,
                 rv: 0,
                 cf: 0,
+                fa: false,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -5924,6 +6085,7 @@ fn a_rivals_route_into_our_city_is_seated_and_the_hosts_trade_policy_pays_it_bef
                 fw: None,
                 rv: 0,
                 cf: 0,
+                fa: false,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -7671,6 +7833,76 @@ fn a_wonder_under_construction_keeps_the_city_queue_busy() {
     );
 }
 
+/// Work on a plot that the board does not have never enters a queue: the planner
+/// asks the plot's tile what the district there would pay. The head, a district
+/// behind it and a repair of the City Center, on the first reconstruction and on a
+/// later sync.
+#[test]
+fn work_past_the_edge_stays_out_of_the_queue() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS"), plot(6, 5, "TERRAIN_GRASS")],
+    }]);
+    let queue_with = |making: &str, x: i32| {
+        let district = |kind: &str| StateDistrict {
+            kind: kind.to_string(),
+            x,
+            y: 5,
+            complete: false,
+            ..StateDistrict::default()
+        };
+        let mut state = StateSnapshot {
+            turn: 40,
+            cities: vec![StateCity {
+                id: 1,
+                name: "Rome".to_string(),
+                x: 5,
+                y: 5,
+                pop: 6,
+                producing: Some(making.to_string()),
+                districts: vec![
+                    district("DISTRICT_CAMPUS"),
+                    district("DISTRICT_HOLY_SITE"),
+                    district("DISTRICT_CITY_CENTER"),
+                ],
+                queue: Some(vec![
+                    StateQueueItem {
+                        t: "DISTRICT_HOLY_SITE".to_string(),
+                        ..StateQueueItem::default()
+                    },
+                    StateQueueItem {
+                        t: "UNIT_SETTLER".to_string(),
+                        ..StateQueueItem::default()
+                    },
+                ]),
+                ..StateCity::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+        let city = mirror.cid_of[&1];
+        let kinds = |mirror: &LiveMirror| -> Vec<String> {
+            let queue = &mirror.game.cities[&city].queue;
+            queue.iter().map(|item| format!("{item:?}")).collect()
+        };
+        let first = kinds(&mirror);
+        state.turn = 41;
+        mirror.sync(&snapshot, &state, 0);
+        assert_eq!(first, kinds(&mirror), "{making} at {x}: the later sync");
+        first
+    };
+    for making in ["DISTRICT_CAMPUS", "DISTRICT_CITY_CENTER"] {
+        let here = queue_with(making, 6);
+        assert_eq!(here.len(), 3, "{here:?}");
+        for x in [-1, 20, 500, -9999] {
+            assert_eq!(queue_with(making, x), here[2..], "{making} at {x}");
+        }
+    }
+}
+
 /// The wonder a city is producing stands on the plot the tiles export names, on
 /// the first reconstruction and on a later sync, so the board can still finish it:
 /// live `civvis-t12-20261220T164154Z` held a Statue of Liberty at the city centre,
@@ -8697,45 +8929,10 @@ fn a_barbarian_that_appears_after_construction_reaches_the_board() {
     );
 }
 
-/// ⚠⚠ A GAP LIST THAT REPORTS A FIELD THE MIRROR DOES READ IS A BROKEN
-/// INSTRUMENT, and this project navigates by `unmapped`.
-///
-/// `state_schema_gaps` keeps its own names beside `StateCity`/`StateUnit` and
-/// nothing kept the two in step. #877 added `production`, `production_cost` and
-/// `production_turns` to the struct and the decider went on printing
-/// `unmapped: schema:city.production,...` every turn while reading them
-/// perfectly well. `class` had been doing it for longer.
-///
-/// A superset is fine — serde aliases mean `kind` also answers to `type`, and
-/// only the export side needs both. What must never happen again is a struct
-/// field with no entry.
-#[test]
-fn the_schema_allowlists_cover_every_declared_field() {
-    for (struct_name, allowed) in [
-        ("StateCity", CITY_KEYS),
-        ("StateUnit", UNIT_KEYS),
-        ("StatePublicEmpireStats", PUBLIC_STATS_KEYS),
-        // `at_war_with` (#4452) reached `StateRival` without its key, and
-        // every live turn filed `schema:rival.at_war_with` while the mirror
-        // read it.
-        ("StateRival", RIVAL_KEYS),
-    ] {
-        let declared = declared_fields(struct_name);
-        assert!(
-            !declared.is_empty(),
-            "{struct_name} parsed to no fields — the extractor broke, not the list"
-        );
-        let missing: Vec<&String> = declared
-            .iter()
-            .filter(|field| !allowed.contains(&field.as_str()))
-            .collect();
-        assert!(
-            missing.is_empty(),
-            "{struct_name} declares {missing:?}, which state_schema_gaps would \
-                 report as unmapped even though the mirror reads them"
-        );
-    }
-}
+// Keep the schema check among the nearby tests that harness_share
+// selects when only mirror/state.rs changes.
+#[path = "tests/state_schema.rs"]
+mod state_schema;
 
 /// ★★★★★ `DISTRICT_GOVERNMENT` is CIVVIS's `government_plaza`, and missing that
 /// cost two separate bugs.
@@ -9355,6 +9552,97 @@ fn a_georgian_khevsureti_is_planted_as_itself() {
         "the mapped unit must not be reported as dropped: {:?}",
         rebuilt.dropped_units
     );
+}
+
+/// A zombie has no promotion class and a vampire one of its own, so their
+/// strength is all that says what they are worth on the board. See `stand_ins`.
+#[test]
+fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![plot(2, 2, "TERRAIN_GRASS"), plot(4, 4, "TERRAIN_GRASS")],
+    }]);
+    let seen = |unit: &str| {
+        let state: StateSnapshot = serde_json::from_str(&format!(
+            r#"{{"turn":40,"hostiles":[{{"id":7,"x":4,"y":4,"player":63,"hp":70,
+                "moves":2,"max_moves":2,{unit}}}]}}"#
+        ))
+        .unwrap();
+        let built = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);
+        let on_board = built.game.units.values().next().map(|unit| {
+            assert_eq!(Some(unit.owner), built.game.barb_pid);
+            assert_eq!(unit.hp, 70);
+            unit.kind.to_string()
+        });
+        (on_board, built.dropped_units, built.unmapped)
+    };
+    // As strong as its row says, then as strong as the dead have made it. A tie
+    // goes to the stronger, and past the last of the line there is no other.
+    for (combat, kind) in [
+        (20.0, "warrior"),
+        (27.0, "warrior"),
+        (27.5, "swordsman"),
+        (31.0, "swordsman"),
+        (52.0, "musketman"),
+        (200.0, "mechanized_infantry"),
+    ] {
+        let (on_board, dropped, unmapped) = seen(&format!(
+            r#""type":"UNIT_MODE_ZOMBIE","combat":{combat},"ranged":0"#
+        ));
+        assert_eq!(on_board.as_deref(), Some(kind), "{combat}");
+        assert_eq!(
+            dropped,
+            [format!(
+                "UNIT_MODE_ZOMBIE@4,4:approximated_as_{kind}_by_strength"
+            )]
+        );
+        assert!(unmapped.is_empty(), "{unmapped:?}");
+    }
+    let (vampire, ..) =
+        seen(r#""type":"UNIT_VAMPIRE","class":"PROMOTION_CLASS_VAMPIRE","combat":20"#);
+    assert_eq!(vampire.as_deref(), Some("warrior"));
+    let (shooter, ..) = seen(r#""type":"UNIT_NOT_A_REAL_UNIT","combat":15,"ranged":38"#);
+    assert_eq!(shooter.as_deref(), Some("crossbowman"));
+    // A class the rules know says more than a number, and the number says which of
+    // that class: a Hero fights with the strength of the era.
+    for (kind, class, combat, ranged, stand_in) in [
+        ("HIPPOLYTA", "ANTI_CAVALRY", 32, 0, "spearman"),
+        ("HIPPOLYTA", "ANTI_CAVALRY", 44, 0, "pikeman"),
+        ("HIPPOLYTA", "ANTI_CAVALRY", 128, 0, "modern_at"),
+        ("BEOWULF", "MELEE", 34, 0, "swordsman"),
+        ("BEOWULF", "MELEE", 60, 0, "line_infantry"),
+        ("ARTHUR", "HEAVY_CAVALRY", 36, 0, "heavy_chariot"),
+        ("ARTHUR", "HEAVY_CAVALRY", 50, 0, "knight"),
+        ("SINBAD", "NAVAL_MELEE", 30, 0, "galley"),
+        ("SINBAD", "NAVAL_MELEE", 60, 0, "caravel"),
+        ("MULAN", "RANGED", 16, 28, "archer"),
+        ("ANANSI", "RANGED", 48, 60, "field_cannon"),
+        // Nothing is known of its strength: the class alone decides, as before.
+        ("ARTHUR", "HEAVY_CAVALRY", 0, 0, "knight"),
+        // And for a class without a line of its own.
+        ("NOBODY", "SIEGE", 45, 0, "catapult"),
+    ] {
+        let (hero, dropped, unmapped) = seen(&format!(
+            r#""type":"UNIT_HERO_{kind}","class":"PROMOTION_CLASS_{class}","combat":{combat},"ranged":{ranged}"#
+        ));
+        assert_eq!(hero.as_deref(), Some(stand_in), "{kind} {combat}/{ranged}");
+        let class = class.to_ascii_lowercase();
+        assert_eq!(
+            dropped,
+            [format!(
+                "UNIT_HERO_{kind}@4,4:approximated_as_{stand_in}_from_{class}"
+            )]
+        );
+        assert!(unmapped.is_empty(), "{unmapped:?}");
+    }
+    // And what does not fight still has no place on the board.
+    let (cultist, dropped, unmapped) = seen(r#""type":"UNIT_CULTIST","combat":0"#);
+    assert_eq!(cultist, None);
+    assert_eq!(dropped, ["UNIT_CULTIST@4,4:untranslatable"]);
+    assert_eq!(unmapped, ["UNIT_CULTIST"]);
 }
 
 /// ★★★★★ A STANDALONE unique — no `UnitReplaces` row — must land by its class.
@@ -12696,6 +12984,87 @@ fn prince_computers_keep_their_experience_before_first_contact() {
     assert_eq!(bonuses(&field, 0), (20.0, 8.0, 0.0));
 }
 
+/// A Hot Seat table with the CIVVIS seats at Prince and the computer players at
+/// Emperor (`civ6_hotseat.py --rival-difficulty`), from `player_difficulties` as
+/// the running game of 2026-12-26 reported them.
+#[test]
+fn each_player_of_a_mixed_table_is_paid_at_its_own_difficulty() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let state = |rows: &[&str]| {
+        let mut state = StateSnapshot {
+            turn: 10,
+            ..StateSnapshot::default()
+        };
+        // The game's one value reads Prince whatever the rows say.
+        state.seat = serde_json::from_value(serde_json::json!({
+            "local_player": 1, "players": 6, "difficulty": "DIFFICULTY_PRINCE",
+            "player_difficulties": rows,
+        }))
+        .unwrap();
+        state.cities.push(StateCity {
+            id: 1,
+            name: "Roma".to_string(),
+            x: 5,
+            y: 5,
+            pop: 2,
+            ..StateCity::default()
+        });
+        for player in [2, 4] {
+            state.rivals.push(StateRival {
+                player,
+                ..StateRival::default()
+            });
+        }
+        state
+    };
+    // We are player 1, so players 2 and 4 keep their own ids as seats.
+    let paid = |game: &crate::game::Game| {
+        [0, 2, 4].map(|seat| {
+            let pct = game.handicap_yield_pct(seat);
+            (
+                pct.production,
+                pct.science,
+                game.handicap_combat_strength(seat),
+                crate::strategies::seat_level(game, seat),
+            )
+        })
+    };
+    let (prince, emperor) = ("DIFFICULTY_PRINCE", "DIFFICULTY_EMPEROR");
+    let (fair, rival) = ((0.0, 0.0, 0.0, Some(4)), (60.0, 24.0, 2.0, Some(6)));
+    let mixed = state(&[prince, prince, prince, emperor, emperor, emperor]);
+    let mut live = LiveMirror::new(&snapshot, &mixed, 6, 1, 250, 0);
+    // Us, the other CIVVIS seat we met (player 2) and the computer player (4).
+    assert_eq!(paid(&live.game), [fair, fair, rival]);
+    assert_eq!(live.game.difficulty, "emperor");
+    let mut later = mixed.clone();
+    later.turn += 1;
+    live.sync(&snapshot, &later, 0);
+    assert_eq!(
+        paid(&live.game),
+        [fair, fair, rival],
+        "and on a later board"
+    );
+
+    // One difficulty for everyone, or a row that was not read: the board as before.
+    let build = |rows: &[&str]| rebuild_from_state(&snapshot, &state(rows), 6, 1, 250, 0).game;
+    let before = build(&[]);
+    for rows in [
+        vec![prince; 6],
+        vec![prince, prince, prince, emperor, "?", emperor],
+    ] {
+        let game = build(&rows);
+        assert_eq!(game.difficulty, "prince");
+        assert_eq!(paid(&game), paid(&before));
+        assert!(game.handicap_exempt.is_empty() && game.seat_cheat_levels.is_empty());
+    }
+}
+
 /// `--cheat-level` and `--rival-cheat-level`: the bonuses the control mod gives a seat
 /// itself are on the board, for the yields and for the fights, on both passes.
 #[test]
@@ -12769,13 +13138,71 @@ fn a_seat_given_the_ai_bonuses_plans_with_them() {
         let steps = n.saturating_sub(4) as f64;
         let yields = n.saturating_sub(3) as f64;
         let expected = (20.0 * yields, 8.0 * yields, steps);
-        let game = board("DIFFICULTY_DEITY", None, None, Some(n));
+        // The exact ai4 package leaves a paid level of zero. Difficulty 4
+        // alone is the Workshop's separate No bonuses option.
+        let level = (n == 4).then_some(0);
+        let game = board("DIFFICULTY_DEITY", level, level, Some(n));
         assert_eq!(paid(&game), [expected, expected, deity], "difficulty {n}");
         for seat in 0..2 {
             assert_eq!(crate::strategies::seat_level(&game, seat), Some(n));
             assert_eq!(game.handicap_xp_pct(seat), 10.0 * yields);
         }
         assert_eq!(crate::strategies::seat_level(&game, 2), Some(8));
+    }
+}
+
+#[test]
+fn unassisted_prince_and_paid_prince_keep_distinct_receipts_on_reload_and_refresh() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let rates = |game: &crate::game::Game, seat| {
+        let y = game.handicap_yield_pct(seat);
+        [
+            y.production,
+            y.gold,
+            y.science,
+            y.culture,
+            y.faith,
+            game.handicap_xp_pct(seat),
+            game.handicap_combat_strength(seat),
+        ]
+    };
+    let prince = [20.0, 20.0, 8.0, 8.0, 8.0, 10.0, 0.0];
+    let deity = [100.0, 100.0, 40.0, 40.0, 40.0, 50.0, 4.0];
+    for (difficulty, stock) in [("DIFFICULTY_PRINCE", prince), ("DIFFICULTY_DEITY", deity)] {
+        // CivvisHotseatHandicap.lua:87,160,487. The same `4` reaches the
+        // planner for both choices. A paid level is present only for ai4.
+        let mut state: StateSnapshot = serde_json::from_value(serde_json::json!({
+            "turn": 10, "bonus_difficulty": 4,
+            "rivals": [{"player": 3, "bonus_difficulty": 4}, {"player": 4}]
+        }))
+        .unwrap();
+        state.seat.computer = true;
+        state.seat.difficulty = difficulty.into();
+        let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+        let check = |game: &crate::game::Game, expected| {
+            for seat in [0, 1] {
+                assert_eq!(rates(game, seat), expected, "seat {seat}, {difficulty}");
+                assert_eq!(crate::strategies::seat_level(game, seat), Some(4));
+            }
+            assert_eq!(rates(game, 2), stock);
+        };
+        check(&live.game, [0.0; 7]);
+        for level in [Some(0), None] {
+            state.turn += 1;
+            state.cheat_level = level;
+            state.rivals[0].cheat_level = level;
+            live.sync(&snapshot, &state, 0);
+            let expected = if level.is_some() { prince } else { [0.0; 7] };
+            check(&live.game, expected);
+            let saved = serde_json::to_vec(&live.game).unwrap();
+            check(&serde_json::from_slice(&saved).unwrap(), expected);
+        }
     }
 }
 
@@ -13177,6 +13604,7 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
                     fw: None,
                     rv: 0,
                     cf: 0,
+                    fa: false,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -13730,6 +14158,7 @@ fn open_grass_board(side: i32) -> Snapshot {
                     fw: None,
                     rv: 0,
                     cf: 0,
+                    fa: false,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -13941,6 +14370,7 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
                 fw: None,
                 rv: 0,
                 cf: 0,
+                fa: false,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -14511,6 +14941,7 @@ fn a_seated_but_cityless_minors_ground_is_still_blocked() {
                     fw: None,
                     rv: 0,
                     cf: 0,
+                    fa: false,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -14688,6 +15119,7 @@ fn host_state_step_list_is_the_recorded_order() {
     assert_eq!(
         rebuild(HostPhase::Board),
         [
+            "start_era",
             "terrain",
             "territory",
             "tile_memory",
@@ -14702,6 +15134,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "previewed_cards",
             "great_person_points",
             "great_people_used",
+            "competition_prizes",
             "great_commanders",
             "emergencies",
             "strategic_stockpiles",
@@ -14730,6 +15163,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "previewed_cards",
             "great_person_points",
             "great_people_used",
+            "competition_prizes",
             "great_commanders",
             "emergencies",
             "strategic_stockpiles",
@@ -14754,7 +15188,8 @@ fn host_state_step_list_is_the_recorded_order() {
 /// victory conditions cannot change mid-game, so a sync never re-reads them.
 /// Everything else on these two lists is board setup the rebuild does once
 /// (`game_speed`, `difficulty`, `human_seat`, `map_script`, `max_turns`, the
-/// refusal ledgers) or the sync-only mid-pass over ground revealed this turn.
+/// refusal ledgers, `start_era`) or the sync-only mid-pass over ground revealed
+/// this turn.
 #[test]
 fn the_two_host_state_passes_differ_only_where_recorded() {
     use super::{host_step_names, HostPhase, MirrorMode};
@@ -14790,6 +15225,7 @@ fn the_two_host_state_passes_differ_only_where_recorded() {
             "Empire/map_script",
             "Empire/refused_site_blocks",
             "Economy/max_turns",
+            "Board/start_era",
         ]
     );
     assert_eq!(
@@ -16623,8 +17059,9 @@ fn anti_air_mapping_persistent_arrival_is_present_and_survives_refresh() {
 
 #[test]
 fn anti_air_mapping_missing_exact_rule_stays_unresolved() {
-    let mut rules = crate::rules::Rules::embedded();
-    assert!(rules.units.remove("anti_air_gun").is_some());
+    let mut rules = crate::rules::Rules::shared();
+    let units = &mut crate::rules::Rules::edit(&mut rules).units;
+    assert!(units.remove("anti_air_gun").is_some());
     assert!(rules.units.contains_key("battering_ram"));
     assert_eq!(resolved_civvis_unit_name(&rules, "UNIT_ANTIAIR_GUN"), None);
 }

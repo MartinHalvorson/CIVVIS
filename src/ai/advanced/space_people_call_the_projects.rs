@@ -183,7 +183,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<SpacePersonCall> {
-        let ext_projects = self.victory_planning;
+        let ext_projects = self.plays_planning_rules();
         let lane_ok = self.raced_target() == Some(VictoryTarget::Science)
             || (ext_projects
                 && g.victory_conditions.science
@@ -334,6 +334,8 @@ impl AdvancedAi {
                     .filter(|cid| {
                         let head = g.cities[cid].queue.first();
                         head != Some(&item)
+                            && !(self.plays_planning_rules()
+                                && self.launch_pad_holds_city(g, pid, *cid))
                             && head.is_none_or(|head| Self::queue_claim_may_displace(g, head))
                             && self.queue_claim_open(g, SPACE_PERSON_CLAIM, *cid)
                             && Self::space_person_city_is_clear(g, pid, plan, *cid, &item)
@@ -504,7 +506,7 @@ impl AdvancedAi {
         let best_pos = sites
             .into_iter()
             .filter(|&pos| g.can_produce(pid, cid, &Item::District { district, pos }))
-            .map(|pos| (pos, g.district_amenity(&district, pos)))
+            .map(|pos| (pos, g.district_amenity(district, pos)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
             .map(|(pos, _)| pos)?;
         let item = Item::District {

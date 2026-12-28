@@ -51,6 +51,8 @@ fn commander(owner: usize, x: i32, y: i32, leads: Leads) -> GreatCommander {
         owner,
         pos: crate::hex::offset_to_axial(x, y),
         leads,
+        unit: None,
+        person: None,
     }
 }
 

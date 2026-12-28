@@ -420,9 +420,9 @@ impl AdvancedAi {
                 .contains(&crate::name!("foreign_trade"))
         };
         g.has_met(pid, partner)
-            && g.has_met(partner, target)
             && foreign_trade(pid)
-            && foreign_trade(partner)
+            && g.host_joint_war(pid, partner, target)
+                .unwrap_or_else(|| g.has_met(partner, target) && foreign_trade(partner))
             && !g.is_at_war(pid, partner)
             && !g.denounced_active(pid, partner)
             && !g.denounced_active(partner, pid)

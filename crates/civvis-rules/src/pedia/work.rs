@@ -21,6 +21,10 @@ const PROJECT_WORDS: &[(&str, &str)] = &[
     ("thermonuclear_devices", "+{} Thermonuclear Device{s}"),
     ("diplomatic_favor", "+{} Diplomatic Favor"),
     ("co2_recaptured", "Takes {}K off the CO₂ you have given off"),
+    ("culture_per_spare_luxury",
+     "+{} Culture (at Standard speed) for every copy of a Luxury resource you have past the first, when it is done"),
+    ("tourism_per_spare_luxury",
+     "+{} Tourism toward every other civilization for each of those copies"),
     ("reactor_age_reset", ""),
     ("power_source_coal", ""),
     ("power_source_oil", ""),
@@ -69,6 +73,15 @@ fn is_offered(id: &str) -> bool {
     id != "repair_encampment"
 }
 
+/// The leader who alone runs a project (`ProjectSpec::leader`).
+fn leader_name(leader: &str) -> &'static str {
+    match leader {
+        "LEADER_CATHERINE_DE_MEDICI_ALT" => "Catherine de Medici (Magnificence)",
+        "LEADER_YONGLE" => "Yongle",
+        _ => "One leader",
+    }
+}
+
 /// The World Congress competition a project scores in.
 fn competition(kind: &str) -> &'static str {
     match kind {
@@ -109,7 +122,7 @@ fn project_lines(id: &str, spec: &ProjectSpec) -> Vec<String> {
         .collect();
     for (kind, percent) in &spec.ongoing_yields {
         lines.push(format!(
-            "While the city works on this, it also earns {} equal to {}% of its Production",
+            "While the city works on this, it also earns {} equal to {}% of the Production it puts in",
             title(kind),
             number(*percent)
         ));
@@ -133,6 +146,12 @@ fn project_lines(id: &str, spec: &ProjectSpec) -> Vec<String> {
         lines.push(format!(
             "{} points in the competition",
             signed(spec.competition_score)
+        ));
+    }
+    if spec.gold_to_the_target > 0.0 {
+        lines.push(format!(
+            "{} Gold for the player who asked for aid",
+            signed(spec.gold_to_the_target)
         ));
     }
     lines
@@ -203,6 +222,9 @@ pub(super) fn projects(rules: &Rules, b: &mut Builder) {
         let home = spec.district.and_then(|id| rules.districts.get(id));
         if let Some(civ) = home.and_then(|district| district.unique_to.as_ref()) {
             say("Only for", title(civ));
+        }
+        if let Some(leader) = spec.leader.as_deref() {
+            say("Only for", leader_name(leader).to_string());
         }
         let mut hosts = spec.host_competition_kinds();
         if let Some(kind) = hosts.next() {
@@ -317,18 +339,20 @@ const TREE_WORDS: &[(&str, &str)] = &[
 fn tree_own_words(id: &str) -> &'static [&'static str] {
     match id {
         "foreign_trade" => &["You can agree on a Joint War with another civilization that has this civic"],
-        "early_empire" => &["You can declare a Retribution War on a civilization that broke a promise to you"],
+        "early_empire" => &["You can declare a Retribution War on a civilization that broke a promise to you, at least 5 turns after you denounce it, or at once if it denounced you"],
         "defensive_tactics" => &[
-            "You can declare a Reconquest War to take back a city of yours, or a Protectorate War for a city-state you are Suzerain of",
+            "You can declare a Reconquest War on a civilization that holds a city you founded, at least 5 turns after you denounce it, or at once if it denounced you",
+            "You can declare a Protectorate War on a civilization at war with a city-state you are Suzerain of, as soon as either of you has denounced the other",
         ],
         "civil_service" => &["You can form Alliances with civilizations that also have this civic"],
         "diplomatic_service" => &[
             "You send Resident Embassies instead of Delegations",
-            "You can declare a Holy War on a civilization whose religion took over a city of yours, or a Liberation War to free a friend's or an ally's city",
+            "You can declare a Holy War on a civilization whose religion took over a city of yours, at least 5 turns after you denounce it, or at once if it denounced you",
+            "You can declare a Liberation War on a civilization that holds a city founded by a friend or an ally of yours, at least 5 turns after you denounce it, or at once if it denounced you",
         ],
-        "nationalism" => &["You can declare a Colonial War on a civilization two or more eras behind you"],
-        "mobilization" => &["You can declare a Territorial War on a neighbor with two cities within 10 tiles of two of yours"],
-        "ideology" => &["You can declare an Ideological War when you and the other civilization have different tier 3 governments"],
+        "nationalism" => &["You can declare a Colonial War on a civilization two or more eras behind you, at least 5 turns after you denounce it, or at once if it denounced you"],
+        "mobilization" => &["You can declare a Territorial War on a civilization when two of your cities are each within 10 tiles of a city of its own, at least 5 turns after you denounce it, or at once if it denounced you"],
+        "ideology" => &["You can declare an Ideological War on a civilization when you both have a tier 3 government and not the same one, at least 5 turns after you denounce it, or at once if it denounced you"],
         "steam_power" => &["Military Engineers can lay railroads, for 1 Iron and 1 Coal a tile"],
         _ => &[],
     }
@@ -457,12 +481,20 @@ pub fn tree_words(rules: &Rules) -> BTreeMap<String, BTreeMap<String, String>> {
 pub(super) fn resource_facts(id: &str, spec: &ResourceSpec) -> Facts {
     let mut facts: Facts = Vec::new();
     let mut say = |label: &str, value: String| facts.push((label.to_string(), value));
-    let ground: Vec<String> = spec
-        .terrain
-        .iter()
-        .chain(&spec.feature)
-        .map(|id| title(id))
-        .collect();
+    // The three kinds of Floodplains, where it lies on all of them, are one.
+    let floodplains = |id: &str| id.ends_with("floodplains");
+    let on_every_kind = spec.feature.iter().filter(|id| floodplains(id)).count() == 3;
+    let mut ground: Vec<String> = Vec::new();
+    for id in spec.terrain.iter().chain(&spec.feature) {
+        let name = if on_every_kind && floodplains(id) {
+            "Floodplains".to_string()
+        } else {
+            title(id)
+        };
+        if !ground.contains(&name) {
+            ground.push(name);
+        }
+    }
     if spec.class == "artifact" {
         say(
             "Effect",

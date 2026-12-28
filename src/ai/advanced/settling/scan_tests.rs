@@ -282,3 +282,108 @@ fn plot_scores_preserve_disk_order_and_distance_ties_across_origins() {
         scores.reserve(1024);
     }
 }
+
+#[test]
+fn wide_site_searches_find_the_same_plots_in_the_same_order_as_the_disk() {
+    let mut game = Game::new_full(2, 24, 18, 9143274, 120, 0, false);
+    game.clear_mirror_cities();
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    let mut ai = AdvancedAi::legacy();
+    ai.settlement_safety = false;
+    ai.campus_adjacency_threshold_2 = false;
+    for map in [
+        WorldMap::globe(7),
+        WorldMap::solid(crate::sphere::Solid::Tetrahedron, 16),
+        WorldMap::new(24, 18),
+    ] {
+        game.map = map;
+        let mut scores = SettlementScores::default();
+        let blocked: Vec<_> = game.map.tiles.keys().step_by(17).copied().collect();
+        let refused = std::sync::Arc::make_mut(&mut game.blocked_city_sites);
+        refused.clear();
+        refused.extend(blocked);
+        for (i, tile) in game.map.tiles.values_mut().enumerate() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.owner_city = None;
+            match i % 17 {
+                1 => tile.terrain = crate::name!("coast"),
+                2 => tile.owner_city = Some(u32::MAX),
+                _ => {}
+            }
+            scores.insert(tile.pos, if i % 17 == 3 { 0.0 } else { 100.0 });
+        }
+        for &origin in game.map.tiles.keys().step_by(117) {
+            for radius in [7, 8, 12, 13, game.map.width + game.map.height] {
+                let disk = game.wdisk(origin, radius);
+                let penalty = if radius > 12 {
+                    0.45
+                } else {
+                    SETTLE_DISTANCE_PENALTY
+                };
+                // The old walk collected a bit per matching plot, then
+                // visited the set bits in grid order, even across a seam.
+                let mut expected: Vec<_> = game
+                    .map
+                    .tiles
+                    .keys()
+                    .enumerate()
+                    .filter(|(i, pos)| i % 17 >= 4 && disk.contains(pos))
+                    .map(|(_, &p)| (p, 100.0 - game.wdist(origin, p) as f64 * penalty))
+                    .collect();
+                let mut scan = |limit, stop| {
+                    ai.settle_sites_scanning(
+                        &game,
+                        0,
+                        origin,
+                        radius,
+                        limit,
+                        Some(&mut scores),
+                        stop,
+                        false,
+                    )
+                };
+                assert_eq!(scan(None, true).first(), expected.first());
+                expected.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+                assert_eq!(scan(None, false), expected);
+                assert_eq!(scan(Some(0), false), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_world_wide_walk_costs_the_same_as_one_bounded_by_the_farthest_plot() {
+    for map in [
+        WorldMap::globe(7),
+        WorldMap::solid(crate::sphere::Solid::Tetrahedron, 16),
+    ] {
+        let (mut game, settler) = capital_board(2);
+        game.remove_unit(settler);
+        game.map = map;
+        for (i, tile) in game.map.tiles.values_mut().enumerate() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = i % 4 == 0;
+        }
+        let start = *game.map.tiles.keys().next().unwrap();
+        let uid = game.spawn_test_unit("settler", 0, start);
+        let farthest = game
+            .map
+            .tiles
+            .keys()
+            .map(|&p| game.wdist(start, p))
+            .max()
+            .unwrap();
+        let whole = game.map.width + game.map.height;
+        assert!(farthest < whole);
+        let bounded = AdvancedAi::settle_sooner_walk_costs(&game, uid, farthest);
+        assert_eq!(bounded.len(), game.map.tiles.len());
+        assert_eq!(
+            AdvancedAi::settle_sooner_walk_costs(&game, uid, whole),
+            bounded
+        );
+    }
+}

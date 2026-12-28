@@ -76,15 +76,16 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         // What each Great Person does, a line for each thing.
         "great_people_words": r.great_people.iter()
             .map(|(id, person)| (id.as_str(), crate::great_person_words::great_person_words(person)))
+            .chain(crate::great_person_words::COMANDANTES
+                .map(|(id, words)| (id, words.map(String::from).to_vec())))
             .collect::<std::collections::BTreeMap<_, _>>(),
         // What each side of a World Congress resolution does.
-        "congress_words": crate::game::CONGRESS_WORDS.iter()
-            .map(|(id, a, b)| (*id, [*a, *b]))
-            .collect::<std::collections::BTreeMap<_, _>>(),
-        // What a Governor, a city project, a city-state and a node of either
+        "congress_words": crate::game::congress_words(r),
+        // What a Governor, a city project, a building, a city-state and a node of either
         // tree does: the Civilopedia's own lines, for the screens that offer them.
         "governor_words": crate::pedia::governor_words(r),
         "project_words": crate::pedia::project_words(r),
+        "build_words": crate::pedia::build_words(r),
         "city_state_words": crate::pedia::city_state_words(r),
         "tree_words": crate::pedia::tree_words(r),
         "map_sizes": CIV6_MAP_SIZES,
@@ -118,7 +119,8 @@ const GENE_RANKING_COMPACT: &str =
 
 /// One gene's row of the committed ranking, as the strategy panel reads it.
 struct RankingRow {
-    /// The gene's own sentence, when it has one.
+    /// What the gene does, in a visitor's words (`beta/rule_words.json`),
+    /// else its own sentence, when it has one.
     description: Option<String>,
     rank: Option<u32>,
     /// `P(>0)`: the estimated chance the gene helps, in percent.
@@ -402,7 +404,10 @@ pub fn map_search_buildings(session: &Session) -> Value {
 /// `GET /save` — the in-memory game save envelope, written as text at the end
 /// of `out`. False if the game could not be written.
 pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
-    crate::protocol::write_save(&session.game, out).is_ok()
+    if let Some(standings) = session.mirror_standings() {
+        return crate::protocol::write_mirror_save(&session.game, standings, out).is_ok();
+    }
+    crate::protocol::write_save(&session.game, session.rival_strategy_name(), out).is_ok()
 }
 
 /// `POST /pace` — apply the game-side portion of a pace update.
@@ -628,14 +633,14 @@ pub fn new_game(session: &mut Session, parsed: &Value) -> Result<(), String> {
 /// Load an uploaded save (as opposed to native's named-on-disk save). Parsing,
 /// mod safety, and replacing the live session are identical in both builds.
 pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String> {
-    let loaded: Result<crate::game::Game, String> = if !parsed["game"].is_null() {
-        crate::protocol::game_from_save(parsed["game"].clone())
+    let loaded: Result<crate::protocol::Saved, String> = if !parsed["game"].is_null() {
+        crate::protocol::saved_from(parsed["game"].clone())
     } else if parsed.get("save_format_version").is_some() {
-        crate::protocol::game_from_save(parsed.clone())
+        crate::protocol::saved_from(parsed.clone())
     } else {
         Err("load needs a game".to_string())
     };
-    let game = loaded?;
+    let crate::protocol::Saved { game, rivals } = loaded?;
     let active = crate::mods::active_names();
     if game.mods != active {
         return Err(format!(
@@ -670,13 +675,15 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
             seat,
             lane,
             rivals_mod,
+            standings: serde_json::from_value(parsed["game"]["mirror_standings"].clone())
+                .unwrap_or_default(),
         };
         let mut next = Session::from_mirror(params, game, table);
         next.set_view_player(Some(seat))?;
         next.set_spectator_paused(true);
         next
     } else {
-        Session::from_saved_game(params, game)
+        Session::from_save(params, crate::protocol::Saved { game, rivals })
     };
     *session = next;
     Ok(())
@@ -921,8 +928,16 @@ pub fn city_citizen(session: &mut Session, parsed: &Value) -> Value {
 /// `POST /forecast` — what a blow would do, before it is struck.
 ///
 /// Read-only, and it answers only for a strike the seat could order right now
-/// (`Game::combat_forecast`), so it reveals nothing the map does not show.
+/// (`Game::combat_forecast`), so it reveals nothing the map does not show. A
+/// strike of the seat's own city is asked about by the order itself, `action`.
 pub fn forecast(session: &Session, parsed: &Value) -> Value {
+    if !parsed["action"].is_null() {
+        let strike = serde_json::from_value::<crate::game::Action>(parsed["action"].clone());
+        let blow = strike
+            .ok()
+            .and_then(|strike| session.game.city_strike_forecast(0, &strike));
+        return forecast_answer(session, blow);
+    }
     let unit = parsed["unit"].as_u64().map(|unit| unit as u32);
     let target = parsed["target"]
         .as_array()
@@ -931,12 +946,44 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
         return json!({"error": "a forecast needs a unit and a target"});
     };
     let ranged = parsed["ranged"].as_bool().unwrap_or(false);
-    let Some(blow) = session.game.combat_forecast(0, unit, target, ranged) else {
+    forecast_answer(
+        session,
+        session.game.combat_forecast(0, unit, target, ranged),
+    )
+}
+
+/// `POST /shop` — what a city of the seat sells for more than the seat has,
+/// each with its price. What it can pay for is among `legal_actions`.
+pub fn shop(session: &Session, parsed: &Value) -> Value {
+    let Some(city) = parsed["city"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+    else {
+        return json!({"error": "a shop needs a city"});
+    };
+    let beyond = session.game.purchases_out_of_reach(0, city).into_iter();
+    let offers = beyond.map(|(purchase, price)| {
+        let mut offer = json!(purchase);
+        offer["cost"] = json!(price);
+        let takes = session.game.resource_still_to_pay(&purchase);
+        if takes > 0.0 {
+            offer["takes"] = json!(takes);
+        }
+        offer
+    });
+    json!({"offers": offers.collect::<Vec<_>>()})
+}
+
+fn forecast_answer(session: &Session, blow: Option<crate::game::CombatForecast>) -> Value {
+    let Some(blow) = blow else {
         return json!({"forecast": Value::Null, "error": Value::Null});
     };
     let parameters = &session.game.rules.parameters;
     let range = |mean| crate::game::CombatForecast::roll_range(mean, parameters);
-    let (dealt_low, dealt_high) = range(blow.damage_dealt);
+    // What the defender's health loses, not the blow: a city's walls hold back
+    // most of one, and lose their own share of it.
+    let [dealt_low, dealt, dealt_high] = blow.health_lost(parameters);
+    let [walls_low, walls_lost, walls_high] = blow.walls_lost(parameters);
     let (taken_low, taken_high) = range(blow.damage_taken);
     json!({
         "forecast": {
@@ -945,9 +992,14 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
             "defender_strength": blow.defender_strength,
             "defender_name": blow.defender_name,
             "defender_is_city": blow.defender_is_city,
+            "defender_is_fort": blow.defender_is_fort,
             "defender_hp": blow.defender_hp,
             "defender_walls": blow.defender_walls,
-            "damage_dealt": blow.damage_dealt,
+            "defender_walls_max": blow.defender_walls_max,
+            "walls_lost": walls_lost,
+            "walls_low": walls_low,
+            "walls_high": walls_high,
+            "damage_dealt": dealt,
             "damage_taken": blow.damage_taken,
             "dealt_low": dealt_low,
             "dealt_high": dealt_high,
@@ -1037,7 +1089,7 @@ pub fn action(
         .and_then(|action| match action {
             crate::game::Action::MoveTo { unit, to } => {
                 let start = session.game.units.get(&unit)?.pos;
-                let mut path = session.game.path_to(unit, to)?;
+                let mut path = session.game.path_as_seen(unit, to)?;
                 path.insert(0, start);
                 Some((unit, path))
             }

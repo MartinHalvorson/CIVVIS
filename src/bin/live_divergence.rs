@@ -486,7 +486,8 @@ fn was_ranged_strike(game: &Game, combat: &LedgerCombat, attacker: &Unit, defend
     if combat.ranged_verb {
         return true;
     }
-    if game.unit_ranged_strength(attacker) <= 0.0 {
+    // A siege gun and a bomber have a Bombard Strength and no Ranged one.
+    if game.unit_ranged_attack_strength(attacker) <= 0.0 {
         return false;
     }
     // An Archer has no other blow, however near it stands.
@@ -717,6 +718,7 @@ fn main() {
     // Without them the board lacks what they left behind, Tesla's Production
     // and reach or Einstein's Science, and the report blames the model for it.
     let mut great_people = mirror::UsedGreatPeople::before(std::path::Path::new(&path), &raw);
+    let mut competitions = mirror::CompetitionResults::before(std::path::Path::new(&path));
     let mut eras = mirror::EraClock::default();
     let mut pending: Option<(StateSnapshot, Snapshot)> = None;
     let mut pending_combats: Vec<LedgerCombat> = Vec::new();
@@ -787,7 +789,11 @@ fn main() {
                 if let Some(seat) = seat.as_ref() {
                     state.seat = seat.clone();
                 }
+                // The cities in it are the ones the next person used is used for.
+                great_people.observe(line);
                 great_people.record_on(&mut state);
+                competitions.observe(line);
+                competitions.record_on(&mut state);
                 eras.record_on(&mut state);
                 // `state_from_events` reads this off the log for a live board.
                 climates.retain(|(turn, _)| *turn + 1 >= state.turn);
@@ -1351,6 +1357,18 @@ mod tests {
             shot,
             "point-blank"
         );
+    }
+
+    /// It has a Bombard Strength and no Ranged one, and was priced as a melee blow.
+    #[test]
+    fn a_siege_gun_shoots() {
+        let mirror = fight("UNIT_CATAPULT", (3, 3), (5, 3));
+        let game = &mirror.game;
+        let (uid, did) = (mirror.uid_of[&65536], mirror.foreign_uid_of[&131072]);
+        let target = game.units[&did].pos;
+        let (att, def) = game.ranged_strike_strengths(uid, did, target).unwrap();
+        let shot = expected_damage(att, def);
+        assert_eq!(combat_pairs(&[ledger(20.0)], &mirror)[0].sim, shot);
     }
 
     #[test]
