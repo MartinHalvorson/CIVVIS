@@ -1065,8 +1065,8 @@ jobs:
       # which sat in a configured game for half an hour emitting only autoclose
       # events because CivvisControlAgent.lua never loaded. A gate on the wrong
       # version would have called that commit green.
-      - name: Install Lua 5.1 with a resilient Ubuntu mirror
-        run: bash .github/scripts/install-apt-packages.sh lua5.1
+      - name: Prepare the Lua 5.1 interpreter and compiler
+        run: bash .github/scripts/prepare-lua51.sh
       # Tooling runners may not have Lua. Here the actual interpreter is
       # required, so translated control flow and memory cannot silently skip.
       - name: Compare the Workshop planner runtime with WebAssembly
