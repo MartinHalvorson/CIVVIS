@@ -40,7 +40,7 @@
     "note": "Pearl of the Danube: +50% Production toward districts across a River from the City Center, and toward the buildings in them.\nRaven King: Levied units have +1 Movement and cost 75% less to upgrade. A levy brings an Envoy at that city-state."
   },
   "Japan": {
-    "note": "Meiji Restoration: A district has +1 adjacency for each district beside it, twice the usual.\nDivine Wind: +100% Production toward Encampments, Holy Sites and Theater Squares. +3 Combat Strength in fights on the coast and in shallow water. Hurricanes do not hurt Japan's units, and hurt its enemies' units on its land twice as much."
+    "note": "Meiji Restoration: Each adjacent district gives +1 adjacency. Under Tokugawa, Commercial Hubs and Harbors get +1 for every two instead. Rivers give no Gold to Japan's Commercial Hubs. Tokugawa's domestic Trade Routes gain +0.5 Science and +0.5 Culture per specialty district at the destination, rising to +1 Science at Education and +1 Culture at Humanism.\nDivine Wind: +100% Production toward Encampments, Holy Sites and Theater Squares. +3 Combat Strength in fights on the coast and in shallow water. Hurricanes do not hurt Japan's units, and hurt its enemies' units on its land twice as much."
   },
   "Khmer": {
     "note": "Grand Barays: An Aqueduct gives its city +1 Amenity. A Farm pays +2 Food beside an Aqueduct and +1 Faith beside a Holy Site.\nMonasteries of the King: A Holy Site also pays its Faith adjacency as Food, and claims the land around it, other players' too. On a River it has +2 adjacency and gives +2 Housing."

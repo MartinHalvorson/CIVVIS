@@ -83,6 +83,7 @@ struct Plannable {
     name: Name,
     footing: Footing,
     leader: Option<LeaderAdjacency>,
+    exclude_river: bool,
 }
 
 /// Where the prices of a plot are in [`PlotAdjacencies::prices`].
@@ -126,8 +127,8 @@ pub(crate) struct PlotAdjacencies {
 struct Board {
     pid: usize,
     civ: String,
-    /// Lithuanian Union changes the same civilization's Holy Site prices.
-    jadwiga: bool,
+    /// Lithuanian Union and BBG Japan change prices within a civilization.
+    leader_bonus: bool,
     rules: u64,
     /// [`crate::world::TileGrid::state_id`]
     tiles: u64,
@@ -145,8 +146,7 @@ impl Board {
         self.pid == pid
             && self.rules == game.rules.id()
             && self.civ == *game.players[pid].civ
-            && (self.civ != "Poland"
-                || self.jadwiga == game.led_by_default(pid, "Poland", "LEADER_JADWIGA"))
+            && self.leader_bonus == LeaderAdjacency::leader_bonus(game, pid)
     }
 }
 
@@ -212,7 +212,7 @@ impl PlotAdjacencies {
         self.board = Some(Board {
             pid,
             civ: game.players[pid].civ.to_string(),
-            jadwiga: game.led_by_default(pid, "Poland", "LEADER_JADWIGA"),
+            leader_bonus: LeaderAdjacency::leader_bonus(game, pid),
             rules: game.rules.id(),
             tiles,
             cities,
@@ -269,7 +269,7 @@ impl PlotAdjacencies {
                 }
                 let pay = &tables.districts[district.name];
                 let mut earned = Earned::default();
-                earned.rows(&pay.rows, &around);
+                earned.rows(&pay.rows, &around, district.exclude_river);
                 if let (Some(rule), Some(family)) = (district.leader, pay.family) {
                     earned.leader(rule, family, &around);
                 }
@@ -323,6 +323,7 @@ impl Game {
                 name,
                 footing: Footing::of(&self.rules.districts[name], civ),
                 leader: family.and_then(|family| LeaderAdjacency::of(self, pid, family)),
+                exclude_river: LeaderAdjacency::excludes_river_gold(self, pid, family),
             }
         });
         plannable.collect()
