@@ -73,6 +73,27 @@ and `CITY` in the value type. When a peace deal says `Ceded`, check the
 preceding conquest and resulting owner to distinguish recognition of a
 capture from an additional transfer.
 
+Use this command to cross-check disputed deals and short-lived routes.
+It preserves every review flag and its exit status stays nonzero while a
+flag or incomplete evidence remains.
+
+```sh
+python3 tools/civ6_cpl_diplomacy.py "$MATCH"
+```
+
+For a city or captive, the report groups enacted items by deal, including
+payment in the opposite direction. It looks for the exact terms in the
+proposal and acceptance in `DiplomacySummary.csv`. For a peace cession
+it also shows the last recorded capture under that name, any same-turn
+ownership changes and whether both sides made peace. A name alone cannot
+establish uninterrupted ownership.
+
+For a trader reset, compare the two endpoints with the city-state seats
+before and after the route. `DiplomacyManager.csv` lists war requests
+during that turn. `DiplomacySummary.csv` can also show a city-state joining
+its suzerain's war. A request on the same turn may involve a different war.
+These records establish neither the trader's purpose nor a player's intent.
+
 `Governors.csv` shows assignments. A governor can go straight to a new
 city without a separate departure row. Two leaders can play the same
 civilization. The host pairs each assignment with a player number, includes
