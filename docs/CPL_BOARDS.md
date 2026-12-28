@@ -62,8 +62,9 @@ Private logs carry the corresponding `CIVVISCPL army.<slot>` readbacks.
 
 The simulator places the soldiers directly on the recorded plots before
 their first sight or discovery. Each major has one Settler and its Warrior
-or unique replacement. Each city-state has two Warriors. A city-state's
-founding site is still represented by its initial city in the simulator,
-even where the observer saw a Settler. The archive preserves that distinction.
-Older `cpl-bbm-board-1` files remain playable with estimated escort positions.
+or unique replacement. Each city-state has two Warriors. A recorded Settler
+stays on the board until the [city-state's first turn](CPL_OPENING.md).
+An observed `CITY` starts settled and receives no extra founding unit.
+Older `cpl-bbm-board-1` files use a Settler at each recorded site and
+estimated escort positions.
 Never infer an observed starting position for a soldier from a version 1 board.

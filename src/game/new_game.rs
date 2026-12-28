@@ -53,7 +53,11 @@ impl Game {
         } else {
             game.deploy_majors(&options, &starts);
             for (pos, name) in minors {
-                game.deploy_city_state(pos, name);
+                if options.premier_first_settlers() {
+                    game.deal_premier_minor(pos, name);
+                } else {
+                    game.deploy_city_state(pos, name);
+                }
             }
         }
         Ok(game.finish_opening(&options))
@@ -684,6 +688,9 @@ impl Game {
             mapgen::assign_city_states_by_bias(&self.rules, &self.map, starts, &seating, &mut rng);
         }
         let premier = options.premier_minor_spacing();
+        let settlers = options.premier_first_settlers();
+        // A Settler reserves the same site as its future city, but owns no tiles.
+        let mut reserved = major_starts.to_vec();
         for (index, &pos) in starts.iter().enumerate() {
             if self.players.len() - options.players >= wanted {
                 break;
@@ -691,16 +698,22 @@ impl Game {
             // A spawn the generator had to pack in beside a neighbour is
             // relocated rather than abandoned; dropping it silently produced
             // games with a third of the city-states that were asked for.
-            let Some(pos) = self.city_state_site(pos, major_starts) else {
+            let Some(pos) = self.city_state_site(pos, &reserved) else {
                 continue;
             };
             let pos = if premier {
-                self.premier_minor_site(pos, major_starts, &starts[index + 1..])
+                let pending = [&reserved[major_starts.len()..], &starts[index + 1..]].concat();
+                self.premier_minor_site(pos, major_starts, &pending)
             } else {
                 pos
             };
             let name = seating[self.players.len() - options.players].clone();
-            self.deploy_city_state(pos, name);
+            if settlers {
+                self.deal_premier_minor(pos, name);
+                reserved.push(pos);
+            } else {
+                self.deploy_city_state(pos, name);
+            }
         }
     }
 
