@@ -150,6 +150,30 @@ def zero_byte_test(expr: str) -> str | None:
     return tests[0] if len(tests) == 1 else f"({tests[0]} or {tests[1]})"
 
 
+_ZERO_OR = re.compile(r"N\.bor\(([vstw]\d+),([vstw]\d+)\)")
+
+
+def zero_word(text: str) -> str:
+    """For a zero test only, an OR of unsigned words can be their sum."""
+    if text.startswith("N.bor(") and (m := _ZERO_OR.fullmatch(text)):
+        return f"{m[1]}+{m[2]}"
+    return text
+
+
+def zero_pair(lo: str, hi: str) -> str:
+    """Only combine already evaluated words. A high load or call must
+    still wait for the low test. Even four unsigned words add up to less
+    than 2^34, exact in a Lua number.
+    """
+    a = zero_word(lo)
+    if hi == "0":
+        return f"{a}==0"
+    b = zero_word(hi)
+    if (a != lo or simple(lo)) and (b != hi or simple(hi)):
+        return f"{a}+{b}==0"
+    return f"({a}==0 and {b}==0)"
+
+
 def negate(cond: str) -> str:
     """The opposite. A comparison of floats stands in parentheses of its own:
     with a NaN neither it nor its opposite holds, so that one keeps a `not`."""
@@ -456,7 +480,7 @@ class Function:
     def test(self, v: Value) -> str:
         if v.cond:
             return v.cond
-        return self.norm(v).lo + "~=0"
+        return zero_word(self.norm(v).lo) + "~=0"
 
     @staticmethod
     def says(v: Value):
@@ -1094,6 +1118,9 @@ class Function:
         if name in ("eq", "ne") and k == 0 and a.cond:
             cond = a.cond if name == "ne" else negate(a.cond)
             when = self.says(a) if name == "ne" else self.says(a)[::-1]
+        elif name in ("eq", "ne") and k == 0:
+            cond = f"{zero_word(a.lo)}{sym}0"
+            when = learn(name, a, b)
         elif name in ("eq", "ne") and k == 0x80808080 and (test := zero_byte_test(a.lo)):
             cond = test if name == "ne" else negate(test)
         elif sign != "s" or (a.top < S and b.top < S):
@@ -1144,7 +1171,7 @@ class Function:
             if a.const is not None:
                 self.stack[-1] = word(int(a.const == 0))
                 return
-            cond = negate(a.cond) if a.cond else f"{a.lo}==0"
+            cond = negate(a.cond) if a.cond else f"{zero_word(a.lo)}==0"
             self.stack.pop()
             self.push(flag(cond, a.deps, a.mem, self.says(a)[::-1]))
             return
@@ -1185,7 +1212,11 @@ class Function:
             c = "==" if op == "eq" else "~="
             cond = f"({a.lo}{c}{b.lo} {j} {a.hi}{c}{b.hi})"
             deps, mem = a.deps | b.deps, a.mem or b.mem
-            if a.hi == b.hi == "0":
+            if b.lo == b.hi == "0" or a.lo == a.hi == "0":
+                value = a if b.lo == b.hi == "0" else b
+                test = zero_pair(value.lo, value.hi)
+                cond = test if op == "eq" else negate(test)
+            elif a.hi == b.hi == "0":
                 cond = f"{a.lo}{c}{b.lo}"
             del self.stack[-2:]
             self.push(flag(cond, deps, mem))
@@ -1309,7 +1340,7 @@ class Function:
         if ty == "i64":
             if op == "eqz":
                 a = self.stack.pop()
-                cond = f"{a.lo}==0" if a.hi == "0" else f"({a.lo}==0 and {a.hi}==0)"
+                cond = zero_pair(a.lo, a.hi)
                 self.push(flag(cond, a.deps, a.mem))
             elif op == "extend_i32_u":
                 a = self.norm(self.stack.pop())
