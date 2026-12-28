@@ -41,6 +41,8 @@ const BREATHTAKING: i32 = 4;
 /// The civilizations with a row on their land.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LeaderLand {
+    /// Land Down Under in BBG, once Political Philosophy is in place.
+    Australia,
     /// Theodore Roosevelt (Bull Moose), and no other leader of America.
     BullMoose,
     Khmer,
@@ -61,6 +63,7 @@ pub(super) enum LeaderLand {
 impl LeaderLand {
     fn of_civ(civ: &str) -> Option<Self> {
         Some(match civ {
+            "Australia" => Self::Australia,
             "Khmer" => Self::Khmer,
             "Korea" => Self::Korea,
             "Maori" => Self::Maori {
@@ -81,6 +84,14 @@ impl Game {
     pub(super) fn leader_land(&self, pid: usize) -> Option<LeaderLand> {
         let civ = self.players.get(pid)?.civ.as_str();
         let mut land = LeaderLand::of_civ(civ).filter(|_| self.owns_civ_unique(pid, civ))?;
+        if land == LeaderLand::Australia
+            && !(self.base_ruleset.uses_bbg()
+                && self.players[pid]
+                    .civics
+                    .contains(&crate::name!("political_philosophy")))
+        {
+            return None;
+        }
         if land == LeaderLand::Ptolemaic && !self.led_by_the_ptolemaic_cleopatra(pid) {
             return None;
         }
@@ -211,6 +222,12 @@ impl Game {
         if let LeaderLand::Maori { boats, .. } = land {
             if boats && improvement == crate::name!("fishing_boats") {
                 yields.food = 1.0;
+            }
+            return yields;
+        }
+        if land == LeaderLand::Australia {
+            if improvement == crate::name!("pasture") {
+                yields.production = 1.0;
             }
             return yields;
         }
