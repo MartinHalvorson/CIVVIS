@@ -74,6 +74,7 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
+        self.check_duel_items(offer, request)?;
         let cash_only = self.league_trade_limits(pid);
         let practice = self.base_ruleset == BaseRuleset::CplPractice
             && pid < self.players.len()

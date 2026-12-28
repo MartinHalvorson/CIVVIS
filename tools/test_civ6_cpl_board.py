@@ -73,6 +73,32 @@ class GridChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             board.read_grid(self.text * 2, self.game["observed"]["board"])
 
+    def test_starting_armies_use_host_slots_and_match_the_settlers(self):
+        layout = dict(width=84, height=54, starts=[[8 * i, 2] for i in range(8)],
+                      minor_seats=[[11 + i, str(i)] for i in range(12)],
+                      minors={str(i): [6 * i, 30] for i in range(12)})
+        entries = {f"army.{i}": f"UNIT_SETTLER@{8*i}:2,UNIT_WARRIOR@{8*i+1}:2" for i in range(8)}
+        entries["army.0"] = "UNIT_AZTEC_EAGLE_WARRIOR@1:2,UNIT_SETTLER@0:2"
+        for n in range(12):
+            entries[f"army.{11+n}"] = ",".join(sorted([f"CITY@{6*n}:30", f"UNIT_WARRIOR@{6*n}:30",
+                                                       f"UNIT_WARRIOR@{6*n+1}:30"]))
+        entries["army.11"] = entries["army.11"].replace("CITY@", "UNIT_SETTLER@")
+        armies = board.armies(entries, layout)
+        self.assertEqual(len(armies), 20)
+        self.assertEqual(armies[0][0], ["UNIT_AZTEC_EAGLE_WARRIOR", 1, 2])
+        self.assertEqual(armies[8][0], ["UNIT_SETTLER", 0, 30])
+        self.assertEqual(armies[-1][0], ["CITY", 66, 30])
+        for value in ("missing", "UNIT_SETTLER@1:2,UNIT_WARRIOR@1:2", "UNIT_SETTLER@0:2,UNIT_WARRIOR@9:2",
+                      "UNIT_SETTLER@0:2,UNIT_WARRIOR@84:2", "CITY@0:2,UNIT_WARRIOR@1:2",
+                      "UNIT_SETTLER@0:2,UNIT_TANK@1:2", "UNIT_SETTLER@0:2,UNIT_WARRIOR@1:2,UNIT_WARRIOR@2:2"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                board.armies({**entries, "army.0": value}, layout)
+        with self.assertRaises(ValueError):
+            board.armies({**entries, "army.10": entries["army.11"]}, layout)
+        del entries["army.22"]
+        with self.assertRaises(ValueError):
+            board.armies(entries, layout)
+
     def test_wrong_opening_evidence(self):
         for key, value in (("start.0", "1,0"), ("start.1", "5,0"), ("opening_turn", "2"),
                            ("seed", "88"), ("team.0", "1"), ("leader.0", "LEADER_1"),

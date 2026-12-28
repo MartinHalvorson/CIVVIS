@@ -623,6 +623,7 @@ pub struct Params {
     pub victory_conditions: VictoryConditions,
     /// Only the two major seats in a private BBG duel can opt out of pacts.
     pub no_duel_pacts: bool,
+    pub duel_trades: Option<crate::game::DuelTrades>,
     /// The Mercy Rule threshold for new games, if any. See `Game::mercy_rule`.
     pub mercy_rule: Option<f64>,
     /// Distinct victory types required to win. See
@@ -2403,6 +2404,7 @@ impl Session {
         });
         game.victory_conditions = params.victory_conditions;
         game.no_duel_pacts = params.no_duel_pacts && duel::eligible(&params);
+        game.duel_trades = params.duel_trades.filter(|_| duel::eligible(&params));
         game.mercy_rule = params.mercy_rule;
         game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         game.required_victory_types = params.required_victory_types;
@@ -2552,6 +2554,7 @@ impl Session {
         params.leader_pool = game.leader_pool;
         params.victory_conditions = game.victory_conditions;
         params.no_duel_pacts = game.no_duel_pacts;
+        params.duel_trades = game.duel_trades;
         params.mercy_rule = game.mercy_rule;
         params.required_victory_types = game.required_victory_types;
         params.tactics = game.tactics;
@@ -3175,7 +3178,7 @@ impl Session {
             o["teams"] = json!(major_teams(&self.game));
             o["barbarians"] = json!(self.game.barb_pid.is_some());
             o["victory_conditions"] = json!(self.game.effective_victory_conditions());
-            duel::report(&mut o, self.game.no_duel_pacts);
+            duel::report(&mut o, self.game.no_duel_pacts, self.game.duel_trades);
             o["mercy_rule"] = json!(self.game.mercy_rule);
             o["required_victory_types"] = json!(self.game.effective_required_victories());
             o["victories_won"] = json!(self.game.victories_won);
@@ -3238,7 +3241,7 @@ impl Session {
         o["teams"] = json!(major_teams(&self.game));
         o["barbarians"] = json!(self.game.barb_pid.is_some());
         o["victory_conditions"] = json!(self.game.effective_victory_conditions());
-        duel::report(&mut o, self.game.no_duel_pacts);
+        duel::report(&mut o, self.game.no_duel_pacts, self.game.duel_trades);
         o["mercy_rule"] = json!(self.game.mercy_rule);
         o["required_victory_types"] = json!(self.game.effective_required_victories());
         o["victories_won"] = json!(self.game.victories_won);
@@ -4165,6 +4168,7 @@ fn stock_opening_params(seed: u64) -> Params {
         game_speed: GameSpeed::Online,
         max_turns: GameSpeed::Online.turn_limit(),
         no_duel_pacts: false,
+        duel_trades: None,
         victory_conditions: VictoryConditions {
             science: true,
             culture: true,
@@ -4249,7 +4253,7 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
         settings["difficulty"] = json!(params.difficulty);
         settings["seat_cheat_levels"] = json!(params.cheat_levels);
     }
-    duel::report(&mut settings, params.no_duel_pacts);
+    duel::report(&mut settings, params.no_duel_pacts, params.duel_trades);
     settings
 }
 
@@ -4678,6 +4682,10 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     }
     premier::resolve_turns(current, &mut p);
     p.no_duel_pacts = request["duel_pacts"] == false && duel::eligible(&p);
+    p.duel_trades = request["duel_trades"]
+        .as_str()
+        .and_then(crate::game::DuelTrades::parse)
+        .filter(|_| duel::eligible(&p));
     p
 }
 
