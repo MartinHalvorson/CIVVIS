@@ -6765,6 +6765,7 @@ function syncBuildMarkerPosition() {
   area.style.setProperty("--buildmark-clearance", clearance);
   syncResponsivePanelGeometry();
   refitMapAreaToChrome();
+  if (typeof placeLivePause === "function") placeLivePause();
 }
 function formatBuildSize(bytes) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0) return "";
@@ -7852,6 +7853,7 @@ function placeLiveControls(box) {
   const frame = box.offsetParent.getBoundingClientRect();
   const home = box.getBoundingClientRect();
   const edge = Math.max(0, frame.right - home.right);
+  const floor = Math.max(edge, Math.round(frame.bottom - home.bottom));
   const gap = 8;
   // The masthead is one of them: with nothing else free, the most height used
   // to be the strip above the victory band, which is the standings.
@@ -7868,9 +7870,9 @@ function placeLiveControls(box) {
     return obstacles.some((o) =>
       o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top);
   };
-  const spots = [[edge, edge]];
+  const spots = [[edge, floor]];
   for (const o of obstacles) {
-    spots.push([Math.ceil(frame.right - o.left + gap), edge]);
+    spots.push([Math.ceil(frame.right - o.left + gap), floor]);
     spots.push([edge, Math.ceil(frame.bottom - o.top + gap)]);
   }
   spots.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
@@ -7900,9 +7902,9 @@ function placeLiveControls(box) {
     if (tracking && Number.isFinite(room))
       tracker.style.maxHeight = `${Math.max(LIVE_TRACKER_MIN_HEIGHT, Math.floor(room - rest))}px`;
   }
-  const [right, bottom] = spot ?? [edge, edge];
+  const [right, bottom] = spot ?? [edge, floor];
   if (right !== edge) box.style.right = `${right}px`;
-  if (bottom !== edge) box.style.bottom = `${bottom}px`;
+  if (bottom !== floor) box.style.bottom = `${bottom}px`;
   return fits;
 }
 // The camera composes into the ground the live controls leave open, so when
@@ -30991,7 +30993,7 @@ function beginCitizenPick(cityId, said) {
   closeCityScreen();
   sel = null; selCity = city;
   document.getElementById("site-pick-text").textContent = said ||
-    `${city.name}: ${city.citizens.worked_tiles.length} of ${city.pop} citizens on the land` +
+    `${city.name}: ${city.citizens.worked_tiles.length} of ${city.pop} ${city.pop === 1 ? "citizen" : "citizens"} on the land` +
     (inDistricts ? `, ${inDistricts} in districts` : "") +
     (placed.size ? `, ${placed.size} placed by hand (ringed)` : "") +
     ` · press a tile to place a citizen there or release one` +
@@ -31170,7 +31172,7 @@ function yieldWords(yields) {
   return Object.entries(yields)
     .filter(([, amount]) => amount)
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
-      `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
+      `${YIELD_MARKS[kind] ? `${YIELD_MARKS[kind]} ` : ""}${titleCase(kind)}`);
 }
 // What the open city sells for more Gold or Faith than the player has. The legal
 // orders cannot name it, so a player could not learn what a Missionary costs until
@@ -34252,19 +34254,19 @@ const BOOST_PHRASES = {
   airbase_foreign_continent: n => `Build an Aerodrome or Airstrip on another continent`,
   alliance_level: n => `Have a level ${n} alliance`,
   alliances: n => `Form ${boostCount(n, "alliance")}`,
-  armies: n => `Form ${n} Armies or Armadas`,
+  armies: n => n === 1 ? `Form an Army or Armada` : `Form ${n} Armies or Armadas`,
   artifacts: n => `Excavate ${boostCount(n, "artifact")}`,
   barbs_killed: n => `Kill ${boostCount(n, "barbarian")}`,
   camps: n => `Clear ${boostCount(n, "barbarian camp")}`,
   casus_belli: n => `Declare a war with a casus belli`,
   coastal_city: n => `Found a coastal city`,
-  corps: n => `Form ${n} Corps or Fleets`,
+  corps: n => n === 1 ? `Form a Corps or Fleet` : `Form ${n} Corps or Fleets`,
   discover_continent: n => `Discover a second continent`,
   government_tier: n => `Adopt ${{ 2: "Monarchy, Merchant Republic or Theocracy", 3: "Communism, Democracy or Fascism",
     4: "Corporate Libertarianism, Digital Democracy or Synthetic Technocracy" }[n]}`,
-  great_people: n => `Recruit ${n} Great People`,
+  great_people: n => n === 1 ? `Recruit a Great Person` : `Recruit ${n} Great People`,
   improvements: n => `Build ${boostCount(n, "improvement")}`,
-  land_units: n => `Have ${n} land combat units`,
+  land_units: n => `Have ${boostCount(n, "land combat unit")}`,
   met_city_states: n => `Meet ${boostCount(n, "city-state")}`,
   met_civ: n => `Meet another civilization`,
   national_park: n => `Found a National Park`,
@@ -34273,7 +34275,7 @@ const BOOST_PHRASES = {
   pop: n => `Grow a city to ${n} population`,
   received_dow: n => `Have war declared on you`,
   religion: n => `Found a religion`,
-  religion_cities: n => `Convert ${n} cities to your religion`,
+  religion_cities: n => `Convert ${boostCount(n, "city")} to your religion`,
   specialty_districts: n => n === 1 ? `Build a specialty district` : `Build ${n} different specialty districts`,
   themed_buildings: n => `Have ${boostCount(n, "themed building")}`,
   total_pop: n => `Reach ${n} total population`,
