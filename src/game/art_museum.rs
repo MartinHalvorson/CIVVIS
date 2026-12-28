@@ -202,6 +202,16 @@ fn repeated_artist_pays(game: &Game, hall: Name) -> (f64, f64) {
     }
 }
 
+/// A mod can set the printed rate to zero. In that case the artwork
+/// contributes no percentage-based tourism.
+fn art_factor(paid: f64, printed: f64) -> f64 {
+    if printed > 0.0 {
+        paid / printed
+    } else {
+        0.0
+    }
+}
+
 /// What one work of art pays where it hangs.
 struct ShownArt<'a> {
     piece: &'a GreatWorkPiece,
@@ -599,7 +609,7 @@ impl Game {
             let rate = self.rules.parameters.great_work("art");
             for work in &art {
                 extras.culture += work.culture - rate.culture;
-                extras.tourism += work.tourism(flat / rate.tourism) - flat;
+                extras.tourism += work.tourism(art_factor(flat, rate.tourism)) - flat;
             }
             extras.themed += usize::from(art.iter().any(|work| work.themed));
         }
@@ -647,8 +657,10 @@ impl Game {
         if !pieces.iter().any(named) {
             return 0.0;
         }
-        let rate =
-            self.great_work_tourism_with(pid, "art", flat_pct) / self.printed_work_tourism("art");
+        let rate = art_factor(
+            self.great_work_tourism_with(pid, "art", flat_pct),
+            self.printed_work_tourism("art"),
+        );
         let city = &self.cities[&cid];
         self.art_on_show(city, pieces, &self.automatic_themes(city, pieces))
             .iter()

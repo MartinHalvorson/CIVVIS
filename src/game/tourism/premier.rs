@@ -115,3 +115,29 @@ fn a_theme_adds_one_set_of_printed_values() {
         (1, 18.0, 24.0)
     );
 }
+
+#[test]
+fn a_premier_wonder_pays_five_and_the_moon_pays_five_turns_of_science() {
+    let (mut game, city) = gallery();
+    let ring = game.nbrs(game.cities[&city].pos);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .wonders
+        .insert(crate::name!("oracle"), ring[1]);
+    assert_eq!(game.tourism_by_tile(0)[&ring[1]], 5.0);
+    assert_eq!(game.tourism_per_visitor(), 300.0);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), ring[2]);
+    let project = Item::Project {
+        project: crate::name!("launch_moon_landing"),
+    };
+    let culture = |g: &Game| g.players[0].civic_progress + g.players[0].civic_overflow;
+    let before = culture(&game);
+    let science = game.city_yields(city).science;
+    assert!(science > 0.0 && game.complete_item(0, city, &project));
+    assert!((culture(&game) - before - 5.0 * science).abs() < 1e-9);
+}
