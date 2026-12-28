@@ -110,6 +110,12 @@ class FairPlay(unittest.TestCase):
         self.assertIn("food = isOwn and -1 or nil, production = isOwn and -1 or nil,", pub_body)
         self.assertIn("unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,", pub_body)
         self.assertIn("local roster = isOwn and try(function()", pub_body)
+        # The Gathering Storm TopPanel.lua:405-422 and CityBannerManager.lua:509-524
+        # restrict the inventory to its owner. The Lua test also counts API calls.
+        for field in ("nuclear_devices", "thermonuclear_devices"):
+            self.assertIn(f"{field} = isOwn and -1 or nil,", pub_body)
+            self.assertNotRegex(body, rf"\b{field}\s*=")
+        self.assertRegex(pub_body, r"if isOwn then\s+local weapons = try\(function\(\) return subject:GetWMDs\(\)")
 
     def test_the_mod_as_written_runs_no_gameplay_script(self):
         tree = ElementTree.parse(MOD / "CivvisControl.modinfo")
