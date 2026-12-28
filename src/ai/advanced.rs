@@ -14139,6 +14139,10 @@ impl AdvancedAi {
         if restore_backlog_builders && self.planning_backlog_builders_saturated_now(g, pid) {
             self.base.builders_cover_the_worked_backlog = false;
         }
+        let restore_navy_cap = self.base.lent_navy_cap;
+        if self.plays_planning_rules() && g.map_script == crate::setup::MapScript::Pangaea {
+            self.base.lent_navy_cap = Some(self.planning_desired_navy(g, pid));
+        }
         let restore_military = self.base.w.mil_per_city;
         if let Some(per_city) = self.domination_war_military_per_city(g, pid, plan) {
             self.base.w.mil_per_city = restore_military.max(per_city);
@@ -14157,6 +14161,7 @@ impl AdvancedAi {
             self.base.goal_project = restore_goal_project;
             self.base.w.mil_per_city = restore_military;
             self.base.builders_cover_the_worked_backlog = restore_backlog_builders;
+            self.base.lent_navy_cap = restore_navy_cap;
             self.base.w.faith_builder = restore_faith_builder;
             self.base.lent_military_floor_base = None;
             self.base.plan_threatened_city = None;
@@ -14206,6 +14211,7 @@ impl AdvancedAi {
         self.base.w.builder_per_city = restore_builders;
         self.base.w.mil_per_city = restore_military;
         self.base.builders_cover_the_worked_backlog = restore_backlog_builders;
+        self.base.lent_navy_cap = restore_navy_cap;
         self.base.w.faith_builder = restore_faith_builder;
         self.base.lent_military_floor_base = None;
         self.base.plan_threatened_city = None;
@@ -14215,6 +14221,69 @@ impl AdvancedAi {
         let held_fuel = self.reserve_delegated_fuel_production(g, pid, plan);
         self.culture_budgeted_base_cities(g, pid);
         Self::restore_delegated_fuel_production(g, held_fuel);
+    }
+
+    /// Fleet budget for `AdvancedAi` production scoring and delegated city
+    /// builds. On `MapScript::Pangaea` under planning rules, a land war
+    /// against a rival with one coastal city does not make every port build a
+    /// warship: keep local naval defense for visible enemy warships threatening
+    /// our ports, cap distant sea contacts or embarked settlers at two hulls,
+    /// and otherwise stop at one hull. Off Pangaea or on the frozen controller,
+    /// keeps [`BasicAi::desired_navy`] unchanged.
+    pub(super) fn planning_desired_navy(&self, g: &Game, pid: usize) -> usize {
+        let base = self.base.desired_navy(g, pid);
+        if !self.plays_planning_rules()
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || base <= 1
+        {
+            return base;
+        }
+        let visible = self
+            .base
+            .fog_honest_targets
+            .then(|| g.rival_unit_sight(pid))
+            .flatten();
+        let enemy_warships: Vec<Pos> = g
+            .units
+            .values()
+            .filter(|unit| {
+                unit.owner != pid
+                    && g.players[unit.owner].alive
+                    && g.is_at_war(pid, unit.owner)
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                    && visible.as_ref().is_none_or(|sight| {
+                        g.sees(sight, unit.pos) && g.unit_visible_to(unit.id, pid)
+                    })
+            })
+            .map(|unit| unit.pos)
+            .collect();
+        let exposed_ports = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| self.base.naval_city_can_launch(g, *cid))
+            .filter(|cid| {
+                let pos = g.cities[cid].pos;
+                enemy_warships
+                    .iter()
+                    .any(|ship| g.wdist(pos, *ship) <= crate::ai::HOME_THREAT_RADIUS)
+            })
+            .count();
+        if exposed_ports > 0 {
+            return base.min(exposed_ports.saturating_add(1));
+        }
+        let settlers_at_sea = g.units.values().any(|unit| {
+            unit.owner == pid
+                && unit.kind == "settler"
+                && g.map
+                    .get(unit.pos)
+                    .is_some_and(|tile| g.rules.is_water(tile))
+        });
+        if !enemy_warships.is_empty() || settlers_at_sea {
+            base.min(2)
+        } else {
+            base.min(1)
+        }
     }
 
     /// The delegated governor's standing army is `mil_per_city * cities` (1.0
@@ -21580,13 +21649,27 @@ impl AdvancedAi {
                 if naval && self.base.open_water_navy && !self.base.naval_city_can_launch(g, cid) {
                     return -10_000.0;
                 }
+                if naval
+                    && self.plays_planning_rules()
+                    && spec.promotion_class == "naval_carrier"
+                    && (g.map_script == crate::setup::MapScript::Pangaea
+                        || counts.aircraft == 0
+                        || counts.carriers >= 1)
+                {
+                    return -2_000.0;
+                }
                 let desired = if naval {
-                    self.base.desired_navy(g, pid)
+                    self.planning_desired_navy(g, pid)
                 } else {
                     desired_military
                 };
                 let current = if naval { counts.naval } else { land_military };
-                let ceiling_buffer = if naval || offensive_conquest {
+                let ceiling_buffer = if naval
+                    && self.plays_planning_rules()
+                    && g.map_script == crate::setup::MapScript::Pangaea
+                {
+                    0
+                } else if naval || offensive_conquest {
                     2
                 } else if plan.strategy == GrandStrategy::Conquest {
                     0
@@ -21648,7 +21731,7 @@ impl AdvancedAi {
                 if spec.class == "military" {
                     let naval = spec.domain.as_deref() == Some("sea");
                     let aircraft = spec.domain.as_deref() == Some("air");
-                    let desired_naval = self.base.desired_navy(g, pid);
+                    let desired_naval = self.planning_desired_navy(g, pid);
                     let desired_aircraft = if plan.strategy == GrandStrategy::Conquest {
                         city_count.max(1)
                     } else {
@@ -21656,6 +21739,15 @@ impl AdvancedAi {
                     };
                     if naval && !self.base.naval_city_can_launch(g, cid) {
                         return -10_000.0;
+                    }
+                    if naval
+                        && self.plays_planning_rules()
+                        && spec.promotion_class == "naval_carrier"
+                        && (g.map_script == crate::setup::MapScript::Pangaea
+                            || counts.aircraft == 0
+                            || counts.carriers >= 1)
+                    {
+                        return -2_000.0;
                     }
                     let domain_saturated = if naval {
                         counts.naval >= desired_naval
@@ -21671,7 +21763,15 @@ impl AdvancedAi {
                             2
                         };
                     let domain_ceiling = if naval {
-                        desired_naval.saturating_add(2)
+                        desired_naval.saturating_add(
+                            if self.plays_planning_rules()
+                                && g.map_script == crate::setup::MapScript::Pangaea
+                            {
+                                0
+                            } else {
+                                2
+                            },
+                        )
                     } else if aircraft {
                         desired_aircraft.saturating_add(2)
                     } else {

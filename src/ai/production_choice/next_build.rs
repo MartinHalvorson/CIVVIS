@@ -455,8 +455,11 @@ impl<'a> NextBuild<'a> {
 
     fn navy(&self) -> Option<Item> {
         let (ai, g, pid) = (self.ai, self.g, self.pid);
+        let cap = ai
+            .desired_navy(g, pid)
+            .min(ai.lent_navy_cap.unwrap_or(usize::MAX));
         if !self.may_add_military
-            || BasicAi::naval_counts(g, pid).0 >= ai.desired_navy(g, pid)
+            || BasicAi::naval_counts(g, pid).0 >= cap
             || (ai.settler_before_the_navy && self.major && self.settler_is_due())
         {
             return None;

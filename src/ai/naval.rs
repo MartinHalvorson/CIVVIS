@@ -32,12 +32,25 @@ impl BasicAi {
         let has_aircraft = g.units.values().any(|unit| {
             unit.owner == pid && g.rules.units[unit.kind].domain.as_deref() == Some("air")
         });
+        let pangaea = g.map_script == crate::setup::MapScript::Pangaea;
+        let protect_coal_grid = self.open_water_navy
+            && pangaea
+            && g.player_city_ids(pid).into_iter().any(|city_id| {
+                let city = &g.cities[&city_id];
+                city.buildings.iter().any(|building| {
+                    g.building_is_family(*building, crate::name!("factory"))
+                        || g.building_is_family(*building, crate::name!("coal_power_plant"))
+                }) || g.city_power_demand(city) > g.city_power_supply(city)
+            });
         g.rules
             .units
             .iter()
             .filter(|(name, spec)| {
                 spec.class == "military"
                     && spec.domain.as_deref() == Some("sea")
+                    && !(self.open_water_navy
+                        && spec.promotion_class == "naval_carrier"
+                        && (!has_aircraft || carriers > 0 || pangaea))
                     && g.can_produce(pid, cid, &Item::Unit { unit: **name })
                     && !self.native_unwalled_port_defers_slow_hull(g, pid, cid, **name)
             })
@@ -59,7 +72,20 @@ impl BasicAi {
                     }
                     _ => 0.0,
                 };
-                (power * 3.0 + role - spec.cost * 0.04, *name)
+                // On Pangaea, avoid burning scarce power-plant Coal on an idle
+                // coastal warship when a non-Coal hull is producible.
+                let coal_grid_penalty = if protect_coal_grid
+                    && spec.requires_resource == Some(crate::name!("coal"))
+                    && spec.resource_maintenance > 0.0
+                {
+                    120.0
+                } else {
+                    0.0
+                };
+                (
+                    power * 3.0 + role - spec.cost * 0.04 - coal_grid_penalty,
+                    *name,
+                )
             })
             .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| b.1.cmp(&a.1)))
             .map(|(_, name)| name)
