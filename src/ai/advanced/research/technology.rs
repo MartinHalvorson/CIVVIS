@@ -1779,6 +1779,7 @@ mod culture_tourism_tests {
         g.board_written();
         assert!(ai.enemy_warships_off_our_cities(&g, 0));
         let near = value(&g);
-        assert!(near > far + 100.0, "{near:.1} vs {far:.1}");
+        // The value is divided by the root of the technology's cost.
+        assert!(near > 1.5 * far, "{near:.1} vs {far:.1}");
     }
 }
