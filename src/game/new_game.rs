@@ -15,6 +15,7 @@
 use super::*;
 use crate::leaders::{self, Leader};
 
+mod league_minor_sites;
 mod premier;
 
 /// A resolved world, the major starts in lobby order and the starting
@@ -653,7 +654,8 @@ impl Game {
             let mut rng = self.rng.clone();
             mapgen::assign_city_states_by_bias(&self.rules, &self.map, starts, &seating, &mut rng);
         }
-        for &pos in starts.iter() {
+        let premier = options.premier_minor_spacing();
+        for (index, &pos) in starts.iter().enumerate() {
             if self.players.len() - options.players >= wanted {
                 break;
             }
@@ -662,6 +664,11 @@ impl Game {
             // games with a third of the city-states that were asked for.
             let Some(pos) = self.city_state_site(pos, major_starts) else {
                 continue;
+            };
+            let pos = if premier {
+                self.premier_minor_site(pos, major_starts, &starts[index + 1..])
+            } else {
+                pos
             };
             let name = seating[self.players.len() - options.players].clone();
             self.deploy_city_state(pos, name);
