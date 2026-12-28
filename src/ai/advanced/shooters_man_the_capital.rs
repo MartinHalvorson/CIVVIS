@@ -234,13 +234,14 @@ impl AdvancedAi {
                 continue;
             }
             let spec = &g.rules.units[unit.kind];
-            let mut engine = Self::man_engine(spec, unit.kind.as_str());
+            let engine = Self::man_engine(spec, unit.kind.as_str());
             // An enemy siege engine standing in or directly beside one of its
             // own cities more than four tiles from our capital is defending
             // that city, not marching on our capital. Counting it caused live
             // Series 3 Game 8 p4 (Brazil) to pull all 7 siege Crossbowmen off
             // the active siege of Kabul whenever they stepped into sight of
-            // Kabul's garrisoned Catapult 8 tiles from Rio de Janeiro.
+            // Kabul's garrisoned Catapult 8 tiles from Rio de Janeiro. It is no
+            // soldier marching on us either.
             if engine
                 && distance > 4
                 && self.plays_planning_rules()
@@ -248,7 +249,7 @@ impl AdvancedAi {
                     .values()
                     .any(|city| city.owner == unit.owner && g.wdist(unit.pos, city.pos) <= 1)
             {
-                engine = false;
+                continue;
             }
             let soldier = !engine && distance <= MAN_PARTY_TILES && Self::man_soldier(g, unit);
             if !(engine || soldier)
@@ -390,14 +391,18 @@ impl AdvancedAi {
                     .is_some_and(|u| g.wdist(u.pos, reading.home) <= 5)
             });
             let close_or_multi_party = reading.soldiers >= 2
-                || (reading.soldiers >= 1
-                    && g.units.values().any(|u| {
+                || (reading.soldiers >= 1 && {
+                    let visible = g.player_vision_frame(pid);
+                    g.units.values().any(|u| {
                         u.owner != pid
                             && u.hp > 0
                             && g.is_at_war(pid, u.owner)
                             && Self::man_soldier(g, u)
                             && g.wdist(u.pos, reading.home) <= 4
-                    }));
+                            && g.sees(&visible, u.pos)
+                            && g.unit_visible_to(u.id, pid)
+                    })
+                });
             reading.war && (capital_damaged || close_gun || close_or_multi_party)
         };
         let mut free: Vec<u32> = g
