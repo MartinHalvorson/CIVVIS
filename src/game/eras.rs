@@ -508,9 +508,7 @@ impl Game {
             } else {
                 match self.world_era {
                     6 => &["advanced_flight", "nuclear_fission", "rocketry"],
-                    7 if earlier => {
-                        &["satellites", "nanotechnology", "nuclear_fusion", "robotics"]
-                    }
+                    7 if earlier => &["satellites", "nanotechnology", "nuclear_fusion", "robotics"],
                     7 => &["satellites", "nanotechnology", "nuclear_fusion"],
                     8 => &["smart_materials", "offworld_mission", "predictive_systems"],
                     _ => return Ok(()),

@@ -119,9 +119,15 @@ fn bbg_dedication_era_windows_and_grants_match_bbg_sql() {
         "BBG Automaton Warfare must not spawn a GDR without Robotics"
     );
     g.do_choose_dedication(0, "sky_and_stars").unwrap();
-    assert!(g.players[0].boosted_techs.contains(&crate::name!("smart_materials")));
-    assert!(g.players[0].boosted_techs.contains(&crate::name!("offworld_mission")));
-    assert!(!g.players[0].boosted_techs.contains(&crate::name!("satellites")));
+    assert!(g.players[0]
+        .boosted_techs
+        .contains(&crate::name!("smart_materials")));
+    assert!(g.players[0]
+        .boosted_techs
+        .contains(&crate::name!("offworld_mission")));
+    assert!(!g.players[0]
+        .boosted_techs
+        .contains(&crate::name!("satellites")));
 
     let mut with_robotics = Game::new_with(GameOptions {
         base_ruleset: BaseRuleset::Bbg,
@@ -130,7 +136,9 @@ fn bbg_dedication_era_windows_and_grants_match_bbg_sql() {
     with_robotics.found_city_for(0, crate::hex::offset_to_axial(6, 6), None);
     with_robotics.world_era = 5;
     with_robotics.players[0].age = "golden".into();
-    with_robotics.players[0].techs.insert(crate::name!("robotics"));
+    with_robotics.players[0]
+        .techs
+        .insert(crate::name!("robotics"));
     with_robotics.players[0].dedication_choices = 1;
     with_robotics
         .do_choose_dedication(0, "automaton_warfare")

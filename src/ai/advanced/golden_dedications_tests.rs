@@ -184,7 +184,9 @@ fn bbg_golden_dedications_respect_drums_of_war_and_renaissance_windows() {
     let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
     dom.dedicate_the_age(&mut dom_g, 0);
     assert!(
-        dom_g.players[0].dedications.contains("exodus_of_the_evangelists"),
+        dom_g.players[0]
+            .dedications
+            .contains("exodus_of_the_evangelists"),
         "BBG Domination seat should pick Drums of War; got {:?}",
         dom_g.players[0].dedications
     );
