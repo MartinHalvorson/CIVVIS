@@ -506,12 +506,17 @@ pub(super) fn apply_rival_public_economy(
         Arc::make_mut(&mut game.observed_yield_adjustments).remove(&owner);
         return;
     }
+    // Every city reads the same distribution of this rival's luxuries. Share
+    // it only while summing this seat, before applying the new correction.
+    let cities = game.player_city_ids(owner);
+    let memo = (cities.len() > 1).then(|| game.city_yields_query_memo());
     let mut derived = crate::rules::Yields::default();
-    for cid in game.player_city_ids(owner) {
+    for cid in cities {
         derived.add(game.city_yields(cid));
     }
     derived.add(game.player_yield_extras(owner));
     derived.add(game.arena_side_yields(owner));
+    drop(memo);
     let mut adjustment = crate::rules::Yields::default();
     if let Some(food) = stats.food.filter(|value| known(*value)) {
         adjustment.food = food - derived.food;

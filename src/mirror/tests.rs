@@ -3190,6 +3190,47 @@ fn rival_economy_reaches_the_rival_seat_and_survives_sync() {
     assert_eq!(mirror.game.players[1].gold, 530.0);
 }
 
+#[test]
+fn rival_yields_are_summed_again_after_the_host_reports_growth() {
+    let mut game = crate::game::Game::new(2, 20, 20, 71, 500, 0);
+    let city = game.place_city(1, (6, 6), None);
+    game.place_city(1, (11, 6), None);
+    assert!(game.player_city_ids(1).len() >= 2);
+    let rival = StateRival {
+        science: 41.5,
+        culture: 23.25,
+        faith_per_turn: 8.0,
+        public_stats: StatePublicEmpireStats {
+            food: Some(29.5),
+            production: Some(21.0),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut previous = None;
+    for pop in [4, 11] {
+        game.cities.get_mut(&city).unwrap().pop = pop;
+        apply_rival_public_economy(&mut game, 1, &rival, &mut Vec::new());
+        assert!(game.city_yields_query_memo().is_outermost());
+
+        // Reconstruct the correction with a fresh query for every city.
+        let mut sum = crate::rules::Yields::default();
+        for cid in game.player_city_ids(1) {
+            sum.add(game.city_yields(cid));
+        }
+        sum.add(game.player_yield_extras(1));
+        sum.add(game.arena_side_yields(1));
+        let correction = game.observed_yield_adjustments[&1];
+        assert_eq!(correction.science, 41.5 - sum.science);
+        assert_eq!(correction.culture, 23.25 - sum.culture);
+        assert_eq!(correction.faith, 8.0 - sum.faith);
+        assert_eq!(correction.food, 29.5 - sum.food);
+        assert_eq!(correction.production, 21.0 - sum.production);
+        assert_ne!(previous, Some(correction.science));
+        previous = Some(correction.science);
+    }
+}
+
 /// The player HUD must use the host's public empire totals for every
 /// civilization, even when fog deliberately leaves the rival with no
 /// reconstructed city or unit records.

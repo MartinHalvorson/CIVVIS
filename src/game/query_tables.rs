@@ -405,10 +405,10 @@ impl Game {
         self.open_memo(MOVEMENT, MOVEMENT, MOVEMENT)
     }
 
-    /// Keep only what one city's yields read. `tile_yields` stays shut: a single
-    /// city asks too few plots twice to pay for keeping them.
+    /// Keep only what city yields read. Leave `tile_yields` shut for queries
+    /// that visit too few plots twice to pay for keeping them.
     #[inline]
-    pub(in crate::game) fn city_yields_query_memo(&self) -> QueryMemo<'_> {
+    pub(crate) fn city_yields_query_memo(&self) -> QueryMemo<'_> {
         self.open_memo(CITY, CITY, CITY)
     }
 
