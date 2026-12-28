@@ -927,7 +927,39 @@ impl AdvancedAi {
                 }
             }
             GrandStrategy::Religion if g.players[now.pid].religion.is_some() => {
-                timely.push("inquisition");
+                let keep_inquisition = if self.plays_planning_rules() {
+                    let own = g.players[now.pid].religion.as_deref();
+                    let has_own_city = now
+                        .cities
+                        .iter()
+                        .any(|cid| g.city_religion(&g.cities[cid]) == own);
+                    let launched = g.players[now.pid]
+                        .counters
+                        .get("inquisition")
+                        .copied()
+                        .unwrap_or(0)
+                        > 0;
+                    let has_apostle = g.units.values().any(|u| {
+                        u.owner == now.pid
+                            && u.kind == "apostle"
+                            && u.charges > 0
+                            && u.religion.as_deref() == own
+                    });
+                    let has_home_defender = g.units.values().any(|u| {
+                        u.owner == now.pid
+                            && u.charges > 0
+                            && u.religion.as_deref() == own
+                            && g.rules.units[u.kind].religious_spread > 0.0
+                    });
+                    has_own_city
+                        && ((!launched && has_apostle)
+                            || (has_home_defender && self.rival_faith_at_home(g, now.pid)))
+                } else {
+                    true
+                };
+                if keep_inquisition {
+                    timely.push("inquisition");
+                }
             }
             GrandStrategy::Conquest if now.at_war && offered("elite_forces") => {
                 let player = &g.players[now.pid];
