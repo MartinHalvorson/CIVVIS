@@ -38,6 +38,32 @@ impl AdvancedAi {
         let counts = self.counts(g, pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
+        if self.plays_planning_rules() {
+            let builder_name = crate::name!("builder");
+            let afield_builders = g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid && unit.kind == builder_name)
+                .count();
+            let training_builders = city_ids
+                .iter()
+                .filter(|cid| {
+                    matches!(
+                        g.cities[cid].queue.first(),
+                        Some(Item::Unit { unit }) if *unit == builder_name
+                    )
+                })
+                .count();
+            if self.planning_backlog_builder_saturated(
+                g,
+                pid,
+                n_cities,
+                afield_builders,
+                training_builders,
+            ) {
+                return;
+            }
+        }
         let mut best: Option<(f64, u32)> = None;
         {
             // One scope for the pass: every idle city asks for the same

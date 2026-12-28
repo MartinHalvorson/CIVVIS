@@ -252,6 +252,91 @@ impl AdvancedAi {
         )
     }
 
+    /// Planning-mode cap on concurrent backlog Builders (afield + in training):
+    /// keeps 2-4 active Builders cycling charges across 2-12+ cities without
+    /// driving global Builder cost up or hijacking every core queue to hit
+    /// `n_cities` simultaneous Builders. Preserves 2-city caps (`2`) verbatim.
+    pub(super) fn planning_backlog_builder_cap(&self, n_cities: usize) -> usize {
+        if self.plays_planning_rules() {
+            n_cities.div_ceil(2).clamp(2, 4)
+        } else {
+            n_cities
+        }
+    }
+
+    /// Under planning rules, whether the empire already has enough backlog
+    /// Builders underway or is in a major war where core queues belong to
+    /// defense and infrastructure rather than additional Builders.
+    pub(super) fn planning_backlog_builder_saturated(
+        &self,
+        g: &Game,
+        pid: usize,
+        n_cities: usize,
+        afield_builders: usize,
+        training_builders: usize,
+    ) -> bool {
+        if !self.plays_planning_rules() {
+            return false;
+        }
+        let total = afield_builders + training_builders;
+        if total >= self.planning_backlog_builder_cap(n_cities) || training_builders >= 1 {
+            return true;
+        }
+        if g.at_war_with_a_major(pid) {
+            if total >= 2 {
+                return true;
+            }
+            if total >= 1 {
+                let own_power = g.military_power(pid);
+                let strongest_enemy = g
+                    .players
+                    .iter()
+                    .filter(|other| {
+                        other.id != pid
+                            && other.alive
+                            && other.is_major()
+                            && g.is_at_war(pid, other.id)
+                    })
+                    .map(|other| g.military_power(other.id))
+                    .fold(0.0_f64, f64::max);
+                if strongest_enemy > own_power {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Live count wrapper around [`Self::planning_backlog_builder_saturated`]
+    /// for callers that do not already hold `afield_builders` and
+    /// `training_builders` (such as `delegated_cities`).
+    pub(super) fn planning_backlog_builders_saturated_now(&self, g: &Game, pid: usize) -> bool {
+        if !self.plays_planning_rules() {
+            return false;
+        }
+        let city_ids = g.player_city_ids(pid);
+        let n_cities = city_ids.len();
+        if n_cities < 2 {
+            return false;
+        }
+        let builder_name = crate::name!("builder");
+        let afield = g
+            .units
+            .values()
+            .filter(|unit| unit.owner == pid && unit.kind == builder_name)
+            .count();
+        let training = city_ids
+            .iter()
+            .filter(|cid| {
+                matches!(
+                    g.cities[cid].queue.first(),
+                    Some(Item::Unit { unit }) if *unit == builder_name
+                )
+            })
+            .count();
+        self.planning_backlog_builder_saturated(g, pid, n_cities, afield, training)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn backlog_builder_item_with_counts(
         &self,
@@ -265,7 +350,7 @@ impl AdvancedAi {
         military: usize,
         builder: Name,
     ) -> Option<(Item, f64)> {
-        if builders >= n_cities {
+        if builders >= self.planning_backlog_builder_cap(n_cities) {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -309,7 +394,10 @@ impl AdvancedAi {
         // The gate as `worked_backlog_builder` reads it, with this city's own
         // queued Builder taken back out of the cover and the count.
         let n_cities = g.cities.values().filter(|city| city.owner == pid).count();
-        if n_cities < 2 || Self::backlog_builders_in_hand(g, pid, Some(cid)) >= n_cities {
+        if n_cities < 2
+            || Self::backlog_builders_in_hand(g, pid, Some(cid))
+                >= self.planning_backlog_builder_cap(n_cities)
+        {
             return false;
         }
         let backlog = BasicAi::unimproved_worked_tiles(g, pid);
@@ -463,7 +551,17 @@ impl AdvancedAi {
             })
             .count();
         let total_builders = afield_builders + training_builders;
-        if total_builders > n_cities {
+        if self.plays_planning_rules() {
+            if self.planning_backlog_builder_saturated(
+                g,
+                pid,
+                n_cities,
+                afield_builders,
+                training_builders,
+            ) {
+                return None;
+            }
+        } else if total_builders > n_cities {
             return None;
         }
         let counts = self.counts(g, pid);
@@ -577,6 +675,11 @@ impl AdvancedAi {
                                 || self.keep_royal_society_launch_item(g, pid, cid, item)
                                 || (!self.plaza_waits_for_the_backlog_builder
                                     && self.plaza_claim_holds(g, pid, cid, plan, item))
+                                || self.producer_zone_claim_holds(g, pid, cid, plan, item)
+                                || self.factory_claim_holds(g, pid, cid, plan, item)
+                                || self.campus_building_claim_holds(g, pid, cid, plan, item)
+                                || self.great_work_slot_building_holds(g, pid, cid, plan, item)
+                                || self.chapel_claim_holds(g, pid, cid, plan, item)
                                 || self.capital_door_defender_holds(g, pid, cid, item)
                                 || self.post_peace_defender_holds(g, pid, item)))
                         || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war))

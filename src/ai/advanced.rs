@@ -14135,6 +14135,10 @@ impl AdvancedAi {
         // the delegated governor's Faith Builders wait above the Inquisition.
         let restore_faith_builder = self.base.w.faith_builder;
         self.base.w.faith_builder = restore_faith_builder + self.inquisition_faith_reserve(g, pid);
+        let restore_backlog_builders = self.base.builders_cover_the_worked_backlog;
+        if restore_backlog_builders && self.planning_backlog_builders_saturated_now(g, pid) {
+            self.base.builders_cover_the_worked_backlog = false;
+        }
         let restore_military = self.base.w.mil_per_city;
         if let Some(per_city) = self.domination_war_military_per_city(g, pid, plan) {
             self.base.w.mil_per_city = restore_military.max(per_city);
@@ -14152,6 +14156,7 @@ impl AdvancedAi {
             self.base.dig_museums_wanted = restore_dig_museums_wanted;
             self.base.goal_project = restore_goal_project;
             self.base.w.mil_per_city = restore_military;
+            self.base.builders_cover_the_worked_backlog = restore_backlog_builders;
             self.base.w.faith_builder = restore_faith_builder;
             self.base.lent_military_floor_base = None;
             self.base.plan_threatened_city = None;
@@ -14200,6 +14205,7 @@ impl AdvancedAi {
         self.base.w.settler_stop_turn = restore_stop;
         self.base.w.builder_per_city = restore_builders;
         self.base.w.mil_per_city = restore_military;
+        self.base.builders_cover_the_worked_backlog = restore_backlog_builders;
         self.base.w.faith_builder = restore_faith_builder;
         self.base.lent_military_floor_base = None;
         self.base.plan_threatened_city = None;
