@@ -58,6 +58,7 @@ import civ6_bbg_preachers as preachers  # noqa: E402
 import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_bbg_specialists as specialists  # noqa: E402
+import civ6_bbg_supplies as supplies  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_cpl_units as military  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
@@ -2373,6 +2374,10 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Huszár suzerainty"] = 1
     else:
         problems.append("Huszár combat grants differ from the city-state roster or suzerainty rules")
+    try:
+        written["Building resource grants"] = supplies.apply(modded.tables, ours.file("buildings"))
+    except ValueError as error:
+        problems.append(str(error))
     if robot_air_defense_matches(modded.tables):
         ours.file("tree_effects")["techs"]["advanced_ai"]["gdr_anti_air_strength"] = 20
         written["Advanced AI"] = 1
