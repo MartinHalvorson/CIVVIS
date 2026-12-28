@@ -3035,6 +3035,10 @@ struct Header {
     /// (`GameOptions::ai_yield_curve`). Absent from every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_live_yields: bool,
+    /// ⭐ `--stop-at` (2026-12-27): the turn every unfinished game was left at,
+    /// or 0 for games played to their end, which every earlier file holds.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    stop_at: u32,
     /// ⭐ `--rival-space-floor` (2026-10-31): the techs a rival chair needed
     /// before a space project, or 0 for none, which every earlier file played.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
@@ -3501,6 +3505,9 @@ struct Profile {
     /// ⭐ `--trace`: write every major's [`TraceSample`]s at [`TRACE_TURNS`]
     /// onto its row. Off by default, so a row is byte for byte what it was.
     trace: bool,
+    /// ⭐ `--stop-at`: leave every game at the start of this turn, one of
+    /// [`TRACE_TURNS`], for `tools/score_games.py` to score from its trace.
+    stop_at: Option<u32>,
     /// ⭐ `--rival-rung`: the rung whose yield bonus the rival chairs play.
     /// `None` is the game's own rung.
     rival_rung: Option<RivalRung>,
@@ -6647,6 +6654,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.width != found.width
                                 || first.height != found.height
                                 || first.turns != found.turns
+                                || first.stop_at != found.stop_at
                                 || first.speed != found.speed
                                 || first.map != found.map
                                 || first.baseline != found.baseline
@@ -8528,10 +8536,22 @@ fn print_genes(genes: &[Gene]) {
     }
 }
 
+/// What a batch left at `turn` is read with instead of the table: its games
+/// have no winner, and the table would count each of them as a loss.
+fn stopped_line(turn: u32) -> String {
+    format!(
+        "games left at turn {turn} (--stop-at) have no winner to count; \
+         read them with tools/score_games.py"
+    )
+}
+
 /// `--analyze`: the table of the rows in `paths`, and what else is asked of
 /// them.
 fn analyze(args: &[String], paths: &[String]) {
     let (header, mut rows) = read_rows(paths);
+    if header.stop_at > 0 {
+        refuse(stopped_line(header.stop_at));
+    }
     if let Some(key) = text(args, "--mask") {
         rows = rows_in_mask(rows, &key);
         if !rows.iter().any(|row| row.kind == "game") {
@@ -8791,6 +8811,7 @@ mod tests {
             rival_victory_pace: 0,
             rival_late_science: 0,
             rival_live_yields: false,
+            stop_at: 0,
             rival_space_floor: 0,
             rival_luxury_sales: None,
             rival_war_pace: 0,

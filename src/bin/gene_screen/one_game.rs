@@ -3,7 +3,7 @@
 
 use super::readings::{cities_lost_and_taken, counter, Readings, Seating};
 use super::*;
-use civvis::ai::{run_game_observed, Ai};
+use civvis::ai::{run_game_until, Ai};
 use civvis::host_tactics::{
     HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, RHAI_RATES,
 };
@@ -405,6 +405,7 @@ impl<'a> Table<'a> {
         readings: &mut Readings,
     ) -> RivalRecord {
         let profile = self.profile;
+        let stop_at = profile.stop_at;
         let mut record = RivalRecord::new(world.players.len());
         let host =
             (profile.rival_host_tactics || profile.chair_tactics_census).then(|| HostTactics {
@@ -427,7 +428,7 @@ impl<'a> Table<'a> {
                     rival_war_pace::PacedSeat::new(ai, pace)
                 })
                 .collect();
-            let paced = run_seats(world, paced, host, seating, readings, &mut record);
+            let paced = run_seats(world, paced, host, seating, readings, &mut record, stop_at);
             for seat in &paced {
                 record.absorb(seat);
             }
@@ -442,7 +443,7 @@ impl<'a> Table<'a> {
             );
             seats
         } else {
-            run_seats(world, seats, host, seating, readings, &mut record)
+            run_seats(world, seats, host, seating, readings, &mut record, stop_at)
         };
         record
     }
@@ -498,7 +499,8 @@ impl<'a> Table<'a> {
 }
 
 /// Play `world` with `seats`, the rival chairs among them inside
-/// `HostTacticsSeat` when `host` is given.
+/// `HostTacticsSeat` when `host` is given, to its end or to the start of turn
+/// `stop_at`.
 fn run_seats<A: Ai>(
     world: &mut Game,
     mut seats: Vec<A>,
@@ -506,9 +508,12 @@ fn run_seats<A: Ai>(
     seating: &Seating,
     readings: &mut Readings,
     record: &mut RivalRecord,
+    stop_at: Option<u32>,
 ) -> Vec<A> {
     let Some(host) = host else {
-        run_game_observed(world, &mut seats, |game: &Game| readings.note(game));
+        run_game_until(world, &mut seats, stop_at, |game: &Game| {
+            readings.note(game)
+        });
         return seats;
     };
     let mut wrapped: Vec<HostTacticsSeat<A>> = seats
@@ -519,7 +524,9 @@ fn run_seats<A: Ai>(
             HostTacticsSeat::new(seat, host)
         })
         .collect();
-    run_game_observed(world, &mut wrapped, |game: &Game| readings.note(game));
+    run_game_until(world, &mut wrapped, stop_at, |game: &Game| {
+        readings.note(game)
+    });
     let tactics = record.tactics.get_or_insert_default();
     for seat in &wrapped {
         tactics.absorb(&seat.census);
@@ -613,6 +620,17 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    /// Run `play` on a thread with the stack a game needs; a test's own has
+    /// less.
+    fn with_a_games_stack(play: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(play)
+            .expect("a thread")
+            .join()
+            .expect("the game");
+    }
+
     /// `fair_deal` allows for no land at all when a row comes without it, and
     /// says nothing: two turns of a small game show that each row has its own.
     #[test]
@@ -644,13 +662,39 @@ mod tests {
                 assert_eq!(row.starting_land, opening.borrow()[row.seat]);
             }
         };
-        // A game needs more stack than a test's thread has.
-        std::thread::Builder::new()
-            .stack_size(64 << 20)
-            .spawn(play)
-            .expect("a thread")
-            .join()
-            .expect("the game");
+        with_a_games_stack(play);
+    }
+
+    /// `--stop-at` ends the watching, not the plans: a game left at turn 10
+    /// has the board a longer one had there, and no winner.
+    #[test]
+    fn a_game_left_early_was_played_as_a_whole_one() {
+        with_a_games_stack(|| {
+            let genes = gene_table();
+            let genome: Vec<bool> = genes.iter().map(|gene| gene.default_on).collect();
+            let play = |stop_at| {
+                let profile = Profile {
+                    players: 4,
+                    width: 44,
+                    height: 26,
+                    city_states: 2,
+                    turns: 12,
+                    trace: true,
+                    stop_at,
+                    ..Profile::screen()
+                };
+                let genomes = vec![genome.clone(); profile.players];
+                play_game(&profile, &genes, 0, 26_122_400, &genomes)
+            };
+            let (whole, left) = (play(None), play(Some(10)));
+            assert!(whole.iter().any(|row| row.win), "Score ends the whole one");
+            for (whole, left) in whole.iter().zip(&left) {
+                assert_eq!(left.turn, 10);
+                assert!(!left.win && left.victory.is_empty());
+                assert_eq!(left.trace.len(), 1);
+                assert_eq!(left.trace, whole.trace);
+            }
+        });
     }
 
     /// ⭐ FROZEN MEANS THE PLANNING SEATS' RULES TOO. A `rhai-5-live` chair
