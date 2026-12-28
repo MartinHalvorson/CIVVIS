@@ -1596,6 +1596,8 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
     (a.min(b), a.max(b))
 }
 
+mod defence_gift;
+pub use defence_gift::DEFENCE_GIFT;
 /// The turn of `Game::gift_far_city`. Experiment only.
 pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// Turn on which the measured seat is shown the whole map. Experiment only.
@@ -13016,6 +13018,7 @@ impl Game {
 
     pub(crate) fn gift_far_city(&mut self, pid: usize) {
         self.note_crossings(pid);
+        self.give_defence(pid);
         if let Some(&(turn, favor)) = FAVOR_GIFT.get() {
             if self.turn == turn && self.is_handicap_exempt(pid) && self.players[pid].alive {
                 self.players[pid].diplomatic_favor += f64::from(favor);
