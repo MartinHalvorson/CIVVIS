@@ -150,8 +150,27 @@ impl Game {
             {
                 self.rules.abilities.conquistador_specific_unit_combat
             }
-            // `HUSZAR_ALLIES_COMBAT_BONUS`.
+            // BBG replaces HUSZAR_ALLIES_COMBAT_BONUS with one modifier
+            // per city-state for which the unit's owner is the suzerain.
             UnitAbility::Huszar => {
+                if let Some(each) = self.rules.units[u.kind]
+                    .effects
+                    .get_name(crate::name!("combat_per_suzerain"))
+                {
+                    if !self.may_be_a_suzerain(u.owner) {
+                        return 0.0;
+                    }
+                    return each
+                        * self
+                            .players
+                            .iter()
+                            .filter(|minor| {
+                                minor.alive
+                                    && minor.is_city_state()
+                                    && self.suzerain_of(minor.id) == Some(u.owner)
+                            })
+                            .count() as f64;
+                }
                 let allies = self.players[u.owner]
                     .alliances
                     .values()
@@ -291,8 +310,20 @@ impl Game {
                 };
                 coast + abroad
             }
-            // `COSSACK_LOCAL_COMBAT`.
-            UnitAbility::Cossack if self.on_own_land_or_from_beside_it(u, ground) => 5.0,
+            // BBG Base/Russia.sql moves both COSSACK_LOCAL_COMBAT tests
+            // onto the owner. A strike out of Russian land keeps the bonus.
+            UnitAbility::Cossack => {
+                let tested = if self.base_ruleset.uses_bbg() {
+                    u.pos
+                } else {
+                    ground
+                };
+                if self.on_own_land_or_from_beside_it(u, tested) {
+                    5.0
+                } else {
+                    0.0
+                }
+            }
             // `MALON_RAIDER_TERRITORY_COMBAT_BONUS`: friendly territory, an
             // ally's and a city-state's of its own among it. BBG removes it.
             UnitAbility::MalonRaider
