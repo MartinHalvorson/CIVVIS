@@ -38,3 +38,23 @@ Private Firaxis games use the [governor observer](CPL_CONDUCT.md). Those
 records can identify a short return, a change of suzerain and an ejection.
 A flag calls for review of the order of events. The observer cannot veto a
 governor assignment by the game or decide the cause of every change.
+
+## Ibrahim and district assaults
+
+Suleiman (Kanuni) can appoint Ibrahim. The other Ottoman persona cannot.
+In BBG he takes three turns to establish. Pasha grants 25% Production
+toward military units. In an allied capital, the base title adds half an
+Alliance point each turn.
+
+The [resolved promotions](../tools/civ6_bbg_ibrahim.py) use the attached
+yield types. Head Falconer gives one Science per citizen and Khass-Oda-Bashi
+gives one Culture per citizen. The military branch keeps Serasker's ten
+Strength against defensible districts and adds Capou Agha's one Movement
+within ten tiles. Capou Agha also grants three Strength when the player's
+units fight inside the posted city's territory. Either branch leads to
+Grand Vizier, with five Housing and five Amenities at the City Center.
+
+The simulator prioritizes the military branch for Kanuni's conquest plan.
+It tests alliance progress and military bonuses across borders. The
+allocation of civilian city bonuses in a foreign capital still needs a
+Firaxis readback.
