@@ -20,7 +20,8 @@ import unittest
 
 import civ6_cpl_balance as balance_audit
 import civ6_cpl_match as match
-from civ6_control import cpl, cpl_board, cpl_draft, cpl_endowment, cpl_records, cpl_rules
+import civ6_cpl_series as series
+from civ6_control import cpl, cpl_board, cpl_draft, cpl_endowment, cpl_provenance, cpl_records, cpl_rules
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
@@ -35,7 +36,45 @@ def rival() -> dict:
     return dict(id=mod.mod_id, digest=mod.digest, release=mod.release)
 
 
-def check_opening(folder: Path, stack: dict, database: dict) -> dict:
+def practices(plan: dict | None, gold: str | None, domestic: bool) -> tuple[bool, bool]:
+    if plan is None:
+        if gold not in (None, "immediate", "monitored"):
+            raise ValueError("unknown gold policy")
+        # The standalone checker originally accepted only immediate payments.
+        return gold != "monitored", domestic
+    if gold is not None or domestic:
+        raise ValueError("the series determines gold and Amani policies")
+    return plan["immediate_gold"], plan.get("domestic_amani", False)
+
+
+def check_fixture(folder: Path, record: dict, plan: dict | None) -> None:
+    source, observed = record["inputs"], record["observed"]
+    if plan is None:
+        # A standalone archive can establish agreement between installer and
+        # first-turn observer. Only a predeclared plan pins them independently.
+        lock = (dict(runner_profile=cpl_provenance.PROFILE, scripts=source["runner"])
+                if "runner" in source else {})
+    else:
+        name = folder.parent.parent.name
+        lock = plan["lock"]
+        fixture = next((row for row in plan["fixtures"] if row["name"] == name), None)
+        if (fixture is None or series.encoded(fixture["draft"]) != series.encoded(source["draft"])
+                or series.fingerprint(record["requested"]) != fixture["request"]):
+            raise ValueError("opening is not a declared fixture")
+        if (any(source[k] != lock[k] for k in ("presets", "mods", "rhai"))
+                or source["database"].get("rhai_balance") != lock.get("rhai_balance")):
+            raise ValueError("fixture conditions differ from the series")
+    cpl_provenance.check(source, observed, lock)
+    if plan is not None:
+        events = [json.loads(line) for line in (folder / "events.jsonl").read_text().splitlines()]
+        if not all(isinstance(row, dict) for row in events):
+            raise ValueError("invalid seat log")
+        errors = match.check_seats(record["requested"], observed, events, record["side"] == "control", lock["build"])
+        if errors:
+            raise ValueError(", ".join(errors))
+
+
+def check_opening(folder: Path, stack: dict, database: dict, plan: dict | None = None) -> dict:
     record = json.loads((folder / "match.json").read_text())
     inputs = record["inputs"]
     if any(inputs[key] != stack[key] for key in ("mods", "presets")):
@@ -54,11 +93,16 @@ def check_opening(folder: Path, stack: dict, database: dict) -> dict:
     # The normal archive layout is <fixture>/<map>/<side>. Rederive both
     # seeds from the fixture name, and the lobby from the current rules.
     expected = match.setup(folder.parent.parent.name, draft["map"], stack["presets"]["premier"], draft)
-    expected.update(CaptureGrid=True, ImmediateGold=True)
+    expected.update(CaptureGrid=True, ImmediateGold=database["gold_policy"] == "immediate")
+    if database.get("amani_policy") == "domestic":
+        expected["DomesticAmani"] = True
     if "rhai_balance" in database:
         expected["RhaiBalance"] = match.cpl_rhai.PROFILE
     if json.dumps(expected, sort_keys=True) != json.dumps(record["requested"], sort_keys=True):
-        raise ValueError("recorded lobby or fixture seeds differ from Premier immediate-gold practice")
+        raise ValueError("recorded lobby or fixture seeds differ from the selected Premier policies")
+    if series.encoded(series.read(folder / "inputs.json")) != series.encoded(inputs):
+        raise ValueError("opening and installer receipts differ")
+    check_fixture(folder, record, plan)
     actual = record["observed"]
     errors = (match.validate_settings(expected, actual, record["side"] == "control")
               + match.check_start(actual))
@@ -66,7 +110,8 @@ def check_opening(folder: Path, stack: dict, database: dict) -> dict:
         raise ValueError(", ".join(errors))
     opening = cpl_board.archive(folder, record, verify=True)
     return dict(map=draft["map"], opening=opening["sha256"], tiles=opening["tiles"],
-                settings=len(actual), host=inputs["host"])
+                settings=len(actual), host=inputs["host"], runner=inputs.get("runner"),
+                format=opening["format"])
 
 
 def inspect_start(cli: Path, folder: Path, rules_id: str) -> dict:
@@ -124,14 +169,16 @@ def run_lua(folder: Path) -> int:
     return len(fixtures)
 
 
-def compare_controls(stock: Path, database: Path) -> dict:
-    proof = balance_audit.compare(stock, database, immediate=True, domestic=False)
+def compare_controls(stock: Path, database: Path, *, immediate=True, domestic=False) -> dict:
+    proof = balance_audit.compare(stock, database, immediate=immediate, domestic=domestic)
     return {key: proof[key] for key in ("differences_sha256", "compared", "identical", "additional_tables",
                                         "changed_ai_starting_units", "unattached_ai_rows")}
 
 
 def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool,
-            stock: Path | None = None) -> dict:
+            stock: Path | None = None, *, gold: str | None = None, domestic=False,
+            plan: dict | None = None) -> dict:
+    immediate, domestic = practices(plan, gold, domestic)
     if not openings:
         raise ValueError("at least one private opening is required")
     stack = cpl.checked(cpl.cache())
@@ -141,9 +188,11 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool,
     if stock is not None:
         files.update(stock=stock, stock_configuration=stock.with_name("DebugConfiguration.sqlite"))
     hashes = {key: cpl_records.digest(p) for key, p in files.items()}
-    rules = match.database(database, immediate_gold=True, require_balance=stock is not None)
-    controls = compare_controls(stock, database) if stock is not None else None
-    boards = [check_opening(p, stack, rules) for p in openings]
+    rules = match.database(database, immediate_gold=immediate, domestic_amani=domestic,
+                           require_balance=stock is not None)
+    controls = (compare_controls(stock, database, immediate=immediate, domestic=domestic)
+                if stock is not None else None)
+    boards = [check_opening(p, stack, rules, plan) for p in openings]
     maps = sorted({entry["map"] for entry in boards})
     missing = sorted(set(cpl_draft.MAPS) - set(maps))
     if all_maps and missing:
@@ -165,6 +214,8 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool,
             or cpl_rules.fingerprint(ROOT) != rules_id or cpl.checked(cpl.cache()) != stack):
         raise ValueError("evidence changed during the checks")
     return dict(scope="private Premier rules and starts", maps=maps, untested_maps=missing,
+                series=series.fingerprint(plan) if plan is not None else None,
+                gold_policy=rules["gold_policy"], amani_policy=rules.get("amani_policy", "standard"),
                 rhai_balance=rules.get("rhai_balance", "legacy"), stock_comparison=controls,
                 boards=boards, mods=stack["mods"], rhai=rival(), hashes=hashes, python=cases,
                 rules_fingerprint=rules_id, balance=balance, python_modules=modules, lua=lua, skipped=0)
@@ -179,14 +230,24 @@ def main():
     parser.add_argument("--opening", required=True, action="append", type=Path,
                         help="private <fixture>/<map>/<side> directory (repeatable)")
     parser.add_argument("--all-maps", action="store_true", help="require at least one accepted board for every map")
+    parser.add_argument("--gold-policy", choices=("monitored", "immediate"),
+                        help="standalone payment rules (default immediate)")
+    parser.add_argument("--domestic-amani", action="store_true", help="standalone domestic Amani practice")
+    parser.add_argument("--series", type=Path, help="derive policies and check openings against this fixture plan")
+    parser.add_argument("--expect", help="original series fingerprint, required with --series")
     args = parser.parse_args()
+    if (args.series is None) != (args.expect is None):
+        parser.error("supply --series and --expect together")
     try:
         db, cli = args.database.resolve(strict=True), args.cli.resolve(strict=True)
         openings = [path.resolve(strict=True) for path in args.opening]
+        plan = series.load(args.series, args.expect) if args.series is not None else None
         os.chdir(ROOT)
         stock = args.stock_database.resolve(strict=True) if args.stock_database else None
-        return qualify(db, cli, openings, args.all_maps, stock)
-    except (ValueError, KeyError, IndexError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        return qualify(db, cli, openings, args.all_maps, stock, gold=args.gold_policy,
+                       domestic=args.domestic_amani, plan=plan)
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError,
+            sqlite3.Error, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 
 
