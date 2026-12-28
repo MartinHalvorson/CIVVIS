@@ -1484,6 +1484,43 @@ check("visible combat no-overwrite: guard keeps its supplied route", ops(50), "U
 check("visible combat no-overwrite: no rescue is synthesized", lastEvent("settler_barbarian_combat_guard_rescue"), nil)
 check("visible combat no-overwrite: rescue counter stays zero", has(lastEvent("orders"), '"settler_barbarian_combat_guard_rescued":0'), true)
 
+-- Two identical views. A road beyond the civilian's sight changes only
+-- the host's answer for a visible Warrior three tiles from the destination.
+for _, kind in ipairs({ "UNIT_SETTLER", "UNIT_BUILDER" }) do
+	local function approach(road, hidden, distance)
+		reset()
+		host.units[51] = { id = 51, kind = kind, x = 1, y = 1, moves = 2 }
+		local raider = 2 + distance
+		host.barbarians[102] = { id = 102, kind = "UNIT_WARRIOR", x = raider, y = 1, moves = 0 }
+		host.paths["51:" .. plotIndex(2, 1)] = {
+			plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+		if hidden then host.hidden[hidden .. ":1"] = true end
+		if road then
+			local path = { plots = {}, turns = {} }
+			for x = raider, 2, -1 do
+				path.plots[#path.plots + 1] = plotIndex(x, 1)
+				path.turns[#path.turns + 1] = x == raider and 0 or 1
+			end
+			host.paths["102:" .. plotIndex(2, 1)] = path
+		end
+		applyOrders(player, PID, 7, { row(51, "MOVE_TO", 2, 1) })
+		return ops(51)
+	end
+	local absent = approach(false, 4, 3)
+	check(kind .. " out of ordinary reach", absent, "UNITOPERATION_MOVE_TO@2,1")
+	check(kind .. " unseen road cannot change the decision", approach(true, 4, 3), absent)
+	check(kind .. " any unseen intermediate step makes a route unproven", approach(true, 3, 3), absent)
+	check(kind .. " visible road still protects the civilian", approach(true, nil, 3), "")
+	check(kind .. " normal movement range still protects through fog", approach(true, 3, 2), "")
+	local locate = Map.GetPlotByIndex
+	Map.GetPlotByIndex = function(index)
+		if index == plotIndex(4, 1) then return nil end
+		return locate(index)
+	end
+	check(kind .. " no evidence from a missing intermediate plot", approach(true, nil, 3), absent)
+	Map.GetPlotByIndex = locate
+end
+
 -- A combat unit can capture from more than one plot away on its next turn.
 -- The live horse-archer loss at t43 used this geometry: the staggered-hex
 -- distance was two, so an adjacency-only check let the Settler step onto the

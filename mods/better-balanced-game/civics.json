@@ -38,6 +38,12 @@
       "trigger": "units_of:giant_death_robot"
     }
   },
+  "nationalism": {
+    "boost": {
+      "count": 3,
+      "trigger": "land_unit_level"
+    }
+  },
   "smart_power_doctrine": {
     "boost": {
       "trigger": "tech:predictive_systems"

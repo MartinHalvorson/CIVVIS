@@ -18,7 +18,7 @@ enum RouteTrait {
     /// Treasure Fleet: 3 Gold, 2 Faith and 1 Production, three times that
     /// between continents.
     TreasureFleet,
-    /// Satrapies: 2 Gold and 1 Culture at home.
+    /// Satrapies pays Persia's domestic routes, with leader bonuses in the league.
     Satrapies,
     /// Aksumite Legacy: half a Faith abroad for each resource of the origin.
     Aksum,
@@ -129,6 +129,40 @@ impl Game {
         u8::from(self.owns_civ_unique(pid, "Persia"))
     }
 
+    /// BBG's Persia.sql moves Culture to Cyrus and lets every Persian route
+    /// at home gain more Gold with Banking and Economics. NaderShah.sql
+    /// replaces his captured-city yields with Science on domestic routes.
+    fn league_satrapies(&self, pid: usize, route: &mut Yields) {
+        let player = &self.players[pid];
+        for tech in [crate::name!("banking"), crate::name!("economics")] {
+            if player.techs.contains(&tech) {
+                route.gold += 2.0;
+            }
+        }
+        match self.observed_leader_types.get(&pid).map(String::as_str) {
+            None | Some("LEADER_CYRUS") => {
+                route.culture += 1.0;
+                for civic in [
+                    crate::name!("medieval_faires"),
+                    crate::name!("urbanization"),
+                ] {
+                    if player.civics.contains(&civic) {
+                        route.culture += 2.0;
+                    }
+                }
+            }
+            Some(NADER_SHAH) => {
+                route.science += 1.0;
+                for tech in [crate::name!("education"), crate::name!("scientific_theory")] {
+                    if player.techs.contains(&tech) {
+                        route.science += 2.0;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// `ELIZABETH_PLUNDER_ABILITY`: her ships plunder Trade Routes for twice
     /// the Gold.
     pub(super) fn leader_plunders_at_sea(&self, pid: usize) -> bool {
@@ -223,16 +257,19 @@ impl Game {
             }
             RouteTrait::Satrapies if domestic => {
                 route.gold += 2.0;
-                route.culture += 1.0;
-                let taken = origin.original_owner != origin.owner;
-                if taken
-                    && self
-                        .observed_leader_types
-                        .get(&origin.owner)
-                        .is_some_and(|leader| leader == NADER_SHAH)
-                {
-                    route.gold += 3.0;
-                    route.faith += 2.0;
+                if self.base_ruleset.uses_bbg() {
+                    self.league_satrapies(origin.owner, &mut route);
+                } else {
+                    route.culture += 1.0;
+                    if origin.original_owner != origin.owner
+                        && self
+                            .observed_leader_types
+                            .get(&origin.owner)
+                            .is_some_and(|leader| leader == NADER_SHAH)
+                    {
+                        route.gold += 3.0;
+                        route.faith += 2.0;
+                    }
                 }
             }
             RouteTrait::Aksum if !domestic => {

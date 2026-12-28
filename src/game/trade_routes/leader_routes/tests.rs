@@ -493,3 +493,44 @@ fn letters_of_marque_halves_what_our_routes_pay() {
     let quarter = pays(-1.0, -0.5, -1.5, -0.5, -0.5, -0.5);
     assert_eq!(paid("Portugal", false), quarter);
 }
+
+#[test]
+fn league_persia_scales_gold_for_both_rulers_and_gives_each_a_different_yield() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, home, second, abroad) = three_cities("Persia");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        assert_eq!(extra(&g, home, second), pays(0.0, 0.0, 2.0, 0.0, 1.0, 0.0));
+        // Capturing the origin no longer adds Gold or Faith for Nader Shah.
+        g.cities.get_mut(&home).unwrap().original_owner = 1;
+        let check = |g: &mut Game, gold, culture, science| {
+            led_by(g, 0, "LEADER_CYRUS");
+            assert_eq!(
+                extra(g, home, second),
+                pays(0.0, 0.0, gold, 0.0, culture, 0.0)
+            );
+            assert_eq!(extra(g, home, abroad), Yields::default());
+            led_by(g, 0, "LEADER_NADER_SHAH");
+            let nader = pays(0.0, 0.0, gold, science, 0.0, 0.0);
+            assert_eq!(extra(g, home, second), nader);
+            assert_eq!(extra(g, second, home), nader);
+            assert_eq!(extra(g, home, abroad), Yields::default());
+        };
+        check(&mut g, 2.0, 1.0, 1.0);
+        g.players[0].techs.insert(crate::name!("education"));
+        check(&mut g, 2.0, 1.0, 3.0);
+        g.players[0].civics.insert(crate::name!("medieval_faires"));
+        g.players[0].techs.insert(crate::name!("banking"));
+        check(&mut g, 4.0, 3.0, 3.0);
+        g.players[0].techs.insert(crate::name!("scientific_theory"));
+        g.players[0].civics.insert(crate::name!("urbanization"));
+        check(&mut g, 4.0, 5.0, 5.0);
+        g.players[0].techs.insert(crate::name!("economics"));
+        check(&mut g, 6.0, 5.0, 5.0);
+
+        g.base_ruleset = BaseRuleset::Civ6;
+        g.rules = crate::rules::Rules::shared();
+        assert_eq!(extra(&g, home, second), pays(0.0, 0.0, 5.0, 0.0, 1.0, 2.0));
+    }
+}

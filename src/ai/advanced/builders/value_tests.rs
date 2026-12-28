@@ -292,3 +292,29 @@ fn culture_builder_clears_coastal_farm_and_builds_seaside_resort() {
         Some(crate::name!("seaside_resort"))
     );
 }
+
+#[test]
+fn resorts_keep_their_tourism_value_when_gold_is_the_source() {
+    use crate::setup::BaseRuleset;
+
+    let mut game = Game::new_full(2, 24, 16, 27_132, 40, 0, false);
+    let site = (8, 8);
+    Arc::make_mut(&mut game.observed_appeal).insert(site, 5);
+    let ai = AdvancedAi::new();
+    let score = |g: &Game| {
+        ai.improvement_value_with_appeal(
+            g,
+            0,
+            site,
+            "seaside_resort",
+            GrandStrategy::Culture,
+            &OnceCell::new(),
+        )
+    };
+    let base = score(&game);
+    for ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        game.base_ruleset = ruleset;
+        game.rules = crate::rules::Rules::base(ruleset);
+        assert_eq!(score(&game), base);
+    }
+}
