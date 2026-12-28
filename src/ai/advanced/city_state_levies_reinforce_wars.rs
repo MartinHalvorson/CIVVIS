@@ -44,6 +44,15 @@ const PEACE_DENOUNCED_RATIO: f64 = 1.15;
 const PEACE_RESERVE_BASE: f64 = 420.0;
 const PEACE_RESERVE_FOREIGN_MINISTRY: f64 = 250.0;
 
+struct LevyFilter<'a> {
+    spendable: f64,
+    min_units: usize,
+    min_strength: f64,
+    require_near: bool,
+    anchors: &'a [crate::Pos],
+    near_distance: i32,
+}
+
 impl AdvancedAi {
     fn minor_levy_profile(g: &Game, minor: usize) -> (usize, f64) {
         let mut count = 0usize;
@@ -74,17 +83,8 @@ impl AdvancedAi {
             })
     }
 
-    fn best_levy_candidate(
-        g: &Game,
-        pid: usize,
-        spendable: f64,
-        min_units: usize,
-        min_strength: f64,
-        require_near: bool,
-        anchors: &[crate::Pos],
-        near_distance: i32,
-    ) -> Option<usize> {
-        if spendable <= 0.0 {
+    fn best_levy_candidate(g: &Game, pid: usize, filter: &LevyFilter<'_>) -> Option<usize> {
+        if filter.spendable <= 0.0 {
             return None;
         }
         g.players
@@ -92,19 +92,20 @@ impl AdvancedAi {
             .filter(|minor| minor.is_minor && !minor.is_barbarian && minor.alive)
             .filter_map(|minor| {
                 let cost = g.levy_cost(pid, minor.id)?;
-                if cost > spendable + f64::EPSILON {
+                if cost > filter.spendable + f64::EPSILON {
                     return None;
                 }
                 let (count, strength) = Self::minor_levy_profile(g, minor.id);
-                if require_near {
-                    if count < min_units || strength < min_strength {
+                if filter.require_near {
+                    if count < filter.min_units || strength < filter.min_strength {
                         return None;
                     }
-                } else if count < min_units && strength < min_strength {
+                } else if count < filter.min_units && strength < filter.min_strength {
                     return None;
                 }
-                let near = Self::minor_near_any_city(g, minor.id, anchors, near_distance);
-                if require_near && !near {
+                let near =
+                    Self::minor_near_any_city(g, minor.id, filter.anchors, filter.near_distance);
+                if filter.require_near && !near {
                     return None;
                 }
                 let proximity_mult = if near { 1.5 } else { 1.0 };
@@ -170,16 +171,15 @@ impl AdvancedAi {
                 let spendable = (gold * (1.0 - reserve_share) - 20.0)
                     .min(gold - floor)
                     .max(0.0);
-                let Some(player) = Self::best_levy_candidate(
-                    g,
-                    pid,
+                let filter = LevyFilter {
                     spendable,
-                    WAR_LEVY_MIN_UNITS,
-                    WAR_LEVY_MIN_STRENGTH,
-                    false,
-                    &anchors,
-                    LEVY_NEAR_DISTANCE,
-                ) else {
+                    min_units: WAR_LEVY_MIN_UNITS,
+                    min_strength: WAR_LEVY_MIN_STRENGTH,
+                    require_near: false,
+                    anchors: &anchors,
+                    near_distance: LEVY_NEAR_DISTANCE,
+                };
+                let Some(player) = Self::best_levy_candidate(g, pid, &filter) else {
                     break;
                 };
                 if g.apply(pid, &Action::LevyMilitary { player }).is_err() {
@@ -241,16 +241,15 @@ impl AdvancedAi {
         let spendable = (gold * 0.55).min(gold - safety_floor).max(0.0);
         let mut anchors = own_positions;
         anchors.extend(threat_anchors);
-        if let Some(player) = Self::best_levy_candidate(
-            g,
-            pid,
+        let filter = LevyFilter {
             spendable,
-            PEACE_LEVY_MIN_UNITS,
-            PEACE_LEVY_MIN_STRENGTH,
-            true,
-            &anchors,
-            PEACE_THREAT_DISTANCE,
-        ) {
+            min_units: PEACE_LEVY_MIN_UNITS,
+            min_strength: PEACE_LEVY_MIN_STRENGTH,
+            require_near: true,
+            anchors: &anchors,
+            near_distance: PEACE_THREAT_DISTANCE,
+        };
+        if let Some(player) = Self::best_levy_candidate(g, pid, &filter) {
             let _ = g.apply(pid, &Action::LevyMilitary { player });
         }
         true
