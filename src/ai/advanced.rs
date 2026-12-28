@@ -96,6 +96,9 @@ mod domination_governors;
 mod domination_modernization;
 mod domination_siege_milestones;
 mod duel_settlement_age;
+/// `ecstatic-hubs-claim-regional-amenities`: see
+/// `advanced/ecstatic_hubs_claim_regional_amenities.rs`.
+mod ecstatic_hubs_claim_regional_amenities;
 mod empire_turn;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.

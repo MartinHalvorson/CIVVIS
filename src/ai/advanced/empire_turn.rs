@@ -1187,6 +1187,10 @@ impl AdvancedAi {
         self.claim_capital_campus(g, pid, plan);
         self.reserve_higher_level_investment(g, pid, plan);
         self.reserve_idle_entertainment_path_for_widespread_crisis(g, pid, plan);
+        // `ecstatic-hubs-claim-regional-amenities`: proactive regional
+        // Entertainment Complex / Water Park hub steps toward Happy/Ecstatic.
+        // Exact no-op while the gene is off.
+        self.claim_ecstatic_regional_hub(g, pid, plan);
         // One bounded forward-field project takes an idle queue only
         // after the emergency, victory and economy reservations above.
         self.claim_forward_airfield_project(g, pid, plan);

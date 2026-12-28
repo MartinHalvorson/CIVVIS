@@ -2800,6 +2800,10 @@ pub const GENES: &[Gene] = &[
     // the plan read Recovery. From 16 points the seat researches and adopts
     // both first. See `advanced/diplo_match_point_research.rs`.
     Gene { tag: "diplo-match-point-beelines-the-points", field: "diplo_match_point_beelines", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_match_point_beelines_the_points, disable: AdvancedAi::disable_diplo_match_point_beelines_the_points },
+    // `ecstatic-hubs-claim-regional-amenities`: proactively claim regional
+    // Entertainment Complex and Water Park hubs toward +3 Happy / +5 Ecstatic.
+    // See `advanced/ecstatic_hubs_claim_regional_amenities.rs`.
+    Gene { tag: "ecstatic-hubs-claim-regional-amenities", field: "ecstatic_hubs_claim_regional_amenities", kind: Kind::OptIn, enable: AdvancedAi::enable_ecstatic_hubs_claim_regional_amenities, disable: AdvancedAi::disable_ecstatic_hubs_claim_regional_amenities },
     // Calibrated Deity proxy 2026-12-15 (seeds 2026121599000..029): the
     // match point took the civic slot toward Global Warming Mitigation
     // before Civil Engineering on 6 of 30 seats, 4 of them losses on 17-19
