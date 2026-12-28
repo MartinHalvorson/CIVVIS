@@ -54,6 +54,9 @@
   "Macedon": {
     "note": "Hellenistic Fusion: Conquering another player's city brings a Eureka for its Encampment and one for its Campus, and an Inspiration for its Holy Site and one for its Theater Square.\nTo World's End: No war weariness. Every military unit heals completely when Macedon takes a city with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength."
   },
+  "Maori": {
+    "note": "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, +1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food at Celestial Navigation. The Maori cannot harvest resources or have Great Writers.\nKupe's Voyage: Premier practice starts on land. Settlers can embark at Sailing. Shipbuilding adds +2 Movement to embarked units. The Palace gives +3 Housing. Ordinary BBG keeps the Ocean opening, starting technologies and voyage gifts."
+  },
   "Mapuche": {
     "note": "Toqui: A city with a Governor makes 5% more Production and Culture, and its units earn 10% more experience: three times as much if somebody else founded the city. Every city within 9 tiles of one has +4 Loyalty a turn toward the Mapuche.\nSwift Hawk: +3 Combat Strength against civilizations in a Golden or Heroic Age. Killing a unit inside an enemy city's borders takes 15 Loyalty from the city, or 30 if its owner is in such an age. A city with an active Encampment gets +1 Appeal."
   },
