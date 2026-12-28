@@ -455,7 +455,14 @@ impl AdvancedAi {
         threats: &[BarbarianCaptureThreat],
     ) -> Option<Pos> {
         let _memo = g.query_memo();
-        let origin = g.units[&uid].pos;
+        let unit = &g.units[&uid];
+        // Every destination needs a route. A zone of control can make
+        // route_step_with_unreachable reject the entire formation before
+        // it looks at the destination. Skip scoring the fog in that case.
+        if g.formation_movement_locked_by_zoc_for(unit) {
+            return None;
+        }
+        let origin = unit.pos;
         let class = g.unit_traversal(uid)?;
         let explored = &g.players[pid].explored;
         let tiles_slice = g.map.tiles.values().as_slice();

@@ -303,7 +303,7 @@ impl Game {
     }
 
     #[inline]
-    pub(super) fn formation_movement_locked_by_zoc_for(&self, unit: &Unit) -> bool {
+    pub(crate) fn formation_movement_locked_by_zoc_for(&self, unit: &Unit) -> bool {
         if unit.zoc_stopped {
             return true;
         }

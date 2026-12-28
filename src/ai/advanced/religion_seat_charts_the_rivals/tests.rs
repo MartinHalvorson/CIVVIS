@@ -341,6 +341,24 @@ fn charted_out() -> (Game, u32, Pos) {
     panic!("fixture: no seed gave a founder a road to a rival city: {refusals:?}");
 }
 
+#[test]
+fn a_route_lock_prevents_an_expedition_but_empty_movement_alone_does_not() {
+    let (mut game, missionary, _) = charted_out();
+    let expedition = |g: &Game| AdvancedAi::missionary_expedition_goal(g, 0, missionary, &[]);
+    let goal = expedition(&game).expect("a road to dry fog");
+    assert!(game.route_step(missionary, goal, 0).is_some());
+
+    game.units.get_mut(&missionary).unwrap().zoc_stopped = true;
+    assert_eq!(game.route_step(missionary, goal, 0), None);
+    assert_eq!(expedition(&game), None);
+
+    // With no movement left a route for a later turn can still exist.
+    let unit = game.units.get_mut(&missionary).unwrap();
+    unit.zoc_stopped = false;
+    unit.moves_left = 0.0;
+    assert_eq!(expedition(&game), Some(goal));
+}
+
 /// ★ The 054430Z shape: nothing the seat knows is left to convert and the
 /// rival holds four cities it has never seen. Off, the spreader stands; on,
 /// it walks toward the unexplored ground beside the one city it knows, and
