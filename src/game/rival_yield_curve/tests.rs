@@ -277,17 +277,21 @@ fn the_rivals_of_a_deity_game_part_in_culture_and_twice_over_in_tourism() {
     for seed in [0, 5, 10, 15, 20] {
         let mut g = six_unlike_rivals("deity", seed);
         let shares = |g: &Game| [1, 2, 3, 4, 5].map(|pid| g.culture_share(pid));
-        g.turn = 40;
+        // The curve reads turn 39 as 39.4 and turn 74 as 74.7: they part from
+        // 40 to 110.
+        g.turn = 39;
         g.follow_live_yields();
         assert_eq!(shares(&g), [1.0; 5], "alike so far");
-        g.turn = 75;
+        g.turn = 74;
         g.follow_live_yields();
         let halfway = shares(&g);
+        let parted = g.ai_yield_curve.unwrap().parted;
+        assert!((parted - 0.5).abs() < 0.01, "half of the way: {parted}");
         g.turn = 110;
         g.follow_live_yields();
         let all = shares(&g);
         for (half, all) in halfway.iter().zip(all) {
-            assert!((half - (1.0 + all) / 2.0).abs() < 1e-9);
+            assert!((half - (1.0 + (all - 1.0) * parted)).abs() < 1e-9);
         }
         let mut dealt = all;
         dealt.sort_by(f64::total_cmp);

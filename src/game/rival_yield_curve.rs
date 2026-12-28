@@ -74,7 +74,7 @@
 //! 44% in Tourism (log spread, turns 80 to 150), keeps its level (turn 80 against
 //! turn 125: .73 and .74), and one that is strong in Science is not the stronger
 //! in Culture (.02). So a strong field, which wins early, was never met: a rival
-//! had won the race by turn 150 in 15% of live games and in 1% of simulated ones.
+//! had won the race by turn 160 in 39% of live games and in 3% of simulated ones.
 //! Each game is dealt a level in Science and one in Culture ([`LEVELS`]), and the
 //! field follows the curve times that.
 use super::Game;
@@ -407,7 +407,8 @@ impl Game {
     }
 
     /// What rival `pid` makes of the field's Culture a citizen: its own of
-    /// [`CULTURE_SHARES`] as far as the rivals have parted, else one.
+    /// [`CULTURE_SHARES`] as far as the rivals have parted, else one. One for
+    /// every seat that is no such rival.
     fn culture_share(&self, pid: usize) -> f64 {
         let Some(curve) = self.ai_yield_curve.filter(|curve| curve.parted > 0.0) else {
             return 1.0;
@@ -415,6 +416,9 @@ impl Game {
         let Some(first) = curve.culture_place else {
             return 1.0;
         };
+        if !self.calibrated_rival_seat(pid) {
+            return 1.0;
+        }
         let ahead = (0..pid).filter(|&p| self.calibrated_rival_seat(p)).count();
         // Two places on a rival: the sizes go one on.
         let share = CULTURE_SHARES[(usize::from(first) + 2 * ahead) % CULTURE_SHARES.len()];
