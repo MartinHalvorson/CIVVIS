@@ -66,6 +66,7 @@ fn the_same_seats_get_the_same_map_and_opposite_agents() {
     assert!(agents[..8].iter().all(|ai| ai.uses_player_observation()));
     let report = study.pair(game.seed).unwrap();
     assert_eq!(report["ruleset"], "cpl_practice");
+    assert_eq!(report["rules_fingerprint"], game.rules.source_fingerprint());
     assert!(game.rules.resources.contains_key("p0k_maple"));
     assert_eq!(report["teams"], json!(SEATS));
     assert_eq!(report["max_turns"], 250);

@@ -32,6 +32,24 @@ class Qualification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing Premier Lua fixtures"):
             q.run_lua(self.root)
 
+    def test_native_output_cannot_trail_the_receipt(self):
+        program = """
+import os
+from civ6_cpl_qualify import report
+
+def fixture():
+    os.write(1, b"native log")
+    print("Python log")
+    return {"checks": 1}
+
+report(fixture)
+"""
+        result = subprocess.run([sys.executable, "-c", program], cwd=q.TOOLS, check=True,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(json.loads(result.stdout), {"checks": 1})
+        self.assertIn("native log", result.stderr)
+        self.assertIn("Python log", result.stderr)
+
     def test_missing_modules_skips_and_empty_suites_cannot_qualify(self):
         def skipped():
             raise unittest.SkipTest("no host")
@@ -72,14 +90,15 @@ class Qualification(unittest.TestCase):
                      starts=dict(city_states=12, settlers=[[i - 1, 2] for i in range(8)]),
                      opening=dict(sha256=q.cpl_records.digest(file), board="a"), cheat_levels={"a": 0})
         for change in ({}, {"seed": 1}, {"draft": {"seats": grid["leaders"][::-1]}},
-                       {"cheat_levels": {"a": 3}}, {"games": []}):
+                       {"games": []}):
             result = subprocess.CompletedProcess([], 0, json.dumps({**reply, **change}))
-            with patch.object(q.subprocess, "run", return_value=result):
+            with (patch.object(q.subprocess, "run", return_value=result),
+                  patch.object(q.cpl_rules, "check_lobby")):
                 if change:
                     with self.assertRaisesRegex(ValueError, "opening differ"):
-                        q.inspect_start(Path("simulator"), self.root)
+                        q.inspect_start(Path("simulator"), self.root, "expected")
                 else:
-                    q.inspect_start(Path("simulator"), self.root)
+                    q.inspect_start(Path("simulator"), self.root, "expected")
 
     def test_two_copies_of_one_map_cannot_cover_the_rotation(self):
         db = self.root / "DebugGameplay.sqlite"

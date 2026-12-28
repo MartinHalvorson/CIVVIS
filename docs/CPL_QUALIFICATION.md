@@ -10,12 +10,14 @@ The existing control-mod CI job parses the Premier Lua files and runs every
 `tools/civ6_control/cpl_*_test.lua` alongside the installed mod fixtures.
 Python discovery also runs the portable tests. The public runner has no
 Firaxis cache, saves or private game logs. Tests with those dependencies
-can skip there. Local qualification fails if even one test skips.
+can skip there. Local qualification runs the Premier modules and the BBG combat class
+checks against the same database. It fails if even one test skips.
 
 ## Local evidence
 
 1. Use the [private practice setup](COMPETITIVE.md) to verify the four CPL
-   releases and bonus-free RHAI. Build the current simulator with
+   releases and bonus-free RHAI. Keep the game's installed assets available.
+   Build the current simulator from this checkout with
    `cargo build --locked --release --bin civvis`.
 2. Use an accepted [recorded opening](CPL_REPLAY.md) from a drafted,
    immediate-gold RHAI game with the current league settings. Keep its
@@ -44,6 +46,16 @@ all nine Premier maps. Two games on one map count once toward this requirement.
 Each board passes through the real scrimmage importer with the clear-start
 requirement. The first board also exercises the rejection cases in the replay
 suite. The checker does not launch a game or change a controller.
+
+The checker rebuilds the Gathering Storm database from the installed
+game files in a temporary directory. It applies the pinned BBG SQL and
+compares each generated balance file with this checkout. This avoids
+using a stock cache contaminated by another mod. The receipt lists the
+remaining exceptions separately. The checker also merges the shipped,
+BBG and CPL rules data and compares the result to the data fingerprint
+reported by the executable on every board. A different fingerprint
+requires a rebuild. Matching data does not prove that all Rust mechanics
+are identical, so retain the tested commit and executable hash as well.
 
 A zero exit produces one JSON receipt on standard output. Keep it with the
 tested source revision. It lists tested and untested maps, board digests,

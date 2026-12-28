@@ -19,12 +19,13 @@ import sys
 import unittest
 
 import civ6_cpl_match as match
-from civ6_control import cpl, cpl_board, cpl_draft, cpl_records
+from civ6_control import cpl, cpl_board, cpl_draft, cpl_records, cpl_rules
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
-TESTS = ("test_civ6_cpl*.py", "test_cpl*.py")
-REQUIRED = {"test_civ6_cpl_match", "test_civ6_cpl_victory", "test_cpl_replay", "test_cpl_transcripts"}
+TESTS = ("test_civ6_cpl*.py", "test_cpl*.py", "test_bbg_combat_classes.py")
+REQUIRED = {"test_civ6_cpl_match", "test_civ6_cpl_victory", "test_cpl_replay", "test_cpl_transcripts",
+            "test_bbg_combat_classes", "test_civ6_cpl_rules"}
 LUA = {"cpl_board_test.lua", "cpl_conduct_test.lua", "cpl_remap_test.lua"}
 
 
@@ -65,20 +66,21 @@ def check_opening(folder: Path, stack: dict, database: dict) -> dict:
                 settings=len(actual), host=inputs["host"])
 
 
-def inspect_start(cli: Path, folder: Path) -> None:
+def inspect_start(cli: Path, folder: Path, rules_id: str) -> None:
     grid = json.loads((folder / cpl_board.FILE).read_text())
     result = subprocess.run([cli, "scrimmage", "--side-a", "siege,jack,holy,moonshot",
                              "--side-b", "swing,foundry,tourist,forward", "--inspect-starts",
                              "--require-clear-start", "--opening", folder],
                             stdout=subprocess.PIPE, text=True, timeout=60, check=True)
     start = json.loads(result.stdout)
+    cpl_rules.check_lobby(start, grid, rules_id)
     if (start["map"] != grid["map"] or start["teams"] != grid["teams"]
             or start["seed"] != grid["map_seed"] or start["draft"]["seats"] != grid["leaders"]
             or start["starts"]["city_states"] != len(grid["minors"])
             or start["starts"]["settlers"] != [[x - y // 2, y] for x, y in grid["starts"]]
             or start["opening"]["sha256"] != cpl_records.digest(folder / cpl_board.FILE)
             or start["opening"]["board"] != grid["board"]
-            or any(start["cheat_levels"].values()) or "games" in start or "outcome" in start):
+            or "games" in start or "outcome" in start):
         raise ValueError("simulator and recorded opening differ")
 
 
@@ -132,18 +134,21 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> 
     missing = sorted(set(cpl_draft.MAPS) - set(maps))
     if all_maps and missing:
         raise ValueError("missing Premier maps " + ", ".join(missing))
+    rules_id = cpl_rules.fingerprint(ROOT)
     for folder in openings:
-        inspect_start(cli, folder)
+        inspect_start(cli, folder, rules_id)
+    balance = cpl_rules.check_balance(match.lab.assets(), cpl.cache() / "BetterBalancedGame")
     os.environ.update(CIVVIS_CPL_DATABASE=str(database), CIVVIS_CPL_VICTORY_DATABASE=str(database),
                       CIVVIS_CPL_CLI=str(cli), CIVVIS_CPL_OPENING=str(openings[0] / cpl_board.FILE))
     lua = run_lua(TOOLS / "civ6_control")
     modules = test_modules(TOOLS)
     cases = run_tests(modules)
-    if any(cpl_records.digest(path) != hashes[key] for key, path in files.items()):
+    if (any(cpl_records.digest(path) != hashes[key] for key, path in files.items())
+            or cpl_rules.fingerprint(ROOT) != rules_id or cpl.checked(cpl.cache()) != stack):
         raise ValueError("evidence changed during the checks")
     return dict(scope="private Premier rules and starts", maps=maps, untested_maps=missing,
                 boards=boards, mods=stack["mods"], rhai=rival(), hashes=hashes, python=cases,
-                python_modules=modules, lua=lua, skipped=0)
+                rules_fingerprint=rules_id, balance=balance, python_modules=modules, lua=lua, skipped=0)
 
 
 def main():
@@ -158,10 +163,20 @@ def main():
         db, cli = args.database.resolve(strict=True), args.cli.resolve(strict=True)
         openings = [path.resolve(strict=True) for path in args.opening]
         os.chdir(ROOT)
-        print(json.dumps(qualify(db, cli, openings, args.all_maps), sort_keys=True))
+        return qualify(db, cli, openings, args.all_maps)
     except (ValueError, KeyError, IndexError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 
 
+def report(run):
+    # This is the CLI boundary. Lupa's native print can flush to file
+    # descriptor 1 at process exit, after Python's redirect_stdout ends.
+    # Keep that descriptor on diagnostics until exit. Only the receipt
+    # goes to the original pipe, even on a buffered, non-interactive run.
+    with os.fdopen(os.dup(1), "w", encoding="utf-8") as receipt:
+        os.dup2(2, 1)
+        print(json.dumps(run(), sort_keys=True), file=receipt)
+
+
 if __name__ == "__main__":
-    main()
+    report(main)

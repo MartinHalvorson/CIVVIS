@@ -303,6 +303,7 @@ impl Match {
         };
         let mut report = json!({
             "format": format,
+            "rules_fingerprint":game.rules.source_fingerprint(),
             "seed":seed, "map":game.map_script.id(), "ruleset":game.base_ruleset.id(),
             "speed":game.game_speed.id(), "max_turns":game.max_turns, "turn_structure":game.turn_structure.id(),
             "lobby":{

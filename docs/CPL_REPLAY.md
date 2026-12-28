@@ -59,10 +59,14 @@ quantities it cannot preserve.
 CIVVIS uses its own initial units, city-state founding, random stream,
 combat, AI and turn resolution. City-state slots keep their relative
 host order. This comparison covers the opening. Keep the host's separate
-[conduct review](CPL_CONDUCT.md) and [turn save verification](CPL_MATCHES.md)
+[conduct review](CPL_CONDUCT.md) and [turn save verification](CPL_CONDUCT.md#turn-saves)
 with its own result, including when the simulator accepts a board.
 
 ## Check another local build
+
+Use [local qualification](CPL_QUALIFICATION.md) for the full comparison with
+the private databases and installed releases. To test just the importer,
+supply a local simulator and an accepted arm as shown below.
 
 ```sh
 CIVVIS_CPL_CLI=target/release/civvis CIVVIS_CPL_OPENING="$arm/opening.json" \
