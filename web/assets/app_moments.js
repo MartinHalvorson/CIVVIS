@@ -464,6 +464,10 @@ function freshEvents() {
 // with the board their next turn opens on.
 const LOSS_KINDS = {"⚔": "War", "⚜": "CityState", "⚖": "Diplomacy", "☥": "Faith"};
 let seatLeft = null;
+// An empty treasury cuts Amenities, and at 10 Gold short it drops a unit a turn. The
+// player is told this many turns ahead, once on the way down.
+const GOLD_WARNING = 5;
+function goldRunway({gold, income}) { return income < 0 ? Math.floor(gold / -income) + 1 : Infinity; }
 function seatPicture() {
   const mine = list => (list || []).filter(thing => thing.owner === 0), land = new Map();
   const cities = mine(state.cities).map(({id, name, pos, pop, hp, religion, loyalty, wall_hp, wall_max, food_surplus, loyalty_per_turn, queue, wonders, owned_tiles}) => {
@@ -473,7 +477,7 @@ function seatPicture() {
     }
     return {id, name, pos, pop, hp, religion, loyalty, wall_hp, wall_max, food_surplus, loyalty_per_turn, wonders, making: queue?.[0] || {}};
   });
-  return {seed: state.seed, turn: state.turn, cities, land,
+  return {seed: state.seed, turn: state.turn, cities, land, gold: Number(state.me?.gold) || 0, income: Number(state.me?.gold_per_turn) || 0,
     units: mine(state.units).map(({id, type, pos, levied_until}) => ({id, type, pos, levied_until})),
     routes: (state.me?.routes || []).map(({origin, dest, ends}) => ({origin, dest, ends})),
     players: (state.players || []).map(({id, civ, alive, met, is_minor, is_barbarian, suzerain, at_war_with_me, friend, alliance}) =>
@@ -487,10 +491,19 @@ function seatLosses(was, now) {
     return city ? ` near ${city[0]}` : "";
   };
   const held = new Set(now.units.map(unit => unit.id)), cityNow = new Map(now.cities.map(city => [city.id, city]));
-  for (const unit of was.units) {
-    // A Trader's own loss is its Trade Route's, and a levied soldier goes home.
-    if (held.has(unit.id) || unit.type === "trader" || unit.levied_until && unit.levied_until <= now.turn) continue;
-    tell("⚔", `${titleCase(unit.type)} lost${beside(unit.pos)}`, "", unit.pos);
+  // A Trader's own loss is its Trade Route's, and a levied soldier goes home.
+  const fallen = was.units.filter(unit => !held.has(unit.id) && unit.type !== "trader" && !(unit.levied_until && unit.levied_until <= now.turn));
+  const short = -Math.floor(was.gold + now.income), dropped = short >= 10 && fallen.length > 0;
+  for (const unit of fallen)
+    if (dropped && fallen.length === 1) tell("⛁", `${titleCase(unit.type)} disbanded: no Gold`, `You were ${short} Gold short`, unit.pos);
+    else tell("⚔", `${titleCase(unit.type)} lost${beside(unit.pos)}`, "", unit.pos);
+  const purse = (label, detail, tone = "bad") => told.push({icon: "⛁", label, detail, pos: null, tone, act: () => openEmpire("cities")});
+  if (dropped && fallen.length > 1) purse("One of them was disbanded: no Gold", `You were ${short} Gold short`);
+  if (short > 0 && was.gold > 0) purse("Out of Gold", "Your cities lose Amenities, and at 10 Gold short a unit disbands each turn");
+  else if (now.gold > 0 && !was.goldTold && goldRunway(now) <= GOLD_WARNING) {
+    const turns = goldRunway(now);
+    now.goldTold = true;
+    purse(`Gold runs out in ${turns} turn${turns === 1 ? "" : "s"}`, `You lose ${-now.income} a turn. With none, units disband`, "warn");
   }
   const kept = was.cities.filter(city => cityNow.has(city.id)).map(city => [city, cityNow.get(city.id)]);
   for (const [old, city] of kept)
@@ -542,11 +555,13 @@ function seatLosses(was, now) {
 // the timeline does not follow the one that was left.
 function tellLosses(opens) {
   const was = seatLeft, now = seatLeft = seatPicture();
+  now.goldTold = was?.seed === now.seed && was.goldTold && goldRunway(now) <= GOLD_WARNING;
+  if (opens) dropOldNews();
   if (!opens || !turnAdvancePending || autoplaying || was?.seed !== now.seed || was.turn !== now.turn - 1) return [];
   const told = seatLosses(was, now);
   if (told.length && !debuggerView()) {
     const [first, ...rest] = told, more = rest.slice(0, 3).map(one => one.label).join(" · ") + (rest.length > 3 ? ` · and ${rest.length - 3} more` : "");
-    momentQueue.unshift({kicker: "Since your last turn", sound: first.tone === "bad" ? "war" : "civic", big: false, name: first.label, note: more || first.detail, pos: first.pos});
+    momentQueue.unshift({kicker: "Since your last turn", since: true, sound: first.tone === "bad" ? "war" : "civic", big: false, name: first.label, note: more || first.detail, pos: first.pos});
   }
   // The banner leaves and the rail scrolls: the log keeps every one. Written
   // from the last, for it reads newest first.
@@ -556,7 +571,13 @@ function tellLosses(opens) {
   return told.map(one => ({...one, kind: `fell:${now.turn}:${one.label}`, turn: now.turn}));
 }
 const momentQueue = [];
-let momentsShowing = 0;
+let momentsShowing = 0, leaveNews = null;
+// "Since your last turn" is about that turn alone. Turns can be ended faster than a
+// banner leaves, and "Gold runs out in 5 turns" stood there when it had run out.
+function dropOldNews() {
+  momentQueue.splice(0, momentQueue.length, ...momentQueue.filter(moment => !moment.since));
+  leaveNews?.();
+}
 function showNextMoment() {
   const host = document.getElementById("moments");
   // A phone has room for one above the panel that asks for an order.
@@ -573,6 +594,7 @@ function showNextMoment() {
   const leave = () => {
     if (!card.isConnected) return;
     card.remove();
+    if (leaveNews === leave) leaveNews = null;
     momentsShowing--;
     showNextMoment();
   };
@@ -581,6 +603,7 @@ function showNextMoment() {
     leave();
   };
   host.append(card);
+  if (moment.since) leaveNews = leave;
   playSound(moment.sound);
   setTimeout(leave, moment.big || moment.slow ? MOMENT_BIG_LIFE_MS : MOMENT_LIFE_MS);
   setTimeout(showNextMoment, 420);
