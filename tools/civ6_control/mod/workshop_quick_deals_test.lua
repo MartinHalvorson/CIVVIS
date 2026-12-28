@@ -747,12 +747,41 @@ do
     local auto, sale, buy, exch = h.installQuickDeals()
     buy.hidden = false
 
-    -- (a) Unrelated human draft is preserved and never overwritten.
-    local humanDraft = h.newDeal({{RIVAL, kinds.RESOURCES, 1, 30, WINE}, {ME, kinds.GOLD, 77, 0}})
-    h.drafts[ME .. ":" .. RIVAL] = humanDraft
+    -- (a) What an earlier talk left on the table does not hide the rival. Civ VI's own
+    -- trade button and Quick Deals clear it before the next talk as well.
+    local function leftover()
+        return h.newDeal({{RIVAL, kinds.RESOURCES, 1, 30, WINE}, {ME, kinds.GOLD, 77, 0}})
+    end
+    h.drafts[ME .. ":" .. RIVAL] = leftover()
     h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL, RIVAL2}, {}, "favor")
-    assert(byPlayer(buy.rows)[RIVAL] == nil and byPlayer(buy.rows)[RIVAL2] ~= nil)
-    assert(h.drafts[ME .. ":" .. RIVAL] == humanDraft, "human draft untouched")
+    assert(byPlayer(buy.rows)[RIVAL] ~= nil and byPlayer(buy.rows)[RIVAL2] ~= nil, "a leftover table hides no rival")
+    for item in h.drafts[ME .. ":" .. RIVAL]:Items() do
+        assert(item:GetType() ~= kinds.RESOURCES and item:GetAmount() ~= 77, "nothing of the old talk is in the new offer")
+    end
+    buy.hidden, exch.hidden = true, false
+    h.drafts[ME .. ":" .. RIVAL] = leftover()
+    h.luaEvents.QD_StartAIGoldExchange(ME, {RIVAL}, false)
+    assert(byPlayer(exch.rows)[RIVAL] ~= nil, "nor in the Exchange tab")
+    buy.hidden, exch.hidden = false, true
+    h.drafts[ME .. ":" .. RIVAL] = h.newDeal()
+
+    -- A talk that is open now keeps its table.
+    local open = leftover()
+    h.drafts[ME .. ":" .. RIVAL], h.sessions[ME .. ":" .. RIVAL] = open, 9
+    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL, RIVAL2}, {}, "favor")
+    assert(byPlayer(buy.rows)[RIVAL] == nil and h.drafts[ME .. ":" .. RIVAL] == open and open:GetItemCount() == 2,
+        "the table of an open talk is untouched")
+    h.drafts[ME .. ":" .. RIVAL], h.sessions[ME .. ":" .. RIVAL] = h.newDeal(), nil
+
+    -- So does an offer on its way to the trade screen.
+    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    local chosen = h.drafts[ME .. ":" .. RIVAL]
+    local count = chosen:GetItemCount()
+    assert(h.shared.CivvisRivalsQDState.verifyForDetails(ME, RIVAL) and count > 0)
+    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    assert(byPlayer(buy.rows)[RIVAL] == nil and h.drafts[ME .. ":" .. RIVAL] == chosen and chosen:GetItemCount() == count,
+        "an offer being opened is not replaced")
+    h.luaEvents.QDDealPopup_CloseRequest()
     h.drafts[ME .. ":" .. RIVAL] = h.newDeal()
 
     -- (b) Pending deal is never overwritten or cleared.

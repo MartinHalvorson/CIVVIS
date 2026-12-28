@@ -152,7 +152,8 @@ assert.ok(first.asked.includes("GET /gene-program") && second.asked.includes("GE
 // 2026-12-25 draws nothing from, and then no publish passes, a promotion
 // neither.
 const fileOf = (shim) => JSON.parse(rawOpening(world, globeGridOf(shim), answersRead(shim)).toString("utf8"));
-assert.deepEqual(Object.keys(fileOf(shimSource)), ["state", "rules"]);
+assert.deepEqual(Object.keys(fileOf(shimSource)), ["state", "rules", "state_bytes"]);
+assert.equal(fileOf(shimSource).state_bytes, world.state.length);
 const before = `
       .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
     return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), view };`;
