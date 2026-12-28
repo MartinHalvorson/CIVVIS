@@ -525,7 +525,7 @@ def newest_hour(source: pathlib.Path) -> dict | None:
     if not full:
         return None
     read = max(full, key=lambda hour: hour["taken"])
-    return {"taken": read["taken"][:10], "games": read["games"], "minutes": round(read["minutes"]), "p": read["p"],
+    return {"taken": read["taken"][:10], "games": read["games"], "minutes": round(read["minutes"], 1), "p": read["p"],
             "cpu": read["cpu_a_game"], "turns": read["turns"], "workers": read["workers"], "build": read["build"], "machine": read["machine"],
             **({"spans": read["spans"], "per_tenfold": HOUR_SPANS_PER_TENFOLD} if read.get("spans") else {})}
 

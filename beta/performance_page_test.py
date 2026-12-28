@@ -1164,7 +1164,7 @@ class ThePage(unittest.TestCase):
         # not another machine's.
         speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [older, read, held, elsewhere]}
         self.assertEqual(performance_page.newest_hour(ROOT), {
-            "taken": "2026-12-22", "games": 11105, "minutes": 60, "p": [3.8, 5.0, 6.4], "cpu": 4.9, "turns": 201, "workers": 16,
+            "taken": "2026-12-22", "games": 11105, "minutes": 60.3, "p": [3.8, 5.0, 6.4], "cpu": 4.9, "turns": 201, "workers": 16,
             "build": "60eb43fec", "machine": performance_page.SELF_PLAY_CHIP})
         # How the hour's games were spread goes with it once an hour says it.
         speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [older, {**read, "spans": {"13": 11105}}]}
