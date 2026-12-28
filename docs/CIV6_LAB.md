@@ -127,7 +127,10 @@ seats, game result and reasons for rejection. The runner also checks the
 gameplay database for difficulty effects, RHAI grants, the 51 eligible
 wonders, six Expanded luxuries and capital yields. The pair check compares the
 actual board fingerprint, city-states, leaders, teams and starting positions.
-`pair.json` can report outcomes only when both games finish and match.
+`pair.json` reports outcomes only after both games finish, match and pass
+the [conduct checks](CPL_CONDUCT.md). Read `conduct_review` for any side
+that needs attention. Private rules block aid and emergency missions on
+both teams and leave scored World Congress competitions available.
 A short test can pass without a winner. A crash, a setup mismatch or a
 flagged start exits with an error. Keep every attempt, including rejected
 starts, separate from the six-player ladder.
@@ -137,7 +140,7 @@ and records simultaneous activity separately. In the Mac trials Firaxis
 activated one AI at a time. Single Player lacks the competitive network
 clock. Premier League prohibits automated play in competition.
 
-The host checks BBM placement, starting distances, map edges, fresh water
+The host checks BBM placement, starting distances, map edges, opening housing
 and continents. The [map review](CPL_REMAP.md) looks for enough mutually
 separated sites within seven turns of land travel. It flags a capital dropping
 to one population through turn ten for review. These checks cannot decide

@@ -99,6 +99,26 @@ class MatchChecks(unittest.TestCase):
         control["inputs"]["host"] = "different"
         self.assertTrue(match.compare(game, control))
 
+    def test_withhold_paired_outcomes_when_conduct_requires_review(self):
+        intervention = self.audit()
+        self.values, self.events = fixture(self.request, control=True)
+        control = self.audit(control=True)
+        self.assertIsNone(match.paired_report(intervention, control)["outcomes"])
+        for game in (intervention, control):
+            game["conduct"] = dict(review=[], incomplete=[])
+        self.assertEqual(len(match.paired_report(intervention, control)["outcomes"]), 2)
+        control["conduct"]["review"] = ["started a prohibited emergency"]
+        pair = match.paired_report(intervention, control)
+        self.assertEqual(pair["conduct_review"], ["control"])
+        self.assertIsNone(pair["outcomes"])
+        self.assertIsNotNone(control["outcome"])
+
+    def test_housing_exception_needs_the_original_capital(self):
+        self.values["water.0"] = "false"
+        self.assertTrue(self.audit(review="CPLREVIEW complete\nCPLHOME 2 0 4,8 6 7")["technical_review"])
+        result = self.audit(review="CPLREVIEW complete\nCPLHOME 2 0 3,8 6 7")
+        self.assertFalse(result["technical_review"])
+
     def test_reject_missing_or_drifted_game_configuration(self):
         for key in list(self.values):
             if key.startswith(("rings.", "minor.", "water.", "continent.")) or key in ("spacing", "minors"):
@@ -157,6 +177,7 @@ class MatchChecks(unittest.TestCase):
         major = "TRAIT_LEADER_MAJOR_CIV"
         keep = [(major, "ORDINARY"), ("TRAIT_LEADER_MINOR_CIV", match.STOCK[0])]
         conn.executemany("INSERT INTO TraitModifiers VALUES (?,?)", [(major, x) for x in match.STOCK] + keep)
+        conn.execute('CREATE TABLE EmergencyAlliances(EmergencyType, "Trigger", MemberRequirementSet)')
         conn.executescript(match.UNASSISTED)
         self.assertEqual(conn.execute("SELECT * FROM TraitModifiers").fetchall(), keep)
         self.assertEqual(conn.execute("SELECT * FROM GlobalParameters").fetchone(), ("CIVVIS_CPL_UNASSISTED", "1"))
@@ -187,6 +208,10 @@ class MatchChecks(unittest.TestCase):
             CREATE TABLE Features(FeatureType, NaturalWonder);
             CREATE TABLE Resources(ResourceType);
         """)
+        db.execute('CREATE TABLE EmergencyAlliances(EmergencyType, "Trigger", MemberRequirementSet)')
+        db.executemany("INSERT INTO EmergencyAlliances VALUES (?, 'EMERGENCY_TRIGGER_WORLD_CONGRESS', 'MEMBERS')",
+                       [("EMERGENCY_" + key,) for key in match.cpl_conduct.COMPETITIONS | match.cpl_conduct.MISSIONS])
+        db.executescript(match.cpl_conduct.block_missions(match.rival_fair.NEVER))
         for name in match.cpl_draft.LEADERS:
             db.execute("INSERT INTO Civilizations VALUES (?,'CIVILIZATION_LEVEL_FULL_CIV')", (name,))
             db.execute("INSERT INTO CivilizationLeaders VALUES (?,?)", (name, name))
@@ -198,7 +223,10 @@ class MatchChecks(unittest.TestCase):
         db.execute("INSERT INTO Modifiers VALUES (?,?)", (match.rival_fair.bonuses("rhai-5")[0], "CIVVIS_NOBODY"))
         db.commit()
         self.assertEqual(match.database(path)["rhai_disabled"], 1)
-        for sql in ("DELETE FROM CivilizationLeaders WHERE LeaderType='LEADER_THEODORA'",
+        for sql in ("DELETE FROM EmergencyAlliances WHERE EmergencyType='EMERGENCY_SEND_AID'",
+                    "UPDATE EmergencyAlliances SET MemberRequirementSet='OPEN' WHERE EmergencyType='EMERGENCY_MILITARY'",
+                    "UPDATE EmergencyAlliances SET MemberRequirementSet='CIVVIS_NOBODY' WHERE EmergencyType='EMERGENCY_WORLDS_FAIR'",
+                    "DELETE FROM CivilizationLeaders WHERE LeaderType='LEADER_THEODORA'",
                     "DELETE FROM StartBiasTerrains WHERE CivilizationType='LEADER_DIDO'",
                     "UPDATE Modifiers SET SubjectRequirementSetId = NULL",
                     "DELETE FROM RequirementSetRequirements WHERE RequirementId = 1",

@@ -110,6 +110,7 @@ local function snapshot()
         end
         return starts
     end)
+    CplConduct.watch(minorStarts(), config.count, function(line) Automation.Log(line .. "\n") end)
     local occupied = {}
     for _, plot in pairs(minorStarts()) do occupied[#occupied + 1] = plot end
     for id = 0, config.count - 1 do occupied[#occupied + 1] = start(Players[id]) end
