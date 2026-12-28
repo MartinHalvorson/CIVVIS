@@ -299,6 +299,9 @@ TOP_AGENTS = 10
 
 #: The levels rated from the benchmark: the levels it deals.
 LEVELS = [4, 5, 6, 7, 8]
+#: All difficulty/cheat levels the Scale of Cheating supports (`data/cheat_scale.json`:
+#: Lv 4 Prince .. Lv 8 Deity plus Lv 9 Deity+1 and Lv 10 Deity+2).
+CHEAT_LEVELS = range(4, 11)
 
 #: Our seat's lane to the roster agent that plays it in the simulator.
 TWINS = {
@@ -372,6 +375,23 @@ VERIFIED = {
     "continents6_no_diplo": "off", "continents6": "on",
     "continents6_no_diplo_religion": "religion_off", "pangaea2_domination": "duel",
 }
+#: Strategies whose assigned victory lane is switched off in a category's
+#: setup (`tools/scoreboard_scheduler.py`, `COLUMN_SPECS`). Single-seat games
+#: dealt a disabled lane cannot win their assigned victory and stay out of
+#: the Elo fits so they neither rate that strategy there nor skew rivals.
+DISABLED_AGENTS: dict[str, frozenset[str]] = {
+    "on": frozenset(),
+    "off": frozenset({"swing"}),
+    "religion_off": frozenset({"swing", "holy"}),
+    "duel": frozenset({"moonshot", "tourist", "holy", "swing"}),
+}
+
+
+def disabled_lane(game: dict) -> bool:
+    """Whether a single-seat game was dealt a victory lane turned off in its category."""
+    if game.get("seats") or game.get("person"):
+        return False
+    return game.get("twin") in DISABLED_AGENTS.get(str(game.get("table") or ""), frozenset())
 
 #: Home's scoreboard (`scoreboard`): its columns, a category of `VERIFIED`
 #: each, in the operator's order (2026-12-08: "4 cols: 6P continenst (all
@@ -487,7 +507,10 @@ MOD_CHEAT_NOTES.update({
 
 def mod_cheat(mod: str, level: int) -> int:
     """Place an AI mod at `level` on the Scale of Cheating (0–6)."""
-    return MOD_CHEAT_LEVELS.get(mod, {}).get(level, level - BASELINE_LEVEL)
+    if level in MOD_CHEAT_LEVELS.get(mod, {}):
+        return MOD_CHEAT_LEVELS[mod][level]
+    offset = MOD_CHEAT_LEVELS.get(mod, {}).get(BASELINE_LEVEL, 0)
+    return level - BASELINE_LEVEL + offset
 
 
 def mod_cheat_note(mod: str, level: int) -> str | None:
@@ -598,12 +621,16 @@ def online_turn(turn: object, speed: object = None) -> int | None:
     return max(1, int(turn * SPEED_COST_PERCENT[ONLINE] / percent + 0.5)) if turn else 0
 
 
+def rung_name(level: int) -> str:
+    """The rung's display name (`Deity`, or `Deity+1` / `Deity+2` past Lv 8)."""
+    top = len(ranks.CIV6_RUNGS)
+    return ranks.CIV6_RUNGS[level - 1].title() if 1 <= level <= top else f"{ranks.CIV6_RUNGS[-1].title()}+{level - top}"
+
+
 def level_name(level: int) -> str:
     """Civilization VI's level as a player's name says it, `Lv 8 (Deity)`, and
     the two steps past Deity as `Lv 9 (Deity+1)`: `strategies::level_name`."""
-    top = len(ranks.CIV6_RUNGS)
-    rung = ranks.CIV6_RUNGS[level - 1].title() if 1 <= level <= top else f"{ranks.CIV6_RUNGS[-1].title()}+{level - top}"
-    return f"Lv {level} ({rung})"
+    return f"Lv {level} ({rung_name(level)})"
 
 
 def player_name(level: int, who: str, version: str | None = None) -> str:
@@ -906,6 +933,7 @@ def firaxis(games: list[dict], points: list[dict], names: dict[str, dict[str, st
     """The Firaxis levels: rated now, and a point a day. And our agents rated
     against them (`seats`), each from its own games of the window, named from
     the roster (`names`)."""
+    games = [g for g in games if not disabled_lane(g)]
     if not games or not points:
         return None
     to = games[-1]["at"]
@@ -1393,7 +1421,7 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
         return sorted(rows, key=lambda row: (-row["elo"], *(str(row.get(name)) for name in then)))
 
     of = lambda kind: [p_ for p_ in ratings if p_[0] == kind]  # noqa: E731
-    levels = [{"level": p_[1], "name": ranks.CIV6_RUNGS[p_[1] - 1].title(), **rating(p_)}
+    levels = [{"level": p_[1], "name": rung_name(p_[1]), **rating(p_)}
               for p_ in sorted(of("level"), key=lambda p_: -p_[1])]
     return {
         "levels": levels,
@@ -1425,7 +1453,7 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
     all_people = [g for g in window if any(p_[0] == "person" for p_, _ in table_of(g)[0])]
     out: dict[str, dict | None] = {}
     for key, table in VERIFIED.items():
-        mine = [g for g in window if g.get("table") == table]
+        mine = [g for g in window if g.get("table") == table and not disabled_lane(g)]
         if not mine:
             out[key] = None
             continue
@@ -1587,12 +1615,17 @@ def table_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict]
     return sorted(out, key=lambda g: g["at"])
 
 
-def hotseat_game(row: dict) -> dict | None:
-    """One confirmed free-for-all, with each strategy in its own seat.
+def _hotseat_verified(row: dict) -> dict | None:
+    """Validate one unattended free-for-all from `hotseat_testing.jsonl`
+    regardless of which map/size/player-count setup it used.
 
     The Hot Seat ledger also holds self-play, team games and older runs
     without the team and mod checks. A requested mod or a tag alone cannot
     identify the opponent. The game, the saves and the request must agree.
+    Per-seat bonus overrides (`seat_cheat_levels` / `firaxis_cheat_levels`)
+    are accepted only when the record also carries the aligned per-seat lists
+    (`agent_cheat_levels` / `firaxis_levels`) so no bonus is ever guessed or
+    misfiled as no-cheat.
     """
     if (row.get("free_for_all") is not True or row.get("setup_fault")
             or row.get("person") or row.get("person_seat") is not None):
@@ -1615,29 +1648,48 @@ def hotseat_game(row: dict) -> dict | None:
             or row.get("rival_mods_match_saves") is not True
             or type(row.get("rival_saves_checked")) is not int or row["rival_saves_checked"] < 1):
         return None
-    # A separate rival difficulty changes only the built-in AI seats.
-    # Per-seat bonus overrides are indexed by slot, which this ledger does
-    # not map back to strategy names. Never file those as no-cheat games.
-    if (row.get("difficulty") != "DIFFICULTY_PRINCE" or row.get("seat_cheat_levels")
-            or row.get("firaxis_cheat_levels")):
+    if row.get("difficulty") != "DIFFICULTY_PRINCE":
         return None
-    level = ranks.level(str(row.get("rival_difficulty", row["difficulty"])))
-    if level not in LEVELS:
-        return None
+    # Per-seat CIVVIS bonuses: require explicit 1-to-1 `agent_cheat_levels`
+    # whenever `seat_cheat_levels` is present.
+    raw_scl = row.get("seat_cheat_levels")
+    raw_acl = row.get("agent_cheat_levels")
+    if raw_scl or raw_acl is not None:
+        if (not isinstance(raw_acl, list) or len(raw_acl) != ours
+                or any(type(c) is not int or not 0 <= c <= 6 for c in raw_acl)):
+            return None
+        if raw_scl:
+            if not isinstance(raw_scl, dict):
+                return None
+            wanted_pos = sorted(v for v in raw_scl.values() if type(v) is int and v > 0)
+            if sorted(c for c in raw_acl if c > 0) != wanted_pos:
+                return None
+        agent_cheats = list(raw_acl)
+    else:
+        agent_cheats = [0] * ours
+    # Per-seat Firaxis/mod bonuses: require explicit `firaxis_levels` whenever
+    # `firaxis_cheat_levels` is present.
+    raw_fcl = row.get("firaxis_cheat_levels")
+    raw_fl = row.get("firaxis_levels")
+    if raw_fcl:
+        if (not isinstance(raw_fcl, dict) or not isinstance(raw_fl, list) or len(raw_fl) != theirs
+                or any(type(lvl) is not int or lvl not in CHEAT_LEVELS for lvl in raw_fl)):
+            return None
+        ai_levels = list(raw_fl)
+    else:
+        level = ranks.level(str(row.get("rival_difficulty", row["difficulty"])))
+        if level not in LEVELS:
+            return None
+        ai_levels = [level] * theirs
     off, speed = row.get("victories_off"), row.get("speed")
     if not isinstance(off, list) or any(v not in VICTORY_TYPES.values() for v in off):
         return None
     if "diplomatic" in row and row["diplomatic"] is not ("VICTORY_DIPLOMATIC" not in off):
         return None
-    if players != 2 and (players != research_page.TABLE["players"] or row.get("map") != research_page.TABLE["map"]
-                         or row.get("map_size") != "MAPSIZE_SMALL" or speed not in (ONLINE, "GAMESPEED_QUICK")
-                         or any(v not in ("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS") for v in off)):
+    if speed not in SPEED_COST_PERCENT:
         return None
-    seat = {"players": players, "map": row.get("map"), "size": row.get("map_size"), "speed": speed,
-            "victories": {switch: kind not in off for switch, kind in VICTORY_TYPES.items()}}
-    table = research_page.rate_table({"seat": seat})
     began = stamp(str(row.get("at")))
-    if not table or not began:
+    if not began:
         return None
     won = row.get("winner")
     if row.get("result_kind") == "victory":
@@ -1645,10 +1697,125 @@ def hotseat_game(row: dict) -> dict | None:
             return None
     elif row.get("result_kind") != "defeat" or won != FIRAXIS or row.get("victory") != "elimination":
         return None
-    ai = ("mod", mods[0], level) if mods else ("level", level)
-    seats = [(("agent", agent, 0), 1) for agent in agents] + [(ai, theirs)]
-    return {"at": began, "level": level, "table": table, "seats": seats,
-            "winner": ai if won == FIRAXIS else ("agent", won, 0), "hotseat": speed}
+    ai_of = lambda lvl: ("mod", mods[0], lvl) if mods else ("level", lvl)  # noqa: E731
+    if won == FIRAXIS:
+        if len(set(ai_levels)) == 1:
+            win_lvl = ai_levels[0]
+        else:
+            win_lvl = row.get("winner_firaxis_level")
+            if type(win_lvl) is not int or win_lvl not in ai_levels:
+                return None
+        winner = ai_of(win_lvl)
+    else:
+        matched_cheats = [c for a, c in zip(agents, agent_cheats) if a == won]
+        wcl = row.get("winner_cheat_level")
+        if wcl is not None:
+            if type(wcl) is not int or wcl not in matched_cheats:
+                return None
+            win_cheat = wcl
+        elif len(set(matched_cheats)) == 1:
+            win_cheat = matched_cheats[0]
+        else:
+            return None
+        winner = ("agent", won, win_cheat)
+    seats = [(("agent", agent, cheat), 1) for agent, cheat in zip(agents, agent_cheats)]
+    seats += [(ai_of(lvl), ai_levels.count(lvl)) for lvl in sorted(set(ai_levels), reverse=True)]
+    return {"at": began, "level": max(ai_levels), "ai_levels": ai_levels, "mods": mods, "off": off,
+            "speed": speed, "players": players, "ours": ours, "theirs": theirs, "seats": seats,
+            "winner": winner, "map": row.get("map"), "map_size": row.get("map_size")}
+
+
+def hotseat_game(row: dict) -> dict | None:
+    """One confirmed free-for-all in one of the four rated scoreboard setups,
+    with each strategy in its own seat at its actual cheat level."""
+    verified_row = _hotseat_verified(row)
+    if verified_row is None:
+        return None
+    players, off, speed = verified_row["players"], verified_row["off"], verified_row["speed"]
+    if players != 2 and (players != research_page.TABLE["players"] or verified_row["map"] != research_page.TABLE["map"]
+                         or verified_row["map_size"] != "MAPSIZE_SMALL" or speed not in (ONLINE, "GAMESPEED_QUICK")
+                         or any(v not in ("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS") for v in off)):
+        return None
+    seat = {"players": players, "map": verified_row["map"], "size": verified_row["map_size"], "speed": speed,
+            "victories": {switch: kind not in off for switch, kind in VICTORY_TYPES.items()}}
+    table = research_page.rate_table({"seat": seat})
+    if not table:
+        return None
+    return {"at": verified_row["at"], "level": verified_row["level"], "table": table,
+            "seats": verified_row["seats"], "winner": verified_row["winner"], "hotseat": speed}
+
+
+def _hotseat_setup_label(verified_row: dict) -> str:
+    """Plain label for a verified Hot Seat free-for-all outside the four rated setups."""
+    raw_map = str(verified_row.get("map") or "Unknown map").removesuffix(".lua")
+    raw_size = str(verified_row.get("map_size") or "").removeprefix("MAPSIZE_").title()
+    off = set(verified_row["off"])
+    if not off:
+        vics = "all victories on"
+    elif off == {"VICTORY_DIPLOMATIC"}:
+        vics = "Diplomatic victory off"
+    elif off == {"VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"}:
+        vics = "Diplomatic and Religious victories off"
+    else:
+        names = [k.title() for k, v in VICTORY_TYPES.items() if v in off]
+        vics = ", ".join(names) + " off"
+    size_part = f" ({raw_size})" if raw_size else ""
+    return f"{verified_row['players']}P {raw_map}{size_part}, {vics}"
+
+
+def hotseat_other_game(row: dict) -> dict | None:
+    """One verified Hot Seat free-for-all played on a setup outside the four
+    rated scoreboard columns (e.g. Series 4: 10P Large Pangaea, Diplo off)."""
+    if hotseat_game(row) is not None:
+        return None
+    verified_row = _hotseat_verified(row)
+    if verified_row is None:
+        return None
+    mods = verified_row["mods"]
+    ai_name = MODS[mods[0]] if mods else "Firaxis"
+    ai_levels = sorted(set(verified_row["ai_levels"]), reverse=True)
+    opponent = " + ".join(player_name(lvl, ai_name) for lvl in ai_levels)
+    return {
+        "at": verified_row["at"],
+        "setup": _hotseat_setup_label(verified_row),
+        "opponent": opponent,
+        "speed": verified_row["speed"].removeprefix("GAMESPEED_").title(),
+        "ours": verified_row["ours"],
+        "theirs": verified_row["theirs"],
+        "won": verified_row["winner"][0] == "agent",
+    }
+
+
+def hotseat_other(source: pathlib.Path, rows: list[dict] | None,
+                  since: datetime.datetime, to: datetime.datetime | None = None) -> list[dict]:
+    """Aggregate verified Hot Seat free-for-alls outside the four rated setups
+    after `since` (and up to `to` when bounded), grouped by setup, opponent,
+    speed and seat counts."""
+    import general_page
+
+    seen = {ranks.game_key(row) for row in rows or [] if row.get("outcome") in research_page.RESULTS}
+    seen.update(ranks.void_games(source))
+    starts = set()
+    matchups: dict[tuple, dict] = {}
+    for row in general_page.ledger_jsonl(source, general_page.HOTSEAT_TESTING_REF) or []:
+        key = ranks.game_key(row)
+        if not key or key in seen:
+            continue
+        game = hotseat_other_game(row)
+        if not game or game["at"] in starts:
+            continue
+        seen.add(key)
+        starts.add(game["at"])
+        if game["at"] <= since or (to is not None and game["at"] > to):
+            continue
+        group_key = (game["setup"], game["opponent"], game["speed"], game["ours"], game["theirs"])
+        entry = matchups.setdefault(group_key, {
+            "setup": game["setup"], "opponent": game["opponent"], "speed": game["speed"],
+            "ours": game["ours"], "theirs": game["theirs"], "games": 0, "wins": 0,
+        })
+        entry["games"] += 1
+        entry["wins"] += int(game["won"])
+    return sorted(matchups.values(), key=lambda m: (-m["games"], m["setup"], m["opponent"]))
 
 
 def hotseat_games(source: pathlib.Path, rows: list[dict] | None) -> list[dict]:
@@ -1860,7 +2027,7 @@ def self_fit(key: str, setups: dict | None) -> str | None:
 
 
 def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None,
-               setups: dict | None = None) -> dict | None:
+               setups: dict | None = None, other_hotseat: list[dict] | None = None) -> dict | None:
     """Home's scoreboard (operator 2026-12-08: "we should have a noncheating
     elo section on home as teh default and user can check cheating to
     include the cheating as well ... lv 4 prince is 1000 for all elo scales.
@@ -1996,7 +2163,10 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
                 cheat=0), "elo", centaur.get("last"))["elo"][key] = figure(centaur)
     for entry in rows.values():
         entry["version"] = {play: known["says"] for play, known in entry["version"].items()}
-    return {"columns": columns, "baseline": BASELINE_LEVEL, "days": VERIFIED_DAYS, "rows": list(rows.values())}
+    board = {"columns": columns, "baseline": BASELINE_LEVEL, "days": VERIFIED_DAYS, "rows": list(rows.values())}
+    if other_hotseat:
+        board["other_hotseat"] = list(other_hotseat)
+    return board
 
 
 def agents(source: pathlib.Path, points: list[dict]) -> list[dict]:
@@ -2092,6 +2262,7 @@ def record(source: pathlib.Path) -> dict | None:
     # A benchmark game against a mod is the mod's (`benchmark_games`).
     beyond: list[dict] = [g for g in games or [] if g.get("mod")]
     games = [g for g in games if not g.get("mod")] if games is not None else None
+    rows: list[dict] | None = None
     if games is not None:
         try:
             rows = ranks.results(source)
@@ -2137,11 +2308,18 @@ def record(source: pathlib.Path) -> dict | None:
     out["unswitched"] = sum(1 for g in games if g["diplo"] is None) if games is not None else 0
     # Home's ranking: every category from its games in Civilization VI
     # alone, Lv 4 Prince the baseline at 1000, no simulator figure read.
-    out["verified"] = (verified(sorted([*games, *beyond], key=lambda g: g["at"]), names)
-                       if games is not None else None)
+    all_official = sorted([*games, *beyond], key=lambda g: g["at"]) if games is not None else None
+    out["verified"] = verified(all_official, names) if all_official is not None else None
+    other_hs: list[dict] = []
+    if all_official:
+        try:
+            since = max(g["at"] for g in all_official) - datetime.timedelta(days=VERIFIED_DAYS)
+            other_hs = hotseat_other(source, rows, since)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            other_hs = []
     # Home's scoreboard: every player a row, from that one reading and
     # beside it the self-play fits, for its switch.
-    out["scoreboard"] = scoreboard(out["verified"], names, out["setups"])
+    out["scoreboard"] = scoreboard(out["verified"], names, out["setups"], other_hotseat=other_hs)
     # The roster's strategies no table lists, by name, for the table's note:
     # the ones Civilization VI cannot test.
     out["unlisted"] = [shown["name"] for agent, shown in names.items() if agent not in TESTABLE]
