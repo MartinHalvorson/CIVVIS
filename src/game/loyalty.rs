@@ -104,7 +104,7 @@ fn loyalty_names() -> &'static LoyaltyNames {
 /// loyalty forecasting).
 pub(crate) struct LoyaltyEmpireCtx {
     no_gov_loyalty: f64,
-    victor: Option<(Pos, f64)>,
+    loyalty_posts: Vec<(Pos, f64)>,
     amani_sources: Vec<(Pos, f64)>,
     toqui: Vec<captured_and_governed::ToquiReach>,
     wonder_protectors: Vec<(Pos, i32)>,
@@ -489,7 +489,7 @@ impl Game {
                 .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
                 .sum::<f64>()
         });
-        let victor = self.governor_loyalty_at_home(pid);
+        let loyalty_posts = self.governor_loyalty_at_home(pid).collect();
         let mut amani_sources = Vec::new();
         for (diplomat, p) in self.players.iter().enumerate() {
             if diplomat == pid
@@ -578,7 +578,7 @@ impl Game {
         let formation_garrison_loyalty_civ = self.civ_effect(pid, names.formation_garrison_loyalty);
         LoyaltyEmpireCtx {
             no_gov_loyalty,
-            victor,
+            loyalty_posts,
             amani_sources,
             toqui,
             wonder_protectors,
@@ -656,7 +656,7 @@ impl Game {
                 || !player.attached_modifiers.is_empty()
                 || trace_policy_reads
         });
-        if !player.governor_roster.is_empty() && self.city_governor_active(pid, cid) {
+        if let Some(name) = self.active_city_governor(pid, cid) {
             let (gov_policy, title_policy) = if !has_policy_effects {
                 (0.0, 0.0)
             } else if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
@@ -667,9 +667,19 @@ impl Game {
                     self.policy_effect(pid, names.governor_loyalty_per_title),
                 )
             };
-            delta += 8.0 + gov_policy;
+            let pressure = if self.base_ruleset.uses_bbg() {
+                self.rules
+                    .governors
+                    .get(name.as_str())
+                    .and_then(|spec| spec.effects.get("loyalty"))
+                    .copied()
+                    .unwrap_or(8.0)
+            } else {
+                8.0
+            };
+            delta += pressure + gov_policy;
             if title_policy != 0.0 {
-                // The library adds the card to the 8 once for each promotion held,
+                // The library adds the card to this base once for each promotion held,
                 // the one a Governor starts with included (`7099e0`).
                 let titles: usize = player
                     .governor_roster
@@ -680,7 +690,7 @@ impl Game {
                 delta += title_policy * titles as f64;
             }
         }
-        // `GOV_TALL_LOYALTY_DEBUFF` asks for a Governor who is established. The 8
+        // `GOV_TALL_LOYALTY_DEBUFF` asks for a Governor who is established. The loyalty
         // above is there from the turn they arrive.
         let without_governor = match ctx {
             Some(c) => c.no_gov_loyalty,
@@ -695,18 +705,17 @@ impl Game {
         if without_governor != 0.0 && !self.city_has_established_governor(pid, cid) {
             delta += without_governor;
         }
-        if let Some(c) = ctx {
-            if let Some((victor_pos, bonus)) = c.victor {
-                if self.a_governor_reaches(victor_pos, cpos) {
-                    delta += bonus;
-                }
-            }
-        } else if let Some((victor_pos, bonus)) = self.governor_loyalty_at_home(pid) {
-            if self.a_governor_reaches(victor_pos, cpos) {
-                // Gathering Storm applies the aura to Victor's own city too,
-                // despite the Civilopedia saying "other cities."
+        // The host includes the Governor's own city. In BBG, Victor and
+        // Amani can both reach the same city, including from a foreign post.
+        let mut apply = |(position, bonus)| {
+            if self.a_governor_reaches(position, cpos) {
                 delta += bonus;
             }
+        };
+        if let Some(c) = ctx {
+            c.loyalty_posts.iter().copied().for_each(&mut apply);
+        } else {
+            self.governor_loyalty_at_home(pid).for_each(apply);
         }
         let occupier = city
             .occupied_from
@@ -1005,19 +1014,18 @@ impl Game {
             || self.bakuhan_holds(pid, at)
     }
 
-    /// Where the Governor whose title keeps the player's own cities loyal sits, and what
-    /// it pays: Victor's Garrison Commander, or Amani's Prestige in Rise and Fall.
-    fn governor_loyalty_at_home(&self, pid: usize) -> Option<(Pos, f64)> {
-        if self.players[pid].governor_roster.is_empty() {
-            return None;
-        }
+    /// Sources that grant pressure to nearby cities of their owner.
+    fn governor_loyalty_at_home(&self, pid: usize) -> impl Iterator<Item = (Pos, f64)> + '_ {
         let effect = loyalty_names().nearby_city_loyalty;
-        let governor = super::GovernorEffectTable::get(&self.rules).first_with(effect)?;
-        let seat = self.established_governor_city(pid, governor)?;
-        Some((
-            self.cities[&seat].pos,
-            self.governor_effect(pid, seat, effect),
-        ))
+        (!self.players[pid].governor_roster.is_empty())
+            .then(|| super::GovernorEffectTable::get(&self.rules).governors_with(effect))
+            .into_iter()
+            .flatten()
+            .filter_map(move |governor| {
+                let seat = self.established_governor_city(pid, governor)?;
+                let bonus = self.governor_effect(pid, seat, effect);
+                (bonus != 0.0).then_some((self.cities[&seat].pos, bonus))
+            })
     }
 
     /// What `diplomat`'s Amani puts on a city of `pid`'s at `cpos`.
@@ -1296,8 +1304,8 @@ impl Game {
                 }
             }
         }
-        if let Some((victor_pos, bonus)) = ctx.victor {
-            if self.a_governor_reaches(victor_pos, site) {
+        for &(position, bonus) in &ctx.loyalty_posts {
+            if self.a_governor_reaches(position, site) {
                 delta += bonus;
             }
         }

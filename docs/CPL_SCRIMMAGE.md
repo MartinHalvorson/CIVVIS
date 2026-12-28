@@ -66,6 +66,28 @@ The option selects `duel_no_religious_victory` and accepts only those
 three limits. It cannot change a team match. Check the resolved
 `lobby.victories` and starting positions with `--inspect-starts` first.
 
+### Count distinct opponents
+
+For a comparison between different agents, add `--require-distinct-duel`
+to both the inspection and the game. It refuses self-play, including
+aliases. Without this option intentional mirror games still work.
+
+```sh
+run_civvis_duel --duel-no-religious-victory 137 --require-distinct-duel --inspect-starts
+```
+
+The first roster name for each opening policy appears in
+`lobby.duel_agents` in side A, side B order. Group by this pair and the
+game settings when combining runs. The names requested for the actual
+seats stay in `games[].agents`. The check compares the deployed switches,
+controller, industry opening and available victory target. It does not
+predict how different policies will play on a particular map.
+
+For example, Forward uses the same expansion rule as Jack. Holy starts
+with a distinct objective only when Religious victory is enabled. With
+it off, both Holy and Forward play as Jack. Matching Tourist against each
+of those three names would repeat one comparison.
+
 ### Isolate friendship
 
 [PPL Duel](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml#L439-L471) disables

@@ -173,7 +173,9 @@ impl Game {
                     continue;
                 }
                 let can_raze = self.city_can_be_razed_by(pid, city);
-                if !self.players[pid].is_minor || !can_raze {
+                if (!self.players[pid].is_minor || !can_raze)
+                    && !self.league_requires_raze(pid, city)
+                {
                     actions.push(Action::KeepCity { city: city.id });
                 }
                 if can_raze {
@@ -294,10 +296,13 @@ impl Game {
 
     /// Preserve the game's choice of support unit. Skipping a forbidden
     /// defender and picking a different one would change the order.
+    /// The order names a tile. In a practice match a different support
+    /// unit can be there by the time simultaneous orders are committed.
     fn priority_target_for(&self, pid: usize, uid: u32, pos: Pos) -> Option<u32> {
         self.priority_support_target_at(pid, pos)
             .filter(|&defender| {
-                self.planning_role != PlanningRole::Seat
+                (self.planning_role != PlanningRole::Seat
+                    && self.base_ruleset != crate::setup::BaseRuleset::CplPractice)
                     || !self.league_air_priority_blocked(pid, uid, defender)
             })
     }
@@ -7068,7 +7073,8 @@ impl Game {
                 .bbg_sumer_influence_point_per_alliance_level
                 * self.gilgamesh_alliance_level(pid)
             + building_effect("influence_points")
-            + self.leader_influence(pid))
+            + self.leader_influence(pid)
+            + self.amani_plaza_bonus(pid, crate::name!("influence_per_plaza_tier")))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.
         if self.policy_effect(pid, crate::name!("no_influence")) > 0.0 {

@@ -19,7 +19,7 @@ import sys
 import unittest
 
 import civ6_cpl_match as match
-from civ6_control import cpl, cpl_board, cpl_draft, cpl_records, cpl_rules
+from civ6_control import cpl, cpl_board, cpl_draft, cpl_endowment, cpl_records, cpl_rules
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
@@ -66,7 +66,7 @@ def check_opening(folder: Path, stack: dict, database: dict) -> dict:
                 settings=len(actual), host=inputs["host"])
 
 
-def inspect_start(cli: Path, folder: Path, rules_id: str) -> None:
+def inspect_start(cli: Path, folder: Path, rules_id: str) -> dict:
     grid = json.loads((folder / cpl_board.FILE).read_text())
     result = subprocess.run([cli, "scrimmage", "--side-a", "siege,jack,holy,moonshot",
                              "--side-b", "swing,foundry,tourist,forward", "--inspect-starts",
@@ -82,6 +82,7 @@ def inspect_start(cli: Path, folder: Path, rules_id: str) -> None:
             or start["opening"]["board"] != grid["board"]
             or "games" in start or "outcome" in start):
         raise ValueError("simulator and recorded opening differ")
+    return start
 
 
 def test_modules(folder: Path) -> list[str]:
@@ -135,8 +136,10 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> 
     if all_maps and missing:
         raise ValueError("missing Premier maps " + ", ".join(missing))
     rules_id = cpl_rules.fingerprint(ROOT)
-    for folder in openings:
-        inspect_start(cli, folder, rules_id)
+    for folder, board in zip(openings, boards, strict=True):
+        start = inspect_start(cli, folder, rules_id)
+        grid = json.loads((folder / cpl_board.FILE).read_text())
+        board["endowment"] = cpl_endowment.compare(folder, grid, start["opening_balances"])
     balance = cpl_rules.check_balance(match.lab.assets(), cpl.cache() / "BetterBalancedGame")
     os.environ.update(CIVVIS_CPL_DATABASE=str(database), CIVVIS_CPL_VICTORY_DATABASE=str(database),
                       CIVVIS_CPL_CLI=str(cli), CIVVIS_CPL_OPENING=str(openings[0] / cpl_board.FILE))

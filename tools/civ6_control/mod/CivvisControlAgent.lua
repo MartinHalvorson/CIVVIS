@@ -919,6 +919,9 @@ local function emit(kind, payload)
 		return;
 	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
+	-- Civ VI's log formatting can consume a percent sign and the following
+	-- space in a yield description. JSON decoders recover the original text.
+	if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
 	pcall(function() UI.DataError(line); end);
@@ -39753,8 +39756,17 @@ end;
 -- second later, try AddResponse NEGATIVE, then a bare CloseSession; after that
 -- give up and say so once. An unanswered-deal hold (`holdsEndTurn`) is
 -- deliberate and is left alone.
+-- In Single Player the rival is temporarily local to submit End Turn.
+-- The person's controller would see their own offer from the other side
+-- and refuse it for the rival (Windows v13 t94). Only the rival's own
+-- agent and the handoff script can act for that seat.
+CivvisTrade.borrowedTurn = function()
+	local open = ExposedMembers and ExposedMembers.CivvisSoloOpen;
+	return cfg.SoloSeat ~= true and type(open) == "table" and open.borrowed == true;
+end;
 CivvisTrade.answerOrphanSessions = function(turn)
 	local trade = CivvisTrade;
+	if trade.borrowedTurn() then return; end
 	if trade.holdsEndTurn(turn) or trade.missionPending(turn) then return; end
 	local w = CivvisQueue.endTurnWait;
 	local now = CivvisClock.now();
@@ -40405,6 +40417,7 @@ end;
 
 local function tick()
 	if finished or inTick or cfg.Play == false then return; end
+	if CivvisTrade.borrowedTurn() then return; end
 	if cfg.CheckSavedController and not cfg.Hotseat and not CivvisK.savedControllerChecked then return; end
 	inTick = true;
 	CivvisQueue.controllerTicks = (CivvisQueue.controllerTicks or 0) + 1;
