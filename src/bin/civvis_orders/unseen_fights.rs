@@ -126,7 +126,7 @@ fn intermediate_damage(check: &Readback<'_>, unit: i64, pos: (i32, i32)) -> bool
 
 /// Ranged shots leave the shooter unharmed. Require a single matching
 /// request and no competing order for this shooter or this target.
-fn lone_shot(check: &Readback<'_>, unit: i64, pos: (i32, i32)) -> bool {
+pub(super) fn lone_shot(check: &Readback<'_>, unit: i64, pos: (i32, i32)) -> bool {
     let mut orders = check
         .later
         .same_turn_orders
