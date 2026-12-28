@@ -69,6 +69,9 @@
   "Mongolia": {
     "note": "Örtöö: A Trade Route leaves a Trading Post as soon as it starts, and a post in a civilization's city gives one more level of Diplomatic Visibility of it. Each level Mongolia has over an enemy is worth 6 Combat Strength, twice the usual.\nMongol Horde: Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can capture the cavalry they beat."
   },
+  "Nubia": {
+    "note": "Ta-Seti: +30% Production toward land and naval ranged units, which earn 50% more experience. A Mine pays +1 Production on a strategic resource and +2 Gold on a bonus or luxury one.\nKandake of Meroë: +20% Production toward districts, or +40% in a city with a working Nubian Pyramid. The Pyramid earns +1 Production per adjacent Encampment or Aerodrome and +2 Gold and +1 Culture per adjacent Government Plaza or Diplomatic Quarter."
+  },
   "Ottomans": {
     "note": "Great Turkish Bombard: +50% Production toward siege units, which have +3 Combat Strength against districts. Conquered cities lose no citizens. A city the Ottomans did not found has +1 Amenity and +4 Loyalty a turn.\nGrand Vizier: A Governor nobody else has, Ibrahim. One more Governor title with Gunpowder."
   },

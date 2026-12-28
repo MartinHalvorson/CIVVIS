@@ -3,10 +3,14 @@
 use super::*;
 
 fn table() -> (Game, u32, u32) {
+    team_table(BaseRuleset::Bbg)
+}
+
+fn team_table(base_ruleset: BaseRuleset) -> (Game, u32, u32) {
     let mut g = Game::new_with(GameOptions {
         teams: vec![Some(0), Some(0), Some(1), Some(1)],
         turn_structure: TurnStructure::Simultaneous,
-        base_ruleset: BaseRuleset::Bbg,
+        base_ruleset,
         barbarians: false,
         ..GameOptions::new(4, 44, 28, 734_161, 250, 2)
     });
@@ -63,6 +67,7 @@ fn petition(g: &mut Game, kind: &str) {
 #[test]
 fn team_planners_leave_aid_and_emergencies_uncalled() {
     let (table, _, _) = table();
+    let (practice, _, _) = team_table(BaseRuleset::CplPractice);
     for kind in [
         "military",
         "city_state",
@@ -77,11 +82,15 @@ fn team_planners_leave_aid_and_emergencies_uncalled() {
         let call = Action::CallSpecialSession { request: 894 };
         let mut seat = g.clone();
         seat.set_planning_role(PlanningRole::Seat);
-        assert!(seat.requests_open_to(0).is_empty(), "{kind}");
-        assert!(!seat.legal_actions(0).contains(&call), "{kind}");
-        assert!(seat.apply(0, &call).is_err());
-        assert_eq!(seat.players[0].diplomatic_favor, 100.0);
-        assert!(seat.pending_emergencies[0].called_by.is_none());
+        let mut direct = practice.clone();
+        petition(&mut direct, kind);
+        for mut board in [seat, direct] {
+            assert!(board.requests_open_to(0).is_empty(), "{kind}");
+            assert!(!board.legal_actions(0).contains(&call), "{kind}");
+            assert!(board.apply(0, &call).is_err());
+            assert_eq!(board.players[0].diplomatic_favor, 100.0);
+            assert!(board.pending_emergencies[0].called_by.is_none());
+        }
         assert!(g.legal_actions(0).contains(&call), "{kind}");
         g.apply(0, &call).unwrap();
         assert_eq!(g.pending_emergencies[0].called_by, Some(0));
@@ -94,18 +103,19 @@ fn voting_on_someone_elses_request_is_closed_but_ordinary_congress_remains_open(
     petition(&mut g, "military");
     g.pending_emergencies[0].called_by = Some(1);
     let special = Game::emergency_resolution_id(894);
-    let ordinary = "world_religion";
+    let ordinary = "mercenary_companies";
     g.congress = Some(CongressSession {
         convened: g.turn,
         closes: g.turn + 1,
-        resolutions: [special.as_str(), ordinary]
-            .map(|id| CongressResolution {
-                id: id.into(),
-                title: id.into(),
+        resolutions: vec![
+            CongressResolution {
+                id: special.clone(),
+                title: special.clone(),
                 choices: vec!["A:support".into(), "B:oppose".into()],
                 ballots: Default::default(),
-            })
-            .to_vec(),
+            },
+            Game::congress_resolution(ordinary, ordinary, ["production".into()]).unwrap(),
+        ],
     });
     let votes = g.congress_affordable_votes(0);
     let vote = |resolution: &str, choice: &str| Action::CongressVote {
@@ -115,16 +125,22 @@ fn voting_on_someone_elses_request_is_closed_but_ordinary_congress_remains_open(
     };
     let mut seat = g.clone();
     seat.set_planning_role(PlanningRole::Seat);
-    let menu = seat.legal_actions(0);
-    for choice in ["A:support", "B:oppose"] {
-        let order = vote(&special, choice);
-        assert!(g.legal_actions(0).contains(&order));
-        assert!(!menu.contains(&order));
-        assert!(seat.apply(0, &order).is_err());
+    let (mut direct, _, _) = team_table(BaseRuleset::CplPractice);
+    petition(&mut direct, "military");
+    direct.pending_emergencies[0].called_by = Some(1);
+    direct.congress = g.congress.clone();
+    for mut board in [seat, direct] {
+        let menu = board.legal_actions(0);
+        for choice in ["A:support", "B:oppose"] {
+            let order = vote(&special, choice);
+            assert!(g.legal_actions(0).contains(&order));
+            assert!(!menu.contains(&order));
+            assert!(board.apply(0, &order).is_err());
+        }
+        let order = vote(ordinary, "A:production");
+        assert!(menu.contains(&order));
+        board.apply(0, &order).unwrap();
     }
-    let order = vote(ordinary, "A:support");
-    assert!(menu.contains(&order));
-    seat.apply(0, &order).unwrap();
     g.apply(0, &vote(&special, "A:support")).unwrap();
 }
 
@@ -242,7 +258,11 @@ fn liberation_needs_a_living_founder_and_an_opposing_holder() {
 }
 
 fn air_battle(support: &str) -> (Game, u32, Pos) {
-    let (mut g, _, _) = table();
+    air_battle_with(BaseRuleset::Bbg, support)
+}
+
+fn air_battle_with(base_ruleset: BaseRuleset, support: &str) -> (Game, u32, Pos) {
+    let (mut g, _, _) = team_table(base_ruleset);
     g.current = 0;
     g.at_war.insert((0, 2));
     let base = g.cities[&g.player_city_ids(0)[0]].pos;
@@ -285,6 +305,46 @@ fn a_league_aircraft_can_attack_the_escort_but_cannot_single_out_anti_air() {
         // The simulator can still replay a human order on this board.
         assert!(g.legal_actions(0).contains(&priority));
         g.apply(0, &priority).unwrap();
+    }
+}
+
+#[test]
+fn practice_rechecks_the_escorted_unit_when_the_air_order_arrives() {
+    for kind in ["anti_air_gun", "mobile_sam"] {
+        let (mut g, unit, target) = air_battle_with(BaseRuleset::CplPractice, "medic");
+        let priority = Action::PriorityTarget { unit, target };
+        let strike = Action::AirStrike { unit, target };
+        let mut planner = g.player_decision_view(0);
+        planner.set_planning_role(PlanningRole::Seat);
+        planner.apply(0, &priority).unwrap();
+        g.clone().apply(0, &priority).unwrap();
+
+        let medic = g.priority_support_target_at(0, target).unwrap();
+        g.remove_unit(medic);
+        let anti_air = g.spawn_test_unit(kind, 2, target);
+        assert_eq!(g.priority_support_target_at(0, target), Some(anti_air));
+        for menu in [
+            g.legal_actions(0),
+            g.legal_unit_strike_actions(0),
+            g.legal_doctrine_actions(0, unit),
+            g.legal_unit_combat_actions(0, unit),
+        ] {
+            assert!(!menu.contains(&priority), "{kind}");
+        }
+        let hp = g.units[&anti_air].hp;
+        assert!(g.apply(0, &priority).is_err());
+        assert_eq!(g.units[&anti_air].hp, hp);
+        g.clone().apply(0, &strike).unwrap();
+        let origin = g.units[&unit].pos;
+        let ground = g.spawn_test_unit("spec_ops", 0, origin);
+        g.apply(
+            0,
+            &Action::PriorityTarget {
+                unit: ground,
+                target,
+            },
+        )
+        .unwrap();
     }
 }
 
@@ -352,7 +412,7 @@ fn explicit_cpl_practice_keeps_the_planners_guardrails_at_a_played_table() {
     assert!(!game.league_team_seat(0));
     game.base_ruleset = BaseRuleset::CplPractice;
     assert!(game.league_team_seat(0));
-    assert!(!game.league_skips_special_session(0));
+    assert!(game.league_skips_special_session(0));
     game.set_planning_role(PlanningRole::Seat);
     assert!(game.league_skips_special_session(0));
     game.players[0].team = None;
