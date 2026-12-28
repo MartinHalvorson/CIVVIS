@@ -1627,6 +1627,7 @@ impl Game {
     pub(super) fn revolt_to_free_cities(&mut self, cid: u32, defenders: usize) {
         let free_cities = self.ensure_free_city_player();
         let position = self.cities[&cid].pos;
+        self.note_league_rebellion(cid);
         self.transfer_city(cid, free_cities, false);
         let city = self.cities.get_mut(&cid).unwrap();
         city.loyalty = 100.0;
@@ -1755,6 +1756,7 @@ impl Game {
                 }
                 Flip::Join(cid, new_owner) => {
                     if !is_free_city {
+                        self.note_league_rebellion(cid);
                         *self.players[pid]
                             .counters
                             .entry("loyalty_revolts".to_string())

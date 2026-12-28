@@ -46,6 +46,60 @@ fn install_power_plant(game: &mut Game, city: u32, plant: &str) {
 }
 
 #[test]
+fn league_building_power_income_is_separate_from_base_yields() {
+    use crate::setup::BaseRuleset;
+    for base_ruleset in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let g = Game::new_with(GameOptions {
+            base_ruleset,
+            barbarians: false,
+            ..GameOptions::new(2, 30, 20, 880_144, 120, 0)
+        });
+        for (building, stock, league) in [
+            ("research_lab", [0., 0., 5.], [0., 0., 3.]),
+            ("stock_exchange", [0., 7., 0.], [0., 12., 0.]),
+            ("food_market", [2., 0., 0.], [5., 0., 0.]),
+            ("shopping_mall", [0., 2., 0.], [0., 10., 0.]),
+        ] {
+            let mut game = g.clone();
+            game.players[0].civ = "Rome".into();
+            let founder = game
+                .player_unit_ids(0)
+                .into_iter()
+                .find(|unit| game.units[unit].kind == "settler")
+                .unwrap();
+            let city = game.found_city_for(0, game.units[&founder].pos, None);
+            let code = Name::new(building);
+            let district = game.rules.buildings[code].district.unwrap();
+            install_test_district(&mut game, city, district.as_str());
+            game.cities.get_mut(&city).unwrap().buildings.push(code);
+            let needed = game.city_power_demand(&game.cities[&city]);
+            assert!(needed > 0.0);
+            game.players[0].city_power.insert(city, needed - 1.0);
+            let before = game.city_yields_before_palace(city, None);
+            game.players[0].city_power.insert(city, needed);
+            let powered = game.city_yields_before_palace(city, None);
+            let difference = [
+                powered.food - before.food,
+                powered.gold - before.gold,
+                powered.science - before.science,
+            ];
+            let expected = if base_ruleset.uses_bbg() {
+                league
+            } else {
+                stock
+            };
+            assert_eq!(difference, expected, "{base_ruleset:?} {building}");
+            game.players[0].city_power.insert(city, 0.0);
+            assert_eq!(game.city_yields_before_palace(city, None), before);
+        }
+    }
+}
+
+#[test]
 fn coal_is_burned_in_whole_units_and_powered_yields_stop_when_stock_runs_out() {
     let (mut game, city) = power_game();
     install_power_plant(&mut game, city, "coal_power_plant");

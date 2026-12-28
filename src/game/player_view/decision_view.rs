@@ -126,6 +126,9 @@ impl Game {
         view.observed_city_loyalty_per_turn = Arc::clone(&own.loyalty);
         for id in &own.ids {
             let mut city = self.cities[id].clone();
+            // A new owner cannot read the founding team's old loyalty.
+            // Its own team's completed pillages stay in its private counters.
+            city.phantom_city = None;
             // Which foreign Spies are at work in it is not its owner's to know.
             city.siphoned.hauls.clear();
             view.cities.insert(*id, city);

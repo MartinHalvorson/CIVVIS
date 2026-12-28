@@ -22,12 +22,14 @@ class TurnOne(unittest.TestCase):
         self.rows = [[1, name, 0, 0, 0, 0, 1 + (i >= 8), 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]
                      for i, name in enumerate(names)]
         self.rows.append([1, "CIVILIZATION_FREE_CITIES"] + [0] * 18)
-        self.balances = [dict(seat=i, city_state=i >= 8, gold=5.0, faith=0.0, land=1 + (i >= 8), naval=0)
+        self.next_turn = [[2, row[1], 1, 1, *row[4:]] for row in self.rows]
+        self.next_turn[-1][2:4] = [0, 0]
+        self.balances = [dict(cities=0, settlers=1, seat=i, city_state=i >= 8, gold=5.0, faith=0.0, land=1 + (i >= 8), naval=0)
                          for i in range(20)]
 
     def compare(self, rows, balances):
         with (self.folder / "Player_Stats.csv").open("w", newline="") as output:
-            csv.writer(output).writerows([funds.HEADER] + rows)
+            csv.writer(output).writerows([funds.HEADER] + rows + self.next_turn)
         return funds.compare(self.folder, self.grid, balances)
 
     def test_host_seat_order_and_grant(self):
@@ -41,8 +43,16 @@ class TurnOne(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.compare(rows, self.balances)
 
+    def test_all_minors_must_have_settled_by_the_second_readback(self):
+        self.next_turn[19][2] = 0
+        with self.assertRaisesRegex(ValueError, "settlements"):
+            self.compare(self.rows, self.balances)
+        self.next_turn.clear()
+        with self.assertRaisesRegex(ValueError, "turn-two"):
+            self.compare(self.rows, self.balances)
+
     def test_simulator_must_agree_on_all_twenty_players(self):
         for key, value in (("gold", 0), ("faith", 2), ("city_state", False), ("seat", 18),
-                           ("land", 1), ("naval", 1), ("naval", False)):
+                           ("land", 1), ("naval", 1), ("naval", False), ("cities", 1), ("settlers", 0)):
             with self.assertRaises(ValueError):
                 self.compare(self.rows, self.balances[:-1] + [{**self.balances[-1], key: value}])

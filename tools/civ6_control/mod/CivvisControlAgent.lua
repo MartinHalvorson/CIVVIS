@@ -1210,6 +1210,13 @@ do
 				board[key] = {};
 				for index, player in ipairs(players) do
 					local row = fields(player);
+					-- The empire score combines several categories. The exact
+					-- totals below include towns the seat has never seen.
+					if player.public_stats then
+						local stats = fields(player.public_stats);
+						stats.city_count, stats.population = nil, nil;
+						row.public_stats = next(stats) and stats or nil;
+					end
 					board[key][index] = row;
 					row.cities = {};
 					owners[row.player] = row.cities;

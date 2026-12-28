@@ -66,6 +66,9 @@
         "science": 1
       }
     },
+    "citizen_yields": {
+      "science": 3
+    },
     "plunder_amount": 20
   },
   "canal": {
@@ -112,6 +115,11 @@
   "diplomatic_quarter": {
     "plunder_amount": 20
   },
+  "encampment": {
+    "citizen_yields": {
+      "production": 2
+    }
+  },
   "entertainment_complex": {
     "amenity": 2
   },
@@ -140,6 +148,9 @@
         "gold": 1
       }
     },
+    "citizen_yields": {
+      "gold": 3
+    },
     "plunder_amount": 40
   },
   "hippodrome": {
@@ -153,6 +164,9 @@
       "nubian_pyramid": {
         "faith": 1
       }
+    },
+    "citizen_yields": {
+      "faith": 3
     },
     "plunder_amount": 20
   },
@@ -168,6 +182,9 @@
         "production": 1
       }
     },
+    "citizen_yields": {
+      "production": 3
+    },
     "plunder_amount": 20
   },
   "lavra": {
@@ -177,6 +194,9 @@
       }
     },
     "cost": 30,
+    "great_person_points": {
+      "prophet": 1
+    },
     "plunder_amount": 20
   },
   "mbanza": {
@@ -221,6 +241,9 @@
       }
     },
     "cost": 30,
+    "great_person_points": {
+      "admiral": 1
+    },
     "plunder_amount": 40
   },
   "seowon": {
@@ -240,6 +263,10 @@
       "self": {
         "science": 1
       }
+    },
+    "citizen_yields": {
+      "food": 1,
+      "science": 3
     },
     "cost": 30,
     "plunder_amount": 20
@@ -282,6 +309,9 @@
       "nubian_pyramid": {
         "culture": 1
       }
+    },
+    "citizen_yields": {
+      "culture": 3
     },
     "plunder_amount": 20
   }

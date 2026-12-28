@@ -469,8 +469,8 @@ for _, case in ipairs({{}, {false}, {0}, {true, true}, {1, true}}) do
     for field in pairs(tactics) do assert(field == "competition" or field == "quick") end
 end
 
--- Two things end the engine for everybody: a controller that answers for
--- another seat, and a computer that needs two minutes for one rival's turn.
+-- Two things end the engine for everybody immediately: a controller that
+-- answers for another seat, and two minutes without a first decision.
 -- The original human-slot handoff still gets to complete this turn.
 for _, failure in ipairs({"time limit", "wrong seat"}) do
     local h = game()
@@ -502,7 +502,7 @@ end
 -- malformed, stale, failed and late decisions, refused as a whole. The others
 -- play on, and it comes back on its next turn with a new engine and the board
 -- of a loaded game: who it is, the whole map and what stands on it.
-for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated", "late", "idle", "watchdog", "flood", "gone"}) do
+for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated", "late", "idle", "watchdog", "replan", "slow", "flood", "gone"}) do
     local h = game()
     local X = h.X
     h.again = true
@@ -534,6 +534,23 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
             return open
         end
         board(turn)
+        if failure == "replan" or failure == "slow" then
+            -- Windows v13, t91: the opening and first follow-up were
+            -- dispatched before the next look ran out of thinking time.
+            -- On t100 the first look ran long after six good rounds.
+            local decisions = failure == "slow" and 0 or 2
+            for frame = 0, decisions - 1 do
+                h.response = turn.."\t"..frame.."\t0\n"
+                h.frame(0)
+                assert(agent.CivvisOrdersReady(turn, frame) == 0)
+                agent.send("orders", {turn=turn, frame=frame, source="civvis"})
+                agent.send("state", {turn=turn, frame=frame+1})
+            end
+            h.work = 1e6
+            for i = 1, 60 do h.frame(2); assert(not open.close) end
+            h.frame(2)
+            return open
+        end
         if failure == "error" then h.fail = true end
         if failure == "stale" then h.response = (turn-1).."\t0\t0\n" end
         if failure == "bad row" then h.response = turn.."\t0\t1\nunit\t1\tMOVE_TO\t2.5\t4\n" end
@@ -610,7 +627,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
     assert(#h.log == said, "a rest is said once")
     h.turn(nil, 12)
     assert(not h.scheduler.rests(1) and not rests() and h.live())
-    local waited = failure == "idle" or failure == "watchdog"
+    local waited = failure == "idle" or failure == "watchdog" or failure == "replan" or failure == "slow"
     trouble(12)
     if waited then
         -- Three waits of most of a minute, one soon after the other.

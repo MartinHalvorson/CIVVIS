@@ -1,8 +1,17 @@
 use super::*;
+use crate::setup::BaseRuleset;
 
 /// Player 0 plays `civ` on a map of one flat, dry `terrain`, with no units.
 fn board(civ: &str, terrain: &str) -> Game {
-    let mut g = Game::new_full(2, 40, 24, 86_941, 200, 0, false);
+    board_for(BaseRuleset::Civ6, civ, terrain)
+}
+
+fn board_for(base_ruleset: BaseRuleset, civ: &str, terrain: &str) -> Game {
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 40, 24, 86_941, 200, 0)
+    });
     for pid in 0..2 {
         for unit in g.player_unit_ids(pid) {
             g.remove_unit(unit);
@@ -22,6 +31,77 @@ fn board(civ: &str, terrain: &str) -> Game {
 
 fn food_production_faith(yields: Yields) -> (f64, f64, f64) {
     (yields.food, yields.production, yields.faith)
+}
+
+#[test]
+fn league_tundra_only_adds_production_outside_the_center() {
+    let center = (12, 12);
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let read = |civ: &str| {
+            let mut g = board_for(base, civ, "tundra");
+            let cid = g.place_city(0, center, None);
+            let next = g.nbrs(center)[0];
+            let flat = food_production_faith(g.modeled_tile_yields(next));
+            let income = g.city_yields(cid);
+            g.map.tiles.get_mut(&next).unwrap().hills = true;
+            let hills = food_production_faith(g.modeled_tile_yields(next));
+            let home = food_production_faith(g.modeled_tile_yields(center));
+            (home, flat, hills, income)
+        };
+        let (home, flat, hills, russian) = read("Russia");
+        let (roman_home, _, _, roman) = read("Rome");
+        assert_eq!(home, roman_home);
+        assert_eq!(flat, (1.0, 1.0, 0.0));
+        assert_eq!(hills, (1.0, 2.0, 0.0));
+        assert_eq!(russian.production, roman.production + 1.0);
+        assert_eq!(russian.faith, roman.faith);
+    }
+}
+
+#[test]
+fn league_tundra_food_needs_both_lavra_and_temple_in_the_city() {
+    let center = (12, 12);
+    for (base, terrain, hills, district, extra) in [
+        (BaseRuleset::Bbg, "tundra", false, "lavra", 1.0),
+        (BaseRuleset::CplPractice, "tundra", true, "lavra", 1.0),
+        (BaseRuleset::Bbg, "grassland", false, "lavra", 0.0),
+        (BaseRuleset::Bbg, "tundra", false, "holy_site", 0.0),
+        (BaseRuleset::Civ6, "tundra", false, "lavra", 0.0),
+    ] {
+        let mut g = board_for(base, "Russia", terrain);
+        g.map.tiles.get_mut(&center).unwrap().hills = hills;
+        let id = g.place_city(0, center, None);
+        let near = g.nbrs(center)[0];
+        let site = g.nbrs(center)[1];
+        let before = g.modeled_tile_yields(center).food;
+        let nearby = g.modeled_tile_yields(near).food;
+        let name = Name::new(district);
+        g.map.tiles.get_mut(&site).unwrap().district = Some(name);
+        g.cities.get_mut(&id).unwrap().districts.insert(name, site);
+        g.cities
+            .get_mut(&id)
+            .unwrap()
+            .buildings
+            .push(crate::name!("shrine"));
+        assert_eq!(g.modeled_tile_yields(center).food, before);
+        let temple = crate::name!("temple");
+        g.cities.get_mut(&id).unwrap().buildings.push(temple);
+        assert_eq!(g.modeled_tile_yields(center).food, before + extra);
+        assert_eq!(g.modeled_tile_yields(near).food, nearby);
+        g.cities
+            .get_mut(&id)
+            .unwrap()
+            .pillaged_buildings
+            .insert(temple);
+        assert_eq!(g.modeled_tile_yields(center).food, before);
+        g.cities
+            .get_mut(&id)
+            .unwrap()
+            .pillaged_buildings
+            .remove(&temple);
+        g.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert_eq!(g.modeled_tile_yields(center).food, before);
+    }
 }
 
 /// Live 2026-12-23: bare Tundra 1/0/0 and ours 1/1/1, Tundra Hills 1/1/0 and
