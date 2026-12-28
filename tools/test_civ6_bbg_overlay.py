@@ -378,6 +378,47 @@ class WrittenOurWay(unittest.TestCase):
             }},
         })
 
+    def test_tiger_grant_requires_both_an_attack_and_an_adjacent_target(self):
+        unit, ability = "UNIT_CHINESE_CROUCHING_TIGER", "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
+        modifier = "TIGER_ADJACENCY_DAMAGE"
+        tables = {
+            "TypeTags": {(key, "CLASS_CROUCHING_TIGER"): {} for key in (unit, ability)},
+            "UnitAbilityModifiers": {(ability, modifier): {}},
+            "Modifiers": {(modifier,): {"ModifierType": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH",
+                                         "SubjectRequirementSetId": "both"}},
+            "ModifierArguments": {(modifier, "Amount"): {"Value": "7"}},
+            "RequirementSets": {("both",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "Requirements": {
+                ("attack",): {"RequirementType": "REQUIREMENT_PLAYER_IS_ATTACKING"},
+                ("near",): {"RequirementType": "REQUIREMENT_PLOT_ADJACENT_TO_OWNER"},
+            },
+            "RequirementSetRequirements": {
+                ("both", key): {"RequirementSetId": "both", "RequirementId": key}
+                for key in ("attack", "near")
+            },
+            "RequirementArguments": {("near", "MinDistance"): {"Value": "0"}},
+        }
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "units.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.execute("CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType)")
+                db.execute("CREATE TABLE UnitAbilities(UnitAbilityType, Inactive)")
+                db.execute("INSERT INTO UnitAbilities VALUES (?, 0)", (ability,))
+                db.commit()
+                self.assertFalse(overlay.tiger_matches(tables, path))
+                db.execute("INSERT INTO UnitReplaces VALUES (?, 'UNIT_CROSSBOWMAN')", (unit,))
+                db.commit()
+            finally:
+                db.close()
+            self.assertTrue(overlay.tiger_matches(tables, path))
+            for lost in ("attack", "near"):
+                row = tables["RequirementSetRequirements"].pop(("both", lost))
+                self.assertFalse(overlay.tiger_matches(tables, path))
+                tables["RequirementSetRequirements"]["both", lost] = row
+            tables["UnitAbilityModifiers"].clear()
+            self.assertFalse(overlay.tiger_matches(tables, path))
+
     def test_the_league_raider_replaces_the_courser_and_only_keeps_the_new_grants(self):
         unit, ability = "UNIT_MAPUCHE_MALON_RAIDER", "ABILITY_MAPUCHE_MALON_RAIDER"
         promotion, movement = "BBG_MALON_RAIDER_FREE_PROMOTION", "BBG_MALON_MOV_FLAT_TERRAIN"
@@ -417,6 +458,49 @@ class WrittenOurWay(unittest.TestCase):
             del tables["UnitAbilityModifiers"][ability, "MALON_RAIDER_LESS_MOVEMENT_PILLAGE"]
             tables["Requirements"]["hills",]["Inverse"] = "0"
             self.assertFalse(overlay.malon_raider_matches(tables, path))
+
+    def test_railroads_need_iron_alone_and_the_plantation_grant_excludes_hills(self):
+        bonus = "BBG_PLANTATION_PROD_FLAT_TILE"
+        tables = {
+            "Modifiers": {(bonus,): {
+                "ModifierType": "MODIFIER_SINGLE_PLOT_ADJUST_PLOT_YIELDS",
+                "SubjectRequirementSetId": "flat",
+            }},
+            "ModifierArguments": {
+                (bonus, "YieldType"): {"Value": "YIELD_PRODUCTION"},
+                (bonus, "Amount"): {"Value": "1"},
+            },
+            "Requirements": {("hill",): {"RequirementType": "REQUIREMENT_PLOT_IS_HILLS", "Inverse": "1"}},
+            "RequirementSets": {}, "RequirementArguments": {},
+            "RequirementSetRequirements": {
+                ("flat", "hill"): {"RequirementSetId": "flat", "RequirementId": "hill"},
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "league.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.executescript("""
+                    CREATE TABLE Routes_XP2(RouteType, BuildOnlyWithUnit, BuildWithUnitChargeCost, PrereqTech);
+                    INSERT INTO Routes_XP2 VALUES('ROUTE_RAILROAD', 1, 0, 'TECH_SCIENTIFIC_THEORY');
+                    CREATE TABLE Route_ResourceCosts(RouteType, ResourceType, BuildWithUnitCost);
+                    INSERT INTO Route_ResourceCosts VALUES('ROUTE_RAILROAD', 'RESOURCE_IRON', 1);
+                    CREATE TABLE ImprovementModifiers(ImprovementType, ModifierId);
+                    INSERT INTO ImprovementModifiers VALUES('IMPROVEMENT_PLANTATION', 'BBG_PLANTATION_PROD_FLAT_TILE');
+                """)
+                self.assertTrue(overlay.plantation_and_railroad_match(tables, path))
+                tables["Requirements"]["hill",]["Inverse"] = "0"
+                self.assertFalse(overlay.plantation_and_railroad_match(tables, path))
+                tables["Requirements"]["hill",]["Inverse"] = "1"
+                db.execute("UPDATE Routes_XP2 SET PrereqTech='TECH_STEAM_POWER'")
+                db.commit()
+                self.assertFalse(overlay.plantation_and_railroad_match(tables, path))
+                db.execute("UPDATE Routes_XP2 SET PrereqTech='TECH_SCIENTIFIC_THEORY'")
+                db.execute("INSERT INTO Route_ResourceCosts VALUES('ROUTE_RAILROAD', 'RESOURCE_COAL', 1)")
+                db.commit()
+                self.assertFalse(overlay.plantation_and_railroad_match(tables, path))
+            finally:
+                db.close()
 
     def test_marshes_and_both_wonders_have_to_pay_both_yields(self):
         features = ("FEATURE_MARSH", "FEATURE_PANTANAL", "FEATURE_UBSUNUR_HOLLOW")
@@ -579,11 +663,38 @@ class WrittenOurWay(unittest.TestCase):
         del tables["Modifiers"][child,]
         self.assertFalse(overlay.monks_purchase_matches(tables))
 
+    def test_the_league_projects_bireme_and_either_engineer_building(self):
+        ours = overlay.Ours()
+        before = {
+            "phoenicia_bireme": {"strength": 35},
+            "military_engineer": {"requires_building": "armory"},
+        }
+        after = {
+            "phoenicia_bireme": {"strength": 39},
+            "military_engineer": {"requires_building": "barracks or stable"},
+        }
+        for snapshot in (before, after):
+            overlay.unit_prerequisites({}, snapshot, {})
+        for name, field, value in overlay.changes(before, after):
+            self.assertTrue(ours.models("Units", name))
+            self.assertIsNone(overlay.reason("Units", name, field))
+            self.assertTrue(ours.write("Units", name, field, value))
+        units = ours.file("units")
+        self.assertEqual(units["bireme"]["strength"], 39)
+        expected = ["barracks", "stable"]
+        self.assertNotIn("requires_building", units["military_engineer"])
+        self.assertEqual(units["military_engineer"]["requires_any_buildings"], expected)
+        checked = {"military_engineer": {}}
+        overlay.unit_prerequisites(checked, after, units)
+        self.assertEqual(checked["military_engineer"]["requires_any_buildings"], expected)
+        with self.assertRaises(ValueError):
+            overlay.unit_prerequisites({}, {"phoenicia_bireme": {}, "bireme": {}}, {})
+
     def test_what_the_engine_cannot_say_is_refused(self):
         ours = overlay.Ours()
         self.assertFalse(ours.write("Adjacency", "campus", "unknown_feature_science", 1))
         self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?unknown"))
-        self.assertFalse(ours.models("Units", "phoenicia_bireme"))
+        self.assertFalse(ours.models("Units", "unit_not_in_the_catalogue"))
         self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))
         self.assertIsNone(overlay.reason("Units", "warrior", "strength"))
         self.assertIsNone(overlay.reason("Happinesses", "happy", "growth"))

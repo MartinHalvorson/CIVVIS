@@ -572,6 +572,9 @@ impl Game {
             ImpYieldKind::Plantation => {
                 yields.food += research(names.plantation_food);
                 yields.gold += research(names.plantation_gold);
+                if !tile.hills {
+                    yields.production += partner_pays(names.plantation, "flat_production");
+                }
                 if partners > 0.0 {
                     yields.production +=
                         if self.players[pid].civics.contains(&names.rapid_deployment) {

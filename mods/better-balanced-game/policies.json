@@ -443,6 +443,12 @@
     "only_under": "democracy",
     "slot": "diplomatic"
   },
+  "public_transport": {
+    "effects": {
+      "farm_replacement_gold_per_appeal": 50
+    },
+    "note": "+1 Gold for each Neighborhood. One with Charming Appeal also gives +3 Food and +1 Production, and one with Breathtaking Appeal +4 Food and +2 Production. A Neighborhood replacing a Farm earns 50 Gold per point of positive Appeal. Premier League games prohibit this placement."
+  },
   "raj": {
     "effects": {
       "city_state_route_culture": 2,

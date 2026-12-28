@@ -1335,6 +1335,9 @@ function jobTip(action, u) {
 }
 function orderTip(action, u) {
   if (action.gain) return escapeAttr(jobTip(action, u));
+  if (action.type === "build_railroad" && RULES?.techs?.scientific_theory?.effects?.railroad_iron_only) {
+    return "The fastest way over land. Takes 1 Iron";
+  }
   if (action.type === "evangelize_belief") {
     const belief = Object.values(RULES.beliefs).map(kind => kind[action.belief]).find(Boolean) || {};
     return escapeAttr(`Adds this belief to your religion: ${belief.note || titleCase(action.belief)}. Uses up the Apostle`);
