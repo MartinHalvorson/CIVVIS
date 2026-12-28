@@ -30042,7 +30042,7 @@ function empireGovernment() {
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "none right now"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
-    empireGroup("Cards in hand", unlocked ? `${inHand} of ${unlocked} unlocked` : "none unlocked yet",
+    empireGroup("Cards in hand", unlocked ? `${inHand} unlocked` : "none unlocked yet",
       empireGrid(slottable, over || (!unlocked
         ? "No policy cards unlocked yet."
         : inHand
