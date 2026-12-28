@@ -45,6 +45,17 @@ fn watched_and_played_lobbies_use_the_same_rules_and_different_turns() {
         assert_eq!(game.base_ruleset, BaseRuleset::CplPractice);
         assert_eq!(game.max_turns, 250);
         assert!(game.rules.resources.contains_key("p0k_maple"));
+        let pool_size = game
+            .rules
+            .features
+            .values()
+            .filter(|f| f.natural_wonder)
+            .count();
+        assert_eq!(pool_size, 54);
+        for &feature in PREMIER_EXCLUSIONS {
+            assert!(game.rules.features[feature].natural_wonder);
+        }
+        assert_eq!(pool_size - PREMIER_EXCLUSIONS.len(), 51);
         for tile in game.map.tiles.values() {
             assert!(!tile
                 .feature
