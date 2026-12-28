@@ -83,6 +83,7 @@ local function game(refuse, set, X0)
 				HasMet = function() return true end,
 				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
 				GetDeclaredFriendshipTurn = function(_, to) return g.befriended and g.befriended[id .. "+" .. to] or -1 end,
+				GetAllianceType = function(_, to) return g.allied and g.allied[id .. "+" .. to] or -1 end,
 				SetHasDeclaredFriendship = function(_, to, yes) assert(yes == true and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to end,
 				SetHasAllied = function(_, to, kind) assert(type(kind) == "number" and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to .. " " .. kind end,
 			} end,
@@ -179,8 +180,11 @@ local function game(refuse, set, X0)
 				GetItemCount = function() return #items end, Validate = function()
 					if g.validate then g.validate(items) end
 				end, IsValid = function() return true end,
-				AddItemOfType = function(_, kind, from)
-					local item = { from = from, kind = kind, amount = 0, duration = 0 }
+				AddItemOfType = function(_, kind, from, to, sub, value)
+					if kind == "city" and (type(to) ~= "number" or type(sub) ~= "number" or type(value) ~= "number") then
+						error("DealItemTypes.CITIES requires 5-arg AddItemOfType(kind, from, to, sub, value)")
+					end
+					local item = { from = from, to = to, kind = kind, sub = sub, value = value, amount = 0, duration = 0 }
 					function item:GetFromPlayerID() return self.from end
 					function item:GetType() return self.kind end
 					function item:GetSubType() return self.sub end
@@ -193,14 +197,17 @@ local function game(refuse, set, X0)
 					function item:SetLocked(v) self.locked = v end
 					function item:SetSubType(v) self.sub = v end
 					function item:SetValueType(v) self.value = v end
-					function item:SetDuration(v) self.duration = v end
+					function item:SetDuration(v)
+						if self.kind == "city" then error("SetDuration called on DealItemTypes.CITIES") end
+						self.duration = v
+					end
 					function item:SetAmount(v) self.amount = math.min(v, g.purse) end
 					items[#items + 1] = item
 					return item
 				end }
 		end },
-		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource", AGREEMENTS = "agreement" },
-		DealAgreementTypes = { MAKE_PEACE = 4, JOINT_WAR = 8 },
+		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource", AGREEMENTS = "agreement", CITIES = "city" },
+		DealAgreementTypes = { MAKE_PEACE = 4, ALLIANCE = 6, JOINT_WAR = 8 },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		-- `memory`: what the scripts hold, in MB. `stays` of it, 130, stay in use. Civ VI
@@ -2286,6 +2293,78 @@ do
 	assert(g.X.CivvisSoloMail["1:2"] == nil, "GPT gift is not an Aid Request lump-Gold gift")
 	sendGold(120, 0)
 	assert(g.X.CivvisSoloMail["1:2"] ~= nil and g.X.CivvisSoloMail["1:2"].items[1].amount == 120, "active Aid Request Gold gift enters mail")
+end
+
+-- Human-facing Alliance proposals deliver locked ALLIANCE deals via CivvisSoloSpeak,
+-- enforce escalating 15/30-turn refusal backoff via CivvisSolo.allyReady, and reset
+-- once the alliance is enacted.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.turn = 80; g.toFirst(); g.frame(0.01)
+	assert(g.agent.CivvisSolo.allyReady(0) == true, "initial alliance ask ready")
+	local side = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+	local ally = side:AddItemOfType("agreement", 1)
+	ally:SetSubType(6); ally:SetValueType(101); ally:SetDuration(30); ally:SetLocked(true)
+	put(g, g.agent, 1, 0, "proposed")
+	assert(g.agent.CivvisSolo.allyReady(0) == false, "same-turn duplicate alliance ask held")
+	theirs(g)
+	assert(#g.deals == 1 and g.deals[1]:find("^1>0 proposed "), "locked alliance proposal sent to human")
+	assert(g.X.CivvisSoloAllied and g.X.CivvisSoloAllied[1].times == 1 and g.X.CivvisSoloAllied[1].turn == 81,
+		"first human alliance offer recorded for backoff")
+	-- Still inside 15-turn backoff on turn 95; clear on turn 96.
+	g.sessions = {}; g.close(0); g.deals = {}; g.turn = 95; g.toFirst(); g.frame(0.01)
+	assert(g.agent.CivvisSolo.allyReady(0) == false, "15-turn backoff active after first refusal")
+	g.close(1); g.turn = 96; g.toFirst(); g.frame(0.01)
+	assert(g.agent.CivvisSolo.allyReady(0) == true, "15-turn backoff expired")
+	-- Second offer bumps backoff to 30 turns; enacting an alliance clears it on activation.
+	local side2 = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+	local ally2 = side2:AddItemOfType("agreement", 1)
+	ally2:SetSubType(6); ally2:SetValueType(101); ally2:SetDuration(30); ally2:SetLocked(true)
+	put(g, g.agent, 1, 0, "proposed")
+	theirs(g)
+	assert(g.X.CivvisSoloAllied[1].times == 2, "second human alliance offer escalates backoff")
+	g.sessions = {}; g.close(0); g.turn = 115; g.toFirst(); g.frame(0.01)
+	assert(g.agent.CivvisSolo.allyReady(0) == false, "30-turn backoff active after second refusal")
+	-- Human accepts the alliance: next PlayerTurnActivated clears prior backoff.
+	g.close(1); g.allied = { ["1+0"] = 0 }; g.turn = 116; g.toFirst(); g.frame(0.01)
+	assert(g.X.CivvisSoloAllied[1] == nil, "enacted alliance clears refusal backoff")
+end
+
+-- Peace deals carrying DealItemTypes.CITIES (demand or cede occupied town) use
+-- Civ VI's 5-arg AddItemOfType(CITIES, from, receiver, sub, value) without calling
+-- SetDuration, both to the human player and between fellow CIVVIS rivals.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	local side = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+	local peace = side:AddItemOfType("agreement", 1)
+	peace:SetSubType(4); peace:SetDuration(10); peace:SetLocked(true)
+	local city = side:AddItemOfType("city", 0, 1, 0, 65536)
+	city:SetSubType(0); city:SetValueType(65536)
+	put(g, g.agent, 1, 0, "proposed")
+	theirs(g)
+	assert(#g.deals == 1 and g.deals[1]:find("^1>0 proposed "), "city peace offer laid and sent to human")
+	local laid = g.table(1, 0)
+	assert(#laid == 2 and laid[2].kind == "city" and laid[2].from == 0 and laid[2].to == 1
+		and laid[2].sub == 0 and laid[2].value == 65536, "5-arg city item preserved to human")
+
+	-- Between two CIVVIS rivals: CEDE_OCCUPIED (SubType 1) survives mail and lay() on ACCEPTED.
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); local two = g.other(2)
+	for _, seat in ipairs({ 1, 2 }) do
+		local agent = seat == 1 and g.agent or two
+		local s = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
+		for _, from in ipairs({ 1, 2 }) do
+			local p = s:AddItemOfType("agreement", from)
+			p:SetSubType(4); p:SetDuration(10); p:SetLocked(true)
+		end
+		local c = s:AddItemOfType("city", 1, 2, 1, 131072)
+		c:SetSubType(1); c:SetValueType(131072)
+		put(g, agent, seat, 3 - seat, seat == 1 and "proposed" or "accepted")
+		if seat == 1 then second(g) end
+	end
+	frames(g, 12)
+	assert(#g.deals == 1 and g.deals[1]:find("^2>1 accepted "), "city peace offer enacted between CIVVIS rivals")
+	local laid2 = g.table(2, 1)
+	assert(#laid2 == 3 and laid2[3].kind == "city" and laid2[3].from == 1 and laid2[3].to == 2
+		and laid2[3].sub == 1 and laid2[3].value == 131072, "5-arg CEDE_OCCUPIED item preserved between rivals")
 end
 
 print("solo_seat_test: ok")

@@ -157,7 +157,7 @@ impl Game {
             walls_share: 0.0,
             past_the_walls: false,
             damage_dealt: self.mean_damage(attacker_strength, defender_strength, 100),
-            damage_taken: if ranged {
+            damage_taken: if ranged || !self.strikes_back(defender) {
                 0.0
             } else {
                 self.mean_damage(defender_strength, attacker_strength, 100)

@@ -116,7 +116,7 @@ the action from the UI without a debugger.
 | Cities | `produce`, `buy`, `buy_building`, `buy_district` | yes — the city's panels on the map, with prices on purchases, a production queue the page keeps, a yield focus (`POST /city-focus`) citizens placed by hand (`POST /city-citizen`) and tiles taken from another city of the player's (`swap_tile`) |
 | Government | `government`, `slot_policy`, `unslot_policy` | yes — Empire ▸ Government |
 | Religion | `choose_pantheon`, `found_religion`, `evangelize_belief` | yes — Empire ▸ Religion |
-| Great People | `recruit_great_person`, `patronize_great_person` | yes — Empire ▸ Great People, naming the person on offer and why they cannot be claimed |
+| Great People | `recruit_great_person`, `patronize_great_person`, `pass_great_person` | yes — Empire ▸ Great People, naming the person on offer and why they cannot be claimed |
 | Governors | `appoint_governor`, `assign_governor`, `reassign_governor`, `promote_governor` | yes — Empire ▸ Governors |
 | City-states | `send_envoy`, `levy_military` | yes — Empire ▸ City-States |
 | Trade | `trade_route`, `found_corporation`, `move_product` | partial — routes and corporations; `move_product` is still a unit order |

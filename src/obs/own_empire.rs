@@ -106,6 +106,7 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
                     "gold": g.great_person_patronage_price(pid, kind, "gold").map(round1),
                     "faith": g.great_person_patronage_price(pid, kind, "faith").map(round1),
                     "effects": spec.effects.keys().collect::<Vec<_>>(),
+                    "pass": g.great_person_pass_price(pid, kind),
                     // Enough points is not always enough: a Great
                     // Scientist wants a Campus, a Great Writer wants an
                     // open Great Work slot. Say which, or the card reads

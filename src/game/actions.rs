@@ -494,9 +494,6 @@ impl Game {
     }
 
     fn ranged_defender_strength(&self, defender: &Unit, target: Pos, shooter: &Unit) -> f64 {
-        if let Some(afloat) = self.struck_afloat(defender) {
-            return afloat;
-        }
         let def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(defender.id, shooter, false)
             + self.shot_defense_bonus(defender, shooter)
