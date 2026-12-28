@@ -500,13 +500,14 @@ fn was_ranged_strike(game: &Game, combat: &LedgerCombat, attacker: &Unit, defend
     if combat.ranged_verb {
         return true;
     }
+    // An Archer, a siege gun and an aircraft have no other blow, however near they stand.
+    let spec = &game.rules.units[attacker.kind];
+    if spec.domain.as_deref() == Some("air") || !spec.is_melee_capable() {
+        return true;
+    }
     // A siege gun and a bomber have a Bombard Strength and no Ranged one.
     if game.unit_ranged_attack_strength(attacker) <= 0.0 {
         return false;
-    }
-    // An Archer has no other blow, however near it stands.
-    if !game.rules.units[attacker.kind].is_melee_capable() {
-        return true;
     }
     let (from, to) = match (combat.attacker_pos, combat.defender_pos) {
         (Some(a), Some(d)) => (
@@ -1316,6 +1317,21 @@ mod tests {
             pairs[0].sim, bare,
             "the hill under the defender is a term the bare formula never carried"
         );
+    }
+
+    #[test]
+    fn a_siege_gun_and_an_aircraft_shoot_from_the_next_tile_too() {
+        for kind in ["UNIT_CATAPULT", "UNIT_BOMBER", "UNIT_FIGHTER"] {
+            let mirror = fight(kind, (3, 3), (4, 3));
+            let game = &mirror.game;
+            let (uid, did) = (mirror.uid_of[&65536], mirror.foreign_uid_of[&131072]);
+            let (att, def) = game
+                .ranged_strike_strengths(uid, did, game.units[&did].pos)
+                .expect("both units are on the board");
+            let pairs = combat_pairs(&[ledger(20.0)], &mirror);
+            let shot = expected_damage(att, def).min(f64::from(game.units[&did].hp));
+            assert_eq!(pairs[0].sim, shot, "{kind}");
+        }
     }
 
     #[test]

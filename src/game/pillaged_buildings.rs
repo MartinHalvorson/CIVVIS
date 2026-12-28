@@ -4,7 +4,8 @@
 //! `ELECTRONICSFACTORY_CULTURE` is a `Permanent` row. What it added stays with
 //! the city when the factory is pillaged, and the repair adds it once more: 4,
 //! 8, 12 and 16 Culture in Fukuoka (`docs/FIDELITY.md`, "An Electronics Factory
-//! repaired pays more").
+//! repaired pays more"). `HANGAR_BONUS_AIR_SLOTS` and `AIRPORT_BONUS_AIR_SLOTS` are
+//! `Permanent` too.
 
 use super::{City, Game};
 use crate::name::Name;
@@ -39,12 +40,17 @@ impl Game {
         let electricity = self.players[owner]
             .techs
             .contains(&crate::name!("electricity"));
+        let rules = self.rules.clone();
         let city = self.cities.get_mut(&city).unwrap();
         for building in fallen {
-            let paid_culture = electricity && building == crate::name!("electronics_factory");
-            if city.pillaged_buildings.insert(building) && paid_culture {
+            if !city.pillaged_buildings.insert(building) {
+                continue;
+            }
+            if electricity && building == crate::name!("electronics_factory") {
                 city.keepsakes.electronics_left += 1;
             }
+            let slots = rules.buildings[building].effects.get("air_slots");
+            city.keepsakes.air_slots += slots.map_or(0, |slots| *slots as i16);
         }
     }
 }

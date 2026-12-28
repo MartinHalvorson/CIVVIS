@@ -37,6 +37,7 @@ pub(super) struct UnitRow {
     /// Whether a city can train it as a Corps or a Fleet.
     pub(super) joins_formations: bool,
     pub(super) is_ship: bool,
+    pub(super) is_aircraft: bool,
     /// The family of the district the city needs.
     pub(super) district: Option<Name>,
 }
@@ -170,6 +171,7 @@ impl UnitRow {
                 && spec.class == "military"
                 && domain != Some("air"),
             is_ship: domain == Some("sea"),
+            is_aircraft: domain == Some("air"),
             district: (spec.requires_district).map(|it| rules.district_family_of(it)),
         }
     }

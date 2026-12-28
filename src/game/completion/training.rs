@@ -6,7 +6,7 @@ impl Game {
     /// The places where `city` can train a `kind`, in the order it uses them: a ship in the
     /// Harbor and a soldier in the Encampment, each before the City Center, and everyone
     /// else in the Center alone. A Center in ruins trains nobody, and a contaminated one
-    /// only Builders. Aircraft have bases of their own ([`Game::place_new_unit`]).
+    /// only Builders. Aircraft have bases of their own ([`Game::has_room_at_the_aerodrome`]).
     pub(in crate::game) fn training_places(&self, city: &City, kind: Name) -> [Option<Pos>; 2] {
         let spec = &self.rules.units[kind];
         let ship = spec.domain.as_deref() == Some("sea");
@@ -32,8 +32,19 @@ impl Game {
 
     /// Whether `city` has a place to train a `kind`.
     pub(in crate::game) fn has_training_place(&self, city: &City, kind: Name) -> bool {
-        self.rules.units[kind].domain.as_deref() == Some("air")
-            || self.training_places(city, kind).iter().any(Option::is_some)
+        if self.rules.units[kind].domain.as_deref() == Some("air") {
+            return self.has_room_at_the_aerodrome(city);
+        }
+        self.training_places(city, kind).iter().any(Option::is_some)
+    }
+
+    /// Whether another aircraft fits the city's own Aerodrome. The slot of its City
+    /// Center does not count. A live game's own menu has asked this already.
+    fn has_room_at_the_aerodrome(&self, city: &City) -> bool {
+        self.host_buildable.contains_key(&city.id)
+            || self
+                .city_active_district_family_position(city, crate::name!("aerodrome"))
+                .is_some_and(|pos| self.can_air_base_at(city.owner, pos, None))
     }
 
     /// Whether `city` trains and buys ships: its City Center touches water, a lake's
@@ -45,16 +56,17 @@ impl Game {
 
     /// Whether a bought `kind` has somewhere to stand: a place that trains it and holds no
     /// unit it may not share a tile with ("Too many units of the same class in this
-    /// location."). What the city is working on takes no room, and neither do Aircraft and
-    /// religious units, which only a City Center in ruins stops.
+    /// location."). What the city is working on takes no room, and neither do religious
+    /// units, which only a City Center in ruins stops. Aircraft ask for a slot.
     pub(in crate::game) fn purchase_slot_open(&self, city: &City, kind: Name) -> bool {
         let spec = &self.rules.units[kind];
-        spec.domain.as_deref() == Some("air")
-            || self
-                .training_places(city, kind)
-                .into_iter()
-                .flatten()
-                .any(|pos| spec.class == "religious" || self.may_start_at(kind, city.owner, pos))
+        if spec.domain.as_deref() == Some("air") {
+            return self.has_room_at_the_aerodrome(city);
+        }
+        self.training_places(city, kind)
+            .into_iter()
+            .flatten()
+            .any(|pos| spec.class == "religious" || self.may_start_at(kind, city.owner, pos))
     }
 
     /// Whether a new `kind` of `owner`'s may first stand on `pos`: ground it can stand on, or
