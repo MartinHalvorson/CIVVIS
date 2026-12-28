@@ -414,6 +414,13 @@ impl AdvancedAi {
         self.keep_the_multipliers(g, now, &mut deck);
         self.repair_the_amenities(g, now, &mut deck);
         self.slot_the_held_art(g, now, &mut deck);
+        for card in self
+            .civic_trade_cards_for_deck(g, now.pid, now.objective)
+            .into_iter()
+            .rev()
+        {
+            deck.lead_with(card);
+        }
         self.add_the_cards_of_the_age(g, now, &mut deck);
         self.answer_the_races(g, now, &mut deck);
         deck.builder = self.builder_charge_window_card(g, now.pid);

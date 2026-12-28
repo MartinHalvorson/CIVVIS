@@ -5009,6 +5009,11 @@ pub struct AdvancedAi {
     /// would finish before its near trigger lands gives way. See
     /// `advanced/civic_inspiration_wait.rs`. Off by default.
     civic_awaits_its_inspiration: bool,
+    /// Opt-in gene `civic-trade-cards-boost-all-lanes`: promotes
+    /// `trade_confederation`, `market_economy`, and Fascism's
+    /// `third_alternative` across all lanes when holdings justify them. See
+    /// `advanced/civic_trade_cards_boost_all_lanes.rs`. Off by default.
+    civic_trade_cards_boost_all_lanes: bool,
     /// `capital-campus-before-the-plaza`: the capital's first Campus, then
     /// its Library, claim the idle capital ahead of the Government Plaza and
     /// the development shortfall; the Plaza goes to the idle city that
@@ -10596,6 +10601,9 @@ mod captives_come_home;
 /// `civic-awaits-its-inspiration`: the civic chooser waits for a near
 /// inspiration. See `advanced/civic_inspiration_wait.rs`.
 mod civic_inspiration_wait;
+/// `civic-trade-cards-boost-all-lanes`: see
+/// `advanced/civic_trade_cards_boost_all_lanes.rs`.
+mod civic_trade_cards_boost_all_lanes;
 mod domination_joins_the_race;
 mod dvp_leader_front;
 /// `engineering-for-capped-fresh-water`: the Aqueduct technology for a

@@ -2360,6 +2360,11 @@ pub const GENES: &[Gene] = &[
     // off one, a pick that would finish before its near trigger lands gives
     // way. See `advanced/civic_inspiration_wait.rs`.
     Gene { tag: "civic-awaits-its-inspiration", field: "civic_awaits_its_inspiration", kind: Kind::OptIn, enable: AdvancedAi::enable_civic_awaits_its_inspiration, disable: AdvancedAi::disable_civic_awaits_its_inspiration },
+    // `civic-trade-cards-boost-all-lanes`: promotes Trade Confederation,
+    // Market Economy, and Fascism's Third Alternative across every lane when
+    // international routes or late buildings make them high-yield. See
+    // `advanced/civic_trade_cards_boost_all_lanes.rs`.
+    Gene { tag: "civic-trade-cards-boost-all-lanes", field: "civic_trade_cards_boost_all_lanes", kind: Kind::OptIn, enable: AdvancedAi::enable_civic_trade_cards_boost_all_lanes, disable: AdvancedAi::disable_civic_trade_cards_boost_all_lanes },
     // `backlog-builder-takes-the-queue`: per citizen our Production is the
     // rivals' less their +40% Emperor handicap; the tiles are the gap. A
     // quarter to a third of our worked tiles are improved at t40-t60, the

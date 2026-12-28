@@ -2262,6 +2262,9 @@ impl AdvancedAi {
         /// Opt-in gene `civic-awaits-its-inspiration`; see
         /// `advanced/civic_inspiration_wait.rs`.
         civic_awaits_its_inspiration => enable_civic_awaits_its_inspiration, disable_civic_awaits_its_inspiration;
+        /// Opt-in gene `civic-trade-cards-boost-all-lanes`; see
+        /// `advanced/civic_trade_cards_boost_all_lanes.rs`.
+        civic_trade_cards_boost_all_lanes => enable_civic_trade_cards_boost_all_lanes, disable_civic_trade_cards_boost_all_lanes;
         /// Opt-in gene `backlog-builder-takes-the-queue`; see
         /// `advanced/backlog_builder_takes_the_queue.rs`.
         backlog_builder_takes_the_queue => enable_backlog_builder_takes_the_queue, disable_backlog_builder_takes_the_queue;
