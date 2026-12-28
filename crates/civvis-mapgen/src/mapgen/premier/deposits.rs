@@ -7,6 +7,7 @@ use crate::mapgen::resources::{can_have, shuffled};
 use crate::name::Name;
 use crate::rng::Rng;
 
+mod luxuries;
 #[cfg(test)]
 mod tests;
 
@@ -16,19 +17,27 @@ const LATE: [&str; 5] = ["niter", "coal", "oil", "aluminum", "uranium"];
 /// private stream so the city-state lottery and the game keep their draws.
 pub fn balance_resources(map: &mut WorldMap, rules: &Rules, sites: &[Pos], seed: u64) {
     let mut rng = Rng::new(seed);
+    let pools = luxuries::land_pools(map, rules);
+    let mut start = Start {
+        map,
+        rules,
+        sites,
+        rng: &mut rng,
+    };
     for &at in sites {
-        if rules.is_water(&map.tiles[&at]) {
+        if rules.is_water(&start.map.tiles[&at]) {
             continue;
         }
-        let rings: [Vec<Pos>; 5] = std::array::from_fn(|i| map.ring(at, i as i32 + 1));
-        let mut start = Start {
-            map,
-            rules,
-            sites,
-            rng: &mut rng,
-        };
+        let rings: [Vec<Pos>; 5] = std::array::from_fn(|i| start.map.ring(at, i as i32 + 1));
         start.clear(at, &rings);
         start.strategics(at, &rings);
+    }
+    // Give strategics first choice of legal ground. The simulator cannot
+    // force a replacement by reshaping terrain as BBM can.
+    for &at in sites {
+        if !rules.is_water(&start.map.tiles[&at]) {
+            start.balance_luxuries(at, &pools);
+        }
     }
 }
 
