@@ -59,6 +59,8 @@ pub(crate) struct EmbarkUnitTables {
     friendly_ground_cards: Box<[(Name, f64)]>,
     wounded_reduction_cards: Box<[(Name, f64)]>,
     belief_combat_cards: Box<[(Name, f64, f64)]>,
+    /// Whether a belief helps only the defender (`friendly_city_defense_strength`).
+    pub(super) belief_defends: bool,
     /// `(building, req_district_non_cc, req_has_replacement, levied_unit_combat_strength)`.
     building_levied_cs: Box<[BuildingLeviedCsEntry]>,
     prince_cs: Option<(f64, f64)>,
@@ -359,6 +361,11 @@ impl EmbarkUnitTables {
             friendly_ground_cards: friendly_ground_cards.into_boxed_slice(),
             wounded_reduction_cards: wounded_reduction_cards.into_boxed_slice(),
             belief_combat_cards: belief_combat_cards.into_boxed_slice(),
+            belief_defends: rules
+                .beliefs
+                .enhancer
+                .values()
+                .any(|spec| spec.effects.contains_key("friendly_city_defense_strength")),
             building_levied_cs: building_levied_cs.into_boxed_slice(),
             prince_cs,
             deity_cs,
@@ -604,13 +611,18 @@ impl Game {
         }
     }
 
+    /// `COMBAT_STRENGTH_FROM_ENVOYS`: the districts of a city-state have 1 for each Envoy of
+    /// the largest delegation there, whether or not it makes anybody its Suzerain (library
+    /// `9a9e44`; the banners counted at [`Game::start_strengths`]).
     pub(super) fn city_state_envoy_strength(&self, minor: usize) -> f64 {
         self.players
             .get(minor)
             .filter(|state| state.alive && state.is_city_state())
-            .and_then(|_| self.suzerain_of(minor))
-            .map(|suzerain| self.envoys_at(suzerain, minor) as f64)
-            .unwrap_or(0.0)
+            .and_then(|_| {
+                let majors = self.players.iter().filter(|p| p.alive && p.is_major());
+                majors.map(|p| self.envoys_at(p.id, minor)).max()
+            })
+            .unwrap_or(0) as f64
     }
 
     #[cold]
@@ -840,10 +852,18 @@ impl Game {
                 }
             }
         }
+        let Some(advisory) = self
+            .rules
+            .parameters
+            .world_congress
+            .get("military_advisory")
+        else {
+            return 0.0;
+        };
         if found_a {
-            5.0
+            advisory.a.combat_strength
         } else if found_b {
-            -5.0
+            advisory.b.combat_strength
         } else {
             0.0
         }
@@ -1040,10 +1060,7 @@ impl Game {
                 || !no_attached
                 || (owner_is_minor_or_barb
                     && tables.has_tlatoani_effect
-                    && self
-                        .player_civ_and_pantheon_idx(u.owner)
-                        .and_then(|(c, _)| c)
-                        .is_some()))
+                    && self.player_civ_place(u.owner).is_some()))
         {
             bonus += self.tlatoani_strength(u);
         }
@@ -1135,6 +1152,7 @@ impl Game {
             {
                 match owner.religion.as_deref() {
                     Some(rel) => self.unit_religious_combat_belief_bonus(u, owner, rel, tables),
+                    None if !u.shared_beliefs.is_empty() => self.religious_combat_belief_bonus(u),
                     None => 0.0,
                 }
             } else {

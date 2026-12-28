@@ -554,18 +554,24 @@ impl AdvancedAi {
         braves_barbarians: bool,
     ) -> bool {
         let city = &g.cities[&cid];
-        city.owner == pid
-            && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)
-            && !g.units.values().any(|unit| {
-                unit.owner != pid
-                    && g.is_at_war(pid, unit.owner)
-                    && !(braves_barbarians
-                        && g.players
-                            .get(unit.owner)
-                            .is_some_and(|owner| owner.is_barbarian))
-                    && g.rules.units[&unit.kind].class == "military"
-                    && g.wdist(city.pos, unit.pos) <= 6
-            })
+        if city.owner != pid
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+        {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        !g.units.values().any(|unit| {
+            unit.owner != pid
+                && g.is_at_war(pid, unit.owner)
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && !(braves_barbarians
+                    && g.players
+                        .get(unit.owner)
+                        .is_some_and(|owner| owner.is_barbarian))
+                && g.rules.units[&unit.kind].class == "military"
+                && g.wdist(city.pos, unit.pos) <= 6
+        })
     }
 
     pub(super) fn culture_faith_source_holds(

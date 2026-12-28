@@ -101,6 +101,11 @@ fn a_village_inside_new_borders_pays_what_needs_no_unit() {
         game.found_city_for(0, center, None);
         assert_eq!(game.map.tiles[&beside].improvement, None);
         let (got, bare) = (&game.players[0], &plain.players[0]);
+        let moments = |player: &Player| {
+            let key = "historic_moment_awards:MOMENT_GOODY_HUT_TRIGGERED";
+            player.counters.get(key).copied()
+        };
+        assert_eq!((moments(got), moments(bare)), (Some(1), None));
         assert_eq!(
             game.player_unit_ids(0).len(),
             plain.player_unit_ids(0).len(),

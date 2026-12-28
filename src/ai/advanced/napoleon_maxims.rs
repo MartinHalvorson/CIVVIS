@@ -57,7 +57,8 @@
 //! - **Cool head (LXXIII).** The turn's threatened city (which puts the empire
 //!   in Recovery) needs two readings in a row before it is believed, unless the
 //!   city has been hit or damaged or a hostile soldier stands beside it; and it
-//!   stands down only after two clear readings in a row.
+//!   stands down after two clear readings in a row or as soon as the city
+//!   leaves our hands.
 //! - **Keeps pushing (IX).** A blow on a wounded enemy unit that the attacker
 //!   survives earns up to [`PURSUIT_WEIGHT`], in proportion to the wound: a
 //!   beaten unit is pursued before it heals.
@@ -134,6 +135,12 @@ pub(crate) struct CoolHead {
 }
 
 impl CoolHead {
+    /// A captured city may change owners or disappear from the next board.
+    fn held_city(&self, g: &Game, pid: usize) -> Option<u32> {
+        self.held
+            .filter(|cid| g.cities.get(cid).is_some_and(|city| city.owner == pid))
+    }
+
     /// Takes one turn's raw reading; `urgent` is a reading backed by the city
     /// itself (hit, damaged, or a hostile soldier beside it). Returns the
     /// reading to believe.
@@ -434,29 +441,57 @@ impl AdvancedAi {
         Some(true)
     }
 
+    /// Whether `napoleon-cool-head` is active for this controller: either
+    /// explicitly opted in or active on planning seats (`plays_planning_rules`).
+    pub(super) fn napoleon_cool_head_active(&self) -> bool {
+        self.napoleon_cool_head || self.plays_planning_rules()
+    }
+
+    /// XVIII: a well defended city can lead the raw pressure ranking. Look
+    /// for an uncovered front before settling on it. If every threat is met,
+    /// keep the original reading for the cool head's two-turn memory. The
+    /// plan still checks the held city against the troops there now.
+    fn relief_priority(&self, g: &Game, pid: usize) -> Option<u32> {
+        self.ranked_threatened_city(g, pid, |city| !self.napoleon_meets_the_threat(g, pid, city))
+    }
+
     /// LXXIII `napoleon-cool-head`: reads this turn's threatened city once,
     /// through the cool head. Nothing with the gene off.
     pub(crate) fn napoleon_read_the_threat(&mut self, g: &Game, pid: usize) {
-        if !self.napoleon_cool_head {
+        if !self.napoleon_cool_head_active() {
             return;
         }
-        if self.napoleon_cool_head_state.turn == g.turn && g.turn != 0 {
+        // A later frame of this turn can already show the loss. Keep the
+        // history of attacks, but stop counting clear turns for that city.
+        let head = &mut self.napoleon_cool_head_state;
+        if head.held.is_some() && head.held_city(g, pid).is_none() {
+            head.held = None;
+            head.clear_run = 0;
+        }
+        if head.turn == g.turn && g.turn != 0 {
             return;
         }
-        let raw = self.threatened_city(g, pid);
+        let raw = self.relief_priority(g, pid);
         let urgent = raw.is_some_and(|cid| {
             g.cities.get(&cid).is_some_and(|city| {
                 let hit = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 1;
                 let damaged = city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city);
-                let contact = g.nbrs(city.pos).into_iter().chain([city.pos]).any(|pos| {
+                if hit || damaged {
+                    return true;
+                }
+                // Match the raw reading's visibility checks. An unseen Scout
+                // on a visible tile cannot confirm a more distant attack.
+                let visible = g.player_vision_frame(pid);
+                g.nbrs(city.pos).into_iter().chain([city.pos]).any(|pos| {
                     g.unit_ids_at(pos).iter().any(|other| {
                         let other = &g.units[other];
                         other.owner != pid
                             && g.is_at_war(pid, other.owner)
                             && g.rules.units[other.kind].class == "military"
+                            && g.sees(&visible, pos)
+                            && g.unit_visible_to(other.id, pid)
                     })
-                });
-                hit || damaged || contact
+                })
             })
         });
         let before = self.napoleon_cool_head_state.held;
@@ -473,18 +508,18 @@ impl AdvancedAi {
         }
     }
 
-    /// The threatened city the turn plans around: the cool head's reading when
-    /// `napoleon-cool-head` read it this turn, else the raw one.
+    /// The threatened city the turn plans around, using the cool head's
+    /// reading when it has already assessed this turn.
     pub(crate) fn planned_threatened_city(&self, g: &Game, pid: usize) -> Option<u32> {
-        if self.napoleon_cool_head && self.napoleon_cool_head_state.turn == g.turn {
+        if self.napoleon_cool_head_active() && self.napoleon_cool_head_state.turn == g.turn {
             return self
                 .napoleon_cool_head_state
-                .held
+                .held_city(g, pid)
                 .filter(|city| !self.napoleon_meets_the_threat(g, pid, *city));
         }
         // `napoleon-marches-to-meet-it`: not a threat the soldiers there
         // already outweigh. See `advanced/napoleon_campaign.rs`.
-        self.threatened_city(g, pid)
+        self.relief_priority(g, pid)
             .filter(|city| !self.napoleon_meets_the_threat(g, pid, *city))
     }
 

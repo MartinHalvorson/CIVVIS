@@ -88,6 +88,24 @@ pub(crate) fn apply_strategic_stockpiles(
     }
 }
 
+/// A Secret Society is a Governor without a city. Each opens a building of its own in
+/// the place of an ordinary one, and until the phase that does so the game goes on
+/// offering the ordinary one. An empty phase is the one that comes with joining.
+/// The Sanguine Pact opens none.
+const SOCIETIES: [(&str, &str, &str); 3] = [
+    ("GOVERNOR_VOIDSINGERS", "voidsingers", ""),
+    (
+        "GOVERNOR_OWLS_OF_MINERVA",
+        "owls_of_minerva",
+        "GOVERNOR_PROMOTION_OWLS_OF_MINERVA_2",
+    ),
+    (
+        "GOVERNOR_HERMETIC_ORDER",
+        "hermetic_order",
+        "GOVERNOR_PROMOTION_HERMETIC_ORDER_2",
+    ),
+];
+
 pub(super) fn apply_governor_state(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -100,6 +118,14 @@ pub(super) fn apply_governor_state(
     let mut roster = crate::specmap::SpecMap::default();
     let mut assigned_own_cities = Vec::new();
     for observed in governors {
+        if let Some((_, society, phase)) =
+            SOCIETIES.iter().find(|(host, ..)| *host == observed.kind)
+        {
+            if phase.is_empty() || observed.promotions.iter().any(|held| held == phase) {
+                game.players[0].secret_society = Some(society.to_string());
+            }
+            continue;
+        }
         let Some(name) = civvis_governor_name(&observed.kind) else {
             let issue = format!("{}:governor", observed.kind);
             if !unmapped.contains(&issue) {
@@ -247,6 +273,7 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     }
     apply_seat_rules(game, &state.seat);
     Arc::make_mut(&mut game.observed_leader_types).clear();
+    game.leaders_were_picked = false;
     if !state.seat.leader.is_empty() {
         Arc::make_mut(&mut game.observed_leader_types).insert(0, state.seat.leader.clone());
     }
@@ -261,6 +288,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     }
     let mut unmapped = Vec::new();
     let mut known: std::collections::BTreeMap<usize, &'static str> = Default::default();
+    // A civilization from another mod keeps the host's name. The rules have none by it,
+    // so the seat has no abilities and no units of its own. Left with the roster's
+    // default, our seat played as Rome: Legions and Baths no menu of its offers.
+    let mut strangers = Vec::new();
     let mut note = |seat: usize, civ6: &str, unmapped: &mut Vec<String>| {
         if civ6.is_empty() || seat >= game.players.len() {
             return;
@@ -269,7 +300,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
             Some(name) => {
                 known.insert(seat, name);
             }
-            None => unmapped.push(civ6.to_string()),
+            None => {
+                unmapped.push(civ6.to_string());
+                strangers.push((seat, civ6.to_string()));
+            }
         }
     };
     note(0, &state.seat.civ, &mut unmapped);
@@ -294,6 +328,9 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     for (&seat, &name) in &known {
         game.players[seat].civ = name.to_string();
     }
+    for (seat, name) in strangers {
+        game.players[seat].civ = name;
+    }
 
     // ⚠ MOVE THE DEFAULTS OUT OF THE WAY. Seats we have not met keep CIVVIS's roster
     // name, and that roster can collide with one we just learned: Civilization VI
@@ -302,9 +339,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     // a real second civilization rather than a seat nobody has met yet.
     let taken: std::collections::BTreeSet<String> =
         known.values().map(|name| name.to_string()).collect();
+    let rules = std::sync::Arc::clone(&game.rules);
     let mut spare = crate::game::CIV_NAMES
         .iter()
-        .filter(|name| !taken.contains(**name));
+        .filter(|name| rules.civs.contains_key(**name) && !taken.contains(**name));
     for seat in 0..game.players.len() {
         if known.contains_key(&seat) || game.players[seat].is_minor {
             continue;
@@ -562,7 +600,14 @@ pub(super) fn apply_unit_observation(
     // the "its tile is water" derivation while the unit stands there and lapses
     // the moment the board moves it. Exported since 2026-08 and read by nothing
     // until now; an older export carries `None` and derives as before.
-    live.host_embarked = state.embarked.map(|embarked| (live.pos, embarked));
+    // Gathering Storm reports a Giant Death Robot at sea as embarked,
+    // but GDR_FIGHT_WHILE_EMBARKED keeps its weapons. Let the board's
+    // Robot rule apply there. On turn 181 an ordinary transport defense
+    // of 9 hid the Robot's 90 anti-air strength from an attacking Bomber.
+    live.host_embarked = state
+        .embarked
+        .filter(|&embarked| !embarked || live.kind != "giant_death_robot")
+        .map(|embarked| (live.pos, embarked));
     // ★★★★★ THE LINE THAT MAKES `FORM_ARMY` REACHABLE ON THE LIVE SEAT.
     //
     // `civvis_orders::translate` chooses between `UNITCOMMAND_FORM_CORPS` and
@@ -671,12 +716,7 @@ pub(super) fn apply_observed_host_metrics(
     // These fields participate in the model itself, so settle them before
     // measuring the host-to-model city correction.
     apply_observed_city_facts(game, state);
-    apply_observed_city_economy(game, state, snapshot, unmapped);
-
-    let mut derived = crate::rules::Yields::default();
-    for cid in game.player_city_ids(0) {
-        derived.add(game.city_yields(cid));
-    }
+    let mut derived = apply_observed_city_economy(game, state, snapshot, unmapped);
     // The empire collects founder-belief income and the Faith for unused
     // Great Person points beside its cities, and every reader of the per-turn
     // figure adds them (`player_yield_extras`), so the residual measured here
@@ -766,3 +806,6 @@ pub(super) fn apply_observed_host_metrics(
 
 #[cfg(test)]
 mod band_facts_tests;
+
+#[cfg(test)]
+mod embarked_robot_tests;

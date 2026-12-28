@@ -712,6 +712,12 @@ impl AdvancedAi {
             if !opening && self.early_settler_floor_holds(g, pid, cid, plan) {
                 continue;
             }
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
+                continue;
+            }
             let city = &g.cities[&cid];
             // A city within one of its housing with a Granary still to build
             // leaves its queue to the Granary claim.
@@ -723,6 +729,11 @@ impl AdvancedAi {
             match city.queue.first() {
                 Some(head) => {
                     if *head == item
+                        || (self.plays_planning_rules()
+                            && (self.near_done_head_holds(g, pid, cid, plan, head)
+                                || self.capital_door_defender_holds(g, pid, cid, head)
+                                || self.post_peace_defender_holds(g, pid, head)
+                                || self.science_road_build_holds(g, pid, cid, plan, head)))
                         || (!opening && !self.trade_claim_may_pass(g, pid, cid, plan, head, kind))
                     {
                         continue;

@@ -37,6 +37,12 @@
 //! capital on no tile at all — so every position in the emitted orders goes back
 //! through `hex::axial_to_offset`.
 
+#![cfg_attr(target_arch = "wasm32", no_main)]
+
+#[cfg(target_arch = "wasm32")]
+#[path = "civvis_orders/embedded.rs"]
+mod embedded;
+
 use std::path::Path;
 
 use agent::*;
@@ -72,6 +78,8 @@ mod builder_diagnostics;
 mod builder_operation_refusals;
 #[path = "civvis_orders/builder_work_sites.rs"]
 mod builder_work_sites;
+#[path = "civvis_orders/corporation.rs"]
+mod corporation;
 
 #[path = "civvis_orders/launch_spy_rescue.rs"]
 mod launch_spy_rescue;
@@ -167,6 +175,8 @@ mod hotseat_deals;
 mod hotseat_favor;
 #[path = "civvis_orders/hotseat_spares.rs"]
 mod hotseat_spares;
+#[path = "civvis_orders/joint_war.rs"]
+mod joint_war;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
@@ -229,6 +239,8 @@ mod repeated_orders;
 mod resource_asks;
 #[path = "civvis_orders/session.rs"]
 mod session;
+#[path = "civvis_orders/solo_passage.rs"]
+mod solo_passage;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -1316,10 +1328,9 @@ fn defer_governor_followups(orders: Vec<Order>) -> (Vec<Order>, usize) {
 // floor carried here. Nothing on this side prices what the rival will pay; it
 // says what CIVVIS is willing to let go and what it would have taken.
 //
-// Only SALES cross: our side resources and/or favor, theirs gold. A purchase
-// (their luxury for our gold), a Great Work, a city, a captive or Open Borders
-// is a different risk class with a different validation and stays in the
-// skipped tally, named, until it earns its own arm.
+// This arm handles resources and/or Favor for Gold. Passage is a separate
+// agreement with its own validation. Never include it in a bundle from which
+// the host can take only the available items.
 /// The verb a `sell` order carries: `RESOURCE_DYES=1,FAVOR=10` — Firaxis's own
 /// resource type names (the mirror's `strategic_resource` import is the exact
 /// inverse) with the favor block last. `None` when the offer holds anything
@@ -1381,6 +1392,35 @@ fn sale_floor(request: &civvis::game::DealItems, my_value: f64) -> Option<i32> {
         asked
     };
     Some((walk_away.ceil() as i32).max(SALE_FLOOR_MIN))
+}
+
+/// Keep the entire price of a passage the engine chose to grant. A quote
+/// with Gold on our side (including a war-eve rider), extra goods, a gift
+/// or a non-Gold counteroffer must never turn into a grant.
+fn passage_sale_floor(
+    offer: &civvis::game::DealItems,
+    request: &civvis::game::DealItems,
+    worth: f64,
+) -> Option<i32> {
+    let passage = civvis::game::DealItems {
+        open_borders: true,
+        ..Default::default()
+    };
+    if *offer != passage {
+        return None;
+    }
+    quoted_sale_floor(request, worth)
+}
+
+/// Never round a planner quote down when the host asks for a single
+/// integer price. A turn of Gold is worth 25 here, as in `sale_floor`.
+fn quoted_sale_floor(request: &civvis::game::DealItems, worth: f64) -> Option<i32> {
+    if !worth.is_finite() || worth < 0.0 {
+        return None;
+    }
+    let floor = sale_floor(request, worth)?;
+    let quote = (request.gold + 25.0 * request.gold_per_turn).ceil();
+    (quote > 0.0 && quote <= i32::MAX as f64).then(|| floor.max(quote as i32))
 }
 
 /// The gold-equivalent ABOVE which the host must NOT close a passage
@@ -1573,19 +1613,19 @@ fn border_buy_exploration_targets(
             continue;
         }
         let border = civvis::hex::offset_to_axial(x, y);
-        if !border_leads_to_fog(snapshot, game, border) {
+        let can_reach = |uid: &&u32| {
+            game.wdist(game.units[*uid].pos, border) <= BORDER_BUY_EXPLORER_APPROACH
+                && game.unit_can_traverse(**uid, border)
+        };
+        let mut near = explorers.iter().filter(can_reach).peekable();
+        // Most borders have no explorer near them, and looking for fog around
+        // one reads every tile of a disk.
+        if near.peek().is_none() || !border_leads_to_fog(snapshot, game, border) {
             continue;
         }
-        for uid in &explorers {
-            let unit = &game.units[uid];
-            if game.wdist(unit.pos, border) <= BORDER_BUY_EXPLORER_APPROACH
-                && game.unit_can_traverse(*uid, border)
-            {
-                let (eyes, frontier) = targets.entry(seat).or_default();
-                eyes.insert(*uid);
-                frontier.insert(border);
-            }
-        }
+        let (eyes, frontier) = targets.entry(seat).or_default();
+        eyes.extend(near);
+        frontier.insert(border);
     }
     targets
         .into_iter()
@@ -1930,7 +1970,7 @@ fn append_tribute_order_priced(
     let Some(rival) = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war)
+        .filter(|rival| !rival.at_war && friend_price::tribute_target(state, rival))
         .max_by(|a, b| {
             a.military
                 .total_cmp(&b.military)
@@ -2063,7 +2103,11 @@ fn append_neighbour_tribute_order_priced(
     let mut near: Vec<(i32, &civvis::mirror::StateRival)> = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war && rival.military > state.military)
+        .filter(|rival| {
+            !rival.at_war
+                && rival.military > state.military
+                && friend_price::tribute_target(state, rival)
+        })
         .filter_map(|rival| {
             rival
                 .cities
@@ -2197,6 +2241,44 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
         .filter_map(|city| city.amenity_ledger())
         .map(|(amenities, needed)| (needed - amenities).max(0.0))
         .sum()
+}
+
+/// Keep an engine purchase inside the same treasury and income reserves
+/// as our other asks. The engine values Gold per turn at 25 times the
+/// payment, but Civ VI takes whole numbers. Pay the fractional part up
+/// front, rounding down. Never raise the total bid or promise extra income.
+fn luxury_bid(
+    state: &civvis::mirror::StateSnapshot,
+    offer: &civvis::game::DealItems,
+) -> Option<(i32, i32, i32)> {
+    let cash = offer.gold;
+    let gpt = offer.gold_per_turn;
+    let price = cash + 25.0 * gpt;
+    if *offer
+        != (civvis::game::DealItems {
+            gold: cash,
+            gold_per_turn: gpt,
+            ..Default::default()
+        })
+        || !(1.0..=f64::from(LUXURY_BUY_CEILING_MAX)).contains(&price)
+        || cash < 0.0
+        || cash.fract() != 0.0
+        || gpt < 0.0
+    {
+        return None;
+    }
+    let gpt = gpt.floor();
+    let cash = price.floor() - 25.0 * gpt;
+    if state.gold < LUXURY_BUY_GOLD_RESERVE + (cash + gpt) as i64 {
+        return None;
+    }
+    if gpt > 0.0 {
+        let income = state.gold_per_turn?;
+        if !income.is_finite() || income - gpt < LUXURY_BUY_INCOME_FLOOR {
+            return None;
+        }
+    }
+    Some((price as i32, cash as i32, gpt as i32))
 }
 
 /// Why no luxury-purchase order was appended this turn, for the note; `None`
@@ -3251,8 +3333,7 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
 }
 
 /// Whether the bank is held for the World Congress: a met rival, or the seat
-/// itself, has reached [`FAVOR_HOLD_DVP`] (ten points at a Hot Seat table,
-/// [`hotseat_favor`]), on a table where those points can win
+/// itself, has reached [`FAVOR_HOLD_DVP`] on a table where those points can win
 /// ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the
 /// old sale.
 ///
@@ -3375,31 +3456,23 @@ fn plan_races_diplomacy(plan: Option<(&str, Option<&str>)>) -> bool {
     plan.is_some_and(|(_, victory)| victory == Some("diplomatic"))
 }
 
-/// Drop the planner's alliance orders unless the seat is assigned the
-/// Diplomatic lane ([`plan_races_diplomacy`]): an alliance forbids a war on
-/// the ally, and the domination campaign planner does not price that. The
-/// agent's `CivvisAllianceStep` refuses them off the lane too; holding them
-/// here keeps eight to fifteen refusals a game out of the order ledger.
-/// `culture_allies` (`culture-seat-allies` armed on a seat aiming at
-/// Culture, or `science-seat-allies` on one aiming at Science) keeps them for
-/// that lane as well; the agent takes them under `CultureAllies` /
-/// `ScienceAllies`. `shield` is the host player and alliance type
-/// `military-alliance-shield-2` asked this turn
-/// ([`AdvancedAi::military_alliance_shield_ask`]): that one order crosses on
-/// every lane, since that desk prices the Domination target and prey itself,
-/// and the agent takes it under `MilitaryAllies` (`ALLIANCE_MILITARY`) or,
-/// for version two's other kinds, `ShieldAllies`. Returns how many were
-/// dropped.
+/// Drop the planner's alliance orders on a lane that does not send them
+/// ([`AdvancedAi::lane_alliances_cross`]): an alliance forbids a war on the ally,
+/// and the domination campaign planner does not price that. The agent's
+/// `CivvisAllianceStep` refuses them off the lane too; holding them here keeps
+/// eight to fifteen refusals a game out of the order ledger. The desks do not ask
+/// on such a lane ([`AdvancedAi::hold_lane_alliances`]), so this is the backstop.
+/// `shield` is the host player and alliance type `military-alliance-shield-2`
+/// asked this turn ([`AdvancedAi::military_alliance_shield_ask`]): that one order
+/// crosses on every lane, since that desk prices the Domination target and prey
+/// itself, and the agent takes it under `MilitaryAllies` (`ALLIANCE_MILITARY`) or,
+/// for version two's other kinds, `ShieldAllies`. Returns how many were dropped.
 fn drop_off_lane_alliances(
-    plan: Option<(&str, Option<&str>)>,
-    culture_allies: bool,
+    lane_crosses: bool,
     shield: Option<(i64, &str)>,
     orders: &mut Vec<Order>,
 ) -> usize {
-    if plan_races_diplomacy(plan)
-        || (culture_allies
-            && plan.is_some_and(|(_, victory)| matches!(victory, Some("culture" | "science"))))
-    {
+    if lane_crosses {
         return 0;
     }
     let before = orders.len();
@@ -3515,23 +3588,54 @@ fn prepare_favor_market(state: &mirror::StateSnapshot, orders: &mut [Order]) -> 
 /// DiplomacyManager.csv), no war happened, and the refusal cooldown held the
 /// campaign at peace with the rival it was countering. Returns how many
 /// offers were dropped.
-fn drop_deals_beside_war_or_peace(orders: &mut Vec<Order>) -> usize {
-    let contested: std::collections::BTreeSet<i64> = orders
-        .iter()
-        .filter(|order| matches!(order.kind, "war" | "peace"))
-        .filter_map(|order| order.subject)
-        .collect();
+fn drop_deals_beside_war_or_peace(orders: &mut Vec<Order>, state: &mirror::StateSnapshot) -> usize {
+    let mut contested = std::collections::BTreeMap::new();
+    for order in orders.iter().filter(|o| matches!(o.kind, "war" | "peace")) {
+        if let Some(target) = order.subject {
+            *contested.entry(target).or_insert(false) |= order.kind == "war";
+        }
+    }
     if contested.is_empty() {
         return 0;
     }
     let before = orders.len();
     orders.retain(|order| {
-        !(matches!(order.kind, "sell" | "buy" | "alliance")
-            && order
-                .subject
-                .is_some_and(|subject| contested.contains(&subject)))
+        let Some((target, war)) = order.subject.and_then(|id| contested.get_key_value(&id)) else {
+            return true;
+        };
+        match order.kind {
+            "sell" | "buy" | "alliance" => false,
+            "deal" => match order.verb.as_deref().and_then(|v| v.split(';').next()) {
+                Some("PROPOSE") => false,
+                Some("ACCEPT" | "COUNTER") if *war => !solo_peer_offer(state, *target, order),
+                _ => true,
+            },
+            _ => true,
+        }
     });
     before - orders.len()
+}
+
+/// A Solo computer rival's offer waits in CivvisSoloMail for three turns
+/// without a session. Withhold a positive reply on declaring war only for
+/// that exact offer. A real pending deal can hold End Turn, and an acceptance
+/// during a peace negotiation may be the peace we are asking for.
+fn solo_peer_offer(state: &mirror::StateSnapshot, target: i64, order: &Order) -> bool {
+    let Some((id, _)) = order.pos else {
+        return false;
+    };
+    state.seat.computer
+        && state
+            .deals
+            .as_ref()
+            .and_then(civvis::trade_decider::board::DealBoard::from_json)
+            .is_some_and(|board| {
+                board.incoming.iter().any(|offer| {
+                    offer.from_kind == "civvis"
+                        && offer.from as i64 == target
+                        && offer.id == i64::from(id)
+                })
+            })
 }
 
 /// Keep a batch's first alliance ask as its only deal session: every other
@@ -3607,7 +3711,7 @@ fn append_favor_sale_order(
         return Some("favor_hold:unknown");
     };
     let surplus = favor
-        - if drained || victory_off || state.deals.is_some() {
+        - if drained || victory_off {
             FAVOR_DRAIN_RESERVE
         } else {
             FAVOR_RESERVE
@@ -3814,6 +3918,9 @@ fn append_work_sale_order(
     };
     if state.turn % WORK_SALE_CADENCE != WORK_SALE_PHASE {
         return Some("work_sale_hold:cadence");
+    }
+    if work_sale::queued(orders) {
+        return Some("work_sale_hold:already_planned");
     }
     // One placed work the starved person could replace. Any placed work of
     // the class's own object kind frees a slot that accepted it; base works
@@ -4118,6 +4225,10 @@ fn great_person_orders_led(
         let Some(person) = &unit.great_person else {
             continue;
         };
+        if let Some(order) = corporation::assignment(state, unit, person) {
+            orders.push(order);
+            continue;
+        }
         // `generals-lead-the-army`: a General kept for a front walks to its
         // post (or holds beside it) and is never retired while it leads.
         if let Some(post) = led.get(&unit.id) {
@@ -4311,13 +4422,26 @@ fn defer_great_person_plot_conflicts(
                     order.subject == Some(unit.id) && (unit.combat > 0.0 || unit.ranged > 0.0)
                 });
             // A Trade Route uses `pos` to name its destination city, not a
-            // physical hex the Trader will enter in this Lua batch.
+            // physical hex the Trader will enter in this Lua batch. Spy
+            // missions (`SPY_COUNTERSPY`, `SPY_TRAVEL_NEW_CITY`, and offensive
+            // missions) run on the espionage layer and never occupy a Great
+            // Person's land civilian slot — deferring `SPY_COUNTERSPY` on a
+            // Spaceport where a Great Scientist waited for Exoplanet Expedition
+            // left the pad unguarded for 5 turns while a rival Spy disrupted
+            // it (live Game 5 `rhai5-ffa-20261227T140851Z` p5 t212–216). Air
+            // orders (`REBASE`, `PATROL`) likewise occupy the air slot rather
+            // than the land civilian slot, reserving only when a Great Person
+            // on that tile is activating in the same batch.
+            let verb = order.verb.as_deref();
+            let non_stacking_layer =
+                verb == Some("TRADE_ROUTE") || verb.is_some_and(|v| v.starts_with("SPY_"));
+            let air_layer = matches!(verb, Some("REBASE" | "PATROL"));
             let conflicts = order.kind == "unit"
-                && order.verb.as_deref() != Some("TRADE_ROUTE")
+                && !non_stacking_layer
                 && people.iter().any(|(person, pos, activating)| {
                     order.subject != Some(*person)
                         && order.pos == Some(*pos)
-                        && (*activating || !military_move)
+                        && (*activating || (!military_move && !air_layer))
                 });
             if conflicts {
                 deferred += 1;
@@ -4416,7 +4540,9 @@ mod production_hints;
 /// separate, non-mutating order kind: the Lua controller stores them and uses
 /// one only if the corresponding city later raises its production blocker.  A
 /// city with a direct choice is intentionally excluded because replacing its
-/// queue would make the hint race the decision it is meant to follow.
+/// queue would make the hint race the decision it is meant to follow. So is a
+/// city that was given its hint by an earlier look at this turn, while the
+/// queues stand: the controller keeps a hint until the turn ends.
 fn append_next_production_hints(
     ai: &civvis::ai::AdvancedAi,
     planned_game: &civvis::game::Game,
@@ -4444,6 +4570,10 @@ fn append_next_production_hints(
             || orders
                 .iter()
                 .any(|order| order.kind == "produce" && order.subject == Some(city.id))
+            || ai.kept_its_production()
+                && ours
+                    .get(&city.id)
+                    .is_some_and(|lease| deferred_production_hint(lease).is_some())
         {
             continue;
         }
@@ -4461,7 +4591,7 @@ fn append_next_production_hints(
             None => ai.preview_live_production_after_end_turn(planned_game, 0, cid),
         };
         let Some(item) = item else { continue };
-        let Some(name) = civ6_live_build_name(&item, planned_game) else {
+        let Some(name) = civ6_live_build_name(&item, planned_game, cid) else {
             continue;
         };
         // The hint is a CIVVIS choice that the host has not consumed yet.  Keep
@@ -4734,23 +4864,21 @@ fn filter_live_fortify_orders(
         let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) else {
             return true;
         };
-        if matches!(
-            verb,
-            "MOVE_TO"
-                | "SWAP"
-                | "CAPTURE"
-                | "UPGRADE"
-                | "DELETE"
-                | "FORM_CORPS"
-                | "FORM_ARMY"
-                | "CONDEMN_HERETIC"
-                | "REBASE"
-                | "PATROL"
-                | "ATTACK"
-                | "RANGE_ATTACK"
-                | "AIR_ATTACK"
-                | "PILLAGE"
-        ) {
+        if spends_unit_action(verb)
+            || matches!(
+                verb,
+                "MOVE_TO"
+                    | "SWAP"
+                    | "CAPTURE"
+                    | "UPGRADE"
+                    | "DELETE"
+                    | "FORM_CORPS"
+                    | "FORM_ARMY"
+                    | "CONDEMN_HERETIC"
+                    | "REBASE"
+                    | "PATROL"
+            )
+        {
             prior_moved_or_acted.insert(unit);
             return true;
         }
@@ -4785,6 +4913,26 @@ fn filter_live_fortify_orders(
         true
     });
     before - orders.len()
+}
+
+/// Combat, raids, drops and jumps spend the unit's opportunity to fortify.
+/// Remember them both in the current batch and on later boards this turn.
+fn spends_unit_action(verb: &str) -> bool {
+    matches!(
+        verb,
+        "ATTACK"
+            | "RANGE_ATTACK"
+            | "AIR_ATTACK"
+            | "PILLAGE"
+            | "PRIORITY_TARGET"
+            | "PARADROP"
+            | "MOVE_JUMP"
+            | "PLUNDER_TRADE_ROUTE"
+            | "BUILD_RAILROAD"
+            | "BUILD_ROAD"
+            | "PILLAGE_ROUTE"
+            | "REPAIR_ROUTE"
+    ) || verb.starts_with("REMOVE_IMPROVEMENT:")
 }
 
 /// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked
@@ -5155,6 +5303,7 @@ fn improvement_allowed_outside_territory(civ6_imp: &str, rules: &civvis::rules::
     })
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn main() {
     if let Err(why) = run(std::env::args().skip(1).collect()) {
         eprintln!("civvis-orders: {why}");
@@ -5172,8 +5321,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
         return Ok(());
     }
     let capture = input_capture(&options)?;
-    let mut session = Session::new(&options, ai, capture);
-    if options.serve {
+    let serve = options.serve;
+    let mut session = Session::new(options, ai, capture);
+    if serve {
         session.serve();
     } else {
         println!("{}", session.answer_once());

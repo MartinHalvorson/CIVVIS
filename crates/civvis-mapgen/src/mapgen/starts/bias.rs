@@ -257,12 +257,7 @@ impl Lists {
 /// The starts on a list that answer a row. Features and terrain put the start
 /// with the most of it first; the others keep their order.
 fn answers(wm: &WorldMap, list: &[Pos], wanted: &Wanted<'_>, minor: bool) -> Vec<Pos> {
-    let near = |start: Pos, range: i32, high: i32| -> Vec<Pos> {
-        wm.disk(start, range)
-            .into_iter()
-            .filter(|plot| offset_walk_reaches(wm, start, *plot, -range, high, range))
-            .collect()
-    };
+    let near = |start: Pos, range: i32, high: i32| sites::script_walk(wm, start, -range, high);
     let holds = |plot: Pos, test: &dyn Fn(&Tile) -> bool| wm.get(plot).is_some_and(test);
     match wanted {
         Wanted::Resource(resources) => {

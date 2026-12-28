@@ -3192,7 +3192,7 @@ impl AdvancedAi {
                 || (self.guard_is_reserved_for_civilian(uid)
                     // `every-shooter-at-the-walls`: an escort may shoot a
                     // wall threat from where it stands.
-                    && !(self.every_shooter_at_the_walls && spec.has_ranged_attack()))
+                    && !(self.every_shooter_at_the_walls_active() && spec.has_ranged_attack()))
                 // `battle-planner-3`: the siege's taker is held back once the
                 // target city can actually be captured (walls breached, siege
                 // tower bypass, `Take`, or an explicit reservation).
@@ -3367,7 +3367,7 @@ impl AdvancedAi {
                 own.retain(|candidate| candidate.ranged && candidate.from == unit.pos);
                 // `every-shooter-at-the-walls`: an escort's shot at a wall
                 // threat is a full blow, not kill-only. Nothing else changes.
-                let escort_fires = self.every_shooter_at_the_walls
+                let escort_fires = self.every_shooter_at_the_walls_active()
                     && !self.battle_planner_recovering.contains(&uid);
                 for candidate in &mut own {
                     candidate.kill_only =
@@ -3885,22 +3885,85 @@ impl AdvancedAi {
             return false;
         }
         let from = g.units[&uid].pos;
-        if field.danger(from, uid) <= NO_DANGER || g.is_embarked(&g.units[&uid]) {
+        if g.is_embarked(&g.units[&uid]) {
             return false;
         }
-        let destination = g
-            .reachable(uid)
-            .into_iter()
-            .filter(|pos| {
-                *pos != from && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
-            })
-            .filter(|pos| {
-                !g.unit_ids_at(*pos)
+        let in_danger = field.danger(from, uid) > NO_DANGER;
+        if !in_danger && !self.plays_planning_rules() {
+            return false;
+        }
+        let destination = if in_danger {
+            g.reachable(uid)
+                .into_iter()
+                .filter(|pos| {
+                    *pos != from && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                })
+                .filter(|pos| {
+                    !g.unit_ids_at(*pos)
+                        .iter()
+                        .any(|other| g.is_at_war(pid, g.units[other].owner))
+                })
+                .filter(|pos| field.danger(*pos, uid) <= NO_DANGER)
+                .min_by_key(|pos| (g.wdist(from, *pos), *pos))
+        } else {
+            // Live Game 6 (`rhai5-ffa-20261227T182221Z`, seat 0, T67-T152): a
+            // 3-move Scout standing at 0 danger 3 tiles from a slower or
+            // fortified hostile still has a vetoed suicide strike in reach,
+            // freezing it in place for 85+ turns if we refuse to step away.
+            // Step strictly farther from every visible war hostile onto safe
+            // dry ground so the Scout exits strike range and resumes exploring.
+            let vis = g.player_vision_frame(pid);
+            let hostiles: Vec<Pos> = g
+                .units
+                .values()
+                .filter(|other| {
+                    other.owner != pid
+                        && g.is_at_war(pid, other.owner)
+                        && g.sees(&vis, other.pos)
+                        && g.unit_visible_to(other.id, pid)
+                })
+                .map(|other| other.pos)
+                .collect();
+            let hostile_cities: Vec<Pos> = g
+                .cities
+                .values()
+                .filter(|city| {
+                    city.owner != pid && g.is_at_war(pid, city.owner) && g.sees(&vis, city.pos)
+                })
+                .map(|city| city.pos)
+                .collect();
+            let min_hostile_dist = |pos: Pos| {
+                hostiles
                     .iter()
-                    .any(|other| g.is_at_war(pid, g.units[other].owner))
-            })
-            .filter(|pos| field.danger(*pos, uid) <= NO_DANGER)
-            .min_by_key(|pos| (g.wdist(from, *pos), *pos));
+                    .chain(hostile_cities.iter())
+                    .map(|threat| g.wdist(pos, *threat))
+                    .min()
+            };
+            let Some(here_dist) = min_hostile_dist(from) else {
+                return false;
+            };
+            g.reachable(uid)
+                .into_iter()
+                .filter(|pos| {
+                    *pos != from && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                })
+                .filter(|pos| {
+                    !g.unit_ids_at(*pos)
+                        .iter()
+                        .any(|other| g.is_at_war(pid, g.units[other].owner))
+                })
+                .filter(|pos| field.danger(*pos, uid) <= NO_DANGER)
+                .filter_map(|pos| {
+                    let dist = min_hostile_dist(pos)?;
+                    (dist > here_dist).then_some((dist, g.wdist(from, pos), pos))
+                })
+                .max_by(|a, b| {
+                    a.0.cmp(&b.0)
+                        .then_with(|| a.1.cmp(&b.1))
+                        .then_with(|| b.2.cmp(&a.2))
+                })
+                .map(|(_, _, pos)| pos)
+        };
         destination.is_some_and(|to| self.base.path_walk_to(g, pid, uid, to))
     }
 
@@ -4137,9 +4200,13 @@ impl AdvancedAi {
                     .is_ok();
             }
             // `wounded-walks-home-to-heal`: a slow heal in reach loses to a
-            // walk home. See `advanced/wounded_walks_home_to_heal.rs`.
+            // walk home. Embarked land units and combat ships on zero-heal
+            // water also step toward healing shore or friendly water rather
+            // than freezing forever at 0 HP/turn. See
+            // `advanced/wounded_walks_home_to_heal.rs`.
             let home = if !moved && wounded {
                 self.wounded_walks_home(g, pid, uid, &safe)
+                    .or_else(|| self.wounded_leaves_zero_heal_water(g, pid, uid, &safe))
             } else {
                 None
             };
@@ -4158,11 +4225,23 @@ impl AdvancedAi {
                     if let Some(now) = g.units.get(&uid) {
                         think!(self.journal(), Military, Decision,
                             "Battle plan: the {} at {:?} walks home to heal", now.kind, now.pos;
-                            "wounded-walks-home-to-heal: {} hp heals {} a turn in reach; the city at {:?} heals {} and is {} turn(s) away",
+                            "wounded-walks-home-to-heal: {} hp heals {} a turn in reach; the site at {:?} heals {} and is {} turn(s) away",
                             now.hp, home.here_rate, home.city, home.home_rate, home.walk_turns);
                     }
                     continue;
                 }
+            }
+            if !moved
+                && wounded
+                && here <= NO_DANGER
+                && self.wounded_embarked_recon_sails_on(g, uid, &safe)
+            {
+                self.battle_planner_recovering.remove(&uid);
+                think!(self.journal(), Military, Decision,
+                    "Battle plan: the embarked {} at {:?} sails on", unit.kind, unit.pos;
+                    "zero-heal water escape: {} hp, no danger here, and no explored land in reach heals an embarked recon unit",
+                    unit.hp);
+                continue;
             }
             if !moved && safe.is_empty() && heals && unit.hp < RETURN_HP {
                 let heal_amount = g

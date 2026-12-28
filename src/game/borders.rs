@@ -16,7 +16,7 @@ impl Game {
     /// Claim the tiles around `center` for `cid`, as the Civilopedia has it
     /// (`CULTURE_5`): within three tiles of the city, and also land another
     /// player owns, unless a City Center, a finished district or a Wonder
-    /// stands there. What is still being built there is lost. `Mines` and the
+    /// stands there or it is part of a National Park (`0xae00f0`). What is still being built there is lost. `Mines` and the
     /// Preserve have `CaptureOwnedTerritory` 0 and take unowned land only.
     pub(super) fn culture_bomb(&mut self, cid: u32, center: Pos, takes_owned: bool) {
         let (home, owner) = (self.cities[&cid].pos, self.cities[&cid].owner);
@@ -33,6 +33,7 @@ impl Game {
                             takes_owned
                                 && tile.district.is_none()
                                 && tile.wonder.is_none()
+                                && tile.improvement != Some(crate::name!("national_park"))
                                 && self.cities.get(&other).is_some_and(|city| {
                                     city.owner != owner && city.pos != *position
                                 })
@@ -48,6 +49,7 @@ impl Game {
             }
             let claimed = self.map.tiles.get_mut(&position).unwrap();
             claimed.change_hands(Some(cid));
+            claimed.improvement_owner = claimed.improvement.map(|_| owner);
             if !self.cities[&cid].owned_tiles.contains(&position) {
                 self.cities
                     .get_mut(&cid)
@@ -79,11 +81,13 @@ impl Game {
         }
     }
 
-    pub(super) fn expand_borders(&mut self, cid: u32) {
+    /// The tiles `cid` could take next, all of them equally cheap, in the order
+    /// of their positions. The game asks the same for a tile grown by Culture and
+    /// for one a new city opens with (library `2ddc74`).
+    pub(super) fn next_border_tiles(&self, cid: u32) -> Vec<Pos> {
         let city_pos = self.cities[&cid].pos;
-        let owned = self.cities[&cid].owned_tiles.clone();
         let mut candidates = BTreeSet::new();
-        for pos in &owned {
+        for pos in &self.cities[&cid].owned_tiles {
             for n in self.nbrs(*pos) {
                 let t = match self.map.get(n) {
                     Some(t) => t,
@@ -98,9 +102,6 @@ impl Game {
             }
         }
 
-        if candidates.is_empty() {
-            return;
-        }
         let owner = self.cities[&cid].owner;
         let mut scored: Vec<(Pos, f64)> = candidates
             .into_iter()
@@ -111,24 +112,31 @@ impl Game {
                 )
             })
             .collect();
-        let best_score = scored
-            .iter()
-            .map(|(_, score)| *score)
-            .min_by(f64::total_cmp)
-            .unwrap();
+        let costs = scored.iter().map(|(_, score)| *score);
+        let Some(best_score) = costs.min_by(f64::total_cmp) else {
+            return Vec::new();
+        };
         scored.retain(|(_, score)| *score == best_score);
-        // Stock chooses randomly among exactly tied influence scores. Sort
-        // first so a fixed game seed remains reproducible across save loads.
+        // Sorted, so a fixed game seed remains reproducible across save loads.
         scored.sort_by_key_shared(|(position, _)| *position);
-        let n = scored[self.rng.below(scored.len())].0;
+        scored.into_iter().map(|(position, _)| position).collect()
+    }
+
+    pub(super) fn expand_borders(&mut self, cid: u32) -> bool {
+        let next = self.next_border_tiles(cid);
+        if next.is_empty() {
+            return false;
+        }
+        // Stock chooses randomly among exactly tied influence scores.
+        let n = next[self.rng.below(next.len())];
         {
             let claimed = self.map.tiles.get_mut(&n).unwrap();
             claimed.change_hands(Some(cid));
             let city = self.cities.get_mut(&cid).unwrap();
             city.owned_tiles.push(n);
-            city.border_tiles_grown += 1;
         }
         self.take_sites_inside(cid, &[n]);
+        true
     }
 
     /// Lower is more attractive to Civ VI's cultural tile picker, as `owner`

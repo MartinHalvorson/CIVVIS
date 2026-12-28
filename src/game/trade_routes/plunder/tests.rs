@@ -171,6 +171,16 @@ fn the_pay_is_the_routes_yields_and_never_under_fifty() {
     let raider = game.units[&raider].clone();
     let least = game.plunder_gold(1, &raider, &route);
     assert_eq!(least, 50.0);
+    let mut slow = game.clone();
+    slow.game_speed = GameSpeed::Standard;
+    let few = slow.whole_route_yields(&route);
+    let points =
+        few.gold + 2.0 * (few.food + few.production + few.science + few.culture + few.faith);
+    assert_eq!(
+        slow.plunder_gold(1, &raider, &route),
+        (10.0 * points).max(50.0),
+        "the least is 50 at every speed"
+    );
     for (district, pos) in [("campus", (11, 10)), ("holy_site", (10, 11))] {
         let tile = game.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(Name::new(district));
@@ -189,15 +199,28 @@ fn the_pay_is_the_routes_yields_and_never_under_fifty() {
     let pay = game.plunder_gold(1, &raider, &route);
     assert!(others > 5.0, "{paid:?}");
     assert_eq!(pay, 5.0 * paid.gold + 10.0 * others);
+    // `b5a668` in the shipped library: half of 20 turns at the game's speed for a
+    // point of Gold, in whole numbers.
+    for (speed, each) in [
+        (GameSpeed::Quick, 6.0),
+        (GameSpeed::Standard, 10.0),
+        (GameSpeed::Epic, 15.0),
+        (GameSpeed::Marathon, 30.0),
+    ] {
+        let mut game = game.clone();
+        game.game_speed = speed;
+        let pay = game.plunder_gold(1, &raider, &route);
+        assert_eq!(pay, each * (paid.gold + 2.0 * others), "{speed:?}");
+    }
     assert_eq!(game.routes.len(), 1, "pricing leaves the routes alone");
 
     game.players[1].policies.insert(crate::name!("total_war"));
-    assert_eq!(game.plunder_gold(1, &raider, &route), 1.5 * pay);
+    assert_eq!(game.plunder_gold(1, &raider, &route), (1.5 * pay).floor());
     // Francis Drake's half as much again is for ships.
     game.players[1]
         .counters
         .insert("great_person:naval_trade_plunder_pct".into(), 50);
-    assert_eq!(game.plunder_gold(1, &raider, &route), 1.5 * pay);
+    assert_eq!(game.plunder_gold(1, &raider, &route), (1.5 * pay).floor());
     let galley = Unit {
         kind: crate::name!("galley"),
         ..raider.clone()

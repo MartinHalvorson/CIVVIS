@@ -2,15 +2,14 @@ use super::*;
 use crate::game::Game;
 
 fn uncached(players: usize, width: i32, height: i32, seed: u64, minors: usize) -> Game {
-    let mut game = Game::new(
+    let mut game = Game::empty_mirror(crate::game::GameOptions::new(
         players.max(2),
         width.max(1),
         height.max(1),
         seed,
         500,
         minors,
-    );
-    Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    ));
     game.rng = crate::rng::Rng::new(seed).with_mean_blows();
     game.native_competitions = false;
     game
@@ -51,35 +50,23 @@ fn cold_and_warm_constructor_states_match_for_every_key_input() {
 }
 
 #[test]
-fn unsupported_dimensions_preserve_the_uncached_constructor_failure() {
+fn an_empty_export_needs_no_room_for_generated_starting_units() {
     let expected = native_base_game(4, 20, 16, 78, 2);
-    let baseline = std::panic::catch_unwind(|| uncached(1, 0, -1, 73, 0));
-    let cached = std::panic::catch_unwind(|| native_base_game(1, 0, -1, 73, 0));
-    let message = |panic: Box<dyn std::any::Any + Send>| {
-        if let Some(message) = panic.downcast_ref::<String>() {
-            message.clone()
-        } else {
-            panic.downcast_ref::<&str>().unwrap().to_string()
-        }
-    };
-    assert_eq!(
-        message(baseline.err().unwrap()),
-        message(cached.err().unwrap())
-    );
-    // Unwinding the failed constructor must also release the cache borrow
-    // and leave the previous valid setup available without contamination.
+    let blank = native_base_game(1, 0, -1, 73, 0);
+    assert_eq!(blank.map.tiles.len(), 1);
+    assert_same(&blank, &uncached(2, 1, 1, 73, 0));
+    assert_same(&native_base_game(2, 1, 1, 73, 0), &blank);
     assert_same(&native_base_game(4, 20, 16, 78, 2), &expected);
 }
 
 #[test]
 fn returned_board_reach_answers_do_not_fill_the_constructor_template() {
     NATIVE_BASE_GAME.with(|cached| *cached.borrow_mut() = None);
-    let observed = native_base_game(4, 20, 16, 79, 2);
-    let uid = observed
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|uid| observed.rules.units[observed.units[uid].kind].class == "military")
-        .unwrap();
+    let mut observed = native_base_game(4, 20, 16, 79, 2);
+    for tile in observed.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+    }
+    let uid = observed.spawn_unit("warrior", 0, (6, 6));
     assert_eq!(observed.attack_reach_cache_computations(), 0);
     let answer = observed.cached_attack_reach_from_flood((observed.turn, 79), uid);
     assert!(!answer.flood().is_empty());
@@ -100,14 +87,8 @@ fn mutated_returned_board_cannot_change_the_untouched_template() {
     let _ = observed.rng.next_u64();
     observed.turn = 81;
     observed.players[0].gold = 1234.0;
-    let first_unit = observed.units.keys().next().copied();
-    if let Some(uid) = first_unit {
-        observed.remove_unit(uid);
-    }
-    observed.clear_mirror_cities();
-    Arc::make_mut(&mut observed.rules)
-        .terrains
-        .remove("unknown");
+    observed.spawn_unit("warrior", 0, (6, 6));
+    observed.edit_rules().terrains.remove("unknown");
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 81,
         width: 20,
@@ -117,7 +98,7 @@ fn mutated_returned_board_cannot_change_the_untouched_template() {
     }]);
     // Restore the mirror marker only on this private rules snapshot before
     // applying observations, then verify the cached constructor is untouched.
-    Arc::make_mut(&mut observed.rules).enable_unknown_terrain();
+    observed.edit_rules().enable_unknown_terrain();
     apply_terrain(&mut observed, &snapshot);
     let warm = native_base_game(4, 20, 16, 74, 2);
     assert_same(&warm, &expected);
@@ -170,4 +151,27 @@ fn successive_observed_boards_reapply_all_terrain_without_leaking_revelation() {
     let mut expected = uncached(4, 20, 16, 77, 2);
     apply_terrain(&mut expected, &hidden);
     assert_same(&concealed, &expected);
+}
+
+#[test]
+fn the_host_owns_the_ground_and_the_history_of_every_seat() {
+    let snapshot = Snapshot {
+        width: 20,
+        height: 16,
+        ..Snapshot::default()
+    };
+    for seed in [1, 74] {
+        let game = rebuild_game_with_city_states(&snapshot, 4, seed, 2);
+        // The old template left its opening sight and discoveries in the
+        // mirror even though the real seat had yet to reveal a single plot.
+        for (pid, player) in game.players.iter().enumerate() {
+            assert!(player.turn_visible.is_empty(), "invented sight for {pid}");
+            assert!(player.explored.is_empty(), "invented exploration for {pid}");
+            assert!(player.lap_bands.is_empty(), "invented travel for {pid}");
+            assert!(player.unit_lifetimes.is_empty(), "invented units for {pid}");
+        }
+        assert!(game.units.is_empty());
+        assert!(game.cities.is_empty());
+        assert_eq!(game.forest_at_start, 0);
+    }
 }

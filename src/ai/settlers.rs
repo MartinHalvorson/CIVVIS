@@ -565,13 +565,15 @@ impl BasicAi {
             rules_weak: std::sync::Weak<crate::rules::Rules>,
             slot_weak: std::sync::Weak<Vec<u32>>,
             result: bool,
-            /// Per-tile 4-bit predicate signature recorded for every tile
+            /// Per-tile predicate signature recorded for every tile
             /// examined during the flood (`0` = unexamined, else
-            /// `0x80 | passable | (water << 1) | (ocean << 2) | (valid_dest << 3)`).
+            /// `0x80 | passable | (water << 1) | (ocean << 2) | (valid_dest << 3)`,
+            /// with the bridge that opens cliffs at bit 4 and the tile's six
+            /// cliff edges from bit 8).
             /// Lets Tier-2 delta validation prove bit-identical cache reuse
             /// across routine single-tile writes (farms, mines, roads,
             /// improvements, unrelated borders) in O(writes).
-            examined_sig: Vec<u8>,
+            examined_sig: Vec<u16>,
         }
         thread_local! {
             static PRACTICAL_SETTLE_CACHE: std::cell::RefCell<Box<[Option<PracticalSettleCacheEntry>]>> =
@@ -611,7 +613,7 @@ impl BasicAi {
                 height: g.map.height,
             }
         });
-        let tile_sig = |rules_flags: &SettlerRulesFlags, tile: &crate::world::Tile| -> u8 {
+        let tile_sig = |rules_flags: &SettlerRulesFlags, tile: &crate::world::Tile| -> u16 {
             let passable = rules_flags.is_passable(tile);
             let water = rules_flags.is_water(tile);
             let is_ocean = tile.terrain == ocean;
@@ -621,11 +623,16 @@ impl BasicAi {
                 && !tile
                     .feature
                     .is_some_and(|f| rules_flags.is_natural_wonder(f));
-            0x80u8
-                | u8::from(passable)
-                | (u8::from(water) << 1)
-                | (u8::from(is_ocean) << 2)
-                | (u8::from(valid_dest) << 3)
+            let bridge = tile.wonder == Some(crate::name!("golden_gate_bridge"));
+            let edges = tile.cliff_edges.iter().enumerate();
+            let cliffs = edges.fold(0u16, |bits, (at, &edge)| bits | (u16::from(edge) << at));
+            0x80u16
+                | u16::from(passable)
+                | (u16::from(water) << 1)
+                | (u16::from(is_ocean) << 2)
+                | (u16::from(valid_dest) << 3)
+                | (u16::from(bridge) << 4)
+                | (cliffs << 8)
         };
         let cached_result = if let Some(bkey) = base_key {
             PRACTICAL_SETTLE_CACHE.with(|cell| {
@@ -728,7 +735,7 @@ impl BasicAi {
             }
 
             let record_sig = base_key.is_some();
-            let mut examined_sig: Vec<u8> = if record_sig {
+            let mut examined_sig: Vec<u16> = if record_sig {
                 PRACTICAL_SETTLE_CACHE.with(|cell| {
                     let mut slots = cell.borrow_mut();
                     let mut reused = slots
@@ -822,6 +829,7 @@ impl BasicAi {
                                 || (scratch.foreign_cities[next_idx >> 6]
                                     & (1u64 << (next_idx & 63)))
                                     != 0
+                                || g.cliff_stands_between(&tiles[idx], tile)
                             {
                                 continue;
                             }
@@ -887,6 +895,9 @@ impl BasicAi {
                     || (tile.terrain == "ocean" && !cartography)
                     || g.city_at(next)
                         .is_some_and(|city| g.cities[&city].owner != pid)
+                    || g.map
+                        .get(position)
+                        .is_some_and(|from| g.cliff_stands_between(from, tile))
                 {
                     continue;
                 }

@@ -355,6 +355,17 @@ of 150 Elo, and the leader of the duel fit is the rival that `--agents
 strongest` seats (`tools/civ6_hotseat.py`). A run now seats as many players in
 a duel setup as in a six-player one.
 
+**On GitHub's runners.** `tools/elo_run.py play --hosted` plays the same run
+without this machine: the rater here lists the tables the run still lacks
+(`strategy_elo --list`, a stretch of one series to a line), runners play the
+stretches at this checkout's commit (`--series`, through
+`tools/hosted_games.py`), and their rows go into the logs here, so `publish`
+follows as after any run. The commit has to be on GitHub. The tables go in
+batches of what one runner plays in 100 minutes, each batch in the logs when it
+is back; the same command goes on after a stop. A table is the table this
+machine would have played but for about one in a hundred
+(docs/FLOAT_DETERMINISM.md), which a rating does not notice.
+
 What nine days of new defaults did to the four-player ratings, every victory on.
 The earlier runs, each fitted alone, had put JackOfAllTrades between 1136 and
 1201 since 2026-11-28, and this run leaves the upper rungs where they were:
@@ -465,6 +476,39 @@ these games show it: it opens on Religion where only Religion wins (#9930), it
 signs no pact that keeps it from attacking where only conquest wins (#9896), and
 from Emperor or Immortal up it opens differently with three or four players
 (#9839).
+
+**The run of 2026-12-26** (`2026-12-26-b7b4472`) plays the thirteen fits again on
+a build that has those three changes, and two more: the default player fights a
+Culture leader that has more bonuses than it (#10104) and meets a Religion rival
+like that early at five and more players too (#10200). The fit now reads three
+runs, so an arrow goes from two runs to three:
+
+| Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
+|---|---|---|---|---|
+| `tourist` TouristTrap | 1614 → 1586 | 1649 → 1609 | 1245 → 1321 | 1745 → 1758 |
+| `holy` HolyRoller | 1591 → 1581 | 1621 → 1606 | 1432 → 1448 | 1752 → 1743 |
+| `forward` ForwardSettle | 1575 → 1573 | 1641 → 1614 | 1502 → 1534 | 1754 → 1744 |
+| `jack` JackOfAllTrades | 1580 → 1567 | 1628 → 1601 | 1536 → 1549 | 1747 → 1748 |
+| `swing` SwingVote | 1530 → 1566 | 1595 → 1580 | 1493 → 1505 | 1555 → 1520 |
+| `siege` SiegeTheDay | 1536 → 1520 | 1574 → 1565 | 1427 → 1441 | 1751 → 1733 |
+| `moonshot` MoonshotMaven | 1422 → 1481 | 1496 → 1521 | 1106 → 1176 | 1253 → 1350 |
+| `foundry` ProdMaxxer | 1351 → 1401 | 1381 → 1405 | 1268 → 1276 | 1230 → 1248 |
+
+The margins are 64 to 97, from 71 to 115 before. The first five with four
+players are within 20 of each other, so they are level. MoonshotMaven and
+ProdMaxxer, the two last, came nearer in all four columns.
+
+With six players the ratings are still lower bounds that every table raises, and
+only the order counts. With every victory open SwingVote leads (1939), then
+JackOfAllTrades (1880), HolyRoller (1866), TouristTrap (1858) and ForwardSettle
+(1852), with margins of 28 to 51. ProdMaxxer is last there but rose the most, by
+174 where the others rose by 24 to 105. Where only Religion wins, HolyRoller's
+lead on the default player fell from 171 to 145, and ProdMaxxer is second.
+
+None of these games show what was merged later that day: the fight against a
+Culture leader that runs away (#10364), the World Congress votes (#10459,
+#10525), Settlers that found near home (#10594) and roads that stop at a cliff
+(#10704).
 
 **The benchmark games.** The tournaments against Civilization VI's own AI
 (the Indefinite Benchmarking Tourney and the ones before it) rate the
@@ -872,6 +916,17 @@ says who is listed (2026-12-10:
 "change elo rankings to ELO Leaderboard: Civ 6 no-cheat AI (and swaps to
 ...Civ 6 AI)"): **ELO Leaderboard: Civ 6 no-cheat AI**, and **ELO
 Leaderboard: Civ 6 AI** once Cheating is checked.
+
+The table marks a rating from one official game with **≈** and shows the
+player’s result below it. For example, both Fair versions of RHAI first
+lost to MoonshotMaven on 6P Continents with Diplomatic victory off. Five
+seats at one table count as one game. The two builds had identical evidence
+and the same provisional estimate. The tooltip gives the matchup. Each build
+keeps its own record, separate from the versions with bonuses. The scheduler
+still sees the estimate, margin and direction of the result.
+
+Equal Elo in the selected column shares a place before rounding for display.
+If two players tie for second, the next player is fourth.
 
 **Firaxis play or CIVVIS self-play.** A switch over the table says which
 games rate it (operator 2026-12-10: "we should expand the first table with

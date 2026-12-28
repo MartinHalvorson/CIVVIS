@@ -1441,9 +1441,22 @@ local function endScreen(attempt)
 	-- first is a worse choice than a human would make and a far better one than
 	-- staring at the dialog until the timeout, which is the current behaviour.
 	if type(OnHideScreen) == "function" then OnHideScreen(); return true; end
-	if NAME == "ChooseArtifact" and type(OnButton1) == "function" then
-		OnButton1();
-		return true;
+	if NAME == "ChooseArtifact" then
+		if type(ExposedMembers) == "table"
+				and type(ExposedMembers.CivvisArtifactPrefersTarget) == "function"
+				and type(OnButton2) == "function" then
+			local ok, preferTarget = pcall(ExposedMembers.CivvisArtifactPrefersTarget,
+				type(Game) == "table" and type(Game.GetLocalPlayer) == "function"
+					and Game.GetLocalPlayer() or nil);
+			if ok and preferTarget == true then
+				OnButton2();
+				return true;
+			end
+		end
+		if type(OnButton1) == "function" then
+			OnButton1();
+			return true;
+		end
 	end
 	-- The between-turns congress screen must be HIDDEN, not merely unlocked.
 	-- `ReleaseEventLock` lets the event playback continue but leaves the modal

@@ -876,17 +876,13 @@ fn every_diplomatic_wonder_is_a_shipped_building() {
     }
 }
 
+// tools/test_civ6_production_focus.py checks the matching Lua table and verbs.
 #[test]
-fn every_space_build_is_a_shipped_type_the_control_mod_also_names() {
+fn every_space_build_is_a_shipped_type() {
     let shipped: Vec<String> =
         serde_json::from_str(include_str!("../../../data/civ6_type_names.json")).unwrap();
-    let lua = include_str!("../../../tools/civ6_control/mod/CivvisControlAgent.lua");
     for build in SPACE_BUILDS {
         assert!(shipped.iter().any(|name| name == build), "{build}");
-        assert!(
-            lua.contains(&format!("[\"{build}\"] = true")),
-            "CivvisProductionFocus.SPACE_BUILDS lacks {build}"
-        );
     }
 }
 
@@ -1058,11 +1054,4 @@ fn a_capped_focus_is_read_back_from_the_production_pair() {
     after.cities[0].production_favored = Some(true);
     after.cities[0].production_focus_managed = Some(true);
     assert_eq!(verify(&order, &after), Verdict::Verified);
-}
-
-#[test]
-fn the_control_mod_takes_the_capped_verb() {
-    let lua = include_str!("../../../tools/civ6_control/mod/CivvisControlAgent.lua");
-    assert!(lua.contains("verb == \"FAVOR_PRODUCTION_CAPPED\""));
-    assert!(lua.contains("\"capped\""));
 }

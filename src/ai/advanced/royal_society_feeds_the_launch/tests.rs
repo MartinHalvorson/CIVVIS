@@ -235,3 +235,109 @@ fn buys_with_monumentality_faith_first_and_prefers_liang_city_and_counts_charges
         "must stop buying once staged charges reach target"
     );
 }
+
+#[test]
+fn city_safe_for_royal_society_ignores_fogged_enemies() {
+    let mut g = Game::new_full(2, 24, 16, 619_202, 250, 0, false);
+    g.units.clear();
+    g.barb_camps.clear();
+    let cid = g.found_city_for(0, (4, 4), None);
+    g.found_city_for(1, (18, 10), None);
+    g.at_war.insert((0, 1));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    let enemy_pos = (8, 4);
+    g.spawn_unit("warrior", 1, enemy_pos);
+    let visible = g.player_vision_frame(0);
+    assert!(
+        !g.sees(&visible, enemy_pos),
+        "fixture: enemy within ROYAL_SOCIETY_THREAT_RADIUS must be in fog"
+    );
+    assert!(
+        city_safe_for_royal_society(&g, 0, cid, &plan),
+        "fogged enemy must not block Royal Society Builder safety check"
+    );
+    // Once a friendly scout reveals the enemy, the city is no longer safe.
+    g.spawn_unit("scout", 0, (7, 4));
+    assert!(
+        !city_safe_for_royal_society(&g, 0, cid, &plan),
+        "visible enemy within threat radius must mark the city unsafe"
+    );
+}
+
+#[test]
+fn support_builder_defers_to_near_done_head_with_frozen_parity() {
+    let (mut g, pad_city, plaza_city) = science_launch_board();
+    g.players[0].techs.insert(crate::name!("sanitation"));
+    g.cities
+        .get_mut(&plaza_city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("royal_society"));
+    g.cities.get_mut(&pad_city).unwrap().queue = vec![Item::Project {
+        project: crate::name!("launch_earth_satellite"),
+    }];
+    for pos in [(12, 6), (13, 5), (13, 7)] {
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
+            tile.hills = true;
+            tile.improvement = Some(crate::name!("mine"));
+        }
+    }
+    let sewer = Item::Building {
+        building: crate::name!("sewer"),
+    };
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    assert!(g.can_produce(0, plaza_city, &sewer));
+    assert!(g.can_produce(0, plaza_city, &builder));
+    let prod = g.city_yields(plaza_city).production.max(1.0);
+    let cost = g.item_cost_for_city(0, plaza_city, &sewer);
+    assert!(
+        cost > prod * 1.5 + 1.0,
+        "fixture: sewer must take more than 1.5 turns from zero"
+    );
+    {
+        let city = g.cities.get_mut(&plaza_city).unwrap();
+        city.queue = vec![sewer.clone()];
+        city.production = cost - prod * 1.5;
+    }
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+    };
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_royal_society_feeds_the_launch();
+    ai.enable_near_done_work_finishes();
+    assert!(ai.near_done_head_holds(&g, 0, plaza_city, &plan, &sewer));
+    assert!(!is_protected_head(&g, 0, plaza_city, &sewer));
+
+    let mut live = g.clone();
+    ai.claim_royal_society_launch(&mut live, 0, &plan);
+    assert_eq!(
+        live.cities[&plaza_city].queue.first(),
+        Some(&sewer),
+        "planning Science seat must let a near-done head finish before claiming a launch Builder"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g;
+    frozen.claim_royal_society_launch(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&plaza_city].queue.first(),
+        Some(&builder),
+        "frozen rival chair preserves pre-fix launch Builder displacement"
+    );
+}

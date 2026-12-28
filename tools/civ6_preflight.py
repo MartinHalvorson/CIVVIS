@@ -138,19 +138,18 @@ def check_python(report: Report) -> None:
         report.ok("all civ6_*.py parse")
 
 
-def installed_source_matches(live: bytes, source: bytes) -> bool:
-    """Accept an installer-generated settings prelude before the source Lua.
-
-    ``install.py`` bakes one run's settings into each installed script, then
-    appends the worktree file byte-for-byte. Comparing whole files therefore
-    reported a stale installed module even immediately after a correct sync.
-    """
+def installed_source_matches(live: bytes, source: bytes, *, agent: bool = False) -> bool:
+    """Allow a run's settings before the original, stripped or compact controller."""
     if live == source or live.endswith(source):
         return True
     # The installer also drops comment-only lines (`install.installed_lua`).
     from civ6_control import install
-    stripped = install.installed_lua(source.decode("utf-8", "replace")).encode("utf-8")
-    return live.endswith(stripped)
+    text = source.decode("utf-8", "replace")
+    if live.endswith(install.installed_lua(text).encode("utf-8")):
+        return True
+    # The controller is read with universal newlines before compaction.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return agent and live.endswith(install.installed_lua(text, compact=True).encode("utf-8"))
 
 
 def check_installed(report: Report) -> None:
@@ -173,7 +172,8 @@ def check_installed(report: Report) -> None:
             # A wholly absent install dir is already a warn above; one absent
             # file must not be stricter than all of them absent.
             report.warn(path.name, "not installed; harness installs at attempt start")
-        elif not installed_source_matches(live.read_bytes(), path.read_bytes()):
+        elif not installed_source_matches(live.read_bytes(), path.read_bytes(),
+                                          agent=path.name == "CivvisControlAgent.lua"):
             # Not a failure: the harness re-syncs at attempt start, so a difference
             # before a run is normal. It is only fatal if someone is reading the
             # installed copy expecting it to be current.

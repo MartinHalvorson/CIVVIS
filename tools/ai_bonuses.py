@@ -260,6 +260,12 @@ def mark(run_dir: Path, settings: dict) -> dict | None:
     return marked
 
 
+def _reported_level(level: object) -> str:
+    if type(level) in (int, float) and -3 <= level <= TOP and int(level) == level:
+        return PICKER_NAMES[int(level) + 3]
+    return str(level)
+
+
 def said(event: dict) -> str:
     """One `seat_bonus` event (what the mod's script did for a seat) as a line."""
     seat, status = event.get("seat"), event.get("status")
@@ -267,9 +273,10 @@ def said(event: dict) -> str:
         return ("the bonus script is running in the game" if status == "loaded"
                 else f"⚠ the bonus script is not running: {event.get('why')}")
     who = "our seat" if seat == 0 else f"computer player {seat}"
-    level = event.get("level")
-    named = (PICKER_NAMES[int(level) + 3]
-             if isinstance(level, (int, float)) and -3 <= level <= TOP else level)
+    named = _reported_level(event.get("level"))
+    if status == "kept":
+        return (f"⚠ {who}: kept {_reported_level(event.get('saved'))} from the save, "
+                f"requested {_reported_level(event.get('requested'))}")
     if status == "applied":
         past = f", past its own level {event['base']}" if event.get("base") is not None else ""
         return f"{who}: AI bonuses of {named} given ({event.get('attachments')} effects{past})"
@@ -375,6 +382,12 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
                 if count is not None and count not in allowed:
                     expected = " or ".join(map(str, allowed))
                     problems.append(f"seat {seat} reported {count} effects at Lv {level + 4}, expected {expected}")
+        elif event.get("status") == "kept":
+            # The saved package still governs units delivered on this turn.
+            problems.append(said(event))
+            saved = event.get("saved")
+            if isinstance(saved, int) and not isinstance(saved, bool) and -3 <= saved <= TOP:
+                given[str(event["seat"])] = saved
         elif event.get("status") == "city_pending":
             waiting[event["seat"], event["city"]] = event
         elif event.get("status") == "city_units":
@@ -406,10 +419,12 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     # A save can carry both completed grants and unfinished placement.
     # Check new receipts against the same package. Earlier grants and
     # cities already lost may be missing from the current log.
+    unit_levels = {seat: given.get(str(seat), level) if seat not in bases else level
+                   for seat, level in levels.items()}
     unit_bases = {seat: bases.get(seat, (stock_base or 0) if seat else 0) for seat in levels}
     for seat, base in unit_bases.items():
         fresh = seat in bases
-        level = levels[seat]
+        level = unit_levels[seat]
         expected = max(level - base, 0)
         count = placed.get(seat, 0)
         if count > expected or (fresh and count != expected):
@@ -425,7 +440,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     for (seat, city), actual in grants.items():
         if seat not in unit_bases:
             continue
-        due = _city_units(unit_bases[seat], levels[seat], city)
+        due = _city_units(unit_bases[seat], unit_levels[seat], city)
         if seat == 0 and seat in bases and founded is not None and city > founded:
             problems.append(f"units reported for our city {city} after only {founded} foundations")
         if not any(due):

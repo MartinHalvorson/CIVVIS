@@ -694,6 +694,33 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(elo_page.mod_games(ROOT, rows, [{"start": "civvis-t12-"}], said=lambda tags: told), [])
         self.assertEqual(elo_page.mod_games(ROOT, None, []), [])
 
+    def test_matching_fair_losses_are_separate_games_and_only_a_new_result_breaks_the_tie(self):
+        # The first Prince games of both Fair builds were losses to the
+        # same lane, one table apiece even when the mod had five seats.
+        mods = ("rhai-fair", "rhai-5-fair", "rhai-5")
+        rows = [self.row(f"20261206T0{i}0000Z", "DIFFICULTY_PRINCE", outcome)
+                for i, outcome in enumerate(("win", "win", "rival_victory", "rival_victory"))]
+        told = {row["tag"]: ("off", [mod]) for row, mod in zip(rows, (*mods, "rhai-5-fair"))}
+
+        def cells(results):
+            games = elo_page.mod_games(ROOT, results, [], said=lambda tags: told)
+            games += self.games("holy", 4, 10, 30)
+            board = elo_page.scoreboard(elo_page.verified(games, self.NAMES), self.NAMES)
+            return {r["id"]: r["elo"]["continents6_no_diplo"] for r in board["rows"]
+                    if r["kind"] == "mod" and r["level"] == 4}
+
+        first = cells(rows[:3])
+        self.assertEqual(first["rhai-fair"], first["rhai-5-fair"])
+        fair = first["rhai-5-fair"]
+        self.assertEqual((fair["games"], fair["wins"], fair["bound"]), (1, 1, "upper"))
+        self.assertEqual(fair["matchup"], "5 seats against CIVVIS HolyRoller")
+        self.assertEqual(first["rhai-5"]["bound"], "lower")
+        later = cells(rows)
+        self.assertEqual([later[mod]["games"] for mod in mods], [1, 2, 1])
+        self.assertEqual(later["rhai-5-fair"]["bound"], "")
+        self.assertNotIn("matchup", later["rhai-5-fair"])
+        self.assertGreater(later["rhai-5-fair"]["elo"], later["rhai-fair"]["elo"])
+
     def test_a_table_of_two_of_ours_and_four_ais_is_read_from_who_sat_and_who_won(self):
         spec = {"start": "civvis-t13-", "prefix": "civvis-t13-", "indefinite": True, "by_player": True,
                 "match": {"difficulty": "DIFFICULTY_PRINCE", "players": 6, "map": "Continents.lua"}}
@@ -1178,7 +1205,7 @@ class Testable(unittest.TestCase):
         # The one table says it in self-play, on every page that shows it;
         # ELO Rankings says it over everything as well.
         self.assertIn("Only the strategies Civilization VI can test are listed.", (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8"))
-        self.assertIn("Elo estimates playing strength. Compare strategies we can test in <cite>Civilization VI</cite> within each column. The history chart tracks simulator and game results separately.", PAGE)
+        self.assertIn("Elo estimates playing strength. Compare ratings within a column: each column is one kind of game. The history chart tracks simulator and <cite>Civilization VI</cite> results separately.", PAGE)
         self.assertIn("Two scales, not to be compared: CIVVIS AI by self-play, and the Firaxis AI by 6P Continents games in Civilization VI.</p>", PAGE)
         self.assertNotIn("top 10", PAGE)
 

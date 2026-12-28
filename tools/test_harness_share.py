@@ -267,7 +267,7 @@ OLD = 1_600_000_000_000_000_000
 
 #: What the tool reads from its surroundings. A test says which of them it
 #: runs with: the suite itself runs on a gate runner and on people's machines.
-SURROUNDINGS = ("GITHUB_ACTIONS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "RUSTFLAGS",
+SURROUNDINGS = ("RUSTC_WORKSPACE_WRAPPER", "GITHUB_ACTIONS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "RUSTFLAGS",
                 "CARGO_PROFILE_CI_LTO", "CARGO_PROFILE_CI_OPT_LEVEL", "CARGO_HOME", "RUSTC")
 
 
@@ -319,6 +319,134 @@ class InATreeOfItsOwn(unittest.TestCase):
             path = self.tmp / name
             self.assertEqual(path.read_bytes(), data, name)
             self.assertEqual(path.stat().st_mtime_ns, OLD + at, name)
+
+
+@unittest.skipUnless(os.name == "posix", "the private compiler inputs use a POSIX lock")
+class PrivateInputs(InATreeOfItsOwn):
+    def setUp(self):
+        super().setUp()
+        shutil.copy(TOOL.with_name("harness_tree.py"), self.tmp / "tools")
+        (self.tmp / "Cargo.toml").write_text(
+            '[package]\nname = "civvis"\nversion = "0.0.1"\nedition = "2021"\nautobins = false\n'
+            '[profile.ci]\ninherits = "dev"\n')
+        (self.tmp / "message.txt").write_text("from the checkout")
+        self.private = self.tmp / share.OWN_TARGET / "selection"
+        self.bin = self.tmp / "on-path"
+        self.bin.mkdir()
+        shutil.copy(self.stand_in, self.bin / "cargo")
+
+    def default(self, *args, **env):
+        return self.tool(*args, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", **env)
+
+    def test_only_the_private_copy_loses_tests_and_only_different_contents_are_written(self):
+        def select(*paths):
+            done = self.default("--only", *paths)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assert_as_it_was()
+
+        select("src/ai")
+        self.assertTrue(all("tests=9 off=0" in line for line in self.seen()))
+        self.assertEqual((self.private / "message.txt").read_text(), "from the checkout")
+        self.assertFalse((self.private / "target").exists())
+        private = self.private / "src/lib.rs"
+        self.assertIn(share.NOT_THIS_SHARE, private.read_bytes())
+        picked = self.private / "src/ai/mod.rs"
+        self.assertEqual(picked.read_bytes(), SEVEN)
+        # No timing threshold. An old timestamp survives exactly when the
+        # bytes remain the same.
+        os.utime(picked, ns=(OLD, OLD))
+        os.utime(private, ns=(OLD, OLD))
+        select("src/ai")
+        self.assertEqual(picked.stat().st_mtime_ns, OLD)
+        self.assertEqual(private.stat().st_mtime_ns, OLD)
+        select("src/lib.rs")
+        self.assertEqual(private.read_bytes(), self.sources["src/lib.rs"])
+        self.assertNotIn(share.TEST, picked.read_bytes())
+        self.assertNotEqual(private.stat().st_mtime_ns, OLD)
+        self.assertNotEqual(picked.stat().st_mtime_ns, OLD)
+
+    def test_new_and_deleted_files_and_equal_length_edits(self):
+        path = self.tmp / "src/ai/new.rs"
+        copy = self.private / "src/ai/new.rs"
+        for value in (b"// one", b"// two", None):
+            if value is None:
+                path.unlink()
+            else:
+                path.write_bytes(value)
+                os.utime(path, ns=(OLD, OLD))
+            done = self.default("--only", "src/lib.rs")
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(copy.read_bytes() if copy.exists() else None, value)
+        self.assert_as_it_was()
+
+    def test_an_edit_in_the_checkout_stops_the_run(self):
+        for edited in ("src/ai/mod.rs", "src/lib.rs"):
+            with self.subTest(edited):
+                (self.tmp / "seen.txt").unlink(missing_ok=True)
+                done = self.default("--only", "src/lib.rs", STAND_IN_EDIT=edited)
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertIn(edited, done.stdout)
+                self.assertEqual(len(self.seen()), 1)
+                self.assertEqual((self.tmp / edited).read_bytes(),
+                                 self.sources[edited] + b"// a line somebody added while the build ran\n")
+                (self.tmp / edited).write_bytes(self.sources[edited])
+
+    def test_changed_builds_the_selected_edit_without_marking_the_checkout(self):
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                            "-c", "commit.gpgsign=false", *args], cwd=self.tmp, check=True,
+                           capture_output=True, timeout=10)
+        git("init", "-q", "-b", "main")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        edited = self.tmp / "src/ai/mod.rs"
+        edited.write_bytes(SEVEN + b"// the edit\n")
+        done = self.default("--changed")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual((self.private / "src/ai/mod.rs").read_bytes(), edited.read_bytes())
+        self.assertIn(share.NOT_THIS_SHARE, (self.private / "src/lib.rs").read_bytes())
+        self.assertNotIn(share.NOT_THIS_SHARE, (self.tmp / "src/lib.rs").read_bytes())
+        self.assertFalse((self.private / ".git").exists())
+
+    def test_a_link_in_the_private_tree_never_edits_its_target(self):
+        inputs = self.private / "src"
+        inputs.mkdir(parents=True)
+        (inputs / "lib.rs").symlink_to(self.tmp / "src/lib.rs")
+        (inputs / "ai").symlink_to(self.tmp / "src/ai")
+        done = self.default("--only", "src/ai")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assert_as_it_was()
+        self.assertIn(share.NOT_THIS_SHARE, (inputs / "lib.rs").read_bytes())
+        self.assertFalse((inputs / "ai").is_symlink())
+
+    def test_an_existing_compiler_wrapper_is_kept(self):
+        done = self.default("--only", "src/lib.rs", RUSTC_WORKSPACE_WRAPPER="/a/wrapper")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(self.private.exists())
+        self.assertIn("tests=2 off=7", self.seen()[0])
+        self.assert_as_it_was()
+
+    @unittest.skipUnless(shutil.which("cargo") and shutil.which("rustc"), "needs Cargo and rustc")
+    def test_cargo_tracks_the_selected_inputs_and_plain_cargo_still_sees_every_test(self):
+        env = self.surroundings(RUSTC="rustc", CARGO_PROFILE_CI_OPT_LEVEL="0", CARGO_NET_OFFLINE="true")
+        (self.tmp / "src/lib.rs").write_text(
+            'mod ai;\n#[test]\nfn top() {\n'
+            '    assert_eq!(file!(), "src/lib.rs");\n'
+            '    assert_eq!(include_str!("../message.txt"), "from the checkout");\n'
+            '    assert!(std::fs::read_to_string("src/ai/mod.rs").unwrap().contains("#[test]"));\n'
+            '}\n')
+        subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=self.tmp, env=env, check=True,
+                       timeout=30)
+        for path, count in (("src/lib.rs", 1), ("src/ai", 7), ("src/ai", 7), ("src/lib.rs", 1)):
+            done = subprocess.run([sys.executable, "-B", "tools/harness_share.py", "--only", path],
+                                  cwd=self.tmp, env=env, text=True, capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn(f"ran {count} of the {count} tests", done.stdout)
+        done = subprocess.run(["cargo", "test", "--lib", "--locked", "--profile", "ci"],
+                              cwd=self.tmp, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("running 8 tests", done.stdout)
+
 
 
 class ARun(InATreeOfItsOwn):
@@ -501,6 +629,14 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
     def test_a_path_may_be_given_whole(self):
         self.assertEqual(self.kept(str(self.tmp / "src" / "game" / "rules.rs")), 1)
 
+    def test_src_is_every_test_of_the_library_with_the_same_settings(self):
+        done = self.only("src")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"{self.LIBRARY} of the library's {self.LIBRARY} tests are in this build, "
+                      "in 0 rewritten files", done.stdout)
+        self.assertEqual(len(self.seen()), 2, "one build, then one run")
+        self.assert_as_it_was()
+
     def test_what_names_no_test_of_the_library_is_refused_and_nothing_is_touched(self):
         for path, reason in (
                 ("src/bin/tool.rs", "belongs to one of the binaries"),
@@ -509,7 +645,6 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
                 ("tools", "is not under src/"),
                 ("src/game/nothing.rs", "there is no src/game/nothing.rs"),
                 ("src/ai/plain.rs", "no test of the library is in src/ai/plain.rs"),
-                ("src", "every test of the library is in those paths"),
         ):
             done = self.only(path)
             self.assertEqual(done.returncode, 2, path)
@@ -860,6 +995,31 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         self.assertEqual(said[1], "changed: and the small test modules beside them: src/game/city "
                                   "src/game/city_tests.rs src/game/tests.rs src/game/tests")
 
+    def test_changed_fields_bring_small_sibling_fixtures_for_that_struct(self):
+        self.git("checkout", "-q", "main")
+        folder = self.tmp / "src" / "mirror"
+        folder.mkdir()
+        state = folder / "state.rs"
+        old = "pub struct Person {\n    pub id: i32,\n    pub name: String,\n}\n"
+        state.write_text(old + "pub struct Other {\n    pub id: i32,\n}\n")
+        literal = b"let p = mirror::Person {\n    id: 4, name: String::new()\n};\n"
+        (folder / "host_fact_tests.rs").write_bytes(literal + MANY * 2)
+        (folder / "huge_tests.rs").write_bytes(literal + MANY * 101)
+        (folder / "other_tests.rs").write_bytes(b"Other { id: 1 }; OurPerson { id: 1 };\n" + MANY)
+        (self.tmp / "src/game/person_tests.rs").write_bytes(literal + MANY)
+        self.git("add", "src")
+        self.git("commit", "-qm", "a struct and its fixtures")
+        self.git("checkout", "-q", "-B", "work")
+        baseline = state.read_text()
+        state.write_text(baseline.replace("    pub id:", "    /// Identity.\n    pub id:", 1))
+        self.assertNotIn("host_fact_tests.rs", self.changed().stdout)
+        state.write_text(baseline.replace("    pub name:", "    pub(crate) x: i32,\n    pub name:"))
+        self.assertEqual(self.built(), 2)
+        self.assertIn("src/mirror/host_fact_tests.rs", self.changed().stdout)
+        state.write_text(baseline.replace("    pub name: String,\n", ""))
+        self.git("add", "src/mirror/state.rs")
+        self.assertEqual(self.built(), 2)
+
     def test_changed_is_committed_or_staged_or_neither(self):
         self.edit("src/game/rules.rs")
         beside_the_rules = 1 + 2 + 1
@@ -1012,13 +1172,25 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
     def test_what_was_changed_outside_is_what_is_not_the_librarys(self):
         self.with_readers_on_main()
         base = self.git("rev-parse", "main")
-        self.assertEqual(share.changed_outside(self.tmp, base), [])
+        self.assertEqual(share.what_changed(self.tmp), (base, [], []))
         self.edit("src/game/city.rs", "src/main.rs", "web/app.js", "cargo-stand-in")
         (self.tmp / "web" / "new.js").write_text("let c;\n")
         (self.tmp / "seen.txt").write_text("ignored\n")
         self.git("rm", "-q", "web/other.js")
-        self.assertEqual(share.changed_outside(self.tmp, base),
-                         ["cargo-stand-in", "web/app.js", "web/new.js", "web/other.js"])
+        with mock.patch.object(share, "git", wraps=share.git) as run:
+            found, inside, outside = share.what_changed(self.tmp)
+        self.assertEqual(found, base)
+        self.assertEqual(inside, [self.tmp / "src/game/city.rs"])
+        self.assertEqual(outside, ["cargo-stand-in", "web/app.js", "web/new.js", "web/other.js"])
+        for command in ("diff", "ls-files"):
+            self.assertEqual(sum(call.args[1] == command for call in run.call_args_list), 1)
+
+    def test_renaming_into_the_library_keeps_the_deleted_input_and_the_new_module(self):
+        self.with_readers_on_main()
+        self.git("mv", "web/app.js", "src/game/old.rs")
+        _, inside, outside = share.what_changed(self.tmp)
+        self.assertEqual(inside, [self.tmp / "src/game/old.rs"])
+        self.assertEqual(outside, ["web/app.js"])
 
     def test_four_changed_files_are_named_and_more_are_counted_on(self):
         names = ("five", "four", "one", "three", "two")

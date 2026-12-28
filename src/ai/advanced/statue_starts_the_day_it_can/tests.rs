@@ -9,7 +9,8 @@ fn statue_board() -> (Game, u32, Item) {
     let (mut game, city) = strategic_wonder_fixture(6_401, "mahabodhi_temple");
     // Forty-five turns of this city's work: past the bar, inside the patience.
     let production = game.city_yields(city).production;
-    let wonder = std::sync::Arc::make_mut(&mut game.rules)
+    let wonder = game
+        .edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap();

@@ -82,3 +82,32 @@ fn ranged_visibility_resolver_uses_the_forecast_and_preserves_the_random_roll() 
     assert_eq!(g.units[&d].hp, 100 - expected);
     assert!(g.units[&d].hp > no_advantage.units[&d].hp);
 }
+
+/// A ship that nobody sees under a Builder in plain sight is no target, and the shot is not
+/// offered: the offer told where the ship was, and the order was refused.
+#[test]
+fn a_builder_in_plain_sight_does_not_give_away_the_privateer_under_it() {
+    let (mut g, archer, warrior, target) = fixture();
+    g.remove_unit(warrior);
+    g.map.tiles.get_mut(&target).unwrap().terrain = name!("coast");
+    g.spawn_test_unit("builder", 1, target);
+    let ship = g.spawn_test_unit("privateer", 1, target);
+    g.current = 0;
+    g.refresh_all_visibility();
+    let shot = Action::Ranged {
+        unit: archer,
+        target,
+    };
+    // Beside the Archer the raider is seen, and is a target.
+    assert_eq!(
+        g.legal_actions(0).contains(&shot),
+        g.unit_visible_to(ship, 0)
+    );
+    assert!(g.unit_visible_to(ship, 0));
+    // Two tiles off it is not.
+    g.relocate(archer, (6, 9));
+    g.refresh_all_visibility();
+    assert!(!g.unit_visible_to(ship, 0));
+    assert!(!g.legal_actions(0).contains(&shot));
+    assert!(g.apply(0, &shot).is_err());
+}

@@ -50,7 +50,7 @@
   "effects": {
    "adjacent_appeal": 2,
    "adjacent_water_amenity": 1,
-   "liang_total_culture": 3
+   "liang_culture": 3
   },
   "civic": "games_recreation",
   "same_adjacent_valid": false,
@@ -520,8 +520,7 @@
   "water": true,
   "effects": {
    "adjacent_fishing_boats_production": 1,
-   "adjacent_reef_culture": 1,
-   "adjacent_reef_tourism": 1
+   "adjacent_reef_culture": 1
   },
   "housing": 2
  },
@@ -1128,6 +1127,10 @@
    "grassland",
    "plains"
   ],
+  "flat_terrain": [
+   "grassland",
+   "plains"
+  ],
   "effects": {
    "adjacent_pasture_food": 1,
    "adjacent_pasture_production_after_steam_power": 1,
@@ -1235,7 +1238,7 @@
    "adjacent_farm_food": 1,
    "faith_after_feudalism": 1,
    "food_after_professional_sports": 1,
-   "drought_food_protection": 1,
+   "drought_protection": 1,
    "housing_after_sanitation": 1
   }
  },

@@ -27,8 +27,8 @@ enum RouteTrait {
     /// Cleopatra: 4 Gold abroad. A foreign route to her pays its sender 2 Food
     /// and her 2 Gold.
     Cleopatra,
-    /// Poundmaker: a Food for each Camp and Pasture of the destination, which
-    /// gets a Gold for each.
+    /// Poundmaker: a Food for each Camp and Pasture of the destination. Any
+    /// route that reaches a city of his pays it a Gold for each of its own.
     Poundmaker,
     /// Wilhelmina: 2 Culture abroad, and 2 for each foreign route to her.
     Wilhelmina,
@@ -62,6 +62,15 @@ impl RouteTrait {
             "Russia" => Self::GrandEmbassy,
             _ => return None,
         })
+    }
+
+    /// `ADJUST_PLAYER_INTERNATIONAL_TRADE_ROUTE_YIELD_MODIFIER`, on all six.
+    fn abroad_pct(self) -> f64 {
+        match self {
+            Self::CasaDaIndia => 50.0,
+            Self::Tokugawa => -25.0,
+            _ => 0.0,
+        }
     }
 
     /// The one leader the row belongs to, and whether a game that observed no
@@ -116,7 +125,7 @@ impl Game {
 
     /// `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1: "Roads built in your
     /// territory are one level more advanced than usual."
-    pub(super) fn satrapies_road_level(&self, pid: usize) -> u8 {
+    pub(in crate::game) fn satrapies_road_level(&self, pid: usize) -> u8 {
         u8::from(self.owns_civ_unique(pid, "Persia"))
     }
 
@@ -149,6 +158,21 @@ impl Game {
         }
     }
 
+    /// The Science and Culture Peter's Grand Embassy pays `pid` for a route to
+    /// `host`: one for every three technologies, and Civics, it is ahead.
+    pub(in crate::game) fn grand_embassy_lead(&self, pid: usize, host: usize) -> (usize, usize) {
+        let (ours, theirs) = (&self.players[pid], &self.players[host]);
+        if pid == host || theirs.is_minor || self.route_trait(pid) != Some(RouteTrait::GrandEmbassy)
+        {
+            return (0, 0);
+        }
+        let lead = |ours: usize, theirs: usize| theirs.saturating_sub(ours).div_ceil(3);
+        (
+            lead(ours.techs.len(), theirs.techs.len()),
+            lead(ours.civics.len(), theirs.civics.len()),
+        )
+    }
+
     fn route_trait(&self, pid: usize) -> Option<RouteTrait> {
         let player = &self.players[pid];
         if player.is_minor {
@@ -177,8 +201,7 @@ impl Game {
         if !domestic && self.route_trait(dest.owner) == Some(RouteTrait::Cleopatra) {
             route.food += 2.0;
         }
-        // `LETTEROFMARQUE_TRADE_ROUTE_YIELD_DROP_*`. Percents on a route add up.
-        let mut pct = self.policy_effect(origin.owner, crate::name!("trade_route_yield_pct"));
+        let pct = self.letters_of_marque_pct(origin.owner);
         let Some(row) = self.route_trait(origin.owner) else {
             return with_percent(route, pct);
         };
@@ -212,19 +235,18 @@ impl Game {
             RouteTrait::Aksum if !domestic => {
                 // `TRADE_ROUTE_YIELD_PER_LOCAL_{BONUS,LUXURY,STRATEGIC}_RESOURCE`:
                 // artifacts have no row, and a deposit pays once it is in sight.
-                let resources = self.count_owned_tiles(origin, |tile| {
+                let resources = self.count_tiles_in_reach(origin, |tile| {
                     (tile.resource)
                         .is_some_and(|resource| self.resource_pays_beside(origin.owner, resource))
                 });
                 route.faith += 0.5 * resources;
             }
-            RouteTrait::CasaDaIndia if !domestic => pct += 50.0,
             RouteTrait::Cleopatra if !domestic => route.gold += 4.0,
             RouteTrait::Poundmaker => route.food += self.camps_and_pastures(dest),
             RouteTrait::Wilhelmina if !domestic => route.culture += 2.0,
             RouteTrait::Pachacuti if domestic => {
                 let mountain = crate::name!("mountain");
-                route.food += self.count_owned_tiles(origin, |tile| tile.terrain == mountain);
+                route.food += self.count_tiles_in_reach(origin, |tile| tile.terrain == mountain);
             }
             RouteTrait::Tokugawa if domestic => {
                 let districts = self.city_specialty_district_count(dest) as f64;
@@ -232,35 +254,49 @@ impl Game {
                 route.science += districts;
                 route.gold += 2.0 * districts;
             }
-            RouteTrait::Tokugawa => pct -= 25.0,
             RouteTrait::Elizabeth if self.players[dest.owner].is_minor => {
                 route.gold += 3.0 * self.city_specialty_district_count(origin) as f64;
             }
-            RouteTrait::GrandEmbassy if !domestic && !self.players[dest.owner].is_minor => {
-                let (ours, theirs) = (&self.players[origin.owner], &self.players[dest.owner]);
-                let lead = |ours: usize, theirs: usize| theirs.saturating_sub(ours).div_ceil(3);
-                route.science += lead(ours.techs.len(), theirs.techs.len()) as f64;
-                route.culture += lead(ours.civics.len(), theirs.civics.len()) as f64;
+            RouteTrait::GrandEmbassy => {
+                let (science, culture) = self.grand_embassy_lead(origin.owner, dest.owner);
+                route.science += science as f64;
+                route.culture += culture as f64;
             }
             _ => {}
         }
-        with_percent(route, pct)
+        let paid = with_percent(route, pct);
+        if domestic {
+            paid
+        } else {
+            with_percent(paid, row.abroad_pct())
+        }
     }
 
-    /// What `city` is paid for one route that `sender` sends it.
-    pub(in crate::game) fn leader_route_gift(&self, sender: usize, city: &City) -> Yields {
-        let mut gift = Yields::default();
-        if self.route_trait(sender) == Some(RouteTrait::Poundmaker) {
-            gift.gold = self.camps_and_pastures(city);
-            let pct = self.policy_effect(sender, crate::name!("trade_route_yield_pct"));
-            gift = with_percent(gift, pct);
+    /// `LETTEROFMARQUE_TRADE_ROUTE_YIELD_DROP_*`: the card has a row for the
+    /// routes its owner sends and one for those that reach them.
+    fn letters_of_marque_pct(&self, pid: usize) -> f64 {
+        self.policy_effect(pid, crate::name!("trade_route_yield_pct"))
+    }
+
+    /// Gold for `city` from every route that reaches it, whoever sends it.
+    pub(in crate::game) fn leader_arrival_gold(&self, city: &City) -> f64 {
+        if self.route_trait(city.owner) == Some(RouteTrait::Poundmaker) {
+            self.camps_and_pastures(city)
+        } else {
+            0.0
         }
-        gift
+    }
+
+    /// `paid`, what routes bring a city of `pid` they reach, by the percents
+    /// of its own owner. `GameCore_XP2.dll` multiplies the two (`adf63c`), as
+    /// it does those of a sender (`adf1cc`).
+    pub(in crate::game) fn with_arrival_percents(&self, pid: usize, paid: Yields) -> Yields {
+        let abroad = self.route_trait(pid).map_or(0.0, RouteTrait::abroad_pct);
+        with_percent(with_percent(paid, abroad), self.letters_of_marque_pct(pid))
     }
 
     /// What a city of `pid` is paid for each foreign route that reaches it.
-    /// Apart from [`Game::leader_route_gift`] because a live board counts
-    /// routes whose sender it cannot see.
+    /// A live board counts routes whose sender it cannot see.
     pub(in crate::game) fn leader_foreign_arrival(&self, pid: usize) -> Yields {
         let mut arrival = Yields::default();
         match self.route_trait(pid) {
@@ -271,18 +307,38 @@ impl Game {
         arrival
     }
 
+    /// A pillaged one counts: the host asks for the improvement alone.
     fn camps_and_pastures(&self, city: &City) -> f64 {
         let (camp, pasture) = (crate::name!("camp"), crate::name!("pasture"));
-        self.count_owned_tiles(city, |tile| {
-            !tile.pillaged && (tile.improvement == Some(camp) || tile.improvement == Some(pasture))
+        self.count_tiles_in_reach(city, |tile| {
+            tile.improvement == Some(camp) || tile.improvement == Some(pasture)
         })
     }
 
-    fn count_owned_tiles(&self, city: &City, counts: impl Fn(&Tile) -> bool) -> f64 {
+    /// The city's tiles that a route counts by terrain or by improvement: the
+    /// host looks no further than its citizens can work.
+    pub(in crate::game) fn count_tiles_in_reach(
+        &self,
+        city: &City,
+        counts: impl Fn(&Tile) -> bool,
+    ) -> f64 {
+        let in_reach = |position: Pos| self.wdist_capped(city.pos, position, 3) <= 3;
         city.owned_tiles
             .iter()
-            .filter(|&&position| self.map.get(position).is_some_and(&counts))
+            .filter(|&&position| in_reach(position) && self.map.get(position).is_some_and(&counts))
             .count() as f64
+    }
+
+    /// How many resources of a class a route finds at `city`: as far as its
+    /// citizens can work, of kinds its own owner can see, improved or not. The
+    /// game has one count (library, `331a64`) for either end of a route.
+    pub(in crate::game) fn route_resources(&self, city: &City, class: &str) -> f64 {
+        self.count_tiles_in_reach(city, |tile| {
+            tile.resource.is_some_and(|resource| {
+                self.rules.resources[resource].class == class
+                    && self.resource_visible_to(city.owner, resource)
+            })
+        })
     }
 }
 

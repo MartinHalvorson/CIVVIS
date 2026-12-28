@@ -12,9 +12,18 @@
 //!
 //! **What it does.** The siege train notes each turn on which the forecast
 //! alone sends it in (`GO_P` within `GO_HORIZON` turns). While the last such
-//! note is at most a turn old, the peace desk keeps the war, unless our army is
-//! smaller than theirs, a city of ours is falling, or the forecast has said the
-//! same for [`LANDING_PATIENCE`] turns and the city still stands.
+//! note is at most [`LANDING_GAP`] turns old, the peace desk keeps the war,
+//! unless our army is smaller than theirs, a city of ours is falling, the
+//! forecast has stood the siege down, or it has promised the city for
+//! [`LANDING_PATIENCE`] turns and the city still stands.
+//!
+//! **Why five turns.** The forecast swings with the soldiers in sight, and the
+//! peace desk sits before the turn's own forecast is read. Over 57 filmed
+//! free-for-all seats 22 forecasts that sent a train in fell under `GO_P` the
+//! next turn, and 12 of those were back over it within five. At a memory of one
+//! turn `rhai5-ffa-20261226T121245Z` offered Mongolia peace at 658 power
+//! against 394: Almaliq, unwalled and five tiles out, read 100% on turn 97, 0%
+//! on 98 and 88% on 102, minutes after that turn's offer had gone out.
 //!
 //! **Evidence.** 120 Prince maps, three of our seats against three RHAI v5
 //! stand-ins at `--rival-war-pace 560`, played with and without this in four
@@ -29,8 +38,9 @@ use crate::think;
 
 /// Turns one promise of a capture may keep the war.
 pub(super) const LANDING_PATIENCE: u32 = 12;
-/// A forecast silent for more turns than this starts a new promise.
-const LANDING_GAP: u32 = 3;
+/// Turns a promise outlives the last forecast that made it. One silent for
+/// longer no longer keeps the war, and the next starts a new promise.
+const LANDING_GAP: u32 = 5;
 
 /// The turns the forecast has sent the train at one city.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,7 +74,8 @@ impl AdvancedAi {
         self.siege_forecast_lands.iter().find_map(|(pos, run)| {
             let city = g.city_at(*pos)?;
             (g.cities[&city].owner == rival
-                && run.last + 1 >= g.turn
+                && run.last + LANDING_GAP >= g.turn
+                && !self.forecast_stood_down_at(g, *pos)
                 && g.turn.saturating_sub(run.first) < LANDING_PATIENCE)
                 .then_some((city, run.first))
         })

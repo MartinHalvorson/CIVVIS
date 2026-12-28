@@ -41,16 +41,10 @@ impl Game {
 
     /// The route's own yields and what an alliance adds, which the host's sum
     /// includes and `trade_route_yields_from` leaves to its callers.
-    fn quoted_route_yields(&self, pid: usize, origin: u32, dest: u32) -> Yields {
+    pub(crate) fn quoted_route_yields(&self, pid: usize, origin: u32, dest: u32) -> Yields {
         let mut yields = self.trade_route_yields_from(pid, origin, dest);
         if let Some(alliance) = self.alliance_with(pid, self.cities[&dest].owner) {
-            match alliance.kind.as_str() {
-                "research" => yields.science += 2.0,
-                "cultural" => yields.culture += 2.0,
-                "economic" => yields.gold += 4.0,
-                "religious" => yields.faith += 2.0,
-                _ => {}
-            }
+            yields.add(alliance.route_yields());
         }
         yields
     }

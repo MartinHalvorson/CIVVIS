@@ -233,12 +233,15 @@ impl AdvancedAi {
     /// ours within that radius and a short route of it.
     fn source_needs_cover(g: &Game, pid: usize, cid: u32, faith: &str) -> bool {
         let city = &g.cities[&cid];
+        let visible = g.player_vision_frame(pid);
         let threatened = g.units.values().any(|unit| {
             unit.owner != pid
                 && unit.charges > 0
                 && g.rules.units[unit.kind].religious_spread > 0.0
                 && unit.religion.as_deref().is_some_and(|other| other != faith)
                 && g.wdist(city.pos, unit.pos) <= RELIGIOUS_HOME_WATCH
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
         });
         threatened
             && !g.units.values().any(|unit| {

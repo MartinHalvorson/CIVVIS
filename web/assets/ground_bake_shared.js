@@ -23,6 +23,8 @@
   const PLANET_GPU_CLOSE_SLOT = 512;
   const PLANET_GPU_CLOSE_GUTTER = 4;
   const PLANET_GPU_CLOSE_PITCH = PLANET_GPU_CLOSE_SLOT - 2 * PLANET_GPU_CLOSE_GUTTER;
+  const PLANET_MINI_LOOK_SIDE = 512;
+  const PLANET_MINI_LOOK_MOST = 20000;
   const FALLOUT_CHAR = "#0a0f04";
   const FALLOUT_ACID = "#a4f000";
   const FALLOUT_RIM = "#c2ff1f";
@@ -1557,12 +1559,127 @@
     }
   }
 
+  // Stage 3 pure globe minimap octahedral direction lookup table.
+  // Produces the bit-for-bit identical Uint16Array(side * side) cell-index map
+  // as main-thread `planetMiniLookMap` (web/assets/app_setup.js), using the
+  // static spherical cell topology (`cells`, `corners`, `cellKeys`) already
+  // resident in `ground_bake_worker.js` after `initWorld`.
+  function buildPlanetMiniLookMap(cells, corners, cellKeys, side) {
+    const dim = side || PLANET_MINI_LOOK_SIDE;
+    const half = dim / 2;
+    const count = cells.length;
+    const map = new Uint16Array(dim * dim);
+    if (!count || count > PLANET_MINI_LOOK_MOST) return map;
+
+    const at = new Map();
+    const first = new Int32Array(count + 1);
+    for (let i = 0; i < count; i++) {
+      at.set(cellKeys[i], i);
+      first[i + 1] = first[i] + cells[i].ids.length;
+    }
+    const edgeCount = first[count];
+    const across = new Int32Array(edgeCount);
+    const inward = new Float64Array(3 * edgeCount);
+    for (let i = 0; i < count; i++) {
+      const cell = cells[i];
+      const ids = cell.ids;
+      const nbrs = cell.nbrs;
+      const center = cell.center;
+      const n = ids.length;
+      const base = first[i];
+      for (let s = 0; s < n; s++) {
+        across[base + s] = at.has(nbrs[s]) ? at.get(nbrs[s]) : -1;
+        const aId = ids[s] * 3;
+        const bId = ids[(s + 1) % n] * 3;
+        const ax = corners[aId], ay = corners[aId + 1], az = corners[aId + 2];
+        const bx = corners[bId], by = corners[bId + 1], bz = corners[bId + 2];
+        const nx = ay * bz - az * by;
+        const ny = az * bx - ax * bz;
+        const nz = ax * by - ay * bx;
+        const sign = (nx * center[0] + ny * center[1] + nz * center[2]) >= 0 ? 1 : -1;
+        const off = 3 * (base + s);
+        inward[off] = sign * nx;
+        inward[off + 1] = sign * ny;
+        inward[off + 2] = sign * nz;
+      }
+    }
+
+    const wayOf = (column, row) => {
+      const x = (2 * column + 1) / dim - 1;
+      const y = (2 * row + 1) / dim - 1;
+      const z = 1 - Math.abs(x) - Math.abs(y);
+      return z < 0
+        ? [(1 - Math.abs(y)) * (x < 0 ? -1 : 1), (1 - Math.abs(x)) * (y < 0 ? -1 : 1), z]
+        : [x, y, z];
+    };
+    const within = (edge, x, y, z) =>
+      inward[3 * edge] * x + inward[3 * edge + 1] * y + inward[3 * edge + 2] * z;
+    const cellAt = (cell, x, y, z) => {
+      for (let steps = 0; steps < dim; steps++) {
+        let beyond = 0, next = -1;
+        for (let edge = first[cell]; edge < first[cell + 1]; edge++) {
+          const inside = within(edge, x, y, z);
+          if (inside < beyond && across[edge] >= 0) { beyond = inside; next = across[edge]; }
+        }
+        if (next < 0) return cell;
+        cell = next;
+      }
+      const long = Math.hypot(x, y, z) || 1;
+      const px = x / long, py = y / long, pz = z / long;
+      let best = 0, bestDot = -Infinity;
+      for (let c = 0; c < count; c++) {
+        let inside = true;
+        for (let edge = first[c]; edge < first[c + 1]; edge++) {
+          if (within(edge, px, py, pz) < -1e-7) { inside = false; break; }
+        }
+        if (inside) return c;
+        const center = cells[c].center;
+        const d = px * center[0] + py * center[1] + pz * center[2];
+        if (d > bestDot) { bestDot = d; best = c; }
+      }
+      return best;
+    };
+
+    for (let row = 0, rowCell = 0; row < dim; row++) {
+      const near = Math.min(row, dim - 1 - row);
+      const startWay = wayOf(0, row);
+      let cell = rowCell = cellAt(rowCell, startWay[0], startWay[1], startWay[2]);
+      const segments = [[0, half - near], [half - near, half], [half, half + near], [half + near, dim]];
+      for (let seg = 0; seg < segments.length; seg++) {
+        const from = segments[seg][0], to = segments[seg][1];
+        if (from >= to) continue;
+        const w0 = wayOf(from, row), w1 = wayOf(to - 1, row);
+        const many = Math.max(1, to - 1 - from);
+        const sx = (w1[0] - w0[0]) / many;
+        const sy = (w1[1] - w0[1]) / many;
+        const sz = (w1[2] - w0[2]) / many;
+        for (let column = from; column < to;) {
+          const step = column - from;
+          const x = w0[0] + step * sx;
+          const y = w0[1] + step * sy;
+          const z = w0[2] + step * sz;
+          cell = cellAt(cell, x, y, z);
+          let ahead = to - column;
+          for (let edge = first[cell]; edge < first[cell + 1]; edge++) {
+            const slope = within(edge, sx, sy, sz);
+            if (slope < 0)
+              ahead = Math.min(ahead, 1 + Math.max(0, Math.floor(within(edge, x, y, z) / -slope)));
+          }
+          map.fill(cell, row * dim + column, row * dim + column + ahead);
+          column += ahead;
+        }
+      }
+    }
+    return map;
+  }
+
   const api = Object.freeze({
     S, SQ3, YS, PLANET_STRATEGIC_INRADIUS, PLANET_STRATEGIC_DETAIL_SCALE,
     SKY_MARKERS, PLANET_LANE_TILE, TILE_OUT_OF_SIGHT, COASTLINE_INK,
     TERRITORY_TINT_SCALE, MAP_CIV_HIERARCHY, DEFAULT_VOLCANO_FEATURES,
     PLANET_GPU_MAP_SHEET, PLANET_GPU_MAP_INK_REACH, PLANET_GPU_MAP_CLIFF_REACH,
     PLANET_GPU_CLOSE_SLOT, PLANET_GPU_CLOSE_GUTTER, PLANET_GPU_CLOSE_PITCH,
+    PLANET_MINI_LOOK_SIDE, PLANET_MINI_LOOK_MOST,
     FALLOUT_CHAR, FALLOUT_ACID, FALLOUT_RIM, FALLOUT_EDGE,
     PLANET_GPU_MARK_UNREAD, PLANET_GPU_MARK_DISASTERS, ARTIFACT_RESOURCES,
     DEFAULT_NATURAL_WONDERS, DISTRICT_FAMILY,
@@ -1581,6 +1698,7 @@
     farmLot, resourceIsImproved, resourceMarkerVisible, hillSeatsLow, markFeature,
     districtIconPositions, districtIconFamily, buildDistrictBuildings, sameBuildingList,
     slimTile, markFields, computeMarkKeys, layoutPatchSheet, paintPatchSheet,
+    buildPlanetMiniLookMap,
     sameEdgeFlags, tileGroundOrMarkChanged,
   });
 

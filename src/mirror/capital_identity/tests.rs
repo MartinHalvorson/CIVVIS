@@ -136,6 +136,48 @@ fn current_capital_alone_does_not_complete_domination() {
     assert!(!game.cities[&named(&game, "Plymouth")].is_capital);
 }
 
+/// "One more turn" after a Domination victory: the winner still holds every original
+/// Capital, so the first unit lost on the board crowned it again and the rest of the
+/// turn's orders were refused ("game over").
+#[test]
+fn a_game_played_on_after_a_domination_victory_takes_every_order() {
+    let (snapshot, mut state) = fixture();
+    let london = state.cities.pop().unwrap();
+    let home = state.cities.pop().unwrap();
+    let next = state.rivals[1].cities.pop().unwrap();
+    let plymouth = state.rivals[0].cities.pop().unwrap();
+    state.rivals[0].cities = vec![home, london, next];
+    state.rivals[1].cities = vec![city(5, "Last", 24, false, true, 2)];
+    state.cities = vec![plymouth];
+    state.units = [(7, 12), (8, 14)]
+        .map(|(id, x)| StateUnit {
+            id,
+            kind: "UNIT_WARRIOR".into(),
+            x,
+            y: 8,
+            hp: 100.0,
+            moves: 2.0,
+            ..Default::default()
+        })
+        .to_vec();
+    let disband_both = |state: &StateSnapshot| {
+        let mut game = rebuild_from_state(&snapshot, state, 3, 364020, 500, 0).game;
+        let units = game.player_unit_ids(0);
+        let taken: Vec<bool> = units
+            .iter()
+            .map(|unit| game.apply(0, &Action::DisbandUnit { unit: *unit }).is_ok())
+            .collect();
+        (taken, game.winner, game.turn_limit())
+    };
+    // The Capitals alone end a game that is still to be won.
+    assert_eq!(
+        disband_both(&state),
+        (vec![true, false], Some(1), Some(500))
+    );
+    state.played_on = Some(true);
+    assert_eq!(disband_both(&state), (vec![true, true], None, None));
+}
+
 #[test]
 fn nonzero_host_seat_maps_founders_and_unknown_founder_gets_no_foreign_credit() {
     let (snapshot, mut state) = fixture();

@@ -230,7 +230,8 @@ impl AdvancedAi {
         // legacy, in fewer cities. Both can still stack with it.
         // The slot check must have room for the wildcard.
         if claim.card == "gov_classical_republic" {
-            return Some(matches!(current, "liberalism" | "insulae"));
+            return Self::legacy_takes_the_seat(deck, current)
+                .or(Some(matches!(current, "liberalism" | "insulae")));
         }
         if current == "gov_classical_republic" && matches!(claim.card, "liberalism" | "insulae") {
             return Some(false);
@@ -340,6 +341,21 @@ impl AdvancedAi {
         // live Deity 2026-12-21T010720Z t92 kept Urban Planning at
         // -8.3 Gold a turn with 16 to save.
         let borrows_a_wildcard = leads_the_drain && !is_military && current != "praetorium";
+        let keeps_space_cell = self.plays_planning_rules()
+            && current == "integrated_space_cell"
+            && deck.wants("integrated_space_cell")
+            && !now.for_domination
+            && now.cities.iter().any(|cid| {
+                let city = &g.cities[cid];
+                city.queue.iter().any(|item| match item {
+                    Item::Project { project } => Game::is_space_project(project),
+                    Item::District { district, .. } => g.district_family(*district) == "spaceport",
+                    _ => false,
+                }) || city.districts.iter().any(|(&district, &pos)| {
+                    g.district_family(district) == "spaceport"
+                        && g.map.get(pos).is_none_or(|tile| !tile.pillaged)
+                })
+            });
         if claim.is_for_relief()
             && (deck.upkeep.funds_the_upgrades
                 || (self.policy_deck_hysteresis_2 && deck.upkeep.emergency))
@@ -350,6 +366,7 @@ impl AdvancedAi {
             return Some(
                 is_military
                     && !holds_off_tourism
+                    && !(keeps_space_cell && !deck.upkeep.emergency)
                     && !matches!(
                         current,
                         "professional_army"
@@ -364,6 +381,7 @@ impl AdvancedAi {
             return Some(
                 is_military
                     && !holds_off_tourism
+                    && !keeps_space_cell
                     && !matches!(
                         current,
                         "conscription" | "levee_en_masse" | "limitanei" | "praetorium"
@@ -661,6 +679,9 @@ impl AdvancedAi {
         });
         if deck.medina.is_some() && card == "medina_quarter" {
             Self::medina_quarter_weakest_first(g, &deck.cards, replaceable);
+        }
+        if card == "gov_classical_republic" && !deck.beside_the_legacy.is_empty() {
+            Self::least_worth_first(deck, replaceable);
         }
         // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
         // reading misses least, not the oldest card's.

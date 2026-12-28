@@ -14,9 +14,17 @@ use std::hash::{BuildHasherDefault, Hasher};
 pub struct FastHasher(u64);
 
 impl FastHasher {
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     #[inline]
     fn mix(&mut self, word: u64) {
         self.0 = (self.0.rotate_left(29) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+
+    /// See [`crate::residues`].
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    #[inline]
+    fn mix(&mut self, word: u64) {
+        self.0 = crate::residues::Key::from(self.0).with(word).state();
     }
 }
 
@@ -70,7 +78,14 @@ impl Hasher for FastHasher {
         self.mix(value as u64);
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    #[inline]
+    fn finish(&self) -> u64 {
+        u64::from(crate::residues::Key::from(self.0).hash())
+    }
+
     /// MurmurHash3's 64-bit finalizer.
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     #[inline]
     fn finish(&self) -> u64 {
         let mut hash = self.0;

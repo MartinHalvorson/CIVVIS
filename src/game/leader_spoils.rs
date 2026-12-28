@@ -6,8 +6,9 @@
 //!   700 with Steel; +5 Combat Strength against Barbarians and no limit on the
 //!   experience they give.
 //! - **Harald Hardrada of the Varangian Guard**, `TRAIT_LEADER_HARALD_ALT`: a
-//!   levy 75% cheaper, 2 Gold off every unit's upkeep, and Faith, Science and
-//!   Culture for what a levied unit kills, each half of its Combat Strength.
+//!   levy 75% cheaper, 2 Gold off every unit's upkeep, Faith, Science and
+//!   Culture for what a levied unit kills, each half of its Combat Strength,
+//!   and 1 Influence a turn from each Stave Church.
 //!   Thunderbolt of the North, the raids and their Science and Culture, is
 //!   the other Harald's.
 //! - **Victoria**, `TRAIT_LEADER_PAX_BRITANNICA` as Gathering Storm has it: the
@@ -48,6 +49,22 @@ impl Game {
 
     fn led_by_the_varangian(&self, pid: usize) -> bool {
         self.led_by(pid, "Norway", "LEADER_HARALD_ALT", false)
+    }
+
+    /// Influence a turn that no government, card or building pays by itself:
+    /// 1 from each of the Varangian Harald's Stave Churches
+    /// (`STAVE_CHURCH_INFLUENCEPOINTS`).
+    pub(super) fn leader_influence(&self, pid: usize) -> f64 {
+        if !self.led_by_the_varangian(pid) {
+            return 0.0;
+        }
+        let stave = crate::name!("stave_church");
+        self.cities
+            .values()
+            .filter(|city| city.owner == pid && city.buildings.contains(&stave))
+            .filter(|city| !city.pillaged_buildings.contains(&stave))
+            .filter(|city| self.building_district_is_active(city, stave))
+            .count() as f64
     }
 
     fn led_by_victoria(&self, pid: usize) -> bool {
@@ -99,14 +116,30 @@ impl Game {
     }
 
     /// Gold off each unit's upkeep, from the policy cards in play and the
-    /// leader. The host reports the sum as `unit_maintenance_discount`.
+    /// leader. The host reports the sum as `unit_maintenance_discount`. Elite
+    /// Forces is a discount of -2 (`ELITEFORCES_EXTRA_MAINTENANCE`), so the sum
+    /// can be below zero. [`Self::upkeep_after`] applies it.
     pub(crate) fn unit_maintenance_discount(&self, pid: usize) -> f64 {
         let leader = if self.led_by_the_varangian(pid) {
             VARANGIAN_UPKEEP_DISCOUNT
         } else {
             0.0
         };
-        self.policy_effect(pid, crate::name!("unit_maintenance_discount")) + leader
+        self.policy_effect(pid, crate::name!("unit_maintenance_discount"))
+            - self.policy_effect(pid, crate::name!("unit_maintenance_surcharge"))
+            + leader
+    }
+
+    /// What a unit with a `bill` of its own costs a turn. The host passes over a
+    /// type that costs less than 1 Gold (`a5504c`), so a free unit stays free
+    /// under a card that adds to upkeep. Every other type pays, a Spy and a
+    /// support unit too.
+    pub(crate) fn upkeep_after(bill: f64, discount: f64) -> f64 {
+        if bill > 0.0 {
+            (bill - discount).max(0.0)
+        } else {
+            0.0
+        }
     }
 
     pub(super) fn leader_levy_discount_pct(&self, pid: usize) -> f64 {

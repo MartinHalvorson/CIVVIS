@@ -141,3 +141,76 @@ fn the_guard_travels_and_then_stands_on_the_pad() {
     assert_eq!(mission.kind, "counterspy");
     assert_eq!(mission.target, (9, 8));
 }
+
+#[test]
+fn unguarded_spaceport_trains_one_counterspy_in_safe_non_pad_city() {
+    let (mut g, ai, plan, cities, _) = board(&[]);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.cities.get_mut(&cities[HOME]).unwrap().queue = vec![Item::Building {
+        building: crate::name!("monument"),
+    }];
+    g.cities.get_mut(&cities[PAD]).unwrap().queue = vec![Item::Project {
+        project: crate::name!("launch_moon_landing"),
+    }];
+    assert!(g.spy_capacity(0) >= 1, "fixture spy slot open");
+
+    // Legacy AI stays unchanged.
+    let mut legacy_game = g.clone();
+    AdvancedAi::legacy().claim_queue_for_spaceport_guard(&mut legacy_game, 0, &plan);
+    assert_eq!(
+        legacy_game.cities[&cities[HOME]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("monument"),
+        })
+    );
+
+    // Planning AI trains 1 Counterspy in HOME (never touching PAD's launch)
+    // and keeps it committed during the governor pass.
+    ai.claim_queue_for_spaceport_guard(&mut g, 0, &plan);
+    let spy_item = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(g.cities[&cities[HOME]].queue.first(), Some(&spy_item));
+    assert_eq!(
+        g.cities[&cities[PAD]].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("launch_moon_landing"),
+        })
+    );
+    assert!(ai.denial_spy_queue_committed(&g, 0, cities[HOME], &plan, &spy_item));
+}
+
+#[test]
+fn spaceport_guard_training_stands_down_when_idle_spy_or_guard_exists_or_builder_head() {
+    // An idle Spy can already take the post: do not train another.
+    let (mut g, ai, plan, cities, _) = board(&[HOME]);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    ai.claim_queue_for_spaceport_guard(&mut g, 0, &plan);
+    assert!(g.cities[&cities[HOME]].queue.is_empty());
+
+    // A Spy already at the pad covers it: stand down.
+    let (mut g, ai, plan, cities, _) = board(&[PAD]);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    ai.claim_queue_for_spaceport_guard(&mut g, 0, &plan);
+    assert!(g.cities[&cities[HOME]].queue.is_empty());
+
+    // Never displace a Builder at the head of a queue.
+    let (mut g, ai, plan, cities, _) = board(&[]);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    g.cities.get_mut(&cities[HOME]).unwrap().queue = vec![builder.clone()];
+    ai.claim_queue_for_spaceport_guard(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[HOME]].queue.first(), Some(&builder));
+}

@@ -13,22 +13,46 @@
 //! `HostMirror` that is not saved needs none of this.
 
 use super::*;
+use crate::leaders::{self, Leader};
 
 impl Game {
+    /// Both decision workers rebuild the same host board. Generating a game
+    /// first leaves the opening units' sight, travel and discoveries behind
+    /// even after erasing every tile. Start with player slots and unknown
+    /// terrain. Install its rules before any player keeps a copy of them.
+    pub(crate) fn empty_mirror(options: GameOptions) -> Game {
+        let (options, mut rules, majors, city_states) = options.roster_and_rules();
+        Rules::edit(&mut rules).enable_unknown_terrain();
+        let mut map = WorldMap::new(options.width, options.height);
+        let unknown = Name::new("unknown");
+        for tile in map.tiles.values_mut() {
+            tile.terrain = unknown;
+        }
+        let mut game = options.empty_board(rules, map, Rng::new(options.seed));
+        for civ in majors.iter().take(options.players) {
+            game.players
+                .push(Player::new(game.players.len(), civ, false));
+        }
+        for index in city_states.into_iter().take(options.city_states) {
+            let name = &game.rules.city_states.roster[index].name;
+            game.players
+                .push(Player::new(game.players.len(), name, true));
+        }
+        game.ensure_free_city_player();
+        game.loose_the_barbarians();
+        game.open_in_start_era();
+        game.maori_know_the_sea();
+        game.open_age_thresholds();
+        game.pay_start_era();
+        game.refresh_great_person_offers();
+        game
+    }
+
     /// The one real constructor. Everything the setup screen can choose lives
     /// in [`GameOptions`]; the older positional constructors delegate here.
     pub fn new_with(options: GameOptions) -> Game {
-        let mut rules =
-            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
-        let options = options.settled(&rules);
-        let majors = options.draw_the_majors(&rules);
-        if majors
-            .iter()
-            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
-        {
-            leader_roster::install_neutral_identities(Arc::make_mut(&mut rules), &majors);
-        }
-        let city_states = options.draw_the_city_states(&rules);
+        let leaders = options.leaders_by_name();
+        let (options, rules, majors, city_states) = options.roster_and_rules();
         let mut rng = Rng::new(options.seed);
         let (map, mut starts) = options.generate_the_world(&rules, &majors, &city_states, &mut rng);
         // After the world, deliberately: a ruleset with nothing on the Moon
@@ -41,6 +65,7 @@ impl Game {
         g.forest_at_start = g.forest_tiles();
         let stationed = options.players.min(starts.len());
         let (major_starts, minor_starts) = starts.split_at_mut(stationed);
+        g.name_the_leaders(leaders, &majors);
         g.seat_the_majors(&options, &majors, major_starts);
         g.seat_the_city_states(&options, &city_states, major_starts, minor_starts);
         // Rise & Fall always reserves a non-playable Free Cities seat. It is
@@ -56,12 +81,14 @@ impl Game {
         g.maori_know_the_sea();
         g.open_age_thresholds();
         g.pay_start_era();
-        let known = crate::name!("natural_history");
-        if g.players
-            .iter()
-            .any(|p| p.is_major() && p.civics.contains(&known))
-        {
-            g.lay_antiquities();
+        for civic in ["natural_history", "cultural_heritage"] {
+            let known = Name::new(civic);
+            if g.players
+                .iter()
+                .any(|p| p.is_major() && p.civics.contains(&known))
+            {
+                g.lay_antiquities_for(civic);
+            }
         }
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
@@ -78,8 +105,39 @@ impl Game {
 }
 
 impl GameOptions {
+    fn roster_and_rules(self) -> (Self, Arc<Rules>, Vec<String>, Vec<usize>) {
+        let options = self;
+        let mut rules =
+            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
+        let options = options.settled(&rules);
+        let majors = options.draw_the_majors(&rules);
+        if majors
+            .iter()
+            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+        {
+            leader_roster::install_neutral_identities(Rules::edit(&mut rules), &majors);
+        }
+        let city_states = options.draw_the_city_states(&rules);
+        (options, rules, majors, city_states)
+    }
+
+    /// The leader of each seat that [`GameOptions::civs`] gives one by name.
+    fn leaders_by_name(&self) -> Vec<(usize, &'static Leader)> {
+        let named = self.civs.iter().take(self.players).enumerate();
+        named
+            .filter_map(|(seat, civ)| Some((seat, leaders::find(civ)?)))
+            .collect()
+    }
+
     /// These options with every value brought into the range the rules have.
     fn settled(mut self, rules: &Rules) -> Self {
+        // From here on a seat has a civilization. `leaders_by_name` kept who
+        // leads it.
+        for civ in &mut self.civs {
+            if let Some(leader) = leaders::find(civ) {
+                *civ = leader.civ.to_string();
+            }
+        }
         let script = self.map_script;
         // Only an arena is handed an economy, and only a sane one. A scenario
         // is handed the one its battle was fought under, whatever was asked
@@ -101,6 +159,7 @@ impl GameOptions {
             "team assignments must be empty or contain one entry per major player"
         );
         self.leader_pool = self.leader_pool.available_or_default();
+        self.victory_conditions.diplomatic &= rules.congress_meets();
         assert!(
             rules.difficulties.contains_key(&self.difficulty),
             "unknown difficulty {}",
@@ -134,6 +193,9 @@ impl GameOptions {
             leader_roster::all()
                 .iter()
                 .filter(|record| record.available)
+                // One of Civilization VI's own is known by its rules alone: the
+                // older rule sets do not have them all.
+                .filter(|record| !leader_roster::uses_civ6_mechanics(&record.civ))
                 .map(|record| Name::new(&record.civ)),
         );
         // A scenario names both sides. Its seats are the two fleets rather
@@ -240,6 +302,7 @@ impl GameOptions {
             vision_frames: VisionFrameCache::default(),
             routing: std::cell::RefCell::new(RoutingCache::default()),
             route_scratch: std::cell::RefCell::new(RouteScratch::default()),
+            memo: QueryTables::default(),
             query_memo: QueryCache::default(),
             view_rules: Default::default(),
             attack_reach_cache: Arc::new(std::sync::Mutex::new(AttackReachCache::default())),
@@ -249,11 +312,13 @@ impl GameOptions {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            spy_menus: BTreeMap::new(),
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
+            memory_follows: false,
             rng,
             seed: self.seed,
             difficulty: self.difficulty.clone(),
@@ -325,7 +390,9 @@ impl GameOptions {
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
             antiquities: CowMap::new(),
+            past_events: CowMap::new(),
             antiquities_laid: false,
+            wrecks_laid: false,
             routes: Vec::new(),
             route_ways: Vec::new(),
             world_era: self.start_era,
@@ -335,7 +402,6 @@ impl GameOptions {
             forest_at_start: 0,
             deforestation_points: 0,
             deforestation_turns: 0,
-            meteor_strikes: 0,
             disaster_intensity: self.disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
             game_modes: self.game_modes.clone().into(),
@@ -344,6 +410,7 @@ impl GameOptions {
             droughts: Vec::new(),
             fires: Vec::new(),
             black_swans: Vec::new(),
+            lost_wonders: CowSet::new(),
             retired_great_people: CowSet::new(),
             great_person_offer_costs: CowMap::new(),
             pending_deals: Vec::new(),
@@ -368,6 +435,19 @@ impl GameOptions {
 }
 
 impl Game {
+    /// The leaders a new game was asked for. The one who plays the civilization
+    /// anyway is left out, so naming Trajan changes nothing about Rome.
+    fn name_the_leaders(&mut self, leaders: Vec<(usize, &'static Leader)>, majors: &[String]) {
+        for (seat, leader) in leaders {
+            let seated = majors.get(seat).is_some_and(|civ| civ == leader.civ);
+            if seated && leaders::who_plays(leader.civ) != Some(leader) {
+                Arc::make_mut(&mut self.observed_leader_types)
+                    .insert(seat, leader.host.to_string());
+                self.leaders_were_picked = true;
+            }
+        }
+    }
+
     /// Gives every major its seat and its start: a Settler and soldiers, or on an
     /// arena its side of the battle.
     fn seat_the_majors(&mut self, options: &GameOptions, majors: &[String], starts: &mut [Pos]) {
@@ -394,13 +474,11 @@ impl Game {
             if script.is_battlefield() {
                 self.deploy_an_arena_side(options, seat, pos);
             } else {
-                self.spawn_unit("settler", seat, pos);
-                self.place_start_soldier("warrior", seat, pos);
                 // Above Prince the AI seats open with extra soldiers, and their
                 // first cities bring extra Settlers and Builders, as the shipped
                 // `Eras.xml` bonus start table describes. An exempt seat opens
-                // like a human one: Settler and Warrior only. A seat dealt its own
-                // cheat level gets that level's units instead.
+                // like a human one. A seat dealt its own cheat level gets that
+                // level's units instead.
                 self.deal_start_units(seat, pos);
             }
             self.reveal(seat, pos, 3);
@@ -523,10 +601,7 @@ impl Game {
             // one more per difficulty step from Emperor onward. City-states do
             // not receive the major AI's Builders or Settlers from the general
             // handicap table.
-            let warriors = 2 + self.difficulty_spec().order.saturating_sub(4);
-            for _ in 0..warriors {
-                self.place_city_state_starting_unit("warrior", pid, pos);
-            }
+            self.deal_city_state_start_units(pid, pos);
             // The shipped `StartingBuildings` table grants completed Ancient
             // Walls to every city-state from Immortal upward. Which rungs and
             // which building is `difficulties.json`'s to say now, rather than
@@ -575,22 +650,27 @@ impl Game {
             .map(|row| Name::new(&row.building))
             .collect();
         for building in granted {
-            if self.cities[&cid].buildings.contains(&building) {
-                continue;
-            }
-            let outer_defense = self.rules.buildings[&building].outer_defense;
-            // Setup runs before `open_in_start_era` moves the world era, so a
-            // start-era grant is stamped with the Ancient era the shipped row
-            // itself names.
-            let era = self.world_era;
+            self.put_up_complete(cid, building);
+        }
+    }
+
+    /// `building` stands in `cid`, unless it does already.
+    pub(super) fn put_up_complete(&mut self, cid: u32, building: Name) {
+        if self.cities[&cid].buildings.contains(&building) {
+            return;
+        }
+        let outer_defense = self.rules.buildings[&building].outer_defense;
+        // Setup hands out the difficulty's before `open_in_start_era` moves the
+        // world era, so those are stamped with the Ancient era the shipped row
+        // itself names.
+        let era = self.world_era;
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.buildings.push(building);
+        city.building_eras.insert(building, era);
+        if outer_defense > 0 {
+            let pool = self.city_max_wall_hp(&self.cities[&cid]);
             let city = self.cities.get_mut(&cid).unwrap();
-            city.buildings.push(building);
-            city.building_eras.insert(building, era);
-            if outer_defense > 0 {
-                let pool = self.city_max_wall_hp(&self.cities[&cid]);
-                let city = self.cities.get_mut(&cid).unwrap();
-                city.wall_hp = (city.wall_hp + outer_defense).min(pool);
-            }
+            city.wall_hp = (city.wall_hp + outer_defense).min(pool);
         }
     }
 

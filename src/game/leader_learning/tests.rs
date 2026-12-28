@@ -115,13 +115,9 @@ fn alexanders_army_heals_in_a_wonder_city_and_never_tires() {
     assert_eq!(hp("Macedon", false), 30);
     assert_eq!(hp("Rome", true), 30);
 
-    let tired = |civ: &str| {
-        let (mut g, _) = board(civ, None);
-        g.add_war_weariness(0, 1, 900.0);
-        g.war_weariness_amenity_loss(0)
-    };
-    assert_eq!(tired("Macedon"), 0);
-    assert!(tired("Rome") > 0);
+    let tired = |civ: &str| board(civ, None).0.war_weariness_multiplier(0, false);
+    assert_eq!(tired("Macedon"), 0.0);
+    assert_eq!(tired("Rome"), 1.0);
 }
 
 #[test]

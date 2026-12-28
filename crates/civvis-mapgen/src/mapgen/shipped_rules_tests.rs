@@ -313,7 +313,7 @@ fn a_river_never_runs_against_the_way_it_set_out() {
     for seed in 0..200 {
         let mut rng = Rng::new(97_000 + seed);
         let source = hex::offset_to_axial(12 + (seed % 16) as i32, 10 + (seed % 9) as i32);
-        let start = inland_corner(&wm, source, &is_water).unwrap();
+        let start = inland_corner(&wm, source, &is_water, &mut rng).unwrap();
         let course = trace_river(&wm, start, &values, &nothing_laid, &is_water, &mut rng);
         assert!(
             course.len() >= 3,
@@ -345,4 +345,135 @@ fn a_river_never_runs_against_the_way_it_set_out() {
         walked += course.len();
     }
     assert!(walked > 2_000, "only {walked} segments walked");
+}
+
+fn sheet_of(terrain: &str) -> WorldMap {
+    let mut wm = WorldMap::new(44, 26);
+    for tile in wm.tiles.values_mut() {
+        tile.terrain = Name::new(terrain);
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    wm
+}
+
+/// `CanHaveResource`. In 650 recorded games lakes hold Fish, Crabs, Pearls,
+/// Amber and Oil and never Whales, 1,503 of 1,533 Ambers at sea have land
+/// beside them, and nothing but an Antiquity Site stands beside Torres del
+/// Paine.
+#[test]
+fn a_lake_takes_what_the_coast_takes_but_whales() {
+    let rules = Rules::embedded();
+    let at = hex::offset_to_axial(20, 12);
+    let grows =
+        |wm: &WorldMap, resource: &str| resources::can_have(wm, &rules, at, Name::new(resource));
+    let mut lake = sheet_of("grassland");
+    lake.tiles.get_mut(&at).unwrap().terrain = "lake".into();
+    for (resource, fits) in [
+        ("fish", true),
+        ("crabs", true),
+        ("pearls", true),
+        ("amber", true),
+        ("oil", true),
+        ("whales", false),
+        ("wheat", false),
+    ] {
+        assert_eq!(grows(&lake, resource), fits, "{resource} in a lake");
+    }
+    let open_sea = sheet_of("coast");
+    assert!(grows(&open_sea, "whales") && grows(&open_sea, "fish"));
+    assert!(!grows(&open_sea, "amber"), "Amber lies along a shore");
+
+    let mut land = sheet_of("grassland");
+    assert!(grows(&land, "cattle"));
+    let beside = land.neighbors(at).into_iter().next().unwrap();
+    land.tiles.get_mut(&beside).unwrap().feature = Some("torres_del_paine".into());
+    assert!(
+        !grows(&land, "cattle"),
+        "nothing grows beside Torres del Paine"
+    );
+}
+
+/// `Features.NoRiver`, by `CanHaveFeature`: in 650 recorded games none of 718
+/// Oases and 13,003 Reefs has a river on a plot beside it.
+#[test]
+fn an_oasis_keeps_a_plot_away_from_any_river() {
+    let at = hex::offset_to_axial(20, 12);
+    let mut wm = sheet_of("desert");
+    assert!(oasis_site_is_valid(&wm, at));
+    let near = wm.neighbors(at).into_iter().next().unwrap();
+    let far = wm
+        .neighbors(near)
+        .into_iter()
+        .find(|plot| wm.distance(at, *plot) == 2)
+        .unwrap();
+    wm.set_river_edge(near, far, true);
+    assert!(!wm.tiles[&at].has_river());
+    assert!(!oasis_site_is_valid(&wm, at));
+}
+
+/// The shore of a pond is not coastal land, so the pond may grow. The shore of
+/// a lake the pass has just made is.
+#[test]
+fn an_old_pond_may_grow_and_two_new_lakes_stay_apart() {
+    let pond = hex::offset_to_axial(20, 12);
+    let mut grown = 0;
+    for seed in 0..40 {
+        let mut wm = sheet_of("grassland");
+        wm.tiles.get_mut(&pond).unwrap().terrain = "coast".into();
+        let mut land: BTreeSet<Pos> = wm.tiles.keys().copied().collect();
+        land.remove(&pond);
+        add_lakes(&mut wm, &mut land, 0, &BTreeSet::new(), &mut Rng::new(seed));
+        let water = |plot: &Pos| wm.tiles[plot].terrain == "coast";
+        let shore = wm.neighbors(pond);
+        grown += usize::from(shore.iter().any(water));
+        for plot in wm.tiles.keys().filter(|plot| water(plot) && **plot != pond) {
+            let joined = wm
+                .neighbors(*plot)
+                .into_iter()
+                .filter(|beside| water(beside) && *beside != pond)
+                .count();
+            assert_eq!(joined, 0, "seed {seed}: two new lakes touch at {plot:?}");
+        }
+    }
+    // Six plots of shore at one in forty.
+    assert!((1..=16).contains(&grown), "the pond grew in {grown} of 40");
+}
+
+/// `return pFallback` hands a start over as it lies. No plot of a Tilted Axis
+/// map passes every test, so there a start keeps what grows under it.
+#[test]
+fn a_start_that_is_only_the_best_of_a_poor_region_keeps_its_resource() {
+    let rules = Rules::embedded();
+    let size = &CIV6_MAP_SIZES[2];
+    let under_starts = |script: MapScript| {
+        (0..8)
+            .flat_map(|seed| {
+                let (wm, spawns) = generate_with_script(
+                    &rules,
+                    size.width,
+                    size.height,
+                    size.default_players,
+                    size.default_city_states,
+                    size.natural_wonders,
+                    size.continents,
+                    script,
+                    MapTopology::Flat,
+                    MapPoles::default(),
+                    &mut Rng::new(52_000 + seed),
+                );
+                let majors = spawns[..size.default_players].to_vec();
+                majors
+                    .into_iter()
+                    .filter_map(move |start| wm.tiles[&start].resource)
+            })
+            .count()
+    };
+    let (tilted, continents) = (
+        under_starts(MapScript::TiltedAxis),
+        under_starts(MapScript::Continents),
+    );
+    assert!(tilted >= 2, "{tilted} of 48 Tilted Axis starts");
+    assert!(continents <= 2, "{continents} of 48 Continents starts");
 }
