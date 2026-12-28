@@ -28,6 +28,11 @@ import urllib.error
 import urllib.request
 from typing import Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
+TOOLS_DIR = pathlib.Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+from spectator_inputs import runtime_snapshot  # noqa: E402
+
 
 REPOSITORY_URL = "https://civvis.ai/github"
 # Where `beta/publish.sh` writes the viewer inside its --out directory. The
@@ -344,20 +349,7 @@ def supervisor_runtime_inputs(source: pathlib.Path) -> Tuple[str, ...]:
 
 def runtime_source_snapshot(source: pathlib.Path) -> str:
     """Hash the inputs the native supervisor uses to validate a promoted build."""
-    files: List[pathlib.Path] = []
-    for relative in supervisor_runtime_inputs(source):
-        path = source / relative
-        if path.is_file():
-            files.append(path)
-        elif path.is_dir():
-            files.extend(candidate for candidate in path.rglob("*") if candidate.is_file())
-    digest = hashlib.sha256()
-    for path in sorted(files, key=lambda candidate: candidate.relative_to(source).as_posix()):
-        relative = path.relative_to(source).as_posix().encode()
-        digest.update(len(relative).to_bytes(4, "big"))
-        digest.update(relative)
-        digest.update(path.read_bytes())
-    return digest.hexdigest()
+    return runtime_snapshot(source, supervisor_runtime_inputs(source))
 
 
 def reusable_cargo_targets(state_dir: pathlib.Path) -> Tuple[pathlib.Path, pathlib.Path]:
