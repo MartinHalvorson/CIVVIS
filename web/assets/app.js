@@ -8458,7 +8458,9 @@ setInterval(followLiveServer, FOLLOW_POLL_MS);
 // and the moment a viewer is most likely to be looking at it.
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) followLiveServer();
+  else keepUnitOrders(); // a phone may never come back to it
 });
+window.addEventListener("pagehide", keepUnitOrders);
 // Max Speed is a whole-turn budget shown as a cap: in turns/s down to one a
 // second and in s/turn below it, where a rate is a fraction nobody reads at a
 // glance (operator 12-22: Max default, then 10, 5, 2, 1 turns/s and 2, 5,
@@ -9597,7 +9599,7 @@ function finishTurnPicture(st, newWorld) {
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
-    unitOrders.clear(); cityQueues.clear(); noticeLog = []; noticeDismissed.clear();
+    cityQueues.clear(); noticeLog = []; noticeDismissed.clear();
     loopTurn = null; noticeSeenTurn = 0; eventsHeard.clear();
   }
   openTurnIfNew();
@@ -37671,6 +37673,26 @@ window.addEventListener("blur", () => { hideTileTip(true); hideForecast(); hideR
 // "sleep until something changes" are the client's own, so they live here and
 // never pretend to be engine state.
 const unitOrders = new Map(); // unit id -> {order:"skip"|"sleep", turn}
+const UNIT_ORDERS_KEY = "civvis-unit-orders-v1";
+// Kept as the page goes, and taken back by the same turn of the same game: a
+// reload woke every sleeper and forgot every journey (2026-12-27). Not by
+// another turn of it, where the units an earlier save holds would walk off.
+function keepUnitOrders() {
+  if (!state || SPEC) return;
+  try {
+    const kept = JSON.parse(localStorage.getItem(UNIT_ORDERS_KEY) || "null");
+    if (!unitOrders.size && kept?.seed !== state.seed) return; // a new world looked at
+    localStorage.setItem(UNIT_ORDERS_KEY, JSON.stringify({seed: state.seed, turn: state.turn, orders: [...unitOrders]}));
+  } catch (_) {}
+}
+function restoreUnitOrders() {
+  unitOrders.clear(); // the last world's, and its ids mean other units here
+  try {
+    const kept = JSON.parse(localStorage.getItem(UNIT_ORDERS_KEY) || "null");
+    if (kept?.seed !== state.seed || kept.turn !== state.turn) return;
+    for (const [id, held] of kept.orders) unitOrders.set(id, held);
+  } catch (_) {}
+}
 let loopTurn = null;          // the turn the loop last opened on
 let noticeLog = [];           // event-derived notifications, newest last
 let noticeDismissed = new Set();
@@ -37795,7 +37817,7 @@ let unitOrdered = null;
 // True when the camera is to go to the unit chosen.
 function handTurnOn(newWorld) {
   if (SPEC) return false;
-  if (newWorld) unitOrders.clear(); // the last world's, and its ids mean other units here
+  if (newWorld) restoreUnitOrders();
   wakeSleepers();
   const spent = unitOrdered !== null && !gameFinished(state) &&
     (!sel || sel.id !== unitOrdered || !unitNeedsOrders(sel));

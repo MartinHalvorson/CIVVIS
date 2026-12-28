@@ -2242,6 +2242,93 @@ fn a_castaway_with_no_upgrade_waiting_still_comes_ashore() {
     );
 }
 
+#[test]
+fn peacetime_dry_land_keeps_patrol_dry_and_recalls_non_recon_castaways() {
+    // Part 1: homeland patrol never steps off dry land into coastal water.
+    let mut g = Game::new_full(2, 20, 14, 71_311, 100, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("coast");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.wonder = None;
+    }
+    grant_tech_with_prerequisites(&mut g, 0, "shipbuilding");
+    // Two dry islands of owned land separated by one coast tile (6, 6):
+    // without dry-patrol guard, patrolling from (5, 6) to (7, 6) embarks onto (6, 6).
+    let start = crate::hex::offset_to_axial(5, 6);
+    let post = crate::hex::offset_to_axial(7, 6);
+    for pos in [start, post] {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("plains");
+    }
+    let cid = g.found_city_for(0, start, None);
+    g.map.tiles.get_mut(&post).unwrap().owner_city = Some(cid);
+    g.cities.get_mut(&cid).unwrap().owned_tiles.push(post);
+    g.board_written();
+
+    let mut dry_g = g.clone();
+    let dry_unit = dry_g.spawn_test_unit("crossbowman", 0, start);
+    let mut dry_ai = BasicAi::new();
+    let dry_moved = dry_ai.patrol_step_with_dry_land(&mut dry_g, 0, dry_unit, true);
+    assert!(
+        !dry_moved && !dry_g.is_embarked(&dry_g.units[&dry_unit]),
+        "keep_land_dry must not embark a patrolling Crossbowman into coastal water"
+    );
+
+    let mut legacy_g = g;
+    let legacy_unit = legacy_g.spawn_test_unit("crossbowman", 0, start);
+    let mut legacy_ai = BasicAi::new();
+    let legacy_moved = legacy_ai.patrol_step_with_dry_land(&mut legacy_g, 0, legacy_unit, false);
+    assert!(
+        legacy_moved && legacy_g.is_embarked(&legacy_g.units[&legacy_unit]),
+        "legacy/frozen patrol keeps historical route_step behavior"
+    );
+
+    // Part 2: idle non-Recon castaway comes ashore under keep_land_dry even with
+    // `come_ashore == false`, while legacy keeps it at sea.
+    let (mut sea_g, source, _target) = island_colony_game(1);
+    grant_tech_with_prerequisites(&mut sea_g, 0, "shipbuilding");
+    sea_g.players[0].gold = 0.0;
+    let at_sea = sea_g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| sea_g.rules.is_water(&sea_g.map.tiles[pos]))
+        .filter(|pos| sea_g.wdist(*pos, source) >= 3)
+        .min_by_key(|pos| (sea_g.wdist(*pos, source), *pos))
+        .expect("colony sits in an ocean");
+    let castaway = sea_g.spawn_test_unit("crossbowman", 0, at_sea);
+    let legacy_castaway = sea_g.spawn_test_unit("crossbowman", 0, at_sea);
+    let mut live_ai = BasicAi::new();
+    let mut frozen_ai = BasicAi::new();
+    for _ in 0..12 {
+        sea_g.turn += 1;
+        for uid in [castaway, legacy_castaway] {
+            let unit = sea_g.units.get_mut(&uid).expect("unit alive");
+            unit.moves_left = 2.0;
+            unit.moved = false;
+            unit.acted = false;
+            unit.fortified = false;
+        }
+        live_ai.peacetime_step_with_dry_land(&mut sea_g, 0, castaway, false, true);
+        frozen_ai.peacetime_step_with_dry_land(&mut sea_g, 0, legacy_castaway, false, false);
+    }
+    assert!(
+        !sea_g.is_embarked(&sea_g.units[&castaway]),
+        "keep_land_dry brings an idle non-Recon combat castaway ashore"
+    );
+    assert!(
+        sea_g.is_embarked(&sea_g.units[&legacy_castaway]),
+        "legacy/frozen peacetime keeps historical castaway behavior"
+    );
+}
+
 /// The standing-army target used to count heads, so a single Warrior that
 /// outlived its era filled a city's whole military allowance and the
 /// empire stopped building anything better. Weighting each unit by the

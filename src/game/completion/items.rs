@@ -261,6 +261,10 @@ impl Game {
         self.note_district_completed_moments(pid, &district, pos);
         let family = self.district_family(district);
         self.quest_is_met(pid, "zone_district_type", family.as_str());
+        if family == crate::name!("holy_site") {
+            let kept = &mut self.cities.get_mut(&cid).unwrap().keepsakes;
+            kept.holy_site_came_later = i16::from(kept.came_following.is_some());
+        }
         self.launch_from_dockyard(pid, &district, pos);
         if self.district_has_defenses(district) {
             let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
@@ -411,6 +415,8 @@ impl Game {
             // `Game::terrestrial_laser_stations_in`.
             if project == "terrestrial_laser_station" {
                 bump(&mut self.players[pid], &terrestrial_laser_key(cid));
+            } else if project == "lagrange_laser_station" {
+                bump(&mut self.players[pid], &lagrange_laser_key(cid));
             }
         } else {
             let player = &mut self.players[pid];

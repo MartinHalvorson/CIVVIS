@@ -78,6 +78,7 @@ impl Game {
         if !self.cities.values().any(|city| !city.pressure.is_empty()) {
             return;
         }
+        self.wake_beliefs();
         if let Some(religion) = self.players[pid].religion.clone() {
             let cities: Vec<u32> = self.cities.keys().copied().collect();
             // Exodus of the Evangelists pays for the first time each city takes

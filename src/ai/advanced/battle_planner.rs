@@ -5696,27 +5696,33 @@ impl AdvancedAi {
             .into_iter()
             .filter(|tile| *tile == slot || !reserved.contains(tile))
             .collect();
+        let stay_dry = self.plays_planning_rules()
+            && !g.is_embarked(unit)
+            && g.rules.units[unit.kind].domain.as_deref() != Some("sea")
+            && g.same_dry_landmass(unit.pos, slot);
         let roll = self.slots_survive_the_roll;
-        let mut keyed: Vec<(bool, bool, i32, Pos)> = free
+        let mut keyed: Vec<(bool, bool, bool, i32, Pos)> = free
             .iter()
             .map(|tile| {
                 let removed = roll && field.upper_danger(*tile, uid) >= hp;
                 let lethal = field.danger(*tile, uid) >= hp;
-                (removed, lethal, g.wdist(*tile, slot), *tile)
+                let embarks = stay_dry && g.map.get(*tile).is_some_and(|t| g.rules.is_water(t));
+                (removed, lethal, embarks, g.wdist(*tile, slot), *tile)
             })
             .collect();
         keyed.sort_unstable();
         let here_removed = roll && field.upper_danger(unit.pos, uid) >= hp;
         let here_lethal = field.danger(unit.pos, uid) >= hp;
-        let unbounded = keyed.first().map(|(_, _, _, tile)| *tile);
+        let unbounded = keyed.first().map(|(_, _, _, _, tile)| *tile);
         let bounded = keyed
             .iter()
-            .find(|(removed, lethal, _, tile)| {
+            .find(|(removed, lethal, embarks, _, tile)| {
                 pace_floor.is_none_or(|floor| g.wdist(*tile, target) >= floor)
                     && (!*removed || here_removed)
                     && (!*lethal || here_lethal)
+                    && (!*embarks || here_removed || here_lethal)
             })
-            .map(|(_, _, _, tile)| *tile);
+            .map(|(_, _, _, _, tile)| *tile);
         match bounded {
             Some(tile) => (tile, unbounded != Some(tile)),
             None => (unit.pos, unbounded.is_some_and(|tile| tile != unit.pos)),

@@ -3531,6 +3531,18 @@
     #winner .winner-content:has(> .game-stats) > .winner-mark { display: none; }
     #winner .winner-content:has(> .game-stats) > .winner-title { font-size: 22px; }
   }
+  /* A phone has no room for the charts under all the rest. Two answers stay,
+     the others are back with Hide charts, and the card slides under charts
+     tall enough to read. */
+  @media (max-width: 640px), (max-height: 480px) {
+    #winner:has(.game-stats) { height: auto; max-height: calc(100% - 12px); padding: 12px 12px 14px; overflow-y: auto; }
+    #winner:has(.game-stats) .winner-content { height: auto; }
+    #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) > .winner-playon:not(#finale-charts) { display: none; }
+    #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) .winner-again { padding-inline: 6px; font-size: 14px; }
+    #winner .game-stats-grid { flex: none; grid-template-rows: none; gap: 8px; }
+    #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
+  }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
     min-height: 0; margin-top: 10px; padding-top: 8px; border-top: 1px solid #d7b66a33;
@@ -7075,7 +7087,7 @@
     background: #0c1a16; border: 1px solid #2b4138; border-radius: 7px; }
   .fd-step:hover, .fd-step:focus-visible { border-color: var(--gold); outline: none; }
   .fd-step.on { color: #1a1407; background: var(--gold-bright); border-color: var(--gold-bright); font-weight: 700; }
-  #fd-difficulty-note { min-height: 1.3em; font-size: 13px; letter-spacing: 0; text-transform: none; color: #cfdad5; }
+  :is(#fd-difficulty-note, #fd-rivals-note) { min-height: 1.3em; font-size: 13px; letter-spacing: 0; text-transform: none; color: #cfdad5; }
   .fd-create-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
   .fd-link { background: none; border: 0; color: #a9bbb4; cursor: pointer; text-decoration: underline; padding: 8px; }
   .fd-link:hover, .fd-link:focus-visible { color: var(--gold-bright); outline: none; }
@@ -7543,6 +7555,10 @@
         <div class="fd-field"><span>Difficulty</span>
           <div id="fd-difficulty" role="radiogroup" aria-label="Difficulty"></div>
           <div id="fd-difficulty-note"></div>
+        </div>
+        <div class="fd-field"><label for="fd-rivals">Rival Civ AI Agent</label>
+          <select id="fd-rivals"></select>
+          <div id="fd-rivals-note" aria-live="polite"></div>
         </div>
         <label class="fd-field">Map<select id="fd-map"></select></label>
         <label class="fd-field">World size<select id="fd-size"></select></label>

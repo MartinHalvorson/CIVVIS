@@ -5107,6 +5107,81 @@ before and the turn after our seat gained or lost the city-state.
   nothing and 2 another sum; of the 160 that had, 154 paid nothing. Without Fez, 362 of 364
   paid nothing.
 
+## A taken city waits for its religion's beliefs (2026-12-27)
+
+A follower belief works in every city that follows the religion, but in a city that has
+just changed hands it does nothing at first. Boston came back to its founder following a
+Catholicism with Choral Music, was given a Shrine, and had none of its 2 Culture for the
+22 turns until it was lost again (`civvis-t12-20261216T152740Z`).
+
+The library counts a city's followers anew (`0x32db3c`) and says so to the rest of the game
+only when most of them follow another religion than before, or when the number that follow
+that one is different. A belief asks which cities follow it when it hears that. A city that
+changes hands brings its followers along, so nothing is said.
+
+Three beliefs show on the city screen. In 990 logged games, the turns of cities that came
+to the player from somebody else, with the Holy Site and its buildings whole:
+
+| Belief | Before any such change | After it |
+|---|---|---|
+| Choral Music, a Shrine's Culture | paid on 0 of 15 turns | 202 of 202 |
+| Feed the World, a Shrine's Food | 4 of 38 | 204 of 204 |
+| Work Ethic, a Holy Site's Production | 10 of 168 | 2,830 of 2,844 |
+
+The 14 paid too soon are Qaraqorum and Niani, whose followers may have changed and changed
+back between two rows of the log. The 14 unpaid are all Arkhangelsk and not explained.
+
+- **It is the religion's own followers that count.** La Venta grew by a Zoroastrian and its
+  Buddhist Shrine still gave no Food. It did from the turn an eleventh Buddhist became
+  twelve.
+- **A Holy Site finished in the meantime has its Work Ethic at once.** Caracas, Rapa Nui
+  and Yaroslavl show it.
+- **A pantheon does not wait.** Taken cities show the 10% growth of Fertility Rites within
+  their first two turns.
+- **A city its player founded does not wait.** A change of its majority switches the
+  beliefs the same turn, as CIVVIS has always had it.
+
+`src/game/waiting_beliefs.rs` keeps what a city followed on the day it came.
+
+- 🟡 **By the same rows, not measured:** the other follower beliefs and Holy Waters. Warrior
+  Monks do not wait: that belief is given to the player, not to the city.
+- 🟡 **Not measured:** what India's cities have from religions that are not their majority.
+  Those beliefs do not wait here.
+- 🟡 **The live board does not know when a city came**, so it still expects the beliefs in
+  it at once.
+
+## A card in place when a city is taken (2026-12-27)
+
+Rationalism, Free Market, Grand Opera and Simultaneum add half to what the buildings of
+one district pay where the district earns 4 from its neighbours, and half more in a city of
+15 people. When a city comes to a player who has such a card in place, and its district
+already earns enough, the game adds that half, forgets it, and takes it away all the same
+when the card goes. The city is short of it for as long as they hold it, with the card and
+without.
+
+Dundee fell while Simultaneum was in place. From then on its Shrine paid 2 Faith with the
+card and 1 without it, where `Buildings` gives it 2. Geneva, taken under Rationalism,
+had a Library at 2 and 1 Science. When it had grown to 15 people it paid 3 with the card:
+those count as anywhere.
+
+All logged games of 90 turns or more, buildings in cities taken from somebody else, read on
+turns **without** the card and held against those of cities the player founded (a building
+counts by most of its turns; Markets are left out, as none was taken under Free Market while
+its district earned 4):
+
+| When the city came | Half of its own yield short | The same |
+|---|---|---|
+| The card in place, the district earning 4 | 31 | 1 |
+| The card in place, the district earning less | 0 | 349 |
+| No card in place, the district earning 4 | 1 | 174 |
+| No card in place, the district earning less | 2 | 2,597 |
+
+In the library the effect writes the half into a table of the city, one entry a building
+(`0xd29c58`, city `+0xca8`). We paid such a city in full.
+
+🟡 The board read from a live game does not know which cards were in place when a city
+came.
+
 ## Which religion is a player's (2026-12-26)
 
 The game has two: the one a player founded, and the one more than half its cities
@@ -10815,6 +10890,14 @@ the same 🟡, and strategic resources paid into an unfinished unit are assumed 
 board read from a live game does not say how many tiles a city has taken since it came, so
 one that somebody else founded counts none there, and a city of ours lost and taken back is
 still thought to have what our Great People left 🟡.
+
+**The space race.** One handler attaches the effects of every finished project to the city that
+finished it (`d9ae20`), so the light year a turn of the launch, of a Lagrange station and of a
+Terrestrial one is gone with that city, and its new owner gets none. #11229 saw it for the
+launch in `rhai5-ffa-20261227T061532Z` (1 a turn, then 0 from the turn after the city fell).
+CIVVIS kept the Lagrange stations' for good, and gave the other two back to whoever retook the
+city. 🟡 No log shows a Lagrange station's city falling, nor a launch city retaken: both rest
+on the code.
 
 ## What a city keeps when it changes hands (2026-12-25)
 
