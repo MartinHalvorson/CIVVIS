@@ -141,15 +141,17 @@ class EventTests(unittest.TestCase):
         cpl_events.governors(self.game, self.capitals)
         self.assertEqual(self.game.incomplete, {"Governors.csv", "Game_TradeManager.csv"})
 
-    def transfer_record(self, omit=(), extra=(), replace=None):
+    def transfer_record(self, omit=(), extra=(), replace=None, removals=(), watched=None):
         lines = []
         for turn in range(2, 6):
             held = ",".join(f"{minor}={i + 8}" for i, minor in enumerate(self.minors))
             if turn == 4 and replace:
                 held = held.replace(f"{MINOR}=8", f"{MINOR}={replace}")
             if turn not in omit:
-                lines.append(f"CPLWATCH {turn} 3 0")
+                count = sum(t < turn for t, _ in removals) if watched is None else watched
+                lines.append(f"CPLWATCH {turn} 3 {count}")
             lines.extend((self.lead(turn, "none"), f"CPLHOLD {turn} {held}", f"CPLFUNDS {turn} 8 8"))
+            lines.extend(f"CPLCITY {turn} {row}" for t, row in removals if turn == t)
         self.record("Automation.log", lines + list(extra))
         self.record("City_BuildQueue.csv", ["Game Turn, City, Production Added"])
         self.record("Governors.csv", ["Turn, EventType, GovernorName, Owner, City"])
@@ -157,6 +159,24 @@ class EventTests(unittest.TestCase):
         self.game = cpl_conduct.Review(self.path)
         self.game.cities({"minors": ",".join(f"{name}@{i}:4" for i, name in enumerate(self.minors))}, 5)
         return self.game
+
+    def test_major_removals_need_intact_minors_inside_and_around_every_event(self):
+        snapshot = ",".join(f"{minor}={i + 8}" for i, minor in enumerate(self.minors))
+        event = f"removed 4 524295 {snapshot}"
+        result = self.transfer_record(removals=[(3, event), (3, event.replace("524295", "524296"))])
+        self.assertFalse(result.incomplete)
+        self.assertEqual(result.counts["verified_major_removals"], 2)
+        self.assertEqual(result.counts["verified_turns_without_city_state_transfers"], 4)
+        self.assertNotIn("verified_turns_without_transfers", result.counts)
+        for changed in (event.replace("removed", "transfer"), event.replace("removed", "liberated"),
+                        event.replace("4 524295", "8 524295"), event.replace("4 524295", "14 524295"),
+                        event.replace("=8,", "=9,"), event.replace("=8,", "=4,"), event + ",EXTRA",
+                        event.rsplit(",", 1)[0], "removed 4 524295", "removed 8 524295"):
+            with self.subTest(event=changed):
+                self.assertIn("Cultural_Identity.csv", self.transfer_record(removals=[(3, changed)]).incomplete)
+        for options in ({"replace": "9"}, {"omit": [2]}, {"watched": 0}, {"watched": 1}):
+            self.assertIn("Cultural_Identity.csv", self.transfer_record(removals=[(3, event)], **options).incomplete)
+        self.assertIn("Cultural_Identity.csv", self.transfer_record(removals=[(5, event)]).incomplete)
 
     def test_no_transfer_log_requires_positive_coverage_of_all_twelve_holders(self):
         result = self.transfer_record()
