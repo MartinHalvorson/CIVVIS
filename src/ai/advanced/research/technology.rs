@@ -360,9 +360,17 @@ impl AdvancedAi {
             })
             .flatten();
         let wartime_defense_lifeline = self.wartime_defense_lifeline_goal(g, pid, plan);
+        let wartime_recovery = self.plays_planning_rules()
+            && plan.strategy == GrandStrategy::Recovery
+            && g.at_war_with_a_major(pid);
         let production = self
             .production_first_tech_goal(g, pid)
-            .or_else(|| self.named_production_technology_goal(g, pid, plan));
+            .or_else(|| self.named_production_technology_goal(g, pid, plan))
+            .filter(|tech| {
+                !wartime_recovery
+                    || *tech != crate::name!("industrialization")
+                    || g.available_techs(pid).contains(tech)
+            });
         let domination_campus = self.domination_campus_unlock_goal(g, pid);
         let domination_education = self.domination_education_goal(g, pid);
         let education_before_modernization = Self::domination_education_ahead_of_modernization(
@@ -1476,8 +1484,14 @@ impl AdvancedAi {
             return Some("machinery");
         }
         // 3. `Ballistics` (Field Cannons, 60 CS, zero strategic resources).
+        // `ballistics` requires `metal_casting` (not `machinery`), so a seat
+        // that already reached `metal_casting` or lifted city strike >= 40 via
+        // Knights/Trebuchets/Bombards must still be allowed to climb into
+        // Field Cannons and Urban Defenses (`steel`).
         let ballistics = crate::name!("ballistics");
-        if known.contains(&machinery)
+        if (known.contains(&machinery)
+            || known.contains(&crate::name!("metal_casting"))
+            || Self::city_lift_basis(g, pid).1 >= 40.0)
             && !known.contains(&ballistics)
             && Self::city_lift_basis(g, pid).1 < 60.0
             && (g.world_era >= 4 || visible_enemy_cs >= 45.0)
@@ -1627,6 +1641,81 @@ mod culture_tourism_tests {
         assert_ne!(
             ai.technology_to_research(&g, 0, &threatened),
             Some(crate::name!("flight"))
+        );
+    }
+
+    #[test]
+    fn wartime_recovery_prefers_walls_and_ballistics_over_naval_and_multi_step_industrialization() {
+        let mut g = Game::new_full(2, 32, 20, 818_421, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        g.barb_naval_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+        }
+        let home = g.found_city_for(0, (6, 10), None);
+        let enemy = g.found_city_for(1, (14, 10), None);
+        g.cities.get_mut(&home).unwrap().pop = 12;
+        g.cities
+            .get_mut(&home)
+            .unwrap()
+            .buildings
+            .extend([crate::name!("walls"), crate::name!("medieval_walls")]);
+        g.players[0].explored.insert(g.cities[&enemy].pos);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.turn = 180;
+        g.world_era = 4;
+        for dx in 0..4 {
+            g.spawn_test_unit("musketman", 1, (12 + dx, 10));
+        }
+
+        // 1. In wartime Recovery with Medieval Walls, Siege Tactics outranks
+        // Celestial Navigation in `tech_value`, whereas frozen rivals keep the
+        // legacy score.
+        let ai = AdvancedAi::new();
+        let mut frozen = AdvancedAi::new();
+        frozen.set_rival_rules_frozen();
+        let live_walls = ai.tech_value(&g, 0, "siege_tactics", GrandStrategy::Recovery);
+        let live_nav = ai.tech_value(&g, 0, "celestial_navigation", GrandStrategy::Recovery);
+        assert!(
+            live_walls > live_nav + 100.0,
+            "wartime Recovery must value Siege Tactics over Celestial Navigation: {live_walls:.1} vs {live_nav:.1}"
+        );
+        let frozen_walls = frozen.tech_value(&g, 0, "siege_tactics", GrandStrategy::Recovery);
+        assert!(
+            frozen_walls + 100.0 < live_walls,
+            "frozen rivals keep legacy wall tech valuation: {frozen_walls:.1} vs {live_walls:.1}"
+        );
+
+        // 2. `wartime_defense_lifeline_goal` requests Ballistics once
+        // Metal Casting is known even if Machinery was skipped.
+        g.players[0].techs.extend(
+            g.rules.tech_ancestors["metal_casting"]
+                .iter()
+                .map(|t| Name::new(t)),
+        );
+        g.players[0].techs.insert(crate::name!("metal_casting"));
+        g.players[0].techs.remove(&crate::name!("machinery"));
+        g.cities.get_mut(&home).unwrap().pop = 60;
+        let recovery = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: Some(home),
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        assert_eq!(
+            ai.wartime_defense_lifeline_goal(&g, 0, &recovery),
+            Some("ballistics"),
+            "Metal Casting without Machinery must still climb to Ballistics under outmatched home war"
         );
     }
 }

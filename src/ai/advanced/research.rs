@@ -973,6 +973,9 @@ impl AdvancedAi {
         // boost in hand and nothing otherwise, exactly as before. See
         // `advanced/boost_research.rs`.
         let mut value = self.boost_research_value(g, pid, tech, true);
+        let wartime_recovery = self.plays_planning_rules()
+            && strategy == GrandStrategy::Recovery
+            && g.at_war_with_a_major(pid);
         for (name, unit) in &g.rules.units {
             if unit.tech.as_deref() == Some(tech)
                 && unit
@@ -981,8 +984,14 @@ impl AdvancedAi {
                     .is_none_or(|c| c == &g.players[pid].civ)
             {
                 let power = unit.strength.max(unit.ranged_attack_strength());
+                let wartime_defender = wartime_recovery
+                    && !unit.siege
+                    && unit.promotion_class != "recon"
+                    && !matches!(unit.domain.as_deref(), Some("sea" | "air"));
                 value += if strategy == GrandStrategy::Conquest {
                     power * 3.2
+                } else if wartime_defender {
+                    power * 2.6
                 } else {
                     power * 1.1
                 };
@@ -1033,12 +1042,44 @@ impl AdvancedAi {
         // it: at the ceiling this is worth about as much as an embarkation
         // prerequisite, which is the largest bonus already in this function.
         value += (stranded
-            * if strategy == GrandStrategy::Conquest {
+            * if strategy == GrandStrategy::Conquest || wartime_recovery {
                 2.4
             } else {
                 1.4
             })
         .min(150.0);
+        if wartime_recovery && !g.players[pid].techs.contains(&crate::name!("steel")) {
+            let cities = g.player_city_ids(pid);
+            let needs_wall_tier = match tech {
+                "steel" => cities.iter().any(|cid| {
+                    !g.cities[cid]
+                        .buildings
+                        .contains(&crate::name!("renaissance_walls"))
+                }),
+                "masonry" => cities
+                    .iter()
+                    .any(|cid| g.city_max_wall_hp(&g.cities[cid]) == 0),
+                "castles" => cities.iter().any(|cid| {
+                    let c = &g.cities[cid];
+                    c.buildings.contains(&crate::name!("walls"))
+                        && !c.buildings.contains(&crate::name!("medieval_walls"))
+                        && !c.buildings.contains(&crate::name!("renaissance_walls"))
+                }),
+                "siege_tactics" => cities.iter().any(|cid| {
+                    let c = &g.cities[cid];
+                    c.buildings.contains(&crate::name!("medieval_walls"))
+                        && !c.buildings.contains(&crate::name!("renaissance_walls"))
+                }),
+                _ => false,
+            };
+            if needs_wall_tier {
+                value += match tech {
+                    "steel" => 280.0,
+                    "masonry" => 220.0,
+                    _ => 180.0,
+                };
+            }
+        }
         for building in g
             .rules
             .buildings
@@ -1098,23 +1139,25 @@ impl AdvancedAi {
         // shooter, and every node on the way, while the empire lacks it.
         // Zero with the gene off.
         value += self.early_archers_research_value(g, pid, tech);
-        if let Some(goal) = BasicAi::water_research_goal(g, pid) {
-            if self.tech_leads_to(g, tech, goal)
-                && !self.native_duel_navigation_is_optional(g, pid, goal)
-            {
-                // Embarkation and ocean access change which parts of the map
-                // are strategically reachable, so their prerequisites must
-                // compete with ordinary yield unlocks rather than wait for a
-                // naval unit to happen to win a generic score comparison.
-                value += match goal {
-                    "sailing" => 190.0,
-                    "shipbuilding" => 230.0,
-                    "celestial_navigation" => 150.0,
-                    "cartography" => 210.0,
-                    "square_rigging" | "steam_power" | "refining" | "electricity"
-                    | "combined_arms" | "lasers" | "telecommunications" => 185.0,
-                    _ => 0.0,
-                };
+        if !wartime_recovery {
+            if let Some(goal) = BasicAi::water_research_goal(g, pid) {
+                if self.tech_leads_to(g, tech, goal)
+                    && !self.native_duel_navigation_is_optional(g, pid, goal)
+                {
+                    // Embarkation and ocean access change which parts of the map
+                    // are strategically reachable, so their prerequisites must
+                    // compete with ordinary yield unlocks rather than wait for a
+                    // naval unit to happen to win a generic score comparison.
+                    value += match goal {
+                        "sailing" => 190.0,
+                        "shipbuilding" => 230.0,
+                        "celestial_navigation" => 150.0,
+                        "cartography" => 210.0,
+                        "square_rigging" | "steam_power" | "refining" | "electricity"
+                        | "combined_arms" | "lasers" | "telecommunications" => 185.0,
+                        _ => 0.0,
+                    };
+                }
             }
         }
         if (strategy == GrandStrategy::Science && self.phase_specialization_active(g))
