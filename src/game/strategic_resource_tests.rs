@@ -50,6 +50,30 @@ fn set_resource_tile(
 }
 
 #[test]
+fn a_planning_pass_keeps_income_by_empire_and_resource_until_the_board_changes() {
+    let mut game = strategic_game();
+    let tile = resource_tile(&game, 0);
+    set_resource_tile(&mut game, tile, "oil", "offshore_oil_rig", false);
+    let key = (0, crate::name!("oil"));
+    assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
+    assert!(!game.memo.strategic_income.is_open());
+    {
+        let _pass = game.query_memo();
+        assert_eq!(game.memo.strategic_income.get(&key), None);
+        assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
+        assert_eq!(game.memo.strategic_income.get(&key), Some(3.0));
+        assert_eq!(game.strategic_resource_rate(0, "coal"), 0.0);
+        assert_eq!(game.strategic_resource_rate(1, "oil"), 0.0);
+        assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
+        assert!(!game.clone().memo.strategic_income.is_open());
+    }
+    game.map.tiles.get_mut(&tile).unwrap().pillaged = true;
+    let _next = game.query_memo();
+    assert_eq!(game.memo.strategic_income.get(&key), None);
+    assert_eq!(game.strategic_resource_rate(0, "oil"), 0.0);
+}
+
+#[test]
 fn improved_sources_use_gathering_storm_rates_and_buildings_raise_capacity() {
     let mut game = strategic_game();
     let tile = resource_tile(&game, 0);

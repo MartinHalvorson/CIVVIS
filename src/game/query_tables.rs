@@ -172,6 +172,9 @@ pub(crate) struct QueryTables {
     /// Each player's worked and idle tiles that a production improvement fits
     /// (`BasicAi::production_tile_backlog`), traced like `worked_backlog`.
     pub(in crate::game) production_backlog: Table<usize, (usize, usize)>,
+    /// A read-only pass can price several units against the same deposits.
+    /// A new deck, governor or improvement can change the rate.
+    pub(in crate::game) strategic_income: Table<(usize, Name), f64>,
     /// By the mover's owner and how it treats borders: whose land it may enter.
     pub(in crate::game) unit_territory_access: Table<(usize, u8), Arc<Vec<bool>>>,
     /// How each empire's luxuries are split between its cities.
@@ -300,6 +303,7 @@ impl QueryTables {
             purchase_price: ALL,
             worked_backlog: ALL,
             production_backlog: ALL,
+            strategic_income: ALL,
             unit_territory_access: MOVEMENT,
             lux_alloc: CITY | NEXT_CITY | LIKE_DECK,
             lux_names: CITY | NEXT_CITY | ANY_DECK,

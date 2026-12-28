@@ -236,7 +236,10 @@ impl Game {
     }
 
     pub(super) fn modeled_strategic_resource_rate(&self, pid: usize, res: &str) -> f64 {
-        self.modeled_strategic_resource_rate_uncached(pid, res)
+        let resource = StrategicNames::get().resource_name(res);
+        self.memo.strategic_income.remembered((pid, resource), || {
+            self.modeled_strategic_resource_rate_uncached(pid, resource)
+        })
     }
 
     /// What the Grand Bazaar adds to each source in its city: 1 for every
@@ -264,9 +267,8 @@ impl Game {
         }
     }
 
-    fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
+    fn modeled_strategic_resource_rate_uncached(&self, pid: usize, resource: Name) -> f64 {
         let names = StrategicNames::get();
-        let resource = names.resource_name(res);
         let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
             return 0.0;
         };
