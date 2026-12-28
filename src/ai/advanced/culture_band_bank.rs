@@ -497,8 +497,8 @@ mod tests {
     #[test]
     fn founder_religious_defense_and_secondary_spending_keep_faith_for_bands() {
         let mut g = Game::new_full(4, 30, 20, 79_208, 250, 0, false);
-        g.current = 0;
         for pid in 0..4 {
+            g.current = pid;
             let settler = g
                 .player_unit_ids(pid)
                 .into_iter()
@@ -506,6 +506,7 @@ mod tests {
                 .unwrap();
             g.apply(pid, &Action::FoundCity { unit: settler }).unwrap();
         }
+        g.current = 0;
         g.turn = 140;
         g.players[0].religion = Some("catholicism".into());
         g.players[1].religion = Some("buddhism".into());
