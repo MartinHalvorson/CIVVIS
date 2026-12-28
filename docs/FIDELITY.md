@@ -15358,3 +15358,24 @@ once for a tile and strikes every unit there that it is about.
   district on the tile has any (`648884`, `648690`), not which one it is.
 - 🟢 The damage is the lower bound plus a roll of the difference, so the upper bound itself
   never comes up. Fires had this already.
+
+## A city-state's luxuries count for a Monopoly as they lie (2026-12-27)
+
+In the Monopolies and Corporations mode an empire's copies of a luxury are its own and those
+of the city-states it is Suzerain of. The library counts the two differently (`1c5030`):
+
+| whose land | a copy counts when | library |
+|---|---|---|
+| the empire's | it is seen and worked: a finished district or City Center on it, or an improvement for it that is not pillaged | `306ae0`, `306c70` |
+| its city-states' | the city-state or its Suzerain sees it | `307580`, `307e30` |
+
+CIVVIS asked for the improvement in both, so a Suzerain was short of every luxury its
+city-states had not worked yet. Every luxury is seen from the first turn, so a city-state's
+copies all count now. The same count tells who controls no copy, for the Tourism.
+
+- 🟡 A visitor reported that the Suzerain needs a copy of its own first. The library's count
+  asks nothing of the kind. The report screen
+  (`GlobalResourcePopup_KublaiKhanVietnam_MODE.lua`) lists a luxury only for a player who has
+  one to trade, and that may be what was seen.
+- 🟡 The land an Industry and a Corporation ask for is still counted worked, a city-state's
+  too (`controlled_resource_count`). The library's check of it has not been read.
