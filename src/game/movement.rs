@@ -1098,6 +1098,8 @@ struct MovementNames {
     maryannu_chariot_archer: Name,
     viking_longship: Name,
     malon_raider: Name,
+    oromo_cavalry: Name,
+    barbary_corsair: Name,
     voi_chien: Name,
     berserker: Name,
     settler: Name,
@@ -1141,6 +1143,8 @@ fn movement_names() -> &'static MovementNames {
         maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
         viking_longship: Name::new("viking_longship"),
         malon_raider: Name::new("malon_raider"),
+        oromo_cavalry: Name::new("oromo_cavalry"),
+        barbary_corsair: Name::new("barbary_corsair"),
         voi_chien: Name::new("voi_chien"),
         berserker: Name::new("berserker"),
         settler: Name::new("settler"),
@@ -1252,6 +1256,8 @@ enum FavoredGround {
     Berserker,
     /// `BBG_MALON_MOV_FLAT_TERRAIN`: one extra point off Hills.
     MalonRaider,
+    /// `BBG_OROMO_MOVEMENT_ON_HILL`: one extra point on Hills.
+    OromoCavalry,
 }
 
 impl Game {
@@ -1807,6 +1813,7 @@ impl Game {
         let crosses_without_research = unit.kind == names.giant_death_robot
             || (self.player_has_mana(unit.owner, tables) && !self.kupe_opens_on_land(unit.owner));
         let ocean = crosses_without_research
+            || (unit.kind == names.barbary_corsair && self.base_ruleset.uses_bbg())
             || self.tree_effect(unit.owner, names.ocean_navigation) > 0.0
             || (self.player_has_knarr(unit.owner, tables)
                 && self.players[unit.owner].techs.contains(&names.shipbuilding))
@@ -2326,6 +2333,8 @@ impl Game {
             Some(FavoredGround::Berserker)
         } else if u.kind == names.malon_raider && self.base_ruleset.uses_bbg() {
             Some(FavoredGround::MalonRaider)
+        } else if u.kind == names.oromo_cavalry && self.base_ruleset.uses_bbg() {
+            Some(FavoredGround::OromoCavalry)
         } else if self.hlaiw_unit(u) {
             Some(FavoredGround::Hlaiw)
         } else {
@@ -2359,6 +2368,7 @@ impl Game {
             }
             // BBG_PLOT_IS_FLAT inverts REQUIREMENT_PLOT_IS_HILLS. Woods count.
             FavoredGround::MalonRaider => u8::from(!tile.hills),
+            FavoredGround::OromoCavalry => u8::from(tile.hills),
         }
     }
 

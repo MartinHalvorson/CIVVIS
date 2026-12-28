@@ -993,6 +993,117 @@ fn impi_and_p51s_learn_faster() {
     }
 }
 
+fn each_league_and_stock(check: impl Fn(&mut Game, bool)) {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = board();
+        game.base_ruleset = rules;
+        game.rules = crate::rules::Rules::base(rules);
+        check(&mut game, rules.uses_bbg());
+    }
+}
+
+#[test]
+fn league_oromo_hills_change_the_allowance_and_fight_but_cost_a_full_step() {
+    each_league_and_stock(|game, league| {
+        game.players[0].civ = "Ethiopia".into();
+        set(game, &[THEIRS], |tile| tile.hills = true);
+        let id = game.spawn_test_unit("oromo_cavalry", 0, OURS);
+        assert_eq!(
+            game.unit_step_cost(id, OURS, THEIRS),
+            if league { 2.0 } else { 1.0 }
+        );
+        assert_eq!(game.unit_max_moves_at(id, OURS), 5.0);
+        assert_eq!(
+            game.unit_max_moves_at(id, THEIRS),
+            if league { 6.0 } else { 5.0 }
+        );
+        let unit = &game.units[&id];
+        assert_eq!(game.ability_ground_strength(unit, OURS), 0.0);
+        assert_eq!(
+            game.ability_ground_strength(unit, THEIRS),
+            if league { 4.0 } else { 0.0 }
+        );
+        // Menelik's old all-unit bonus must not stack with the new Oromo one.
+        assert_eq!(
+            game.rules.abilities.menelik_hills_combat,
+            if league { 0.0 } else { 4.0 }
+        );
+    });
+}
+
+#[test]
+fn league_okihtcitaw_keeps_its_promotion_and_compares_melee_strength_on_both_sides() {
+    each_league_and_stock(|game, league| {
+        let scout = game.spawn_unit("okihtcitaw", 0, OURS);
+        assert!(game.promotion_pending(scout));
+        for (kind, stronger) in [
+            ("okihtcitaw", false),
+            ("archer", false),
+            ("swordsman", true),
+        ] {
+            let foe = game.spawn_test_unit(kind, 1, THEIRS);
+            for attacking in [false, true] {
+                assert_eq!(
+                    game.ability_matchup(&game.units[&scout], &game.units[&foe], attacking),
+                    if league && stronger { 5.0 } else { 0.0 },
+                    "{kind}"
+                );
+            }
+            game.remove_unit(foe);
+        }
+    });
+}
+
+#[test]
+fn league_war_cart_shares_its_allowance_and_singles_out_barbarians() {
+    each_league_and_stock(|game, league| {
+        let cart = game.spawn_unit("war_cart", 0, OURS);
+        let civilian = game.spawn_unit("builder", 0, OURS);
+        let warrior = game.spawn_unit("warrior", 1, THEIRS);
+        let moves = game.unit_max_moves(cart);
+        assert!(moves > game.unit_max_moves(civilian));
+        game.apply(
+            0,
+            &Action::LinkUnits {
+                unit: cart,
+                with: civilian,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            game.unit_max_moves(civilian),
+            if league { moves } else { 2.0 }
+        );
+        for barbarian in [false, true] {
+            game.players[1].is_barbarian = barbarian;
+            for attacking in [false, true] {
+                assert_eq!(
+                    game.ability_matchup(&game.units[&cart], &game.units[&warrior], attacking),
+                    if league && barbarian { 4.0 } else { 0.0 },
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn only_the_league_corsair_can_cross_ocean_without_research() {
+    each_league_and_stock(|game, league| {
+        set(game, &[OURS, THEIRS], |tile| tile.terrain = "coast".into());
+        set(game, &[BESIDE], |tile| tile.terrain = "ocean".into());
+        let corsair = game.spawn_unit("barbary_corsair", 0, OURS);
+        let privateer = game.spawn_unit("privateer", 0, THEIRS);
+        assert!(game.unit_can_traverse(corsair, THEIRS));
+        assert_eq!(game.unit_can_traverse(corsair, BESIDE), league);
+        assert!(!game.unit_can_traverse(privateer, BESIDE));
+    });
+}
+
 #[test]
 fn the_league_raider_replaces_the_courser_and_trades_its_two_bonuses() {
     use crate::setup::BaseRuleset;

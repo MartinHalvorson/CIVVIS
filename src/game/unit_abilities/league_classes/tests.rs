@@ -34,6 +34,93 @@ const SETS: [(BaseRuleset, bool); 3] = [
 ];
 
 #[test]
+fn political_philosophy_releases_the_owners_melee_strength_on_both_sides() {
+    for (rules, league) in SETS {
+        let mut g = board(rules);
+        g.handicap_exempt.extend([0, 1]);
+        g.map.clear_rivers();
+        let us = g.spawn_test_unit("warrior", 0, HOME);
+        let them = g.spawn_test_unit("warrior", 1, BESIDE);
+        let printed = if league { 24.0 } else { 20.0 };
+        let civic = crate::name!("political_philosophy");
+        assert_eq!(g.rules.units["warrior"].strength, printed);
+        assert_eq!(g.melee_exchange_strengths(us, them), Some((20.0, 20.0)));
+        g.players[0].civics.insert(civic);
+        assert_eq!(g.melee_exchange_strengths(us, them), Some((printed, 20.0)));
+        assert_eq!(g.melee_exchange_strengths(them, us), Some((20.0, printed)));
+        g.players[1].civics.insert(civic);
+        assert_eq!(
+            g.melee_exchange_strengths(us, them),
+            Some((printed, printed))
+        );
+    }
+}
+
+#[test]
+fn the_civic_changes_tagged_units_including_immortal_shots_but_not_other_classes() {
+    for (rules, league) in SETS {
+        let mut g = board(rules);
+        let civic = crate::name!("political_philosophy");
+        let mut tagged = vec!["spearman", "galley", "warrior_monk", "nihang", "immortal"];
+        if rules == BaseRuleset::CplPractice {
+            tagged.extend(["macana", "cog", "militond", "gadrauht", "ehuatl_wearer"]);
+        }
+        let untagged = [
+            "scout",
+            "archer",
+            "horseman",
+            "heavy_chariot",
+            "catapult",
+            "quadrireme",
+        ];
+        for kind in tagged.iter().chain(&untagged) {
+            let id = g.spawn_test_unit(kind, 0, HOME);
+            let unit = &g.units[&id];
+            let melee = g.unit_unembarked_strength(unit);
+            let ranged = g.unit_ranged_strength(unit);
+            g.players[0].civics.insert(civic);
+            let extra = if league && tagged.contains(kind) {
+                4.0
+            } else {
+                0.0
+            };
+            assert_eq!(g.unit_unembarked_strength(unit), melee + extra, "{kind}");
+            let shot = if *kind == "immortal" { extra } else { 0.0 };
+            assert_eq!(g.unit_ranged_strength(unit), ranged + shot, "{kind}");
+            g.players[0].civics.remove(&civic);
+            g.remove_unit(id);
+        }
+    }
+}
+
+#[test]
+fn garrison_and_militia_keep_printed_strength_across_the_civic() {
+    for (rules, league) in SETS {
+        let mut g = board(rules);
+        let city = g.found_city_for(1, BESIDE, None);
+        let guard = g.spawn_test_unit("warrior", 1, BESIDE);
+        let defender = g.spawn_test_unit("spearman", 1, HOME);
+        let civic = crate::name!("political_philosophy");
+        let defense = |g: &Game| {
+            (
+                g.city_strength(city),
+                g.district_strength_from_health(city, HOME, 100, 0),
+                g.militia_or_garrison_strength(&g.cities[&city], BESIDE),
+            )
+        };
+        let before = defense(&g);
+        assert_eq!(before.2, if league { 24.0 } else { 20.0 });
+        g.players[1].civics.insert(civic);
+        assert_eq!(defense(&g), before);
+        g.remove_unit(guard);
+        g.remove_unit(defender);
+        let militia = defense(&g);
+        g.players[1].civics.remove(&civic);
+        assert_eq!(defense(&g), militia);
+    }
+}
+
+#[test]
 fn heavy_cavalry_answers_melee_monks_and_nihangs_on_either_side() {
     for (rules, league) in SETS {
         let mut g = board(rules);
