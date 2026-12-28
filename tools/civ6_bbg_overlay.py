@@ -1422,6 +1422,33 @@ def nkisi_rewards_match(tables: dict) -> bool:
     return True
 
 
+def plantation_and_railroad_match(tables: dict, path: Path) -> bool:
+    """The league grants Production to non-hill Plantations and changes the Railroad unlock and cost."""
+    bonus = "BBG_PLANTATION_PROD_FLAT_TILE"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        route = connection.execute(
+            "SELECT PrereqTech, BuildOnlyWithUnit, BuildWithUnitChargeCost FROM Routes_XP2 "
+            "WHERE RouteType='ROUTE_RAILROAD'",
+        ).fetchone()
+        costs = list(connection.execute(
+            "SELECT ResourceType, BuildWithUnitCost FROM Route_ResourceCosts "
+            "WHERE RouteType='ROUTE_RAILROAD'",
+        ))
+        plots = list(connection.execute(
+            "SELECT ImprovementType FROM ImprovementModifiers WHERE ModifierId=?", (bonus,),
+        ))
+    finally:
+        connection.close()
+    return (route == ("TECH_SCIENTIFIC_THEORY", 1, 0)
+            and costs == [("RESOURCE_IRON", 1)] and plots == [("IMPROVEMENT_PLANTATION",)]
+            and ability_values.circumstances(tables, bonus, set()) == {
+                "type": "MODIFIER_SINGLE_PLOT_ADJUST_PLOT_YIELDS", "once": ("0", "0"),
+                "for whom": None, "to what": (None, (("REQUIREMENT_PLOT_IS_HILLS", "1", (), None),)),
+                "arguments": [("Amount", "1"), ("YieldType", "YIELD_PRODUCTION")],
+            })
+
+
 def malon_raider_matches(tables: dict, path: Path) -> bool:
     """Check the whole replacement kit before removing the two stock bonuses."""
     ability = "ABILITY_MAPUCHE_MALON_RAIDER"
@@ -1533,6 +1560,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
+    if plantation_and_railroad_match(modded.tables, modded_path):
+        ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
+        ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1
+        written["Plantations and railroads"] = 2
+    else:
+        problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]

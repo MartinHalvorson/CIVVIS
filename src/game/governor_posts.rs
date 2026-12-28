@@ -1,7 +1,7 @@
 //! Where a Governor may be posted, and what Ibrahim does in the cities of
 //! others.
 //!
-//! - `Governors.AssignCityState`: Amani and Ibrahim may be sent to a
+//! - `Governors.AssignCityState`: Amani, Ibrahim and Premier's Fire Is Born may be sent to a
 //!   city-state, `Governors_XP2.AssignToMajor`: Ibrahim alone to the Capital of
 //!   another major civilization. The game's chooser lists those the player has
 //!   met, and refuses a city whose place is not revealed
@@ -18,6 +18,7 @@
 
 use super::*;
 
+mod fire_is_born;
 mod league;
 
 /// `PLOT_10_TILES_AWAY_MAX_REQUIREMENTS`.
@@ -26,10 +27,26 @@ const SERASKER_RANGE: i32 = 10;
 /// A Governor who may leave the player's own cities.
 #[inline]
 pub(in crate::game) fn goes_abroad(governor: Name) -> bool {
-    governor == crate::name!("amani") || governor == crate::name!("ibrahim")
+    governor == crate::name!("amani")
+        || governor == crate::name!("ibrahim")
+        || governor == crate::name!("fire_is_born")
 }
 
 impl Game {
+    /// An office in a city-state belongs to the sending civilization.
+    /// Count the effects of its established visitors in addition to any
+    /// domestic Governor. Both the Emissary and BBG Amani can serve there.
+    pub(in crate::game) fn foreign_governor_effect(&self, city: &City, effect: Name) -> f64 {
+        if !self.base_ruleset.uses_bbg() || !self.players[city.owner].is_city_state() {
+            return 0.0;
+        }
+        self.players
+            .iter()
+            .filter(|p| p.alive && p.is_major() && !p.governor_roster.is_empty())
+            .map(|p| self.governor_effect(p.id, city.id, effect))
+            .sum()
+    }
+
     /// Whether the player's leader is the Suleiman whose trait brings Ibrahim
     /// and a Governor title with Gunpowder.
     pub(in crate::game) fn suleiman_leads(&self, pid: usize) -> bool {
@@ -45,7 +62,12 @@ impl Game {
         self.rules
             .governors
             .get_interned(governor)
-            .is_some_and(|spec| spec.unique_to.is_none() || self.suleiman_leads(pid))
+            .is_some_and(|spec| match spec.unique_to.as_deref() {
+                None => true,
+                Some("Ottomans") => self.suleiman_leads(pid),
+                Some("Teotihuacan") => self.expanded_leader_is(pid, "LEADER_LIME_TEO_OWL"),
+                _ => false,
+            })
     }
 
     /// Whether `governor` holds office in a city of `host`, another player.
@@ -58,6 +80,9 @@ impl Game {
 
     /// Whether `pid` may send `governor` to city `cid` now.
     pub(crate) fn may_post_governor(&self, pid: usize, governor: Name, cid: u32) -> bool {
+        if governor == crate::name!("fire_is_born") && !self.may_have_governor(pid, governor) {
+            return false;
+        }
         let Some(city) = self.cities.get(&cid) else {
             return false;
         };

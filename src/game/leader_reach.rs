@@ -81,11 +81,15 @@ impl Game {
         if leader.is_none_or(|leader| leader != "LEADER_T_ROOSEVELT_ROUGHRIDER") {
             return 0;
         }
+        i64::from(self.trades_with_minor(pid, minor))
+    }
+
+    pub(in crate::game) fn trades_with_minor(&self, pid: usize, minor: usize) -> bool {
         let joins = |route: &TradeRoute| {
             let to = self.cities.owner_of(route.dest);
             to == Some(minor) && route.owner == pid || to == Some(pid) && route.owner == minor
         };
-        i64::from(self.routes.iter().any(joins))
+        self.routes.iter().any(joins)
     }
 
     /// `TRAIT_TRADING_POST_DIPLO_VISIBILITY`: what a post in one of `target`'s

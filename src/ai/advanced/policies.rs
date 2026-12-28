@@ -154,6 +154,8 @@ impl PolicyRulesTable {
 
 mod bastions;
 mod deck;
+#[cfg(test)]
+mod fire_is_born_tests;
 mod governor_placement;
 mod legacy_seat;
 mod measured;
@@ -666,12 +668,26 @@ impl AdvancedAi {
                 "air_defense_initiative",
                 "arms_race_proponent",
             ],
+            "moksha" if g.base_ruleset.uses_bbg() => &[
+                "citadel_of_god",
+                "connoisseur",
+                "patron_saint",
+                "divine_architect",
+                "curator",
+            ],
             "moksha" => &[
                 "grand_inquisitor",
                 "laying_on_of_hands",
                 "citadel_of_god",
                 "patron_saint",
                 "divine_architect",
+            ],
+            "fire_is_born" => &[
+                "waka_outpost",
+                "peten_expedition",
+                "fall_of_jaguar_paw",
+                "assault_on_uaxactun",
+                "overseer_of_kings",
             ],
             "amani" => &[
                 "emissary",
@@ -703,8 +719,8 @@ impl AdvancedAi {
             .into_iter()
             .filter(|city| !occupied.contains(city))
             .collect();
-        if governor == "amani" {
-            // Those she may be sent to: met, revealed and at peace with us.
+        if matches!(governor, "amani" | "fire_is_born") {
+            // The city-states they know, have seen and are at peace with.
             candidates.extend(
                 g.players
                     .iter()
@@ -803,14 +819,14 @@ impl AdvancedAi {
                                 + holy * 180.0
                                 + (g.players[pid].holy_city == Some(city_id)) as i32 as f64 * 220.0
                         }
-                        "amani" if !own => self.amani_city_state_placement_score(
+                        "amani" | "fire_is_born" if !own => self.amani_city_state_placement_score(
                             g,
                             pid,
                             city.owner,
                             has_puppeteer,
                             plan.strategy,
                         ),
-                        "amani" => (100.0 - city.loyalty).max(0.0) * 5.0,
+                        "amani" | "fire_is_born" => (100.0 - city.loyalty).max(0.0) * 5.0,
                         _ => 0.0,
                     }
             };
@@ -864,8 +880,17 @@ impl AdvancedAi {
 
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
+        let mut priority = std::borrow::Cow::Borrowed(Self::governor_priority(strategy));
+        if g.base_ruleset == crate::setup::BaseRuleset::CplPractice
+            && g.may_have_governor(pid, crate::name!("fire_is_born"))
+        {
+            // Both Governors bring two Envoys. Prefer the one who can
+            // establish in three turns, keeping both posts available.
+            if let Some(slot) = priority.iter().position(|&name| name == "amani") {
+                priority.to_mut().insert(slot, "fire_is_born");
+            }
+        }
         while g.governor_titles_available(pid) > 0 {
-            let priority = Self::governor_priority(strategy);
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's
             // two-promotion foundation before adapting the roster, otherwise
