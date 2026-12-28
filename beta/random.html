@@ -6056,7 +6056,7 @@
       for (const [place, g] of told.entries()) {
         const r = read(g), line = row(false), name = el("div", "scr-name", ruleName(g.name)), said = verdict(r), does = ruleSays(g.name);
         name.append(...(does ? [el("small", "scr-does", does)] : []), el("small", /^won more|^invaded less/.test(said) ? "is-better" : /^won less|^invaded more/.test(said) ? "is-worse" : "", said),
-          el("small", "", fmt(r.won[0].n) + " games off, " + fmt(r.won[1].n) + " on" + (g.seat ? ", aiming for " + aimOf(g.seat.label) : "") + " · " + (g.from === g.to ? g.from : g.from + "–" + g.to)));
+          el("small", "", fmt(r.won[0].n) + (r.won[0].n === 1 ? " game off, " : " games off, ") + fmt(r.won[1].n) + " on" + (g.seat ? ", aiming for " + aimOf(g.seat.label) : "") + " · " + (g.from === g.to ? g.from : g.from + "–" + g.to)));
         line.append(name);
         for (const fig of FIGURES) {
           const f = r[fig.key + "Gap"], [off, on] = r[fig.key];
@@ -6869,7 +6869,7 @@
     // and said as `Nov 21, 18:41`.
     const began = (batch) => {
       const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(String(batch.batch));
-      return m ? day(m[1] + "-" + m[2] + "-" + m[3]) + ", " + m[4] + ":" + m[5] : String(batch.began);
+      return m ? day(m[1] + "-" + m[2] + "-" + m[3]) + ", " + m[4] + ":" + m[5] : day(batch.began);
     };
     // A chart is drawn when its plot is first laid out and again when it
     // changes width.
@@ -6944,7 +6944,7 @@
         });
         const rows = r.a_turn.map((s, i) => ({ colour: "var(--series" + ["", "-2", "-3"][i] + ")", tall: true, value: secs(s, 2), name: PARTS[i][0] }));
         for (const cell of [track, count]) {
-          cell.addEventListener("pointermove", (event) => showTip(event, name + ", " + fmt(r.games) + " games", rows));
+          cell.addEventListener("pointermove", (event) => showTip(event, name + ", " + fmt(r.games) + (r.games === 1 ? " game" : " games"), rows));
           cell.addEventListener("pointerleave", hideTip);
         }
         document.getElementById("perf-rival-turns").append(el("div", "perf-step-name", name), track, count);
@@ -7008,7 +7008,7 @@
       }
       document.getElementById("rnd-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup).replace("the stock agent on every seat", "the standard CIVVIS agent plays all six") + ". " : "")
         + "The newest reading, " + day(newest.taken)
-        + ". A reading is the mean of " + fmt(newest.games) + " games on the same maps every time, so any two versions of the program can be compared.";
+        + ". A reading is the mean of " + fmt(newest.games) + (newest.games === 1 ? " game" : " games") + " on the same maps every time, so any two versions of the program can be compared.";
       document.getElementById("rnd-perf-steps").hidden = false;
     }
 
@@ -7312,8 +7312,8 @@
         const key = [{ opacity: "0.2", tall: true }, { opacity: "0.42", tall: true }, {}, { opacity: "0.42", tall: true }, { opacity: "0.2", tall: true }];
         const rows = [4, 3, 2, 1, 0].filter((k) => q.p[k] != null)
           .map((k) => ({ colour: "var(--series)", ...key[k], value: secs(q.p[k]), name: "p" + PERCENTILES[k], n: q.p[k] >= 59.95 ? clock(q.p[k]) : null }));
-        showTip(event, q.batch ? "Batch begun " + began(q.batch) + " · " + fmt(q.batch.games) + " games"
-          : "Hour of " + String(q.hour.taken).replace("T", " ") + " · " + fmt(q.hour.games) + " games, " + fmt(q.hour.workers) + " at once", rows);
+        showTip(event, q.batch ? "Batch begun " + began(q.batch) + " · " + fmt(q.batch.games) + (q.batch.games === 1 ? " game" : " games")
+          : "Hour of " + day(q.hour.taken.slice(0, 10)) + ", " + q.hour.taken.slice(11, 16) + " · " + fmt(q.hour.games) + (q.hour.games === 1 ? " game, " : " games, ") + fmt(q.hour.workers) + " at once", rows);
       });
       hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
       root.append(hit);

@@ -1500,7 +1500,7 @@
           const [d, ...won] = entry, games = plus(won);
           dayHover.setAttribute("x", x(at(d)));
           dayHover.setAttribute("visibility", "visible");
-          showTip(event, RULES[off] + " · " + day(d) + " · " + fmt(games) + " games",
+          showTip(event, RULES[off] + " · " + day(d) + " · " + fmt(games) + (games === 1 ? " game" : " games"),
             VICTORIES.map((v, i) => ({ colour: colour(v), value: pct(won[i] / games), name: NAMES[v], n: fmt(won[i]), won: won[i] })).filter((r) => r.won && (!onlyVictory || NAMES[onlyVictory] === r.name)));
         };
         const clearDay = () => { keyDay = -1; dayHover.setAttribute("visibility", "hidden"); hideTip(); };
@@ -1832,8 +1832,8 @@
       if (!w || !w.games) rate.textContent = "No games yet";
       else {
         const won = VICTORIES.reduce((sum, v) => sum + ((w.victories[v] || {}).won || 0), 0);
-        const extra = Number(w.other_losses) || 0;
-        rate.append(el("b", "", "CIVVIS won " + fmt(won) + " of " + fmt(w.games + extra) + " games (" + pct(won / (w.games + extra)) + ")"),
+        const extra = Number(w.other_losses) || 0, totalGames = w.games + extra;
+        rate.append(el("b", "", "CIVVIS won " + fmt(won) + " of " + fmt(totalGames) + (totalGames === 1 ? " game (" : " games (") + pct(won / totalGames) + ")"),
           worded(" · {rung} {ais} won ") + fmt(w.games - won) + (extra ? " · " + fmt(extra) + " lost by elimination or conceded" : ""));
       }
     };
@@ -1879,13 +1879,14 @@
         const held = (button.dataset.allowed === "any" ? data.self_play && data.self_play.windows : SETS[button.dataset.allowed]) || {}, w = held[state.windows.self_play];
         const med = w ? medianTurn(w, "all", VICTORIES) : null;
         button.querySelector("small").textContent = med == null ? "" : "median turn " + med;
-        button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
+        button.title = w && w.games ? fmt(w.games) + (w.games === 1 ? " game" : " games") + (w.from && w.to ? " · " + days(w) : "") : "";
       }
       // Each side of the Rivals pick says its newest game at this level.
       for (const button of document.querySelectorAll("#res-rivals button")) {
         const held = RIVALS[button.dataset.rivals][state.level], w = held && held.windows && held.windows.all;
         button.querySelector("small").textContent = w ? "to " + day(w.to) : "none";
-        button.title = w ? fmt(w.games + (Number(w.other_losses) || 0)) + " games · " + days(w) : "No games at this level yet";
+        const n = w ? w.games + (Number(w.other_losses) || 0) : 0;
+        button.title = w ? fmt(n) + (n === 1 ? " game · " : " games · ") + days(w) : "No games at this level yet";
       }
       // Sync the Civ 6 AI "Victories allowed" control for the selected level.
       const aiAllowedSets = aiSets(), aiKeys = Object.keys(aiAllowedSets);
@@ -1901,7 +1902,7 @@
           const w = held[state.windows.ai];
           const med = w ? medianTurn(w, "all", VICTORIES) : null;
           button.querySelector("small").textContent = med == null ? "" : "median turn " + med;
-          button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
+          button.title = w && w.games ? fmt(w.games) + (w.games === 1 ? " game" : " games") + (w.from && w.to ? " · " + days(w) : "") : "";
         }
       }
       // The legend stands in self-play's panel: beside each name, its share there.

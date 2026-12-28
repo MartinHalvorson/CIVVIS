@@ -167,7 +167,7 @@
       if (x.stand) return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x))
         + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
         + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
-      return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
+      return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + (x.games === 1 ? " self-play table" : " self-play tables") + at
         + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
     };
     const said = (r, key) => {
@@ -179,7 +179,7 @@
         + "\n" + result(r, x) + (x.cross ? " in another setup" : "") + " in the last " + days + " days"
         + (x.matchup ? " · " + x.matchup : "");
       if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. CIVVIS won "
-        + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
+        + count(x.wins) + " of " + count(x.games) + (x.games === 1 ? " official game" : " official games") + " against it in the last " + days + " days";
       const games = r.kind === "level" || r.kind === "mod"
         ? "CIVVIS won " + count(x.wins) + " of " + count(x.games) + " official games against it"
         : x.cross
@@ -194,13 +194,13 @@
       if (state.play === "self") {
         const own = column.self;
         return (SAYS[key] || "") + ": " + (own && own.tables
-          ? "CIVVIS self-play, " + count(own.tables) + " simulator tables" + (own.players ? " of " + own.players + " players" : "")
+          ? "CIVVIS self-play, " + count(own.tables) + (own.tables === 1 ? " simulator table" : " simulator tables") + (own.players ? " of " + own.players + " players" : "")
             + (own.fit !== key ? ", read at the " + (FITS[own.fit] || own.fit) + " fit, the nearest one played" : "") + ". Rank by this column"
           : "no CIVVIS self-play fit yet");
       }
       return (SAYS[key] || "") + ": " + (column.rated
-        ? count(column.rated) + " official games in the last " + days + " days. Rank by this column"
-        : column.games ? count(column.games) + " official games in the last " + days + " days, none against Lv 4 (Prince) yet: nothing here can be measured from it"
+        ? count(column.rated) + (column.rated === 1 ? " official game" : " official games") + " in the last " + days + " days. Rank by this column"
+        : column.games ? count(column.games) + (column.games === 1 ? " official game" : " official games") + " in the last " + days + " days, none against Lv 4 (Prince) yet: nothing here can be measured from it"
         : "no official game in the last " + days + " days");
     };
     const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
@@ -215,7 +215,7 @@
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
           .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Ratings use " + count(total) + " games in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
+      : "Ratings use " + count(total) + (total === 1 ? " game" : " games") + " in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
         + " across difficulty levels in the last " + days + " days.");
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
