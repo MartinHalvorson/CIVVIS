@@ -1215,6 +1215,9 @@ do
 					if player.public_stats then
 						local stats = fields(player.public_stats);
 						stats.city_count, stats.population = nil, nil;
+						-- publicSuzerainCounts visits every city-state. The
+						-- mirror can count patrons from met minors instead.
+						stats.suzerain_count = nil;
 						row.public_stats = next(stats) and stats or nil;
 					end
 					board[key][index] = row;
