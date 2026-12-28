@@ -300,8 +300,9 @@ mod tests {
                 g.found_city_for(minor, pos, None);
                 pos
             });
+        g.players[0].envoys.clear();
         g.players[0].envoys.push((minor, 6));
-        g.players[0].gold = 900.0;
+        g.players[0].gold = 1800.0;
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
         g.players[0].met.insert(minor);
