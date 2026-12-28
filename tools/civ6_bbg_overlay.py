@@ -1847,6 +1847,64 @@ def plantation_and_railroad_match(tables: dict, path: Path) -> bool:
             })
 
 
+def unique_unit_traits_match(tables: dict, path: Path) -> bool:
+    """Verify active ability links and their complete circumstances for four league units."""
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        active = {name for (name,) in connection.execute(
+            "SELECT UnitAbilityType FROM UnitAbilities WHERE Inactive=0"
+        )}
+    finally:
+        connection.close()
+    tags = tables["TypeTags"]
+    modifiers = tables["UnitAbilityModifiers"]
+
+    def grants(unit: str, tag: str, ability: str, modifier: str,
+               kind: str, condition: str | None, arguments: list) -> bool:
+        if (modifier,) not in tables["Modifiers"]:
+            return False
+        data = ability_values.circumstances(tables, modifier, set())
+        # Stock XML spells the shared EscortMobility flag "true". The
+        # resolved gameplay cache normalizes that same boolean to "1".
+        if data and data["arguments"] == [("EscortMobility", "true")]:
+            data = dict(data, arguments=[("EscortMobility", "1")])
+        return (ability in active and (unit, tag) in tags and (ability, tag) in tags
+                and (ability, modifier) in modifiers
+                and data == {
+                    "type": kind, "once": ("0", "0"), "for whom": None,
+                    "to what": (None, ((condition, "0", (), None),)) if condition else None,
+                    "arguments": arguments,
+                })
+
+    oromo = ("UNIT_ETHIOPIAN_OROMO_CAVALRY", "CLASS_ETHIOPIAN_OROMO_CAVALRY",
+             "ABILITY_ETHIOPIAN_OROMO_CAVALRY")
+    cart = ("UNIT_SUMERIAN_WAR_CART", "CLASS_WAR_CART")
+    hill = "REQUIREMENT_PLOT_IS_HILLS"
+    combat = "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH"
+    return (
+        # The SQL deletes the stock movement discount from Modifiers.
+        # An unbound UnitAbilityModifiers link can survive a local replay.
+        {name for ability, name in modifiers if ability == oromo[2] and (name,) in tables["Modifiers"]}
+        == {"BBG_OROMO_MOVEMENT_ON_HILL", "OROMO_HILLS_COMBAT_BBG"}
+        and grants(*oromo, "BBG_OROMO_MOVEMENT_ON_HILL", "MODIFIER_PLAYER_UNIT_ADJUST_MOVEMENT",
+                   hill, [("Amount", "1")])
+        and grants(*oromo, "OROMO_HILLS_COMBAT_BBG", combat, hill, [("Amount", "4")])
+        and grants("UNIT_CREE_OKIHTCITAW", "CLASS_CREE_OKIHTCITAW",
+                   "BBG_ABILITY_OKIHTCITAW_STRONG_AGAINST_STRONGER_UNITS",
+                   "BBG_OKIHTCITAW_STRONG_AGAINST_STRONGER_UNITS", combat,
+                   "REQUIREMENT_OPPONENT_IS_STRONGER", [("Amount", "5")])
+        and grants(*cart, "ABILITY_WAR_CART_COMBAT_STRENGTH_VS_BARBS_BBG",
+                   "WAR_CART_COMBAT_STRENGTH_VS_BARBS_BBG", combat,
+                   "REQUIREMENT_OPPONENT_IS_BARBARIAN", [("Amount", "4")])
+        and grants(*cart, "BBG_ABILITY_WAR_CART_ESCORT_CIVILIANS",
+                   "ESCORT_MOBILITY_SHARED_MOVEMENT", "MODIFIER_UNIT_ADJUST_ESCORT_MOBILITY",
+                   None, [("EscortMobility", "1")])
+        and grants("UNIT_OTTOMAN_BARBARY_CORSAIR", "CLASS_CORSAIR", "ABILITY_CORSAIR",
+                   "BBG_BARBARY_CORSAIR_OCEAN_NAVIGATION", "MODIFIER_PLAYER_UNIT_ADJUST_VALID_TERRAIN",
+                   None, [("TerrainType", "TERRAIN_OCEAN"), ("Valid", "1")])
+    )
+
+
 def malon_raider_matches(tables: dict, path: Path) -> bool:
     """Check the whole replacement kit before removing the two stock bonuses."""
     ability = "ABILITY_MAPUCHE_MALON_RAIDER"
@@ -2088,6 +2146,15 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = 3
     else:
         problems.append("Malón Raider has a different replacement or unit ability")
+    if unique_unit_traits_match(modded.tables, modded_path):
+        oromo = ours.file("units")["oromo_cavalry"]
+        oromo["modifiers"].remove("ethiopian_oromo_cavalry_ignore_hills_movement_penalty")
+        if not oromo["modifiers"]:
+            del oromo["modifiers"]
+        ours.file("units")["war_cart"].setdefault("effects", {})["escort_mobility"] = 1
+        written["Units"] = written.get("Units", 0) + 2
+    else:
+        problems.append("Oromo Cavalry, Okihtcitaw, War-Cart or Barbary Corsair ability changed")
     if tiger_matches(modded.tables, modded_path):
         tiger = ours.file("units")["crouching_tiger"]
         tiger["replaces"] = "crossbowman"
