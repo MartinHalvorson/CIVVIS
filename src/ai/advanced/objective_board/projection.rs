@@ -144,7 +144,12 @@ impl AdvancedAi {
             (Some(ObjectiveKind::Defend | ObjectiveKind::Relieve), ForcePosture::Engage) => frame
                 .hostiles
                 .iter()
-                .filter(|&&(pos, _)| g.wdist(pos, objective) <= THREAT_RELIEF_RADIUS + 2)
+                .filter(|&&(pos, _)| {
+                    g.wdist(pos, objective) <= THREAT_RELIEF_RADIUS + 2
+                        && (!self.plays_planning_rules()
+                            || force.domain != ForceDomain::Land
+                            || g.map.get(pos).is_none_or(|tile| !g.rules.is_water(tile)))
+                })
                 .min_by_key(|&&(pos, id)| (g.wdist(pos, objective), g.wdist(pos, medoid), id))
                 .map_or(objective, |&(pos, _)| pos),
             _ => objective,
