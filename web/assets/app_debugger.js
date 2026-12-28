@@ -11440,6 +11440,7 @@ function tomorrowDraw(measure = true) {
   const hi = Math.max(limit ?? Math.ceil((Math.max(t.far, turn) + 25) / 50) * 50, t.far, turn, lo + 1);
   const along = at => 100 * (Math.max(lo, Math.min(hi, at)) - lo) / (hi - lo);
   const place = at => `left:${along(at).toFixed(2)}%`;
+  const placeIn = (at, pad) => `left:clamp(${pad}px,${along(at).toFixed(2)}%,calc(100% - ${pad}px))`;
   const span = (from, to) => `${place(from)};width:${Math.max(0, along(to) - along(from)).toFixed(2)}%`;
   const step = hi - lo > 300 ? 100 : hi - lo > 120 ? 50 : hi - lo > 40 ? 25 : 10;
   const ahead = [...t.seen.values()].filter(seen => seen.turn > turn).sort((one, other) => one.turn - other.turn);
@@ -11450,16 +11451,17 @@ function tomorrowDraw(measure = true) {
     rail += `<span class="tmr-tick" style="${place(at)}">${at}</span>`;
   for (const end of t.ends) {
     if (end.turn < wake) continue;
-    rail += `<i class="tmr-end${end.how === "jumped" ? " tmr-by-hand" : ""}" style="${place(end.turn)}" ` +
+    rail += `<i class="tmr-end${end.how === "jumped" ? " tmr-by-hand" : ""}" style="${placeIn(end.turn, 8)}" ` +
       `title="${escapeAttr(`Loop ${end.loop} ended on turn ${end.turn}: ${end.words}`)}">${end.how === "jumped" ? "↺" : "✕"}</i>`;
   }
   for (const seen of ahead) {
     const [sign, colour] = TOMORROW_SEEN[seen.kind];
-    rail += `<i class="tmr-mem" style="${place(seen.turn)};color:${colour}" ` +
+    rail += `<i class="tmr-mem" style="${placeIn(seen.turn, 8)};color:${colour}" ` +
       `title="${escapeAttr(`Loop ${seen.loop}, turn ${seen.turn}: ${seen.text}`)}">${sign}</i>`;
   }
-  rail += `<b class="tmr-wake" style="${place(wake)}" title="Checkpoint: a jump back returns to turn ${wake}"></b>` +
-    `<b class="tmr-now" style="${place(turn)}" title="Turn ${turn} of loop ${t.loop}">${turn}</b>`;
+  const nowPad = turn >= 100 ? 19 : 16;
+  rail += `<b class="tmr-wake" style="${placeIn(wake, 2)}" title="Checkpoint: a jump back returns to turn ${wake}"></b>` +
+    `<b class="tmr-now" style="${placeIn(turn, nowPad)}" title="Turn ${turn} of loop ${t.loop}">${turn}</b>`;
   const railBox = bar.querySelector("#tmr-rail");
   debugDrawn(railBox, rail);
   railBox.setAttribute("aria-label", `Loop ${t.loop}, turn ${turn}. A jump back returns to turn ${wake}`);
