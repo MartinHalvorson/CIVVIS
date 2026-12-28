@@ -810,9 +810,11 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) {
         let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
-        let park_reserve = (!g.national_park_sites(pid).is_empty())
-            .then(|| g.naturalist_purchase_cost(pid))
-            .unwrap_or(0.0);
+        let park_reserve = if !g.national_park_sites(pid).is_empty() {
+            g.naturalist_purchase_cost(pid)
+        } else {
+            0.0
+        };
         let reserve = match strategy {
             GrandStrategy::Religion => 180.0,
             GrandStrategy::Culture if self.plays_planning_rules() && has_cold_war => {
