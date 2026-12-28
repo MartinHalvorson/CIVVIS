@@ -531,9 +531,9 @@ function applyQueuedSimulationSettings(settings) {
   // the queued assignment is read back as the rule that would produce it.
   syncTeams();
   document.getElementById("teams").value = teamRuleFromArray(settings.teams);
-  if (settings.difficulty)
+  if (settings.difficulty || readSetting("difficulty") === "fair4")
     document.getElementById("difficulty").value = setupDifficulty(
-      settings.difficulty, settings.seat_cheat_levels, settings.players, SPEC);
+      settings.difficulty || "prince", settings.seat_cheat_levels, settings.players, SPEC);
   if (!tactics) {
     document.getElementById("maptype").value = settings.map;
     if (settings.shape) document.getElementById("mapshape").value = settings.shape;
@@ -1548,7 +1548,8 @@ const LEAGUE_LOBBY = {
   np: "8", gamespeed: "online", startera: "ancient", teams: "cpl4v4", leaderselection: "automatic",
   leaderpool: "civ6", futureera: "classic", mappoles: "poles",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
-  baseruleset: "bbg", difficulty: "fair4",
+  baseruleset: "bbg",
+  difficulty: "fair4",
   mercyrule: "", requiredvictories: "1",
 };
 function startLeagueGame() {
