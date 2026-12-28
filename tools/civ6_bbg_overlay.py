@@ -56,6 +56,7 @@ import civ6_bbg_liang as liang  # noqa: E402
 import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_congress as congress  # noqa: E402
+import civ6_cpl_units as military  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
 OUT = fidelity.REPO / "mods" / "better-balanced-game"
@@ -1569,6 +1570,26 @@ def japanese_gold_matches(tables: dict, path: Path) -> bool:
     return True
 
 
+def cossack_matches(db, tables: dict) -> bool:
+    """Russia.sql moves the border test from the target to the unit's owner."""
+    modifier = "COSSACK_LOCAL_COMBAT"
+    if not db.execute("""
+            SELECT 1 FROM UnitAbilityModifiers JOIN UnitAbilities USING(UnitAbilityType)
+            JOIN TypeTags a ON a.Type=UnitAbilityType JOIN TypeTags u ON u.Tag=a.Tag
+            WHERE UnitAbilityType='ABILITY_COSSACK' AND Inactive=0
+              AND ModifierId=? AND u.Type='UNIT_RUSSIAN_COSSACK'
+            """, (modifier,)).fetchone():
+        return False
+    territory = ("REQUIREMENTSET_TEST_ANY", (
+        ("REQUIREMENT_UNIT_ADJACENT_TO_OWNER_TERRITORY", "0", (), None),
+        ("REQUIREMENT_UNIT_IN_OWNER_TERRITORY", "0", (), None),
+    ))
+    return (modifier,) in tables["Modifiers"] and ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"),
+        "for whom": territory, "to what": None, "arguments": [("Amount", "5")],
+    }
+
+
 def lautaro_matches(tables: dict) -> bool:
     """Swift Hawk takes less Loyalty in the league and adds citywide Appeal."""
     trait = "TRAIT_LEADER_LAUTARO_ABILITY"
@@ -2327,6 +2348,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
     conditions.take_verified(modded.tables, unlike)
     with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not cossack_matches(db, modded.tables):
+            problems.append("Cossack local combat has a different owner or territory test")
+        try:
+            military.advancement(db, ours.file("units"))
+        except ValueError as error:
+            problems.append(str(error))
         if wall_defense_matches(db, modded.tables):
             buildings = ours.file("buildings")
             buildings["walls"]["effects"]["outer_defense_strength"] = 1
