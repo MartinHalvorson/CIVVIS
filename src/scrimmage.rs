@@ -20,6 +20,7 @@ mod starts;
 #[cfg(test)]
 mod tests;
 mod transcript;
+mod worked;
 
 use civvis::setup::{PREMIER_EXCLUSIONS as EXCLUDED, PREMIER_MAPS as MAPS, PREMIER_TEAMS as SEATS};
 
@@ -391,7 +392,9 @@ impl Match {
                 return Ok(report);
             }
         }
-        if !self.inspect {
+        if self.inspect && report.get("opening").is_some() {
+            report["opening_city_yields"] = worked::preview(game)?;
+        } else if !self.inspect {
             let first = self.play(game.clone(), 0)?;
             let second = self.play(game, 1)?;
             report["games"] = json!([first, second]);

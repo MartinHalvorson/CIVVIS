@@ -40,6 +40,8 @@ local function minorStarts()
     return starts
 end
 
+watchCplIncome(config.count, minorStarts, function(line) Automation.Log(line .. "\n") end)
+
 local function snapshot()
     local function note(key, read)
         local ok, value = pcall(read)
