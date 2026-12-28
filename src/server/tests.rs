@@ -5869,6 +5869,48 @@ fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
     );
 }
 
+/// The autosaves left after each of these turns was saved, oldest first.
+fn autosaves_after(name: &str, turns: &[u32]) -> Vec<u32> {
+    let saves = std::env::temp_dir().join(format!("civvis-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&saves).unwrap();
+    let start = std::time::SystemTime::UNIX_EPOCH;
+    for (at, turn) in turns.iter().enumerate() {
+        let path = saves.join(format!("autosave-t{turn}.save.json"));
+        let written = start + std::time::Duration::from_secs(at as u64);
+        std::fs::File::create(path)
+            .and_then(|file| file.set_modified(written))
+            .unwrap();
+        prune_autosaves(&saves);
+    }
+    let kept = turns
+        .iter()
+        .copied()
+        .filter(|turn| saves.join(format!("autosave-t{turn}.save.json")).exists())
+        .collect();
+    std::fs::remove_dir_all(&saves).unwrap();
+    kept
+}
+
+#[test]
+fn a_new_game_keeps_its_autosaves_and_the_last_of_the_game_before() {
+    let long: Vec<u32> = (190..=200).collect();
+    assert_eq!(autosaves_after("one", &long), [196, 197, 198, 199, 200]);
+
+    let another = |turns: u32| [&long[..], &(2..2 + turns).collect::<Vec<_>>()[..]].concat();
+    assert_eq!(autosaves_after("first-turn", &another(1)), [200, 2]);
+    assert_eq!(
+        autosaves_after("ten-turns", &another(10)),
+        [200, 7, 8, 9, 10, 11]
+    );
+
+    // Turn 50 loaded after turn 80: that one stays too.
+    let back = [76, 77, 78, 79, 80, 51, 52, 53, 54, 55, 56];
+    assert_eq!(
+        autosaves_after("gone-back", &back),
+        [80, 52, 53, 54, 55, 56]
+    );
+}
+
 /// A save name becomes a path, so it is checked rather than trusted.
 /// Everything a browser might send that is not a plain name is refused
 /// before it can reach the filesystem.
