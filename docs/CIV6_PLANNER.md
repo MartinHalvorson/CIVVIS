@@ -380,6 +380,30 @@ for every CIVVIS seat. With the default lineup it compares the active draw
 with the save property and requires the same assignments on reload. Only
 aggregate results leave the scratch profiles.
 
+For a **no-bonus trial**, use at least two rounds with CIVVIS in every
+computer seat. Leave the human at Prince. Stock Prince for a computer
+includes bonuses, so checking that all the players say Prince is insufficient.
+
+```sh
+python3 tools/workshop_trial.py /tmp/CivvisRelease --turns 4 --reload \
+  --live-rules --no-bonuses --compare-native target/release/civvis_orders
+```
+
+The lab requests **Lv 4 (Prince) - No bonuses** (`fair4`) and hides strategies
+and playbooks. It checks the game's resolved setting, the marker for the
+standard opening with AI bonuses removed, and each rival's receipt for
+zero attachments. On reload each rival must carry that setting from the
+save. At human turn boundaries the observer checks the Prince rows and
+the saved properties on every seat. A stock Prince grant also says level
+zero, but leaves a level property and fails the check. Split games can
+contain stock rivals and are excluded. An opening saved under different
+bonus rules cannot supply a matched trial.
+
+A passing `no_bonuses` record checks the difficulty settings and grants.
+It does not measure playing strength or verify fog of war. A computer
+drives the lab's human seat. Use separate, agreed exhibition games to
+evaluate a challenge against people.
+
 For a fresh game with `--lineup mixed`, `--lineup strong` or `--lineup split`,
 add `--compare-native target/release/civvis_orders --reload`. After the
 opening round the lab checks each active CIVVIS plan against that player's
