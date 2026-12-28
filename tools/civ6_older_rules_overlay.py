@@ -351,12 +351,14 @@ SYSTEM_FILES = (
     "beliefs", "buildings", "civs", "districts", "governments", "improvements", "policies",
     "projects", "tree_effects", "wonders",
 )
-# Rows of ``GlobalParameters`` no file of ours has, with what the engine takes
+# Values absent from our stock parameter file, with what the engine takes
 # then (``newest`` in ``crates/civvis-rules/src/rules/parameters.rs``).
 UNWRITTEN = {
     "COMBAT_HEAL_CITY_OUTER_DEFENSES": 10,
     "GREAT_WORK_OF_WRITING": 2,
+    "MOON_LANDING_CULTURE_MULTIPLIER": 10,
     "SCIENCE_PERCENTAGE_YIELD_PER_POP": 50,
+    "TOURISM_BASE_FROM_WONDER": 2,
     "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,
     "UPGRADE_NET_PRODUCTION_PERCENT_COST": 100,
 }
@@ -393,6 +395,13 @@ def unwritten(path) -> dict[str, float]:
         group by YieldChange, Tourism order by count(*) desc limit 1""")
     assert culture == tourism, "the engine has one number for both"
     rows["GREAT_WORK_OF_WRITING"] = culture
+    # Moon Landing gets its multiplier from a project completion modifier.
+    ((multiplier,),) = rows_of(path, """
+        select Value from ProjectCompletionModifiers join ModifierArguments
+        using (ModifierId) where ProjectType = 'PROJECT_LAUNCH_MOON_LANDING'
+        and ModifierId = 'PROJECT_COMPLETION_GRANT_CULTURE_BASED_ON_SCIENCE_RATE'
+        and Name = 'Multiplier'""")
+    rows["MOON_LANDING_CULTURE_MULTIPLIER"] = multiplier
     return {name: float(rows[name]) for name in UNWRITTEN}
 
 

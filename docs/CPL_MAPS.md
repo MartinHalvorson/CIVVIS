@@ -1,0 +1,55 @@
+# Premier map pool
+
+The [private league draft](CPL_DRAFT.md) uses the nine maps from the
+[Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/).
+The [Firaxis host](CIV6_LAB.md#private-cpl-practice-against-rhai) runs the
+installed Better Balanced Maps scripts. The simulator uses independent
+seeded generation. A matching seed number does not imply matching terrain
+between the two engines.
+
+| League map | Simulator identifier | Standard grid |
+|---|---|---|
+| Pangaea | `pangaea` | 84 × 54 |
+| Lakes | `lakes` | 84 × 54 |
+| Seven Seas | `seven_seas` | 84 × 54 |
+| Primordial | `primordial` | 84 × 54 |
+| Tilted Axis | `tilted_axis` | 84 × 54 |
+| Continents and Islands | `continents_islands` | 84 × 54 |
+| Rich Highlands | `rich_highlands` | 84 × 54 |
+| Rich Riverlands | `rich_riverlands` | 74 × 46 |
+| Pangaea Ultima East-West | `east_west` | 84 × 54 |
+
+## BBM variants
+
+With [the verified BBM cache](CPL_MATCHES.md), compare the input settings
+in `Data/BBS Maps/` and the assignment rules in its `Utility/` folder.
+
+* Rich Highlands keeps Highlands relief and uses the normal resource
+  generator's luxury and sea bonus settings. Ordinary Highlands limits
+  these. The two can be compared on the same terrain seed.
+* Rich Riverlands uses the smaller dimensions in `rich_riverlands.lua`.
+  It keeps the selected profile for the number of continents, religion
+  limit and wonder count. Rivers are traced downhill from hills first,
+  then from other land. The simulator uses two whole hexes for the source
+  separation and a ceiling of one river edge per plot on a landmass.
+* East-West uses the central land and water distribution in
+  `pangaea_ultima.lua` as generation targets. CIVVIS connects the central
+  bands directly before relief and removes isolated islands. Under the
+  uncast 4v4 practice setup each team's first two seats take the back
+  line. On Standard, they start over 17 columns from the middle. The
+  remaining two seats use the front band 5 to 11 columns from the middle.
+  If all four teammates share a continent, the generator looks for a
+  site on a second continent in the same band. A replacement must have
+  fresh water and remain ten or more tiles from every other major.
+  Unresolved starts stay on the technical remap list.
+  Each pair can exchange starts to fit its leader preferences. The map
+  seed determines which side starts in the west. The automatic draw
+  leaves out both Malian leaders. Coastal leaders can only be drawn for
+  the rear. A manual roster keeps the requested choices. The watched
+  league preset requires eligible seats and the scrimmage records any
+  ineligible leader or starting column in its opening review.
+
+The simulator does not reproduce BBM's full sequence of redraws, river
+smoothing, mountain corrections or last-mile yield balancing. Check the
+actual opening before accepting a game for a comparison. A technical
+remap is a property of the drawn board. It can differ between engines.

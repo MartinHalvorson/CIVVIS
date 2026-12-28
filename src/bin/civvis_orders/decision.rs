@@ -1461,6 +1461,12 @@ impl Turn<'_> {
                 .note_host_moves(&mirror.game, Some(before), &sent, &unsent);
             self.note("own_column_rolled_back", undone);
         }
+        // The first check lets a stacked shooter step away and fire.
+        // A later filter can remove that step, for instance when it was
+        // already requested on the opening board. Check what will actually
+        // go out before recording an attack as sent.
+        let held = defer_same_frame_stacked_ranged_attacks(&mut self.orders, mirror);
+        self.note("shot_waits_for_step", held);
         repeated_orders::drop_repeated_orders(
             self.ai,
             state,
@@ -1554,5 +1560,73 @@ mod tests {
         let mut played = mirror.game.clone();
         played.apply(0, &Action::EndTurn).unwrap();
         assert_ne!(rival(&played), (1, gold, food, pop));
+    }
+
+    #[test]
+    fn a_stacked_archer_needs_its_step_in_the_reply() {
+        // Reproduce the second look at a crowded capital. Both archers
+        // still share the city with a Horseman. One tried to leave on the
+        // opening board, but the host still shows it at the origin.
+        let plots: Vec<_> = (0..12)
+            .flat_map(|x| (0..12).map(move |y| (x, y)))
+            .map(|(x, y)| json!({"x": x, "y": y, "t": "TERRAIN_GRASS", "vis": true}))
+            .collect();
+        let chunk: TilesChunk =
+            serde_json::from_value(json!({"turn": 61, "width": 12, "height": 12, "plots": plots}))
+                .unwrap();
+        let snapshot = Snapshot::from_chunks(&[chunk]);
+        let mut state: StateSnapshot = serde_json::from_value(json!({
+            "turn": 61,
+            "cities": [{"id": 7, "name": "Capital", "x": 4, "y": 4, "pop": 4}],
+            "units": [
+                {"id": 10, "kind": "UNIT_ARCHER", "x": 4, "y": 4, "moves": 2, "hp": 100},
+                {"id": 11, "kind": "UNIT_HORSEMAN", "x": 4, "y": 4, "moves": 4, "hp": 100},
+                {"id": 12, "kind": "UNIT_ARCHER", "x": 4, "y": 4, "moves": 2, "hp": 100},
+                {"id": 13, "kind": "UNIT_ARCHER", "x": 6, "y": 4, "moves": 2, "hp": 100}
+            ]
+        }))
+        .unwrap();
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        let order = |id, verb: &str, pos| Order {
+            kind: "unit",
+            subject: Some(id),
+            verb: Some(verb.into()),
+            pos: Some(pos),
+        };
+        let mut memory = DecisionMemory::default();
+        let mut first = vec![order(10, "MOVE_TO", (5, 4))];
+        memory
+            .host_move_refusals
+            .suppress_same_turn_replays(&mut first, &state, &mut memory.ours);
+        assert_eq!(first.len(), 1);
+        state.frame = 1;
+        let mut ai = AdvancedAi::new();
+        ai.enable_live_bridge();
+        let mut turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
+        turn.orders = vec![
+            order(10, "MOVE_TO", (5, 4)),
+            order(10, "RANGE_ATTACK", (5, 5)),
+            order(12, "MOVE_TO", (4, 5)),
+            order(12, "RANGE_ATTACK", (5, 5)),
+            order(13, "RANGE_ATTACK", (5, 5)),
+        ];
+        assert_eq!(
+            defer_same_frame_stacked_ranged_attacks(&mut turn.orders, &mirror),
+            0
+        );
+        turn.drop_replays();
+        assert_eq!(turn.orders.len(), 4);
+        turn.close();
+        let sent: Vec<_> = turn
+            .orders
+            .iter()
+            .filter(|row| row.kind == "unit")
+            .map(|row| (row.subject.unwrap(), row.verb.as_deref().unwrap()))
+            .collect();
+        assert_eq!(
+            sent,
+            [(12, "MOVE_TO"), (12, "RANGE_ATTACK"), (13, "RANGE_ATTACK")]
+        );
+        assert!(turn.notes.iter().any(|n| n == "shot_waits_for_step=1"));
     }
 }

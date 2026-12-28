@@ -307,10 +307,76 @@ class WrittenOurWay(unittest.TestCase):
         self.assertEqual(moved["steel"]["lumber_mill_production"], None)
         self.assertEqual(moved["ballistics"], {"lumber_mill_production": 1})
 
+    def test_the_resort_and_nationalism_replace_the_stock_sources(self):
+        boost = overlay.fidelity.boost_spec({
+            "BoostClass": "BOOST_TRIGGER_LAND_UNIT_LEVEL", "NumItems": "3",
+        })
+        self.assertEqual(boost, {"trigger": "land_unit_level", "count": 3})
+        changes = [
+            ("Boosts", "nationalism", field, value) for field, value in boost.items()
+        ] + [
+            ("Improvements", "seaside_resort", "tourism_from", "gold"),
+            ("Improvements", "seaside_resort", "min_appeal", 2),
+        ]
+        for table, entry, field, _ in changes:
+            self.assertIsNone(overlay.reason(table, entry, field))
+        self.assertEqual(self.overlay_after(*changes), {
+            "civics": {"nationalism": {"boost": boost}},
+            "improvements": {"seaside_resort": {
+                "min_appeal": 2, "effects": {"appeal_tourism": None, "gold_tourism": 1},
+            }},
+        })
+
+    def test_marshes_and_both_wonders_have_to_pay_both_yields(self):
+        features = ("FEATURE_MARSH", "FEATURE_PANTANAL", "FEATURE_UBSUNUR_HOLLOW")
+        tables = {
+            "Modifiers": {
+                (f"ETEMENANKI_{source}_MARSH",): {"SubjectRequirementSetId": "marsh"}
+                for source in ("SCIENCE", "PRODUCTION")
+            },
+            "ModifierArguments": {},
+            "RequirementSets": {("marsh",): {"RequirementSetType": "REQUIREMENTSET_TEST_ANY"}},
+            "RequirementSetRequirements": {
+                ("marsh", f): {"RequirementSetId": "marsh", "RequirementId": f}
+                for f in features
+            },
+            "Requirements": {
+                (f,): {"RequirementType": "REQUIREMENT_PLOT_FEATURE_TYPE_MATCHES"}
+                for f in features
+            },
+            "RequirementArguments": {(f, "FeatureType"): {"Value": f} for f in features},
+        }
+        self.assertTrue(overlay.marsh_wonders_match(tables))
+        tables["RequirementArguments"]["FEATURE_PANTANAL", "FeatureType"]["Value"] = "FEATURE_FOREST"
+        self.assertFalse(overlay.marsh_wonders_match(tables))
+
+    def test_the_city_purchase_replaces_the_direct_grant_only_for_followers(self):
+        grant, child = "ALLOW_WARRIOR_MONKS", overlay.MONKS_CITY
+        tables = {
+            "Modifiers": {
+                (grant,): {"ModifierType": "MODIFIER_ALL_CITIES_ATTACH_MODIFIER",
+                           "SubjectRequirementSetId": "followers"},
+                (child,): {"ModifierType": "MODIFIER_CITY_ENABLE_UNIT_FAITH_PURCHASE"},
+            },
+            "ModifierArguments": {
+                (grant, "ModifierId"): {"Value": child},
+                (child, "Tag"): {"Value": "CLASS_WARRIOR_MONK"},
+            },
+            "RequirementSets": {},
+            "RequirementSetRequirements": {
+                ("followers", "city"): {"RequirementSetId": "followers", "RequirementId": "city"},
+            },
+            "Requirements": {("city",): {"RequirementType": "REQUIREMENT_CITY_FOLLOWS_RELIGION"}},
+            "RequirementArguments": {},
+        }
+        self.assertTrue(overlay.monks_purchase_matches(tables))
+        del tables["Modifiers"][child,]
+        self.assertFalse(overlay.monks_purchase_matches(tables))
+
     def test_what_the_engine_cannot_say_is_refused(self):
         ours = overlay.Ours()
         self.assertFalse(ours.write("Adjacency", "campus", "matterhorn_science", 1))
-        self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?land_unit_level"))
+        self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?unknown"))
         self.assertFalse(ours.models("Units", "phoenicia_bireme"))
         self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))
         self.assertIsNone(overlay.reason("Units", "warrior", "strength"))

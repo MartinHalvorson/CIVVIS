@@ -1639,14 +1639,16 @@ impl Game {
     /// Stock setup profile governing this world. Exact stock dimensions win;
     /// custom maps fall back to the profile for their major-player count.
     pub fn map_size(&self) -> &'static MapSize {
-        MapSize::from_dimensions(self.map.width, self.map.height).unwrap_or_else(|| {
-            let majors = self
-                .players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count();
-            MapSize::for_players(majors)
-        })
+        self.map_script
+            .size_for_grid(self.map.width, self.map.height)
+            .unwrap_or_else(|| {
+                let majors = self
+                    .players
+                    .iter()
+                    .filter(|player| !player.is_minor && !player.is_barbarian)
+                    .count();
+                MapSize::for_players(majors)
+            })
     }
 
     pub fn max_religions(&self) -> usize {
@@ -3390,6 +3392,8 @@ impl Clone for QueryCache {
 
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
+/// See `Game::concert_audience`.
+type ConcertAudience = Arc<[(usize, Pos)]>;
 
 #[derive(Clone, Copy)]
 struct YieldsCsBonusMaskEntry {
@@ -14812,6 +14816,11 @@ impl Game {
             let power = UnitPowerTable::get(&self.rules);
             // `unit_unembarked_strength` is the attack-side value.
             s -= self.government_attack_strength(u);
+            // BBG 7.5.1 dlc_vikings.sql puts ATTACKING_REQUIREMENT_SET
+            // on SPEAR_OF_FIONN_ADJUST_COMBAT_STRENGTH.
+            if self.base_ruleset.uses_bbg() {
+                s -= self.fionn_strength(u);
+            }
             s += self.belief_defense_strength(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
@@ -15656,13 +15665,22 @@ impl Game {
             return Err("invalid swap".into());
         }
         // What a charge finds on the other tile has to leave with the other party.
+        // A foreign unit there keeps everybody off but a Trader's company and the
+        // other faith layer, as in `can_stop`: a levied soldier may stand on its
+        // city-state's Builder, and nobody else may take that place.
+        let religious = |kind: Name| self.rules.units[kind].class == "religious";
         let staying = |at: Pos, leaving: &[u32], arriving: &[u32]| {
             self.unit_ids_at(at).iter().any(|stays| {
-                let kind = self.units[stays].kind;
+                let (kind, foreign) = (self.units[stays].kind, self.units[stays].owner != pid);
                 !leaving.contains(stays)
-                    && arriving
-                        .iter()
-                        .any(|id| self.shares_stacking_layer(self.units[id].kind, kind))
+                    && arriving.iter().any(|id| {
+                        let comes = self.units[id].kind;
+                        if foreign {
+                            kind != "trader" && religious(kind) == religious(comes)
+                        } else {
+                            self.shares_stacking_layer(comes, kind)
+                        }
+                    })
             })
         };
         if staying(to, &parties[1].0, &parties[0].0) || staying(from, &parties[0].0, &parties[1].0)

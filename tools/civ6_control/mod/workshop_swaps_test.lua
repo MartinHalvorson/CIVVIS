@@ -22,10 +22,10 @@ local function table_(more)
         players[id] = {GetID = constant(id), IsHuman = function() return h.people[id] == true end,
             GetResources = constant({GetResourceAmount = function(_, i) return h.has[id][i] or 0 end}),
             GetDiplomacy = constant({HasMet = function(_, other) return not h.unmet[other] end, IsAtWarWith = function(_, other) return h.war[other] == true end}),
-            GetTreasury = constant({GetGoldYield = function() return h.income + 10 end, GetTotalMaintenance = constant(10)})}
+            GetTreasury = constant({GetGoldBalance = function() return h.balance end, GetGoldYield = function() return h.income + 10 end, GetTotalMaintenance = constant(10)})}
     end
     local deal
-    local env = setmetatable({Players = players, eligible = function(player) return not player:IsHuman() end, GameInfo = {Resources = resources},
+    local env = setmetatable({Players = players, eligible = function(player) return not player:IsHuman() end, GameInfo = {Resources = resources, GlobalParameters = h.parameters},
         Game = {GetCurrentGameTurn = function() return h.turn end}, PlayerManager = {GetAliveMajors = constant(players)},
         DealItemTypes = {RESOURCES = RESOURCES, GOLD = GOLD}, DealDirection = {OUTGOING = 1}, DealProposalAction = {PROPOSED = 1},
         DealManager = {
@@ -41,6 +41,9 @@ local function table_(more)
                     local item = {kind = kind, giver = giver}
                     function item:SetValueType(value) self.value = value end
                     function item:SetAmount(value) self.amount = value end
+                    function item:GetAmount() return h.clipped and self.amount - 1 or self.amount end
+                    function item:GetDuration() return h.ignored and 30 or self.turns end
+                    function item:GetMaxAmount() assert(self.turns == 0) return h.cap or 1000 end
                     function item:SetDuration(value) self.turns = value end
                     self.items[#self.items+1] = item
                     return item
@@ -56,7 +59,8 @@ local function table_(more)
         local list = {}
         for i, one in ipairs(self.sent) do
             local mine, theirs = one.items[1], one.items[2]
-            assert(#one.items == 2 and mine.giver == (id or 1) and theirs.giver == one.to and mine.turns == 30 and theirs.turns == 30)
+            assert(#one.items == 2 and mine.giver == (id or 1) and theirs.giver == one.to and theirs.turns == 30)
+            assert(mine.turns == (h.cash and mine.kind == GOLD and 0 or 30))
             list[i] = one.to .. ": " .. (mine.kind == GOLD and "gold" or mine.value) .. " " .. mine.amount .. " for " .. theirs.value .. " " .. theirs.amount
         end
         return table.concat(list, ", ")
@@ -94,4 +98,31 @@ assert(table_({has = {{[SILK] = 3}, {[DYES] = 2}}, war = {[2] = true}}):ask() ==
 assert(table_({has = {{[SILK] = 3}, {[DYES] = 2}}, unmet = {[2] = true}}):ask() == "")
 assert(table_({has = {{[SILK] = 3}, {[DYES] = 2}}, people = {true}}):ask() == "")
 assert(table_({has = {{[SILK] = 3}, {[DYES] = 2}}, invalid = true}):ask() == "", "the game says the offer is not possible")
+-- The private lobby marks both the monitored and immediate-only games.
+-- Preserve the 30-turn resource side and never promise the same cash twice.
+local function private(settings)
+    settings.parameters = {CIVVIS_CPL_UNASSISTED = {Value = "1"}}
+    settings.cash = true
+    settings.has = settings.has or {{}, {[DYES] = 2}}
+    return table_(settings)
+end
+h = private({balance = 300})
+for _, total in ipairs({60, 120, 180, 240}) do
+    assert(h:ask() == "2: gold " .. total .. " for 2 1")
+    h.turn = h.turn + 1
+end
+assert(h:ask() == "")
+assert(private({balance = 120}):ask() == "2: gold 60 for 2 1")
+assert(private({balance = 119}):ask() == "")
+assert(private({}):ask() == "", "no treasury reading")
+assert(private({balance = 400, income = 21}):ask() == "")
+assert(private({balance = 400, cap = 59}):ask() == "")
+assert(private({balance = 400, ignored = true}):ask() == "")
+assert(private({balance = 400, clipped = true}):ask() == "")
+assert(private({balance = 400, invalid = true}):ask() == "")
+assert(private({balance = 170, has = {{}, {[DYES] = 2}, {[WINE] = 2}}}):ask() == "2: gold 60 for 2 1")
+assert(private({balance = 180, has = {{}, {[DYES] = 2}, {[WINE] = 2}}}):ask() == "2: gold 60 for 2 1, 3: gold 60 for 3 1")
+assert(private({balance = 0, has = {{[SILK] = 2}, {[DYES] = 2}}}):ask() == "2: 1 1 for 2 1")
+assert(table_({has = {{}, {[DYES] = 2}}, parameters = {CIVVIS_CPL_UNASSISTED = {Value = "0"}}}):ask()
+    == "2: gold 2 for 2 1")
 print("workshop_swaps_test: ok")

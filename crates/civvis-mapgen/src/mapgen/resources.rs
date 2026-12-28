@@ -210,6 +210,7 @@ struct Generator<'a> {
     rows: Rows,
     rng: &'a mut Rng,
     arguments: Arguments,
+    sea_size: usize,
     /// The Start Position setting, which the script calls its start config.
     start_position: StartPosition,
     /// Every tile in plot-index order.
@@ -284,7 +285,16 @@ pub(super) fn place_resources(
         }
     }
     let cached_continents: Vec<Vec<Pos>> = continents_map.into_values().collect();
+    let sea_size = if script == MapScript::RichRiverlands {
+        script
+            .size_for_grid(wm.width, wm.height)
+            .and_then(|size| CIV6_MAP_SIZES.iter().position(|row| row.id == size.id))
+            .map_or_else(|| size_rank(wm), |n| n.min(5))
+    } else {
+        size_rank(wm)
+    };
     let mut generator = Generator {
+        sea_size,
         by_rows,
         by_columns,
         beside_ice_bits,
@@ -472,7 +482,7 @@ impl Generator<'_> {
     /// `__GetWaterLuxuryResources`.
     fn sea_luxuries(&mut self) {
         let mut types = self.shuffled(&self.types("luxury", true));
-        let kinds = SEA_LUXURIES[self.arguments.water_luxuries - 1][size_rank(self.wm)];
+        let kinds = SEA_LUXURIES[self.arguments.water_luxuries - 1][self.sea_size];
         if kinds == 0 {
             return;
         }
