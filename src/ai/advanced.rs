@@ -8455,6 +8455,12 @@ pub struct AdvancedAi {
     /// the tech for requires and that the empire draws no income of. See
     /// `AdvancedAi::strategic_deposit_prey_value`. Off by default.
     strategic_deposit_prey: bool,
+    /// Opt-in gene `strategic-fuel-cards-feed-endgame`: promotes Military-slot
+    /// `resource_management` (+1 Aluminum/Oil) and `drill_manuals` (+1
+    /// Coal/Niter) when connected deposits and endgame fuel demand justify
+    /// slotting them. See `advanced/strategic_fuel_cards_feed_endgame.rs`. Off
+    /// by default.
+    strategic_fuel_cards_feed_endgame: bool,
     /// `shared-danger`: the battle planner's rotation and doomed-blow checks
     /// read each hostile's blow shared among our units inside its reach (never
     /// under the strongest single blow), not every blow on every unit at once.
@@ -9924,6 +9930,9 @@ mod formation_refusals;
 mod native_capital_formation;
 mod siege_resource_purchase;
 mod strategic_deposit_prey;
+/// `strategic-fuel-cards-feed-endgame`: see
+/// `advanced/strategic_fuel_cards_feed_endgame.rs`.
+mod strategic_fuel_cards_feed_endgame;
 
 /// `fog-yields-to-a-stranded-settler`: see `advanced/fog_yields_stranded.rs`.
 mod fog_yields_stranded;

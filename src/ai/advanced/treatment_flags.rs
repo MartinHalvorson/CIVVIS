@@ -1900,6 +1900,9 @@ impl AdvancedAi {
         shared_danger => enable_shared_danger, disable_shared_danger;
         /// Opt-in gene `strategic-deposit-prey`; see [`Self::strategic_deposit_prey`].
         strategic_deposit_prey => enable_strategic_deposit_prey, disable_strategic_deposit_prey;
+        /// Opt-in gene `strategic-fuel-cards-feed-endgame`; see
+        /// `advanced/strategic_fuel_cards_feed_endgame.rs`.
+        strategic_fuel_cards_feed_endgame => enable_strategic_fuel_cards_feed_endgame, disable_strategic_fuel_cards_feed_endgame;
         /// Opt-in gene `denial-nearest-finish`; see [`Self::denial_nearest_finish`].
         denial_nearest_finish => enable_denial_nearest_finish, disable_denial_nearest_finish;
         /// Opt-in gene `siege-rally-holds`; see [`Self::siege_rally_holds`].

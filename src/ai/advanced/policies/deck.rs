@@ -434,6 +434,13 @@ impl AdvancedAi {
         self.hasten_the_walls(g, now, &mut deck);
         self.keep_the_army_paid(g, now, &mut deck);
         self.protect_empire_yield_cards(g, now, &mut deck);
+        for card in self
+            .strategic_fuel_cards_for_deck(g, now.pid)
+            .into_iter()
+            .rev()
+        {
+            deck.lead_with(card);
+        }
         deck.protected = deck.cards.iter().copied().collect();
         deck
     }

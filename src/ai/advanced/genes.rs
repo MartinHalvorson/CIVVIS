@@ -1578,6 +1578,11 @@ pub const GENES: &[Gene] = &[
     // rival at war, held both; every modern upgrade and the bomber wing
     // waited on them. See `strategic_deposit_prey::STRATEGIC_DEPOSIT_PREY_VALUE`.
     Gene { tag: "strategic-deposit-prey", field: "strategic_deposit_prey", kind: Kind::OptIn, enable: AdvancedAi::enable_strategic_deposit_prey, disable: AdvancedAi::disable_strategic_deposit_prey },
+    // `strategic-fuel-cards-feed-endgame`: promotes Resource Management (+1
+    // Aluminum/Oil) and Drill Manuals (+1 Coal/Niter) in Military slots when
+    // connected deposits and Space/power/army demand justify them. See
+    // `advanced/strategic_fuel_cards_feed_endgame.rs`.
+    Gene { tag: "strategic-fuel-cards-feed-endgame", field: "strategic_fuel_cards_feed_endgame", kind: Kind::OptIn, enable: AdvancedAi::enable_strategic_fuel_cards_feed_endgame, disable: AdvancedAi::disable_strategic_fuel_cards_feed_endgame },
     // Live King 060034Z lost on Culture to Sweden at turn 205: 40 percent at
     // 185, under the counter's bar, yet compounding to a finish in about 28
     // turns while the army fought the science leader. See
