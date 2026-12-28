@@ -208,6 +208,7 @@ function compare(content, ask, probe, status) {
   const rivals = join(content, 'CivvisRivals.lua');
   const hands = run('lua5.1', ['-', rivals, ...trials.map(pair => pair.join(','))], lua).stdout.trim().split(/\r?\n/);
   assert.equal(hands.length, trials.length, 'missing Workshop deals');
+  const changed = [];
   for (const [i, [n, seed]] of trials.entries()) {
     const state = ask('/new', {seed, num_players: n, num_city_states: 2, width: 46, height: 32,
       map_script: 'continents', spectate: true, force: true, state: true, paused: true});
@@ -215,12 +216,18 @@ function compare(content, ask, probe, status) {
     const seats = state.players.filter(p => !p.is_minor && !p.is_barbarian).map(p => p.ai_agent);
     assert.equal(seats.length, n);
     const hand = hands[i].split(',');
-    if (status && !isDeepStrictEqual(hand, seats)) status.deals_match = false;
-    assert.deepEqual(hand, seats, 'Workshop deal differs for ' + n + ' seats on seed ' + seed);
+    if (!status) {
+      assert.deepEqual(hand, seats, 'Workshop deal differs for ' + n + ' seats on seed ' + seed);
+    } else if (!isDeepStrictEqual(hand, seats)) {
+      changed.push({seats:n, seed, workshop:hand, site:seats,
+        same_opponents:isDeepStrictEqual([...hand].sort(), [...seats].sort())});
+    }
   }
   if (status) {
-    status.deals_match = true;
+    // Report only a complete set. A failed request leaves the comparison unverified.
+    status.deals_match = changed.length === 0;
     status.deals = trials.length;
+    status.deal_differences = changed;
   }
   return {agents, planner_sha256: planner?.module, shared_sha256: planner?.shared, deals: trials.length,
     setup_sha256: digest(sql), rivals_sha256: digest(readFileSync(rivals))};
