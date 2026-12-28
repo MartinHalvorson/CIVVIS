@@ -90,19 +90,25 @@ impl AdvancedAi {
         self.outgunned_by_at_least(g, pid, OUTGUNNED_BY)
     }
 
-    /// Whether the opening Archer screen should arm: at Deity (`>= 4` CS) as
-    /// before, or at Immortal+ (`>= 3` CS) when Barbarians are disabled and we
-    /// have already met a non-friendly major rival holding at least twice our
-    /// public military power (so peaceful No-Barbarians openings do not sit on
-    /// a single Warrior while a stronger Immortal neighbor marches in).
-    fn outgunned_for_opening_archers(&self, g: &Game, pid: usize) -> bool {
-        if self.outgunned_by_the_difficulty(g, pid) {
-            return true;
+    /// Whether the seat is playing under No Barbarians at Immortal+ (`>= 3`
+    /// difficulty Combat Strength edge for a living major rival) and has
+    /// already met a non-friendly major rival holding at least twice our public
+    /// military power. Shared by [`Self::outgunned_for_opening_archers`] and
+    /// [`Self::opening_archery_goal`] so threatened No-Barbarians seats unlock
+    /// Archery before surprise-war timing instead of delaying it past turn 35.
+    pub(super) fn no_barbarians_threatened_for_archery(&self, g: &Game, pid: usize) -> bool {
+        if !self.plays_planning_rules() || g.barb_pid.is_some() {
+            return false;
         }
-        if !self.plays_planning_rules()
-            || g.barb_pid.is_some()
-            || !self.outgunned_by_at_least(g, pid, OUTGUNNED_NO_BARBS_BY)
-        {
+        let added = g.difficulty_spec().ai_strength_not_the_rungs;
+        let ours_cs = g.handicap_combat_strength(pid) + added;
+        let outgunned_rung = g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && rival.is_major()
+                && g.handicap_combat_strength(rival.id) - ours_cs >= OUTGUNNED_NO_BARBS_BY
+        });
+        if !outgunned_rung {
             return false;
         }
         let ours = g.military_power(pid).max(1.0);
@@ -115,6 +121,18 @@ impl AdvancedAi {
                 && !g.are_allied(pid, rival.id)
                 && g.military_power(rival.id) >= 2.0 * ours
         })
+    }
+
+    /// Whether the opening Archer screen should arm: at Deity (`>= 4` CS) as
+    /// before, or at Immortal+ (`>= 3` CS) when Barbarians are disabled and we
+    /// have already met a non-friendly major rival holding at least twice our
+    /// public military power (so peaceful No-Barbarians openings do not sit on
+    /// a single Warrior while a stronger Immortal neighbor marches in).
+    pub(super) fn outgunned_for_opening_archers(&self, g: &Game, pid: usize) -> bool {
+        if self.outgunned_by_the_difficulty(g, pid) {
+            return true;
+        }
+        self.outgunned_seat_opens_armed && self.no_barbarians_threatened_for_archery(g, pid)
     }
 
     /// The government `strategic_government` should pursue given `choice`:
