@@ -15,8 +15,8 @@ use super::*;
 /// The traits with a row, some of them for one leader of the civilization.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RouteTrait {
-    /// Treasure Fleet: 3 Gold, 2 Faith and 1 Production, three times that
-    /// between continents.
+    /// Treasure Fleet: 3 Gold, 2 Faith and 1 Production. Across continents
+    /// stock triples this. BBG doubles only the international bonus.
     TreasureFleet,
     /// Satrapies pays Persia's domestic routes, with leader bonuses in the league.
     Satrapies,
@@ -248,7 +248,15 @@ impl Game {
                     |city: &City| self.map.get(city.pos).and_then(|tile| tile.continent);
                 // A continent the board does not know is not another one.
                 let share = match (continent(origin), continent(dest)) {
-                    (Some(from), Some(to)) if from != to => 3.0,
+                    (Some(from), Some(to)) if from != to => {
+                        if !self.base_ruleset.uses_bbg() {
+                            3.0
+                        } else if domestic {
+                            1.0
+                        } else {
+                            2.0
+                        }
+                    }
                     _ => 1.0,
                 };
                 route.gold += 3.0 * share;

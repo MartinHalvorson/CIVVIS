@@ -25,6 +25,35 @@ fn plain() -> (Game, Pos, Vec<Pos>) {
     (game, center, ring)
 }
 
+#[test]
+fn league_nubian_ranged_ships_earn_half_more_experience() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, center, _) = plain();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        g.players[0].civ = "Nubia".into();
+        for (kind, expected) in [
+            ("archer", 6),
+            ("quadrireme", if base.uses_bbg() { 6 } else { 4 }),
+            ("frigate", if base.uses_bbg() { 6 } else { 4 }),
+            ("galley", 4),
+            ("privateer", 4),
+        ] {
+            let uid = g.spawn_unit(kind, 0, center);
+            assert_eq!(g.modified_xp(uid, 4.0), expected, "{kind}");
+            g.remove_unit(uid);
+        }
+        g.players[0].civ = "Rome".into();
+        let ship = g.spawn_unit("quadrireme", 0, center);
+        assert_eq!(g.modified_xp(ship, 4.0), 4);
+    }
+}
+
 /// What `kind` earns from one fight with `other`.
 fn earned(
     game: &mut Game,

@@ -27,6 +27,14 @@ The default policy allows solvent recurring gold deals and audits them.
 to allow only immediate payments in both games. Keep the two policies in
 separate series.
 
+Ordinary rounds allow Amani in city-states and audit her returns.
+For a separate [domestic Amani experiment](CPL_GOVERNOR_POLICY.md),
+add `--domestic-amani` to the plan command. The restriction applies to
+both teams throughout the round. It changes the plan and settings
+fingerprints while preserving the draw and seeds. Each review names
+both policies. Keep the restricted results out of ordinary Premier
+comparisons.
+
 ## Play a fixture
 
 Read the assigned share and index in `series.json`. With two shares, one host

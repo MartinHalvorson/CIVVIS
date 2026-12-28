@@ -16,9 +16,11 @@ import civ6_cpl_expanded  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "mods/cpl-practice/units.json"
 
-# These are all units attached through either LeaderTraits or CivilizationTraits
-# of the twelve additional seats, including the five returning civilizations.
+# The Expanded seats and the Steel & Thunder replacements for existing seats.
 NAMES = {
+    "ENGLISH_LONGBOWMAN": "longbowman",
+    "ROMAN_ONAGER": "onager",
+    "GERMAN_PANZER": "panzer",
     "CVS_TAINO_UU": "macana",
     "MACEDONIAN_HYPASPIST": "hypaspist",
     "JFD_UHLAN": "uhlan",
@@ -36,6 +38,11 @@ NAMES = {
     "GAUL_GAESATAE": "gaesatae",
 }
 LEADER_UNITS = {"uhlan": "LEADER_JFD_STANISLAW", "militond": "LEADER_MER_THEODORIC"}
+STEEL_UNITS = {
+    "UNIT_ENGLISH_LONGBOWMAN": ("England", "CIVILIZATION_ENGLAND"),
+    "UNIT_ROMAN_ONAGER": ("Rome", "LEADER_JULIUS_CAESAR"),
+    "UNIT_GERMAN_PANZER": ("Germany", "LEADER_BARBAROSSA"),
+}
 BOATS = {"UNIT_DLV_COG": "cog", "UNIT_GALLEY": "galley", "UNIT_NORWEGIAN_LONGSHIP": "viking_longship"}
 BUILDS = {"IMPROVEMENT_LIME_THULE_WBH": "hunters_house", "IMPROVEMENT_FISHING_BOATS": "fishing_boats"}
 
@@ -52,6 +59,15 @@ def owners(db):
                 if unit in result or not name or LEADER_UNITS.get(name) != (owner if kind == "Leader" else None):
                     raise ValueError(f"unexpected unit or ownership: {unit}, {owner}")
                 result[unit] = leader["civ"]
+    for unit, (civ, expected) in STEEL_UNITS.items():
+        attached = [row[0] for row in db.execute("""
+            SELECT LeaderTraits.LeaderType FROM Units JOIN LeaderTraits USING (TraitType) WHERE UnitType=?
+            UNION ALL
+            SELECT CivilizationTraits.CivilizationType FROM Units JOIN CivilizationTraits USING (TraitType) WHERE UnitType=?
+        """, (unit, unit))]
+        if attached != [expected]:
+            raise ValueError(f"unexpected Steel & Thunder unit owner: {unit}, {attached}")
+        result[unit] = civ
     if set(result) != {"UNIT_" + host for host in NAMES}:
         raise ValueError("missing a distinctive BBG Expanded unit")
     return result
@@ -68,6 +84,55 @@ def abilities(db, unit):
         WHERE u.Type=? AND b.Inactive=0 AND a.Name IN
             ('Percent', 'Amount', 'Ignore', 'CanMove', 'PercentDefeatedStrength')
         """, (unit,)))
+
+
+def steel_bonuses_match(db):
+    """The Longbowman attaches its bonus indirectly. Neither stock bonus survives."""
+    arrow = "PLUS_4_LONGBOWMAN_ADJACENCY_COMBAT_BONUS"
+    armor = "BBG_PANZER_CS_NOT_ADJACENT_PANZER"
+    gift = "BBG_ONAGER_FREE_PROMOTION"
+    for unit, modifier in (
+        ("UNIT_ENGLISH_LONGBOWMAN", arrow + "_ATTACH"),
+        ("UNIT_ROMAN_ONAGER", gift),
+        ("UNIT_GERMAN_PANZER", armor),
+    ):
+        active = set(db.execute("""
+            SELECT t.Type, m.ModifierId FROM TypeTags t JOIN UnitAbilities b ON t.Type=b.UnitAbilityType
+            JOIN UnitAbilityModifiers m USING (UnitAbilityType)
+            WHERE t.Tag=? AND b.Inactive=0
+        """, (unit.replace("UNIT_", "CLASS_"),)))
+        if {name for _, name in active} != {modifier}:
+            return False
+        if list(db.execute("SELECT Type FROM TypeTags WHERE Tag=? AND Type GLOB 'UNIT_*'",
+                           (unit.replace("UNIT_", "CLASS_"),))) != [(unit,)]:
+            return False
+
+    def effect(name, kind, argument, condition=None):
+        row = db.execute("""
+            SELECT ModifierType, RunOnce, Permanent, OwnerRequirementSetId, SubjectRequirementSetId
+            FROM Modifiers WHERE ModifierId=?
+        """, (name,)).fetchone()
+        if not row or row[:4] != ("MODIFIER_" + kind, 0, 0, None):
+            return False
+        if list(db.execute("SELECT Name, Value FROM ModifierArguments WHERE ModifierId=?", (name,))) != [argument]:
+            return False
+        if condition is None:
+            return row[4] is None
+        test, inverse, args = condition
+        return list(db.execute("""
+            SELECT RequirementType, Inverse, Name, Value
+            FROM RequirementSetRequirements JOIN Requirements USING (RequirementId)
+            LEFT JOIN RequirementArguments USING (RequirementId)
+            WHERE RequirementSetId=? ORDER BY Name
+        """, (row[4],))) == [("REQUIREMENT_PLOT_ADJACENT_FRIENDLY_UNIT_" + test + "_MATCHES",
+                             inverse, key, value) for key, value in args]
+
+    return (effect(arrow + "_ATTACH", "SINGLE_UNIT_ATTACH_MODIFIER", ("ModifierId", arrow),
+                   ("TYPE", 0, [("UnitType", "UNIT_ENGLISH_LONGBOWMAN")]))
+            and effect(arrow, "UNIT_ADJUST_COMBAT_STRENGTH", ("Amount", "4"))
+            and effect(armor, "UNIT_ADJUST_COMBAT_STRENGTH", ("Amount", "3"),
+                       ("TAG", 1, [("IncludeCenter", "0"), ("Tag", "CLASS_GERMAN_PANZER")]))
+            and effect(gift, "PLAYER_UNIT_ADJUST_GRANT_EXPERIENCE", ("Amount", "-1")))
 
 
 def jahazi_production(db):
@@ -99,12 +164,15 @@ def project(db):
     base = {name: row | bbg.get(name, {}) for name, row in stock.items()}
     if not jahazi_production(db):
         raise ValueError("Expanded Jahazi production differs from the four naval cards")
+    if not steel_bonuses_match(db):
+        raise ValueError("Expanded Longbowman, Onager or Panzer abilities changed")
     links = owners(db)
     links.update(dict.fromkeys(BOATS))  # All three galley variants upgrade through the Cog.
     result = {}
     for unit, civ in links.items():
         cursor = db.execute("""
-            SELECT u.*, x.ResourceCost, x.CanEarnExperience AS EarnsXp, x.CanFormMilitaryFormation,
+            SELECT u.*, x.ResourceCost, x.ResourceMaintenanceAmount, x.ResourceMaintenanceType,
+                   x.CanEarnExperience AS EarnsXp, x.CanFormMilitaryFormation,
                    r.ReplacesUnitType, v.UpgradeUnit FROM Units u
             LEFT JOIN Units_XP2 x USING (UnitType)
             LEFT JOIN UnitReplaces r ON r.CivUniqueUnitType=u.UnitType
@@ -118,6 +186,13 @@ def project(db):
                 .get(row["FormationClass"], "military"), "moves": row["BaseMoves"], "cost": row["Cost"]}
         if civ:
             spec["unique_to"] = civ
+        if row["ResourceMaintenanceAmount"]:
+            if row["ResourceMaintenanceType"] != row["StrategicResource"]:
+                raise ValueError(f"different upkeep and construction resources for {unit}")
+            spec["resource_maintenance"] = row["ResourceMaintenanceAmount"]
+        if row["Bombard"]:
+            spec["siege"] = True
+            spec["bombard_strength"] = row["Bombard"]
         for key, column in (("maintenance", "Maintenance"), ("strength", "Combat"),
                             ("ranged_strength", "RangedCombat"), ("range", "Range"),
                             ("charges", "BuildCharges"), ("resource_cost", "ResourceCost")):
@@ -150,12 +225,14 @@ def project(db):
         mods = abilities(db, unit)
         if "IGNOREZOC_IGNORE_ZOC" in mods and row["Domain"] == "DOMAIN_LAND":
             spec["cavalry"] = True
+        if "HEAVYCHARIOT_FASTER_CLEAR_TERRAIN" in mods:
+            spec["clear_terrain_start_movement"] = int(mods["HEAVYCHARIOT_FASTER_CLEAR_TERRAIN"])
         if "MOD_IGNORE_TERRAIN_COST" in mods:
             spec["ignores_terrain_movement_cost"] = True
         effects = {}
         if row["PrereqPopulation"] == 2:
             effects["needs_two_citizens"] = 1
-        if mods.get("CORBACI_FREE_PROMOTION") == "-1":
+        if any(mods.get(gift) == "-1" for gift in ("CORBACI_FREE_PROMOTION", "BBG_ONAGER_FREE_PROMOTION")):
             effects["free_promotion"] = 1
         if "JFD_UHLAN_FLANKING_BONUS" in mods:
             effects["flanking_multiplier"] = 1 + int(mods["JFD_UHLAN_FLANKING_BONUS"]) / 100

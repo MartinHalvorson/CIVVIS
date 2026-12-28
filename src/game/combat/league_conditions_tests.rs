@@ -140,6 +140,43 @@ fn ottoman_siege_gains_against_units_without_counting_districts_twice() {
 }
 
 #[test]
+fn treasure_fleet_uses_two_separate_naval_civics_in_league_games() {
+    for ruleset in RULESETS {
+        let mut g = board(ruleset);
+        g.players[0].civ = "Spain".into();
+        let galley = g.spawn_unit("galley", 0, OURS);
+        let other = g.spawn_unit("galley", 0, THEIRS);
+        for (civic, league, stock) in [
+            ("mercenaries", [true, false], [false, false]),
+            ("mercantilism", [false, false], [true, true]),
+            ("nationalism", [true, true], [true, false]),
+        ] {
+            g.players[0].civics.clear();
+            g.players[0].civics.insert(Name::new(civic));
+            let expected = if ruleset.uses_bbg() { league } else { stock };
+            assert_eq!(
+                g.formations_unlocked(0, Some("sea")),
+                expected,
+                "{ruleset:?} {civic}"
+            );
+            assert_eq!(
+                g.formations_unlocked(0, Some("land")),
+                [civic == "nationalism", false]
+            );
+            for (level, unlocked) in expected.into_iter().enumerate() {
+                g.units.get_mut(&galley).unwrap().formation = level as u8;
+                assert_eq!(
+                    g.can_combine_units(0, galley, other),
+                    unlocked.then_some(level as u8 + 1)
+                );
+            }
+        }
+        g.players[0].civ = "Rome".into();
+        assert_eq!(g.formations_unlocked(0, Some("sea")), [true, false]);
+    }
+}
+
+#[test]
 fn zulu_keeps_early_formations_but_the_extra_strength_waits_for_mobilization() {
     for ruleset in RULESETS {
         let mut g = board(ruleset);

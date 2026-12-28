@@ -351,6 +351,14 @@ pub(super) fn settle_pending_orders_with_moves(
         |order: &IssuedOrder| order.kind == "unit" && order.verb.as_deref() == Some("REPAIR");
     let needs = ReceiptNeeds {
         repairs: orders.clone().any(repairs),
+        improvements: orders.clone().any(|order| {
+            order.kind == "unit"
+                && order.pos.is_some()
+                && order
+                    .verb
+                    .as_deref()
+                    .is_some_and(|v| v.starts_with("IMPROVE:"))
+        }),
         pillages: orders
             .clone()
             .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("PILLAGE")),

@@ -17,6 +17,7 @@ Ordinary games retain the Gathering Storm values.
 | Mexico City | One Amenity for an active Aqueduct, including replacements. The existing regional range bonus continues. |
 | Johannesburg | One Production per improved resource class in the city. Ballistics and Industrialization each add one more per class. |
 | Jerusalem | One Gold in each city with an active Holy Site. The existing religious pressure effect continues. |
+| Ngazargamu | A 10% discount on eligible land unit purchases per active Encampment tier. Barracks, Stable, Basilikoi Paides and Ordu share the first tier. Armory and Military Academy each add one. |
 | Nan Madol | One Culture per eligible coastal district and another after Exploration. City Centers, wonders, Aqueducts, Canals, Dams, Neighborhoods and Spaceports are excluded. |
 | Anshan | Both Eleanor leaders are excluded from the Great Work Science bonus. Other leaders keep the writing, artifact and relic yields. |
 | Chinguetti | Four Faith on each outgoing route, domestic or international, independent of followers. |

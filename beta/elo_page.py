@@ -190,9 +190,10 @@ bonuses (`cheat`, a hot seat table's `--agent-cheat-level`), a person, or a
 centaur (a person with an agent closing their game out, below); and so is
 what the AIs played (`rival`): Civilization VI's own at its level, or that
 AI on a mod there.
-Three readers bring the official games the benchmark does not hold:
+Four readers bring the official games the benchmark does not hold:
 `mod_games` (the conductor's series against the mods, by its tags),
-`table_games` (the tables two of our agents shared with four AIs, T13) and
+`table_games` (the tables two of our agents shared with four AIs, T13),
+`hotseat_games` (verified unattended free-for-alls outside tournaments) and
 `official_games` (the people's games with Firaxis AI at the table). They join
 the benchmark's in `verified`.
 
@@ -1436,15 +1437,28 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
         # last rated on, which the scoreboard names it by. A person's games
         # place the person and move no agent, so they date none.
         last: dict[tuple, datetime.datetime] = {}
+        # Keep each Hot Seat matchup visible within the same 30-day fit.
+        # A game with three CIVVIS seats still has just one winner.
+        matchups: dict[tuple, dict] = {}
+        opponents = {("mod", m["id"], m["level"]) for m in fitted["mods"]}
+        opponents.update(("level", r["level"]) for r in fitted["levels"])
         # Give a first result its context. Five copies of a mod at the same
         # table lost one game, and two builds can have identical evidence.
         single = {("mod", m["id"], m["level"]): m for m in fitted["mods"] if m["games"] == 1}
         single.update({("level", row["level"]): row for row in fitted["levels"] if row["games"] == 1 and not row.get("baseline")})
         for g in mine:
-            groups, _ = table_of(g)
+            groups, winner = table_of(g)
             seated = [player for player, _ in groups]
             peopled = any(player[0] in PEOPLE for player in seated)
             for player, count in groups:
+                if g.get("hotseat") and player in opponents:
+                    name = MODS[player[1]] if player[0] == "mod" else "Firaxis"
+                    result = matchups.setdefault((player, g["hotseat"], count), {
+                        "opponent": player_name(player[-1], name), "speed": g["hotseat"].removeprefix("GAMESPEED_").title(),
+                        "ours": sum(n for p, n in groups if p[0] == "agent"), "theirs": count, "games": 0, "wins": 0,
+                    })
+                    result["games"] += 1
+                    result["wins"] += int(winner[0] == "agent")
                 if player[0] == "centaur" or not peopled:
                     last[player] = max(last.get(player, g["at"]), g["at"])
                 if player in single and not peopled and not g.get("stage"):
@@ -1467,6 +1481,8 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
         out[key] = {"to": to.strftime("%Y-%m-%dT%H:%M:%SZ"), "days": VERIFIED_DAYS, "games": len(whole),
                     "rated": fitted.pop("tables"),
                     "rivals": max(sorted(set(met)), key=met.count), "baseline": BASELINE_LEVEL, **fitted}
+        if matchups:
+            out[key]["hotseat"] = sorted(matchups.values(), key=lambda m: -m["games"])
     return out
 
 
@@ -1569,6 +1585,91 @@ def table_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict]
         if whole and winner is not None and any(player == ai for player, _ in seats):
             out.append({**game, "table": table, "diplo": None, "seats": seats, "winner": winner})
     return sorted(out, key=lambda g: g["at"])
+
+
+def hotseat_game(row: dict) -> dict | None:
+    """One confirmed free-for-all, with each strategy in its own seat.
+
+    The Hot Seat ledger also holds self-play, team games and older runs
+    without the team and mod checks. A requested mod or a tag alone cannot
+    identify the opponent. The game, the saves and the request must agree.
+    """
+    if (row.get("free_for_all") is not True or row.get("setup_fault")
+            or row.get("person") or row.get("person_seat") is not None):
+        return None
+    players, ours, theirs = (row.get(k) for k in ("players", "civvis_seats", "firaxis_seats"))
+    if (not all(type(n) is int and n > 0 for n in (players, ours, theirs))
+            or ours + theirs != players):
+        return None
+    teams = row.get("free_for_all_teams")
+    agents = row.get("agents")
+    if (not isinstance(teams, list) or len(teams) != players
+            or not all(type(t) is int and t >= 0 for t in teams) or len(set(teams)) != players
+            or not isinstance(agents, list) or len(agents) != ours
+            or not all(isinstance(a, str) and a in TESTABLE for a in agents)):
+        return None
+    mods = row.get("rival_mods_active")
+    if (not isinstance(mods, list) or len(mods) > 1
+            or any(not isinstance(m, str) or m not in MODS for m in mods)
+            or mods != row.get("rival_mods", []) or mods != row.get("rival_mods_in_saves")
+            or row.get("rival_mods_match_saves") is not True
+            or type(row.get("rival_saves_checked")) is not int or row["rival_saves_checked"] < 1):
+        return None
+    # A separate rival difficulty changes only the built-in AI seats.
+    # Per-seat bonus overrides are indexed by slot, which this ledger does
+    # not map back to strategy names. Never file those as no-cheat games.
+    if (row.get("difficulty") != "DIFFICULTY_PRINCE" or row.get("seat_cheat_levels")
+            or row.get("firaxis_cheat_levels")):
+        return None
+    level = ranks.level(str(row.get("rival_difficulty", row["difficulty"])))
+    if level not in LEVELS:
+        return None
+    off, speed = row.get("victories_off"), row.get("speed")
+    if not isinstance(off, list) or any(v not in VICTORY_TYPES.values() for v in off):
+        return None
+    if "diplomatic" in row and row["diplomatic"] is not ("VICTORY_DIPLOMATIC" not in off):
+        return None
+    if players != 2 and (players != research_page.TABLE["players"] or row.get("map") != research_page.TABLE["map"]
+                         or row.get("map_size") != "MAPSIZE_SMALL" or speed not in (ONLINE, "GAMESPEED_QUICK")
+                         or any(v not in ("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS") for v in off)):
+        return None
+    seat = {"players": players, "map": row.get("map"), "size": row.get("map_size"), "speed": speed,
+            "victories": {switch: kind not in off for switch, kind in VICTORY_TYPES.items()}}
+    table = research_page.rate_table({"seat": seat})
+    began = stamp(str(row.get("at")))
+    if not table or not began:
+        return None
+    won = row.get("winner")
+    if row.get("result_kind") == "victory":
+        if won not in [FIRAXIS, *agents] or row.get("victory") not in VICTORY_TYPES.values() or row["victory"] in off:
+            return None
+    elif row.get("result_kind") != "defeat" or won != FIRAXIS or row.get("victory") != "elimination":
+        return None
+    ai = ("mod", mods[0], level) if mods else ("level", level)
+    seats = [(("agent", agent, 0), 1) for agent in agents] + [(ai, theirs)]
+    return {"at": began, "level": level, "table": table, "seats": seats,
+            "winner": ai if won == FIRAXIS else ("agent", won, 0), "hotseat": speed}
+
+
+def hotseat_games(source: pathlib.Path, rows: list[dict] | None) -> list[dict]:
+    """Read the same Hot Seat file as General. A finished tournament game
+    already on results.jsonl, a resume or a second filing counts only once."""
+    import general_page
+
+    seen = {ranks.game_key(row) for row in rows or [] if row.get("outcome") in research_page.RESULTS}
+    seen.update(ranks.void_games(source))
+    starts = set()
+    games = []
+    for row in general_page.ledger_jsonl(source, general_page.HOTSEAT_TESTING_REF) or []:
+        key = ranks.game_key(row)
+        if not key or key in seen:
+            continue
+        game = hotseat_game(row)
+        if game and game["at"] not in starts:
+            seen.add(key)
+            starts.add(game["at"])
+            games.append(game)
+    return sorted(games, key=lambda g: g["at"])
 
 
 def official_games(source: pathlib.Path, text: str | None = None) -> list[dict]:
@@ -1860,6 +1961,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         tables = played.get("strategies") or {}
         columns.append({"key": key, "games": fit.get("games") or 0, "rated": fit.get("rated") or 0,
                         "days": fit.get("days") or VERIFIED_DAYS, "to": fit.get("to"), "lead": fit.get("lead"), "hardest": fit.get("hardest"),
+                        **({"hotseat": fit["hotseat"]} if fit.get("hotseat") else {}),
                         "self": {"fit": near, "tables": tables.get("tables") or 0, "players": tables.get("players"),
                                  "turns": tables.get("turns")} if near else None})
         for agent in tables.get("rows") or []:
@@ -1996,6 +2098,7 @@ def record(source: pathlib.Path) -> dict | None:
             specs = (json.loads((source / research_page.TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
                      if rows else [])
             beyond += [*mod_games(source, rows, specs), *table_games(source, rows, specs, names), *official_games(source)]
+            beyond += hotseat_games(source, rows)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             print(f"elo_page: the benchmark's games alone in Home's reading ({error})", file=sys.stderr)
     # Each game in the reading of its own category: the six-player games

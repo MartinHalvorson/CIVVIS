@@ -231,6 +231,25 @@ class HappinessLevels(unittest.TestCase):
 
 
 class WrittenOurWay(unittest.TestCase):
+    def test_steel_uses_one_set_of_renaissance_walls(self):
+        row = {"TechnologyType": "TECH_STEEL", "BoostClass": "BOOST_TRIGGER_HAVE_X_BUILDINGS",
+               "BuildingType": "BUILDING_STAR_FORT", "NumItems": "0"}
+        self.assertEqual(overlay.fidelity.boost_spec(row),
+                         {"trigger": "building:renaissance_walls", "count": 1})
+        for change, expected in (({"NumItems": "2"}, 2), ({"TechnologyType": "TECH_IRON_WORKING"}, 0),
+                                 ({"BuildingType": "BUILDING_LIBRARY"}, 0)):
+            self.assertEqual(overlay.fidelity.boost_spec(row | change)["count"], expected)
+        self.assertIsNone(overlay.reason("Boosts", "steel", "count"))
+
+    def test_future_cost_rows_preserve_both_the_base_and_the_draw(self):
+        rows = json.loads((overlay.OUT / "techs.json").read_text())
+        original = json.loads((overlay.fidelity.REPO / "data/techs.json").read_text())
+        for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
+                     "predictive_systems", "seasteads", "smart_materials"):
+            self.assertIsNone(overlay.reason("Technologies", node, "cost"))
+            self.assertEqual(rows[node], {"cost": 2310})
+            self.assertEqual(original[node]["random_costs"], [2200, 2300])
+
     def overlay_after(self, *changes):
         ours = overlay.Ours()
         for table, entry, field, value in changes:
@@ -377,6 +396,38 @@ class WrittenOurWay(unittest.TestCase):
                 "min_appeal": 2, "effects": {"appeal_tourism": None, "gold_tourism": 1},
             }},
         })
+
+    def test_advanced_ai_upgrade_requires_the_robot_tag_and_its_promotion(self):
+        grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
+        promotion, tag = "PROMOTION_GDR_AA_DEFENSE", "CLASS_GIANT_DEATH_ROBOT"
+        tables = {
+            "TechnologyModifiers": {("TECH_ADVANCED_AI", grant): {
+                "TechnologyType": "TECH_ADVANCED_AI", "ModifierId": grant,
+            }},
+            "UnitPromotionModifiers": {(promotion, bonus): {
+                "UnitPromotionType": promotion, "ModifierId": bonus,
+            }},
+            "TypeTags": {("UNIT_GIANT_DEATH_ROBOT", tag): {}},
+            "Modifiers": {
+                (grant,): {"ModifierType": "MODIFIER_PLAYER_UNITS_GRANT_PROMOTION",
+                           "SubjectRequirementSetId": "robot"},
+                (bonus,): {"ModifierType": "MODIFIER_SINGLE_UNIT_ADJUST_ANTI_AIR_STRENGTH_MODIFIER"},
+            },
+            "ModifierArguments": {
+                (grant, "PromotionType"): {"Value": promotion}, (bonus, "Amount"): {"Value": "20"},
+            },
+            "RequirementSets": {("robot",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "RequirementSetRequirements": {("robot", "test"): {
+                "RequirementSetId": "robot", "RequirementId": "test",
+            }},
+            "Requirements": {("test",): {"RequirementType": "REQUIREMENT_UNIT_TAG_MATCHES"}},
+            "RequirementArguments": {("test", "Tag"): {"Value": tag}},
+        }
+        self.assertTrue(overlay.robot_air_defense_matches(tables))
+        for key in ("TechnologyModifiers", "UnitPromotionModifiers", "RequirementArguments", "TypeTags"):
+            self.assertFalse(overlay.robot_air_defense_matches({**tables, key: {}}), key)
+        tables["ModifierArguments"][bonus, "Amount"]["Value"] = "40"
+        self.assertFalse(overlay.robot_air_defense_matches(tables))
 
     def test_tiger_grant_requires_both_an_attack_and_an_adjacent_target(self):
         unit, ability = "UNIT_CHINESE_CROUCHING_TIGER", "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
@@ -695,7 +746,7 @@ class WrittenOurWay(unittest.TestCase):
         self.assertFalse(ours.write("Adjacency", "campus", "unknown_feature_science", 1))
         self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?unknown"))
         self.assertFalse(ours.models("Units", "unit_not_in_the_catalogue"))
-        self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))
+        self.assertIsNotNone(overlay.reason("Boosts", "nationalism", "percent"))
         self.assertIsNone(overlay.reason("Units", "warrior", "strength"))
         self.assertIsNone(overlay.reason("Happinesses", "happy", "growth"))
 
