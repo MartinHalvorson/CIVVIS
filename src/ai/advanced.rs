@@ -102,7 +102,7 @@ mod empire_turn;
 mod exalted_goddess_buys_the_coastal_guard;
 /// `production-first`: grow Production through the early and middle game, then
 /// turn it on a victory. See `advanced/production_first.rs`.
-mod production_first;
+pub mod production_first;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;

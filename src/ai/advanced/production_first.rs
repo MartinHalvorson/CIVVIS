@@ -104,7 +104,24 @@ const LATE_VICTORIES: [VictoryTarget; 4] = [
     VictoryTarget::Score,
 ];
 
+/// Experiment only: what a seat assigned Diplomacy plays of this opening after all: `all` or
+/// `builders` (the Builder trained by payback and the runs of jobs, nothing else).
+pub static DIPLOMACY_INDUSTRY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 impl AdvancedAi {
+    /// [`Self::production_first_open`] for the Builders' part alone. Experiment only.
+    fn production_first_crews_open(&self, g: &Game) -> bool {
+        let clock = g.max_turns.min(g.game_speed.turn_limit());
+        self.production_first_open(g)
+            || (DIPLOMACY_INDUSTRY.get().is_some_and(|part| part == "builders")
+                && self.production_first
+                && self.victory_target == Some(VictoryTarget::Diplomacy)
+                && !self.base.minor
+                && !self.base.barb
+                && !g.is_arena()
+                && f64::from(g.turn) / f64::from(clock.max(1)) < OPENING_SHARE)
+    }
+
     /// Play ProdMaxxer's plan: industry through the opening with no race
     /// chosen, then a victory. A plan rather than a gene, so a genome drawn or
     /// flipped around it still says truly which genes the seat carries.
@@ -139,6 +156,7 @@ impl AdvancedAi {
         self.victory_target == Some(VictoryTarget::Diplomacy)
             && !self.chose_its_lane
             && !self.plays_industry_first
+            && DIPLOMACY_INDUSTRY.get().is_none_or(|part| part != "all")
     }
 
     /// Whether the opening is still being played.
@@ -324,7 +342,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.production_first_open(g) {
+        if !self.production_first_crews_open(g) {
             return;
         }
         let builder = Item::Unit {

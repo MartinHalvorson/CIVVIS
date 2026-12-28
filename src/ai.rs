@@ -413,6 +413,7 @@ type PlotPurchaseCandidate = (f64, std::cmp::Reverse<(u32, Pos)>, Action);
 
 mod advanced;
 pub use advanced::far_refuge::{FAR_REFUGE, FAR_SCOUT};
+pub use advanced::production_first::DIPLOMACY_INDUSTRY;
 /// Enemy attack envelopes: where the enemy can strike next turn. See
 /// `ai/attack_envelopes.rs`.
 mod attack_envelopes;

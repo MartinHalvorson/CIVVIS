@@ -118,6 +118,10 @@ pub(super) fn set_process_switches(args: &[String]) {
         let (turn, cities) = args[at + 1].split_once(',').unwrap();
         let _ = civvis::game::RESERVE_CITY.set((turn.parse().unwrap(), cities.parse().unwrap()));
     }
+    if let Some(part) = text(args, "--diplomacy-industry") {
+        assert!(["all", "builders"].contains(&part.as_str()), "--diplomacy-industry all|builders");
+        let _ = civvis::ai::DIPLOMACY_INDUSTRY.set(part);
+    }
     if let Some(at) = args.iter().position(|a| a == "--gift-defence") {
         let (turn, kind) = args[at + 1].split_once(',').unwrap();
         assert!(["peace", "gold", "units"].contains(&kind), "--gift-defence TURN,peace|gold|units");
