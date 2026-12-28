@@ -578,6 +578,7 @@
   .rnd-civs .res-section { min-width: 0; padding: 14px 16px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .rnd-civs .rank-title { margin: 0; color: #fff; font-size: 13.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
   .rnd-civs .rank-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
+  .rnd-civs .rank-sub a { color: var(--accent); }
   .rnd-civs .rank-note { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .rnd-civs .rank-note a { color: var(--accent); }
   /* What a chart counts, closed until it is pressed (operator, 2026-11-24:
@@ -1526,13 +1527,16 @@
              Workshop, and what its tests found stood only in the Workshop
              notes (`beta/ai_mods.py`, `SIDE_BY_SIDE`). -->
         <section class="res-section" id="civ-fix" aria-labelledby="civ-fix-title" hidden>
-          <h3 class="rank-title" id="civ-fix-title">How often did CIVVIS AI fix beat the original AI?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-fix-says"></b> The middle line marks half the wins. Bars show 95% ranges.</p>
+          <h3 class="rank-title" id="civ-fix-title">How often did early CIVVIS AI fix builds (v4–v8) beat the original AI?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-fix-says"></b> Early priority-only builds (before v13+ added the full CIVVIS engine). See <a href="../elo-rankings/">ELO Rankings</a> or <a href="../win-analytics/">Win Analytics</a> for current full-engine results. Middle line: 50%; bars: 95% ranges.</p>
           <div id="civ-fix-rows"></div>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
               Three opponents use <a href="../../battle-civvis-ai-in-civ-6/">CIVVIS AI fix</a>, our Steam Workshop mod, and two use the original Firaxis AI. They swap places in the next game. Both sides get the same difficulty bonuses. A win by the human slot on autoplay counts for neither side.
+            </p>
+            <p class="rank-note">
+              These series tested early builds (versions 4–8), when the mod steered Civ VI&#8217;s priority tables and Civ VI still moved units. Version 13+ runs the full CIVVIS AI engine offline in Single Player; see <a href="../elo-rankings/">ELO Rankings</a> and <a href="../win-analytics/">Win Analytics</a> for current full-engine performance.
             </p>
             <p class="rank-note">
               Each game uses a fresh six-player Continents map at Online speed. These small samples can&#8217;t rank builds or tell us how often a person would win. <span id="civ-fix-over"></span>

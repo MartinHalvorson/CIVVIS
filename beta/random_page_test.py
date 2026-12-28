@@ -1041,6 +1041,9 @@ class LikeWithLike(VictoriesRead):
         self.assertEqual(earlier["says"], "Version 7 won all 6 on Deity in autoplay.")
         self.assertEqual(earlier["rows"][0]["name"], ["Version 7 · Deity", "all 6 won"])
         self.assertFalse(drawn(None)["shown"])
+        section = PAGE.split('id="civ-fix"', 1)[1].split("</section>", 1)[0]
+        for expected in ("v4–v8", "v13+", 'href="../elo-rankings/"', 'href="../win-analytics/"'):
+            self.assertIn(expected, section)
 
     def test_the_culture_race_says_how_far_both_sides_are_and_what_follows(self):
         def drawn(race, width=1280):
