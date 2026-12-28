@@ -351,8 +351,8 @@ fn offset_rows(rows: &[(i32, i32, i32)]) -> Vec<Pos> {
 /// What lies under the fog of the `fast1-A-0802Z` sea: the recorded land and
 /// Coast east of the start, ocean everywhere else.
 struct Fast1Sea {
-    land: HashSet<Pos>,
-    coast: HashSet<Pos>,
+    land: FastSet<Pos>,
+    coast: FastSet<Pos>,
 }
 
 impl Fast1Sea {
@@ -523,8 +523,8 @@ fn on_the_fast1_sea_version_two_turns_back_and_version_three_lands() {
 #[test]
 fn version_three_sails_on_past_its_aim_on_open_sea() {
     let open = Fast1Sea {
-        land: HashSet::new(),
-        coast: HashSet::new(),
+        land: FastSet::default(),
+        coast: FastSet::default(),
     };
     let mut three = live_settler_ai(false);
     three.enable_founding_voyage_3();

@@ -12,7 +12,7 @@ pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use crate::idmap::IdMap;
@@ -3710,7 +3710,7 @@ impl AttackReachFromFlood {
 #[derive(Default)]
 struct AttackReachCache {
     key: Option<(u32, u64)>,
-    reaches: HashMap<u32, Arc<AttackReachFromFlood>>,
+    reaches: crate::fast_map::FastMap<u32, Arc<AttackReachFromFlood>>,
     #[cfg(test)]
     computations: u64,
 }

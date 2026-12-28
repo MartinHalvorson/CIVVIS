@@ -71,12 +71,12 @@ use super::{
     SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_STEP_RISK_LIMIT,
 };
 use crate::ai::BasicAi;
+use crate::fast_map::FastSet;
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::world::TileBits;
 use crate::Pos;
-use std::collections::HashSet;
 
 /// Turns a Settler may stand on one tile before the watchdog marches it on
 /// the exact-reach rule alone. Two: one turn is the ordinary weather of a
@@ -924,7 +924,7 @@ impl AdvancedAi {
             return false;
         }
         let current = unit.pos;
-        let goals: HashSet<Pos> = {
+        let goals: FastSet<Pos> = {
             let _memo = g.query_memo();
             g.wdisk(current, STRANDED_FRONTIER_RADIUS)
                 .into_iter()
@@ -939,7 +939,7 @@ impl AdvancedAi {
         };
         // Fog behind the sea shows no site: look behind the land first.
         let goals = if self.exhaustion_prefers_seen_ground(g, pid) {
-            let (sea, land): (HashSet<Pos>, HashSet<Pos>) =
+            let (sea, land): (FastSet<Pos>, FastSet<Pos>) =
                 goals.into_iter().partition(|pos| Self::fog_is_sea(g, *pos));
             if land.is_empty() {
                 sea
@@ -993,7 +993,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         uid: u32,
-        goals: &HashSet<Pos>,
+        goals: &FastSet<Pos>,
         reach: &BarbarianReach,
     ) -> Option<(Pos, Option<u32>)> {
         let unit = &g.units[&uid];

@@ -3881,21 +3881,33 @@ def _run_bounded(argv: list[str], *, env: dict, stdin: bytes | None,
 
     `subprocess.run(timeout=...)` kills only the direct child, and `git
     fetch` leaves `git-remote-https` and `index-pack` behind as orphans that
-    keep the transfer (and a busy-waiting core) alive. A new session puts
-    the child and everything it spawns in one group, and the group is what
-    is killed."""
+    keep the transfer (and a busy-waiting core) alive. Stop the process
+    group on POSIX or the fetch's process tree on Windows."""
     import signal
     import subprocess
     process = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else None,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               env=env, start_new_session=timeout is not None)
+                               env=env, start_new_session=timeout is not None and os.name != "nt")
     try:
         out, err = process.communicate(input=stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        if os.name == "nt":
+            if process.poll() is None:
+                # The parent must still exist for taskkill to find its children.
+                try:
+                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                   capture_output=True, timeout=10, check=True,
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+                        raise RuntimeError("ledger fetch timed out and tree cleanup failed") from exc
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         process.communicate()
         raise RuntimeError(
             f"{' '.join(argv[3:]) or argv[0]} did not finish in {timeout:.0f}s; "
@@ -3979,17 +3991,13 @@ class _ledger_fetch_lock:
         self.path = _git_dir_path(repo, "--git-common-dir", env=env) / LEDGER_FETCH_LOCK
 
     def _holder(self) -> int | None:
+        from civ6_env import pid_alive
         try:
             pid = int((self.path / "pid").read_text().strip())
         except (OSError, ValueError):
             return None
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return None
-        except PermissionError:
-            return pid
-        return pid
+        # On Windows signal zero can interrupt the fetch we are checking.
+        return pid if pid_alive(pid) else None
 
     def __enter__(self):
         for _ in range(2):

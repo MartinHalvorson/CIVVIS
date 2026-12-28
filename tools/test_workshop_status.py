@@ -63,6 +63,20 @@ class Rollout(unittest.TestCase):
         }}''')
         return manifest, dict(result=1, consumer_app_id=app, file_size=str(size), manifest="123")
 
+    def test_public_companion_needs_a_verified_release_and_keeps_the_other_verdicts(self):
+        with self.assertRaisesRegex(ValueError, "trusted companion"):
+            self.check(public_companion=True)
+        with patch("workshop_delivery.check") as check:
+            self.assertNotIn("companion", self.check())
+            check.assert_not_called()
+            for match in (False, True, None):
+                check.return_value = {"verified": True, "matched": match}
+                report = self.check(companion=self.root, public_companion=True)
+                self.assertTrue(report["installed"]["exact"])
+                self.assertEqual(report["approved_vs_site"], self.proof)
+                self.assertIs(report["matched"], match is True)
+                check.assert_called_with(self.root, status.digests(self.package), public=True)
+
     def test_public_check_uses_installed_manifest_even_if_the_available_version_is_newer(self):
         from civ6_control import steam_workshop
         _, row = self.workshop()

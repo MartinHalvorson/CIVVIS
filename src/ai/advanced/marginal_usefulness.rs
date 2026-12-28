@@ -76,7 +76,7 @@ impl AdvancedAi {
             return None;
         }
         let current = g.units[&uid].pos;
-        let mut reserved: HashSet<_> = self
+        let mut reserved: FastSet<_> = self
             .builder_targets
             .iter()
             .filter(|(other, _)| **other != uid && g.units.contains_key(other))

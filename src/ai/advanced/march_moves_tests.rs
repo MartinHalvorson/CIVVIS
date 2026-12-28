@@ -102,7 +102,7 @@ fn the_walk_ends_on_the_staging_ring_not_inside_it() {
 #[test]
 fn the_reach_list_is_nearest_first_then_most_movement_left() {
     let (g, _, _, uid, _) = fixture("warrior", 10);
-    let goals: HashSet<Pos> = g
+    let goals: FastSet<Pos> = g
         .wdisk((20, 12), 5)
         .into_iter()
         .filter(|pos| (3..=5).contains(&g.wdist(*pos, (20, 12))))

@@ -139,7 +139,10 @@ def steam_delivery(installed: Path) -> dict:
             "matched": here == live and size == local_size == live_size}
 
 
-def status(approved: Path, installed: Path, site_wasm: Path | None = None, *, public_steam: bool = False) -> dict:
+def status(approved: Path, installed: Path, site_wasm: Path | None = None, *, public_steam: bool = False,
+           companion: Path | None = None, public_companion: bool = False) -> dict:
+    if public_companion and companion is None:
+        raise ValueError("a public companion check needs a trusted companion release")
     with tempfile.TemporaryDirectory(prefix="workshop-status-") as tmp:
         root = Path(tmp)
         snapshot = root / "content"
@@ -178,6 +181,10 @@ def status(approved: Path, installed: Path, site_wasm: Path | None = None, *, pu
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 report["steam"] = {"matched": None, "error": str(exc)}
             report["matched"] = report["matched"] and report["steam"]["matched"] is True
+        if companion is not None:
+            import workshop_delivery
+            report["companion"] = workshop_delivery.check(companion, wanted, public=public_companion)
+            report["matched"] = report["matched"] and report["companion"]["matched"] is True
         return report
 
 
@@ -188,9 +195,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--site-wasm", type=Path, help="trusted local copy instead of the public civvis.wasm")
     parser.add_argument("--public-steam", action="store_true",
                         help="also require the installed manifest and size to match the public Steam item")
+    parser.add_argument("--companion", type=Path, help="trusted release directory containing archives and workshop-reports")
+    parser.add_argument("--public-companion", action="store_true",
+                        help="require the public downloads to match the verified companion archives")
     args = parser.parse_args(argv)
     try:
-        result = status(args.approved, args.installed, args.site_wasm, public_steam=args.public_steam)
+        result = status(args.approved, args.installed, args.site_wasm, public_steam=args.public_steam,
+                        companion=args.companion, public_companion=args.public_companion)
     except (OSError, ValueError, ET.ParseError, TypeError, upload.Refused) as exc:
         print(f"Cannot verify approved release. {exc}", file=sys.stderr)
         return 2

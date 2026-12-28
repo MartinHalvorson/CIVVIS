@@ -77,9 +77,9 @@
 //! nearest chair in none of 300. So a chair keeps one place of five, from weak to
 //! strong, in cities and in army ([`LIVE_ARMY_SHARES`]).
 use super::rival_army::{in_a_duel, is_a_duel, on_the_line};
+use crate::fast_map::FastSet;
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
-use std::collections::HashSet;
 
 /// The mean city count of a live RHAI v5 rival at Deity, by raw turn: every
 /// rival our seat had met in 46 six-player games of 2026-12-16 to 12-24 (46
@@ -311,7 +311,7 @@ pub fn has_room(g: &Game, pid: usize) -> bool {
 
 /// The tiles a city of chair `pid` may stand on, on the landmasses it holds a
 /// city on: what [`has_room`] asks about.
-pub fn open_sites(g: &Game, pid: usize) -> HashSet<crate::Pos> {
+pub fn open_sites(g: &Game, pid: usize) -> FastSet<crate::Pos> {
     let areas = g.founding_land_areas();
     let grid = &g.map.tiles;
     let area_of = |pos| grid.index_of(pos).map_or(0, |slot| areas[slot]);
@@ -369,9 +369,9 @@ fn free_sites(
     g: &Game,
     pid: usize,
     uid: u32,
-    sites: &HashSet<crate::Pos>,
+    sites: &FastSet<crate::Pos>,
     raiders: &[crate::Pos],
-) -> HashSet<crate::Pos> {
+) -> FastSet<crate::Pos> {
     let taken: Vec<crate::Pos> = g
         .player_unit_ids(pid)
         .into_iter()
@@ -410,7 +410,7 @@ pub fn walk(g: &mut Game, pid: usize, want: usize) -> usize {
     let mut founded = 0;
     // Read once a turn, and again after a founding: nothing else moves them
     // while the chair plays.
-    let mut sites: Option<HashSet<crate::Pos>> = None;
+    let mut sites: Option<FastSet<crate::Pos>> = None;
     let raiders = raiders(g, pid);
     for uid in settlers {
         if g.player_city_ids(pid).len() >= want {

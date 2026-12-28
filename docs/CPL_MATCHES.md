@@ -1,0 +1,60 @@
+# Private CIVVIS matches under CPL settings
+
+Use the [event comparison](COMPETITIVE.md) to choose the format. AI benchmarks
+belong in a private game. The [Premier League rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
+prohibits scripts in competition.
+
+## Prepare a match host
+
+From the repository root, run these commands with the Python used for the lab.
+
+```sh
+python3 -m tools.civ6_control.cpl fetch
+python3 -m tools.civ6_control.cpl check
+```
+
+The first command downloads the four releases below from the authors into
+`civvis-civ6-cpl` in the home directory. Allow about 2.3 GB unpacked plus
+room for each private game. Set `CIVVIS_CPL_DIR` for a different cache.
+An existing release is checked and reused. If any file differs, the process
+stops and leaves the directory alone. Point at a fresh cache to fetch again.
+The second command works offline. Both print the verified file digests, mod
+IDs, commit pins and Multiplayer Helper (MPH) configuration updates as JSON.
+Compare these receipts across hosts before pooling results.
+
+| Mod | Release | Workshop item |
+|---|---|---|
+| Better Balanced Game (BBG) | [7.5.1](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame/releases/tag/7.5.1) | [2865001760](https://steamcommunity.com/sharedfiles/filedetails/?id=2865001760) |
+| BBG Expanded | [2.1](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGameExpanded/releases/tag/v2.1) | [3533091092](https://steamcommunity.com/sharedfiles/filedetails/?id=3533091092) |
+| Better Balanced Maps (BBM) | [1.40.1](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/releases/tag/1.40.1) | [3179425402](https://steamcommunity.com/sharedfiles/filedetails/?id=3179425402) |
+| Multiplayer Helper | [1.8.0](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/releases/tag/v1.8.0) | [3307282026](https://steamcommunity.com/sharedfiles/filedetails/?id=3307282026) |
+
+Season 6 lists BBM 1.39.5 and calls for stable updates during the season.
+These pins select the 1.40.1 release for reproducibility. A Workshop update
+can change the files behind an item ID. A cast requires Better Spectator Mod.
+Leave it out of these private, unbroadcast games.
+
+## What each preset sets
+
+The [MPH configuration](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/tree/v1.8.0/configuration)
+gives the following overrides. MPH also applies [wonder exclusions in the lobby](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/v1.8.0/ui/hostgame.lua#L868-L876).
+The tool reads the mod's own files. A complete lobby also needs the selected
+map, defaults, event rules and an in-game check.
+
+| MPH option | Premier League (4) | CPL free-for-all (2) |
+|---|---|---|
+| Map size | Standard | Large |
+| World age and ridges | New, Classic | New, Classic |
+| Resources and strategics | Standard | Abundant |
+| Capital yields | Balanced | Maximum |
+| Barbarians | Off | Off |
+| City trading | Off | Off |
+| Trading gold and strategics | On, subject to event rules | Off |
+| Military alliance | On | Off |
+| Event-specific wonder exclusions | Bermuda Triangle, Matterhorn and Namib | No Premier League filter |
+
+The FFA column describes the released preset only. Verify the current event
+rules separately. Keep the six-player Continents ladder and all prior results
+separate from these matches. Preparing the cache neither changes a running
+game nor enables any Steam subscription. Confirm the active mods, players,
+teams, settings and bonuses inside the game before accepting a result.

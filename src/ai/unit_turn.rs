@@ -1647,7 +1647,7 @@ impl BasicAi {
                 .map(|_| true);
         }
 
-        let mut targets = HashSet::new();
+        let mut targets = FastSet::default();
         // A peak is worked from a tile beside it, so that tile is the target.
         let mut beside: Option<(Pos, Vec<Name>)> = None;
         Self::for_each_special_improver_candidate(

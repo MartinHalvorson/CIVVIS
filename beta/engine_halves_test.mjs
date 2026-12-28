@@ -68,12 +68,38 @@ const alone = async (bytes, imports = {}) => (await WebAssembly.instantiate(byte
 // ------------------------------------------------------------- what is counted
 
 const engine = tool.engineOf(ENGINE);
+const plain = await alone(ENGINE);
 const noted = await alone(tool.noting(engine)), notes = tool.placeNotes(noted, engine.bodies.length);
+assert.equal(noted.memory.buffer.byteLength, plain.memory.buffer.byteLength, "counting must leave the game's heap where it was");
 assert.deepEqual([ask(noted), ask(noted)], [{ k: "C", n: 1 }, { k: "C", n: 2 }], "an engine that takes notes answers as it did");
 const wanted = notes();
 assert.deepEqual([...wanted], [1, 1, 1, 1, 0, 0, 0, 0], "a function is noted when it is entered, and no other");
 ask(noted, LONG);
 assert.deepEqual([...notes()], [1, 1, 1, 1, 1, 1, 0, 0]);
+assert.equal(noted.memory.grow(1), plain.memory.grow(1), "allocations must start on the same page during profiling and play");
+assert.deepEqual([...notes()], [1, 1, 1, 1, 1, 1, 0, 0], "growing the heap keeps the notes");
+assert.deepEqual([...wanted], [1, 1, 1, 1, 0, 0, 0, 0], "an earlier snapshot stays unchanged");
+
+// Boundary bits, repeated calls and a partial last word. This engine's
+// single memory cannot grow, and separate instances have separate notes.
+{
+  const ids = Array.from({ length: 65 }, (_, i) => i);
+  const many = tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8),
+    section(1, list([0x60, 0, 0])),
+    section(3, list(...ids.map(() => 0))),
+    section(4, list([0x70, 0, 0])),
+    section(5, list([1, 1, 1])),
+    section(6, list([I32, 1, 0x41, 0, 0x0b])),
+    section(7, list([text("memory"), 2, 0], ...ids.map((i) => [text("f" + i), 0, i]))),
+    section(9, list()),
+    section(10, list(...ids.map(() => [2, 0, 0x0b]))),
+  ].flat(Infinity)));
+  const bytes = tool.noting(many), a = await alone(bytes), b = await alone(bytes);
+  const readA = tool.placeNotes(a, ids.length), readB = tool.placeNotes(b, ids.length);
+  for (const i of [31, 32, 0, 32, 63, 64]) a["f" + i]();
+  assert.deepEqual([...readA()], ids.map((i) => Number([0, 31, 32, 63, 64].includes(i))));
+  assert.deepEqual([...readB()], ids.map(() => 0));
+}
 
 // ------------------------------------------------------------------- two parts
 

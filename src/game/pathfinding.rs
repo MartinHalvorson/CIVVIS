@@ -28,6 +28,7 @@ use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use roads::{RoadGround, Roads};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

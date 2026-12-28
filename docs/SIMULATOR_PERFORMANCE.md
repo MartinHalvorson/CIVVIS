@@ -6457,3 +6457,21 @@ so that other load fell on both: 324 s against 335 s for `ci` from nothing, and
 change plays the same games, and for a replay of one that went wrong: there a
 broken assertion should stop the game. Hosted games are built with `--release`
 and never had them.
+
+## 2026-12-27: a sweep of sight over a globe reads its lines in one pass
+
+A unit's sight of two or three tiles on a globe asked for each sight line by
+itself: the target's number, the row of the tile it looks from, a search in
+that row. The lines of one tile lie side by side in that row, so a sweep walks
+it once now (`Sphere::visit_short_sight`), and it asks how high a target
+stands only when something on the way rises above the observer. **-0.90%** of
+instructions over 150 turns of `civvis site-bench` (-1.05% to -0.86% on six
+seeds) and -0.49% on the gate's shape on a globe. Flat maps have no such
+lines and cost the same. Every game the same.
+
+⚠ `--workload deity` plays flat maps and read 0.00% for this change. Count a
+change to the globe with `--workload site` or `--shape planet`.
+
+Built beside it and dropped: keeping the Trade Routes that lie far from a
+changed tile (#10248). It saved 0.05% on flat maps, 0.13% on the site's world
+and 0.30% on the gate's shape on a globe, for two hundred lines.
