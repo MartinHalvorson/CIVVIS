@@ -18,13 +18,6 @@ use crate::shared_sort::SharedSort;
 /// `Districts.Cost` of `DISTRICT_CITY_CENTER`, before the game speed.
 const CITY_CENTER_REPAIR: f64 = 54.0;
 
-/// Whether the Traders that other cities are training use up Trade Routes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TradersInTraining {
-    Count,
-    Ignore,
-}
-
 mod menu;
 pub(in crate::game) use menu::Menu;
 mod standing_wonders;
@@ -207,6 +200,14 @@ impl Game {
         matches!(spec.class.as_str(), "military" | "support")
     }
 
+    /// What the `district` that `city` has was placed at: the price of its repair, and
+    /// of the city's next one of the kind. Once the sea has the last of them the city
+    /// pays today's price again.
+    fn standing_district_price(&self, city: &City, district: Name) -> Option<f64> {
+        let (_, price) = (city.district_prices.iter()).find(|(name, _)| *name == district)?;
+        city.districts.contains_key(district).then_some(*price)
+    }
+
     /// City-sensitive production cost. Flood Barriers scale with the number
     /// of Coastal Lowland tiles they must protect; all other items retain the
     /// civilization-wide cost rules above.
@@ -238,6 +239,11 @@ impl Game {
             }
         }
         if let Item::District { district, .. } = item {
+            // The next Neighborhood, Mbanza, Dam or Canal of a city costs what the
+            // one it has did.
+            if let Some(price) = self.standing_district_price(&self.cities[&cid], *district) {
+                return price;
+            }
             let price = self.district_cost_for_placement(pid, district);
             return self.price_after_a_late_start(item, self.game_speed.scale(price).floor());
         }
@@ -251,20 +257,17 @@ impl Game {
                 }
                 // Every other district is on the menu at the price it was placed
                 // at, with three quarters of it done.
-                let paid = city
-                    .district_prices
-                    .iter()
-                    .find(|(district, _)| city.districts.get(district) == Some(pos));
-                let standing = self.map.get(*pos).and_then(|tile| tile.district);
-                let price = match (paid, standing) {
-                    (Some((_, price)), _) => *price,
-                    (None, Some(district)) => self.item_cost(&Item::District {
+                let Some(district) = self.map.get(*pos).and_then(|tile| tile.district) else {
+                    return self.item_cost(item);
+                };
+                let paid = self.standing_district_price(city, district);
+                let bare = || {
+                    self.item_cost(&Item::District {
                         district,
                         pos: *pos,
-                    }),
-                    (None, None) => return self.item_cost(item),
+                    })
                 };
-                return Self::left_to_repair(price);
+                return Self::left_to_repair(paid.unwrap_or_else(bare));
             }
             if self.rules.buildings.contains_key(repair) {
                 let building = Item::Building { building: *repair };
@@ -990,11 +993,11 @@ impl Game {
     }
 
     /// Whether one more Trader would have a Trade Route to run: the Traders an
-    /// empire has, on a route or waiting for one, stay below its Trade Route
-    /// capacity. To train one, those its other cities are training count too. A
+    /// empire has, on a route or waiting for one, and those its other cities are
+    /// training stay below its Trade Route capacity. To buy one asks the same. A
     /// live board keeps a routed Trader on the map as well, so there the game's
     /// own menu answers.
-    fn has_trader_slot(&self, pid: usize, cid: u32, queued: TradersInTraining) -> bool {
+    fn has_trader_slot(&self, pid: usize, cid: u32) -> bool {
         if self.host_buildable.contains_key(&cid) {
             return true;
         }
@@ -1005,8 +1008,8 @@ impl Game {
             .filter(|unit| self.units[unit].kind == trader)
             .count();
         let room = self.trade_capacity(pid) - self.active_routes(pid) - waiting as i64;
-        if room <= 0 || queued == TradersInTraining::Ignore {
-            return room > 0;
+        if room <= 0 {
+            return false;
         }
         let training = self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter()

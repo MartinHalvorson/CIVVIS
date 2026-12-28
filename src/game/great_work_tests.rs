@@ -151,7 +151,7 @@ fn a_museum_supports_one_archaeologist_while_it_has_room() {
         game.query_memo.producible.borrow_mut().clear();
         let listed = game.producible_items(0, city).contains(&item);
         assert_eq!(listed, game.can_produce(0, city, &item));
-        let shop_menu = crate::game::city::Menu::of(game, 0, city).for_sale();
+        let shop_menu = crate::game::city::Menu::of(game, 0, city);
         assert_eq!(listed, shop_menu.offers(&item));
         listed
     };

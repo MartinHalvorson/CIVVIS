@@ -843,6 +843,14 @@ changes are of 0, because a city its old owner has ceded is no longer occupied.
 No logged game below Prince holds a captured city, so +7 follows the row alone,
 and Warlord is read as the row says it, outside the gate (see below).
 
+**The live board now learns both (2026-12-28).** It was never told that a city is
+occupied, so in the games replayed onto it the garrison's bonus was missing: beside the
+host's Loyalty a turn it stood 8 short in 91 readings and 5 short in 65. In 54 more, in four
+cities, it lacked the 20 of an Emergency fought over the city
+(`EMERGENCY_PREVENT_FREE_CITY_BUFF`), 43 times with the garrison's bonus on top. The control mod now sends whose
+the city was before the war that took it (`City:IsOccupied`,
+`City:GetOwnerBeforeOccupation`) and the name of the city each Emergency is about.
+
 This section used to ask for them to be wired in, `FREE_CITY_INFLUENCE` first. That would
 have been a wrong rule: the library multiplies a Free City's pressure on a major's city by
 that row (`2d8340`), and where there is no row, by 0. See "Who gets a city whose Loyalty is
@@ -13446,6 +13454,16 @@ city that changes hands every pillaged building is three quarters done again (36
 2,736 repairs of districts that we had seen under construction, 37 of them in cities we
 had taken.
 
+**And so is the city's next one of the kind (2026-12-28).** A city may have several
+Neighborhoods (Mbanzas), Dams and Canals. While one stands, the menu asks for the next what
+that one was placed at, however far the technologies have come: in 640 logged games 87,500
+offers did, nearly all of them while another city paid more. The other 1,048, in 28
+cities, asked 1 to 5 more than the last price we had read before the first was placed.
+When the sea has taken a city's only Neighborhood, today's price counts again. A city that is taken keeps the price its former owner had: of 2,022 such
+offers 2,021 were not the price of a city without one, and from one turn to the next it
+never moved. CIVVIS asked today's price for each, 252 Production for the fourth
+Neighborhood of a city that pays 153.
+
 CIVVIS asked a quarter of the price on the first turn for every repair and cut it down:
 7 for a Monument on Online, and not 8.
 
@@ -14624,7 +14642,8 @@ them both ways round.
 | Trader, with a free Trade Route | 25,208 of 25,239 | listed |
 | Trader, with none (Traders on a route or waiting count) | 52 of 130,378 | listed |
 | Trader, with the last route left to one another city trains | 22 of 5,567 | listed |
-| Trader for sale, with the last route left to one in training | 264 of 272 | sold |
+| Trader for sale, with the last route left to one another city trains | 8 of 46,625 | sold |
+| Trader for sale in the city that trains the last one itself | 770 of 776 | sold |
 | Battering Ram after Civil Engineering | 0 of 63,144 | listed |
 | Siege Tower after Civil Engineering | 0 of 59,469 | listed |
 | Repair of a building in a pillaged district | 5 of about 41,700 | listed |

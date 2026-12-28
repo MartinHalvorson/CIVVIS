@@ -371,8 +371,9 @@ fn a_trader_needs_a_free_trade_route() {
     assert!(on_offer(&game, city, &trader));
     assert!(for_sale(&game, city, "trader"));
 
-    // One in training elsewhere takes the route from the next in training, not
-    // from one that is bought. The city's own never stands in its way.
+    // One in training elsewhere takes the route from the next, trained or bought:
+    // 46,610 logged offers of 380 games, 15 of them otherwise. The city's own never
+    // stands in its way.
     let mut training = game.clone();
     training
         .cities
@@ -382,7 +383,8 @@ fn a_trader_needs_a_free_trade_route() {
         .push(trader.clone());
     assert!(!on_offer(&training, city, &trader));
     assert!(on_offer(&training, second, &trader));
-    assert!(for_sale(&training, city, "trader"));
+    assert!(!for_sale(&training, city, "trader"));
+    assert!(for_sale(&training, second, "trader"));
 
     // One that is waiting, and one that is on its way.
     let mut waiting = game.clone();

@@ -21402,8 +21402,37 @@ impl AdvancedAi {
                 {
                     return -2_000.0;
                 }
-                let effective_power = spec.strength.max(spec.ranged_attack_strength())
-                    + if *formation >= 2 { 17.0 } else { 10.0 };
+                let land_unit = !naval && spec.domain.as_deref() != Some("air");
+                if self.plays_planning_rules() && land_unit {
+                    let combat_alert = threatened
+                        || barbarian_defense_gap > 0
+                        || barbarian_threat
+                        || g.at_war_with_a_major(pid);
+                    if spec.promotion_class == "recon"
+                        && spec.unique_to.is_none()
+                        && self.generic_recon_blocked_in_production(g, pid, cid, plan, combat_alert)
+                    {
+                        return -2_000.0;
+                    }
+                    if spec.siege
+                        && (barbarian_defense_gap > 0
+                            || Self::land_siege_production_vetoed(
+                                plan,
+                                counts,
+                                city_count,
+                                threatened,
+                                offensive_conquest,
+                            ))
+                    {
+                        return -2_000.0;
+                    }
+                }
+                let base_power = if self.plays_planning_rules() && land_unit && spec.siege {
+                    Self::land_siege_field_power(spec)
+                } else {
+                    spec.strength.max(spec.ranged_attack_strength())
+                };
+                let effective_power = base_power + if *formation >= 2 { 17.0 } else { 10.0 };
                 effective_power
                     * if current < desired || threatened {
                         4.25
@@ -21473,35 +21502,67 @@ impl AdvancedAi {
                     if unit == "scout" && counts.scouts >= 1 {
                         return -2_000.0;
                     }
-                    // Live Game 7 (`rhai5-ffa-20261227T211101Z`, seat 3, T78):
-                    // while losing a major war to Vietnam (power 80 vs 512)
-                    // with Konya falling and enemy troops at Istanbul's gates,
-                    // `scout` collected combat premiums (`role_gap`, `force_gap`,
-                    // `threatened`, `outmatched_war_unit_premium`) at half an
-                    // Archer's cost, causing Istanbul to switch into a
-                    // 10-strength Scout (`worth 60` vs Archer `54`). Never score
-                    // a 10-strength Scout as a combat defender during major war,
-                    // city threat, or barbarian defense; peaceful exploration
-                    // remains unchanged. Guarded on `self.plays_planning_rules()`.
-                    if self.plays_planning_rules()
-                        && unit == "scout"
-                        && (threatened
+                    let land_unit = !naval && !aircraft;
+                    // Live Series 3 (`rhai5-ffa-20261227T211101Z` and peers):
+                    // 1) Non-unique land recon units (`scout`, `skirmisher`,
+                    //    `ranger`, `spec_ops`) collected frontline combat
+                    //    premiums during major wars and Recovery.
+                    // 2) Offensive land siege engines (`catapult`, `trebuchet`,
+                    //    `bombard`, `artillery`, `rocket_artillery`) collected
+                    //    Recovery/outmatched-war/threatened premiums and
+                    //    hard-vetoed true ranged field defenders (`archer`,
+                    //    `crossbowman`, `field_cannon`, `machine_gun`) in
+                    //    `best_role_power` because `ranged_attack_strength()`
+                    //    includes `bombard_strength` without its -17 vs-unit
+                    //    penalty.
+                    // Guarded on `self.plays_planning_rules()`.
+                    if self.plays_planning_rules() && land_unit {
+                        let combat_alert = threatened
                             || barbarian_defense_gap > 0
                             || barbarian_threat
-                            || g.at_war_with_a_major(pid))
-                    {
-                        return -2_000.0;
+                            || g.at_war_with_a_major(pid);
+                        if spec.promotion_class == "recon"
+                            && spec.unique_to.is_none()
+                            && self.generic_recon_blocked_in_production(
+                                g,
+                                pid,
+                                cid,
+                                plan,
+                                combat_alert,
+                            )
+                        {
+                            return -2_000.0;
+                        }
+                        if spec.siege
+                            && !missing_siege
+                            && (barbarian_defense_gap > 0
+                                || Self::land_siege_production_vetoed(
+                                    plan,
+                                    counts,
+                                    city_count,
+                                    threatened,
+                                    offensive_conquest,
+                                ))
+                        {
+                            return -2_000.0;
+                        }
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
                     let can_train = g.can_train(pid, cid);
+                    let partition_land_roles = self.plays_planning_rules() && land_unit;
                     let (best_role_power, best_role_ratio) = g
                         .rules
                         .units
                         .iter()
                         .filter(|(name, candidate)| {
+                            let same_role = if partition_land_roles {
+                                Self::land_unit_role_matches(spec, candidate)
+                            } else {
+                                candidate.has_ranged_attack() == spec.has_ranged_attack()
+                            };
                             candidate.class == "military"
                                 && candidate.domain == spec.domain
-                                && candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                && same_role
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
                                 && can_train(**name)
@@ -21523,6 +21584,11 @@ impl AdvancedAi {
                     if unit != "scout" && power + 5.0 < best_role_power {
                         return -2_000.0;
                     }
+                    let combat_power = if partition_land_roles && spec.siege && !missing_siege {
+                        Self::land_siege_field_power(spec)
+                    } else {
+                        power
+                    };
                     // Strength per production, ranked against the best ratio
                     // among the units this city could train into the same
                     // role, and a credit for the civilization's own unique
@@ -21554,6 +21620,7 @@ impl AdvancedAi {
                     } else {
                         force_gap
                     };
+                    let siege_not_field_defender = partition_land_roles && spec.siege;
                     let role_gap = if force_gap <= 0.0 {
                         0.0
                     } else if naval {
@@ -21579,23 +21646,23 @@ impl AdvancedAi {
                             }
                             _ => 0.0,
                         }
-                    } else if aircraft {
+                    } else if aircraft || siege_not_field_defender {
                         0.0
                     } else if spec.has_ranged_attack() {
                         (counts.melee > counts.ranged) as i32 as f64 * 55.0
                     } else {
                         (counts.ranged >= counts.melee) as i32 as f64 * 55.0
                     };
-                    power * if force_gap > 0.0 { 4.0 } else { 0.65 }
+                    combat_power * if force_gap > 0.0 { 4.0 } else { 0.65 }
                         + role_gap
                         + force_gap * 58.0
                         + if threatened { 210.0 } else { 0.0 }
-                        + if !naval && !aircraft && barbarian_defense_gap > 0 {
+                        + if land_unit && !siege_not_field_defender && barbarian_defense_gap > 0 {
                             700.0 + barbarian_defense_gap as f64 * 260.0
                         } else {
                             0.0
                         }
-                        + if !naval && !aircraft && barbarian_threat {
+                        + if land_unit && !siege_not_field_defender && barbarian_threat {
                             180.0 + barbarian_pressure as f64 * 55.0
                         } else {
                             0.0
@@ -21624,7 +21691,7 @@ impl AdvancedAi {
                             g,
                             pid,
                             plan,
-                            !naval && !aircraft,
+                            land_unit && !siege_not_field_defender,
                             force_gap,
                         )
                         + if missing_siege {
@@ -21942,8 +22009,8 @@ impl AdvancedAi {
                     } else {
                         0.0
                     }
-                    + if spec.is_wall() && threatened {
-                        320.0
+                    + if spec.is_wall() {
+                        self.wartime_wall_value(g, pid, cid, plan, threatened)
                     } else {
                         0.0
                     }
