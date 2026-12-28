@@ -131,9 +131,19 @@ impl Game {
         let first = units.iter().copied().find(|id| *id != leader);
         for &id in units {
             let link = if id == leader { first } else { Some(leader) };
-            self.units
-                .update_in_place(&id, |unit| unit.linked_to = link.filter(|_| bound));
+            self.set_formation_link(id, link.filter(|_| bound));
         }
+    }
+
+    /// A passenger can detach itself or be left by its leader. Rebinding
+    /// the other members of a larger formation can also change the escort.
+    fn set_formation_link(&mut self, uid: u32, link: Option<u32>) {
+        self.units.update_in_place(&uid, |unit| {
+            if unit.escorted_zoc && unit.linked_to != link {
+                unit.zoc_stopped = true;
+            }
+            unit.linked_to = link;
+        });
     }
 
     /// `uid` leaves its formation, if it has one. The others stay together.
@@ -143,8 +153,7 @@ impl Game {
         }
         let mut others = self.formation_of(uid);
         others.retain(|id| *id != uid);
-        self.units
-            .update_in_place(&uid, |unit| unit.linked_to = None);
+        self.set_formation_link(uid, None);
         if !others.is_empty() {
             self.bind_formation(&others);
         }

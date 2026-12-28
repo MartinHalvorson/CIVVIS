@@ -1421,6 +1421,33 @@ def nkisi_rewards_match(tables: dict) -> bool:
     return True
 
 
+def plantation_and_railroad_match(tables: dict, path: Path) -> bool:
+    """The league grants Production to non-hill Plantations and changes the Railroad unlock and cost."""
+    bonus = "BBG_PLANTATION_PROD_FLAT_TILE"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        route = connection.execute(
+            "SELECT PrereqTech, BuildOnlyWithUnit, BuildWithUnitChargeCost FROM Routes_XP2 "
+            "WHERE RouteType='ROUTE_RAILROAD'",
+        ).fetchone()
+        costs = list(connection.execute(
+            "SELECT ResourceType, BuildWithUnitCost FROM Route_ResourceCosts "
+            "WHERE RouteType='ROUTE_RAILROAD'",
+        ))
+        plots = list(connection.execute(
+            "SELECT ImprovementType FROM ImprovementModifiers WHERE ModifierId=?", (bonus,),
+        ))
+    finally:
+        connection.close()
+    return (route == ("TECH_SCIENTIFIC_THEORY", 1, 0)
+            and costs == [("RESOURCE_IRON", 1)] and plots == [("IMPROVEMENT_PLANTATION",)]
+            and ability_values.circumstances(tables, bonus, set()) == {
+                "type": "MODIFIER_SINGLE_PLOT_ADJUST_PLOT_YIELDS", "once": ("0", "0"),
+                "for whom": None, "to what": (None, (("REQUIREMENT_PLOT_IS_HILLS", "1", (), None),)),
+                "arguments": [("Amount", "1"), ("YieldType", "YIELD_PRODUCTION")],
+            })
+
+
 def malon_raider_matches(tables: dict, path: Path) -> bool:
     """Check the whole replacement kit before removing the two stock bonuses."""
     ability = "ABILITY_MAPUCHE_MALON_RAIDER"
@@ -1532,6 +1559,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
+    if plantation_and_railroad_match(modded.tables, modded_path):
+        ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
+        ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1
+        written["Plantations and railroads"] = 2
+    else:
+        problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]
@@ -1628,16 +1661,24 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         stock.tables, modded.tables, fidelity.load_ours
     )
     left_out.discard(("BELIEF_WARRIOR_MONKS", MONKS_CITY))  # Checked above.
-    parts = {
-        **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
-    }
+    parts = ability_values.league_card_parts(modded.tables)
     problems += [
         f"{card} {modifier}: nothing of ours says it"
-        for card, modifier in sorted(left_out) if modifier not in parts
+        for card, modifier in sorted(left_out - parts)
     ]
     problems += [
-        f"{modifier} is carried" for modifier in parts.keys() - {name for _, name in left_out}
+        f"{card} no longer has {modifier}" for card, modifier in sorted(parts - left_out)
     ]
+    if ("POLICY_PUBLIC_TRANSPORT", "PUBLICTRANSPORT_FARMREPLACEGOLD") in parts & left_out:
+        transport = ours.file("policies")["public_transport"]
+        transport["effects"]["farm_replacement_gold_per_appeal"] = 50
+        transport["note"] += (
+            " A Neighborhood replacing a Farm earns 50 Gold per point of positive Appeal."
+            " Premier League games prohibit this placement."
+        )
+        written["Public Transport"] = 1
+    else:
+        problems.append("Public Transport has a different Farm replacement rule")
 
     # Read the result again the way the audit reads the shipped files.
     shipped_reader = fidelity.load_ours
@@ -1663,7 +1704,6 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     report += [f"  {table}: {count}" for table, count in written.items()]
     report += [f"not carried, {why}: {', '.join(rows)}" for why, rows in left.items()]
     report += [f"new in {table}: {', '.join(rows)}" for table, rows in new_rows.items()]
-    report += [f"left out of a card, {name}: {why}" for name, why in parts.items()]
     report += [f"carried by its amount alone, {path}: {why}" for path, why in STILL_DIFFERENT.items()]
     report.append(modifier_report(stock.tables, modded.tables))
     return files, report, problems

@@ -247,7 +247,9 @@ impl Game {
         // Its foundation's price, or today's where it never had one.
         let item = Item::District { district, pos };
         let price = self.item_cost_for_city(pid, cid, &item);
-        self.clear_for_building(pos, kept);
+        if !self.clear_for_district(pid, district, pos, kept) {
+            return false;
+        }
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(district);
         tile.district_foundation = None;

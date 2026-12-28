@@ -358,3 +358,193 @@ fn explicit_cpl_practice_keeps_the_planners_guardrails_at_a_played_table() {
     game.players[0].team = None;
     assert!(!game.league_team_seat(0));
 }
+
+fn practice_board(base_ruleset: BaseRuleset) -> Game {
+    let mut g = Game::new_with(GameOptions {
+        teams: vec![Some(0), Some(1)],
+        turn_structure: TurnStructure::Simultaneous,
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 36, 24, 591_106, 250, 0)
+    });
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("grassland");
+    }
+    g.found_city_for(0, (2, 6), None);
+    g.found_city_for(1, (22, 6), None);
+    g.current = 0;
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g
+}
+
+const ENTRY: Pos = (10, 6);
+const SECOND: Pos = (11, 6);
+const GUARD: Pos = (10, 7);
+
+fn mounted_escort(g: &mut Game, kind: &str) -> (u32, u32) {
+    let horse = g.spawn_unit("horseman", 0, (9, 6));
+    let passenger = g.spawn_unit(kind, 0, (9, 6));
+    g.apply(
+        0,
+        &Action::LinkUnits {
+            unit: horse,
+            with: passenger,
+        },
+    )
+    .unwrap();
+    (horse, passenger)
+}
+
+fn walk(unit: u32, to: Pos) -> Action {
+    Action::Move { unit, to }
+}
+
+#[test]
+fn practice_escort_may_cross_a_zone_together_but_the_passenger_cannot_walk_on_after_unlink() {
+    let mut g = practice_board(BaseRuleset::CplPractice);
+    g.spawn_unit("warrior", 1, GUARD);
+    let (horse, ram) = mounted_escort(&mut g, "battering_ram");
+    assert!(g.in_enemy_zoc(0, ENTRY) && g.in_enemy_zoc(0, SECOND));
+    g.apply(0, &walk(horse, ENTRY)).unwrap();
+    assert!(g.units[&ram].moves_left > 0.0);
+    assert!(!g.units[&ram].zoc_stopped);
+    let mut linked = g.clone();
+    linked.apply(0, &walk(horse, SECOND)).unwrap();
+    assert_eq!(linked.units[&ram].pos, SECOND);
+
+    let saved = serde_json::to_string(&g).unwrap();
+    let legacy = saved.replace(",\"escorted_zoc\":true", "");
+    assert_ne!(legacy, saved);
+    let old: Game = serde_json::from_str(&legacy).unwrap();
+    assert!(!old.units[&ram].escorted_zoc);
+    for unit in [horse, ram] {
+        let mut table: Game = serde_json::from_str(&saved).unwrap();
+        let mut planner = table.clone();
+        planner.set_planning_role(PlanningRole::Seat);
+        for g in [&mut table, &mut planner] {
+            g.apply(0, &Action::UnlinkUnits { unit }).unwrap();
+            assert_eq!(g.units[&ram].linked_to, None);
+            assert!(!g.can_move(ram, SECOND));
+            assert!(!g.reachable(ram).contains(&SECOND));
+            assert!(!g.legal_actions(0).contains(&walk(ram, SECOND)));
+            assert!(g.apply(0, &walk(ram, SECOND)).is_err());
+            assert!(g
+                .apply(
+                    0,
+                    &Action::MoveTo {
+                        unit: ram,
+                        to: SECOND
+                    }
+                )
+                .is_err());
+            assert_eq!(g.units[&ram].pos, ENTRY);
+            assert!(!g.noncombat_action_blocked_by_zoc(ram));
+            g.apply(
+                0,
+                &Action::LinkUnits {
+                    unit: horse,
+                    with: ram,
+                },
+            )
+            .unwrap();
+            assert!(g.apply(0, &walk(horse, SECOND)).is_err());
+            g.apply(0, &Action::UnlinkUnits { unit: horse }).unwrap();
+            g.apply(0, &walk(horse, SECOND)).unwrap();
+            g.reset_player_units_for_turn(0);
+            assert!(!g.units[&ram].escorted_zoc);
+            g.apply(0, &walk(ram, SECOND)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn practice_checks_the_zone_on_entry_not_detachment_and_leaves_other_rules_alone() {
+    for (rules, host) in [
+        (BaseRuleset::Civ6, false),
+        (BaseRuleset::Bbg, false),
+        (BaseRuleset::CplPractice, false),
+        (BaseRuleset::CplPractice, true),
+    ] {
+        let mut g = practice_board(rules);
+        if host {
+            g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+        }
+        let (horse, civilian) = mounted_escort(&mut g, "builder");
+        let arrive_late = !host && rules == BaseRuleset::CplPractice;
+        if !arrive_late {
+            g.spawn_unit("warrior", 1, GUARD);
+        }
+        g.apply(0, &walk(horse, ENTRY)).unwrap();
+        if arrive_late {
+            // An enemy arrives after the escort's move.
+            g.spawn_unit("warrior", 1, GUARD);
+        }
+        assert!(g.in_enemy_zoc(0, ENTRY));
+        assert!(!g.units[&civilian].escorted_zoc);
+        g.apply(0, &Action::UnlinkUnits { unit: horse }).unwrap();
+        g.apply(0, &walk(civilian, SECOND)).unwrap();
+        assert_eq!(g.units[&civilian].pos, SECOND);
+        assert!(g.units[&civilian].zoc_stopped);
+    }
+}
+
+#[test]
+fn practice_checks_a_civilian_entering_a_zone_after_a_melee_kill() {
+    let mut g = practice_board(BaseRuleset::CplPractice);
+    let (horse, civilian) = mounted_escort(&mut g, "builder");
+    let victim = g.spawn_unit("warrior", 1, ENTRY);
+    g.units.get_mut(&victim).unwrap().hp = 1;
+    g.spawn_unit("warrior", 1, GUARD);
+    g.apply(
+        0,
+        &Action::Attack {
+            unit: horse,
+            target: ENTRY,
+        },
+    )
+    .unwrap();
+    assert_eq!(g.units[&civilian].pos, ENTRY);
+    assert!(g.units[&civilian].moves_left > 0.0);
+    g.apply(0, &Action::UnlinkUnits { unit: civilian }).unwrap();
+    assert!(g.apply(0, &walk(civilian, SECOND)).is_err());
+}
+
+#[test]
+fn practice_generals_cannot_make_a_robot_corps_or_army() {
+    // Check each formation grant in the active roster. The person who
+    // forms an army can differ between ordinary and league games.
+    for rules in [BaseRuleset::Civ6, BaseRuleset::CplPractice] {
+        let board = practice_board(rules);
+        let mut levels = Vec::new();
+        for (id, spec) in board.rules.great_people.iter() {
+            let Some(&formation) = spec.effects.get("land_unit_formation") else {
+                continue;
+            };
+            levels.push(formation as u8);
+            let mut g = board.clone();
+            g.field_commander(0, id.as_str(), spec);
+            let general = g.great_commanders.last().unwrap().unit.unwrap();
+            g.units.get_mut(&general).unwrap().moves_left = 1.0;
+            let here = g.units[&general].pos;
+            let robot = g.spawn_unit("giant_death_robot", 0, here);
+            let retire = Action::RetireGreatPerson { unit: general };
+            assert_eq!(g.great_person_formation_unit(0, "land"), None);
+            assert!(!g.legal_actions(0).contains(&retire));
+            assert!(g.apply(0, &retire).is_err());
+            assert_eq!(g.units[&robot].formation, 0);
+            g.remove_unit(robot);
+            let soldier = g.spawn_unit("warrior", 0, here);
+            assert!(g.legal_actions(0).contains(&retire));
+            g.apply(0, &retire).unwrap();
+            assert_eq!(g.units[&soldier].formation, formation as u8);
+        }
+        levels.sort_unstable();
+        assert_eq!(levels, [1, 2]);
+    }
+}
