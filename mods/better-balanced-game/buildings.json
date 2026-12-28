@@ -51,6 +51,9 @@
     "cost": 330
   },
   "dar_e_mehr": {
+    "effects": {
+      "faith_per_era_since_built": null
+    },
     "yields": {
       "culture": 3
     }
@@ -139,6 +142,12 @@
     "cost": 90,
     "yields": {
       "production": 2
+    }
+  },
+  "pagoda": {
+    "effects": {
+      "diplomatic_favor": null,
+      "influence_points": 1
     }
   },
   "palace": {

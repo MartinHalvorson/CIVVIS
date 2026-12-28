@@ -177,8 +177,9 @@ NOTES = {
     "beliefs/worship/cathedral":
         "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work",
     "beliefs/worship/dar_e_mehr":
-        "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era "
-        "since it was built or last repaired",
+        "Unlocks the Dar-e Mehr, which gives +3 Faith and +3 Culture",
+    "beliefs/worship/pagoda":
+        "Unlocks the Pagoda, which gives +3 Faith and +1 Influence Point a turn",
     "beliefs/worship/gurdwara":
         "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing",
     "beliefs/worship/meeting_house":
@@ -2293,7 +2294,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     preachers.apply(modded.tables, ours.file("buildings"), ours.file("wonders"))
-    written: dict[str, int] = {"Religious buildings": 7}
+    written: dict[str, int] = {"Religious buildings": 10}
     districts = ours.file("districts")
     if district_economy_matches(modded.tables, districts):
         districts["observatory"]["housing"] = 1
