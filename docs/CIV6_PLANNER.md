@@ -488,18 +488,33 @@ board. For visible cities it checks the owner and city ID at the plot.
 the owner and all city fields at each location across consecutive boards.
 A change can include the loss of a field that requires current sight.
 
-For a stricter private comparison, add `--last-seen` to the command
-above. The lab withholds new details on a tile until the seat sees it
+### Let rivals remember their last sighting
+
+For a private exhibition, start a Single Player game with CIVVIS rivals.
+In Advanced Setup enable **CIVVIS last sightings**. Set CIVVIS bonuses
+separately. Leaving the box unchecked or loading an older save without
+the setting preserves the ordinary observations. The option affects
+neither the human player nor the original Firaxis opponents.
+
+The planner withholds new details on a tile until the seat sees it
 again. On first contact under fog it keeps only the initial geography,
 including passability, rivers, cliffs and water. Every other field, even
 one added later, requires sight.
 
-The same experiment withholds a foreign city record until the seat sees
+The setting withholds a foreign city record until the seat sees
 the city. Under fog the planner keeps the whole last sighting while that
 player remains on the board. It will still remember a razed town until
 it sees the site again. Each seat keeps its own memory. A reload starts
-with empty memory. The comparison checks these constraints
-against the recorded packets and the host's sight counts. As with
+with empty memory.
+
+For the private lab add `--last-seen` to the command above. With a
+package that has this switch the lab turns it on in the lobby, checks
+the saved setting in game and audits the planner inputs without adding
+a second filter. For an archived build without the switch, the lab
+applies the experimental filter in its own copy. Check
+`tested.packaged_memory` for `true` to distinguish a test of the saved
+option. The comparison checks the recorded packets against the host's
+sight counts. As with
 `--independent-seats`, this requires `--no-bonuses --compare-native`.
 Either experiment can run alone. Release coverage rejects both.
 
