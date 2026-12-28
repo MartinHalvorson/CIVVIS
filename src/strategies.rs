@@ -14,7 +14,7 @@
 //! alone at a table of agents playing on the human's terms. `docs/ELO.md`
 //! says what that does and does not prove.
 use crate::ai::player::scripted::ScriptedSeat;
-use crate::ai::{AdvancedAi, Ai, BasicAi, TableSeat, VictoryTarget};
+use crate::ai::{AdvancedAi, Ai, BasicAi, SeatPlan, TableSeat, VictoryTarget};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
@@ -328,6 +328,15 @@ pub const ROSTER: &[PlayerStrategy] = &[
 ];
 
 impl PlayerStrategy {
+    /// What the others at the table know of this player's plan.
+    fn seat_plan(&self) -> SeatPlan {
+        match self.target {
+            Some(victory) => SeatPlan::PlaysFor(victory),
+            None if self.chassis == Chassis::Deployment && !self.industry_first => SeatPlan::Free,
+            None => SeatPlan::Unknown,
+        }
+    }
+
     /// The agent this row describes. Panics on a gene tag the registry does
     /// not hold; `every_roster_row_builds` keeps that from shipping.
     pub fn build(&self) -> Box<dyn Ai + Send> {
@@ -349,6 +358,23 @@ impl PlayerStrategy {
             }
         }
     }
+}
+
+/// Tell every agent at a table who the others are, as the lobby shows them:
+/// `rows` has each player's roster row, `None` for a person, a city-state and
+/// whoever else is not of the roster. A seat that chooses its own victory leaves
+/// the races of the others to them (`ai/advanced/reads_the_line_up.rs`).
+pub fn announce(rows: &[Option<&PlayerStrategy>], agents: &mut [Box<dyn Ai + Send>]) {
+    let line_up = line_up(rows);
+    for agent in agents {
+        agent.read_the_line_up(&line_up);
+    }
+}
+
+pub(crate) fn line_up(rows: &[Option<&PlayerStrategy>]) -> Vec<SeatPlan> {
+    rows.iter()
+        .map(|row| row.map_or(SeatPlan::Unknown, PlayerStrategy::seat_plan))
+        .collect()
 }
 
 /// A strategy by id, handle or an older id.

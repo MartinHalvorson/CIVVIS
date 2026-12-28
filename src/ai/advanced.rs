@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 mod a_race_each;
 pub use a_race_each::TableSeat;
+pub use reads_the_line_up::SeatPlan;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
 /// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
@@ -106,6 +107,7 @@ mod production_first;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
+mod reads_the_line_up;
 mod regional_production_commitments;
 
 /// Local strength ratio a force group needs before it will advance or press an
@@ -6822,6 +6824,9 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// What each seat of the lobby is known to play for, by player id. Empty
+    /// where nobody said. See `advanced/reads_the_line_up.rs`.
+    line_up: Vec<SeatPlan>,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -24379,6 +24384,10 @@ impl Ai for AdvancedAi {
     /// (`player::take_turn`), or plans on the board itself.
     fn set_fog_honest(&mut self, on: bool) {
         self.observed_player = on;
+    }
+
+    fn read_the_line_up(&mut self, line_up: &[SeatPlan]) {
+        self.line_up = line_up.to_vec();
     }
 
     fn kept_yields_mode(&self) -> crate::ai::player::ViewYields {

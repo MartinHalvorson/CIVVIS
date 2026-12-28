@@ -512,8 +512,8 @@ pub use advanced::{
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
     ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
-    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, TableSeat, UnwantedPerson,
-    Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR,
+    HostFrameMovement, Kind, Measure, SeatPlan, StrategicPlan, StrategyCensus, TableSeat,
+    UnwantedPerson, Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR,
     LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
@@ -696,6 +696,10 @@ pub trait Ai {
     /// gives.
     fn set_fog_honest(&mut self, _on: bool) {}
 
+    /// Tell this seat what each seat of the lobby is known to play for, by
+    /// player id. Only a player that chooses its own victory reads it.
+    fn read_the_line_up(&mut self, _line_up: &[SeatPlan]) {}
+
     fn strategy_label(&self) -> Option<&'static str> {
         None
     }
@@ -779,6 +783,10 @@ impl<T: Ai + ?Sized> Ai for Box<T> {
 
     fn set_fog_honest(&mut self, on: bool) {
         (**self).set_fog_honest(on);
+    }
+
+    fn read_the_line_up(&mut self, line_up: &[SeatPlan]) {
+        (**self).read_the_line_up(line_up);
     }
 
     fn kept_yields_mode(&self) -> player::ViewYields {
