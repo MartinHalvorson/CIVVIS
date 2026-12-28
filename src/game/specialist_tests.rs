@@ -1,7 +1,16 @@
 use super::*;
+use crate::setup::BaseRuleset;
 
 fn specialist_game() -> (Game, u32, Pos) {
-    let mut game = Game::new_full(1, 24, 16, 774_301, 120, 0, false);
+    specialist_game_for(BaseRuleset::Civ6)
+}
+
+fn specialist_game_for(base_ruleset: BaseRuleset) -> (Game, u32, Pos) {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(1, 24, 16, 774_301, 120, 0)
+    });
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -387,6 +396,43 @@ fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
         .districts
         .contains_key(crate::name!("aqueduct")));
     assert!((game.cities[&city].production - (cost * 0.2 - 1.0)).abs() < 1e-9);
+}
+
+#[test]
+fn league_barrier_cost_is_flat_and_an_engineer_supplies_half() {
+    use crate::setup::GameSpeed;
+    let building = crate::name!("flood_barrier");
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, city, position) = specialist_game_for(base);
+        let center = game.cities[&city].pos;
+        for tile in game.cities[&city].owned_tiles.clone() {
+            game.map.tiles.get_mut(&tile).unwrap().coastal_lowland = 0;
+        }
+        game.map.tiles.get_mut(&position).unwrap().coastal_lowland = 1;
+        game.climate_phase = 0;
+        let barrier = Item::Building { building };
+        let price = |game: &Game| game.item_cost_for_city(0, city, &barrier);
+        game.game_speed = GameSpeed::Standard;
+        assert_eq!(price(&game), if base.uses_bbg() { 120.0 } else { 80.0 });
+        game.map.tiles.get_mut(&center).unwrap().coastal_lowland = 2;
+        game.climate_phase = 2;
+        assert_eq!(price(&game), if base.uses_bbg() { 120.0 } else { 480.0 });
+        game.game_speed = GameSpeed::Online;
+        assert_eq!(price(&game), if base.uses_bbg() { 60.0 } else { 240.0 });
+        game.cities.get_mut(&city).unwrap().queue = vec![barrier.clone()];
+        let uid = game.spawn_unit("military_engineer", 0, center);
+        let charges = game.units[&uid].charges;
+        game.do_contribute_district(0, uid, city).unwrap();
+        assert_eq!(game.units[&uid].charges, charges - 1);
+        assert_eq!(
+            game.cities[&city].production,
+            if base.uses_bbg() { 30.0 } else { 48.0 }
+        );
+    }
 }
 
 /// `Building_BuildChargeProductions`: a fifth of a Flood Barrier, from the City

@@ -2122,7 +2122,8 @@ impl Game {
 
     /// One Builder charge adds 20% to an active Aztec district, or 15% to an
     /// early Wonder of Qin's (`first_emperor_site`). A Military Engineer's adds
-    /// 20% to an engineering district or a Flood Barrier. An eligible
+    /// 20% to an engineering district or a standard Flood Barrier, and
+    /// 50% to a league Flood Barrier. An eligible
     /// contribution can complete the work immediately.
     pub(super) fn do_contribute_district(
         &mut self,
@@ -2137,8 +2138,11 @@ impl Game {
         let cost = self.item_cost_for_city(pid, cid, &item);
         let percent = match item {
             Item::Wonder { .. } => leader_remainders::FIRST_EMPEROR_PCT,
-            // District_BuildChargeProductions and Building_BuildChargeProductions:
-            // 20 for every district, building and unit they name.
+            Item::Building { building }
+                if self.base_ruleset.uses_bbg() && building == crate::name!("flood_barrier") =>
+            {
+                50.0
+            }
             _ => 20.0,
         };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
