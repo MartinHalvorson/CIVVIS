@@ -62,6 +62,24 @@ impl Game {
         }
     }
 
+    /// BBG Base/LoadLast.sql raises the printed strengths. Its active
+    /// BBG_OLIGARCHY_UNIT_BASE_STRENGTH_REDUCER cancels four in combat until
+    /// the owner earns the civic, regardless of the government they choose.
+    /// The Nihang and Macana have CLASS_MELEE despite their promotion paths.
+    pub(super) fn before_political_philosophy(&self, u: &Unit) -> f64 {
+        if (Self::oligarchy_applies(&self.rules.units[u.kind])
+            || u.kind == "nihang"
+            || u.kind == "macana")
+            && !self.players[u.owner]
+                .civics
+                .contains(&crate::name!("political_philosophy"))
+        {
+            -4.0
+        } else {
+            0.0
+        }
+    }
+
     /// BBG_NO_SUPPORT_BONUS_MODIFIER removes 100 percentage points from
     /// ordinary support. Naval Melee additionally has a separate flat +2
     /// per adjacent friendly FORMATION_CLASS_NAVAL on melee defense.
