@@ -5485,6 +5485,10 @@ pub struct AdvancedAi {
     /// on `BasicAi::deck_follows_the_queue`; see `ai/deck_queue.rs`. Off by
     /// default.
     deck_follows_the_queue: bool,
+    /// `city-state-levies-reinforce-wars`: extend city-state military levies
+    /// across all lanes at war and for peacetime border deterrence. See
+    /// `advanced/city_state_levies_reinforce_wars.rs`. Off by default.
+    city_state_levies_reinforce_wars: bool,
     /// `city-state-harvest`: a soft city-state city beside the empire is the
     /// plan's Conquest target for a bounded window. See
     /// `advanced/city_state_harvest.rs`. Off by default.
@@ -10390,6 +10394,9 @@ mod war_policy;
 mod city_campaign;
 /// `city-state-harvest`: see `advanced/city_state_harvest.rs`.
 mod city_state_harvest;
+/// `city-state-levies-reinforce-wars`: see
+/// `advanced/city_state_levies_reinforce_wars.rs`.
+mod city_state_levies_reinforce_wars;
 
 /// Shared fog-safe battlefront observations and city-pressure calculations.
 mod battlefront;

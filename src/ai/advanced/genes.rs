@@ -3223,6 +3223,10 @@ pub const GENES: &[Gene] = &[
     // with no suzerain but us and at most one of our envoys becomes the
     // plan's Conquest target for a bounded window. See
     // `advanced/city_state_harvest.rs`.
+    // `city-state-levies-reinforce-wars`: extend city-state levies to every
+    // lane during major wars and for peacetime deterrence against stronger
+    // nearby rivals. See `advanced/city_state_levies_reinforce_wars.rs`.
+    Gene { tag: "city-state-levies-reinforce-wars", field: "city_state_levies_reinforce_wars", kind: Kind::OptIn, enable: AdvancedAi::enable_city_state_levies_reinforce_wars, disable: AdvancedAi::disable_city_state_levies_reinforce_wars },
     Gene { tag: "city-state-harvest", field: "city_state_harvest", kind: Kind::OptIn, enable: AdvancedAi::enable_city_state_harvest, disable: AdvancedAi::disable_city_state_harvest },
     // Live Immortal 6p Continents 11-02/03: the seat never reached its city
     // target, so Expansion (a beaker 1.2 against Science's 4.2) lasted to the

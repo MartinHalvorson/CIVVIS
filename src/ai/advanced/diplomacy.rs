@@ -1856,10 +1856,14 @@ impl AdvancedAi {
         self.ask_for_peace(g, pid, plan, my_power);
         // The host can keep an eliminated major alive and at war. That war
         // still matters tactically, but cannot veto a new capital campaign.
-        if matches!(
-            plan.strategy,
-            GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) && !self.one_war_enemies(g, pid).is_empty()
+        // `city-state-levies-reinforce-wars`: returns false when off so the
+        // shipped Conquest/Recovery-only levy path stays unchanged.
+        if !self.city_state_levies_reinforce_wars_step(g, pid, plan)
+            && matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            )
+            && !self.one_war_enemies(g, pid).is_empty()
         {
             // The levy leaves the held upgrade bills behind.
             let floor = self.purchase_upkeep_floor(g, pid, 0.0);
