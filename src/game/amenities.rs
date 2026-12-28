@@ -471,8 +471,8 @@ impl Game {
                         {
                             return false;
                         }
-                        let powered =
-                            existing.uses_power && self.city_is_powered(&self.cities[&slot.source]);
+                        let powered = existing.powered_amenity != existing.amenity
+                            && self.city_is_powered(&self.cities[&slot.source]);
                         let paid = if powered {
                             existing.powered_amenity
                         } else {
@@ -1092,7 +1092,8 @@ impl Game {
                 continue;
             }
             let row = &regional[slot.building];
-            let powered = row.uses_power && self.city_is_powered(&self.cities[&slot.source]);
+            let powered = row.powered_amenity != row.amenity
+                && self.city_is_powered(&self.cities[&slot.source]);
             let paid = slot.amenity
                 + if powered {
                     row.powered_amenity

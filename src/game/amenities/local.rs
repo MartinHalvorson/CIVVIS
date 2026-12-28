@@ -13,8 +13,8 @@ pub(super) struct EmpireAmenities<'g> {
     tables: &'g AmenityRuleTables,
     cards: CardEffects<'g, 8>,
     government: crate::rules::GovEffects,
-    /// Only empires with a source of regional Amenities need a distance check.
-    region: Option<Arc<Vec<RegionalSlot>>>,
+    /// Only sources of regional Amenities need a distance check for each city.
+    region: Vec<RegionalSlot>,
     /// Whether any religion has a belief that pays for specialty districts.
     specialties_are_blessed: bool,
     /// Its Wonders that pay every city in reach: where each stands, how far it
@@ -75,14 +75,18 @@ impl Game {
 impl<'g> EmpireAmenities<'g> {
     pub(super) fn of(game: &'g Game, pid: usize) -> Self {
         let tables = amenity_rule_tables(&game.rules);
-        let slots = game.regional_slots(pid);
-        // A Factory alone pays Production. Count both power states and
-        // any Great Person bonus before ruling out regional Amenities.
-        let pays = slots.iter().any(|slot| {
-            let row = &tables.regional_buildings[slot.building];
-            slot.amenity + row.amenity > 0.0
-                || (row.uses_power && slot.amenity + row.powered_amenity > 0.0)
-        });
+        // A Zoo in the empire need not send every city looking for Factories.
+        // A group pays its highest positive amount. Count both power states
+        // and any Great Person bonus before ruling out a source.
+        let region = game
+            .regional_slots(pid)
+            .iter()
+            .filter(|slot| {
+                let row = &tables.regional_buildings[slot.building];
+                slot.amenity + row.amenity > 0.0 || slot.amenity + row.powered_amenity > 0.0
+            })
+            .copied()
+            .collect();
         let blesses = |belief| tables.specialty_beliefs.contains(belief);
         let mut faithful = (game.players.iter()).filter(|player| player.religion.is_some());
         Self {
@@ -92,7 +96,7 @@ impl<'g> EmpireAmenities<'g> {
             tables,
             cards: game.card_effects(pid, &tables.card_amenities),
             government: game.gov_effects(pid),
-            region: pays.then_some(slots),
+            region,
             specialties_are_blessed: !tables.specialty_beliefs.is_empty()
                 && faithful.any(|player| player.religion_beliefs.iter().any(blesses)),
             far_wonders: OnceCell::new(),
@@ -215,7 +219,7 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     fn paid_by_regional_buildings(&self, city: &City) -> f64 {
-        if self.region.is_none() {
+        if self.region.is_empty() {
             return 0.0;
         }
         if let Some((_, paid)) = self.game.memo.regional.get(&city.id) {
@@ -225,9 +229,7 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     pub(super) fn regional_amenities_at(&self, pos: Pos) -> f64 {
-        self.region
-            .as_ref()
-            .map_or(0.0, |slots| self.game.regional_amenity_at(pos, slots))
+        self.game.regional_amenity_at(pos, &self.region)
     }
 
     /// Its own Wonders, for itself alone.

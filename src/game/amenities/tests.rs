@@ -781,6 +781,36 @@ fn local_supply_matches_the_regional_yield_ledger_before_and_after_pillage() {
 }
 
 #[test]
+fn an_entertainment_complex_and_a_factory_pay_their_own_regional_bonuses() {
+    let (mut game, [source, _]) = two_cities_on_grass([(5, 6), (26, 6)]);
+    let target = game.found_city_for(0, (10, 6), None);
+    let at = game.cities[&target].pos;
+    let city = game.cities.get_mut(&source).unwrap();
+    city.districts
+        .insert(crate::name!("industrial_zone"), (6, 5));
+    city.districts
+        .insert(crate::name!("entertainment_complex"), (6, 6));
+    city.buildings = vec![
+        crate::name!("factory"),
+        crate::name!("zoo"),
+        crate::name!("stadium"),
+    ];
+    for (power, bonus) in [(0.0, 0), (1000.0, 0), (1000.0, 1)] {
+        game.players[0].city_power.insert(source, power);
+        game.cities
+            .get_mut(&source)
+            .unwrap()
+            .keepsakes
+            .entertainment_amenities = bonus;
+        let _scope = game.query_memo();
+        let local = EmpireAmenities::of(&game, 0).regional_amenities_at(at);
+        let (yields, amenities) = game.regional_building_effects(&game.cities[&target]);
+        assert_eq!(local, amenities);
+        assert!(yields.production > 0.0 && amenities > f64::from(bonus));
+    }
+}
+
+#[test]
 fn regional_buildings_of_one_group_share_its_place() {
     let rules = Rules::shipped();
     let rows = &amenity_rule_tables(&rules).regional_buildings;
