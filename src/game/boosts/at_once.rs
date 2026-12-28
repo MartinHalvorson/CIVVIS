@@ -55,6 +55,7 @@ impl Game {
             | Action::AssignSpy { .. }
             | Action::SpyMission { .. }
             | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. }
             | Action::Denounce { .. }
             | Action::SendDelegation { .. }
             | Action::SendEmbassy { .. }

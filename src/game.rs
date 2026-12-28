@@ -10269,6 +10269,11 @@ pub enum Action {
         spy: u32,
         promotion: Name,
     },
+    /// Tell a detected Spy which of the city's districts to flee by.
+    SpyEscape {
+        spy: u32,
+        by: Name,
+    },
     ChooseDedication {
         dedication: Name,
     },
@@ -10514,6 +10519,7 @@ impl Action {
                 | Action::AssignSpy { .. }
                 | Action::SpyMission { .. }
                 | Action::PromoteSpy { .. }
+                | Action::SpyEscape { .. }
                 | Action::ChooseDedication { .. }
                 | Action::Government { .. }
                 | Action::SlotPolicy { .. }
@@ -17064,6 +17070,7 @@ impl Game {
         self.sync_war_log();
         self.recall_routes_to_enemies();
         let ending = self.current;
+        self.spies_on_the_run_leave_on_foot(ending);
         self.welcome_the_cities_that_asked(ending);
         self.traders_step(ending);
         let n = self.players.len();

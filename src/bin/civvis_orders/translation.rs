@@ -392,6 +392,7 @@ pub(crate) fn translate_with_pos(
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::RequestPromise { .. }
+        | Action::SpyEscape { .. }
         | Action::Upgrade { .. } => None,
     }
 }
