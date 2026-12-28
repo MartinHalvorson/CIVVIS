@@ -2146,17 +2146,9 @@ impl Game {
         self.city_tourism(pid).iter().map(CityTourism::total).sum()
     }
 
-    /// Shipped per-work Tourism: writings 2 (4 before Gathering Storm), works of
-    /// art 2, artifacts 3, music 4, relics 8.
+    /// Per-work Tourism before modifiers and theming.
     pub(super) fn printed_work_tourism(&self, kind: &str) -> f64 {
-        match kind {
-            "writing" => self.rules.parameters.great_work_of_writing,
-            "art" | "religious_art" => 2.0,
-            "artifact" => 3.0,
-            "music" | "any" => 4.0,
-            "relic" => 8.0,
-            _ => 0.0,
-        }
+        self.rules.parameters.great_work(kind).tourism
     }
 
     pub(super) fn great_work_tourism(&self, pid: usize, kind: &str) -> f64 {
@@ -2168,7 +2160,7 @@ impl Game {
         let heritage = || self.policy_effect(pid, crate::name!("art_artifact_tourism_pct"));
         let own = match kind {
             "writing" => self.tree_effect(pid, "writing_tourism_pct"),
-            "art" | "religious_art" => heritage(),
+            "art" | "religious_art" => heritage() + self.tree_effect(pid, "art_tourism_pct"),
             // Mary Leakey and Heritage Tourism add up: 3, 9 or 12.
             "artifact" => {
                 heritage() + self.great_person_bonus(pid, "great_person:artifact_tourism_pct")
@@ -2239,7 +2231,9 @@ impl Game {
         pieces.push(GreatWorkPiece {
             made,
             // Before Gathering Storm every writing pays what its best ones do.
-            doubles_tourism: piece.doubles_tourism && (kind != "writing" || writing < 4.0),
+            doubles_tourism: self.rules.parameters.great_work_rates.is_none()
+                && piece.doubles_tourism
+                && (kind != "writing" || writing < 4.0),
             ..piece
         });
     }
@@ -2376,6 +2370,9 @@ mod housed_works_tests;
 
 #[cfg(test)]
 mod only_what_it_has_tests;
+
+#[cfg(test)]
+mod premier;
 
 #[cfg(test)]
 mod sundiata_market_slots_tests;

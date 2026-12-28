@@ -1639,14 +1639,16 @@ impl Game {
     /// Stock setup profile governing this world. Exact stock dimensions win;
     /// custom maps fall back to the profile for their major-player count.
     pub fn map_size(&self) -> &'static MapSize {
-        MapSize::from_dimensions(self.map.width, self.map.height).unwrap_or_else(|| {
-            let majors = self
-                .players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count();
-            MapSize::for_players(majors)
-        })
+        self.map_script
+            .size_for_grid(self.map.width, self.map.height)
+            .unwrap_or_else(|| {
+                let majors = self
+                    .players
+                    .iter()
+                    .filter(|player| !player.is_minor && !player.is_barbarian)
+                    .count();
+                MapSize::for_players(majors)
+            })
     }
 
     pub fn max_religions(&self) -> usize {
@@ -3390,6 +3392,8 @@ impl Clone for QueryCache {
 
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
+/// See `Game::concert_audience`.
+type ConcertAudience = Arc<[(usize, Pos)]>;
 
 #[derive(Clone, Copy)]
 struct YieldsCsBonusMaskEntry {
@@ -14812,6 +14816,11 @@ impl Game {
             let power = UnitPowerTable::get(&self.rules);
             // `unit_unembarked_strength` is the attack-side value.
             s -= self.government_attack_strength(u);
+            // BBG 7.5.1 dlc_vikings.sql puts ATTACKING_REQUIREMENT_SET
+            // on SPEAR_OF_FIONN_ADJUST_COMBAT_STRENGTH.
+            if self.base_ruleset.uses_bbg() {
+                s -= self.fionn_strength(u);
+            }
             s += self.belief_defense_strength(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);

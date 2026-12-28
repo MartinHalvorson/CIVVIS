@@ -186,6 +186,7 @@ pub(super) fn paint_stock_world(
     script: StockScript,
     poles: MapPoles,
     age: WorldAge,
+    east_west: bool,
     rng: &mut Rng,
 ) -> StockGround {
     let scattered_heat = matches!(poles, MapPoles::Randomized);
@@ -199,7 +200,7 @@ pub(super) fn paint_stock_world(
             wrap_x: wm.wraps_east_west(),
         },
     };
-    let world = shipped::generate(script, grid, age, scattered_heat, rng);
+    let world = shipped::generate_layout(script, grid, age, scattered_heat, east_west, rng);
 
     let pentagons: BTreeSet<Pos> = wm
         .sphere()

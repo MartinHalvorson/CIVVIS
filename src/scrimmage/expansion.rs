@@ -23,7 +23,12 @@ pub(super) struct Site {
 
 pub(super) fn additional_cities(map: MapScript) -> usize {
     match map {
-        MapScript::Highlands | MapScript::Lakes | MapScript::Pangaea | MapScript::SevenSeas => 3,
+        MapScript::RichHighlands
+        | MapScript::RichRiverlands
+        | MapScript::EastWest
+        | MapScript::Lakes
+        | MapScript::Pangaea
+        | MapScript::SevenSeas => 3,
         _ => 2,
     }
 }
