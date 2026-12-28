@@ -152,20 +152,35 @@ local function endView()
 	view = nil;
 	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
 end
-local function updateView(open)
+-- How long our player has been back before the view returns between two
+-- rivals. One that has nothing to think about is over sooner.
+local QUIET = 0.25;
+-- The rival's End Turn has not begun, so our player stays local until it does.
+local function thinks(open)
+	return open.close == nil and open.asked == nil and open.prepared == nil and not open.borrowed;
+end
+local function updateView(open, dt)
 	if view == nil then
 		if heldKeys then pcall(keys, false); end
 		return;
 	end
 	-- The core can release one seat before the interface has even seen
 	-- it become local. Wait for our player and a quiet frame before showing
-	-- anything. Do not flash the HUD between consecutive CIVVIS seats.
+	-- anything. A rival can think for seconds, and in any game of Civ VI the
+	-- person looks around their empire meanwhile (#11799). So each handoff
+	-- hides the view by itself, and one that thinks gives it back.
 	if Game.GetLocalPlayer() ~= view.me then
+		view.quiet = 0;
 		if not heldKeys then pcall(keys, true); end
 		pcall(guardMenu);
 		keepMap();
-	elseif type(open) ~= "table" and not UI.IsProcessingMessages() then
+	elseif UI.IsProcessingMessages() then
+		view.quiet = 0;
+	elseif type(open) ~= "table" then
 		endView();
+	elseif thinks(open) then
+		view.quiet = (view.quiet or 0) + dt;
+		if view.quiet >= QUIET then endView(); end
 	end
 end
 if cfg.RequireHarness == true then
@@ -812,7 +827,7 @@ ContextPtr:SetUpdate(function(dt)
 	drawn = now;
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
-	updateView(open);
+	updateView(open, dt);
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
 		pcall(shut);

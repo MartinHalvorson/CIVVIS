@@ -58,7 +58,9 @@ Single Player, **CIVVIS active** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
-can take longer to play. For faster planning in Gathering Storm, the
+can take longer to play. You can look around your empire while a rival plans.
+The interface goes away for a moment as each CIVVIS rival ends its turn, for
+Civ VI would show you that rival's totals then. For faster planning in Gathering Storm, the
 [optional desktop app](#the-full-engine-in-single-player) runs the same
 deployment strategies natively. Start a new game to change your lineup.
 
