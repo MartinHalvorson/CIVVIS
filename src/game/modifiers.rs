@@ -331,6 +331,16 @@ impl Game {
             .sum()
     }
 
+    /// BBG attaches the settlers' ability to Dido (XP2/Phoenicie.sql).
+    /// Only filter the civilization's bundles. Explicit attachments still apply.
+    fn civ_unit_bundle_applies(&self, pid: usize, name: &str) -> bool {
+        !matches!(
+            name,
+            "mediterranean_colonies_extra_sight"
+                | "mediterranean_colonies_ignore_embark_disembark_cost"
+        ) || !self.expanded_leader_is(pid, "LEADER_LIME_PHOE_AHIRAM")
+    }
+
     /// Whether `pid` carries any runtime or civilization-level contextual
     /// modifier that can alter a unit's `effect` value: a bundle that names it.
     ///
@@ -351,10 +361,11 @@ impl Game {
         }
         self.player_civ_spec(pid).is_some_and(|civ| {
             civ.contextual_modifiers.iter().any(|name| {
-                self.rules.modifiers.get(name).is_some_and(|spec| {
-                    spec.collection == ModifierCollection::PlayerUnits
-                        && spec.effects.contains_key(effect)
-                })
+                self.civ_unit_bundle_applies(pid, name)
+                    && self.rules.modifiers.get(name).is_some_and(|spec| {
+                        spec.collection == ModifierCollection::PlayerUnits
+                            && spec.effects.contains_key(effect)
+                    })
             })
         })
     }
@@ -426,6 +437,7 @@ impl Game {
         }
         let mut naming = civ_mods
             .iter()
+            .filter(|name| self.civ_unit_bundle_applies(unit.owner, name))
             .filter_map(|modifier| self.rules.modifiers.get(modifier))
             .filter(|modifier| modifier.effects.contains_key(effect))
             .chain(self.attachments_naming(unit.owner, effect))

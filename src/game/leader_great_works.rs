@@ -30,8 +30,7 @@ impl Game {
         self.has_ability(pid, "nkisi")
     }
 
-    /// Poland. Jadwiga is its one leader, so her trait goes with the
-    /// civilization's.
+    /// Both leaders of Poland share the policy slot and culture bombs.
     fn golden_liberty(&self, pid: usize) -> bool {
         self.has_ability(pid, "golden_liberty")
     }
@@ -99,7 +98,7 @@ impl Game {
             pays.gold += 4.0 * count;
             pays.faith += count;
         }
-        if of("relic") > 0 && self.golden_liberty(pid) {
+        if of("relic") > 0 && self.led_by_default(pid, "Poland", "LEADER_JADWIGA") {
             let relics = of("relic") as f64;
             pays.culture += 2.0 * relics;
             pays.faith += 2.0 * relics;

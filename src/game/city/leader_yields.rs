@@ -88,7 +88,8 @@ impl LeaderYields {
             Self::Gitarja => Some(("LEADER_GITARJA", true)),
             Self::SwanKing => Some(("LEADER_LUDWIG", false)),
             Self::Saladin => Some(("LEADER_SALADIN", true)),
-            Self::Maya | Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
+            Self::Maya => Some(("LEADER_LADY_SIX_SKY", true)),
+            Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
         }
     }
 }
