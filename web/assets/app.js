@@ -7449,6 +7449,11 @@ async function boot() {
         .sort((first, second) => (first[1].order || 0) - (second[1].order || 0));
       document.getElementById("difficulty").innerHTML = ladder.map(([id, spec]) =>
         `<option value="${id}">${spec.name || titleCase(id)}</option>`).join("");
+      if (ladder.some(([id]) => id === "prince")) {
+        document.getElementById("difficulty").insertAdjacentHTML("beforeend",
+          '<option value="fair4">No difficulty bonuses</option>');
+        syncChallengeOption(readSetting("humanplayers") === "civ6");
+      }
       const stock = ladder.find(([id]) => id === "prince") || ladder[Math.floor(ladder.length / 2)];
       if (stock) document.getElementById("difficulty").value = stock[0];
     }
@@ -9362,9 +9367,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       pick && [...leaderSelect.options].some(option => option.value === pick));
     if (seatPick) leaderSelect.value = seatPick;
     const difficultySelect = document.getElementById("difficulty");
-    if (difficultySelect && st.difficulty &&
-        [...difficultySelect.options].some(option => option.value === st.difficulty))
-      difficultySelect.value = st.difficulty;
+    const rung = setupDifficulty(st.difficulty, st.seat_cheat_levels, majors, SPEC);
+    if (difficultySelect && rung &&
+        [...difficultySelect.options].some(option => option.value === rung && !option.disabled))
+      difficultySelect.value = rung;
     for (const track of VICTORY_TRACKS) {
       const checkbox = document.getElementById(`victory-${track.id}`);
       if (checkbox) checkbox.checked = st.victory_conditions?.[track.id] !== false;

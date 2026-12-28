@@ -319,6 +319,30 @@ function drawCiv6Status() {
   runLine.innerHTML = civ6RunLine(status && status.run);
   runLine.hidden = !runLine.innerHTML;
 }
+// Prince in an ordinary human game still pays AI yields and XP. Only
+// restore the extra choice if every rival was explicitly dealt zero.
+function setupDifficulty(rung, levels, players, spectate) {
+  if (rung !== "prince" || !levels || !(players >= 2)) return rung;
+  if (!spectate && levels[0] != null && levels[0] !== 0) return rung;
+  for (let seat = spectate ? 0 : 1; seat < players; seat++)
+    if (levels[seat] !== 0) return rung;
+  return "fair4";
+}
+// A cached engine can describe the queued map without its handicap. In
+// that case retain the setting just read from the active world's seats.
+function applyQueuedDifficulty(settings, spectate) {
+  if (!settings.difficulty) return;
+  document.getElementById("difficulty").value = setupDifficulty(
+    settings.difficulty, settings.seat_cheat_levels, settings.players, spectate);
+}
+function syncChallengeOption(civ6) {
+  // The external game has its own setup. Never send it a simulator option.
+  const select = document.getElementById("difficulty");
+  const fair = select && [...select.options].find(option => option.value === "fair4");
+  if (!fair) return;
+  if (civ6 && select.value === "fair4") select.value = "prince";
+  fair.disabled = fair.hidden = civ6;
+}
 function selectedSimulationSettings() {
   const humanPlayers = readSetting("humanplayers");
   // In Tactics the size control holds a map-size id rather than a seat count:
@@ -345,7 +369,8 @@ function selectedSimulationSettings() {
   const mercyRule = readSetting("mercyrule");
   const requiredVictories = Number(readSetting("requiredvictories")) || 1;
   const leader = readSetting("leader");
-  const difficulty = readSetting("difficulty");
+  const choice = readSetting("difficulty");
+  const difficulty = choice === "fair4" ? "prince" : choice;
   const rivalStrategy = readSetting("rivalstrategy");
   const leaderSelection = readSetting("leaderselection") || "automatic";
   const customLeaders = leaderSelection === "custom" ? customLeaderRowsFromDom() : [];
@@ -408,6 +433,7 @@ function selectedSimulationSettings() {
           ...(humanPlayers === "ai_sim"
             ? (leaderSelection === "custom" ? {civs: customCivs} : {})
             : {civs: civ6 || !leader ? [] : [leader], difficulty}),
+          ...(choice === "fair4" && !civ6 ? {difficulty, cheat_levels: 0} : {}),
           // The other game seats its own AI; ours seats the agent asked for.
           ...(humanPlayers === "ai_sim" || civ6 || !rivalStrategy ? {} : {rival_strategy: rivalStrategy})};
 }
@@ -484,7 +510,8 @@ function selectedSimulationSummary(settings = null) {
     ? teamRuleFromArray(settings.teams)
     : document.getElementById("teams")?.value;
   const teams = teamRule && teamRule !== "ffa" ? teamPhrase(players, teamRule) : "";
-  return [mode, arena, size, map, speed, ruleset, era, future, teams].filter(Boolean).join(" · ");
+  const fair = !civ6 && (settings ? settings.cheat_levels === 0 : readSetting("difficulty") === "fair4");
+  return [mode, arena, size, map, speed, ruleset, era, future, teams, fair && "No difficulty bonuses"].filter(Boolean).join(" · ");
 }
 function simulationSettingsKey(settings) {
   return JSON.stringify(settings);
@@ -511,6 +538,7 @@ function applyQueuedSimulationSettings(settings) {
   // the queued assignment is read back as the rule that would produce it.
   syncTeams();
   document.getElementById("teams").value = teamRuleFromArray(settings.teams);
+  applyQueuedDifficulty(settings, SPEC);
   if (!tactics) {
     document.getElementById("maptype").value = settings.map;
     if (settings.shape) document.getElementById("mapshape").value = settings.shape;
@@ -664,6 +692,7 @@ function syncSetupMode() {
   const tactics = !civ6 && readSetting("gamemode") === "tactics";
   document.body.classList.toggle("spectating", seats === "ai_sim");
   document.body.classList.toggle("playing-civ6", civ6);
+  syncChallengeOption(civ6);
   document.body.classList.toggle("playing-tactics", tactics);
   // The pass is asked in the order the mode asks it, and each Tactics
   // question is re-fitted from the one above it: the battle, then the maps
@@ -1525,10 +1554,18 @@ const LEAGUE_LOBBY = {
   leaderpool: "civ6", futureera: "classic", mappoles: "poles",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
   baseruleset: "bbg",
+  difficulty: "fair4",
   mercyrule: "", requiredvictories: "1",
 };
 function startLeagueGame() {
   if (newSimulationBusy) return;
+  // Both lists arrive with the rules. Starting earlier would silently use
+  // the previous difficulty or omit the league overlay.
+  for (const id of ["baseruleset", "difficulty"]) {
+    const options = document.getElementById(id).options;
+    if (![...options].some(option => option.value === LEAGUE_LOBBY[id] && !option.disabled))
+      return showNewSimulationError(new Error("League practice needs the BBG and no-bonus options"), "start game");
+  }
   if (tacticsMode()) {
     document.getElementById("gamemode").value = "civ";
     syncSetupMode();

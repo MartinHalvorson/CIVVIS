@@ -5870,6 +5870,46 @@ fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
     );
 }
 
+#[test]
+fn the_challenge_removes_the_prince_handicap_on_both_sides_of_the_table() {
+    let mut base = current();
+    base.difficulty = "deity".to_string();
+    for (spectate, players) in [(false, 2), (false, 8), (true, 8)] {
+        let mut request = json!({
+            "num_players": players, "spectate": spectate, "difficulty": "prince", "cheat_levels": 0,
+        });
+        if players == 8 {
+            request["base_ruleset"] = json!("bbg");
+            request["teams"] = json!([0, 1, 1, 0, 1, 0, 0, 1]);
+        }
+        let params = new_game_params(&base, &request);
+        let queued = simulation_settings(&params);
+        assert_eq!(queued["difficulty"], "prince");
+        assert_eq!(
+            queued["seat_cheat_levels"].as_array().unwrap().len(),
+            players
+        );
+        let game = Session::new(params).game;
+        for seat in 0..players {
+            let human = seat == 0 && !spectate;
+            assert_eq!(game.is_human_seat(seat), human);
+            assert_eq!(game.seat_cheat_level(seat), (!human).then_some(0));
+            assert_eq!(
+                queued["seat_cheat_levels"][seat],
+                json!(game.seat_cheat_level(seat))
+            );
+            assert!(game.ai_handicap_spec(seat).is_none());
+            assert_eq!(game.handicap_yield_pct(seat), Default::default());
+            assert_eq!(game.handicap_combat_strength(seat), 0.0);
+            assert_eq!(game.handicap_xp_pct(seat), 0.0);
+        }
+    }
+    let ordinary = new_game_params(&base, &json!({"difficulty": "prince", "spectate": false}));
+    let game = Session::new(ordinary).game;
+    assert!(game.handicap_yield_pct(1).production > 0.0);
+    assert!(game.handicap_xp_pct(1) > 0.0);
+}
+
 /// The autosaves left after each of these turns was saved, oldest first.
 fn autosaves_after(name: &str, turns: &[u32]) -> Vec<u32> {
     let saves = std::env::temp_dir().join(format!("civvis-{name}-{}", std::process::id()));
