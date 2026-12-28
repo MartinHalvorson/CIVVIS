@@ -151,9 +151,11 @@ fn native_gp_rejected_recruitment_keeps_currency_points_and_offer() {
 #[test]
 fn native_gp_scientist_does_not_grant_unactivated_eurekas() {
     let mut game = native_offer("scientist", "unmodeled_native_scientist");
-    let boosts = game.players[0].boosted_techs.clone();
+    let mut boosts = game.players[0].boosted_techs.clone();
     let progress = game.players[0].research_progress;
     recruit(&mut game, "scientist").unwrap();
+    // To earn a Great Scientist is itself Education's Eureka.
+    boosts.insert(crate::name!("education"));
     assert_eq!(game.players[0].boosted_techs, boosts);
     assert_eq!(game.players[0].research_progress, progress);
     assert!(game.players[0].great_people.is_empty());

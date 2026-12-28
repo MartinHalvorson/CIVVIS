@@ -446,7 +446,8 @@ fn liang_executes_district_fisheries_parks_and_water_works() {
     let amenities = game.city_local_amenities(&game.cities[&city]);
     game.map.tiles.get_mut(&park).unwrap().improvement = Some(crate::name!("city_park"));
     let developed_park = game.player_tile_yields(0, park, &game.map.tiles[&park]);
-    assert_eq!(developed_park.culture - bare_park.culture, 3.0);
+    // 1 of its own and 3 while Liang is there.
+    assert_eq!(developed_park.culture - bare_park.culture, 4.0);
     assert_eq!(game.tile_appeal(center) - center_appeal, 2);
     assert_eq!(
         game.city_local_amenities(&game.cities[&city]) - amenities,
@@ -599,7 +600,7 @@ fn magnus_executes_harvest_logistics_resources_power_and_integration() {
     // 20 shipped base x 1.5 Black Marketeer at the Ancient era.
     assert_eq!(
         game.cities[&city].production - production,
-        (20.0 * (game.builder_harvest_scale(0) * 1.5)).floor()
+        (game.builder_harvest_base(0, 20.0) * 1.5).floor()
     );
 
     game.players[0].techs.insert(crate::name!("iron_working"));
@@ -701,10 +702,13 @@ fn magnus_executes_harvest_logistics_resources_power_and_integration() {
         .unwrap()
         .promotions
         .remove("vertical_integration");
+    // The other Factory's 3 and the Nuclear Power Plant's 4. Without the title
+    // the city's own Oil Power Plant, 3 and the Industrialist's 2, is the better
+    // of the two plants, and the only one paid.
     assert!(
         (game.city_yields(city).production
             - without_integration.city_yields(city).production
-            - 6.0)
+            - 7.0)
             .abs()
             < 1e-9
     );
@@ -751,8 +755,8 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
 
     let mut ordinary_source = game.clone();
     ordinary_source.players[0].governor_roster.clear();
-    game.process_pressure(1);
-    ordinary_source.process_pressure(1);
+    game.process_pressure(0);
+    ordinary_source.process_pressure(0);
     assert_eq!(
         game.cities[&rival].pressure["Our Faith"]
             - ordinary_source.cities[&rival].pressure["Our Faith"],
@@ -764,7 +768,7 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
         .get("Other Faith")
         .copied()
         .unwrap_or(0.0);
-    game.process_pressure(0);
+    game.process_pressure(1);
     assert_eq!(
         game.cities[&city]
             .pressure
@@ -979,6 +983,22 @@ fn unused_great_person_points_are_paid_out_as_faith() {
     game.process_great_people(0);
     assert_eq!(game.players[0].faith, faith_before + scientist);
     assert_eq!(game.players[0].gpp["scientist"], 2.0 * scientist);
+
+    // What a finished project brought is banked at once and paid out as Faith with
+    // the next turn's: on that turn in 160 logged finishes, and in none was it lost.
+    let project = Item::Project {
+        project: crate::name!("campus_research_grants"),
+    };
+    let paid = game.project_completion_gpp_awards(0, "campus_research_grants")["scientist"];
+    let (faith_before, banked) = (game.players[0].faith, game.players[0].gpp["scientist"]);
+    assert!(game.complete_item(0, city, &project));
+    assert_eq!(game.players[0].faith, faith_before);
+    assert_eq!(game.players[0].gpp["scientist"], banked + paid);
+    assert_eq!(game.unused_great_person_faith(0), scientist + paid);
+    game.process_great_people(0);
+    assert_eq!(game.players[0].faith, faith_before + scientist + paid);
+    assert_eq!(game.players[0].gpp["scientist"], banked + paid + scientist);
+    assert_eq!(game.unused_great_person_faith(0), scientist);
 
     // An empire that holds a religion cannot earn another Prophet: the
     // Holy Site's points become Faith too, whatever the host still offers.
@@ -1259,7 +1279,7 @@ fn rationalism_pays_in_halves_not_a_flat_double() {
     let half = with_card - without;
     assert!(half > 0.0, "15 Population earns one half of the card");
 
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .policies
         .get_mut("rationalism")
         .unwrap()
@@ -2327,7 +2347,7 @@ fn base_governor_abilities_arrive_with_the_appointment() {
 
 #[test]
 fn reyna_executes_routes_borders_adjacency_forestry_purchases_and_renewables() {
-    let mut game = Game::new_full(2, 26, 16, 91_785, 200, 0, false);
+    let mut game = Game::new_full(2, 26, 16, 91_786, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let rival = found_capital(&mut game, 1);
     appoint_established(

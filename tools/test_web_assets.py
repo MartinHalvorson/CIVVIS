@@ -87,7 +87,9 @@ def embedded_scripts() -> set[str]:
 
 def served_scripts() -> set[str]:
     text = FILES.read_text(encoding="utf-8")
-    return set(re.findall(r'^ +\(?"/assets/([A-Za-z0-9_.-]+\.js)",', text, re.M))
+    # Only text! rows inside FILES register scripts, in either build mode.
+    rows = text.partition("const FILES:")[2].partition("\n];")[0]
+    return set(re.findall(r'^ +text!\("/assets/([A-Za-z0-9_.-]+\.js)",', rows, re.M))
 
 
 def declarations(path: Path, pattern: re.Pattern) -> dict[str, int]:
@@ -121,7 +123,8 @@ class TheScriptChainAgrees(unittest.TestCase):
         )
 
     def test_every_script_the_page_loads_has_a_route(self):
-        missing = [n for n in all_client_scripts() if n not in served_scripts()]
+        routes = served_scripts()
+        missing = [n for n in all_client_scripts() if n not in routes]
         self.assertEqual(
             missing,
             [],
@@ -1400,20 +1403,20 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: the turn, bar, time; then how, which civilization, played by whom.
+// Two lines: the turn, bar, time; then which civilization, how, played by whom.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 | 9.86s Science - Rome played by Agent0", `the headline reads ${said}`);
+check(said === "Turn 187 | 9.86s Rome - Science played by Agent0", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
   "the turn, the bar and the time are the first line, each its own part");
-check(line.endsWith('<span class="winner-kind">Science -</span> <span class="winner-who">Rome <small>played by</small> Agent0</span></strong>'), "how it was won and who won it are the line under it");
+check(line.endsWith('<span class="winner-who">Rome -</span> <span class="winner-kind">Science</span> <span class="winner-by"><small>played by</small> Agent0</span></strong>'), "who won it and how are the line under it");
 check(!line.includes("✦"), "with a dash and no star");
 took = null;
-check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-kind">'),
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
   "a game this page did not time says its turn, with no bar after it");
-check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Rome <small>played by</small> Agent0 + Korea <small>played by</small> Agent1"), "a team is each civ with its player");
+check(watchedResultHeadline(st, [0, 1], "Science victory").replace(/<[^>]+>/g, "") === "Turn 187 Rome + Korea - Science played by Agent0 + Agent1", "a team is its civs, how, and its players in the same order");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 Mercy Rule - Science - &lt;Rome&gt;",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; - Mercy Rule - Science",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
 // The line under the title is the count alone; the menu under the table is what
@@ -1513,8 +1516,10 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     between game countdown dropdown", "we should have the "next action" be
     gold", "pause can always be gold", "move always on cleanly inside the one
     more turn box", "make the table text a tad larger and more readable", and
-    of the second line "victory type - Civ (small text: played by) Player". A
-    played game's card keeps its Victory or Defeat, its "wins" and its verdict.
+    of the second line "victory type - Civ (small text: played by) Player".
+    Operator 2026-12-26: "swap win screen order to civ - victory type (rather
+    than the reverse)". A played game's card keeps its Victory or Defeat, its
+    "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1680,7 +1685,7 @@ console.log(JSON.stringify(out));
         band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertIn("  .winner-who small { color: #cbd3ce; font-size: .58em; }\n", self.page)
+        self.assertIn("  .winner-by small { color: #cbd3ce; font-size: .58em; white-space: nowrap; }\n", self.page)
         # The count keeps its height when it reads Game paused, and Pause its
         # width when it reads Unpause, so nothing moves under the pointer.
         # Gold is a colour alone: the words are one size with it or without.
@@ -2035,7 +2040,8 @@ class TheDedicatedDisplayFollowsTheActiveArea(unittest.TestCase):
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PangaeaOverviewFraming(unittest.TestCase):
     def test_overview_centres_on_connected_land_without_replacing_a_seat_view(self):
-        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        # The camera, without the zoom that stands below it in the file.
+        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8").split("// ------------------------------------------------ what a zoom")[0]
         block = source[source.index("function unwrapPointAxis("):]
         stubs = r"""
 const S = 25, SQ3 = Math.sqrt(3), MAPW = 1100, MAPH = 780;
@@ -2750,7 +2756,7 @@ const korea = {id:1, victory_eta:[["science", 12], ["culture", 40]]};
 // While the game runs, both read as estimates.
 state = {turn:187, winner:null, winners:[], finished:false};
 eq(closestVictoryTitle(korea),
-  "Closest victory: Science in about 12 turns (turn 199) · then Culture 40 · estimated from this board and the pace of past games",
+  "Closest victory: Science in about 12 turns (turn 199) · then Culture in about 40 · estimated from this board and the pace of past games",
   "a live estimate");
 // Won: the winner's reads as won, the loser's stays an estimate.
 state = {turn:187, victory_turn:187, winner:0, winners:[0], finished:true, victory_type:"science"};
@@ -2766,6 +2772,28 @@ eq(closestVictoryTitle(rome), "Won: Science victory on turn 187", "the winner wi
 state = {turn:300, winner:0, winners:[0], finished:true, victory_type:"last_civ_standing"};
 eq(playerClosestVictory({id:0, victory_eta:[["last_civ_standing", 0]]}), {victory:"last civ standing", turns:0}, "words, not a key");
 eq(playerClosestVictory({id:0}), null, "no road, no reading");
+// A player is sent their own estimate and nobody else's, and is told so.
+let SPEC = false;
+state = {turn:81, player:0, winner:null, winners:[], finished:false};
+eq(closestVictoryTitle({id:3}), "Closest victory: shown for your own civilization only", "a rival's, while playing");
+eq(closestVictoryTitle({id:0}), "Closest victory unavailable", "our own, where the server sends none");
+SPEC = true;
+eq(closestVictoryTitle({id:3}), "Closest victory unavailable", "a watched game");
+// What a rank and a leader are read against, and a capital behind the fog.
+const seat = (id, civ, met = true, rest = {}) => ({id, civ, met, alive:true, ...rest});
+SPEC = false;
+state = {player:0, players:[seat(0, "Australia"), seat(1, "Portugal", false), seat(2, "Khmer"), seat(3, "Mitla", false, {is_minor:true})]};
+eq(amongMet(), " among the 2 civilizations met so far", "one is unmet");
+eq(noCapitalTitle(state.players[2]), "You have not found Khmer's capital yet", "behind the fog");
+eq(noCapitalTitle(state.players[0]), "Australia has no capital to view", "our own, before it is founded");
+state.players[2].met = false;
+eq(amongMet(), ", no other civilization met yet", "alone so far");
+state.players[1].met = state.players[2].met = true;
+eq(amongMet(), "", "a city-state unmet changes no rank");
+SPEC = true; state.view_player = 0;
+eq(noCapitalTitle(state.players[2]), "Australia has not found Khmer's capital yet", "watching as one");
+state.view_player = null;
+eq(noCapitalTitle(state.players[2]), "Khmer has no capital to view", "the whole map in view");
 console.log("closest victory checks passed");
 """
 
@@ -2787,10 +2815,208 @@ class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
                   .replace("__GAME__", function("gameFinished") + function("reportedTurn"))
                   .replace("__VERDICT__", title_case + "\n" + function("victoryVerdict"))
                   .replace("__BLOCK__", function("playerClosestVictory") +
-                           function("closestVictoryTurnsLabel") + function("closestVictoryTitle")))
+                           function("closestVictoryTurnsLabel") + function("closestVictoryTitle") +
+                           "const civPossessive = civ => civ + (civ.endsWith('s') ? \"'\" : \"'s\");\n" +
+                           function("metPlayer") + function("amongMet") + function("noCapitalTitle")))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("closest victory checks passed", done.stdout)
+
+
+PLAY_SCREEN_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const key = pos => pos.join(","), titleCase = text => String(text).replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
+const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]], canonPos = pos => pos;
+let globe = false, PLANET = null;
+const planetMap = () => globe, SPEC = false;
+let sel = {id: 7, pos: [4, 4]};
+const RULES = {
+  units: {pikeman: {}, shotgun: {unique_to: "Rome", replaces: "pikeman"}, impi: {unique_to: "Zulu", replaces: "pikeman"}},
+  improvements: {camp: {}, kurgan: {unique_to: "Scythia"}}, policies: {}};
+const TMAP = new Map([["9,9", {terrain: "grassland", district: "aerodrome"}], ["8,8", {terrain: "tundra"}]]);
+const state = {player: 0, players: [{civ: "Rome"}, {civ: "Egypt"}], cities: [{pos: [2, 2], name: "Ostia"}],
+  units: [{pos: [3, 3], owner: 1, type: "giant_death_robot"}], legal_actions: [],
+  me: {policies: [], policy_slots: {military: 1}, government: "chiefdom", governor_roster: {}, dedication_choices: 1,
+       banked_study: {techs: {sailing: 10}, civics: {}}}};
+const legalFor = type => state.legal_actions.filter(action => action.type === type);
+__BLOCK__
+// An airlift is a move past the next tile, and on a globe the next tile can be
+// a distant row and column.
+const move = to => ({type: "move", unit: 7, to});
+state.legal_actions = [move([5, 4]), move([20, 9])];
+assert.deepEqual(flightOrders("airlift").map(a => a.to), [[20, 9]], "a flat map");
+globe = true; PLANET = {cells: new Map([["4,4", {nbrs: ["5,4", "20,9"]}]])};
+assert.deepEqual(flightOrders("airlift"), [], "a neighbour across a globe's seam is a walk");
+
+// What is waiting is decisions, not the ways each can go.
+state.legal_actions = [];
+for (const spy of [1, 2]) for (const city of [1, 2, 3]) state.legal_actions.push({type: "assign_spy", spy, city});
+for (const government of ["autocracy", "oligarchy"]) state.legal_actions.push({type: "government", government});
+for (const city of [1, 2, 3]) state.legal_actions.push({type: "assign_governor", city});
+for (const dedication of ["monumentality", "free_inquiry"]) state.legal_actions.push({type: "choose_dedication", dedication});
+assert.equal(empireBadge("spies"), 2, "two spies, six postings");
+assert.equal(empireBadge("government"), 0, "a government held, and no card fits the empty slot");
+state.legal_actions.push({type: "slot_policy", policy: "survey"});
+assert.equal(empireBadge("government"), 1);
+state.me.policies = ["survey"]; state.me.government = null;
+assert.equal(empireBadge("government"), 1, "one government to choose, out of two");
+assert.equal(empireBadge("governors"), 0, "nobody is unposted");
+state.me.governor_roster = {amani: {city: null}, magnus: {city: 1}};
+assert.equal(empireBadge("governors"), 1);
+assert.equal(empireBadge("era"), 1, "one dedication, out of two");
+
+// An order's target is named, and a study's boost is already paid.
+assert.equal(targetWords([2, 2]), "Ostia");
+assert.equal(targetWords([3, 3]), "Egypt Giant Death Robot");
+assert.equal(targetWords([9, 9]), "Aerodrome");
+assert.equal(targetWords([8, 8]), "Tundra");
+assert.equal(studyBanked("techs", "sailing"), 10);
+assert.equal(studyBanked("civics", "sailing"), 0);
+
+// Only what this civilization can have, and its own in place of the common one.
+const ids = spec => treeUnlocks(spec).map(entry => entry.id);
+assert.deepEqual(ids({unlocks: [{kind: "improvement", id: "camp"}, {kind: "improvement", id: "kurgan"},
+  {kind: "policy", id: "survey"}]}), ["camp", "survey"]);
+assert.deepEqual(ids({unlocks: [{kind: "unit", id: "pikeman"}, {kind: "unit", id: "shotgun"}, {kind: "unit", id: "impi"}]}), ["shotgun"]);
+state.players[0].civ = "Egypt";
+assert.deepEqual(ids({unlocks: [{kind: "unit", id: "pikeman"}, {kind: "unit", id: "impi"}]}), ["pikeman"]);
+console.log("play screen checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
+    """A Settler was offered an Airlift on turn 1, thirty-one things waited on
+    Espionage for a few spies, and Animal Husbandry unlocked Scythia's Kurgan
+    for everybody."""
+
+    def test_the_worth_of_the_policy_cards_wraps_inside_its_box(self):
+        """Nine numbers in a row that could not shrink: the last three were cut off."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn("#livetracker .lt-net .lt-worth { flex: 1 1 auto; min-width: 0; }", page)
+
+    def test_nothing_that_names_a_thing_is_cut_off(self):
+        """Read at 1280 wide: "Political Philo…", "Keyboard sho…", and deal cards shorter than their text."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+
+        def rule(selector):
+            at = page.index(f"  {selector} {{")
+            return page[at:page.index("}", at)]
+
+        for selector in (".research-title", ".advanced-settings-summary small"):
+            self.assertNotIn("nowrap", rule(selector), selector)
+        self.assertIn("white-space: normal",
+                      rule('#side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child'))
+        self.assertIn("grid-auto-rows: max-content", rule("#tradelist"))
+
+    def test_a_deal_says_what_its_numbers_are(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        deals = app[app.index("function drawQuickDeals()"):]
+        deals = deals[:deals.index("\n}\n")]
+        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", deals)
+        self.assertEqual(deals.count("the best for you first"), 1)
+
+    def test_the_words(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+
+        def function(source, name):
+            block = source[source.index(f"function {name}("):]
+            return block[:block.index("\n}\n") + 3]
+
+        banked = next(line for line in moments.splitlines() if line.startswith("const studyBanked = "))
+        block = "".join(function(app, name) for name in
+                        ("besideKeys", "flightOrders", "emptyPolicySlots", "empireBadge"))
+        block += function(moments, "treeUnlocks") + function(moments, "targetWords") + banked + "\n"
+        done = subprocess.run([NODE, "-e", PLAY_SCREEN_SCENARIOS.replace("__BLOCK__", block)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("play screen checks passed", done.stdout)
+
+
+EVENT_LOG_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+let eventLogs = new Map(), nextEventId = 1, lastLeaderByView = new Map();
+let eventFilters = {player: "all", kind: "all"};
+const titleCase = text => String(text).charAt(0).toUpperCase() + String(text).slice(1), ERA_NAMES = [];
+__BLOCK__
+const seat = (id, civ, more = {}) => ({id, civ, alive: true, score: 10 - id, ai_strategy: "science", ...more});
+const world = more => ({seed: 7, spectate: true, view_player: null, player: 2, cities: [],
+  players: [seat(0, "Rome"), seat(1, "Egypt"), seat(2, "Kongo"), seat(3, "Geneva", {is_minor: true}),
+    seat(4, "Free Cities", {is_barbarian: true, is_free_city: true})], events: [], ...more});
+const lines = st => eventsFor(st).map(e => `${e.turn} ${e.text}`);
+const about = (st, words) => eventsFor(st).find(e => e.text.includes(words)).subjects;
+
+// The whole world: everybody's news, an era once, and what is no defeat is not called one.
+let before = world({turn: 30, cities: [{id: 1, owner: 0, name: "Ostia"}]});
+chronicle(null, before);
+let after = world({turn: 33, cities: [{id: 1, owner: 4, name: "Ostia"}, {id: 2, owner: 1, name: "Giza"}],
+  players: before.players.map(p => p.id >= 3 ? {...p, alive: false} : p.id ? p : {...p, ai_strategy: "culture"}),
+  events: [
+    {turn: 31, player: 0, category: "General", text: "Rome entered the Classical era"},
+    {turn: 31, player: 1, category: "General", text: "Egypt entered the Classical era"},
+    {turn: 32, player: 1, category: "Cities", text: "Egypt founded Giza"},
+    {turn: 32, player: 0, category: "War", text: "Rome declared war on Egypt"},
+    {turn: 33, player: 0, category: "War", text: "Rome lost Ostia to the Free Cities"}]});
+chronicle(before, after);
+assert.deepEqual(lines(after), [
+  "33 The city-state Geneva lost its independence.",
+  "33 Rome changed its plan from Science to Culture.",
+  "33 Rome lost Ostia to the Free Cities",
+  "32 Rome declared war on Egypt",
+  "32 Egypt founded Giza",
+  "31 The world entered the Classical era",
+  "1 A new world begins with seed 7."]);
+assert.deepEqual([...new Set(about(after, "declared war"))], [0, 1], "a war is about both sides");
+assert.deepEqual([...new Set(about(after, "The world entered"))].sort(), [0, 1, 2], "an era is everybody's");
+chronicle(after, {...after, turn: 34});
+assert.equal(lines(after).length, 7, "nothing is said twice");
+
+// Twenty turns in one go, in a game somebody plays. Ostia rebelled and Kongo took it
+// from the Free Cities: it was never captured from Rome.
+eventLogs = new Map();
+const mine = more => world({spectate: false, view_player: 0, player: 0, ...more});
+before = mine({turn: 40, cities: [{id: 1, owner: 0, name: "Ostia"}, {id: 3, owner: 0, name: "Pisa"}]});
+chronicle(null, before);
+after = mine({turn: 60, cities: [{id: 1, owner: 2, name: "Ostia"}, {id: 3, owner: 1, name: "Pisa"},
+    {id: 5, owner: 0, name: "Capua"}, {id: 6, owner: 0, name: "Nola"}],
+  events: [{turn: 44, player: 0, category: "Cities", text: "Rome founded Capua"},
+    {turn: 47, player: 0, category: "War", text: "Rome lost Ostia to the Free Cities"}]});
+chronicle(before, after);
+assert.deepEqual(lines(after), [
+  "60 Rome founded Nola",                  // no note holds it any more
+  "60 Egypt took over Pisa from Rome",     // nor this
+  "47 Rome lost Ostia to the Free Cities",
+  "44 Rome founded Capua",
+  "1 A new world begins with seed 7."]);
+
+// Whose opinion a row shows.
+let SPEC = false, state = {view_player: 0, players: before.players};
+assert.equal(opinionHolder(), "you");
+SPEC = true; assert.equal(opinionHolder(), "Rome");
+state.view_player = null; assert.equal(opinionHolder(), "", "the whole world holds no opinion");
+console.log("event log checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheEventLogSaysWhatHappenedAndWhen(unittest.TestCase):
+    """The whole world's log was the news of one civilization, a rebellion was
+    a city "captured", and a city founded during a run of turns was dated to
+    the picture after it."""
+
+    def test_the_log(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def end(name, start=0):
+            return source.index("\n}\n", source.index(f"function {name}(", start)) + 3
+
+        block = source[source.index("function eventViewKey("):end("chronicle")]
+        holder = source[source.index("function opinionHolder("):end("opinionHolder")]
+        done = subprocess.run([NODE, "-e", EVENT_LOG_SCENARIOS.replace("__BLOCK__", block + holder)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("event log checks passed", done.stdout)
 
 
 PLAYER_SCREEN_SCENARIOS = r"""
@@ -2827,6 +3053,14 @@ state.players.push({id: 1, civ: "Zanzibar", is_minor: true, alive: true, cs_type
 assert.match(empireCityStates(), /1 envoy unspent[^]*Quest, for an Envoy: Train an Archer\./);
 assert.match(empireCityStates(), /cs-gain has[^]*✓ 1 Envoy:[^]*\+2 Gold[^]*>3 Envoys:[^]*>As Suzerain:/);
 assert.doesNotMatch(empireCityStates(), /✓ 3 Envoys|✓ As Suzerain|How to be Suzerain/);
+// The Envoys that count are the engine's figure, the Governor Amani included,
+// and the card says how many there are to beat.
+Object.assign(state.players.at(-1), {my_envoys: 6, rival_envoys: 14, suzerain: 0});
+assert.match(empireCityStates(), /You have <b>6<\/b> Envoys here · You are its Suzerain · the next has 14</);
+state.players.at(-1).suzerain = null;
+assert.match(empireCityStates(), /No Suzerain · the most anyone else has is 14</);
+assert.equal(suzerainWords({suzerain: 1, rival_envoys: 14}), "Suzerain: Zanzibar, with 14");
+assert.equal(suzerainWords({suzerain: 0, rival_envoys: 0}, true), "you");
 // With every slot full, the cards in hand are not said to be slotted.
 const gameFinished = () => over, currentPolicyLedger = () => null, emptyPolicySlots = () => 0;
 const policySlotOf = () => "military", policySpec = () => ({}), policyWorthHtml = () => "";
@@ -2836,16 +3070,98 @@ Object.assign(state.me, {government: "chiefdom", civics: ["code_of_laws"], polic
   policies: ["discipline"], available_policies: ["discipline", "survey"]});
 assert.match(empireGovernment(), /No other government is unlocked yet[^]*1 unlocked[^]*Every slot that could take one is full/);
 state.me.civics.push("political_philosophy");
-assert.match(empireGovernment(), /cannot be changed right now/);
+assert.match(empireGovernment(), /on a turn you finish a civic/);
 over = true;
 assert.match(empireGovernment(), /The game is over/);
 console.log("player screen checks passed");
+"""
+
+LATE_SCREEN_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const escapeAttr = text => String(text), empireGroup = (...parts) => parts.join("\n"), empireGrid = cards => cards.join("\n");
+const empireCard = ({title, note = "", actions = []}) => [title, note, ...actions].join("|");
+const empireAct = (action, label) => `<button>${label}</button>`, tradeItemIcon = () => "", YIELD_MARKS = {}, TMAP = new Map();
+const NOTICE_ICONS = {}, compactStat = String, boostArticle = () => "a", eventViewPlayer = () => 0, key = String;
+const RULES = {names: {at_crew: "AT Crew", grand_masters_chapel: "Grand Master's Chapel"},
+  units: {at_crew: {strength: 75, maintenance: 5}, caravel: {strength: 55, domain: "sea", maintenance: 4}},
+  civs: {Zulu: {effects: {formation_combat_strength: 5}}}};
+const state = {me: {}, view_player: 0, players: [{id: 0, civ: "Babylon"}, {id: 1, civ: "Zanzibar", is_minor: true}, {id: 2, civ: "Mapuche"}],
+  cities: [{id: 5, owner: 0, name: "Susa"}, {id: 7, owner: 2, name: "Villarrica"}, {id: 8, owner: 2, name: "Angol"}, {id: 9, owner: 1, name: "Zanzibar"}]};
+let log = [];
+const eventsFor = () => log;
+__CODE__
+// What a city builds has the game's own name, and a Fleet its own strength.
+assert.equal(itemPlainName({unit: "at_crew"}), "AT Crew");
+assert.equal(itemPlainName({unit: "at_crew", formation: 1}), "AT Crew Corps");
+assert.equal(itemPlainName({repair: "grand_masters_chapel"}), "Repair Grand Master's Chapel");
+assert.equal(itemPlainName({wonder: "apadana", pos: [3, 4]}), "Apadana");
+assert.equal(itemNote({unit: "caravel"}), "55 strength · 4 Gold upkeep");
+assert.equal(itemNote({unit: "caravel", formation: 2}), "72 strength · 8 Gold upkeep");
+assert.equal(itemNote({unit: "at_crew", formation: 1}), "85 strength · 8 Gold upkeep");
+state.players[0].civ = "Zulu";
+assert.equal(itemNote({unit: "at_crew", formation: 1}), "90 strength · 8 Gold upkeep");
+assert.equal(itemNote({unit: "caravel", formation: 1}), "65 strength · 6 Gold upkeep");
+// A maker's name is printed as it is, and works alike share a line.
+const work = creator => ({kind: "writing", era: 3, creator});
+state.me.great_work_pieces = [work("Miguel de Cervantes"), work("Niccolò Machiavelli"), work("Niccolò Machiavelli"),
+  work("edgar_allen_poe"), {kind: "art", era: 4, creator: "Rembrandt van Rijn", object: "portrait"}];
+assert.match(empireGreatWorks(), /Miguel de Cervantes · Renaissance era<br>Niccolò Machiavelli · Renaissance era · 2 works<br>Edgar Allen Poe/);
+assert.match(empireGreatWorks(), /Rembrandt van Rijn · Industrial era · Portrait/);
+// A Spy's posts say whose each city is, yours first.
+assert.equal(spyPosts([7, 9, 8, 5].map(city => ({city}))).join("|").replace(/<[^>]*>/g, ""),
+  "Post to one of your cities:|Susa|Post to a city of Mapuche:|Angol|Villarrica|Post to a city-state:|Zanzibar");
+// Whom you are at war with, and the letters that tell two leaders apart.
+assert.equal(enemiesInWords([{civ: "Mapuche"}, {civ: "Granada", is_minor: true}, {civ: "Nan Madol", is_minor: true}]), "Mapuche and 2 city-states");
+assert.equal(enemiesInWords([{civ: "Granada", is_minor: true}]), "Granada");
+// Who is on a team, in a team game and in a free-for-all.
+{
+  const seats = ["Khmer", "Russia", "Japan", "America", "Portugal"].map((civ, id) => ({id, civ, team: id < 4 ? 0 : 1}));
+  const before = state.players;
+  state.players = seats;
+  assert.equal(listInWords(teamOf(seats[0])), "Russia, Japan and America");
+  assert.equal(listInWords(teamOf(seats[4])), "");
+  assert.equal(trackLabel({id: "score", label: "Score"}, seats[1]), "Team score");
+  assert.equal(trackLabel({id: "culture", label: "Culture"}, seats[1]), "Culture");
+  assert.equal(trackLabel({id: "score", label: "Score"}, {id: 1, team: null}), "Score");
+  state.players = before;
+}
+// A running Trade Route says what it pays, in the words of one on offer.
+assert.equal(routePays({yields: {food: 0, production: 2.04, gold: 6}}, "Susa"), "Pays Susa +2 Production, +6 Gold a turn. ");
+assert.equal(routePays({yields: null}, "Susa"), "");
+const civs = ["Korea", "Kongo", "Rome", "Austria", "Australia"];
+assert.deepEqual(civs.map(civ => ribbonTag(civ, civs)), ["KOR", "KON", "RO", "AUSTRI", "AUSTRA"]);
+// The last phase has no next one.
+Object.assign(state, {climate_phase: 2, climate_points: 3});
+assert.match(empireClimate(), /3 climate points so far; the next phase comes at 4/);
+Object.assign(state, {climate_phase: 7, climate_points: 8});
+assert.match(empireClimate(), /8 climate points so far; this is the last phase/);
+// An alliance offered to a friend is no second declaration of friendship.
+const offer = {type: "propose_deal", player: 2, friendship: true, alliance: "research"};
+assert.equal(dealWords(offer), "a declaration of friendship · a Research alliance");
+state.players[2].friend = true;
+assert.equal(dealWords(offer), "a Research alliance");
+// Each event with a place has a button to it.
+log = [{turn: 9, text: "Zulu: a river flooded", category: "World", pos: [1, 2]}];
+assert.match(empireHistory(), /centerOn\(\[1,2\]\)[^]*>Go there</);
+log.push({turn: 9, text: "Zulu founded Kish", category: "Cities", pos: [3, 4]}, {turn: 9, text: "Zulu researched Sailing"});
+state.cities[0].pos = [3, 4];
+assert.match(empireHistory(), />⌖ a river flooded<[^]*>⌖ Susa</);
+console.log("late screen checks passed");
 """
 
 
 @unittest.skipUnless(NODE, "node is not installed")
 class PlayerScreens(unittest.TestCase):
     """The empire screens draw, and say what the game says (2026-12-25)."""
+
+    def test_a_spy_s_missions_take_what_the_engine_takes(self):
+        words = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        engine = (REPO / "src/game/espionage.rs").read_text(encoding="utf-8")
+        # A fresh Spy counts as level 1 (`Spy::level_shown`).
+        base, each = map(int, re.search(r"city\.loyalty - (\d+)\.0 - (\d+)\.0 \* level", engine).groups())
+        self.assertIn(f"This city loses {base + each} Loyalty, and {each} more for each level above the first.", words)
+        base = int(re.search(r"spread_a_scandal\(spy\.owner, defender, (\d+) \+ spy\.level_shown\(\)\)", engine)[1])
+        self.assertIn(f"loses {base + 1}, and 1 more for each level above the first.", words)
 
     def test_the_works_the_names_and_the_governors(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
@@ -2865,17 +3181,57 @@ class PlayerScreens(unittest.TestCase):
             ["1 Envoy", "+2 Gold"], ["3 Envoys", "+4 Gold"], ["6 Envoys", "+6 Gold"],
             ["As Suzerain", "Cinnamon and Cloves"], ["How to be Suzerain", "Have 3 Envoys"]]}
         lines = [next(line for line in source.splitlines() if line.startswith(start))
-                 for start in ("function titleCase(", "const governorWords = ")]
+                 for start in ("function titleCase(", "const governorWords = ", "const POLICY_KINDS = ",
+                               "const fitsPolicySlot = ")]
         code = "\n".join(lines + [block("function " + name + "(") for name in (
-            "studyName", "empireGreatWorks", "empireCityStates", "cityStateGains", "empireGovernment")])
+            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "emptySlotCard",
+            "empireGovernment")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("player screen checks passed", done.stdout)
 
+    def test_the_screens_of_a_late_game(self):
+        """Read at turn 155 of a played game (2026-12-27)."""
+        source = "\n".join((ASSETS / name).read_text(encoding="utf-8")
+                           for name in ("app.js", "app_moments.js", "app_frontdoor.js"))
+
+        def cut(start, end):
+            begin = source.index(start)
+            return source[begin:source.index(end, begin) + len(end)]
+
+        code = "\n".join([cut("const ERA_NAMES = ", ";\n"), cut("function titleCase(", "\n")] + [
+            cut("function " + name + "(", "\n}\n") for name in (
+                "repairedThing", "itemName", "itemPlainName", "formationName", "itemNote", "yieldWords",
+                "formationStrength", "formationUpkeep", "empireGreatWorks", "spyPosts", "routeYields", "routePays", "listInWords", "onTeam", "teamOf", "trackLabel", "enemiesInWords",
+                "fdMonogram", "ribbonTag", "empireClimate", "dealWords", "empireHistory")])
+        done = subprocess.run([NODE, "-e", LATE_SCREEN_SCENARIOS.replace("__CODE__", code)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+        self.assertIn("late screen checks passed", done.stdout)
+
+    def test_the_figures_a_choice_names_are_the_engine_s(self):
+        page = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app_moments.js", "app_setup.js"))
+
+        def table(name):
+            text = page[page.index(f"const {name} = {{"):]
+            return text[:text.index("};")]
+
+        engine = (REPO / "src/game.rs").read_text(encoding="utf-8")
+        engine = engine[engine.index("fn casus_belli_profile("):]
+        wars = {kind: round(100 * float(part)) for kind, part in re.findall(
+            r'id: "(\w+)",\s*declaration_multiplier: ([\d.]+)', engine[:engine.index("Some(profile)")])}
+        del wars["joint_war"]  # agreed with a partner, never declared from this list
+        self.assertEqual({kind: int(cost) for kind, cost in re.findall(r"(\w+): (\d+)", table("WAR_GRIEVANCES"))}, wars)
+        rules = (REPO / "src/game/city/competitions.rs").read_text(encoding="utf-8")
+        points = dict(re.findall(r'kind: "(EMERGENCY_\w+)",\s*diplomatic_victory_points: (\d+)', rules))
+        self.assertEqual(len(points), 6)
+        self.assertEqual(dict(re.findall(r'(EMERGENCY_\w+): \[".*", (\d+)\]', table("COMPETITION_SCORES"))), points)
+
     def test_a_choice_says_what_it_does_and_costs(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
 
         def block(start):
             text = source[source.index(start):]
@@ -2891,6 +3247,11 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
                           block("function dealWords("), line("const congressTarget"), block("function congressWords("),
                           line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
+                          source[source.index("const WAR_GRIEVANCES"):source.index("// The turns a technology or civic takes")],
+                          block("function tradeItemIcon("), block("function dealTerms("),
+                          setup[setup.index("// One more than half"):setup.index("function emergencyRow(")],
+                          setup[setup.index("// What calling a Special Session"):setup.index("// What each World Congress competition")],
+                          setup[setup.index("// What each World Congress competition"):setup.index("function competitionRow(")],
                           block("function congressLaws("), block("function dedicationWords("),
                           source[source.index("const SPY_RANKS"):]])
         done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
@@ -2905,7 +3266,7 @@ const RULES = __RULES__;
 let drawn = 0;
 const drawSide = () => { drawn++; }, drawTurnLoop = () => { drawn++; };
 const vote = (resolution, choice, votes, cost) => ({type: "congress_vote", resolution, choice, votes, cost});
-const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}],
+const state = {turn: 61, player: 0, me: {age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}], cities: [{id: 4, name: "Gao"}],
   pending_emergencies: [{id: 7, kind: "send_aid", target: 1}],
   congress: {resolutions: [{id: "patronage", title: "Patronage"}, {id: "border_control_treaty", title: "Border Control Treaty"},
     {id: "emergency:7", title: "Aid Request"}]},
@@ -2915,7 +3276,7 @@ const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {c
     .concat(["A:0", "A:1", "B:0", "B:1"].map(c => vote("border_control_treaty", c, 3, 30)),
       ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
 const legalFor = type => state.legal_actions.filter(action => action.type === type);
-const PROMISE_WORDS = {};
+const PROMISE_WORDS = {}, RESOURCE_PICTOGRAM = {}, compactStat = String;
 const key = pos => pos.join(","), TMAP = new Map([["3,4", {district: "campus"}], ["3,5", {}]]);
 const empireAct = (action, label) => `<button>${label}</button>`;
 __CODE__
@@ -2939,6 +3300,17 @@ eq(dealWords({demand: true, request_gold: 120}, true),
   "a demand, with nothing in return · you pay them 120 Gold", "a rival's demand");
 eq(dealWords({request_gpt: 4, open_borders: true}, true),
   "their borders open to your units · you pay them 4 Gold a turn for 30 turns", "gold per turn");
+// What a war costs in Grievances, from the engine's own figures.
+has(warWords("surprise_war", {id: 1}), "They gain 150 Grievances against you, their allies up to half");
+eq(warWords("formal_war", {id: 1}), "They gain 100 Grievances against you. A surprise war gives them 150", "a Formal War");
+has(warWords("liberation_war", {id: 1}), "no Grievances against you");
+has(warWords("surprise_war", {is_minor: true, suzerain: 1}), "Its Suzerain (Mali) gains 100 Grievances against you");
+has(warWords("surprise_war", {is_minor: true, suzerain: null}), "Every civilization with an Envoy there gains 50");
+has(denounceWords(), "From 5 turns later you may declare a Formal War");
+// One luxury for 30 turns, never "1 Amber x30"; a Great Work by its own name.
+const terms = dealTerms({gold_per_turn: 5, resources: {amber: 1}, great_works: {writing: 2, relic: 1}, open_borders: true}, "get").join("");
+has(terms, "5 Gold a turn for 30 turns"); has(terms, "1 Amber for 30 turns"); has(terms, "2 Great Works of Writing");
+has(terms, "1 Relic<"); has(terms, "Open Borders for 30 turns");
 // A ballot says what each side does and what the votes cost, and starts free.
 let ballots = congressBallots();
 has(ballots, "Double points toward every Great General.");
@@ -2946,6 +3318,18 @@ has(ballots, "No points toward any Great General.");
 has(ballots, "Each new district of Rome takes the land around it");
 has(ballots, "1 vote · free"); has(ballots, "2 votes · 10 Favor"); has(ballots, "3 votes · 30 Favor");
 has(ballots, "Aid Request: Mali"); has(ballots, "<b>Support</b> It goes ahead");
+has(ballots, "and you take part. Score: 200 for each Send Aid project"); has(ballots, "earns 2 Diplomatic Victory Points.");
+// A vote for an Emergency says it means war, and how that war is won.
+const asked = (kind, more) => supportWords("emergency:9", {id: 9, kind, target: 1, city: 4, ...more});
+eq(asked("military"), "It goes ahead if this side wins. You then go to war with Mali, unless a peace treaty holds, " +
+  "and win if Mali loses Gao in time.", "a Military Emergency");
+has(asked("nuclear"), "win if Mali loses its Capital, Gao, in time.");
+has(sessionWords({kind: "betrayal", target: 1, city: 4}), "go to war with Mali and win if Mali loses its Capital, Gao, in time.");
+has(sessionWords({kind: "send_aid", target: 0}), "compete to send you Gold.");
+eq(asked("religious", {religion: "islam"}), "It goes ahead if this side wins, and you take part. " +
+  "You win once Gao has spent more than half of the time without Islam as its religion.", "a Religious Emergency");
+eq(asked("send_aid", {target: 0}), "It goes ahead if this side wins.", "a request of one's own");
+has(supportWords("competition:EMERGENCY_WORLD_GAMES"), "50 for each Train Athletes project");
 has(ballots, "&quot;votes&quot;:1"); eq(ballots.includes("&quot;votes&quot;:3"), false, "no vote spends Favor unasked");
 pickBallot("patronage", "target", "admiral"); pickBallot("patronage", "votes", "3");
 ballots = congressBallots();
@@ -3064,6 +3448,15 @@ turn = 2;
 eq(victoryCityShare({cities:1, city_total:15}), "7%", "a whole percent");
 eq(victoryCityShare({city_total:15}), "0%", "a civilization that holds no city");
 eq(victoryCityShare({cities:15, city_total:15}), "100%", "every city on the map");
+// A seat that has not met everyone knows of too few cities: each it has not met
+// counts as one, and the share is the most it can be. It once read 100%.
+const alone = {capitals:1, target:6, cities:2, city_total:2, unmet:14, progress:16.7};
+eq(victoryCityShare(alone), "\u226413%", "two cities known, fourteen more at the least");
+eq(victoryMeterFill("domination", alone), 12.5, "and the meter with it");
+eq(victoryDescription("domination", alone),
+   "2 of at least 16 cities on the map (one counted for each of the 14 not met yet) · " +
+   "1 of 6 original capitals controlled, their own counted", "and the hover");
+eq(victoryCityShare({...metric, unmet:0}), "25%", "everyone met");
 eq(victoryCityShare({capitals:3, target:6, progress:50}), "", "an older frame has no share to print");
 eq(victoryTrackerStats("domination", {capitals:3, target:6, progress:50}), "3/6", "nor a column for it");
 // Religion prints the spread of the faith, not the ownership of cities or
@@ -3092,6 +3485,15 @@ eq(victoryMeterFill("domination", {capitals:1, target:6, cities:0, city_total:0,
 eq(victoryMeterFill("domination", {capitals:3, target:6, progress:50}), 50, "an older frame");
 eq(victoryDescription("domination", {capitals:3, target:6}),
    "3 of 6 original capitals controlled, their own counted", "an older frame's hover");
+// A team wins together, and these three figures are the whole team's.
+eq(victoryDescription("domination", metric, true),
+   "9 of 36 cities on the map · 2 of 6 original capitals held by its team, its own included", "a team's capitals");
+eq(victoryDescription("religious", religion, true),
+   "8 of 36 cities follow its religion · 1 of 4 rival civilizations converted by its team", "a team's conversions");
+eq(victoryDescription("score", {points:1700}, true).split(" wins")[0],
+   "1.7k points for its whole team · the highest team score at the turn limit", "a team's score");
+eq(victoryDescription("score", {points:571}).split(" wins")[0],
+   "571 points · the highest score at the turn limit", "and one civilization's");
 // Every other path's meter is its progress, as before.
 eq(victoryMeterFill("religious", religion), 25, "religious meter still tracks converted civilizations");
 eq(victoryMeterFill("score", {points:400, progress:61.5}), 61.5, "score");
@@ -5408,6 +5810,81 @@ expect(looked({t0:0, duration:3000, rate:4}) === "0,2000,2700,6700",
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
 
 
+class AMapLensSaysItsKey(unittest.TestCase):
+    def test_every_map_lens_names_the_key_that_opens_it(self):
+        """Settler alone wore a "4", which on a phone read as a count."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        keys = dict(re.findall(r'key: "(\d)", spectator: true, run: \(\) => setMapLens\("(\w+)"\)', app))
+        self.assertEqual(len(keys), 9)
+        for key, lens in keys.items():
+            title = re.search(rf'data-map-lens="{lens}"[^>]*title="([^"]*)"', page)[1]
+            self.assertTrue(title.endswith(f" ({key})"), title)
+
+    def test_the_map_tack_banner_names_its_own_key(self):
+        """It said "3 to exit", and 3 opens the Appeal lens."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertIn('{id: "AddMapTack", key: "a", shift: true,', app)
+        self.assertIn("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)", app)
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_a_district_lens_says_whether_the_district_earns_adjacency(self):
+        """Vietnam's Thành does and Sweden's Encampment does not."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = """
+const assert = require("node:assert/strict");
+let state = {view_player:0, players:[{civ:"Sweden"}, {civ:"Vietnam"}]};
+const RULES = {districts:{campus:{adjacency:{mountain:{science:1}}}, encampment:{},
+  thanh:{replaces:"encampment", unique_to:"Vietnam", adjacency:{district:{culture:2}}}}};
+const titleCase = s => s[0].toUpperCase() + s.slice(1);
+"""
+        code += app[app.index("function districtLensOmniscient("):app.index("function districtLensChoices(")]
+        code += app[app.index("function districtLensFamily("):app.index("function districtLensIsFamily(")]
+        code += app[app.index("function districtLensFamilyHasAdjacency("):app.index("const SETTLE_DISK = []")]
+        code += """
+assert.equal(districtLensInfo("campus"), "CAMPUS LENS — the number is what one would earn from the tiles beside it · counts only the tiles Sweden knows");
+assert.match(districtLensInfo("encampment"), /^ENCAMPMENT LENS — the lit tiles can take one · it earns nothing /);
+state.view_player = 1;
+assert.match(districtLensInfo("thanh"), /^THANH LENS — the number is .* Vietnam knows$/);
+state = {spectate:true, players:[]};
+assert.match(districtLensInfo("encampment"), /^ENCAMPMENT LENS — the number is .* for every civilization$/);
+"""
+        done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class AGreatGeneralSaysWhereToRetire(unittest.TestCase):
+    def test_the_unit_panel_names_the_tile_and_shows_no_health(self):
+        """The Retire button is there only on the right tile, and nothing said
+        which. He read as a unit on 100 health too, and nobody can hurt him."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = """
+const assert = require("node:assert/strict");
+const RULES = {units:{great_general:{moves:4}, builder:{moves:2}, warrior:{moves:2, strength:20}},
+  great_people:{gustavus_adolphus:{name:"Gustavus Adolphus"}},
+  great_people_words:{gustavus_adolphus:["A free Bombard", "Retires on a tile with no military unit"]}};
+const titleCase = s => s.replace(/_/g, " ").replace(/\\b\\w/g, c => c.toUpperCase());
+const escapeAttr = s => String(s);
+"""
+        code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
+        code += app[app.index("const greatPersonWords ="):app.index("function empireGreatPeople(")]
+        code += app[app.index("function unitPlaque("):app.index("function drawUbar(")]
+        code += """
+const plaque = unit => unitPlaque({hp:100, moves_left:4, ...unit}, {});
+const his = plaque({type:"great_general", person:"gustavus_adolphus"});
+assert.match(his, /Gustavus Adolphus/);
+assert.match(his, />Great General<.*>A free Bombard<br>Retires on a tile with no military unit</);
+assert.doesNotMatch(his, /health|capturable/);
+assert.match(plaque({type:"warrior"}), /100 of 100 health/);
+assert.match(plaque({type:"warrior", moves_left:3, max_moves:3}), /<b>3\\/3<\\/b>/);
+assert.match(plaque({type:"warrior", moves_left:1, max_moves:3}), /<b>1\\/3<\\/b>/);
+assert.match(plaque({type:"builder"}), /capturable/);
+"""
+        done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
     """The Moon, Mars, the Sun's planets and the real stars stand over the real Earth.
@@ -5422,7 +5899,7 @@ class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
     """
 
     def setUp(self):
-        self.source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_camera.js"))
         self.palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
         self.launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
 

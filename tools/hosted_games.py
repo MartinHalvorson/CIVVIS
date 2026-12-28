@@ -57,6 +57,19 @@ except ImportError:  # Windows, where nothing keeps two callers apart
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = "games-manual-only.yml"
+#: GitHub's words for a request it refused because the hour's 5,000 are used up.
+#: They belong to the account, and every session on every machine draws on them.
+#: A batch waits hours for its turn and an hour for its games, and one refused
+#: look used to end it: on 2026-12-27 07:22Z four batches of one computer, one
+#: of them already playing, ended within two minutes.
+LIMIT_REACHED = re.compile(r"rate limit (?:already )?exceeded|exceeded a secondary rate limit", re.IGNORECASE)
+LIMIT_WAIT = 300
+#: Longer than the hour after which GitHub counts from nothing again.
+LIMIT_PATIENCE = 5400
+#: A job of the workflow holds a runner, so there a refusal ends the look.
+IN_THE_WORKFLOW = os.environ.get("GITHUB_ACTIONS") == "true"
+#: Between two looks at a batch, or at the batches before it.
+LOOK_SECONDS = 60
 #: Held from the look for a free place until the batch is there to be counted.
 START_LOCK = Path.home() / ".civvis-hosted-games.lock"
 #: `gene_screen` flags that ask for something other than a batch of games.
@@ -71,35 +84,46 @@ MOST_INPUT = 60_000
 #: others for about three, so three batches seldom play at the same moment.
 MOST_RUNNERS = 10
 BATCHES = 3
-#: The most runners all batches under way may *need* between them. A large
-#: batch needs seven to ten to finish in time, however long the gate's queue
-#: is, and three of them held 24 of the forty (2026-12-26 02:22Z): in those two
-#: hours the gate's jobs waited .9 minutes (the middle one) while games held
-#: four to nine runners, 2.0 while they held 10 to 15, and 6.3 beyond that.
-MOST_NEEDED = MOST_RUNNERS
+#: The most runners all batches under way may *need* between them, however
+#: long the gate's queue is. Three batches held 24 of the forty (2026-12-26
+#: 02:22Z): in those two hours the gate's jobs waited .9 minutes (the middle
+#: one) while games held four to nine runners, 2.0 while they held 10 to 15,
+#: and 6.3 beyond that. That evening replayed with ten for the games: 327 s in
+#: the middle, with five 122 s, with three 55 s (#10288).
+MOST_NEEDED = 5
 #: What a batch needs, at the end of its name, where the next one reads it.
 NEEDS = re.compile(r"-needs(\d+)$")
-#: After an hour a batch waits for a free place only: small ones started on
-#: other computers could go before a large one for good.
-LONGEST_WAIT = 3600
+#: After that a batch waits for a free place only: small ones started on other
+#: computers could go before a large one for good.
+LONGEST_WAIT = 7200
+#: And this long in the workflow, where the wait holds a runner itself.
+LONGEST_WAIT_THERE = 2400
 #: How many jobs run at a time for the whole account, and how many of them stay
 #: free for the gate: a pull request with Rust in it asks for about ten at once.
 ALL_RUNNERS = 40
 LEFT_FREE = 10
 #: Seconds from one game's end to the next on a runner with its cores all busy:
-#: 3.3 for Deity games of 120 turns (#9654). The standard screen's games, which
-#: may run to turn 250, take as long.
+#: 3.3 for Deity games of 120 turns (#9654).
 SECONDS_A_GAME = 3.5
+#: The same for a game played to its end, as the standard screen's are: 3,400 of
+#: them took two runners 134 and 131 minutes (2026-12-27).
+SECONDS_A_WHOLE_GAME = 4.7
 #: The turns that number is for. Deity games against five RHAI rivals asked to
 #: turn 150 took 3.9 to 4.9 seconds, and to turn 250 6.4 to 7.5 (2,200 games).
 TURNS_OF_A_GAME = 120
 CLOCK_SECONDS_A_GAME = 6.0
-#: What a runner is asked to play for, and the most it can before its job ends
-#: after an hour. Some runners are half again as slow as others: of five with 600
-#: games to turn 150 each, three were done after 40 to 50 minutes and two were
-#: stopped at 60 (2026-12-25).
+#: The tables of an Elo run: six seats to turn 250, or two that take less. 3,000
+#: six-player ones took two runners 162 and 147 minutes (2026-12-27). At the 4.0
+#: counted before, the slower was 18 minutes from the end of its job.
+ELO_SECONDS_A_TABLE = 6.5
+#: What a runner is asked to play for, and the most when the gate needs the
+#: others. Some runners are half again as slow as others: of five with 600 games
+#: to turn 150 each, three were done after 40 to 50 minutes and two were stopped
+#: at 60 (2026-12-25). So the job ends after three hours.
 SECONDS_A_RUNNER = 180
-MOST_SECONDS_A_RUNNER = 35 * 60
+MOST_SECONDS_A_RUNNER = 100 * 60
+#: The most play in one batch, over all its runners: ten for 35 minutes.
+MOST_SECONDS_A_BATCH = MOST_RUNNERS * 35 * 60
 
 
 @dataclass(frozen=True)
@@ -125,6 +149,9 @@ PROGRAMS = {
     # What a clock costs is a question for one machine.
     "clock_export": Program(("src/bin/clock_export.rs",), ("--time-clocks",), CLOCK_SECONDS_A_GAME,
                             by_seed=True),
+    # The stretches that `--list` prints (`elo_run.py play --hosted`).
+    "strategy_elo": Program(("src/bin/strategy_elo.rs",), ("--list", "--one-seat"),
+                            ELO_SECONDS_A_TABLE, by_seed=True),
 }
 
 
@@ -209,8 +236,11 @@ def unpacked(text: str) -> dict[str, Any]:
 
 
 def seconds_of(args: Sequence[str], program: str) -> float:
-    """What one game of a run costs: more where `--turns` asks for a long one."""
+    """What one game of a run costs: more where it goes on for long. The screen's
+    games go to their end unless `--turns` cuts them."""
     turns = value_of(args, "--turns") or ""
+    if program == "gene_screen" and not turns:
+        return SECONDS_A_WHOLE_GAME
     longer = int(turns) / TURNS_OF_A_GAME if turns.isdigit() else 1.0
     return PROGRAMS[program].seconds_a_game * max(1.0, longer)
 
@@ -220,8 +250,8 @@ def runners_for(games: int, seconds_a_game: float = SECONDS_A_GAME) -> tuple[int
     be done before its jobs run out of time."""
     seconds = games * seconds_a_game
     needed = math.ceil(seconds / MOST_SECONDS_A_RUNNER)
-    if needed > MOST_RUNNERS:
-        most = int(MOST_RUNNERS * MOST_SECONDS_A_RUNNER / seconds_a_game)
+    if seconds > MOST_SECONDS_A_BATCH:
+        most = int(MOST_SECONDS_A_BATCH / seconds_a_game)
         raise Refused(f"{games:,} games are too many for one batch: at most {most:,}")
     return max(needed, min(math.ceil(seconds / SECONDS_A_RUNNER), MOST_RUNNERS)), needed
 
@@ -335,14 +365,22 @@ def joined(parts: Sequence[Path], games: int, name: str, first_seed: int | None 
 
 
 def gh(*args: str, stdin: str | None = None) -> str:
-    """`gh`, asked again when GitHub had a hiccup."""
-    for pause in (5, 20, 0):
+    """`gh`, asked again when GitHub had a hiccup, and until the next hour's
+    requests are there when this hour's are used up."""
+    pauses, waited = [5, 20], 0
+    while True:
         done = subprocess.run(["gh", *args], input=stdin, capture_output=True, text=True, cwd=ROOT)
         if done.returncode == 0:
             return done.stdout
-        if not pause or "HTTP 4" in done.stderr:
+        if LIMIT_REACHED.search(done.stderr) and waited < LIMIT_PATIENCE and not IN_THE_WORKFLOW:
+            if not waited:
+                say(f"this hour's requests to GitHub are used up: it asks again every {LIMIT_WAIT // 60} minutes")
+            waited += LIMIT_WAIT
+            time.sleep(LIMIT_WAIT)
+        elif pauses and "HTTP 4" not in done.stderr:
+            time.sleep(pauses.pop(0))
+        else:
             break
-        time.sleep(pause)
     raise Refused(f"gh {' '.join(args[:2])}: {done.stderr.strip()[-400:]}")
 
 
@@ -412,9 +450,10 @@ def one_start_at_a_time():
 
 
 def needed_by(run: dict[str, Any]) -> int:
-    """The runners a batch under way said it needs."""
+    """The runners a batch under way said it needs. An older copy of the tool
+    says up to ten, and is given `MOST_NEEDED`."""
     said = NEEDS.search(run.get("display_title") or "")
-    return int(said[1]) if said else 1
+    return min(int(said[1]), MOST_NEEDED) if said else 1
 
 
 def my_turn(least: int) -> None:
@@ -432,7 +471,24 @@ def my_turn(least: int) -> None:
             say(f"{len(runs)} batches are playing on at least {needed} runners, and this one needs "
                 f"{least}: it waits for its turn")
             told = True
-        time.sleep(30)
+        time.sleep(LOOK_SECONDS)
+
+
+def wait_behind(run: int, least: int) -> None:
+    """The same turn once more, in the workflow: wait until the batches that
+    came before this one leave it `least` runners within `MOST_NEEDED`.
+
+    `my_turn` is only as new as the working copy that starts the batch: of the
+    first five after it was merged, four came from older copies, and two of
+    those held 17 runners while 112 gate jobs waited (2026-12-26 04:31Z)."""
+    began = time.monotonic()
+    while time.monotonic() - began < LONGEST_WAIT_THERE:
+        before = sum(needed_by(other) for other in api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
+                     if other["status"] != "completed" and other["id"] < run)
+        if before + least <= MOST_NEEDED:
+            return
+        say(f"the batches before this one need {before} runners, and this one {least}: it waits")
+        time.sleep(60)
 
 
 def start(plan: str, commit: str, runners: int, least: int, program: str) -> int:
@@ -458,7 +514,7 @@ def finish(state: dict[str, Any]) -> None:
         now = api(f"actions/runs/{run}", "--jq", "{status, conclusion}")
         if now["status"] == "completed":
             break
-        time.sleep(20)
+        time.sleep(LOOK_SECONDS)
     if now["conclusion"] != "success":
         raise Refused(f"run {run} ended in {now['conclusion']}: `gh run view {run} --log-failed` "
                       f"has why; after `gh run rerun {run} --failed`, `fetch` brings its rows")
@@ -526,13 +582,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     share_ = sub.add_parser("share", help="on a runner: the runners this batch gets now")
     share_.add_argument("--asked", required=True, help="a JSON list, one number for each runner")
     share_.add_argument("--least", type=int, required=True)
+    share_.add_argument("--run", type=int, help="wait first for the batches that came before this run")
     args = parser.parse_args(argv)
     try:
         if args.command == "slice":
             play_slice(unpacked(os.environ["PLAN"]), args.index, args.of, args.binary, args.out)
         elif args.command == "share":
-            asked = len(json.loads(args.asked))
+            asked, args.least = len(json.loads(args.asked)), min(args.least, MOST_NEEDED)
             try:
+                if args.run:
+                    wait_behind(args.run, args.least)
                 busy = busy_runners(dt.datetime.now(dt.timezone.utc))
             except Refused as error:
                 # Most likely in a busy hour, so it is taken for one.

@@ -124,7 +124,7 @@ pub fn strike_probability(f: &StrikeFeatures) -> f32 {
         + STRIKE_EDGE[edge_band(f.edge)]
         + STRIKE_TARGETS[f.targets.clamp(1, 3) - 1]
         + STRIKE_STILL[f.still as usize];
-    1.0 / (1.0 + (-z).exp())
+    1.0 / (1.0 + crate::math::exp_f32(-z))
 }
 
 /// One unit of ours the striker could hit.

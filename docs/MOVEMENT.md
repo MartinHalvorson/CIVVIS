@@ -101,8 +101,10 @@ Consequences a caller has to know:
 Both move, so both pay the entry cost of the tile they take, both lose
 fortification, and both are subject to zone of control on arrival. It is
 refused for units on different stacking layers (they may already share a tile,
-so the mover can simply move), for a linked escort, for a tile carrying based
-aircraft, and for anything belonging to another player.
+so the mover can simply move), for a tile carrying based aircraft, and for
+anything belonging to another player. An escort takes its charge along, each
+paying its own step, if the other tile has room for the charge once the other
+party has left it; a charge does not swap by itself.
 
 ## What is not modelled
 

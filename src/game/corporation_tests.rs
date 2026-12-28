@@ -82,6 +82,36 @@ fn stock_luxuries_supply_amenities_without_a_monopoly_or_industry() {
 }
 
 #[test]
+fn an_earned_merchant_can_retire_at_an_industry_before_general_recruitment() {
+    let (mut game, city, positions) = industry_game();
+    install_test_district(&mut game, city, "commercial_hub");
+    let site = positions[0];
+    game.map.tiles.get_mut(&site).unwrap().improvement = Some(crate::name!("industry"));
+    game.players[0].techs.insert(crate::name!("economics"));
+    let price = game.gp_cost(0, "merchant");
+    game.players[0].gpp.insert("merchant".to_owned(), price);
+    assert!(game.can_found_corporation(0, site));
+    let mut ordinary = game.clone();
+    ordinary.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert!(!ordinary.can_found_corporation(0, site));
+
+    let ai = crate::ai::BasicAi::new();
+    for board in [&mut game, &mut ordinary] {
+        ai.research_without_government_with_pool(board, 0, None);
+        assert_eq!(board.players[0].gp_claimed.get("merchant"), Some(&1));
+        assert_eq!(board.players[0].gpp["merchant"], 0.0);
+    }
+    assert_eq!(
+        game.map.tiles[&site].improvement.as_deref(),
+        Some("corporation")
+    );
+    assert_eq!(
+        ordinary.map.tiles[&site].improvement.as_deref(),
+        Some("industry")
+    );
+}
+
+#[test]
 fn industry_corporation_and_products_form_one_playable_save_stable_chain() {
     let (mut game, city, positions) = industry_game();
     install_test_district(&mut game, city, "commercial_hub");
@@ -361,7 +391,8 @@ fn housed_products_keep_the_same_prefix_as_hosts_and_districts_are_pillaged() {
         if damage & 8 != 0 {
             city.pillaged_buildings.insert(port);
         }
-        let capacity = 3 * (usize::from(damage & 5 == 0) + usize::from(damage & 10 == 0));
+        // The district's own mark stops nothing in it.
+        let capacity = 3 * (usize::from(damage & 4 == 0) + usize::from(damage & 8 == 0));
         for count in 0..=products.len() {
             game.cities.get_mut(&origin).unwrap().products = products[..count].to_vec();
             let city = &game.cities[&origin];
@@ -447,4 +478,24 @@ fn monopoly_thresholds_and_industry_multiplier_match_civilopedia_formula() {
     assert_eq!(game.players[0].counters.get(first), Some(&1));
     assert!(!game.players[1].counters.contains_key(first));
     assert!(!game.players[2].counters.contains_key(first));
+}
+
+#[test]
+fn an_industry_on_cocoa_houses_people_and_a_corporation_houses_twice_as_many() {
+    let (mut game, city, positions) = industry_game();
+    let cocoa = crate::name!("cocoa");
+    let housed = game.rules.resources[&cocoa].industry_effects.housing;
+    assert!(housed > 0.0);
+    let mut housing = |improvement| {
+        let tile = game.map.tiles.get_mut(&positions[0]).unwrap();
+        tile.resource = Some(cocoa);
+        tile.improvement = Some(improvement);
+        game.city_housing_sources(&game.cities[&city]).other
+    };
+    let plantation = housing(crate::name!("plantation"));
+    assert_eq!(housing(crate::name!("industry")) - plantation, housed);
+    assert_eq!(
+        housing(crate::name!("corporation")) - plantation,
+        2.0 * housed
+    );
 }

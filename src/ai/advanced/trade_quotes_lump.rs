@@ -2,10 +2,10 @@
 //! rounded-up Gold lump instead of a floored lump plus a sliver per turn.
 //!
 //! `Game::quoted_payment` floors the lump and pays the remaining fraction as
-//! 0.1 Gold a turn, and every quote then has to clear `items_are_valid`'s
-//! `gold_per_turn <= empire_gold_per_turn` — a liquidity proxy of 4 Gold a
-//! city plus a hundredth of the treasury, less unit and building upkeep,
-//! floored at zero. A native Immortal culture census (4p pangaea, three
+//! 0.1 Gold a turn. Until 2026-12-27 every quote then had to clear a liquidity
+//! proxy of 4 Gold a city plus a hundredth of the treasury, less unit and
+//! building upkeep, floored at zero; since then the limit is the payer's net
+//! income, as in the game. A native Immortal culture census (4p pangaea, three
 //! handicapped rival chairs, 8 games) read that proxy as exactly zero from
 //! turn 100 in every game while the seat's real income was 30–200 Gold a
 //! turn, and its luxury, strategic and Great Work quotes fell from 1–5 a mark

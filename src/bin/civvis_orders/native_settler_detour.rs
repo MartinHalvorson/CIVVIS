@@ -220,7 +220,7 @@ fn clear_shore(d: Detour, tiles: &Snapshot, state: &StateSnapshot) -> bool {
         wdistance(
             offset_to_axial(a.0, a.1),
             offset_to_axial(b.0, b.1),
-            tiles.width,
+            state.seat.lap(tiles.width),
         )
     };
     let mut threats = state
@@ -526,6 +526,9 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(pick(&mem, &s, tiles.clone()), START);
+        s.seat.walled = true;
+        assert_eq!(pick(&mem, &s, tiles.clone()), GOAL);
+        s.seat.walled = false;
         s.rivals[0].at_war = false;
         assert_eq!(pick(&mem, &s, tiles.clone()), GOAL);
         s.minors.push(civvis::mirror::StateMinor {

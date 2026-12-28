@@ -104,7 +104,7 @@
   // a strategic map sprite atlas, and goes to the network untouched.
   const ENGINE_ROUTES = new Set([
     "/state", "/status", "/runtime", "/rules", "/gene-program", "/pedia", "/save", "/saves",
-    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
+    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/shop", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
     "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/reasoning", "/map-search-buildings",
@@ -173,6 +173,8 @@
 
   const SAVE_PREFIX = "civvis.save.";
   const AUTOSAVE_NAME = "autosave";
+  // The game the newest one took the autosave's place from (`writeSave`).
+  const EARLIER_NAME = "earlier-game";
 
   // What a build check can read from outside the page.
   //
@@ -262,7 +264,12 @@
     const waiting = pending.get(id);
     if (!waiting) return;
     pending.delete(id);
-    if (!ok) { waiting.reject(new Error(error)); return; }
+    if (!ok) {
+      // The page's own engine: a fork's or a world's belongs to who made it.
+      if (event.data.stopped && worker && event.target === worker) engineStopped(error);
+      waiting.reject(refusal(error, event.data.stopped));
+      return;
+    }
     if (waiting.raw) { waiting.resolve(answer); return; }
     const parsed = JSON.parse(UTF8_DECODER.decode(answer));
     // A fork's frames are not the page's: they are not what it is watching.
@@ -514,6 +521,7 @@
   }
 
   function ask(method, path, body, raw = false) {
+    if (takingOver) return takingOver.then(() => ask(method, path, body, raw));
     return new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject, path, raw });
@@ -543,6 +551,7 @@
     const framed = event.source && event.source !== window && event.source.parent === window;
     if (data.civvis !== "pane-ask" || !framed) return;
     if (!/^[a-z]-[0-9A-Za-z]{1,22}$/.test(String(data.pane))) return;
+    halvesHeld = true;
     const path = String(data.path);
     const named = `${path}${path.includes("?") ? "&" : "?"}pane=${data.pane}`;
     const reply = (ok, answer, error) => {
@@ -1169,7 +1178,7 @@
     if (openingSettingsSent) return;
     openingSettingsSent = true;
     const settings = openingSettings();
-    if (typeof settings.ms === "number") pace = settings.ms;
+    if (typeof settings.ms === "number") { pace = settings.ms; paceNamed = true; }
     betweenGameCountdownMs = settings.between_game_countdown_ms;
     alwaysPlayOn = settings.always_play_on === true;
     // Nobody reads the answer, so the engine is told to make none (`state`,
@@ -1183,12 +1192,12 @@
   //
   // On a first visit the engine is ~3.2 MB of the ~4 MB the page fetches, and
   // nothing could be drawn until it had downloaded, compiled and answered.
-  // But the answers the first frame needs — the opening `/state`, `/rules`
-  // and `/gene-program` — are fixed by the build and the seed, so publish.sh
-  // asks the lane's own engine for them ahead of time for a small bank of
-  // seeds (`beta/bake_openings.mjs`, which fills `OPENING_BANK` in). A visit
+  // But the answers the first frame needs — the opening `/state` and
+  // `/rules` — are fixed by the build and the seed, so publish.sh asks the
+  // lane's own engine for them ahead of time for a small bank of seeds
+  // (`beta/bake_openings.mjs`, which fills `OPENING_BANK` in). A visit
   // that would open on the stock world with the settings the bank was baked
-  // at takes one of those seeds, fetches its ~190 KB of answers, and draws
+  // at takes one of those seeds, fetches its ~100 KB of answers, and draws
   // the world from them. The engine is still asked every request, in the
   // same order, so the world it builds is the one on screen; whichever
   // answers a read first is the answer, and every turn is the engine's.
@@ -1217,6 +1226,75 @@
   // controls shut until the engine has said whose turn it is, and a watched
   // one (CIVVIS: Three Fronts, seen as `modeEyes` says) stands as the stock
   // world does until the engine plays it.
+  // <globe-grid>
+  // The grid of a globe world, out of the little its file says of it: which
+  // of a cell's corners a cell before it had too. The engine sends each cell
+  // with its corners by number, and where every corner lies. That was 55 KB
+  // of the file's 176, and all but which corners are shared can be told from
+  // how often the globe is divided: where a cell's middle lies
+  // (`rhombus_point` in crates/civvis-foundation/src/sphere.rs), and that a
+  // corner is the middle of the three cells it is shared by.
+  //
+  // `seams` has a list a cell, in the map's order, and in it a number a
+  // corner: 0 for one no cell before had, else how many places back it was
+  // last named, at six places a cell. The bake runs this very function and
+  // writes a grid so only if every number of it comes out as the engine's
+  // (`withSeams`, beta/bake_openings.mjs). Only roots and sums are taken
+  // here, which every browser works out to the same last bit.
+  function globeGrid({ frequency, scale, seams }) {
+    const n = frequency, root = Math.sqrt(5), ring = 2 / root, high = 1 / root;
+    const c1 = ring * (root - 1) / 4, c2 = ring * (root + 1) / 4;
+    const s1 = ring * Math.sqrt(10 + 2 * root) / 4, s2 = ring * Math.sqrt(10 - 2 * root) / 4;
+    // The twelve corners of the solid: a pole, five round it, five more
+    // half a step on round the other, and that.
+    const X = [0, ring, c1, -c2, -c2, c1, c2, -c1, -ring, -c1, c2, 0];
+    const Y = [0, 0, s1, s2, -s2, -s1, s2, s1, 0, -s1, -s2, 0];
+    const Z = [1, high, high, high, high, high, -high, -high, -high, -high, -high, -1];
+    const cells = [], corners = [];
+    let made = 0;
+    for (let column = -n; column < 5 * n; column++) {
+      for (let row = 0; row < 2 * n + 2; row++) {
+        const along = column + (row >> 1), pole = row === 0 || row === 2 * n + 1;
+        if (pole ? along !== 0 : along < 0 || along >= 5 * n) continue;
+        let x = 0, y = 0, z = row === 0 ? 1 : -1;
+        if (!pole) {
+          // The rhombus of two of the solid's faces it lies in, and where.
+          const five = Math.floor(along / n), next = (five + 1) % 5, south = row > n;
+          const u = along % n + 1, v = (row - 1) % n, far = u + v > n;
+          const corner = south ? [1 + next, 6 + five, 6 + next, 11] : [6 + five, 1 + five, 1 + next, 0];
+          const [A, B, C] = far ? corner.slice(1) : corner;
+          const a = far ? n - v : n - u - v, b = far ? n - u : u, c = far ? u + v - n : v;
+          x = a * X[A] + b * X[B] + c * X[C];
+          y = a * Y[A] + b * Y[B] + c * Y[C];
+          z = a * Z[A] + b * Z[B] + c * Z[C];
+          const length = Math.sqrt(x * x + y * y + z * z);
+          x /= length; y /= length; z /= length;
+        }
+        const at = cells.length, cell = [column, row], seam = seams[at];
+        for (let side = 0; side < seam.length; side++) {
+          if (seam[side] === 0) {
+            cell.push(made++);
+            corners.push(x, y, z);
+            continue;
+          }
+          const was = at * 6 + side - seam[side], of = was % 6, corner = cells[(was - of) / 6][2 + of];
+          cell.push(corner);
+          corners[3 * corner] += x; corners[3 * corner + 1] += y; corners[3 * corner + 2] += z;
+        }
+        cells.push(cell);
+      }
+    }
+    for (let at = 0; at < corners.length; at += 3) {
+      const x = corners[at], y = corners[at + 1], z = corners[at + 2];
+      const out = scale / Math.sqrt(x * x + y * y + z * z);
+      // `+ 0`: no number of the engine's is a minus nought.
+      corners[at] = Math.round(x * out) + 0;
+      corners[at + 1] = Math.round(y * out) + 0;
+      corners[at + 2] = Math.round(z * out) + 0;
+    }
+    return { cells, corners, frequency, scale };
+  }
+  // </globe-grid>
   let baked = (() => {
     if (!OPENING_BANK || PANE !== null) return null;
     let world = null;
@@ -1241,9 +1319,12 @@
     if (!seeds.length) return null;
     const seed = seeds[Math.floor(Math.random() * seeds.length)];
     const url = new URL(`assets/openings/${world.at || ""}${seed}.json.gz?v=${world.seeds[seed]}`, here).href;
-    const read = bakedFile(url)
-      .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
-      .catch(() => null);
+    const read = bakedFile(url).then((opening) => {
+      if (!opening || !opening.state || !opening.rules) return null;
+      const map = opening.state.map;
+      if (map?.planet?.seams) map.planet = globeGrid(map.planet);
+      return opening;
+    }).catch(() => null);
     // The page is told that this file is on its way, and when it is in or
     // lost. Until then it does not ask for what it would ask for at the
     // file's own priority, the first frame's picture sheets
@@ -1253,7 +1334,7 @@
     window.CIVVIS_WORLD_FILE = read.then(() => {});
     // Whose eyes the world was baked through, on a page that watches so.
     const view = world !== OPENING_BANK && modeEyes(PAGE_MODE) && Number.isSafeInteger(world.view) ? world.view : null;
-    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), view };
+    return { seed: Number(seed), read, left: new Set(["state", "rules"]), view };
   })();
   // The engine's two parts, for a visit that has none of it: said to its
   // thread before it is first asked for anything. The first part is made for
@@ -1310,14 +1391,13 @@
 
   // Which baked answer a request is, the first time it is asked: the page's
   // opening read of the world (whatever its viewer id, which the answer does
-  // not depend on), the rules, the gene program.
+  // not depend on), or the rules.
   function bakedAnswerFor(method, target) {
     if (!baked || method !== "GET") return null;
     const url = new URL(target, "https://engine.invalid");
     const query = url.searchParams;
     let name = null;
     if (url.pathname === "/rules" && !url.search) name = "rules";
-    else if (url.pathname === "/gene-program" && !url.search) name = "gene_program";
     else if (url.pathname === "/state" &&
              [...query.keys()].sort().join(",") === "painted,planet,think,viewer" &&
              query.get("painted") === "" && query.get("think") === "0" && query.get("planet") === "1") {
@@ -1335,11 +1415,12 @@
   //
   // The engine is always asked for its world: it answers a turn with what
   // changed since the world it last gave, and one that has given none answers
-  // the first turn with the whole map. The rules and the gene program are the
-  // same all game and asking for them leaves nothing behind, so the engine is
-  // asked for those only if it is in before the file is, or the file is lost.
-  // Asked every time, it made 940 KB of them that nobody read, between the
-  // world and the first turn.
+  // the first turn with the whole map. The rules are the same all game and
+  // asking for them leaves nothing behind, so the engine is asked for those
+  // only if it is in before the file is, or the file is lost. Asked every
+  // time, it made 860 KB of them that nobody read, between the world and the
+  // first turn. The gene program is not in the file: a panel shows it that a
+  // first frame does without, and the engine says it when it is in.
   function askOpening(method, target, body) {
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
@@ -1457,6 +1538,7 @@
   // ------------------------------------------------------- clock and finale
 
   let pace = 0;
+  let paceNamed = false; // whether that is a pace anything asked for
   let paused = false;
   let finaleEndsAt = null;
   // Which hold the countdown belongs to, exactly as the socket server counts
@@ -1498,7 +1580,7 @@
     }
     finaleEndsAt = null;
     // Always on: the count ends in Last civ standing. The engine refuses it for a
-    // draw and for a world already down to one civilization, and for one the
+    // draw and for a world whose cities are all one side's, and for one the
     // viewer has just played on by hand; those go the ordinary way below.
     if (alwaysPlayOn) {
       const live = await ask("POST", "/play-on", '{"mode":"last_civ_standing"}');
@@ -1612,25 +1694,310 @@
 
   // The world a save belongs to, as the last answer described it. Reading it
   // back out of the save would mean parsing the thing this exists to avoid.
-  const seenWorld = { turn: 0, civ: null, difficulty: null };
+  const seenWorld = { turn: 0, civ: null, difficulty: null, over: false };
+  // Which game a save is of: another at every new world, and a loaded one's own.
+  let gameKey = `${Date.now()}-0`;
+  const anotherGame = () => { gameKey = `${Date.now()}-${games}`; };
   function noteWorld(answer) {
+    if (answer && typeof answer.spectate === "boolean" && typeof answer.turn === "number")
+      onTable = { seed: answer.seed, turn: answer.turn, played: !answer.spectate };
     // The seat at the keyboard is always the first player.
     if (!answer || answer.spectate !== false || typeof answer.turn !== "number") return;
     seenWorld.turn = answer.turn;
     if (answer.difficulty) seenWorld.difficulty = answer.difficulty;
     const civ = answer.players?.[0]?.civ;
     if (civ) seenWorld.civ = civ;
+    seenWorld.over = typeof answer.winner === "number";
   }
 
   async function writeSave(name) {
+    const game = games;
+    const asked = { ...seenWorld, game: gameKey };
     const bytes = await ask("GET", "/save", "", true);
+    // What came meanwhile is of the same world, or of a game begun since.
+    const seen = game === games ? { ...seenWorld, game: gameKey } : asked;
     try {
-      await writeRecord(await saveDatabase(),
-        { name, ...seenWorld, savedAt: Date.now(), bytes: bytes.byteLength }, bytes);
+      const db = await saveDatabase();
+      if (name === AUTOSAVE_NAME) await keepEarlierGame(db, seen.game);
+      await writeRecord(db, { name, ...seen, savedAt: Date.now(), bytes: bytes.byteLength }, bytes);
     } catch (error) {
       return { error: `there is no room to save ${name}: ${error.message}` };
     }
+    if (game === games) lastSave = { name, turn: seenWorld.turn };
     return { error: null, name, turn: seenWorld.turn };
+  }
+
+  // The first turn of a new game took the place of the last game's autosave,
+  // the only copy there was of it. It is kept under a name of its own instead.
+  function keepEarlierGame(db, game) {
+    const transaction = db.transaction([SAVE_META, SAVE_BODY], "readwrite");
+    const meta = transaction.objectStore(SAVE_META), body = transaction.objectStore(SAVE_BODY);
+    const last = meta.get(AUTOSAVE_NAME);
+    last.onsuccess = () => {
+      const held = last.result;
+      if (!held || held.game === game || held.over || !(held.turn > 1)) return;
+      const bytes = body.get(AUTOSAVE_NAME);
+      bytes.onsuccess = () => {
+        meta.put({ ...held, name: EARLIER_NAME });
+        body.put(bytes.result, EARLIER_NAME);
+      };
+    };
+    return finished(transaction, () => null);
+  }
+
+  // --------------------------------------------- a game a reload would end
+  //
+  // The engine is in this page, so a reload, a closed tab or a phone that
+  // wants its memory back ends the game. The engine says when a turn the
+  // player ended is due a save (`autosave_due`), and of the turns a Civ AI
+  // plays for the player it says nothing: a game taken to turn 138 in the AI
+  // Debugger had no save at all, and a reload opened another world with no
+  // word of it (2026-12-27). So a played game that has moved on is saved once
+  // its turns stop coming, and every so often while they come. Looking back
+  // at a turn already played is not moving on: the save stays at the furthest.
+  //
+  // So are the orders of a turn under way. The save due at its top holds none
+  // of them, and a phone that dropped the page, or a pull down that reloaded
+  // it, took back all that was ordered since (2026-12-27). Those of turn 1 are
+  // not: a game nobody has gone on with does not take the last one's place.
+  const ORDERS = new Set(["/action", "/travel", "/city-focus", "/city-citizen"]);
+  const SAVE_QUIET_MS = 1500;
+  const SAVE_AT_LEAST_MS = 20000;
+  const LOOKS_BACK = new Set(["back", "forward", "jump", "walk", "restart", "undo", "goto_save"]);
+  let saveTimer = 0;
+  let unsavedSince = null;
+
+  function saveNow() {
+    clearTimeout(saveTimer);
+    if (unsavedSince === null) return;
+    unsavedSince = null;
+    writeSave(AUTOSAVE_NAME).catch(() => {});
+  }
+
+  // `before` is the world as the page last heard of it, ahead of this answer.
+  function saveWhenQuiet(path, asked, before, answer) {
+    const ordered = ORDERS.has(path);
+    if (!GOES_ON || halvesHeld || forks.length || !onTable || !onTable.played || (!ordered && path !== "/debug" && path !== "/autoplay") ||
+        !answer || answer.error || answer.turn === undefined) return;
+    const furthest = lastSave ? lastSave.turn : 1;
+    if (ordered) {
+      // A turn that has just opened is saved as it is, with what was owed.
+      if (answer.autosave_due != null) { unsavedSince = null; clearTimeout(saveTimer); return; }
+      if (answer.turn <= 1 || answer.turn < furthest) return;
+    } else {
+      const onward = answer.turn > (before && before.seed === answer.seed ? before.turn : 1);
+      if (answer.turn <= furthest && !(onward && !LOOKS_BACK.has(asked.op))) return;
+    }
+    const now = Date.now();
+    if (unsavedSince === null) unsavedSince = now;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, Math.max(0, Math.min(SAVE_QUIET_MS, unsavedSince + SAVE_AT_LEAST_MS - now)));
+  }
+  // A phone may never come back to a page it puts away.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow(); });
+
+  // The page that opens on a new world says that the last game is still there.
+  const COMES_BACK_WITHIN_MS = 30 * 24 * 3600 * 1000;
+  const LOOK_FOR_IT_MS = 1200; // the world is drawn first
+  let comeback = "due"; // then its card, while that is up
+
+  function sinceWords(at) {
+    const minutes = Math.floor((Date.now() - at) / 60000);
+    if (minutes < 1) return "just now";
+    const [count, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
+    return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+  }
+
+  function offerLastGame() {
+    if (comeback instanceof Element && onTable && onTable.turn > 1) { comeback.remove(); comeback = null; }
+    if (comeback !== "due" || !onTable) return;
+    comeback = null; // of the world the page opens on, and of no later one
+    if (GOES_ON && onTable.played && onTable.turn <= 1) setTimeout(lookForLastGame, LOOK_FOR_IT_MS);
+  }
+
+  async function lookForLastGame() {
+    const last = (await storedSaves().catch(() => []))[0]; // no storage, no game kept in it
+    if (!last || last.over || last.game === gameKey || !(last.turn > 1) || Date.now() - last.savedAt > COMES_BACK_WITHIN_MS ||
+        !onTable || !onTable.played || onTable.turn > 1 || typeof window.loadSave !== "function") return;
+    const { card, button } = noteCard("civvis-comeback", "Your last game is still here",
+      `${last.civ ? `${last.civ}, turn` : "Turn"} ${last.turn}, saved ${sinceWords(last.savedAt)}. You can play on from that turn, but not go back before it. It also stays in Saved games, under Game setup.`);
+    card.setAttribute("role", "status");
+    const close = () => { card.remove(); comeback = null; };
+    button("Continue that game", () => { close(); window.loadSave(last.name); });
+    button("Play the new game", close);
+    comeback = card;
+  }
+
+  // ------------------------------------------------ an engine that has stopped
+  //
+  // An error in the engine ends it, and nothing it is asked after that is
+  // answered (`worker.js`, `stopped`). The page was handed each refusal as if it
+  // were a world, could not draw it and asked again, for ever: a watched world
+  // stood still under a running clock with nothing said, and a played game was
+  // lost with its autosave lying beside it (2026-12-26).
+  //
+  // So the thread starts the same engine again, with nothing to download, and
+  // it is given a world: a played game its last save, a watched one another
+  // world on the same settings. What the page had asked for is answered with
+  // that world, and a card says what happened and offers to report it. A page
+  // whose engine holds more than the one world, or that has been stopped
+  // STOPS_MOST times within a minute, is given the card alone, with a button
+  // that opens the page anew.
+  const STOPS_MOST = 4;
+  const STOPS_WITHIN_MS = 60000;
+  const STOP_CARD_MS = 30000;
+  const GOES_ON = PANE === null && (PAGE_MODE === null || PAGE_MODE === "watch" || PAGE_MODE === "play");
+  // The requests that are answered with a world.
+  const GIVES_A_WORLD = new Set(["/state", "/action", "/travel", "/step", "/autoplay", "/play-on", "/new",
+    "/load", "/pace", "/view"]);
+  const stops = [];
+  // The settings the world was asked for on, where any were named; its last
+  // save; what the page last heard of it; and how many games there have been.
+  let lobby = OPENING_PRESET;
+  let lastSave = null;
+  let onTable = null;
+  let games = 0; // a save under way when the game changed is not the new one's
+  // Whether a half of a split asks this page's engine for a world of its own.
+  let halvesHeld = false;
+  let takingOver = null; // while another engine is on its way: whether one came
+  let overForGood = false;
+
+  function refusal(error, stopped) {
+    const failure = new Error(error);
+    failure.stopped = stopped === true;
+    return failure;
+  }
+
+  function engineStopped(error) {
+    if (takingOver || overForGood) return;
+    const world = onTable;
+    report.stopped = { error, seed: world && world.seed, turn: world && world.turn };
+    console.error(`CIVVIS: the engine stopped: ${error}`);
+    dropAhead(false);
+    endPausedHolds();
+    finaleEndsAt = null;
+    const now = Date.now();
+    stops.push(now);
+    while (stops[0] < now - STOPS_WITHIN_MS) stops.shift();
+    // Nothing else it was asked is coming either.
+    for (const [id, waiting] of pending) {
+      if (waiting.on && waiting.on !== worker) continue;
+      pending.delete(id);
+      waiting.reject(refusal(error, true));
+    }
+    takingOver = takeOver(world).catch(() => null).then((how) => {
+      takingOver = null;
+      overForGood = how === null;
+      sayStopped(error, world, how);
+      if (how !== null && world && world.played) showWorld();
+      return how !== null;
+    });
+  }
+
+  // A watching page asks for its world all the time, a played one only with
+  // the player's next move: where the engine stopped over something else (the
+  // autosave behind a turn), the page would show the turn that was lost.
+  // `render` and `adoptTiles` are the viewer's own (web/assets/app.js).
+  async function showWorld() {
+    const state = await window.fetch("/state").then((answer) => answer.json());
+    if (state.error || typeof window.render !== "function" || typeof window.adoptTiles !== "function") return;
+    window.render(window.adoptTiles(state));
+  }
+
+  // Another engine with a world in it. Says which: "save", "new", or null.
+  async function takeOver(world) {
+    if (!GOES_ON || halvesHeld || forks.length || stops.length >= STOPS_MOST) return null;
+    // Asked of the thread itself: what the page asks waits for this (`ask`).
+    const fresh = () => tell(worker, { fork: "fresh" }, [], "/forks", true);
+    const put = (path, body, raw = false) => tell(worker,
+      { method: "POST", path, body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], path, raw);
+    await fresh();
+    let how = null;
+    if (world && world.played && lastSave) {
+      const held = await readSave(lastSave.name).catch(() => null);
+      const loaded = held && await put("/load", `{"game":${UTF8_DECODER.decode(held)}}`).catch(() => null);
+      if (loaded && !loaded.error) how = "save";
+      else await fresh();
+    }
+    if (how === null) {
+      // The same seed would come to the same error.
+      OPENING_SEED = Math.floor(Math.random() * 0xffffffff) + 1;
+      games += 1;
+      anotherGame();
+      lastSave = null;
+      const made = await put("/new",
+        JSON.stringify({ ...lobby, seed: OPENING_SEED, paused, force: true, state: false }));
+      if (made.error) throw new Error(made.error);
+      how = "new";
+    }
+    await put("/pace", JSON.stringify({ ...(paceNamed ? { ms: pace } : {}), paused, state: false,
+      between_game_countdown_ms: betweenGameCountdownMs, always_play_on: alwaysPlayOn }), true);
+    return how;
+  }
+
+  // A card over the foot of the page: a heading, a line, and what to press.
+  function noteCard(id, heading, words) {
+    const card = document.createElement("div");
+    card.id = id;
+    card.className = "civvis-note-card";
+    const line = (tag, text) => card.appendChild(Object.assign(document.createElement(tag), { textContent: text }));
+    line("b", heading);
+    line("p", words);
+    const buttons = card.appendChild(document.createElement("div"));
+    const button = (text, press) => {
+      const made = buttons.appendChild(Object.assign(document.createElement("button"), { type: "button", textContent: text }));
+      made.addEventListener("click", () => press(made));
+      return made;
+    };
+    if (!style.isConnected) document.head.appendChild(style);
+    document.body.appendChild(card);
+    return { card, button };
+  }
+
+  let stopCard = null;
+  function sayStopped(error, world, how) {
+    if (stopCard) stopCard.remove();
+    if (comeback instanceof Element) { comeback.remove(); comeback = null; }
+    const { card, button } = noteCard("civvis-stopped", "An error in CIVVIS stopped this game",
+      how === "save" ? `You are back at its last save, turn ${lastSave.turn}.`
+        : how === null ? "Start again to open a new one. Your saved games are kept."
+          : world && world.played ? "It had no save to go back to, so this is a new game."
+            : "This is a new one, on the same settings.");
+    stopCard = card;
+    card.setAttribute("role", "alert");
+    if (how === null) button("Start again", () => window.location.reload());
+    button("Report the error", (pressed) => reportStop(pressed, error, world))
+      .title = "Sends the error, the turn and the game's settings to the project's public list of problems. Nothing about you or your computer.";
+    button("Close", () => card.remove());
+    // A world nobody plays may have nobody there to close it.
+    if (how === "new" && !(world && world.played)) setTimeout(() => card.remove(), STOP_CARD_MS);
+  }
+
+  // Sent by the site itself, as the home page's report form is (`fileReport`,
+  // beta/_worker.js), or on GitHub's own form where that cannot be had.
+  async function reportStop(pressed, error, world) {
+    pressed.disabled = true;
+    const title = `The engine stopped: ${error.replace(/\s+/g, " ")}`.slice(0, 140);
+    const details = [
+      "Sent from the card the page shows when its engine stops.", `Error: ${error}`,
+      world ? `Seed ${world.seed}, turn ${world.turn}, ${world.played ? "played" : "watched"}` : "Before its first world",
+      `Page: ${window.location.pathname}`, `Settings asked for: ${lobby ? JSON.stringify(lobby) : "none"}`,
+    ].join("\n\n").slice(0, 4900);
+    let filed = null;
+    try {
+      const answer = await networkFetch(new URL("report", here), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "issue", title, details, reporter: "anonymous", device: "", website: "" }),
+      });
+      if (answer.ok) filed = await answer.json();
+    } catch (_) {}
+    const link = document.createElement("a");
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = filed ? "Reported. Thank you." : "Open GitHub's form with it";
+    link.href = filed ? filed.url || "https://civvis.ai/github/issues"
+      : `https://civvis.ai/github/issues/new?${new URLSearchParams({ title, body: details })}`;
+    pressed.replaceWith(link);
   }
 
   // --------------------------------------------------------------- dispatch
@@ -1677,16 +2044,34 @@
     }
 
     if (method === "POST" && path === "/load" && parsed.name) {
-      const held = await readSave(String(parsed.name));
+      const name = String(parsed.name);
+      const held = await readSave(name);
       if (held === null) return json({ error: `there is no save called ${parsed.name}` });
       // Spliced, not parsed: the engine reads this request, and nothing on the
       // page needs to look inside the game on its way there.
       const game = UTF8_DECODER.decode(held);
-      return json(await ask("POST", "/load", `{"game":${game}}`));
+      const loaded = await ask("POST", "/load", `{"game":${game}}`);
+      if (loaded && !loaded.error) {
+        games += 1;
+        anotherGame();
+        gameKey = ((await storedSaves().catch(() => [])).find((save) => save.name === name) || {}).game || gameKey;
+        lastSave = { name, turn: loaded.turn };
+      }
+      noteWorld(loaded);
+      offerLastGame();
+      return json(loaded);
+    }
+
+    // The world asked for is the one on the table before it is made: an error
+    // in the making of it is followed by another on those settings.
+    const replaced = method === "POST" && path === "/new" ? [lobby, lastSave, onTable] : null;
+    if (replaced) {
+      games += 1;
+      [lobby, lastSave, onTable] = [parsed, null, { seed: parsed.seed, turn: 0, played: parsed.spectate === false }];
     }
 
     if (method === "POST" && path === "/pace") {
-      if (typeof parsed.ms === "number") pace = parsed.ms;
+      if (typeof parsed.ms === "number") { pace = parsed.ms; paceNamed = true; }
       if (typeof parsed.between_game_countdown_ms === "number" &&
           FINALE_OPTIONS_MS.has(parsed.between_game_countdown_ms)) {
         // Changed while a result is being held: the new length counts from
@@ -1741,7 +2126,12 @@
     // Playing on sets the engine's pause from its own request, so this clock
     // has to be told, or the resumed world is priced and held as a paused one.
     if (path === "/play-on" && typeof answer?.paused === "boolean") paused = answer.paused;
+    if (replaced && answer && answer.error) [lobby, lastSave, onTable] = replaced;
+    else if (replaced) { anotherGame(); unsavedSince = null; clearTimeout(saveTimer); }
+    const before = onTable;
     noteWorld(answer);
+    if (method === "POST") saveWhenQuiet(path, parsed, before, answer);
+    offerLastGame();
     report.requests++;
     if (answer && typeof answer.turn === "number") {
       report.lastTurn = answer.turn;
@@ -1875,6 +2265,8 @@
     }
 
     if (!ENGINE_ROUTES.has(path)) return networkFetch(input, options);
+    if (takingOver) return takingOver.then(() => window.fetch(input, options));
+    if (overForGood) return sleep(5000).then(() => json({ error: report.stopped.error }));
 
     const method = (options_.method || (input && input.method) || "GET").toUpperCase();
     // The engine is given the request target rather than the URL: several
@@ -1902,7 +2294,11 @@
       }
       return serve(method, relative, options_.body || "");
     };
-    const failed = (error) => json({ error: String(error.message || error) });
+    const failed = (error) => {
+      const refused = json({ error: String(error.message || error) });
+      if (!error.stopped || !takingOver || !GIVES_A_WORLD.has(path)) return refused;
+      return takingOver.then((came) => came ? window.fetch("/state") : refused);
+    };
     // The request is with the engine when this returns, as a request to a
     // server is on its way when `fetch` returns. Handing it over in a
     // `then` left it behind whatever the caller did next in the same task:
@@ -1981,10 +2377,27 @@
       background: rgba(7, 17, 15, 0.9); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);
       pointer-events: none; animation: civvis-engine-note-in 300ms ease both;
     }
+    .civvis-note-card {
+      position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 99998;
+      transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(460px, calc(100vw - 32px));
+      padding: 16px 20px; border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 14px;
+      background: rgba(7, 17, 15, 0.96); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55); color: #e6ece9;
+      font: 14px/1.45 system-ui, sans-serif; animation: civvis-engine-note-in 300ms ease both;
+    }
+    .civvis-note-card b { color: #d7b66a; font-size: 16px; }
+    .civvis-note-card p { margin: 4px 0 12px; }
+    .civvis-note-card div { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .civvis-note-card button {
+      min-height: 44px; padding: 0 16px; border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 8px;
+      background: #13231f; color: #e6ece9; font: inherit; font-weight: 600; cursor: pointer;
+    }
+    .civvis-note-card button:hover { background: #1d352f; }
+    .civvis-note-card button:disabled { opacity: 0.6; cursor: default; }
+    .civvis-note-card a { color: #d7b66a; }
     @keyframes civvis-engine-note-in { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
       #civvis-beta-loading, .civvis-engine-bar > div { transition: none; }
-      #civvis-engine-note { animation: none; }
+      #civvis-engine-note, .civvis-note-card { animation: none; }
     }
   `;
   const LOADING_NOTICE_DELAY_MS = 350;
@@ -2090,6 +2503,10 @@
   function engineWords() {
     const load = engineWanted ? engineRest : engineLoad;
     if (!load) return "";
+    // Lockdown Mode on an iPhone, iPad or Mac switches it off, and so do some
+    // strict settings elsewhere: no reload brings that back.
+    if (load.failed && typeof WebAssembly === "undefined")
+      return "This browser has WebAssembly switched off, and the game needs it. If Lockdown Mode is on, turn it off for this website";
     if (load.failed) return "The game engine could not load. Reload the page to try again";
     if (load.retrying) return /stopped/.test(load.why || "")
       ? "The download stalled · trying again"

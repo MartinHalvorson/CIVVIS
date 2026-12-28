@@ -259,7 +259,7 @@ fn two_distinct_luxuries_outweigh_one_bargain_but_duplicate_plots_do_not() {
 #[test]
 fn unknown_civics_and_foreign_unique_improvements_are_not_unlock_promises() {
     let (mut g, _, _) = board();
-    Arc::make_mut(&mut g.rules)
+    g.edit_rules()
         .improvements
         .get_mut("plantation")
         .unwrap()
@@ -270,7 +270,7 @@ fn unknown_civics_and_foreign_unique_improvements_are_not_unlock_promises() {
         candidate().unconnected_luxury_tech(&g, 0),
         Some("irrigation")
     );
-    Arc::make_mut(&mut g.rules)
+    g.edit_rules()
         .improvements
         .get_mut("plantation")
         .unwrap()

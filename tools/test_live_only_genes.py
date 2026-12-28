@@ -67,6 +67,14 @@ class HowItIsRead(unittest.TestCase):
         browser = "#[wasm_bindgen]\n" + "pub fn shown() {\n    ai.a_gene_enabled();\n}\n"
         self.assertFalse(found({**game, "src/wasm.rs": browser}), "the browser calls it")
 
+    def test_a_file_for_bench_seats_that_play_as_live_ones_is_no_reader(self):
+        reader = "fn vote(ai: &AdvancedAi) {\n    if ai.a_gene {}\n}\nstatic ON: bool = AI.a_gene;\n"
+        for path in live.PLAYS_AS_LIVE:
+            self.assertTrue(found({path: reader}))
+            text = (live.ROOT / path).read_text(encoding="utf-8")
+            self.assertIn("if !self.keeps_its_assignment", text, f"{path} must turn every other seat away")
+        self.assertFalse(found({"src/ai/advanced/diplomacy.rs": reader}))
+
     def test_what_the_reading_cannot_follow_counts_as_read(self):
         self.assertFalse(found({"src/ai/advanced/a.rs": "static ON: bool = AI.a_gene;\n"}), "outside a function")
         for body in ("self.a_gene = true;\n        self.enable_b();", "self.set(Flag::A);"):

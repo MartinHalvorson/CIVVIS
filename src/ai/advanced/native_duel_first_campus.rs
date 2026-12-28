@@ -138,7 +138,7 @@ impl AdvancedAi {
             && city.pop >= 3
             && plan.threatened_city != Some(cid)
             && !self.hint_city_in_reach_of_war(g, pid, cid)
-            && !Self::early_settler_raider_near(g, city.pos)
+            && !Self::early_settler_raider_near(g, pid, city.pos)
             && Self::capital_watch_seen(
                 g,
                 pid,

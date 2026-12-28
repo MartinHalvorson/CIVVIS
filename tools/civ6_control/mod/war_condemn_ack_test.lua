@@ -72,7 +72,8 @@ for _, owner in ipairs({ 1, 3 }) do
 end
 PlayerManager = { GetAliveMajorIDs = function() return { 0, 1, 3 } end,
 	GetAliveIDs = function() return { 0, 1, 3 } end }
-PlayersVisibility = { [PID] = { IsVisible = function() return host.visible end } }
+PlayersVisibility = { [PID] = { IsVisible = function() return host.visible end,
+	IsUnitVisible = function() return not host.undetected end } }
 Game = { GetLocalPlayer = function() return PID end,
 	GetCurrentGameTurn = function() return turn end,
 	GetWorldCongress = function()
@@ -335,6 +336,9 @@ host.enemy_reads = 0
 check("invisible plot cannot create dependency", queue.condemnWarPending(player, PID, condemn, turn), nil)
 check("invisible plot never enumerates enemies", host.enemy_reads, 0)
 host.visible = true
+host.undetected = true
+check("a hidden religious unit creates no dependency", queue.condemnWarPending(player, PID, condemn, turn), nil)
+host.undetected = nil
 host.units[key(3, TARGET)].kind = "UNIT_WARRIOR"
 check("military target cannot create dependency", queue.condemnWarPending(player, PID, condemn, turn), nil)
 host.units[key(3, TARGET)].kind = "UNIT_MISSIONARY"
@@ -400,6 +404,15 @@ check("a strike on the new enemy's soldier waits", #host.ops, 0)
 host.wars[3] = true
 drain()
 check("and lands once the war is on", #host.ops, 1)
+
+reset()
+host.units[key(3, TARGET)] = nil
+put(3, SOLDIER, "UNIT_WARRIOR", 5, 19)
+applyOne(player, PID, war, turn)
+host.undetected = true
+check("an undetected defender creates no war dependency",
+	queue.strikeWarPending(player, PID, row(ACTOR, "ATTACK", 5, 19), turn), nil)
+host.undetected = nil
 
 -- What does not depend on the new war runs at once, as before.
 reset()

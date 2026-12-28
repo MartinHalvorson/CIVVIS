@@ -78,7 +78,7 @@ impl AdvancedAi {
             && g.cities.get(&cid).is_some_and(|city| {
                 city.owner == pid
                     && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)
-                    && !Self::early_settler_raider_near(g, city.pos)
+                    && !Self::early_settler_raider_near(g, pid, city.pos)
             })
             && !g.at_war_with_a_major(pid)
     }
@@ -147,10 +147,14 @@ impl AdvancedAi {
         campus: &Item,
         turns: f64,
     ) -> bool {
+        let Some(head) = g.cities[&cid].queue.first() else {
+            return false;
+        };
         self.first_campus_before_the_settler_safe(g, pid, cid, plan)
             && matches!(campus, Item::District { district, .. }
                 if g.district_family(*district) == "campus")
-            && matches!(g.cities[&cid].queue.first(), Some(Item::Unit { unit }) if *unit == "settler")
+            && matches!(head, Item::Unit { unit } if *unit == "settler")
+            && !(self.plays_planning_rules() && self.near_done_head_holds(g, pid, cid, plan, head))
             && (self.science_seat_resumes_the_first_campus(g, pid, cid, campus)
                 || (turns.is_finite()
                     && turns > 0.0

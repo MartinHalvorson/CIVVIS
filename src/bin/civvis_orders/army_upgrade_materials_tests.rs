@@ -271,6 +271,7 @@ fn the_production_decider_reserves_cash_after_earlier_purchases() {
         &snapshot,
         &state,
         DecisionArm {
+            roster_plan: false,
             war_from_plan: false,
             forced_on: &["army-upgrade-materials"],
             withheld: &[],

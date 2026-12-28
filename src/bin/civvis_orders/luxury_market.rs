@@ -188,7 +188,7 @@ fn strategic_sale(
                 wdistance(
                     offset_to_axial(theirs.x, theirs.y),
                     offset_to_axial(ours.x, ours.y),
-                    width,
+                    state.seat.lap(width),
                 ) >= STRATEGIC_BUYER_TILES
             })
         })
@@ -503,6 +503,13 @@ mod tests {
             None,
             "seven tiles away across the edge of the map"
         );
+        state.seat.walled = true;
+        assert_eq!(
+            offer(&state, &[], &iron, 74).unwrap().0,
+            4,
+            "and far away where the map ends at that edge"
+        );
+        state.seat.walled = false;
         state.rivals[2].cities.clear();
         assert_eq!(offer(&state, &[], &iron, 80).unwrap().0, 4, "not yet found");
         state.rivals[2].at_war = true;

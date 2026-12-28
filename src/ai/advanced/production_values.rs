@@ -259,7 +259,10 @@ impl AdvancedAi {
                         0.0
                     })
                     * STRATEGIC_WONDER_FREE_UNIT;
-                direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
+                // Without a religion Kotoku-in brings no Monks.
+                if g.faith_of_new_monks(pid, g.cities[&cid].pos).is_some() {
+                    direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
+                }
                 direct += effect("guru_purchase_discount_pct") / 100.0 * STRATEGIC_WONDER_FREE_UNIT;
                 // A religion the agent does not have is a religious victory it
                 // cannot start, so Stonehenge's Prophet is priced in the same
@@ -448,7 +451,7 @@ impl AdvancedAi {
         let mut value = self.yield_value(ongoing, plan.strategy) * horizon * 4.0
             + self.science_drive_production_bonus(g, pid, cid, &item);
 
-        let gpp_awards = g.project_completion_gpp_awards(pid, cid, project);
+        let gpp_awards = g.project_completion_gpp_awards(pid, project);
         let great_person_lane = self.great_person_lane(g, pid, plan);
         let repeatable_gpp_project = spec.repeatable && !spec.completion_gpp.is_empty();
         let named_race_exception = Self::early_project_race_exception(g, pid, &gpp_awards);
@@ -640,11 +643,21 @@ impl AdvancedAi {
         // immediate host payoff must remain outside the normal "build the
         // Library first" cap: a competition that ends before the building is
         // complete cannot be resumed later.
+        let skip_host_competition = self.plays_planning_rules()
+            && (plan.strategy == GrandStrategy::Recovery
+                || plan.threatened_city == Some(cid)
+                || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4));
         value
-            + host_competition_gpp_scores
-                .into_iter()
-                .map(|(kind, score)| self.host_competition_score_value(g, pid, kind, score, turns))
-                .sum::<f64>()
+            + if skip_host_competition {
+                0.0
+            } else {
+                host_competition_gpp_scores
+                    .into_iter()
+                    .map(|(kind, score)| {
+                        self.host_competition_score_value(g, pid, kind, score, turns)
+                    })
+                    .sum::<f64>()
+            }
     }
 
     /// What Bread and Circuses is worth to `city`: the loyalty it saves there.
@@ -738,7 +751,7 @@ impl AdvancedAi {
     /// `min_power` (skipping recon units and formations). Prefers ranged
     /// defenders slightly (+3 tiebreak) since garrisoned shooters strike
     /// besiegers without taking counter-damage.
-    fn best_affordable_emergency_land_buy(
+    pub(super) fn best_affordable_emergency_land_buy(
         g: &Game,
         purchases: &[Action],
         city_id: u32,
@@ -764,6 +777,7 @@ impl AdvancedAi {
                 if spec.class != "military"
                     || !matches!(spec.domain.as_deref(), None | Some("land"))
                     || spec.promotion_class == "recon"
+                    || (spec.siege && !g.host_observed.is_empty())
                 {
                     return None;
                 }
@@ -791,7 +805,7 @@ impl AdvancedAi {
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return false;
         }
-        let emergency_fallback = self.victory_planning;
+        let emergency_fallback = self.plays_planning_rules();
 
         // One emergency-purchase option: the sort key (see the push below),
         // the city that would buy it, its name, and the item itself.
@@ -955,6 +969,7 @@ impl AdvancedAi {
             if desired == 0 || counts.air_defense >= desired {
                 return -10_000.0;
             }
+            let can_train = g.can_train(pid, cid);
             let best_available = g
                 .rules
                 .units
@@ -962,7 +977,7 @@ impl AdvancedAi {
                 .filter(|(name, candidate)| {
                     candidate.class == "support"
                         && candidate.anti_air_strength > 0.0
-                        && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+                        && can_train(**name)
                 })
                 .map(|(_, candidate)| candidate.anti_air_strength)
                 .fold(0.0_f64, f64::max);
@@ -1288,7 +1303,7 @@ impl AdvancedAi {
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return None;
         }
-        let multi_bleed = self.victory_planning;
+        let multi_bleed = self.plays_planning_rules();
         // The plan names only one threatened city. A second exposed city
         // still needs lead time when a stronger visible attacker approaches.
         // Reuse the wall-research warning and keep the existing one-queue
@@ -1407,6 +1422,13 @@ impl AdvancedAi {
                 .then(|| self.paused_district_finish_item(g, pid, city))
                 .flatten()
                 .map(|(item, _, _)| item);
+            if self.plays_planning_rules()
+                && paused_finish
+                    .as_ref()
+                    .is_some_and(|paused| committed.as_ref() != Some(paused))
+            {
+                continue;
+            }
             let finish_sortie = total_damage == 0
                 && committed.as_ref().is_some_and(|head| {
                     self.capital_sortie_holds_the_queue(g, pid, city, head, &defence)
@@ -1456,7 +1478,8 @@ impl AdvancedAi {
                 continue;
             }
 
-            let defence = counter.unwrap_or(defence);
+            let defence =
+                self.fuel_safe_emergency_defender(g, pid, city, counter.unwrap_or(defence));
             let city_hp_damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
             if multi_bleed && active_major_war && city_hp_damage >= 20 {
                 bleeding_rescues.push((total_damage, city, committed.clone(), defence.clone()));
@@ -2183,7 +2206,7 @@ impl AdvancedAi {
                             && is_amenity_district_family(g.district_family(*district))
                             && may_open_complex(cid, g.district_family(*district)) =>
                     {
-                        (0, shortfall, g.district_amenity(district, *pos))
+                        (0, shortfall, g.district_amenity(*district, *pos))
                     }
                     _ => continue,
                 };

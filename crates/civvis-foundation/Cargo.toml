@@ -5,6 +5,10 @@ edition = "2021"
 description = "CIVVIS foundation primitives: spherical and hex geometry, deterministic RNG, fractals, interned names, deterministic maps, and reasoning journal"
 license = "MIT"
 
+[features]
+# The planner inside the game runs as Lua: hash with `residues`.
+embedded-orders = []
+
 [dependencies]
 libm = "0.2"
 serde = { version = "1", features = ["derive"] }

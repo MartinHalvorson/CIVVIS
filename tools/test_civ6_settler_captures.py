@@ -7,6 +7,7 @@ here reads this machine's real run directories, ledger, or halt files.
 
 from __future__ import annotations
 
+import gzip
 import io
 import json
 import sys
@@ -485,6 +486,246 @@ class LadderRowTest(unittest.TestCase):
         self.assertEqual(record["last_turn"], 12)
         self.assertIsNone(record["settlers_captured"])
         self.assertIn("synthetic detector failure", out.getvalue())
+
+
+def as_the_ledger_keeps_it(run: Path) -> Path:
+    """The run with its log gzipped, as `live_ledger.py pull` copies a game."""
+    plain = run / "events.jsonl"
+    with gzip.open(run / "events.jsonl.gz", "wt") as handle:
+        handle.write(plain.read_text())
+    plain.unlink()
+    return run
+
+
+def on_the_board(uid, turns, x=5, y=5):
+    return [state(t, [unit(uid, "UNIT_SETTLER", x, y)]) for t in turns]
+
+
+FOUNDER, QUICK, IN_THE_CITY, RAIDED, GONE, WAITING = 65536, 2, 3, 4, 5, 6
+
+
+def a_game_of_six_settlers(defeat_turn=None):
+    """The founder and five Settlers, one of each fate."""
+    events = on_the_board(FOUNDER, [1]) + [
+        {"kind": "found", "turn": 1, "unit": FOUNDER, "x": 5, "y": 5},
+        {"kind": "unit_lost", "turn": 1, "unit": FOUNDER, "unit_kind": "UNIT_SETTLER"},
+    ]
+    events += on_the_board(QUICK, range(20, 27)) + [
+        {"kind": "found", "turn": 26, "unit": QUICK, "x": 9, "y": 5},
+        {"kind": "unit_lost", "turn": 26, "unit": QUICK, "unit_kind": "UNIT_SETTLER"},
+    ]
+    events += on_the_board(IN_THE_CITY, range(30, 42)) + [
+        {"kind": "city_lost", "turn": 41, "city": 131073, "name": "Byblos"},
+        {"kind": "unit_captured", "turn": 41, "unit": IN_THE_CITY, "unit_kind": "UNIT_SETTLER",
+         "owner": 0, "captor": 3, "captor_is_barbarian": False},
+        {"kind": "unit_lost", "turn": 41, "unit": IN_THE_CITY, "unit_kind": "UNIT_SETTLER"},
+    ]
+    events += on_the_board(RAIDED, range(50, 54)) + [
+        {"kind": "unit_captured", "turn": 53, "unit": RAIDED, "unit_kind": "UNIT_SETTLER",
+         "owner": 0, "captor": 63, "captor_is_barbarian": True},
+        {"kind": "unit_lost", "turn": 53, "unit": RAIDED, "unit_kind": "UNIT_SETTLER"},
+    ]
+    events += on_the_board(GONE, range(60, 65)) + [
+        {"kind": "unit_lost", "turn": 64, "unit": GONE, "unit_kind": "UNIT_SETTLER"},
+    ]
+    if defeat_turn is not None:
+        events.append({"kind": "defeat", "turn": defeat_turn, "player": 0, "local_player": 0,
+                       "ours": True})
+    events += on_the_board(WAITING, range(70, 81))
+    return events
+
+
+class LedgerLogTest(unittest.TestCase):
+    """A game as the ledger keeps it reads as the same game."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def events(self):
+        return settler_walk((8, 9, 10), 5, 5) + [
+            {"kind": "unit_captured", "turn": 10, "unit": SETTLER, "unit_kind": "UNIT_SETTLER",
+             "owner": 0, "captor": 63, "captor_is_barbarian": True},
+            {"kind": "unit_lost", "turn": 10, "unit": SETTLER, "unit_kind": "UNIT_SETTLER"},
+        ]
+
+    def test_a_gzipped_log_gives_the_same_captures_as_the_plain_one(self):
+        plain = make_run(self.root, "civvis-plain", self.events())
+        packed = as_the_ledger_keeps_it(make_run(self.root, "civvis-packed", self.events()))
+        self.assertFalse((packed / "events.jsonl").exists())
+        want = captures.detect_captures(plain)
+        got = captures.detect_captures(packed)
+        self.assertEqual(len(want), 1)
+        for found in (want, got):
+            for capture in found:
+                capture.pop("run", None)
+        self.assertEqual(got, want)
+
+    def test_the_census_and_the_cli_read_a_gzipped_run(self):
+        as_the_ledger_keeps_it(make_run(self.root, "civvis-packed", self.events()))
+        rows = captures.census(self.root)
+        self.assertEqual([(r["run"], r["captures"]) for r in rows], [("civvis-packed", 1)])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(captures.main([str(self.root / "civvis-packed"), "--json"]), 0)
+        self.assertEqual(len(json.loads(out.getvalue())), 1)
+
+    def test_a_cut_off_gzipped_log_is_a_run_without_captures_not_a_crash(self):
+        run = as_the_ledger_keeps_it(make_run(self.root, "civvis-cut", self.events()))
+        packed = run / "events.jsonl.gz"
+        packed.write_bytes(packed.read_bytes()[:20])
+        self.assertEqual(captures.detect_captures(run), [])
+        self.assertEqual(captures.settler_fates(run), [])
+
+
+class SettlerFatesTest(unittest.TestCase):
+    """What became of every Settler after the founder."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def fates(self, name="civvis-six", **kwargs):
+        run = make_run(self.root, name, a_game_of_six_settlers(**kwargs))
+        return {fate["unit"]: fate for fate in captures.settler_fates(run)}
+
+    def test_each_settler_has_its_fate_and_its_turns_on_the_board(self):
+        fates = self.fates()
+        self.assertNotIn(FOUNDER, fates)
+        self.assertEqual({uid: (f["fate"], f["first_seen"], f["end"], f["turns"])
+                          for uid, f in fates.items()}, {
+            QUICK: ("founded", 20, 26, 6),
+            IN_THE_CITY: ("taken by a rival", 30, 41, 11),
+            RAIDED: ("taken by barbarians", 50, 53, 3),
+            GONE: ("lost", 60, 64, 4),
+            WAITING: ("never founded", 70, 80, 10),
+        })
+
+    def test_a_settler_taken_as_a_city_falls_stood_in_that_city(self):
+        fates = self.fates()
+        self.assertTrue(fates[IN_THE_CITY]["with_city"])
+        self.assertFalse(fates[RAIDED]["with_city"])
+        self.assertFalse(fates[QUICK]["with_city"])
+
+    def test_a_settler_gone_with_the_empire_was_never_founded_not_lost(self):
+        fates = self.fates(name="civvis-our-end", defeat_turn=64)
+        self.assertEqual(fates[GONE]["fate"], "never founded")
+        self.assertEqual(fates[IN_THE_CITY]["fate"], "taken by a rival")
+
+    def test_the_same_game_gzipped_has_the_same_fates(self):
+        plain = self.fates()
+        packed = as_the_ledger_keeps_it(
+            make_run(self.root, "civvis-packed", a_game_of_six_settlers()))
+        got = {fate["unit"]: fate["fate"] for fate in captures.settler_fates(packed)}
+        self.assertEqual(got, {uid: fate["fate"] for uid, fate in plain.items()})
+
+    def test_the_table_counts_every_fate_and_names_the_longest_wait(self):
+        run = make_run(self.root, "civvis-six", a_game_of_six_settlers())
+        table = captures.format_fates(captures.settler_fates(run))
+        self.assertIn("| founded | 1 | 20% | 6 / 6 / 6 / 6 |", table)
+        self.assertIn("| taken by a rival (1 with the city it stood in) | 1 | 20% |", table)
+        self.assertIn("| taken by barbarians | 1 | 20% | 3 / 3 / 3 / 3 |", table)
+        self.assertIn("| lost | 1 | 20% |", table)
+        self.assertIn("| never founded | 1 | 20% | 10 / 10 / 10 / 10 |", table)
+        self.assertIn("| **total** | **5** | | 1 runs |", table)
+        self.assertIn("4 of 5 Settlers built no city.", table)
+        self.assertIn(
+            f"- civvis-six unit {IN_THE_CITY}: taken by a rival at turn 41 after 11 turns", table)
+
+    def test_a_run_with_no_later_settler_has_an_empty_table(self):
+        run = make_run(self.root, "civvis-founder", on_the_board(FOUNDER, [1]) + [
+            {"kind": "found", "turn": 1, "unit": FOUNDER, "x": 5, "y": 5}])
+        self.assertEqual(captures.settler_fates(run), [])
+        self.assertIn("| **total** | **0** | | 0 runs |", captures.format_fates([]))
+
+    def test_the_cli_prints_the_fates_of_one_run_or_of_all(self):
+        make_run(self.root, "civvis-six", a_game_of_six_settlers())
+        as_the_ledger_keeps_it(make_run(self.root, "civvis-t12-packed", a_game_of_six_settlers()))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(captures.main([str(self.root / "civvis-six"), "--fates"]), 0)
+        self.assertIn("| **total** | **5** | | 1 runs |", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(captures.main(["--all", str(self.root), "--fates"]), 0)
+        self.assertIn("| **total** | **10** | | 2 runs |", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(captures.main(["--all", str(self.root), "--fates", "--json",
+                                            "--match", "civvis-t12-*"]), 0)
+        rows = json.loads(out.getvalue())
+        self.assertEqual(sorted({row["run"] for row in rows}), ["civvis-t12-packed"])
+        self.assertEqual(len(rows), 5)
+
+
+class SimulatedRowsTest(unittest.TestCase):
+    """The same table from the `settler_fates` column of gene-screen rows."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        column = {"founded": [3, 6, 12], "taken_by_rivals": [24, 30], "taken_with_city": 1,
+                  "taken_by_barbarians": [8], "lost": [], "never_founded": [40]}
+        rows = [
+            {"kind": "header", "rivals": "firaxis-faithful"},
+            {"kind": "rival", "seat": 0, "seed": 7, "settler_fates": {"founded": [1, 1, 1]}},
+            {"kind": "game", "seat": 5, "seed": 7, "settler_fates": column},
+            {"kind": "game", "seat": 5, "seed": 8, "settler_fates": {"founded": []}},
+            # A row from before the column existed is not a game with no Settlers.
+            {"kind": "game", "seat": 5, "seed": 9},
+        ]
+        self.rows = self.root / "batch.jsonl"
+        self.rows.write_text("".join(json.dumps(row) + "\n" for row in rows) + "not json\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_measured_seats_rows_give_one_record_a_settler(self):
+        fates, rows = captures.row_fates([self.rows])
+        self.assertEqual(rows, 2)
+        self.assertEqual(len(fates), 7)
+        self.assertEqual({fate["run"] for fate in fates}, {"batch.jsonl:7"})
+        by_fate = {}
+        for fate in fates:
+            by_fate.setdefault(fate["fate"], []).append(fate["turns"])
+        self.assertEqual(by_fate, {"founded": [3, 6, 12], "taken by a rival": [24, 30],
+                                   "taken by barbarians": [8], "never founded": [40]})
+        self.assertEqual(sum(1 for fate in fates if fate["with_city"]), 1)
+
+    def test_the_table_counts_the_rows_read_and_lists_no_unit(self):
+        fates, rows = captures.row_fates([self.rows])
+        table = captures.format_fates(fates, runs=rows, of="rows")
+        self.assertIn("| founded | 3 | 43% | 3 / 6 / 12 / 12 |", table)
+        self.assertIn("| taken by a rival (1 with the city it stood in) | 2 | 29% |", table)
+        self.assertIn("| **total** | **7** | | 2 rows |", table)
+        self.assertIn("4 of 7 Settlers built no city.", table)
+        self.assertNotIn(" unit ", table)
+
+    def test_a_gzipped_row_file_reads_the_same(self):
+        packed = self.root / "batch.jsonl.gz"
+        with gzip.open(packed, "wt") as handle:
+            handle.write(self.rows.read_text())
+        plain, _ = captures.row_fates([self.rows])
+        got, rows = captures.row_fates([packed])
+        self.assertEqual(rows, 2)
+        self.assertEqual([(f["fate"], f["turns"]) for f in got],
+                         [(f["fate"], f["turns"]) for f in plain])
+
+    def test_the_cli_prints_the_table_or_json_for_row_files(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(captures.main(["--rows", str(self.rows), str(self.rows)]), 0)
+        self.assertIn("| **total** | **14** | | 4 rows |", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(captures.main(["--rows", str(self.rows), "--json"]), 0)
+        self.assertEqual(len(json.loads(out.getvalue())), 7)
 
 
 if __name__ == "__main__":

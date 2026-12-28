@@ -5,7 +5,7 @@ use crate::Pos;
 /// bridge ships for these paths: the move-refusal watch, recorded steps and
 /// the whole-turn reversal guard.
 fn fixture(gene: bool) -> (AdvancedAi, Game) {
-    let mut g = Game::new_full(2, 28, 18, 41, 30, 0, false);
+    let mut g = Game::new_full(2, 28, 18, 42, 30, 0, false);
     for tile in g.map.tiles.values_mut() {
         tile.terrain = "grassland".into();
         tile.feature = None;

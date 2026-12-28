@@ -103,7 +103,7 @@ local function unitObject(u)
 		GetReligiousHealCharges = function() return u.heals end,
 		GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
-		GetFormationUnitCount = function() return 1 end,
+		GetFormationUnitCount = function() return u.formed or 1 end,
 		GetAttacksRemaining = function() return u.attacks or 1 end,
 		IsEmbarked = function() return u.embarked == true end,
 		GetActivityType = function() return u.activity end,
@@ -127,7 +127,7 @@ UnitManager = {
 		local u = host.units[unit.GetID()]
 		host.ops[#host.ops + 1] = { id = u.id, op = hash,
 			x = params and params.x or nil, y = params and params.y or nil }
-		if hash == "UNITOPERATION_MOVE_TO" then
+		if hash == "UNITOPERATION_MOVE_TO" or hash == "UNITOPERATION_REBASE" then
 			-- Asynchronous, like the host: the unit arrives only when the
 			-- test says so (`host.arrive`), unless the walk was priced dead.
 			u.pendingX, u.pendingY = params.x, params.y
@@ -277,6 +277,346 @@ local function reset()
 	host.governor_requests, host.cities = {}, {}
 	host.allow_cancel, host.defer_cancel = false, false
 	queue.reset(7)
+end
+
+-- single-20261225T165520Z-p2, turn 88 frame 0. The Pike's strike record
+-- named (49,10) as the first of two steps to a city at 200/200 damage.
+-- The Musketman occupied that step on its way to attack (48,9). The Pike
+-- actually went to (50,12), then back to (49,11), leaving its attack unused.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	local before = {}
+	for _, key in ipairs({"SoloSeat", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}) do
+		before[key] = rawget(config, key)
+	end
+	local oldSolo, oldUnits, oldWar = rawget(_G, "CivvisSolo"), GameInfo.Units, player.GetDiplomacy
+	local oldLayer = rawget(_G, "Units")
+	local oldPath, oldRequest = UnitManager.GetMoveToPathEx, UnitManager.RequestOperation
+	local oldPlot, oldIndex, oldDist = Map.GetPlot, Map.GetPlotIndex, Map.GetPlotDistance
+	local oldByIndex, oldEnd, oldVisibility = Map.GetPlotByIndex, UI.HasSentTurnComplete, rawget(PlayersVisibility, PID)
+	local lead, pike, other = 14024775, 11534354, 13172806
+	local mode, conflict
+	local function index(x, y) return y * 100 + x end
+	Map.GetPlotIndex = index
+	Map.GetPlotByIndex = function(i)
+		return { GetX = function() return i % 100 end, GetY = function() return math.floor(i / 100) end }
+	end
+	Map.GetPlotDistance = function(x, y, a, b)
+		local dq = a - math.floor(b / 2) - x + math.floor(y / 2)
+		return math.max(math.abs(dq), math.abs(b - y), math.abs(dq + b - y))
+	end
+	Map.GetPlot = function(x, y)
+		return {
+			IsCity = function() return x == 48 and y == 10 and mode ~= "field" end,
+			GetOwner = function() return mode == "captured" and PID or 1 end,
+		}
+	end
+	Units = { GetUnitsInPlotLayerID = function(x, y)
+		if mode == "unreadable" then return nil end
+		if mode == "occupied" then return {{ GetOwner = function() return PID end }} end
+		return {}
+	end }
+	player.GetDiplomacy = function() return { IsAtWarWith = function(_, owner) return owner == 1 and mode ~= "peace" end } end
+	CivvisSolo = { seat = PID, person = function() return mode == "human" and PID or 2 end, open = function() return true end }
+	UI.HasSentTurnComplete = function() return mode == "closed" end
+	PlayersVisibility[PID] = { IsVisible = function() return mode ~= "fog" end }
+	GameInfo.Units = {}
+	for _, kind in ipairs({"UNIT_MUSKETMAN", "UNIT_PIKE_AND_SHOT", "UNIT_COURSER"}) do
+		GameInfo.Units[kind] = { UnitType = kind, Domain = "DOMAIN_LAND", Combat = 55, FormationClass = "FORMATION_CLASS_LAND_COMBAT" }
+	end
+	UnitManager.GetMoveToPathEx = function(unit, dest)
+		local from = index(unit:GetX(), unit:GetY())
+		if unit:GetID() == pike and dest == 1048 then
+			if mode == "unknown" then return nil end
+			return { plots = { mode == "stale" and 1148 or from, mode == "different" and 1148 or 1049, dest },
+				turns = { 0, 1, mode == "later" and 2 or 1 } }
+		end
+		return { plots = { from, dest }, turns = { 0, 1 } }
+	end
+	UnitManager.RequestOperation = function(unit, hash, params)
+		oldRequest(unit, hash, params)
+		if unit:GetID() == pike and host.units[lead].y ~= 9 then
+			conflict = true
+			host.units[pike].pendingX, host.units[pike].pendingY = 50, 12
+		end
+	end
+	local function begin(case)
+		reset(); LOG = {}; mode, conflict = case, false
+		rawset(config, "SoloSeat", case ~= "ordinary")
+		rawset(config, "CivvisDecides", true)
+		rawset(config, "OrderQueueGraceTicks", 5)
+		rawset(config, "Hotseat", true) -- install.solo_seat_config enables both flags.
+		host.units[lead] = { id = lead, kind = "UNIT_MUSKETMAN", x = 50, y = 11, moves = 3 }
+		host.units[pike] = { id = pike, kind = "UNIT_PIKE_AND_SHOT", x = 49, y = 11, moves = 2 }
+		host.units[other] = { id = other, kind = "UNIT_COURSER", x = 48, y = 11, moves = 5 }
+		local rows = { row(lead, "MOVE_TO", 49, 10), row(lead, "ATTACK", 48, 9),
+			row(pike, "ATTACK", 48, 10), row(other, "MOVE_TO", 48, 12) }
+		if case == "stationary" then table.remove(rows, 2) end
+		if case == "same_city" then rows[2].y = 10 end
+		if case == "already_there" then host.units[lead].x, host.units[lead].y = 49, 10 end
+		if case == "embarked" then host.units[lead].embarked = true end
+		if case == "no_attack" then host.units[pike].attacks = 0 end
+		if case == "refused" then host.refuse[lead] = { UNITOPERATION_MOVE_TO = true } end
+		applyOrders(player, PID, 7, rows)
+		host.arrive(other)
+	end
+	local function drain() queue.drain(player, PID, 7) end
+	begin()
+	check("city approach: no premature diversion to (50,12)", conflict, false)
+	check("city approach: unrelated walk proceeds immediately", host.ops[2] and host.ops[2].id, other)
+	check("city approach: identifies earlier mover", field(lastEvent("queue_city_approach_wait"), "ahead"), lead)
+	drain()
+	check("city approach: a still empty tile is reserved", ops(pike), "")
+	host.arrive(lead); drain()
+	check("city approach: peer attacks before the Pike", host.ops[3] and host.ops[3].id, lead)
+	check("city approach: accepted peer attack is not vacancy", ops(pike), "")
+	host.arrive(lead); drain(); drain()
+	check("city approach: original attack sent once", ops(pike), "UNITOPERATION_MOVE_TO")
+	check("city approach: correct target x", host.units[pike].pendingX, 48)
+	check("city approach: correct target y", host.units[pike].pendingY, 10)
+	check("city approach: no remaining orders", queue.pendingCount(), 0)
+	check("city approach: both queued requests issued", field(lastEvent("orders_queue"), "strikes_landed"), 2)
+	for _, case in ipairs({"stationary", "refused", "unknown", "stale", "different", "later", "field",
+			"peace", "human", "closed", "ordinary", "fog", "same_city", "already_there", "embarked", "no_attack"}) do
+		begin(case)
+		check("city approach: no new wait for " .. case, queue.pending[pike], nil)
+	end
+	for _, case in ipairs({"stuck", "occupied", "unreadable", "peace", "fog", "human", "closed", "captured",
+			"different", "illegal", "peer_refusal", "missing"}) do
+		begin()
+		if case == "peer_refusal" then host.refuse[lead] = { UNITOPERATION_MOVE_TO = true } end
+		host.arrive(lead); drain()
+		mode = case
+		if case ~= "stuck" then host.arrive(lead) end
+		if case == "missing" then host.units[lead].gone = true end
+		if case == "illegal" then host.refuse[pike] = { UNITOPERATION_MOVE_TO = true } end
+		for _ = 1, 5 do drain() end
+		check("city approach: no request after " .. case, ops(pike), "")
+		check("city approach: bounded after " .. case, queue.pendingCount(), 0)
+		check("city approach: refusal counted after " .. case, field(lastEvent("orders_queue"), "refused"), case == "peer_refusal" and 2 or 1)
+		check("city approach: no credit after " .. case, field(lastEvent("orders_queue"), "strikes_landed"), case == "peer_refusal" and 0 or 1)
+	end
+	-- India T52f0. The Knight stopped at (15,12), then attacked a Spearman
+	-- on (15,11). At tick 6 Firaxis reported no_path for the wounded
+	-- Man-at-Arms and dropped its second leg. The very next host_move was
+	-- the Knight's advance. Both escort and ram were still on (14,12) T53.
+	local knight, guard, ram = 1638417, 1245195, 1310732
+	local oldTurn, oldLocal = Game.GetCurrentGameTurn, Game.GetLocalPlayer
+	Game.GetCurrentGameTurn = function() return mode == "next_turn" and 53 or 52 end
+	Game.GetLocalPlayer = function() return mode == "handoff" and 2 or PID end
+	GameInfo.Units.UNIT_KNIGHT = GameInfo.Units.UNIT_COURSER
+	GameInfo.Units.UNIT_MAN_AT_ARMS = GameInfo.Units.UNIT_MUSKETMAN
+	GameInfo.Units.UNIT_BATTERING_RAM = { UnitType = "UNIT_BATTERING_RAM", FormationClass = "FORMATION_CLASS_SUPPORT" }
+	GameInfo.Units.UNIT_SIEGE_TOWER = { UnitType = "UNIT_SIEGE_TOWER", FormationClass = "FORMATION_CLASS_SUPPORT" }
+	local function escort(case)
+		reset(); LOG = {}; mode = case
+		config.SoloSeat = case ~= "ordinary"
+		host.units[knight] = { id = knight, kind = "UNIT_KNIGHT", x = 13, y = 14, moves = 4, damage = 20 }
+		host.units[guard] = { id = guard, kind = "UNIT_MAN_AT_ARMS", x = 14, y = 12, moves = 2, damage = 44, formed = 2 }
+		host.units[ram] = { id = ram, kind = "UNIT_BATTERING_RAM", x = 14, y = 12, moves = 2, formed = 2 }
+		host.units[other] = { id = other, kind = "UNIT_COURSER", x = 10, y = 10, moves = 4 }
+		local rows = {row(knight,"MOVE_TO",15,12), row(knight,"ATTACK",15,11),
+			row(guard,"MOVE_TO",15,12), row(guard,"MOVE_TO",15,13), row(other,"MOVE_TO",10,11)}
+		if case == "refused" then host.refuse[knight] = { UNITOPERATION_MOVE_TO = true }
+		elseif case == "no_attack" then host.units[knight].attacks = 0
+		elseif case == "no_strike" then table.remove(rows, 2)
+		elseif case == "distant" then rows[2].y = 10
+		elseif case == "conflict" then rows[5].x, rows[5].y = 15, 12
+		elseif case == "reserved_end" then rows[5].x, rows[5].y = 15, 13
+		elseif case == "peer_tail" then rows[6] = row(knight,"FORTIFY")
+		elseif case == "own_tail" then rows[6] = row(guard,"FORTIFY")
+		elseif case == "unlinked" then host.units[guard].formed = 1
+		elseif case == "spent_ram" then host.units[ram].moves = 0
+		elseif case == "civilian" then host.units[ram].kind = "UNIT_SETTLER"
+		elseif case == "tower" then host.units[ram].kind = "UNIT_SIEGE_TOWER"
+		elseif case == "partner_busy" then rows[6] = row(ram,"MOVE_TO",14,13)
+		elseif case == "healthy" then host.units[guard].damage = 0
+		elseif case == "not_waypoint" then table.remove(rows, 4)
+		elseif case == "switch" then rows[4].verb = "ATTACK" end
+		applyOrders(player, PID, 52, rows)
+	end
+	local function tick() queue.drain(player, PID, 52) end
+	local function arrive()
+		host.arrive(guard)
+		host.units[ram].x, host.units[ram].y = host.units[guard].x, host.units[guard].y
+	end
+	config.OrderQueueGraceTicks = 30
+	escort()
+	check("T52 escort waits on Knight before it arrives", ops(guard), "")
+	check("T52 another soldier moves immediately", ops(other), "UNITOPERATION_MOVE_TO")
+	host.arrive(other); tick()
+	check("T52 opening vacancy is insufficient", ops(guard), "")
+	host.arrive(knight); tick()
+	check("T52 Knight attacks first", host.units[knight].pendingY, 11)
+	for _ = 3, 6 do tick() end
+	check("T52 accepting an attack does not prove vacancy", ops(guard), "")
+	host.arrive(knight); tick()
+	check("T52 original first step dispatched once", ops(guard), "UNITOPERATION_MOVE_TO")
+	check("T52 first stop", host.units[guard].pendingY, 12)
+	arrive(); tick()
+	check("T52 second step follows arrival", host.units[guard].pendingY, 13)
+	arrive(); tick()
+	check("T52 two original requests only", ops(guard), "UNITOPERATION_MOVE_TO,UNITOPERATION_MOVE_TO")
+	check("T52 no pending work", queue.pendingCount(), 0)
+	check("T52 strike and two queued walks, no duplicate", field(lastEvent("orders_queue"), "applied"), 3)
+	config.OrderQueueGraceTicks = 5
+	escort("tower")
+	check("T52 tower waits on the same crossing", field(lastEvent("queue_escort_approach_wait"), "ahead"), knight)
+	for _, case in ipairs({"human", "closed", "ordinary", "handoff", "next_turn", "fog", "refused",
+			"no_strike", "no_attack", "distant", "conflict", "reserved_end", "peer_tail", "own_tail",
+			"unlinked", "civilian", "spent_ram", "partner_busy", "healthy", "not_waypoint", "switch"}) do
+		escort(case)
+		check("T52 no new delay for " .. case, queue.pending[guard] and queue.pending[guard].departure_wait, nil)
+		check("T52 original request for " .. case, ops(guard), "UNITOPERATION_MOVE_TO")
+	end
+	for _, case in ipairs({"human", "handoff", "next_turn", "closed", "occupied", "fog", "unreadable",
+			"blocked", "still", "wrong", "no_step", "death", "gone", "spent", "changed", "lost_ram", "refuse_strike", "refuse_step"}) do
+		escort(); host.arrive(other)
+		if case == "refuse_strike" then host.refuse[knight] = { UNITOPERATION_MOVE_TO = true } end
+		if case ~= "no_step" then host.arrive(knight) end
+		tick()
+		mode = case
+		if case ~= "still" and case ~= "no_step" then host.arrive(knight) end
+		if case == "death" then host.units[knight].gone = true end
+		if case == "gone" then host.units[guard].gone = true end
+		if case == "lost_ram" then host.units[ram].gone = true end
+		if case == "spent" then host.units[guard].moves = 0 end
+		if case == "wrong" then host.units[knight].x = 16 end
+		if case == "changed" then host.units[guard].y = 13 end
+		if case == "refuse_step" then host.refuse[guard] = { UNITOPERATION_MOVE_TO = true } end
+		local path = UnitManager.GetMoveToPathEx
+		if case == "blocked" then UnitManager.GetMoveToPathEx = function() return nil end end
+		for _ = 1, 7 do tick() end
+		UnitManager.GetMoveToPathEx = path
+		check("T52 no dispatch for " .. case, ops(guard), "")
+		check("T52 no indefinite hold for " .. case, queue.pendingCount(), 0)
+		local skipped = case == "refuse_strike" or case == "no_step"
+		check("T52 no credit after " .. case, field(lastEvent("orders_queue"), "refused"), skipped and 3 or 2)
+	end
+	for _, case in ipairs({"handoff", "occupied", "next_turn", "unlinked", "unlanded"}) do
+		escort(); host.arrive(other); host.arrive(knight); tick(); host.arrive(knight); tick()
+		mode = case
+		if case ~= "unlanded" then arrive() end
+		if case == "unlinked" then host.units[guard].formed = 1 end
+		for _ = 1, 7 do tick() end
+		check("T52 no second leg after " .. case, ops(guard), "UNITOPERATION_MOVE_TO")
+		check("T52 drains after " .. case, queue.pendingCount(), 0)
+	end
+	Game.GetCurrentGameTurn, Game.GetLocalPlayer = oldTurn, oldLocal
+	for _, key in ipairs({"SoloSeat", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}) do rawset(config, key, before[key]) end
+	Units = oldLayer
+	CivvisSolo, GameInfo.Units, player.GetDiplomacy = oldSolo, oldUnits, oldWar
+	UnitManager.GetMoveToPathEx, UnitManager.RequestOperation = oldPath, oldRequest
+	Map.GetPlot, Map.GetPlotIndex, Map.GetPlotDistance = oldPlot, oldIndex, oldDist
+	Map.GetPlotByIndex, UI.HasSentTurnComplete, PlayersVisibility[PID] = oldByIndex, oldEnd, oldVisibility
+	reset()
+end
+
+-- Private Solo Rome, T70 f0. A wounded Warrior swaps with the carrier
+-- and a new Siege Tower walks onto the carrier's future tile. Firaxis
+-- refused the link before either arrival. Both were there next turn.
+do
+	local cfg
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then cfg = value; break end
+	end
+	local keys, saved = {"SoloSeat", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}, {}
+	for _, key in ipairs(keys) do saved[key] = rawget(cfg, key) end
+	local oldSolo, oldEnd = rawget(_G, "CivvisSolo"), UI.HasSentTurnComplete
+	local oldCommand, params = UnitManager.CanStartCommand, UnitCommandTypes
+	UnitCommandTypes = { PARAM_UNIT_PLAYER = "player", PARAM_UNIT_ID = "unit" }
+	local carrier, hurt, tower, other = 131073, 589830, 2752521, 1966083
+	local mode, asks
+	CivvisSolo = { seat = PID, person = function() return mode == "human" and PID or 2 end,
+		open = function() return mode ~= "handoff" end }
+	UI.HasSentTurnComplete = function() return false end
+	UnitManager.CanStartCommand = function(unit, hash, args)
+		if hash ~= "UNITCOMMAND_ENTER_FORMATION" then return oldCommand(unit, hash) end
+		asks = asks + 1
+		local target = host.units[args.unit]
+		return mode ~= "denied" and args.player == PID and args.unit == tower and unit:GetID() == carrier
+			and unit:GetX() == target.x and unit:GetY() == target.y
+	end
+	local function start(case)
+		reset()
+		mode, asks, LOG = case, 0, {}
+		rawset(cfg, "SoloSeat", case ~= "ordinary")
+		rawset(cfg, "CivvisDecides", true)
+		rawset(cfg, "Hotseat", true)
+		rawset(cfg, "OrderQueueGraceTicks", 4)
+		host.units[carrier] = { id = carrier, kind = "UNIT_WARRIOR", x = 16, y = 11, moves = 2 }
+		host.units[hurt] = { id = hurt, kind = "UNIT_WARRIOR", x = 17, y = 10, moves = 2, damage = 56 }
+		host.units[tower] = { id = tower, kind = "UNIT_SIEGE_TOWER", x = 15, y = 10, moves = 2 }
+		host.units[other] = { id = other, kind = "UNIT_WARRIOR", x = 14, y = 11, moves = 2 }
+		if case == "refused" then host.refuse[tower] = { UNITOPERATION_MOVE_TO = true } end
+		if case == "swap_refused" then host.refuse[hurt] = { UNITOPERATION_SWAP_UNITS = true } end
+		if case == "medic" then host.units[tower].kind = "UNIT_MEDIC" end
+		if case == "ram" then host.units[tower].kind = "UNIT_BATTERING_RAM" end
+		local orders = {
+			row(tower, "MOVE_TO", 17, 10),
+			row(carrier, "ENTER_FORMATION", PID, tower), row(other, "MOVE_TO", 13, 11),
+			case == "denied" and row(carrier, "MOVE_TO", 16, 9) or nil,
+		}
+		if case == "stationary" then
+			host.units[hurt].gone = true
+			host.units[carrier].x, host.units[carrier].y = 17, 10
+		else
+			table.insert(orders, 1, row(hurt, "SWAP", 16, 11))
+		end
+		applyOrders(player, PID, 7, orders)
+		host.arrive(other)
+	end
+	local function exchange()
+		host.units[carrier].x, host.units[carrier].y = 17, 10
+		host.units[hurt].x, host.units[hurt].y = 16, 11
+	end
+	local function tick() queue.drain(player, PID, 7) end
+	for _, case in ipairs({"tower", "ram"}) do
+		start(case)
+		check("siege escort waits for the pair", asks, 0)
+		check("tracks the ordered partner", field(lastEvent("queue_siege_link_wait"), "partner"), tower)
+		check("unrelated walk runs immediately", ops(other), "UNITOPERATION_MOVE_TO")
+		if case == "tower" then host.arrive(tower) else exchange() end
+		tick()
+		check("one arrival cannot release the link", asks, 0)
+		if case == "tower" then exchange() else host.arrive(tower) end
+		tick(); tick()
+		check("host checks the link once", asks, 1)
+		check("the requested " .. case .. " joins", host.commands[1] and host.commands[1].command, "UNITCOMMAND_ENTER_FORMATION")
+		check("link drains", queue.pendingCount(), 0)
+	end
+	start("stationary")
+	host.units[tower].x = 16
+	queue.noteUnitEvent(PID, PID, tower); tick()
+	check("intermediate step cannot link", asks, 0)
+	host.arrive(tower); tick()
+	check("arrives on stationary carrier", #host.commands, 1)
+	for _, case in ipairs({"wrong", "spent", "gone", "denied", "handoff"}) do
+		start(case == "handoff" and "tower" or case)
+		exchange(); host.arrive(tower)
+		mode = case
+		if case == "wrong" then host.units[tower].x, host.units[carrier].x = 14, 14 end
+		if case == "spent" then host.units[tower].x, host.units[tower].moves = 16, 0 end
+		if case == "gone" then host.units[tower].gone = true end
+		for _ = 1, 4 do tick() end
+		check("link bounded after " .. case, queue.pendingCount(), 0)
+		check("no link after " .. case, #host.commands, 0)
+		check("no credit after " .. case, field(lastEvent("orders_queue"), "applied"), 0)
+		check("no dependent walk after " .. case, ops(carrier), "")
+	end
+	for _, case in ipairs({"human", "ordinary", "medic", "refused", "swap_refused"}) do
+		start(case)
+		check("no new link wait for " .. case, queue.pending[carrier], nil)
+	end
+	for _, key in ipairs(keys) do rawset(cfg, key, saved[key]) end
+	UnitManager.CanStartCommand, UnitCommandTypes = oldCommand, params
+	CivvisSolo, UI.HasSentTurnComplete = oldSolo, oldEnd
+	reset()
 end
 
 -- Quoted path turn indices come from the two exact archived Deity orders.
@@ -606,6 +946,94 @@ check("late move callback releases the attack", ops(144),
 	"UNITOPERATION_MOVE_TO,UNITOPERATION_MOVE_TO")
 check("late arrival drains the queue", queue.pendingCount(), 0)
 check("late arrival lands the queued strike", field(lastEvent("orders_queue"), "strikes_landed"), 1)
+
+-- The computer seat gets a completion event while the accepted move is
+-- still on its origin. The host refuses a second walk without saying why.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	local solo, grace = rawget(config, "SoloSeat"), rawget(config, "OrderQueueGraceTicks")
+	local oldPath, oldCan, oldBusy = UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation, UI.IsGameCoreBusy
+	local oldResults, oldTypes = rawget(_G, "UnitOperationResults"), rawget(_G, "OperationResultsTypes")
+	local oldLocale = rawget(_G, "Locale")
+	Locale = { Lookup = tostring }
+	UnitOperationResults, OperationResultsTypes = { FAILURE_REASONS = "failure" }, { ALL = 1 }
+	UI.IsGameCoreBusy = function() return false end
+	local reads
+	local function start(single, activity, reason, verb, skipFrame, pathSize)
+		reset()
+		LOG = {}
+		rawset(config, "SoloSeat", single)
+		rawset(config, "OrderQueueGraceTicks", 13)
+		UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation = oldPath, oldCan
+		host.units[156] = { id = 156, kind = "UNIT_ARCHER", x = 4, y = 3, moves = 2, activity = activity }
+		local opening = row(156, "MOVE_TO", 5, 3)
+		if not skipFrame then opening.frame = 0 end
+		applyOrders(player, PID, 7, { opening, row(156, verb or "RANGE_ATTACK", 7, 3) })
+		for _ = 1, 4 do queue.drain(player, PID, 7) end
+		reads = 0
+		UnitManager.GetMoveToPathEx = function()
+			reads = reads + 1
+			return { plots = pathSize == 1 and {1} or {}, turns = {} }
+		end
+		UnitManager.CanStartOperation = function()
+			if reason then return false, {failure = {reason}} end
+			return false
+		end
+		queue.noteUnitEvent(PID, PID, 156)
+		for _ = 5, 8 do queue.drain(player, PID, 7) end
+	end
+	start(true, "awake")
+	check("a Solo walk with no refusal reason still has its shot", queue.pendingCount(), 1)
+	check("no shot before the Archer arrives", ops(156), "UNITOPERATION_MOVE_TO")
+	check("the in-flight walk has no refusal", lastEvent("move_noop"), nil)
+	local atEight = reads
+	for _ = 9, 11 do queue.drain(player, PID, 7) end
+	check("no repeated path queries while waiting for the callback", reads, atEight)
+	host.arrive(156)
+	UnitManager.CanStartOperation = oldCan
+	queue.drain(player, PID, 7)
+	queue.drain(player, PID, 7)
+	check("one shot from the intended tile", ops(156), "UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+	check("the Solo shot drains", queue.pendingCount(), 0)
+	start(true, "hold", nil, "ATTACK")
+	for _ = 9, 12 do queue.drain(player, PID, 7) end
+	check("a held walk can still arrive", queue.pendingCount(), 1)
+	queue.drain(player, PID, 7)
+	check("the configured grace still ends an absent move", queue.pendingCount(), 0)
+	check("the refusal is logged at expiry", field(lastEvent("queue_follow_up_unlanded"), "tick"), 13)
+	check("no attack from the old tile after expiry", ops(156), "UNITOPERATION_MOVE_TO")
+	start(false, "awake")
+	check("other seats retain the three-tick confirmation", queue.pendingCount(), 0)
+	start(true, "awake", "route closed")
+	check("an explicit refusal keeps the quick release", queue.pendingCount(), 0)
+	start(true, "sentry")
+	check("an unrelated activity keeps the quick release", queue.pendingCount(), 0)
+	start(true, "awake", nil, nil, true)
+	check("the accepted walk must have an issuing frame", queue.pendingCount(), 0)
+	start(true, "awake", nil, nil, false, 1)
+	check("a nonempty path keeps the usual confirmation", queue.pendingCount(), 0)
+	start(true, "awake")
+	host.units[156].x = 6
+	UnitManager.CanStartOperation = oldCan
+	for _ = 9, 14 do queue.drain(player, PID, 7) end
+	check("reaching another plot drains without firing", queue.pendingCount(), 0)
+	check("another plot never substitutes for the firing tile", ops(156), "UNITOPERATION_MOVE_TO")
+	start(true, "awake")
+	host.arrive(156)
+	host.units[156].moves = 0
+	UnitManager.CanStartOperation = oldCan
+	queue.drain(player, PID, 7)
+	check("arrival without movement cannot release a shot", ops(156), "UNITOPERATION_MOVE_TO")
+	UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation, UI.IsGameCoreBusy = oldPath, oldCan, oldBusy
+	UnitOperationResults, OperationResultsTypes = oldResults, oldTypes
+	Locale = oldLocale
+	rawset(config, "SoloSeat", solo)
+	rawset(config, "OrderQueueGraceTicks", grace)
+end
 
 -- A walk the host has NAMED a no-op holds its follow-up three more ticks, not
 -- the whole grace. The hold is what saved the tank above (its move arrived a
@@ -1748,6 +2176,101 @@ do
 	GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer = oldUnits, oldCan, oldLocal
 end
 
+-- single-20261224T140811Z-p1, turn 104. Knossos, Corinth, Argos and
+-- Samos each had an aircraft at the moment the next one tried to land.
+do
+	local oldUnits, oldCan, oldLocal = GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer
+	local rebase = "UNITOPERATION_REBASE"
+	GameInfo.Units = {
+		UNIT_BOMBER = { UnitType = "UNIT_BOMBER", Domain = "DOMAIN_AIR", FormationClass = "FORMATION_CLASS_AIR" },
+		UNIT_FIGHTER = { UnitType = "UNIT_FIGHTER", Domain = "DOMAIN_AIR", FormationClass = "FORMATION_CLASS_AIR" },
+	}
+	Game.GetLocalPlayer = function() return PID end
+	local spare, refuse
+	UnitManager.CanStartOperation = function(unit, hash, unused, params)
+		if hash ~= rebase then return oldCan(unit, hash, unused, params) end
+		if refuse == unit:GetID() or not params then return false end
+		if spare then return true end
+		for _, other in pairs(host.units) do
+			if other.x == params.x and other.y == params.y then return false end
+		end
+		return true
+	end
+	local function chain(count)
+		reset()
+		LOG, spare, refuse = {}, false, nil
+		local bases = {{45,8}, {55,8}, {53,15}, {56,12}, {51,19}, {69,20}}
+		local rows = {}
+		for i = 1, count do
+			host.units[i] = {id = i, kind = i == 2 and "UNIT_FIGHTER" or "UNIT_BOMBER",
+				x = bases[i+1][1], y = bases[i+1][2], moves = 10}
+			rows[i] = row(i, "REBASE", bases[i][1], bases[i][2])
+		end
+		return rows
+	end
+	local function drain()
+		queue.drain(player, PID, 7)
+	end
+	local rows = chain(5)
+	applyOrders(player, PID, 7, rows)
+	check("rebase: only the lead aircraft goes first", #host.ops, 1)
+	check("rebase: occupied runways hold the other four", queue.count, 4)
+	check("rebase: the wait names its order", field(lastEvent("queue_move_departure_wait"), "verb"), "REBASE")
+	check("rebase: no premature refusal", lastEvent("order_refused"), nil)
+	for i = 1, 5 do
+		drain()
+		check("rebase: request once in departure order " .. i, ops(i), rebase)
+		check("rebase: wait for actual departure " .. i, #host.ops, i)
+		host.arrive(i)
+		check("rebase: same target " .. i, host.units[i].x == rows[i].x and host.units[i].y == rows[i].y, true)
+		drain()
+	end
+	check("rebase: no pending work", queue.pendingCount(), 0)
+
+	rows = chain(2)
+	spare = true
+	applyOrders(player, PID, 7, rows)
+	check("rebase: a free slot is used immediately", #host.ops, 2)
+	check("rebase: free slot does not wait", queue.count, 0)
+	rows = chain(2)
+	refuse = 1
+	applyOrders(player, PID, 7, rows)
+	check("rebase: no wait for a refused departure", queue.pendingCount(), 0)
+	check("rebase: cannot use a full base", #host.ops, 0)
+	rows = chain(2)
+	applyOrders(player, PID, 7, {rows[2]})
+	check("rebase: a stationary plane keeps the refusal", field(lastEvent("order_refused"), "why"), "cannot_rebase")
+	check("rebase: a stationary plane cannot cause a wait", queue.pendingCount(), 0)
+	rows = chain(2)
+	applyOrders(player, PID, 7, {rows[2], rows[1]})
+	check("rebase: a future departure cannot cause a wait", queue.count, 0)
+	rows = chain(2)
+	rows[1].x, rows[1].y = host.units[2].x, host.units[2].y
+	applyOrders(player, PID, 7, rows)
+	check("rebase: reciprocal flights cannot start a cycle", queue.pendingCount(), 0)
+	rows = chain(3)
+	rows[3].x, rows[3].y = rows[2].x, rows[2].y
+	applyOrders(player, PID, 7, rows)
+	check("rebase: only one plane can claim the last slot", queue.count, 1)
+	host.arrive(1)
+	drain()
+	check("rebase: the first follower takes the slot", ops(2), rebase)
+	check("rebase: no second arrival", ops(3), "")
+	rows = chain(2)
+	applyOrders(player, PID, 7, rows)
+	refuse = 2
+	host.arrive(1)
+	drain()
+	check("rebase: legality is checked again after the departure", ops(2), "")
+	check("rebase: a later refusal closes the wait", queue.pendingCount(), 0)
+	rows = chain(3)
+	applyOrders(player, PID, 7, rows)
+	for _ = 1, 30 do drain() end
+	check("rebase: no one lands on a stuck leader", #host.ops, 1)
+	check("rebase: a stalled chain times out", queue.pendingCount(), 0)
+	GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer = oldUnits, oldCan, oldLocal
+end
+
 -- 10d. A unit ordered onto a plot its own column is leaving waits for the plot.
 -- The host cannot path a unit onto a plot one of its own formation class
 -- holds, so the follower of a column was refused `move_no_path` and stood
@@ -1761,6 +2284,9 @@ do
 		UNIT_ARCHER = {UnitType = "UNIT_ARCHER", Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 15, RangedCombat = 25},
 		UNIT_WARRIOR = {UnitType = "UNIT_WARRIOR", Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 20, RangedCombat = 0},
 		UNIT_SETTLER = {UnitType = "UNIT_SETTLER", Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_CIVILIAN", Combat = 0, RangedCombat = 0},
+		UNIT_TRADER = {UnitType = "UNIT_TRADER", FormationClass = "FORMATION_CLASS_CIVILIAN"},
+		UNIT_GURU = {UnitType = "UNIT_GURU", FormationClass = "FORMATION_CLASS_CIVILIAN", ReligiousStrength = 90},
+		UNIT_APOSTLE = {UnitType = "UNIT_APOSTLE", FormationClass = "FORMATION_CLASS_CIVILIAN", ReligiousStrength = 110},
 	}
 	Game.GetLocalPlayer = function() return PID end
 	Map.GetPlotIndex = function(x, y) return y * 100 + x end
@@ -1768,6 +2294,7 @@ do
 		local mine = GameInfo.Units[unit.GetUnitType()]
 		for _, other in pairs(host.units) do
 			if not other.gone and other.id ~= unit.GetID() and other.y * 100 + other.x == destination
+					and not (unit.GetUnitType() == "UNIT_GURU" and other.kind == "UNIT_TRADER")
 					and GameInfo.Units[other.kind].FormationClass == mine.FormationClass then
 				return { plots = { 1 }, turns = { 0 } }
 			end
@@ -1784,6 +2311,28 @@ do
 	local lead = function() return row(AHEAD, "MOVE_TO", 6, 5) end
 	local waited = function() return lastEvent("queue_move_departure_wait") ~= nil end
 
+	-- On turns 181 and 182 a Trader stayed at (43,29) throughout both
+	-- departures. The Guru gets a path as soon as the religious unit leaves.
+	for _, kind in ipairs({"UNIT_APOSTLE", "UNIT_GURU"}) do
+		column("UNIT_GURU")
+		host.units[AHEAD].kind = kind
+		host.units[6881309] = {id = 6881309, kind = "UNIT_TRADER", x = 5, y = 5, moves = 2}
+		applyOrders(player, PID, 7, {lead(), follow()})
+		check("religious column: waits for " .. kind, waited(), true)
+		queue.drain(player, PID, 7)
+		check("religious column: no walk before the departure", ops(BEHIND), "")
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check("religious column: the Trader can stay", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+		check("religious column: never moves the Trader", ops(6881309):find("MOVE_TO", 1, true), nil)
+	end
+
+	column("UNIT_GURU")
+	host.units[AHEAD].kind = "UNIT_APOSTLE"
+	applyOrders(player, PID, 7, {follow()})
+	check("religious column: no wait for a stationary Apostle", waited(), false)
+	check("religious column: the path still blocks the Guru", ops(BEHIND), "")
+
 	-- A plot opening up does not clear a safety refusal. Feed the flags
 	-- set by the board checks to the same column as the positive case.
 	for _, reason in ipairs({"builder_barbarian_guard_hold", "builder_barbarian_capture_hold",
@@ -1799,6 +2348,100 @@ do
 		check(reason .. ": leader still moves", ops(AHEAD), "UNITOPERATION_MOVE_TO")
 		local refusal = reason == "settler_scout_hold" and "settler_scout_capture_hold" or reason
 		check(reason .. ": refusal counted", (lastEvent("orders") or ""):find('"' .. refusal .. '":1', 1, true) ~= nil, true)
+	end
+
+	-- Cuenca, T62 in the isolated Solo siege. A wounded Man-at-Arms
+	-- takes the ram away. Its healthy replacement needs the tile it holds.
+	do
+		local start = UnitManager.CanStartCommand
+		local ok, RAM = true, 2490371
+		GameInfo.Units.UNIT_BATTERING_RAM = {UnitType = "UNIT_BATTERING_RAM",
+			Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_SUPPORT", Combat = 0}
+		UnitCommandTypes.PARAM_UNIT_PLAYER, UnitCommandTypes.PARAM_UNIT_ID = "player", "unit"
+		UnitManager.CanStartCommand = function(unit, hash)
+			if hash == "UNITCOMMAND_ENTER_FORMATION" or hash == "UNITCOMMAND_EXIT_FORMATION" then return ok end
+			return start(unit, hash)
+		end
+		local function escort(verb)
+			column("UNIT_WARRIOR")
+			host.units[RAM] = {id = RAM, kind = "UNIT_BATTERING_RAM", x = 5, y = 5, moves = 2}
+			return row(AHEAD, verb, PID, RAM)
+		end
+		for _, verb in ipairs({"ENTER_FORMATION", "EXIT_FORMATION"}) do
+			local first = escort(verb)
+			applyOrders(player, PID, 7, {first, lead(), follow()})
+			check("relief: accepted " .. verb, host.commands[1] and host.commands[1].command, "UNITCOMMAND_" .. verb)
+			check("relief: the leader's queued walk holds the follower", waited(), true)
+			queue.drain(player, PID, 7)
+			check("relief: the escort walks first", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+			check("relief: the tile is still occupied", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			queue.drain(player, PID, 7)
+			check("relief: the follower now enters", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			check("relief: waiting ends on observed departure", lastEvent("queue_move_departure_released") ~= nil, true)
+		end
+		-- The owner can still have no route on the first callback after the
+		-- formation. There is no host operation to repeat at this point.
+		local path = UnitManager.GetMoveToPathEx
+		local blocked = true
+		UnitManager.GetMoveToPathEx = function(unit, target)
+			if blocked and unit.GetID() == AHEAD then return { plots = { 1 }, turns = { 0 } } end
+			return path(unit, target)
+		end
+		local forming = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {forming, lead(), follow()})
+		queue.drain(player, PID, 7)
+		check("relief: keep both walks through a transient no path", queue.pendingCount(), 2)
+		check("relief: a blocked path sends nothing", ops(AHEAD), "")
+		blocked = false
+		queue.drain(player, PID, 7)
+		check("relief: after forming send the first walk once", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check("relief: replacement after the delayed walk", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+		blocked = true
+		forming = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {forming, lead(), follow()})
+		for _ = 1, 3 do queue.drain(player, PID, 7) end
+		check("relief: a real block ends the wait", queue.pendingCount(), 0)
+		check("relief: do not send an impossible route", ops(AHEAD), "")
+		check("relief: no follower through the blocked formation", ops(BEHIND), "")
+		check("relief: name the blocked leader once", queue.stats.refusals.move_no_path, 1)
+		UnitManager.GetMoveToPathEx = path
+		-- The same handoff is common after a settler unlinks from its guard.
+		GameInfo.Units.UNIT_BUILDER = {UnitType = "UNIT_BUILDER", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_CIVILIAN", Combat = 0, RangedCombat = 0}
+		column("UNIT_BUILDER")
+		host.units[AHEAD].kind = "UNIT_SETTLER"
+		applyOrders(player, PID, 7, {row(AHEAD, "EXIT_FORMATION"), lead(), follow()})
+		check("relief: the builder waits for the settler", waited(), true)
+		queue.drain(player, PID, 7)
+		check("relief: no walk before the settler moves", ops(BEHIND), "")
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check("relief: the builder follows", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+		GameInfo.Units.UNIT_BUILDER = nil
+		local hold = escort("ENTER_FORMATION")
+		local held = follow()
+		held._civvis_active_fire_civilian_hold = true
+		applyOrders(player, PID, 7, {hold, lead(), held})
+		check("relief: preserve an existing safety hold", waited(), false)
+		local first = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {first, follow(), lead()})
+		check("relief: a later plan is not a queued departure", waited(), false)
+		first = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {first, row(AHEAD, "MOVE_TO", 4, 5), follow()})
+		check("relief: no wait for a swap", waited(), false)
+		first = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {first, row(AHEAD, "FORTIFY"), lead(), follow()})
+		check("relief: no wait through another command", waited(), false)
+		ok = false
+		first = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {first, lead(), follow()})
+		check("relief: failed formation cannot hold the follower", waited(), false)
+		UnitManager.CanStartCommand = start
+		UnitCommandTypes.PARAM_UNIT_PLAYER, UnitCommandTypes.PARAM_UNIT_ID = nil, nil
+		GameInfo.Units.UNIT_BATTERING_RAM = nil
 	end
 
 	-- The follower's row comes first, as the decider usually sends it.
@@ -2539,6 +3182,104 @@ do
 	PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
 	withdrawal()
 	check("six-player relief stays out of duels", ops(HURT), "")
+
+	-- single-20261224T140811Z-p1 t93f0. Cavalry's row 28 claimed
+	-- (45,11). Rows 59-61 sent the 89 HP Courser there as a stop on
+	-- its way to (46,13). Cavalry arrived first. The host reported
+	-- move_noop no_path, then queue_follow_up_unlanded with the
+	-- Courser still at (44,11) and all five moves left.
+	local LEAD, RIDER = 9895998, 6422542
+	local oldSolo, oldEnd = rawget(_G, "CivvisSolo"), UI.HasSentTurnComplete
+	local oldFlag, oldHot, oldSeat = config.SoloSeat, config.Hotseat, Game.GetLocalPlayer
+	Game.GetLocalPlayer = function() return PID end
+	local oldGet, oldCombat = UnitManager.GetUnit, rawget(_G, "CombatManager")
+	local oldLayer, oldSight = rawget(_G, "Units"), rawget(PlayersVisibility, PID)
+	local mode
+	Units = { GetUnitsInPlotLayerID = function(x, y)
+		if mode == "foreign" and x == 46 and y == 12 then return {{ GetOwner = function() return 2 end }} end
+		return {}
+	end }
+	PlayersVisibility[PID] = { IsVisible = function(_, x, y) return mode ~= "hidden" or x ~= 46 or y ~= 12 end,
+		IsUnitVisible = function() return true end }
+	UnitManager.GetUnit = function(pid, id)
+		local u = oldGet(pid, id)
+		if u then u.GetComponentID = function() return id end end
+		return u
+	end
+	CombatManager = { IsAttackChangeWarState = function(id, x, y)
+		if mode == "war" and id == RIDER and x == 46 and y == 12 then return {2} end
+		return {}
+	end }
+	GameInfo.Units.UNIT_COURSER, GameInfo.Units.UNIT_CAVALRY = GameInfo.Units.UNIT_HORSEMAN, GameInfo.Units.UNIT_HORSEMAN
+	local ground = Map.GetPlotByIndex
+	Map.GetPlotByIndex = function(at)
+		local p = ground(at)
+		p.IsCity = function() return mode == "city" and at == 1246 end
+		return p
+	end
+	CivvisSolo = { seat = PID, person = function() return mode == "human" and PID or 1 end,
+		open = function() return mode ~= "closed" end }
+	UI.HasSentTurnComplete = function() return false end
+	local function march(case)
+		mode = case
+		config.SoloSeat, config.Hotseat = case ~= "ordinary", true
+		reset(); LOG = {}
+		host.units[LEAD] = { id = LEAD, kind = case == "trader" and "UNIT_TRADER" or "UNIT_CAVALRY",
+			x = 48, y = 10, moves = 5 }
+		host.units[RIDER] = { id = RIDER, kind = "UNIT_COURSER", x = 44, y = 11, moves = 5,
+			damage = case == "healthy" and 0 or 11, embarked = case == "embarked" }
+		local steps = {row(LEAD, "MOVE_TO", 45, 11), row(RIDER, "MOVE_TO", 45, 11),
+			row(RIDER, "MOVE_TO", 46, 12), row(RIDER, "MOVE_TO", 46, 13)}
+		if case == "departing" then steps[5] = row(LEAD, "MOVE_TO", 46, 10)
+		elseif case == "ferry" then host.units[LEAD].embarked = true
+		elseif case == "blocked" then host.units[12] = { id = 12, kind = "UNIT_ARCHER", x = 46, y = 13, moves = 2 }
+		elseif case == "declined" then host.refuse[RIDER] = { UNITOPERATION_MOVE_TO = true }
+		elseif case == "interrupted" then table.insert(steps, 3, row(LEAD, "FORTIFY"))
+		elseif case == "attack" then steps[5] = row(RIDER, "ATTACK", 47, 13)
+		elseif case == "refused" then host.refuse[LEAD] = { UNITOPERATION_MOVE_TO = true }
+		elseif case == "future" then table.insert(steps, table.remove(steps, 1))
+		elseif case == "reserved_end" then
+			host.units[12] = { id = 12, kind = "UNIT_ARCHER", x = 47, y = 13, moves = 2 }
+			steps[5] = row(12, "MOVE_TO", 46, 13)
+		end
+		local quotes = 0
+		UnitManager.GetMoveToPathEx = function(unit, target)
+			local from = Map.GetPlotIndex(unit:GetX(), unit:GetY())
+			if unit:GetID() == RIDER and target == 1346 then
+				quotes = quotes + 1
+				local detour = case == "detour" or (case == "changed" and quotes > 1)
+				return { plots = {from, 1145, detour and 1245 or 1246, target},
+					turns = {0, 1, 1, case == "late" and 2 or 1} }
+			end
+			return { plots = {from, target}, turns = {0, 1} }
+		end
+		applyOrders(player, PID, 93, steps)
+	end
+	march()
+	check("t93 cavalry's landing remains reserved", host.units[LEAD].pendingX, 45)
+	check("t93 Courser requests only its eventual destination", host.units[RIDER].pendingY, 13)
+	check("t93 route has one request per actor", #host.ops, 2)
+	check("t93 retains the published destination", field(lastEvent("queue_stationary_route"), "skipped"), 2)
+	host.arrive(LEAD); queue.drain(player, PID, 93)
+	check("t93 one arrival leaves the other watch", queue.pendingCount(), 1)
+	host.arrive(RIDER); queue.drain(player, PID, 93)
+	check("t93 reaches its end without another request", #host.ops, 2)
+	check("t93 no phantom follow-up", queue.pendingCount(), 0)
+	for _, case in ipairs({"human", "closed", "ordinary", "healthy", "embarked", "trader", "refused",
+			"departing", "attack", "future", "reserved_end", "war", "city", "late", "detour", "ferry",
+			"blocked", "declined", "interrupted", "foreign", "hidden"}) do
+		march(case)
+		check("t93 no combined request for " .. case, host.units[RIDER].pendingY == 13, false)
+	end
+	march("changed")
+	check("t93 a changed host route is refused at dispatch", ops(RIDER), "")
+	check("t93 refreshed quote refusal is recorded",
+		(lastEvent("orders") or ""):find("move_waypoint_quote_changed", 1, true) ~= nil, true)
+	CivvisSolo, UI.HasSentTurnComplete = oldSolo, oldEnd
+	UnitManager.GetUnit, CombatManager = oldGet, oldCombat
+	Units, PlayersVisibility[PID] = oldLayer, oldSight
+	Map.GetPlotByIndex, config.SoloSeat, config.Hotseat, Game.GetLocalPlayer = ground, oldFlag, oldHot, oldSeat
+
 	for id = 1, 5 do Players[id] = rivals[id] end
 	player.GetDiplomacy = diplomacy
 

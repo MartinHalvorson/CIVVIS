@@ -76,6 +76,46 @@ impl AdvancedAi {
         }
     }
 
+    /// Whether `claim_near_done_work_finishes` would immediately put `head`
+    /// back over a non-urgent routine claim (such as a Builder or Trader),
+    /// wasting a one-per-turn empire claim on `cid` instead of routing it to
+    /// another city (observed in Game 4 on `p2` Utrecht t73 and `p3` Changsha
+    /// t75).
+    pub(super) fn near_done_head_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        head: &Item,
+    ) -> bool {
+        if plan.strategy == GrandStrategy::Recovery || plan.threatened_city == Some(cid) {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid {
+            return false;
+        }
+        let attacked = city.last_attacked > 0
+            && g.turn.saturating_sub(city.last_attacked) <= NEAR_DONE_ATTACK_MEMORY;
+        let invested = g.item_invested_production(cid, head);
+        if attacked || invested <= 0.0 || !g.can_produce(pid, cid, head) {
+            return false;
+        }
+        let turns = self.production_build_turns(g, pid, cid, head);
+        if !turns.is_finite() {
+            return false;
+        }
+        let finishing_ordinary = self.near_done_work_finishes && turns <= NEAR_DONE_MAX_TURNS;
+        let finishing_pair = turns <= 3.0
+            && Self::is_scythian_pair(g, pid, head)
+            && g.players[pid].gold_per_turn >= 0.0
+            && invested >= 0.5 * g.item_cost_for_city(pid, cid, head);
+        finishing_ordinary || finishing_pair
+    }
+
     pub(super) fn claim_near_done_work_finishes(
         &self,
         g: &mut Game,

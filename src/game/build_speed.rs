@@ -2,7 +2,9 @@
 //!
 //! [`Game::item_prod_mult`] is the one sum of them. What the trait of a civilization or
 //! leader adds comes from `game/leader_production.rs` where it asks for more than a kind of
-//! build, and from `data/civs.json` where it does not.
+//! build, and from `data/civs.json` where it does not. The few that name every unit, every
+//! building or every district are part of the city's own Production instead
+//! ([`Game::order_production_pct`]).
 //!
 //! Training a Corps or an Army takes from its cost instead (`item_cost_for_city`), as the
 //! quote on a live menu does.
@@ -11,6 +13,31 @@ use super::*;
 
 #[cfg(test)]
 mod tests;
+
+/// The kinds of order the game keeps a percentage for beside the city's own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OrderKind {
+    /// Units, and the Corps and Armies trained whole.
+    Unit,
+    /// Buildings and wonders.
+    Building,
+    District,
+    /// Projects, repairs, and no order at all.
+    Other,
+}
+
+impl OrderKind {
+    pub(super) fn of(item: Option<&Item>) -> Self {
+        match item {
+            Some(Item::Unit { .. } | Item::Formation { .. }) => Self::Unit,
+            Some(Item::Building { .. } | Item::Wonder { .. }) => Self::Building,
+            Some(Item::District { .. }) => Self::District,
+            Some(Item::Project { .. } | Item::Product { .. } | Item::Repair { .. }) | None => {
+                Self::Other
+            }
+        }
+    }
+}
 
 /// The sum for one build in one city.
 ///
@@ -71,17 +98,50 @@ impl Game {
         } else {
             speed.add(civilization);
         }
-        let kilwa_type = match item {
-            Item::Unit { .. } | Item::Formation { .. } => Some("militaristic"),
-            Item::Building { .. } | Item::District { .. } | Item::Wonder { .. } => {
-                Some("industrial")
-            }
-            Item::Project { .. } | Item::Product { .. } | Item::Repair { .. } => None,
-        };
-        if let Some(kind) = kilwa_type {
-            speed.add(self.kilwa_type_bonus_pct(pid, city, kind));
-        }
         (1.0 + speed.bonus) * rate
+    }
+
+    /// The percentage a kind of order adds to the city's own Production while it is
+    /// being made, in one sum with its Amenities and Loyalty. A row that names any unit,
+    /// any building or any district goes here (`EFFECT_ADJUST_ALL_UNIT_…`,
+    /// `…_BUILDING_…` and `…_DISTRICT_PRODUCTION_MODIFIER`, read by `2f8b28`), except
+    /// Mali's for buildings that are not wonders: see [`Game::item_prod_mult`].
+    pub(super) fn order_production_pct(&self, city: &City, order: OrderKind) -> f64 {
+        let pid = city.owner;
+        match order {
+            OrderKind::Other => 0.0,
+            // TRAIT_LESS_UNIT_PRODUCTION. At t44 of civvis-t11-20261208T215049Z a
+            // Settler earned 11 base with -10% Amenities and -30% here, giving 6.6.
+            // Colonization then applied to that rate, for 10 progress.
+            OrderKind::Unit => {
+                let less = if self.players[pid].is_major() && self.owns_civ_unique(pid, "Mali") {
+                    -30.0
+                } else {
+                    0.0
+                };
+                less + self.kilwa_type_bonus_pct(pid, city, "militaristic")
+            }
+            OrderKind::Building => self.kilwa_type_bonus_pct(pid, city, "industrial"),
+            OrderKind::District => {
+                self.kilwa_type_bonus_pct(pid, city, "industrial")
+                    + self.first_district_pct(city)
+                    + self.government_plaza_district_pct(city)
+            }
+        }
+    }
+
+    /// City Patron Goddess: `CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER`, Amount
+    /// 25, for a city that has no specialty district
+    /// (`REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS` Amount 1 with Inverse set).
+    /// `MustBeFunctioning 0`, so a district that stands but is pillaged still ends the
+    /// bonus; one still under construction has not been placed yet and does not.
+    fn first_district_pct(&self, city: &City) -> f64 {
+        let first = self.pantheon_effect(city.owner, crate::name!("first_district_production_pct"));
+        if first != 0.0 && self.city_specialty_district_count(city) == 0 {
+            first
+        } else {
+            0.0
+        }
     }
 
     /// What `data/civs.json` has the player's civilization add toward a kind of build.
@@ -151,7 +211,11 @@ impl BuildSpeed<'_> {
         let class = spec.promotion_class.as_str();
         let is_military = spec.class == "military";
         let is_naval = spec.domain.as_deref() == Some("sea");
-        self.add(game.gov_effects(pid).unit_production_pct);
+        let government = game.gov_effects(pid);
+        self.add(government.unit_production_pct);
+        if is_military && government.armed_city_unit_production_pct != 0.0 && self.is_armed_city() {
+            self.add(government.armed_city_unit_production_pct);
+        }
         // Flower Power's ADJUST_UNIT_PRODUCTION_MODIFIER (-100).
         self.add_cards(crate::name!("unit_production_pct"));
         if is_military {
@@ -183,6 +247,7 @@ impl BuildSpeed<'_> {
         if unit == "settler" {
             self.add_cards(crate::name!("settler_production_pct"));
             self.add_buildings_here(crate::name!("settler_production_pct"));
+            self.add(game.pantheon_effect(pid, crate::name!("settler_production_pct")));
         }
         if is_naval {
             // The naval cards' rows name three classes, not the Carrier's.
@@ -239,6 +304,30 @@ impl BuildSpeed<'_> {
         }
     }
 
+    /// A Harbor, an Encampment or an Aerodrome, for Corporate Libertarianism
+    /// in a league game.
+    fn is_armed_city(&self) -> bool {
+        [
+            crate::name!("harbor"),
+            crate::name!("encampment"),
+            crate::name!("aerodrome"),
+        ]
+        .into_iter()
+        .any(|family| self.game.city_has_active_district_family(self.city, family))
+    }
+
+    /// The districts the league's Synthetic Technocracy hurries, and what
+    /// stands in them.
+    fn add_government_works(&mut self, family: Name) {
+        if matches!(
+            family.as_str(),
+            "campus" | "harbor" | "industrial_zone" | "spaceport"
+        ) {
+            let read = |effects: &crate::rules::GovEffects| effects.works_production_pct;
+            self.add(self.game.government_sum(self.pid, read));
+        }
+    }
+
     /// `PLAYER_HAS_SMALL_MILITARY`: fewer than 10 military units.
     fn has_small_military(&self) -> bool {
         let units = &self.game.units;
@@ -272,13 +361,39 @@ impl BuildSpeed<'_> {
         if is_wall && self.player.is_city_state() {
             self.add(200.0);
         }
-        if game.congress_effect_active("urban_development_treaty", "A", family.as_str()) {
+        if let Some(side) = game.congress_side("urban_development_treaty", family.as_str()) {
+            self.add(side.district_building_production_pct);
+        }
+        // `WC_RES_BUILDING_PRODUCTION_BUFF`: faster work, at the old price on the menu
+        // and in Gold.
+        if game.congress_effect_active("global_energy_treaty", "B", &building) {
             self.add(100.0);
         }
         if is_wall {
             self.add_cards(crate::name!("wall_production_pct"));
         }
+        self.add_government_works(family);
         self.add_cards_of_a_base(family);
+        self.add_governor_of_a_district(family, building);
+    }
+
+    /// The titles of Rise and Fall's Governors that hurry what stands in one kind of
+    /// district, and Infrastructure, which names four buildings of a City Center too.
+    fn add_governor_of_a_district(&mut self, family: Name, building: Name) {
+        let effect = match (family.as_str(), building.as_str()) {
+            ("campus", _) => crate::name!("campus_building_production_pct"),
+            ("theater_square", _) => crate::name!("theater_square_building_production_pct"),
+            ("holy_site", _) => crate::name!("holy_site_building_production_pct"),
+            ("industrial_zone", _) => crate::name!("industrial_zone_building_production_pct"),
+            ("entertainment_complex" | "water_park", _) => {
+                crate::name!("entertainment_building_production_pct")
+            }
+            ("government_plaza", _) | (_, "granary" | "monument" | "sewer" | "water_mill") => {
+                crate::name!("infrastructure_production_pct")
+            }
+            _ => return,
+        };
+        self.add_governor(effect);
     }
 
     /// The cards for an Encampment, a Harbor or an Aerodrome and what stands in it.
@@ -298,18 +413,7 @@ impl BuildSpeed<'_> {
         self.bonus += game.ik_kil_production(pos);
         self.add_governor(crate::name!("district_production_pct"));
         self.add(game.gov_effects(pid).district_production_pct);
-        // City Patron Goddess: CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER,
-        // `EFFECT_ADJUST_ALL_DISTRICT_PRODUCTION_MODIFIER` Amount 25,
-        // subject `CITY_HAS_0_SPECIALTY_DISTRICTS_REQUIREMENTS` — which
-        // is `REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS` Amount 1 with
-        // Inverse set, i.e. the city has none. `MustBeFunctioning 0`, so
-        // a district that stands but is pillaged still ends the bonus;
-        // one still under construction has not been placed yet and does
-        // not. No id in this belief appears in `Expansion2_RemoveData.xml`.
-        let first = game.pantheon_effect(pid, crate::name!("first_district_production_pct"));
-        if first != 0.0 && game.city_specialty_district_count(self.city) == 0 {
-            self.add(first);
-        }
+        self.add_government_works(family);
         self.add_cards_of_a_base(family);
         if family == "dam" {
             self.add(game.civ_effect(pid, crate::name!("dam_district_production_pct")));
@@ -373,7 +477,11 @@ impl BuildSpeed<'_> {
         if is_space_race {
             self.bonus += game.station_production_bonus(pid);
         }
-        self.add(game.gov_effects(pid).project_production_pct);
+        let government = game.gov_effects(pid);
+        self.add(government.project_production_pct);
+        if is_space_race {
+            self.add(government.space_project_production_pct);
+        }
         if game.grants_city_state_unique_bonus(pid, "Hong Kong") {
             self.add(20.0);
         }

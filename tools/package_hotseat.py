@@ -281,6 +281,9 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
         "# Written by tools/package_hotseat.py; not kept.",
         f"a = Analysis([{str(APP)!r}],",
         f"             pathex=[{str(TOOLS)!r}, {str(TOOLS / 'civ6_control')!r}],",
+        # The hooks leave out the reporting imports of two shared helpers.
+        # Other callers still collect those modules if they need them.
+        f"             hookspath=[{str(TOOLS / 'hotseat_app' / 'hooks')!r}],",
         f"             binaries=[({str(pinned)!r}, '.')],",
         f"             datas={datas!r},",
         "             hiddenimports=['civ6_brain', 'civvis_play_app', 'civ6_control.player_mods', "
@@ -846,6 +849,11 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         # holds the same files again.
         shutil.rmtree(dist / NAME, ignore_errors=True)
         shutil.copy2(GUIDE, player / "Contents" / "Resources" / "README.md")
+        if archive:
+            # Match the Mac simulator release. Keep local symbols for debugging
+            # in the input and in local builds. Both signers below re-seal this
+            # copy and record the digest of the executable the player receives.
+            subprocess.run(["strip", "-x", str(player / "Contents/Frameworks" / ORDERS_NAME)], check=True)
         if identity:
             plist = stage / "entitlements.plist"
             plist.write_text(entitlements_plist(entitlements), encoding="utf-8")

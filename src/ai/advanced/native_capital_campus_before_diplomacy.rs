@@ -80,7 +80,7 @@ impl AdvancedAi {
             || city.pop < 4
             || plan.threatened_city == Some(capital)
             || self.hint_city_in_reach_of_war(g, pid, capital)
-            || Self::early_settler_raider_near(g, city.pos)
+            || Self::early_settler_raider_near(g, pid, city.pos)
         {
             return None;
         }

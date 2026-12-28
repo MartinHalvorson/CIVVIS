@@ -309,6 +309,12 @@ impl AdvancedAi {
             if self.early_settler_floor_holds(g, pid, cid, plan) {
                 continue;
             }
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
+                continue;
+            }
             match g.cities[&cid].queue.first() {
                 Some(item) => {
                     if *item == aqueduct
@@ -317,6 +323,12 @@ impl AdvancedAi {
                         || self.idle_route_trader_holds(g, pid, cid, plan, item)
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
+                        || (self.plays_planning_rules()
+                            && (self.near_done_head_holds(g, pid, cid, plan, item)
+                                || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                                || self.science_road_build_holds(g, pid, cid, plan, item)
+                                || self.capital_door_defender_holds(g, pid, cid, item)
+                                || self.post_peace_defender_holds(g, pid, item)))
                         || Self::queued_wall_breaker(g, item)
                         || Self::housing_claim_protects(g, item)
                         || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)

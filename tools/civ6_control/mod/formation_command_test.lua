@@ -299,6 +299,10 @@ local enemy = { GetUnits = function()
 	end }
 end }
 Players = { [2] = enemy }
+PlayersVisibility = { [PID] = {
+	IsVisible = function() return true end,
+	IsUnitVisible = function() return not host.undetected end,
+} }
 local condemnPlayer = { GetDiplomacy = function()
 	return { IsAtWarWith = function(_, other) return other == 2 end }
 end }
@@ -342,8 +346,9 @@ ledger.onUnitRemoved(2, 93)
 check("duplicate removal is not replayed", condemnEvents(), count + 1)
 
 for _, scenario in ipairs({ "delayed", "still_exists", "other_owner", "later_turn",
-		"actor_moved", "refused", "wrong_tile", "military_target" }) do
+		"actor_moved", "refused", "wrong_tile", "military_target", "undetected" }) do
 	prepareCondemn()
+	host.undetected = scenario == "undetected"
 	count = condemnEvents()
 	if scenario == "refused" then host.allow[condemnHash] = false end
 	if scenario == "wrong_tile" then host.units["2:93"].x = 5 end

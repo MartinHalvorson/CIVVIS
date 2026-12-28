@@ -86,7 +86,7 @@ impl Game {
     pub(super) fn digs_early(&self, pid: usize, district: Name) -> bool {
         district == crate::name!("canal")
             && self.led_by_default(pid, "China", "LEADER_QIN")
-            && self.has_tech(pid, crate::name!("masonry"))
+            && self.players[pid].techs.contains(&crate::name!("masonry"))
     }
 
     /// Catherine de Medici leads `pid`: neither Eleanor's France nor the
@@ -101,7 +101,7 @@ impl Game {
         if self.owns_civ_unique(pid, "France") && !self.has_flying_squadron(pid) {
             return 0.0;
         }
-        self.civ_contextual_modifier_effect(pid, "spy_capacity")
+        self.civ_contextual_modifier_effect(pid, "spy_capacity") + self.wu_zetian_spy_room(pid)
     }
 
     /// `UNIQUE_LEADER_ADD_SPY_UNIT`: "Receives a free Spy (and extra spy
@@ -167,9 +167,8 @@ impl Game {
             let Some(way) = self.trade_route_way(pid, at, capital) else {
                 return;
             };
-            let level = self.road_level_for(pid);
             for pos in std::iter::once(at).chain(way.tiles.iter().copied()) {
-                self.lay_road(pos, level);
+                self.lay_road(pos, self.road_level_at(pid, pos));
             }
         }
     }

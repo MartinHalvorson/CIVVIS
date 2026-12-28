@@ -11,6 +11,7 @@ struct Pending {
     frame: u32,
     target: (i32, i32),
     owner: usize,
+    taker: Option<i64>,
 }
 
 #[derive(Default)]
@@ -26,6 +27,7 @@ impl Continuation {
         state: &StateSnapshot,
         assault: Option<&AirCityAssault>,
         orders: &[Order],
+        taker: Option<i64>,
     ) {
         self.pending = None;
         if !orders
@@ -48,10 +50,11 @@ impl Continuation {
             frame: state.frame,
             target,
             owner: owner.player,
+            taker,
         });
     }
 
-    fn take_target(&mut self, state: &StateSnapshot) -> Option<civvis::Pos> {
+    fn take_target(&mut self, state: &StateSnapshot) -> Option<(civvis::Pos, Option<i64>)> {
         let pending = self.pending.take()?;
         if state.turn != pending.turn {
             return None;
@@ -86,10 +89,15 @@ impl Continuation {
         {
             return None;
         }
-        Some(civvis::hex::offset_to_axial(
-            pending.target.0,
-            pending.target.1,
-        ))
+        let target = civvis::hex::offset_to_axial(pending.target.0, pending.target.1);
+        let ready = pending.taker.filter(|host| {
+            state.units.iter().any(|unit| {
+                unit.id == *host
+                    && unit.moves > 0.0
+                    && unit.attacks_remaining.is_some_and(|n| n > 0)
+            })
+        });
+        Some((target, ready))
     }
 
     /// Keep the shared immediate-kill prepass and its civilian guards. Only a
@@ -102,11 +110,18 @@ impl Continuation {
         state: &StateSnapshot,
         mapped: &std::collections::BTreeMap<u32, i64>,
     ) -> (civvis::ai::finishing::WarFinishingVolley, usize, bool) {
-        let Some(target) = self.take_target(state) else {
+        let Some((target, host)) = self.take_target(state) else {
             let (finishing, begin) = civvis::ai::player::plan_frame(ai, game, 0, mapped);
             return (finishing, begin, false);
         };
-        civvis::ai::player::native_air_assault::plan_frame(ai, game, 0, mapped, target)
+        let taker = host.and_then(|id| {
+            mapped
+                .iter()
+                .find_map(|(uid, host)| (*host == id).then_some(*uid))
+        });
+        civvis::ai::player::native_air_assault::plan_frame_with_taker(
+            ai, game, 0, mapped, target, taker,
+        )
     }
 }
 

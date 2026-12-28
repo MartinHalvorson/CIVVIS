@@ -10,7 +10,7 @@ fn score_seat_keeps_friends_is_opt_in() {
 /// Three majors in contact, each with a capital, major 2 the strongest, on
 /// turn 31 (not seat 0's `befriend-the-strongest` cadence turn).
 fn three_majors() -> Game {
-    let mut game = Game::new_full(3, 24, 16, 7_923, 300, 0, false);
+    let mut game = Game::new_full(3, 24, 16, 7_924, 300, 0, false);
     for pid in 0..3 {
         let settler = game
             .player_unit_ids(pid)

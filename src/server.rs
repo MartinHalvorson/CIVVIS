@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::ai::{AdvancedAi, Ai, BasicAi};
 use crate::civ6;
 use crate::game::{Action, Game, GameOptions, LeaderPool, PlayOnMode, VictoryConditions};
-use crate::leader_roster;
+use crate::leaders;
 use crate::name::Name;
 use crate::obs::{observation, observation_player_view, observation_spectator};
 use crate::rules::Rules;
@@ -37,7 +37,9 @@ use crate::Pos;
 /// endpoints inside the page instead of over a socket. A child module so it
 /// can reach the private helpers below rather than widening them; `cfg`-gated
 /// so no native build compiles it.
-#[cfg(target_arch = "wasm32")]
+// A standalone orders worker has no browser API. Keeping these exports in
+// the link would retain the viewer and the entire HTTP router in every mod.
+#[cfg(all(target_arch = "wasm32", not(feature = "embedded-orders")))]
 #[path = "wasm.rs"]
 pub mod wasm;
 
@@ -46,6 +48,9 @@ pub mod wasm;
 /// the frame that module serves, through the same private helpers.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod site_bench;
+
+/// Aggregate readings shown only in the playtest window.
+pub mod standings;
 
 /// The simulator debugger: the marks a played game keeps of its own turns,
 /// and the operations that walk them. Its own file because it is one idea,
@@ -456,6 +461,30 @@ fn host_memory_percent() -> Option<f64> {
     None
 }
 
+/// The Production already in `item` were seat 0's `city` to turn to it now,
+/// what it put in before and what the last build left over, and how many times
+/// its Production goes into it each turn: 1.5 for a Settler under Colonization.
+/// The page divided by the plain Production, so that Settler read half as long
+/// again as it took.
+fn offered_work(game: &Game, city: u32, item: &crate::game::Item) -> (f64, f64) {
+    let home = &game.cities[&city];
+    let at_hand = home.queue.first();
+    let done = if at_hand.is_some_and(|head| Game::same_item_work(head, item)) {
+        home.production
+    } else {
+        let left = at_hand.map_or(home.production, |_| Game::leftover_production(home));
+        Game::saved_item_progress(home, item) + left
+    };
+    // The page multiplies the Production of the order at hand.
+    let made = game.city_yields(city).production;
+    let kind = if made > 0.0 {
+        game.city_production_for_item(city, item) / made
+    } else {
+        1.0
+    };
+    (done, game.item_prod_mult(0, city, Some(item)) * kind)
+}
+
 /// What the page should print beside an action the played seat is offered,
 /// where the page cannot work it out from the ruleset it was sent.
 ///
@@ -464,6 +493,11 @@ fn host_memory_percent() -> Option<f64> {
 /// looked each up, found nothing, and the city could not be opened for as long
 /// as one was on offer, which is to say whenever a district had been pillaged.
 /// The quote is for printing; applying the action recomputes everything.
+///
+/// Everything else a city can make is quoted where its price is not the
+/// ruleset's at this speed: each Settler, Builder and Spy costs more than the
+/// last, and a district or a Trader more as the game goes on. The page had
+/// only the ruleset's price, so a sixth Settler read 40 Production, 3 turns.
 pub(crate) fn offered_cost(game: &Game, action: &Action) -> Option<f64> {
     match action {
         Action::Buy { .. } | Action::BuyBuilding { .. } | Action::BuyDistrict { .. } => {
@@ -473,6 +507,11 @@ pub(crate) fn offered_cost(game: &Game, action: &Action) -> Option<f64> {
             city,
             item: item @ (crate::game::Item::Repair { .. } | crate::game::Item::Product { .. }),
         } => Some(game.item_cost_for_city(0, *city, item)),
+        Action::Produce { city, item } => {
+            let cost = game.item_cost_for_city(0, *city, item);
+            let listed = game.game_speed.scale(game.base_item_cost(item));
+            (cost.is_finite() && cost != listed).then_some(cost)
+        }
         // Favor: the first vote is free and each one after it costs more.
         Action::CongressVote { votes, .. } => Some(game.congress_vote_cost(*votes)),
         Action::LevyMilitary { player } => game.levy_cost(0, *player),
@@ -526,6 +565,7 @@ const EMBEDDED_APP_SOLID_JS: &str = include_str!("../web/assets/app_solid.js");
 const EMBEDDED_APP_MOBIUS_JS: &str = include_str!("../web/assets/app_mobius.js");
 const EMBEDDED_APP_SETUP_JS: &str = include_str!("../web/assets/app_setup.js");
 const EMBEDDED_APP_FRONTDOOR_JS: &str = include_str!("../web/assets/app_frontdoor.js");
+const EMBEDDED_APP_TOUCH_JS: &str = include_str!("../web/assets/app_touch.js");
 const EMBEDDED_APP_MOMENTS_JS: &str = include_str!("../web/assets/app_moments.js");
 const EMBEDDED_APP_DEBUGGER_JS: &str = include_str!("../web/assets/app_debugger.js");
 const EMBEDDED_GROUND_BAKE_SHARED_JS: &str = include_str!("../web/assets/ground_bake_shared.js");
@@ -601,7 +641,8 @@ pub struct Params {
     /// Roster used for every major seat the setup did not name explicitly.
     pub leader_pool: LeaderPool,
     /// Civilizations for the leading major seats, in seat order — seat 0 is
-    /// the person's own. Empty is the stock roster; see `Game::seat_civs`.
+    /// the person's own. Empty is the stock roster; see `Game::seat_civs`. A
+    /// leader's name stands for his or her civilization under that leader.
     pub civs: Vec<String>,
     /// A lifecycle supervisor, rather than the browser countdown, owns the
     /// transition after a completed spectator game.
@@ -625,6 +666,8 @@ pub struct MirrorTable {
     pub lane: Option<crate::strategies::LiveLane>,
     /// The AI mod the other majors play with, by the label the page prints.
     pub rivals_mod: Option<String>,
+    /// Host readings for the playtest display only.
+    pub standings: standings::Standings,
 }
 
 /// The world a server opens on.
@@ -632,9 +675,9 @@ pub enum Opening {
     /// One generated from the launch parameters.
     Generated,
     /// A checkpoint, resumed in the mode the launch asked for (`--resume`).
-    Resumed(Game),
+    Resumed(crate::protocol::Saved),
     /// A game of Civilization VI rebuilt for repainting (`--mirror`).
-    Mirror(Game),
+    Mirror(Game, standings::Standings),
 }
 
 pub struct Session {
@@ -1410,8 +1453,8 @@ pub struct Shared {
     /// fresh process.
     pub between_game_countdown_ms: AtomicU64,
     /// Last civ standing left "Always on": when a result's countdown ends, the
-    /// same world plays on to its last civilization instead of a new one
-    /// starting. A viewer preference like the interval, off until asked for.
+    /// same world plays on until one civilization owns every city instead of
+    /// a new one starting. A viewer preference like the interval, off until asked for.
     pub always_play_on: AtomicBool,
     /// Set when the between-game countdown is changed while a finished game
     /// is being held on its result screen: the stepper then counts the new
@@ -2410,6 +2453,24 @@ impl Session {
         Self::from_game(params, game)
     }
 
+    /// [`Session::from_saved_game`], against the rivals the save names. A save
+    /// says nothing of what an agent was planning, and what it is called only
+    /// where a person picked it: until 2026-12-27 a reload seated the house
+    /// fleet over that choice and did not say so.
+    pub fn from_save(params: Params, saved: crate::protocol::Saved) -> Session {
+        let mut session = Self::from_saved_game(params, saved.game);
+        session.seat_saved_rivals(saved.rivals);
+        session
+    }
+
+    /// Seat the rivals a save names. An agent this build no longer has leaves
+    /// the house fleet in its place, which the lobby then shows.
+    fn seat_saved_rivals(&mut self, rivals: Option<String>) {
+        if let Some(name) = rivals {
+            let _ = self.seat_rivals(&name);
+        }
+    }
+
     /// Restore an interrupted match and rebuild only the AIs' transient plans.
     /// The serialized game retains the authoritative RNG and world state.
     pub fn from_game(params: Params, game: Game) -> Session {
@@ -2423,6 +2484,13 @@ impl Session {
     /// TouristTrap at their site ratings (live, 2026-11-13).
     pub fn from_mirror(params: Params, game: Game, table: MirrorTable) -> Session {
         Self::restore(params, game, Some(table))
+    }
+
+    pub(crate) fn mirror_standings(&self) -> Option<&standings::Standings> {
+        self.mirror
+            .as_ref()
+            .map(|table| &table.standings)
+            .filter(|s| !s.is_empty())
     }
 
     fn restore(mut params: Params, mut game: Game, mirror: Option<MirrorTable>) -> Session {
@@ -2921,7 +2989,10 @@ impl Session {
             let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
                 continue;
             };
-            if player["met"] == json!(false)
+            if let Some(table) = &self.mirror {
+                table.standings.apply(self.game.turn, player);
+            }
+            if (player["met"] == false && player["mirror_standing"] != true)
                 || !self
                     .game
                     .players
@@ -3171,6 +3242,44 @@ impl Session {
             for (row, action) in rows.iter_mut().zip(&legal) {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
+                }
+                let takes = self.game.resource_still_to_pay(action);
+                if takes > 0.0 {
+                    row["takes"] = json!(takes);
+                }
+                // What is done of it already, and how fast this city builds it.
+                if let Action::Produce { city, item } = action {
+                    let (done, speed) = offered_work(&self.game, *city, item);
+                    if done >= 0.05 {
+                        row["done"] = json!(crate::obs::round1(done));
+                    }
+                    if speed != 1.0 {
+                        row["speed"] = json!((speed * 100.0).round() / 100.0);
+                    }
+                }
+                // A Builder's job is chosen for what it does to the tile.
+                let job = match action {
+                    Action::Improve { unit, improvement } => {
+                        Some((self.game.units[unit].pos, *improvement))
+                    }
+                    Action::ImproveBeside {
+                        improvement, pos, ..
+                    } => Some((*pos, *improvement)),
+                    _ => None,
+                };
+                if let Some((pos, job)) = job {
+                    let (gain, once) = self.game.builder_job_change(0, pos, job);
+                    row["gain"] = json!(gain);
+                    if !once.is_empty() {
+                        row["once"] = json!(once);
+                    }
+                }
+                // A route is chosen for what it pays.
+                if let Action::TradeRoute { unit, city } = action {
+                    if let Some(origin) = self.game.city_at(self.game.units[unit].pos) {
+                        let pays = self.game.quoted_route_yields(0, origin, *city);
+                        row["yields"] = json!(pays);
+                    }
                 }
                 if let Action::SpyMission {
                     spy,
@@ -3700,13 +3809,14 @@ fn save_path(name: &str) -> Option<std::path::PathBuf> {
 /// Write a save whole or not at all. A game interrupted mid-write is exactly
 /// the game most likely to be reloaded, and a half-written save reads as a
 /// corrupt one.
-fn write_save(game: &Game, path: &std::path::Path) -> std::io::Result<()> {
+fn write_save(session: &Session, path: &std::path::Path) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension("writing");
     let mut bytes = Vec::new();
-    crate::protocol::write_save(game, &mut bytes).map_err(std::io::Error::other)?;
+    crate::protocol::write_save(&session.game, session.rival_strategy_name(), &mut bytes)
+        .map_err(std::io::Error::other)?;
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)
 }
@@ -4303,10 +4413,7 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         p.leader_pool = v.available_or_default();
     }
     let selected_pool = p.leader_pool;
-    p.civs.retain(|civ| {
-        leader_roster::entry(civ)
-            .is_some_and(|entry| entry.available && entry.pool == selected_pool)
-    });
+    p.civs.retain(|civ| leaders::offered_in(civ, selected_pool));
     // The two settings a Civ 6 lobby asks for that this protocol could not
     // carry: how hard the rivals play, and who the player is. Both are
     // validated against the live ruleset rather than trusted, because the
@@ -4322,10 +4429,7 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         p.civs = civs
             .iter()
             .filter_map(|civ| civ.as_str())
-            .filter(|civ| {
-                leader_roster::entry(civ)
-                    .is_some_and(|entry| entry.available && entry.pool == selected_pool)
-            })
+            .filter(|civ| leaders::offered_in(civ, selected_pool))
             .map(str::to_string)
             .collect();
     }
@@ -4672,8 +4776,8 @@ fn auto_step_loop(sh: Arc<Shared>) {
                 let left = final_countdown_ms(&sh).saturating_sub(t0.elapsed().as_millis() as u64);
                 sh.restart_in.store(left, Ordering::Relaxed);
                 // Always on: the count ends in Last civ standing. The engine
-                // refuses it for a draw and for a world already down to one
-                // civilization, and those are succeeded as ever. A supervised
+                // refuses it for a draw and for a world whose cities are all
+                // one side's, and those are succeeded as ever. A supervised
                 // world is played on here too: its supervisor reads the world
                 // again after the count and leaves a live one standing.
                 let plays_on = left == 0
@@ -4880,7 +4984,7 @@ pub fn serve_with_game(
     game: Option<Game>,
     initially_paused: bool,
 ) {
-    let opening = game.map_or(Opening::Generated, Opening::Resumed);
+    let opening = game.map_or(Opening::Generated, |game| Opening::Resumed(game.into()));
     serve_opening(port, open_browser, params, opening, initially_paused);
 }
 
@@ -4913,16 +5017,34 @@ fn serve_opening_at_pace(
     initially_paused: bool,
     pace_ms: u64,
 ) {
-    let listener = TcpListener::bind(("127.0.0.1", port))
-        .unwrap_or_else(|e| panic!("cannot bind port {port}: {e}"));
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|error| {
+        let said = http::no_port(port, &error);
+        // A test's thread fails alone; a program says it and ends.
+        if cfg!(test) {
+            panic!("{said}");
+        }
+        eprintln!("{said}");
+        std::process::exit(1)
+    });
     let actual = listener.local_addr().unwrap().port();
     let url = format!("http://127.0.0.1:{actual}/");
     let mut session = match opening {
         Opening::Generated => Session::new(params),
-        Opening::Resumed(game) => Session::from_game(params, game),
+        Opening::Resumed(saved) => {
+            let mut session = Session::from_game(params, saved.game);
+            session.seat_saved_rivals(saved.rivals);
+            session
+        }
         // The seat is the host's human slot, which the rebuild always puts
         // first; the follower names the lane with its first frame.
-        Opening::Mirror(game) => Session::from_mirror(params, game, MirrorTable::default()),
+        Opening::Mirror(game, standings) => Session::from_mirror(
+            params,
+            game,
+            MirrorTable {
+                standings,
+                ..MirrorTable::default()
+            },
+        ),
     };
     session.spectator_paused = initially_paused;
     println!("CIVVIS — playing at {url}");

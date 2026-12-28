@@ -12,8 +12,8 @@
 //! Here a block of up to [`LARGEST`] bytes is one pop from the list for its
 //! size and freeing it is one push. Lists are fed from slabs taken from the
 //! allocator underneath; a pooled block is never handed back to it, only
-//! reused for the same size. Anything larger, or aligned past [`STEP`], goes
-//! to the allocator underneath as before.
+//! reused, for its own size or cut up for a smaller one. Anything larger, or
+//! aligned past [`STEP`], goes to the allocator underneath as before.
 //!
 //! One thread only. The browser build has one, and that is the only place
 //! this is the global allocator (`lib.rs`); the type is not `Sync` anywhere
@@ -73,11 +73,26 @@ impl<A: GlobalAlloc> Pooled<A> {
             .then(|| (layout.size().max(1) - 1) / STEP)
     }
 
-    /// A new block of `size` bytes cut from a slab. Whatever is left of a
-    /// slab too short for it is let go: at most one block's worth in each.
+    /// A new block of `size` bytes, a multiple of [`STEP`]. It is cut from the
+    /// slab in hand, or else from the smallest larger block that nobody uses,
+    /// before a new slab is asked for: what a program once needed in one size
+    /// it may never need again. A long game in the Workshop mod had 5.6 MB of
+    /// its 12.8 MB of slabs on lists nobody asked. Whatever is left of a slab
+    /// too short for a block is let go: at most one block's worth in each.
     #[cold]
     unsafe fn cut(&self, lists: &mut Lists, size: usize) -> *mut u8 {
         if lists.left < size {
+            // The list of `size` itself is the one before these. The rest of a
+            // block from the list at `spare` belongs on the list at `spare`.
+            let larger = &mut lists.free[size / STEP..];
+            if let Some(spare) = larger.iter().position(|block| !block.is_null()) {
+                let block = larger[spare];
+                larger[spare] = block.cast::<*mut u8>().read();
+                let rest = block.add(size);
+                rest.cast::<*mut u8>().write(lists.free[spare]);
+                lists.free[spare] = rest;
+                return block;
+            }
             let slab = self
                 .under
                 .alloc(Layout::from_size_align_unchecked(SLAB, STEP));
@@ -232,6 +247,66 @@ mod tests {
                 );
                 pools.dealloc(block, layout(size));
             }
+        }
+    }
+
+    /// Counts the slabs it is asked for.
+    #[derive(Default)]
+    struct Counted(std::cell::Cell<usize>);
+
+    unsafe impl GlobalAlloc for Counted {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            self.0.set(self.0.get() + 1);
+            System.alloc(layout)
+        }
+        unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+            System.dealloc(block, layout);
+        }
+    }
+
+    #[test]
+    fn a_larger_block_nobody_uses_is_cut_up_before_a_new_slab_is_asked_for() {
+        let pools = Pooled::new(Counted::default());
+        let slabs = || pools.under.0.get();
+        unsafe {
+            // One slab to its last byte, and all of it given back.
+            let large: Vec<_> = (0..SLAB / LARGEST)
+                .map(|_| pools.alloc(layout(LARGEST)))
+                .collect();
+            for &block in &large {
+                pools.dealloc(block, layout(LARGEST));
+            }
+            assert_eq!(slabs(), 1);
+            // It holds as many bytes of other sizes, the last scrap included.
+            let sizes = [48, 640, 16, 1344];
+            assert_eq!(sizes.iter().sum::<usize>(), LARGEST);
+            let mut out: Vec<(*mut u8, usize, u8)> = Vec::new();
+            for round in 0..large.len() {
+                for (index, size) in sizes.into_iter().enumerate() {
+                    let block = pools.alloc(layout(size));
+                    assert_eq!(block as usize % STEP, 0);
+                    let with = (round * 5 + index) as u8;
+                    fill(block, size, with);
+                    out.push((block, size, with));
+                }
+            }
+            assert_eq!(slabs(), 1);
+            for &(block, size, with) in &out {
+                assert!(holds(block, size, with), "a block of {size}");
+            }
+            // The next one needs a slab.
+            pools.alloc(layout(16));
+            assert_eq!(slabs(), 2);
+            // A smaller block never serves a larger size.
+            let (block, size, _) = out[0];
+            pools.dealloc(block, layout(size));
+            let left = SLAB - 16;
+            for _ in 0..left / LARGEST {
+                assert_ne!(pools.alloc(layout(LARGEST)), block);
+            }
+            assert_eq!(slabs(), 2);
+            assert_ne!(pools.alloc(layout(LARGEST)), block);
+            assert_eq!(slabs(), 3);
         }
     }
 
