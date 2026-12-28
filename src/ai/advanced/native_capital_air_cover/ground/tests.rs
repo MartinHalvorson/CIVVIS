@@ -219,17 +219,18 @@ fn planning_rules_ground_cover_protects_capitals_on_any_map_and_multiplayer_lobb
     g.game_speed = crate::setup::GameSpeed::Standard;
     g.map_script = crate::setup::MapScript::Continents;
     g.victory_conditions = crate::game::VictoryConditions::default();
-    let mut seat2 = g.players[1].clone();
-    seat2.id = 2;
-    g.players.push(seat2);
-    g.players[0].met.insert(2);
+    let rival = g.players.len();
+    let mut extra = g.players[1].clone();
+    extra.id = rival;
+    g.players.push(extra);
+    g.players[0].met.insert(rival);
     g.at_war.clear();
-    g.at_war.insert((0, 2));
+    g.at_war.insert((0, rival));
     for uid in g.player_unit_ids(1) {
         g.remove_unit(uid);
     }
     for _ in 0..2 {
-        g.spawn_test_unit("bomber", 2, (16, 6));
+        g.spawn_test_unit("bomber", rival, (16, 6));
     }
     // Frozen rivals keep the legacy Deity Pangaea duel gate.
     let mut frozen = ai.clone();

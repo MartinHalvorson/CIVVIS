@@ -523,22 +523,23 @@ mod tests {
         g.game_speed = crate::setup::GameSpeed::Standard;
         g.map_script = crate::setup::MapScript::Continents;
         g.victory_conditions = crate::game::VictoryConditions::default();
-        // Add a third major seat (seat 2) as the hostile bomber threat.
-        let mut seat2 = g.players[1].clone();
-        seat2.id = 2;
-        g.players.push(seat2);
-        g.players[0].met.insert(2);
-        g.players[2]
+        // Add another major seat as the hostile bomber threat.
+        let rival = g.players.len();
+        let mut extra = g.players[1].clone();
+        extra.id = rival;
+        g.players.push(extra);
+        g.players[0].met.insert(rival);
+        g.players[rival]
             .observed_diplomatic_state
             .insert(0, "DENOUNCED".into());
         for uid in g.player_unit_ids(1) {
             g.remove_unit(uid);
         }
         for _ in 0..2 {
-            g.spawn_test_unit("bomber", 2, BOMBER_BASE);
+            g.spawn_test_unit("bomber", rival, BOMBER_BASE);
         }
         // Wartime fighter cover also activates before Mobile SAM is unlocked.
-        g.at_war.insert((0, 2));
+        g.at_war.insert((0, rival));
         let mut frozen = ai.clone();
         frozen.set_rival_rules_frozen();
         assert!(!frozen.reserve_native_capital_fighter(&mut g.clone(), 0, None));
