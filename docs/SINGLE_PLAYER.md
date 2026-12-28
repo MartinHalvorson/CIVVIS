@@ -111,17 +111,17 @@ the action from the UI without a debugger.
 | Area | Engine actions | Client |
 |------|----------------|--------|
 | Turn loop | `end_turn` | yes — blockers, notifications, unit cycling |
-| Unit orders | `move`, `move_to`, `attack`, `ranged`, `fortify`, `promote`, `upgrade`, `improve`, `pillage`, `repair_improvement`, `clear_contamination`, air ops, religious ops | yes — contextual unit bar |
+| Unit orders | `move`, `move_to`, `attack`, `ranged`, `fortify`, `promote`, `upgrade`, `improve`, `pillage`, `repair_improvement`, `remove_improvement`, `build_road`, `pillage_road`, `repair_road`, `clear_contamination`, air ops, religious ops | yes — contextual unit bar |
 | Research | `research`, `civic` | yes — cards and both trees |
-| Cities | `produce`, `buy`, `buy_building`, `buy_district` | yes — the city's panels on the map, with prices on purchases, a production queue the page keeps, a yield focus (`POST /city-focus`) and citizens placed by hand (`POST /city-citizen`) |
+| Cities | `produce`, `buy`, `buy_building`, `buy_district` | yes — the city's panels on the map, with prices on purchases, a production queue the page keeps, a yield focus (`POST /city-focus`) citizens placed by hand (`POST /city-citizen`) and tiles taken from another city of the player's (`swap_tile`) |
 | Government | `government`, `slot_policy`, `unslot_policy` | yes — Empire ▸ Government |
 | Religion | `choose_pantheon`, `found_religion`, `evangelize_belief` | yes — Empire ▸ Religion |
-| Great People | `recruit_great_person`, `patronize_great_person` | yes — Empire ▸ Great People, naming the person on offer and why they cannot be claimed |
+| Great People | `recruit_great_person`, `patronize_great_person`, `pass_great_person` | yes — Empire ▸ Great People, naming the person on offer and why they cannot be claimed |
 | Governors | `appoint_governor`, `assign_governor`, `reassign_governor`, `promote_governor` | yes — Empire ▸ Governors |
 | City-states | `send_envoy`, `levy_military` | yes — Empire ▸ City-States |
 | Trade | `trade_route`, `found_corporation`, `move_product` | partial — routes and corporations; `move_product` is still a unit order |
-| Espionage | `assign_spy`, `spy_mission`, `promote_spy` | yes — Empire ▸ Espionage |
-| Diplomacy | `declare_war`, `declare_war_with_casus_belli`, `make_peace`, `denounce`, `send_delegation`, `send_embassy`, `propose_joint_war`, `request_promise`, `demand_gold`, `propose_deal`, `trade` | yes — Diplomacy screen (`L`), plus Quick Deals |
+| Espionage | `assign_spy`, `spy_mission`, `promote_spy`, `spy_escape` | yes — Empire ▸ Espionage |
+| Diplomacy | `declare_war`, `declare_war_with_casus_belli`, `make_peace`, `denounce`, `send_delegation`, `send_embassy`, `propose_joint_war`, `request_promise`, `demand_gold`, `propose_deal`, `peace_terms`, `trade` | yes — Diplomacy screen (`L`), plus Quick Deals. `make_peace` is for a city-state, which agrees at once; a civilization is offered peace with `propose_deal`, or with `peace_terms` when a city goes back, and may refuse |
 | World Congress | `congress_vote` | yes — Government panel |
 | Ages | `choose_dedication`, `choose_secret_society` | yes — Government panel |
 | Conquest | `keep_city`, `raze_city`, `liberate_city` | yes — modal |
@@ -515,8 +515,13 @@ strengths, the health each side would keep, the range the roll can land in, and
 a plain verdict. `POST /forecast` reads the exchange the resolver itself uses
 (`Game::combat_forecast`), so a forecast cannot drift from the blow. It answers
 only for a strike `legal_actions` offers the seat right now, which is what stops
-it reading a unit through the fog, and it answers nothing for an Encampment
-rather than something approximate.
+it reading a unit through the fog.
+
+An Encampment has the same card, with its own words: a melee unit that breaks in
+pillages it, and one nobody is left in takes no blow at all. On a touch screen
+the first tap shows the card and the second strikes. What a city, or its
+Encampment, can fire itself is asked by the order (`{"action": …}`,
+`Game::city_strike_forecast`), and the answer stands on that strike's button.
 
 ## The city on the map
 
@@ -586,6 +591,9 @@ arranges everyone else around them (`Player::citizen_locks`, written only by
 consumption, as in Civilization VI, and a city cannot have more placed than
 it has citizens.
 
+A tile marked ⇄ belongs to another city of the player's and could be this
+one's. Pressing it takes the tile over (`Action::SwapTile`), for nothing.
+
 A district with specialist slots is part of the same mode. It shows how many
 of its slots are filled, and each press seats one more specialist there and
 holds them (`Player::specialist_locks`); a press on a full district releases
@@ -627,11 +635,13 @@ result screen shows it with **Pause**, which keeps the result up until
 **Charts** and:
 
 - **Last civ standing** (called *One more turn* until December 2026) resumes
-  the same map, seed, and empires with no turn limit until only one
-  civilization remains. Every other victory is ignored, and every civilization
-  left is at war with every other until then: peace is refused and no AI offers
-  it, agreements and open offers end, and no Emergency is called, because its
-  members would make peace with each other.
+  the same map, seed, and empires with no turn limit until one civilization
+  owns every city on the map. Taking every capital is not enough, nor is
+  outliving every rival: the cities of city-states and Free Cities count too.
+  Every other victory is ignored, and every civilization left is at war with
+  every other until then: peace is refused and no AI offers it, agreements and
+  open offers end, and no Emergency is called, because its members would make
+  peace with each other.
 
   Every AI plays to conquer the world as a total war, and none falls back to a
   defensive plan. Each one:
@@ -651,16 +661,21 @@ result screen shows it with **Pause**, which keeps the result up until
   The nearest soldiers take every city standing open, and those the war has
   left behind march to the nearest rival.
   A civilization that loses its last city is out at once, even with a Settler
-  left, and liberating a city does not bring one back.
-  City-states and Free Cities do not count, and a team left together counts as
-  one. **Restart sim** still ends it early. The button is not offered when one
-  civilization is already left.
+  left, and liberating a city does not bring it, or a city-state, back.
+  City-states keep out of it, except beside a Suzerain, until the last rival
+  has fallen. Then every one left is at war with the survivor for good, and its
+  army goes on to their cities and to any Free City. A survivor that has run out
+  of Gold sets cities to earning it first, and a Giant Death Robot is built for a
+  city that mountains and cliffs keep soldiers out of, and jumps in.
+  A team left together counts as one civilization. **Restart sim** still ends
+  it early. The button is not offered when one civilization already owns every
+  city.
 - **Always on**, to the right of **Last civ standing**, does the same after every
   game. It is off until you tick it, and the browser remembers it. The result
   still shows for the time set in **Between games**, the count reads *Last civ
   standing in* instead of *Next game in*, and at zero the same world plays on. Once
-  one civilization is left, or after a drawn battle, the next game starts as
-  usual.
+  one civilization owns every city, or after a drawn battle, the next game
+  starts as usual.
 - While **Last civ standing** is chosen, by the button or by **Always on**, the
   standings keep their **NUK** column, the nuclear devices each civilization
   holds. At other times it is one of the first columns a narrow table drops.

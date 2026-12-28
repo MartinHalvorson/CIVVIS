@@ -18,9 +18,6 @@ impl Game {
             + self.matchup_bonus(uid, defender, true)
             + self.ground_strength(attacker, defender.pos)
             + self.vs_bonus(attacker, defender.owner);
-        if self.is_embarked(defender) {
-            return Some((attack, self.strength_afloat(defender)));
-        }
         Some((
             attack,
             self.unit_strength(defender, true)
@@ -31,8 +28,8 @@ impl Game {
         ))
     }
 
-    /// `ranged_strike_strengths`' two bases, before ground, fortification and
-    /// wounds.
+    /// `ranged_strike_strengths`' two bases, before ground, fortification,
+    /// wounds and the adjacent shot bonus at the simulated firing position.
     pub(crate) fn ranged_pair_bases(&self, uid: u32, did: u32) -> Option<(f64, f64)> {
         let shooter = self.units.get(&uid)?;
         let defender = self.units.get(&did)?;
@@ -59,9 +56,6 @@ impl Game {
                 && defender_is_sea)
         {
             att -= 17.0;
-        }
-        if self.is_embarked(defender) {
-            return Some((att, self.strength_afloat(defender)));
         }
         let def = self.unit_strength(defender, true)
             - self.rules.parameters.fortification(defender.fortify_turns)

@@ -225,9 +225,10 @@ impl AdvancedAi {
                     .keys()
                     .any(|d| g.district_family(*d) == "spaceport")))
             || (governor == "magnus"
-                && (!state.promotions.contains("provision")
+                && (g.settler_consumes_population(pid, current)
                     || state.promotions.contains("vertical_integration")
-                    || state.promotions.contains("industrialist")))
+                    || g.governor_effect(pid, current, crate::name!("power_plant_production"))
+                        != 0.0))
         {
             return None;
         }

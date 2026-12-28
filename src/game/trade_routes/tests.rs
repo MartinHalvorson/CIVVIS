@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn league_preserve_and_aerodrome_pay_the_city_sending_the_route() {
+    use crate::setup::BaseRuleset;
+    for base_ruleset in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset,
+            barbarians: false,
+            ..GameOptions::new(2, 30, 20, 412, 120, 0)
+        });
+        let founder = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| game.units[u].kind == "settler")
+            .unwrap();
+        let city = game.found_city_for(0, game.units[&founder].pos, None);
+        let mut domestic = game.trade_route_yields(0, city);
+        let mut foreign = game.trade_route_yields(1, city);
+        let extra = f64::from(u8::from(base_ruleset.uses_bbg()));
+        let preserve = install_test_district(&mut game, city, "preserve");
+        domestic.food += extra;
+        foreign.faith += extra;
+        assert_eq!(game.trade_route_yields(0, city), domestic);
+        assert_eq!(game.trade_route_yields(1, city), foreign);
+        let aerodrome = install_test_district(&mut game, city, "aerodrome");
+        domestic.production += extra;
+        foreign.production += extra;
+        assert_eq!(game.trade_route_yields(0, city), domestic);
+        assert_eq!(game.trade_route_yields(1, city), foreign);
+        game.map.tiles.get_mut(&preserve).unwrap().pillaged = true;
+        game.map.tiles.get_mut(&aerodrome).unwrap().pillaged = true;
+        assert_eq!(game.trade_route_yields(0, city), domestic);
+        assert_eq!(game.trade_route_yields(1, city), foreign);
+    }
+}
+
+#[test]
 fn portugals_first_contact_grants_capacity_before_the_trader_unlock() {
     let (mut game, origin, _) = distant_route();
     game.players[0].civ = "Portugal".into();
@@ -407,7 +446,10 @@ fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
         unit: escort,
         with: trader,
     };
-    game.apply(0, &link).unwrap();
+    assert!(game.apply(0, &link).is_err(), "nobody escorts a Trader");
+    // A game saved when one could be escorted still holds such a pair.
+    game.units.get_mut(&escort).unwrap().linked_to = Some(trader);
+    game.units.get_mut(&trader).unwrap().linked_to = Some(escort);
     assert!(game.apply(0, &order).is_err());
     assert_eq!(transfers(&game), Vec::new());
     assert_eq!(game.units[&trader].pos, home);
@@ -521,4 +563,25 @@ fn a_route_ends_when_its_city_state_follows_its_suzerain_into_war() {
     game.do_declare_war(0, 1).unwrap();
     game.do_end_turn();
     assert_eq!((game.routes.len(), traders(&game)), (1, 0));
+}
+
+/// `TRADE_ROUTE_GOLD_CULTURAL_DOMINANCE`.
+#[test]
+fn a_route_to_a_dominated_civilization_pays_four_more_gold() {
+    let mut game = Game::new_full(2, 44, 24, 86_945, 200, 0, false);
+    let settler = game.player_unit_ids(1)[0];
+    let there = game.found_city_for(1, game.units[&settler].pos, None);
+    let plain = game.trade_route_yields(0, there);
+    for (visitors, more) in [(10, 0.0), (11, 4.0)] {
+        let stats = Arc::make_mut(&mut game.observed_public_empire_stats);
+        for (pid, foreign) in [(0, visitors), (1, 0)] {
+            let seen = stats.entry(pid).or_default();
+            seen.foreign_tourists = Some(foreign);
+            seen.domestic_tourists = Some(10);
+        }
+        let paid = game.trade_route_yields(0, there);
+        assert_eq!(paid.gold, plain.gold + more, "{visitors} visitors");
+        assert_eq!(paid.culture, plain.culture);
+    }
+    assert!(!game.culturally_dominates(1, 0));
 }

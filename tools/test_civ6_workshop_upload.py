@@ -8,9 +8,12 @@ other files than the tested build, an item of another account, a second sending.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +25,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from civ6_control import rivals, workshop, workshop_upload as up  # noqa: E402
+
+
+def setUpModule() -> None:
+    """A build's day comes from git. The tests below stand in for every command
+    the upload runs, and git would get their answers."""
+    day = mock.patch.object(rivals, "version_date", return_value="20261226")
+    day.start()
+    unittest.addModuleCleanup(day.stop)
 
 
 class FakeSteam:
@@ -57,14 +68,18 @@ class FakeSteam:
 
     def until(self, done, seconds, message) -> None:
         for name, body in self.live.items():
-            (self.copy / name).write_text(body, encoding="utf-8")
+            (self.copy / name).write_bytes(body.encode("utf-8"))
         up.require(done(), message)
 
 
 class UploadTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.build = rivals.files()
+        pages = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")', "CivvisPlanner0000.lua": "-- page"}
+        compiler = mock.patch("workshop_planner.certified", return_value=(pages, {}))
+        compiler.start()
+        cls.addClassCleanup(compiler.stop)
+        cls.build = rivals.release()
         cls.number = up.version(cls.build)
         manifest = cls.build[rivals.MANIFEST]
         cls.old = {**cls.build, rivals.MANIFEST: manifest.replace(f'version="{cls.number}"', 'version="1"', 1)}
@@ -76,7 +91,8 @@ class UploadTest(unittest.TestCase):
         self.stage, self.copy = self.tmp / "stage", self.tmp / "copy"
         self.copy.mkdir()
         for name, body in self.old.items():
-            (self.copy / name).write_text(body, encoding="utf-8")
+            # The staged build and Steam agree byte for byte, also on Windows.
+            (self.copy / name).write_bytes(body.encode("utf-8"))
         self.package(f"Version {self.number}. Better.")
         self.steam = FakeSteam(dict(self.old))
         self.steam.copy = self.copy
@@ -93,22 +109,140 @@ class UploadTest(unittest.TestCase):
             function(*args, **kwargs)
         self.assertIn(words, str(caught.exception))
 
+    def browser_result(self, **changes):
+        data = dict(agents=[{"name": "foundry"}], deals=1, site_commit="1" * 40, shared_source_match=True,
+                    wasm_sha256=hashlib.sha256(b"site").hexdigest(), shared_sha256="2" * 64, planner_sha256="3" * 64,
+                    setup_sha256=hashlib.sha256(self.build["CivvisSetup.sql"].encode()).hexdigest(),
+                    rivals_sha256=hashlib.sha256(self.build["CivvisRivals.lua"].encode()).hexdigest())
+        return SimpleNamespace(stdout=json.dumps({**data, **changes}).encode())
+
+    def with_browser(self, new):
+        path = self.tmp / "site file.wasm"
+        path.write_bytes(b"site")
+        with mock.patch.object(up.subprocess, "run", return_value=self.browser_result()) as run:
+            new["parity"] = up.site_parity(new, path)
+        self.assertEqual(run.call_args.args[0], ["node", up.PARITY, "--release", path, self.stage / "content"])
+
+    def test_site_command_downloads_release_and_never_opens_steam(self) -> None:
+        def compare(command, **kwargs):
+            self.assertTrue(kwargs["check"])
+            if command[0] == "curl":
+                self.assertEqual(command[-1], up.SITE)
+                command[-2].write_bytes(b"site")
+            else:
+                self.assertEqual(command[:3], ["node", up.PARITY, "--release"])
+                self.assertEqual(command[3].read_bytes(), b"site")
+                return self.browser_result()
+
+        with mock.patch.object(up.subprocess, "run", side_effect=compare), mock.patch.object(up, "session") as steam, \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(up.main(["site", str(self.stage)]), 0)
+        proof = json.loads(printed.getvalue())
+        self.assertEqual((proof["site"], proof["build"]), (up.SITE, self.candidate()["build"]))
+        steam.assert_not_called()
+
+    def test_failed_comparison_stops_upload_before_steam_and_writes_no_receipt(self) -> None:
+        new = self.candidate()
+        path = self.tmp / "browser.wasm"
+        path.write_bytes(b"site")
+        for result in (subprocess.CalledProcessError(1, "node"), self.browser_result(shared_source_match=False),
+                       self.browser_result(site_commit=None), self.browser_result(wasm_sha256="4" * 64),
+                       self.browser_result(rivals_sha256="5" * 64), self.browser_result(agents=[])):
+            with mock.patch.object(up.subprocess, "run", side_effect=[result]), \
+                    mock.patch.object(up, "session") as steam, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(up.main(["upload", str(self.stage), "--build", new["build"],
+                                          "--site-wasm", str(path)]), 1)
+            steam.assert_not_called()
+            self.assertFalse(up.receipt(new).exists())
+
+    def test_upload_requires_this_build_and_rechecks_content_after_comparison(self) -> None:
+        new = self.candidate()
+        self.refused("site comparison", up.upload, self.steam, new, live_copy=self.copy)
+        self.with_browser(new)
+        with mock.patch.dict(new["parity"], build="wrong"):
+            self.refused("site comparison", up.upload, self.steam, new, live_copy=self.copy)
+        (self.stage / "content" / "CivvisPlanner0000.lua").write_bytes(b"-- replaced")
+        self.refused("changed on the way", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertFalse(up.receipt(new).exists())
+        self.assertEqual(self.steam.sent, [])
+
+    def write_trial(self, new):
+        hashes = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in new["files"].items()}
+        digest = hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        def game(enabled):
+            return dict(tested=dict(package_sha256=digest), seats=[1], reported_applied=2,
+                        handoffs=dict(seats=[1], restored=1, yields=enabled))
+        data = dict(game(True), resume=game(False))
+        path = self.stage / "handoffs.json"
+        path.write_text(json.dumps(data))
+        return path, data
+
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
+    def test_only_live_handoffs_of_this_package_can_ship(self):
+        new = self.candidate()
+        self.with_browser(new)
+        self.refused("handoffs.json", up.upload, self.steam, new, live_copy=self.copy)
+        path, data = self.write_trial(new)
+        for changed in [None, {}, dict(data, tested={}), dict(data, resume=None),
+                        dict(data, seats=[2]), dict(data, resume=dict(data, resume=None)),
+                        dict(data, handoffs=dict(seats=[1], restored=0, yields=True))]:
+            path.write_text(json.dumps(changed))
+            self.refused("handoff", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertFalse(up.receipt(new).exists())
+        self.assertEqual(self.steam.sent, [])
+
+    def test_a_missing_panel_or_failed_handoff_cannot_ship(self) -> None:
+        new = self.candidate()
+        self.with_browser(new)
+        manifest = new["files"][rivals.MANIFEST].replace("<File>NotificationPanel_Civvis.lua</File>", "", 1)
+        with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
+            self.refused("registration", up.check_handoffs, new)
+        for outcome in [FileNotFoundError(), subprocess.TimeoutExpired("lua5.1", 30),
+                        subprocess.CalledProcessError(1, "lua5.1", stderr=b"leak"), SimpleNamespace(stdout=b"")]:
+            with mock.patch.object(up.subprocess, "run", side_effect=[outcome]) as run:
+                self.refused("handoff", up.upload, self.steam, new, live_copy=self.copy)
+                self.assertEqual(run.call_args.args[0][2:], ["--handoff", self.stage / "content"])
+        self.assertEqual(self.steam.sent, [])
+        self.assertFalse(up.receipt(new).exists())
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_packaged_layer_regression_is_detected(self) -> None:
+        new = self.candidate()
+        self.with_browser(new)
+        up.check_handoffs(new)
+        name = "CivvisSoloMark.lua"
+        body = new["files"][name].replace("Yield_Icons", "Wrong_Layer")
+        self.assertNotEqual(body, new["files"][name])
+        (self.stage / "content" / name).write_bytes(body.encode())
+        new["files"][name] = body
+        self.refused("handoff test failed", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertEqual(self.steam.sent, [])
+        self.assertFalse(up.receipt(new).exists())
+
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
     def test_a_tested_build_goes_up_once(self) -> None:
         new = self.candidate(rivals.build_id(self.build))
+        self.with_browser(new)
+        path, _ = self.write_trial(new)
         result = up.upload(self.steam, new, live_copy=self.copy)
         self.assertEqual(self.steam.sent, [f"Version {self.number}. Better."])
         self.assertTrue(result["live"]["size_is_new"] and result["live"]["text_is_new"])
         kept = json.loads(up.receipt(new).read_text())
         self.assertEqual((kept["replaces"], kept["version"]), (rivals.build_id(self.old), self.number))
         self.assertIn("finished", kept)
+        self.assertEqual(kept["handoffs_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(kept["parity"], new["parity"])
 
-        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
         self.steam.live = dict(self.old)
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(len(self.steam.sent), 1)
 
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
     def test_a_session_that_ends_without_an_answer_still_counts_as_sent(self) -> None:
         new = self.candidate()
+        self.with_browser(new)
+        self.write_trial(new)
         with mock.patch.object(self.steam, "update", side_effect=up.Refused("no answer")):
             self.refused("no answer", up.upload, self.steam, new, live_copy=self.copy)
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
@@ -125,6 +259,13 @@ class UploadTest(unittest.TestCase):
         page.write_text(page.read_text().replace(rivals.PUBLIC_ITEM, "12345"))
         self.refused("is not for item", self.candidate)
 
+    def test_a_rehashed_item_cannot_lose_or_change_a_planner_page(self) -> None:
+        page = self.stage / "content/CivvisPlanner0000.lua"
+        page.write_bytes(b"-- stale")
+        self.refused("tested planner", self.candidate, rivals.build_id(up.contents(page.parent)))
+        page.unlink()
+        self.refused("tested planner", self.candidate)
+
     def test_the_item_must_be_ours_and_public(self) -> None:
         new = self.candidate()
         for field, value, words in (("owner", 8, "does not own"), ("visibility", 2, "not public"),
@@ -137,10 +278,10 @@ class UploadTest(unittest.TestCase):
         new = self.candidate()
         self.steam.live["extra"] = "changed on Steam since"
         self.refused("not the live one", up.upload, self.steam, new, live_copy=self.copy)
-        (self.copy / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST])
+        (self.copy / rivals.MANIFEST).write_bytes(self.build[rivals.MANIFEST].encode("utf-8"))
         self.refused("is not newer", up.upload, self.steam, new, live_copy=self.copy)
-        (self.stage / "content" / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST] + "\n")
-        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        (self.stage / "content" / rivals.MANIFEST).write_bytes((self.build[rivals.MANIFEST] + "\n").encode("utf-8"))
+        (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
         self.steam.live = dict(self.old)
         self.refused("changed on the way", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(self.steam.sent, [])

@@ -948,7 +948,7 @@ fn teams_and_climate_are_settings_of_the_world() {
     assert!(EMBEDDED_INDEX.contains("Teams<select id=\"teams\""));
     assert!(EMBEDDED_INDEX.contains("<option value=\"ffa\" selected>Free-for-all</option>"));
     assert!(EMBEDDED_INDEX
-        .contains("function teamRules() { return [\"2\", \"3\", \"4\", \"pairs\"]; }"));
+        .contains("function teamRules() { return [\"2\", \"3\", \"4\", \"pairs\", \"cpl4v4\"]; }"));
     assert!(EMBEDDED_INDEX.contains("option.disabled = !split;"));
     // The world size decides which splits exist, so it re-fits them before
     // the panel's own delegated listener stages what is now selected. In
@@ -967,10 +967,10 @@ fn teams_and_climate_are_settings_of_the_world() {
     assert!(EMBEDDED_INDEX.contains("id=\"game-mod-settings\""));
     assert!(EMBEDDED_INDEX.contains("id=\"game-mod-summary\""));
     // The box and the ruleset select are one setting, stock unless asked for,
-    // and the league's button asks for it.
+    // and the league button selects the practice version with Expanded.
     assert!(EMBEDDED_INDEX.contains("<input type=\"checkbox\" id=\"bbgmod\"><span>"));
     assert!(EMBEDDED_INDEX.contains("event.target.checked ? \"bbg\" : \"civ6\""));
-    assert!(EMBEDDED_INDEX.contains("  baseruleset: \"bbg\",\n"));
+    assert!(EMBEDDED_INDEX.contains("  baseruleset: \"cpl_practice\",\n"));
     // A new world's costs are drawn from its own rules.
     assert!(EMBEDDED_INDEX.contains("if (next.base_ruleset !== state?.base_ruleset) await adoptWorldRules(next);\n    render(next);"));
     assert!(EMBEDDED_INDEX.contains("teamRuleFromArray(st.teams)"));
@@ -1066,7 +1066,10 @@ fn the_league_button_asks_for_the_leagues_own_lobby() {
         ("np", "8"),
         ("gamespeed", "online"),
         ("startera", "ancient"),
-        ("teams", "2"),
+        ("teams", "cpl4v4"),
+        ("leaderpool", "civ6"),
+        ("futureera", "classic"),
+        ("mappoles", "poles"),
         ("startposition", "balanced"),
         ("worldage", "new"),
         ("disasters", "0"),
@@ -1087,11 +1090,19 @@ fn the_league_button_asks_for_the_leagues_own_lobby() {
         );
     }
     let maps = after(EMBEDDED_APP_SETUP_JS, "const LEAGUE_MAPS = [", "];");
-    for map in maps.split(", ").map(|map| map.trim_matches('"')) {
-        let shipped = crate::civ6::MAPS
-            .iter()
-            .any(|spec| spec.civvis == Some(map));
-        assert!(shipped && MapScript::from_id(map).is_some(), "{map}");
+    let ordered: Vec<_> = maps.split(", ").map(|map| map.trim_matches('"')).collect();
+    assert_eq!(ordered, crate::setup::PREMIER_MAPS);
+    for map in ordered {
+        // The three custom maps are from BBM. The other six also ship with Civ VI.
+        if !matches!(map, "rich_highlands" | "rich_riverlands" | "east_west") {
+            assert!(
+                crate::civ6::MAPS
+                    .iter()
+                    .any(|spec| spec.civvis == Some(map)),
+                "{map}"
+            );
+        }
+        assert!(MapScript::from_id(map).is_some(), "{map}");
         assert!(
             EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
             "{map}"
@@ -1684,9 +1695,10 @@ fn the_corner_panels_meet_the_masthead() {
     assert!(EMBEDDED_INDEX.contains("grid-auto-rows: var(--hud-row-height);"));
     // The domination column counts captured capitals, and says so. "HQs"
     // was a word from no part of this game. Its meter is the cities a
-    // civilization holds out of every city on the map, and says that too.
+    // civilization holds out of every city on the map, one for each empire not
+    // met yet counted in, and says that too.
     assert!(EMBEDDED_INDEX.contains("<span>Cities</span><span>Capitals</span>"));
-    assert!(EMBEDDED_INDEX.contains("100 * (+metric.cities || 0) / metric.city_total"));
+    assert!(EMBEDDED_INDEX.contains("100 * (+metric.cities || 0) / total"));
     assert!(!EMBEDDED_INDEX.contains("HQs"));
 }
 
@@ -1893,8 +1905,10 @@ fn masthead_columns_keep_their_floors_and_gutters() {
         EMBEDDED_INDEX.contains("win_delta:[\"Δ\", \"Change in win odds\", \"odds-trend-head\"],")
     );
     assert!(EMBEDDED_INDEX.contains("win:[\"NOW\", \"Current win odds\", \"numeric\"],"));
+    // A table with no room for START has nothing for NOW to be read against.
+    assert!(EMBEDDED_INDEX.contains("label = \"WIN %\";"));
     assert!(EMBEDDED_INDEX.contains(
-        "elo_delta:[\"Δ\", \"Live Elo position against the living field\", \"numeric\"],"
+        "elo_delta:[\"Δ\", \"Elo its position is worth against the rivals still in the game\", \"numeric\"],"
     ));
     assert_eq!(
         EMBEDDED_INDEX.matches("--hud-tracks:").count()
@@ -2430,8 +2444,10 @@ fn one_civilization_opens_into_its_dossier() {
     assert!(EMBEDDED_INDEX.contains("p.ai_plan"));
     assert!(EMBEDDED_INDEX.contains(".civ-dossier {"));
     // It opens on what the civilization and its leader can do (#5303).
-    assert!(EMBEDDED_INDEX.contains("<div class=\"civ-dossier\">` + civAbilityLine(p.civ) +"));
-    assert!(EMBEDDED_INDEX.contains("changed its grand strategy from"));
+    assert!(
+        EMBEDDED_INDEX.contains("<div class=\"civ-dossier\">` + civAbilityLine(p.civ, p.leader) +")
+    );
+    assert!(EMBEDDED_INDEX.contains("changed its plan from"));
     // The gene program track: the strategy panel names the heuristic genes
     // steering the seats, fetched once from `/gene-program` beside the rules.
     assert!(EMBEDDED_INDEX.contains("function drawGeneProgram()"));
@@ -2722,8 +2738,9 @@ fn watching_a_civilization_frames_its_empire() {
             "{title}"
         );
     }
-    // The heading itself has no room for that, and showed "S…" at every width.
-    assert!(EMBEDDED_INDEX.contains("${held.length}` : playerView ? view : \"\";"));
+    // The heading itself has no room for that: it showed "S…" to a spectator
+    // and "Ott…" to a player at every width.
+    assert!(EMBEDDED_INDEX.contains("${held.length}` : \"\";"));
 }
 
 #[test]
@@ -2838,7 +2855,7 @@ fn the_war_log_gives_each_side_its_losses() {
     // The busiest army in a war tops out well short of its column's rim.
     assert!(EMBEDDED_INDEX.contains("const WAR_EFFORT_MAX_PERCENT = 80;"));
     assert!(EMBEDDED_INDEX.contains("const effort = WAR_EFFORT_MAX_PERCENT * share;"));
-    assert!(EMBEDDED_INDEX.contains("measured out from the centre"));
+    assert!(EMBEDDED_INDEX.contains("of the most anyone sent into this war"));
     assert!(!EMBEDDED_INDEX.contains("strength_total"));
     assert!(!EMBEDDED_INDEX.contains("Military strength at entry"));
     assert!(EMBEDDED_INDEX.contains("war-row-label\">Chronology"));
@@ -2854,7 +2871,7 @@ fn the_war_log_gives_each_side_its_losses() {
     assert!(EMBEDDED_INDEX.contains("entered ${turn}${interval.entered}"));
     assert!(EMBEDDED_INDEX.contains("re-entered ${turn}${interval.entered}"));
     assert!(
-        EMBEDDED_INDEX.contains("peaced out ${notes.length ? \"\" : \"Turn \"}${interval.exited}")
+        EMBEDDED_INDEX.contains("made peace ${notes.length ? \"\" : \"Turn \"}${interval.exited}")
     );
     assert!(EMBEDDED_INDEX.contains("function warMergeParties(parties)"));
     assert!(EMBEDDED_INDEX.contains("function warPartyIntervals(party)"));
@@ -2941,7 +2958,7 @@ fn the_strategy_panel_is_shown_in_every_view() {
         .contains("if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length"));
     assert!(EMBEDDED_INDEX.contains(".sort((a, b) => b.score - a.score || a.id - b.id)"));
     assert!(EMBEDDED_INDEX.contains(
-        "class=\"diplomacy-rank\" data-hud-col=\"rank\" title=\"Score rank ${rank}\">#${rank}"
+        "class=\"diplomacy-rank\" data-hud-col=\"rank\" title=\"Score rank ${rank}${known}\">#${rank}"
     ));
 }
 

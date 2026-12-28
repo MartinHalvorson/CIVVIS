@@ -7,7 +7,7 @@
 //! three improvements in ten stood where nobody worked. Here a walk costs
 //! what the ground charges for it, a job is worth what a citizen would
 //! collect ([`jobs`]), and the first step is the one that opens the best run
-//! ([`best_run`]).
+//! ([`Runs::best`]).
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -38,7 +38,12 @@ pub(in crate::ai::advanced) struct Job {
 /// Every job in our land that adds something: what the improvement yields a
 /// citizen who works the tile, or would move to it once it is laid, and what
 /// a resource it opens brings the empire.
+#[cfg(test)]
 pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
+    jobs_with_synergy(g, pid, false)
+}
+
+fn jobs_with_synergy(g: &Game, pid: usize, synergize: bool) -> Vec<Job> {
     let _memo = g.query_memo();
     let price = |yields| returns::worth(yields, returns::LEARNING);
     let cities = g.player_city_ids(pid);
@@ -91,6 +96,23 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                     _ => 0.0,
                 }
             };
+            if synergize && tile.pillaged {
+                if g.repairable_improvement_owner(*pos) != Some(pid) {
+                    continue;
+                }
+                if let Some(imp) = tile.improvement {
+                    let base = price(g.improvement_yield_change(pid, *pos, imp)).max(1.5);
+                    let housing = 0.5 * g.rules.improvements[&imp].housing;
+                    let gain = (base + housing + opens(imp))
+                        * super::super::production_first_crews_repair_and_synergize::REPAIR_CHARGE_PRIORITY;
+                    found.push(Job {
+                        at: *pos,
+                        lay: imp,
+                        gain,
+                    });
+                    continue;
+                }
+            }
             let job = g
                 .valid_builder_improvements(pid, *pos)
                 .into_iter()
@@ -106,10 +128,17 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                         .min(adds)
                     };
                     let housing = 0.5 * g.rules.improvements[&lay].housing;
+                    let synergy = if synergize {
+                        super::super::production_first_crews_repair_and_synergize::crew_synergy_bonus(
+                            g, pid, city, *pos, lay,
+                        )
+                    } else {
+                        0.0
+                    };
                     Job {
                         at: *pos,
                         lay,
-                        gain: collected + housing + opens(lay),
+                        gain: collected + housing + opens(lay) + synergy,
                     }
                 })
                 .max_by(|a, b| a.gain.total_cmp(&b.gain).then(b.lay.cmp(&a.lay)));
@@ -119,40 +148,98 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
     found
 }
 
-/// The most a run of up to `charges` more jobs adds for each turn spent on
-/// it, one that has already added `gain` in `turns` and ends on the last of
-/// `done`. `walks` holds the turns from each job to each other.
-fn best_run(
-    walks: &[[f64; SHORTLIST]; SHORTLIST],
-    open: &[(f64, Job)],
-    done: &mut Vec<usize>,
-    turns: f64,
-    gain: f64,
-    charges: usize,
-) -> f64 {
-    let mut best = gain / turns;
-    let Some(last) = done.last().filter(|_| charges > 0) else {
-        return best;
-    };
-    let walks_on = &walks[*last];
-    for next in 0..open.len() {
-        if done.contains(&next) {
-            continue;
+/// The runs of jobs a Builder could string together.
+pub(super) struct Runs<'a> {
+    /// Each job with the turn it would be done on, were it the first.
+    open: &'a [(f64, Job)],
+    /// How many jobs may follow the first.
+    more: usize,
+    /// The turns from each job to each other.
+    walks: [[f64; SHORTLIST]; SHORTLIST],
+    /// The fewest turns another job takes, the walk to it included.
+    quickest: f64,
+    /// The most that one more job adds, and that two more add.
+    richest: [f64; LONGEST_RUN - 1],
+}
+
+impl<'a> Runs<'a> {
+    pub(super) fn new(
+        open: &'a [(f64, Job)],
+        more: usize,
+        turns: impl Fn(Pos, Pos) -> f64,
+    ) -> Self {
+        let mut walks = [[0.0; SHORTLIST]; SHORTLIST];
+        let mut nearest = f64::INFINITY;
+        let linked = if more > 0 { open } else { &[] };
+        for (a, (_, from)) in linked.iter().enumerate() {
+            for (b, (_, to)) in linked[..a].iter().enumerate() {
+                let turns = turns(from.at, to.at);
+                walks[a][b] = turns;
+                walks[b][a] = turns;
+                nearest = nearest.min(turns);
+            }
         }
-        let job = open[next].1;
-        done.push(next);
-        let run = best_run(
-            walks,
+        let mut gains: Vec<f64> = open.iter().map(|(_, job)| job.gain).collect();
+        gains.sort_by_shared(|a, b| b.total_cmp(a));
+        let mut sum = 0.0;
+        let richest = std::array::from_fn(|more| {
+            sum += gains.get(more).copied().unwrap_or(0.0);
+            sum
+        });
+        Self {
             open,
-            done,
-            turns + walks_on[next] + 1.0,
-            gain + job.gain,
-            charges - 1,
-        );
-        done.pop();
-        best = best.max(run);
+            more,
+            walks,
+            quickest: nearest + 1.0,
+            richest,
+        }
     }
-    best
+
+    /// The job that opens the run that adds the most a turn, the earliest of
+    /// equals.
+    pub(super) fn opener(&self) -> Option<Job> {
+        let mut found = None;
+        let mut best = f64::NEG_INFINITY;
+        for (first, &(turns, job)) in self.open.iter().enumerate() {
+            let run = self.best(1 << first, first, turns, job.gain, self.more, best);
+            if run > best {
+                best = run;
+                found = Some(job);
+            }
+        }
+        found
+    }
+
+    /// The most a run of up to `more` jobs further adds for each turn spent on
+    /// it, one that has already added `gain` in `turns`, did the jobs `done`
+    /// and ends on `last`; or `beaten` when none adds more.
+    fn best(&self, done: u32, last: usize, turns: f64, gain: f64, more: usize, beaten: f64) -> f64 {
+        let mut best = beaten.max(gain / turns);
+        // The richest jobs, each the shortest walk away, would add this much.
+        // A hair is added so that rounding never rules out a run.
+        let (mut most, mut spent) = (0.0_f64, turns);
+        for richest in &self.richest[..more] {
+            spent += self.quickest;
+            most = most.max((gain + richest) / spent);
+        }
+        if more == 0 || most * (1.0 + 1e-9) <= best {
+            return best;
+        }
+        for (next, &(_, job)) in self.open.iter().enumerate() {
+            if done & 1 << next == 0 {
+                let turns = turns + self.walks[last][next] + 1.0;
+                best = self.best(
+                    done | 1 << next,
+                    next,
+                    turns,
+                    gain + job.gain,
+                    more - 1,
+                    best,
+                );
+            }
+        }
+        best
+    }
 }
 
 impl AdvancedAi {
@@ -162,9 +249,11 @@ impl AdvancedAi {
     /// them asks every city where its citizens stand, and a Builder's step
     /// does not change the answer.
     pub(super) fn production_first_job(&mut self, g: &Game, pid: usize, uid: u32) -> Option<Job> {
+        let synergize =
+            self.production_first_crews_repair_and_synergize && self.plays_planning_rules();
         let listed = match self.production_first_jobs.take() {
             Some((turn, listed)) if turn == g.turn => listed,
-            _ => jobs(g, pid),
+            _ => jobs_with_synergy(g, pid, synergize),
         };
         let job = self.production_first_pick(g, pid, uid, &listed);
         self.production_first_jobs = Some((g.turn, listed));
@@ -237,24 +326,8 @@ impl AdvancedAi {
         });
         open.truncate(SHORTLIST);
         let more = (unit.charges.max(1) as usize).min(LONGEST_RUN) - 1;
-        let mut walks = [[0.0; SHORTLIST]; SHORTLIST];
-        if more > 0 {
-            for (a, (_, from)) in open.iter().enumerate() {
-                for (b, (_, to)) in open[..a].iter().enumerate() {
-                    let turns = (f64::from(g.wdist(from.at, to.at)) * HEX_TURNS).ceil();
-                    walks[a][b] = turns;
-                    walks[b][a] = turns;
-                }
-            }
-        }
-        (0..open.len())
-            .map(|first| {
-                let (turns, job) = open[first];
-                let run = best_run(&walks, &open, &mut vec![first], turns, job.gain, more);
-                (run, first)
-            })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
-            .map(|(_, first)| open[first].1)
+        let walk = |from, to| (f64::from(g.wdist(from, to)) * HEX_TURNS).ceil();
+        Runs::new(&open, more, walk).opener()
     }
 
     /// One step of a Builder in the opening, or `None` to leave it to the
@@ -265,7 +338,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.production_first_open(g) || g.units[&uid].moves_left <= 0.0 {
+        if !self.production_first_open(g, pid) || g.units[&uid].moves_left <= 0.0 {
             return None;
         }
         let mut job = self.production_first_job(g, pid, uid)?;
@@ -287,14 +360,17 @@ impl AdvancedAi {
         }
         self.builder_targets.remove(&uid);
         self.production_first_jobs = None;
-        g.apply(
-            pid,
-            &Action::Improve {
+        let repair_pillaged = self.production_first_crews_repair_and_synergize
+            && self.plays_planning_rules()
+            && g.repairable_improvement_owner(job.at) == Some(pid);
+        let action = if repair_pillaged {
+            Action::RepairImprovement { unit: uid }
+        } else {
+            Action::Improve {
                 unit: uid,
                 improvement: job.lay,
-            },
-        )
-        .is_ok()
-        .then_some(true)
+            }
+        };
+        g.apply(pid, &action).is_ok().then_some(true)
     }
 }

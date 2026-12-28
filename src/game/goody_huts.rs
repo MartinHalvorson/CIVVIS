@@ -3,9 +3,8 @@
 //!
 //! Entering a hut (`maybe_goody_hut`), rolling the reward category and the
 //! reward within it (`roll_goody_reward`, `roll_category_reward`), and
-//! granting it (`grant_goody_reward`). The Apocalypse mode's meteor showers
-//! (`process_meteors`) strike open terrain and leave a meteor goody site
-//! for the first unit in.
+//! granting it (`grant_goody_reward`). A Meteor Shower (`meteor_falls`) leaves
+//! a site of its own for the first unit in.
 //!
 //! Moved verbatim out of the main `impl Game` block in `game.rs`
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
@@ -34,16 +33,28 @@ const NEVER_BOOSTED: [&str; 12] = [
 /// game's first villages are rolled out of 5,600 for the seven kinds.
 const VILLAGE_KIND_WEIGHT: i64 = 800;
 
+/// What a kind weighs that the player has `had` so many times: half as much
+/// each time, kept in 256ths and never below 1, and rounded at the end.
+fn weight_of_a_kind(had: i64) -> i64 {
+    let halved = (VILLAGE_KIND_WEIGHT * 256) >> had.clamp(0, 62);
+    (halved.max(256) + 128) / 256
+}
+
 impl Game {
     /// Tribal village rewards on entering a goody-hut tile: the shipped
     /// seven-category table (data/goody_huts.json), rolled the way the game
     /// rolls it: a kind of reward, then a weighted reward of that kind among
     /// the ones currently eligible (`roll_goody_reward`).
     pub(super) fn maybe_goody_hut(&mut self, uid: u32) {
-        let (pos, owner) = match self.units.get(&uid) {
-            Some(u) => (u.pos, u.owner),
-            None => return,
-        };
+        if let Some(pos) = self.units.get(&uid).map(|unit| unit.pos) {
+            self.claim_village(uid, pos);
+        }
+    }
+
+    /// `uid` takes the village or the meteor at `pos`: where it stands, or where a ship
+    /// has gone ashore on a Coastal Raid.
+    pub(super) fn claim_village(&mut self, uid: u32, pos: Pos) {
+        let owner = self.units[&uid].owner;
         if self.players[owner].is_barbarian {
             return;
         }
@@ -64,8 +75,8 @@ impl Game {
                 self.add_historic_moment(owner, "MOMENT_GOODY_HUT_TRIGGERED");
             }
             Some("meteor_goody") => {
-                // The crashed meteor is its own goody type with its own
-                // one-entry table (METEOR_GOODIES).
+                // Existing sites can still be claimed under BBG. Its
+                // METEOR_GOODIES table delays cavalry and adds two Eurekas.
                 self.map.tiles.get_mut(&pos).unwrap().improvement = None;
                 *self.players[owner]
                     .counters
@@ -118,7 +129,7 @@ impl Game {
                     .get(&format!("village:{kind}"))
                     .copied()
                     .unwrap_or(0);
-                (*kind, (VILLAGE_KIND_WEIGHT >> had.clamp(0, 62)).max(1))
+                (*kind, weight_of_a_kind(had))
             })
             .collect()
     }
@@ -156,29 +167,38 @@ impl Game {
             .collect()
     }
 
-    /// The game offers no healing to a healthy unit, no Trader without a free
-    /// Trade Route slot, and no Envoy before the first city-state is met.
+    /// What the game asks before a gift is in the draw at all.
     fn village_gift_is_of_use(&self, owner: usize, finder: Option<u32>, gift: &str) -> bool {
         match gift {
+            // `Heal` is 4: a quarter of its health must be gone.
             "heal" => finder
                 .and_then(|finder| self.units.get(&finder))
-                .is_some_and(|unit| unit.hp < 100),
-            "unit:trader" => {
-                // A Trader leaves the board while its route runs.
-                let waiting = self
-                    .player_unit_ids(owner)
-                    .into_iter()
-                    .filter(|id| self.units[id].kind == "trader")
-                    .count() as i64;
-                self.active_routes(owner) + waiting < self.trade_capacity(owner)
-            }
+                .is_some_and(|unit| unit.hp <= 75),
+            "experience" => finder.is_some_and(|finder| self.has_a_promotion_to_earn(finder)),
+            // A Trader who waits for a route takes no place.
+            "unit:trader" => self.active_routes(owner) < self.trade_capacity(owner),
+            "relic" => self.can_house_additional_great_work(owner, "relic"),
             // `GoodyHutSubTypes_XP2.CityState` and `.StrategicResources`.
             "envoy" => (0..self.players.len()).any(|minor| self.has_met_city_state(owner, minor)),
-            "strategic_resources" => self.rules.resources.iter().any(|(name, spec)| {
-                spec.class == "strategic" && self.resource_visible_to(owner, *name)
-            }),
+            "strategic_resources" => self.strategics_with_room(owner).next().is_some(),
             _ => true,
         }
+    }
+
+    /// The strategic resources that `owner` sees and has room for.
+    fn strategics_with_room(
+        &self,
+        owner: usize,
+    ) -> impl Iterator<Item = (Name, &crate::rules::ResourceSpec)> + '_ {
+        let capacity = self.strategic_stockpile_capacity(owner);
+        let resources = self.rules.resources.iter();
+        resources
+            .filter(|(_, spec)| spec.class == "strategic")
+            .filter(move |(&name, _)| {
+                self.resource_visible_to(owner, name)
+                    && self.strategic_stockpile(owner, name) < capacity
+            })
+            .map(|(&name, spec)| (name, spec))
     }
 
     /// One weighted roll inside a single goody category; false when
@@ -249,6 +269,15 @@ impl Game {
         }
     }
 
+    /// The city of `owner` nearest to `pos`, where a village's units appear.
+    fn city_nearest_to(&self, owner: usize, pos: Pos) -> Option<Pos> {
+        self.cities
+            .values()
+            .filter(|city| city.owner == owner)
+            .min_by_key(|city| (self.wdist(city.pos, pos), city.id))
+            .map(|city| city.pos)
+    }
+
     pub(super) fn grant_goody_reward(
         &mut self,
         owner: usize,
@@ -301,13 +330,9 @@ impl Game {
                 "envoy" => self.players[owner].envoys_free += *amount as i64,
                 "favor" => self.players[owner].diplomatic_favor += amount,
                 "strategic_resources" => {
-                    // The most advanced strategic the player has revealed.
+                    // The one of the latest era, of those there is room for.
                     let best = self
-                        .rules
-                        .resources
-                        .iter()
-                        .filter(|(_, spec)| spec.class == "strategic")
-                        .filter(|(name, _)| self.resource_visible_to(owner, name))
+                        .strategics_with_room(owner)
                         .max_by_key(|(name, spec)| {
                             (
                                 spec.tech
@@ -318,15 +343,14 @@ impl Game {
                                 *name,
                             )
                         })
-                        .map(|(name, _)| *name);
+                        .map(|(name, _)| name);
                     if let Some(resource) = best {
                         let amount = self.one_time_yield(*amount);
-                        let capacity = self.strategic_stockpile_capacity(owner);
-                        let stock = self.players[owner]
+                        // Over the cap it lasts until the turn's income.
+                        *self.players[owner]
                             .strategic_resources
                             .entry(resource)
-                            .or_insert(0.0);
-                        *stock = (*stock + amount).min(capacity);
+                            .or_insert(0.0) += amount;
                     }
                 }
                 "advanced_heavy_cavalry" => {
@@ -357,13 +381,7 @@ impl Game {
                             (era, spec.cost as i64, *name)
                         })
                         .map(|(name, _)| *name);
-                    let home = self
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == owner)
-                        .min_by_key(|city| (self.wdist(city.pos, pos), city.id))
-                        .map(|city| city.pos);
-                    if let (Some(kind), Some(home)) = (best, home) {
+                    if let (Some(kind), Some(home)) = (best, self.city_nearest_to(owner, pos)) {
                         for _ in 0..*amount as usize {
                             if let Some(id) = self.place_new_unit(&kind, owner, home) {
                                 self.units.get_mut(&id).unwrap().free_upkeep = true;
@@ -373,10 +391,17 @@ impl Game {
                 }
                 unit if unit.starts_with("unit:") => {
                     let kind = &unit["unit:".len()..];
-                    // The unit that found the village stands on it, so one of
-                    // its own layer arrives beside it.
+                    let class = self.rules.units[kind].promotion_class.clone();
+                    let Some(home) = self.city_nearest_to(owner, pos) else {
+                        continue;
+                    };
                     for _ in 0..*amount as usize {
-                        self.place_new_unit(kind, owner, pos);
+                        if class.is_empty() {
+                            self.place_new_unit(kind, owner, home);
+                        } else {
+                            // The shipped row for the Scout names its class.
+                            self.grant_strongest(owner, home, |of| of == class);
+                        }
                     }
                 }
                 _ => {}
@@ -384,58 +409,38 @@ impl Game {
         }
     }
 
-    /// How many meteor showers this game expects, from
+    /// The Meteor Showers' `OccurrencesPerGame` on a Standard map, from
     /// `RandomEvent_Frequencies` in `GranColombia_Maya_Expansion2.xml`:
     /// Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15. The Apocalypse
     /// mode installs `REALISM_SETTING_MEGADISASTERS`, whose row in
     /// `GranColombia_Maya_RandomEvents_MODE.xml` is 20.
-    fn meteor_showers_per_game(&self) -> u32 {
-        if !Self::script_disaster_allowed(self.map_script, "meteor_shower") {
-            return 0;
-        }
-        if self.game_mode("apocalypse") {
-            return 20;
-        }
-        if self.disaster_frequency() == 0.0 {
-            return 0;
-        }
-        self.rules.parameters.meteor_showers_per_game[self.disaster_intensity() as usize]
-    }
-
-    /// Meteor showers: each hits one open hex of the shipped strike terrains
-    /// outside anyone's territory (Severity 1, Hexes 1, AvoidTerritory) and
-    /// leaves the meteor goody site for the first unit in. Strikes draw from
-    /// a turn-keyed stream so they never perturb the main RNG sequence, and
-    /// any shortfall is forced in before the turn limit.
     ///
     /// They are not a game mode. `GranColombia_Maya.modinfo` loads these rows
     /// under the `GranColombiaMaya_Expansion2` criteria, which any Gathering
     /// Storm game meets; only the `*_MODE.xml` files wait on
     /// `GAMEMODE_APOCALYPSE`. Live games with every mode verified off have
     /// Meteor Sites on the board.
-    pub(super) fn process_meteors(&mut self) {
-        let per_game = self.meteor_showers_per_game();
-        if self.meteor_strikes >= per_game || self.max_turns == 0 {
-            return;
+    pub(super) fn meteor_showers_per_game(&self) -> u32 {
+        // The older rule sets have no Meteor Site for one to leave.
+        if !Self::script_disaster_allowed(self.map_script, "meteor_shower")
+            || !self.rules.improvements.contains_key("meteor_goody")
+        {
+            return 0;
         }
-        let mut rng = Rng::new(
-            self.seed
-                ^ 0x4D45_5445_4F52u64
-                    .wrapping_add((self.turn as u64) << 8)
-                    .wrapping_add(self.meteor_strikes as u64),
-        );
-        let remaining = (per_game - self.meteor_strikes) as u64;
-        let due = u64::from(self.max_turns.saturating_sub(self.turn)) <= remaining
-            || (rng.below(self.max_turns as usize) as u32) < per_game;
-        if !due {
-            return;
+        if self.game_mode("apocalypse") {
+            return 20;
         }
-        // Open land on the shipped strike list, kept clear of anything
-        // already standing so camp and hut bookkeeping stays whole. The
-        // features are the ones live sites were seen on: Floodplains and
-        // Oasis are there although `Improvement_ValidFeatures` lists only
-        // Forest, Jungle and Marsh, so the event does not consult that table.
-        let candidates: Vec<Pos> = self
+        self.rules.parameters.meteor_showers_per_game[self.disaster_intensity() as usize]
+    }
+
+    /// The disaster wheel stopped on a Meteor Shower: one plot of its
+    /// `RandomEvent_Terrains` in nobody's land gets a Meteor Site.
+    ///
+    /// The game asks no more of the plot than that and that a unit could walk
+    /// there (library, `579f9c`): logged sites stood on every sort of feature,
+    /// and took the place of four Tribal Villages and two Barbarian Outposts.
+    pub(super) fn meteor_falls(&mut self, rng: &mut Rng) {
+        let open: Vec<Pos> = self
             .map
             .tiles
             .iter()
@@ -446,28 +451,21 @@ impl Game {
                 ) && tile.owner_city.is_none()
                     && tile.district.is_none()
                     && tile.wonder.is_none()
-                    && tile.improvement.is_none()
-                    && tile.feature.as_deref().is_none_or(|feature| {
-                        matches!(
-                            feature,
-                            "forest"
-                                | "jungle"
-                                | "marsh"
-                                | "floodplains"
-                                | "grassland_floodplains"
-                                | "plains_floodplains"
-                                | "oasis"
-                        )
-                    })
+                    && self.rules.is_passable(*tile)
             })
             .map(|(position, _)| *position)
             .collect();
-        if candidates.is_empty() {
+        if open.is_empty() {
             return;
         }
-        let position = candidates[rng.below(candidates.len())];
-        self.map.tiles.get_mut(&position).unwrap().improvement = Some(crate::name!("meteor_goody"));
-        self.meteor_strikes += 1;
+        let position = open[rng.below(open.len())];
+        if self.barb_camps.contains_key(&position) {
+            self.remove_barbarian_camp(position);
+        }
+        let tile = self.map.tiles.get_mut(&position).unwrap();
+        tile.improvement = Some(crate::name!("meteor_goody"));
+        tile.pillaged = false;
+        self.tally_disaster("meteor_shower");
     }
 }
 

@@ -237,10 +237,14 @@ impl Game {
             None => Default::default(),
         };
         let any = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+        if any > 0 && self.caesar_wildcard(pid) {
+            slots.wildcard += 1;
+        }
         if any > 0 && self.has_ability(pid, "platos_republic") {
             slots.wildcard += 1; // Greece: Plato's Republic
         }
         if any > 0 {
+            self.add_dedication_slots(pid, &mut slots);
             if let Some(leader) = self.observed_leader_types.get(&pid) {
                 let extra = Self::native_leader_policy_slots(leader);
                 slots.military += extra.military;
@@ -248,7 +252,7 @@ impl Game {
             }
         }
         let names = PolicyCardNames::get();
-        if self.query_memo.wonder_effects.borrow().is_some() {
+        if self.memo.wonder_effects.is_open() {
             slots.military += self.empire_wonder_effect(pid, names.military_policy_slots) as i64;
             slots.economic += self.empire_wonder_effect(pid, names.economic_policy_slots) as i64;
             slots.diplomatic +=
@@ -352,6 +356,22 @@ impl Game {
         }
     }
 
+    /// Losing a dedication only changes the slot counts. Keep each card
+    /// that still fits, even if a different slot type is over capacity.
+    pub(super) fn expire_dedication_slots(&mut self, pid: usize) {
+        if self.policies_fit(pid, &self.players[pid].policies) {
+            return;
+        }
+        let mut kept = NameSet::default();
+        for &card in &self.players[pid].policies {
+            kept.insert(card);
+            if !self.policies_fit(pid, &kept) {
+                kept.remove(&card);
+            }
+        }
+        self.players[pid].policies = kept;
+    }
+
     pub(super) fn policies_fit(&self, pid: usize, cards: &NameSet) -> bool {
         let slots = self.gov_slots(pid);
         let (mut m, mut e, mut d, mut w) = (0i64, 0i64, 0i64, 0i64);
@@ -421,11 +441,7 @@ impl Game {
         let Some(spec) = self.rules.policies.get_interned(card) else {
             return false;
         };
-        let bits = self.player_tech_civic_bits(pid);
-        if spec
-            .civic
-            .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
-        {
+        if spec.civic.is_some_and(|c| !p.civics.contains(&c)) {
             return false;
         }
         let menu = (!self.host_policy_choices.is_empty())
@@ -438,7 +454,7 @@ impl Game {
             cat.replaced_by.get(&card).is_none_or(|successors| {
                 !successors
                     .iter()
-                    .any(|civic| civic.is_none_or(|c| self.has_civic_with_bits(pid, bits, c)))
+                    .any(|civic| civic.is_none_or(|c| p.civics.contains(&c)))
             })
         })
     }
@@ -472,7 +488,6 @@ impl Game {
         if p.is_minor {
             return vec![];
         }
-        let bits = self.player_tech_civic_bits(pid);
         let menu = (!self.host_policy_choices.is_empty())
             .then(|| self.host_policy_choices.get(&pid))
             .flatten();
@@ -505,10 +520,7 @@ impl Game {
             let mut any_obsolete = false;
             let mut offered: Vec<(u16, Name)> = Vec::with_capacity(32);
             for (idx, row) in cat.cards.iter().enumerate() {
-                if row
-                    .civic
-                    .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
-                {
+                if row.civic.is_some_and(|c| !p.civics.contains(&c)) {
                     continue;
                 }
                 if row.replaces_len > 0 {

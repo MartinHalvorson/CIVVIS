@@ -222,9 +222,74 @@ do
 	assert(sweep(102, true, player) == 0)
 end
 do
+	-- An engine that starts over in the middle of a game has no map. Its first
+	-- board has all of it, on whatever turn, and the next is a delta again.
+	local s, sweep, env = fixture(current, 13, 2)
+	local whole = false
+	env.cfg.SoloEmbedded, env.CivvisSolo = true, { channel = { whole = function() return whole end } }
+	local function map(turn)
+		local before = s.sent
+		return sweep(turn, true) == nil and s.events[#s.events][1] == "tiles_done" and s.sent - before == 24
+	end
+	assert(map(1))
+	assert(sweep(7, true) == 0 and #s.events == 0)
+	whole = true
+	assert(sweep(8) == 0, "a replan is a delta whatever happens")
+	assert(map(8) and s.events[1][2].delta == nil and s.events[1][2].frame == nil)
+	whole = false
+	s.rows[1].route = 1
+	assert(sweep(9, true) == 1 and s.events[1][2].delta == true)
+	-- The app keeps its engine, and nobody answers for it here.
+	env.cfg.SoloEmbedded, env.CivvisSolo = nil, nil
+	assert(sweep(10, true) == 0 and map(25))
+end
+do
+	-- Remembered enemy defenses stay in fog, never on the next plot.
+	-- Removing the district must also retire both memories.
+	local s, sweep, env = fixture(current, 2, 1)
+	local key, first = "0:0:0", s.rows[1]
+	first.district, first.owner, first.visible = 1, 1, false
+	env.GameInfo.Districts[1].HitPoints = 100
+	local health = {damage = 7, max_damage = 100, wall_damage = 2, max_wall_damage = 50}
+	env.CivvisTiles.districtHealth[key] = {kind = 1, owner = 1, health = health}
+	env.CivvisTiles.districtParent[key] = {kind = 1, owner = 1, parent = 42}
+	sweep(1, true)
+	local a, b = unpack(s.events[1][2].plots)
+	assert(a.dh == health and a.oc == 42 and b.dh == nil and b.oc == nil)
+	-- Both batch and protected scalar reads can fail on this plot.
+	-- A missing observation must not discard the independent checks.
+	local district, calls = first.plot.GetDistrictType, 0
+	first.plot.GetDistrictType = function(...)
+		calls = calls + 1
+		if calls <= 2 then error("transient") end
+		return district(...)
+	end
+	assert(sweep(2) == 1)
+	local retry = s.events[1][2].plots[1]
+	assert(retry.dh == health and retry.oc == 42)
+	first.district = -1
+	assert(sweep(3) == 1)
+	local cleared = s.events[1][2].plots[1]
+	assert(cleared.dh == nil and cleared.oc == nil)
+	assert(not env.CivvisTiles.districtHealth[key] and not env.CivvisTiles.districtParent[key])
+	assert(sweep(4) == 0)
+end
+do
+	local s, sweep = fixture(current, 1, 1)
+	local own = s.rows[1]
+	own.owner, own.purchaseCity, own.improvement = 0, 10, 1
+	own.pillaged, own.improvementOwner = true, 0
+	sweep(1, true)
+	local a = s.events[1][2].plots[1]
+	assert(a.oc == 10 and a.p and a.io == 0)
+	for _, field in ipairs({"owner", "improvement", "district", "visible", "improvementOwner", "pillaged"}) do
+		assert(s.reads[field] == 1, "one observation on an improved plot: " .. field)
+	end
+end
+do
 	local s, sweep = fixture(current, 1, 1)
 	sweep(1, true)
-	for _, name in ipairs({"feature", "lake", "route", "rp", "wonder", "appeal", "park", "visible", "flooded", "submerged", "districtAt"}) do
+	for _, name in ipairs({"owner", "improvement", "district", "feature", "lake", "route", "rp", "wonder", "appeal", "park", "visible", "flooded", "submerged", "districtAt"}) do
 		assert(s.reads[name] == 1, "read exactly once on the signature and payload path: " .. name)
 	end
 end

@@ -14,6 +14,7 @@ fn unit(tile: u16, side: u8, flags: u8) -> Unit {
         max_attacks: 1,
         fort: 0,
         range: 2,
+        adjacent_shot: 0.0,
         class: 0,
         acted: false,
     }
@@ -184,6 +185,7 @@ fn plain_board(w: i32, h: i32, units: &[Unit], heal: u8) -> Board {
     }
     let n = units.len();
     Board {
+        combat: CombatRules::STOCK,
         tiles,
         nbrs,
         river: vec![0; tiles],
@@ -194,6 +196,7 @@ fn plain_board(w: i32, h: i32, units: &[Unit], heal: u8) -> Board {
         city_at: vec![u8::MAX; tiles],
         cities: Vec::new(),
         heal: vec![[heal, heal]; tiles],
+        supplied: vec![true; units.len()],
         flank: [2.0, 2.0],
         support: [2.0, 2.0],
         n,
@@ -205,4 +208,70 @@ fn plain_board(w: i32, h: i32, units: &[Unit], heal: u8) -> Board {
         city_ranged: Vec::new(),
         melee_breach_share: 0.0,
     }
+}
+
+#[test]
+fn the_league_fortifies_once_and_a_lethal_blow_is_certain() {
+    use crate::ai::advanced::fight_model::dice::death_chance;
+    use crate::game::{Game, GameOptions};
+    use crate::setup::BaseRuleset;
+    for (rules, cap, bonus) in [
+        (BaseRuleset::Civ6, 2, 3.0),
+        (BaseRuleset::Bbg, 1, 4.0),
+        (BaseRuleset::CplPractice, 1, 4.0),
+    ] {
+        let game = Game::new_with(GameOptions {
+            base_ruleset: rules,
+            barbarians: false,
+            ..GameOptions::new(2, 20, 14, 997, 250, 0)
+        });
+        let die = CombatRules::of(&game);
+        let units = vec![unit(5, OURS, F_MELEE), unit(6, THEIRS, F_MELEE)];
+        let mut board = plain_board(4, 4, &units, 10);
+        board.combat = die;
+        board.melee_att.fill(25.0);
+        board.melee_def.fill(25.0);
+        let state = State::new(&board, units, vec![]);
+        let mut sim = Sim::new(&board, &state, Weights::default(), None);
+        for step in 1..=3 {
+            sim.begin_side(THEIRS);
+            assert_eq!(sim.s.units[1].fort, step.min(cap));
+            assert_eq!(
+                sim.melee_strengths(0, 1).1,
+                25.0 + bonus * f32::from(step.min(cap))
+            );
+        }
+        // At 30 HP the defender's wounds leave the two strengths equal.
+        let unhurt = 25.0 + crate::game::wounded_penalty(30) as f32;
+        let killed = death_chance(die, 30, 0.0, &[(25.0, unhurt, 1.0)]);
+        if rules.uses_bbg() {
+            assert_eq!(killed, 1.0);
+            assert_eq!(die.mean_damage(25.0, 25.0), 30.0);
+            assert_eq!(die.mean_city_damage(90.0, 20.0), 200.0);
+            for _ in 0..32 {
+                assert_eq!(sim.damage(25.0, 25.0, 0), 30);
+                assert_eq!(sim.blow_on_a_city(25.0, 25.0, 0), (30, 30));
+            }
+        } else {
+            assert!((killed - 0.5).abs() < 1e-9);
+            assert_eq!(die.mean_damage(25.0, 25.0), 29.5);
+            assert_eq!(die.mean_city_damage(90.0, 20.0), 100.0);
+        }
+    }
+}
+
+#[test]
+fn the_tiger_prices_the_firing_stand_and_the_current_target_tile() {
+    let mut units = vec![unit(5, OURS, F_RANGED), unit(7, THEIRS, F_MELEE)];
+    units[0].adjacent_shot = 7.0;
+    let mut board = plain_board(4, 4, &units, 10);
+    board.ranged_att.fill(40.0);
+    let state = State::new(&board, units, vec![]);
+    let mut sim = Sim::new(&board, &state, Weights::default(), None);
+    assert_eq!(sim.ranged_strengths(0, 1).0, 40.0);
+    assert_eq!(sim.ranged_strengths_from(0, 1, 6).0, 47.0);
+    sim.s.units[1].tile = 6;
+    assert_eq!(sim.ranged_strengths(0, 1).0, 47.0);
+    sim.s.units[0].tile = 4;
+    assert_eq!(sim.ranged_strengths(0, 1).0, 40.0);
 }

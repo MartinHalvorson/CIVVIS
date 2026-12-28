@@ -10,6 +10,9 @@ use civvis::mirror::{Seat, StateSnapshot};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "host_move_postconditions/owned_walk.rs"]
+mod owned_walk;
+
 pub(super) fn same_seat(a: &Seat, b: &Seat) -> bool {
     a.local_player == b.local_player
         && a.players == b.players
@@ -42,7 +45,7 @@ pub(super) fn observed_endpoint(
     })
 }
 
-pub(super) const ARRIVAL_KINDS: &[&str] = &["orders_peek_wake", "host_move"];
+pub(super) const ARRIVAL_KINDS: &[&str] = &["orders_peek_wake", "orders_dispatch", "host_move"];
 
 type Endpoint = (u32, i64, (i32, i32));
 type RaidTile = (usize, u32, (i32, i32));
@@ -67,9 +70,9 @@ pub(super) struct ArrivalLog {
     generation: usize,
     line: usize,
     wakes: BTreeMap<(u32, u32), Wake>,
-    /// State-frame boundaries for frames whose reply arrived before an
-    /// `orders_peek_wake` poll (used only by [`Self::progressed`]).
+    /// A reply may arrive before the first orders poll.
     state_frames: BTreeMap<(u32, u32), Wake>,
+    owned: owned_walk::Steps,
     arrivals: BTreeMap<Endpoint, Vec<Arrival>>,
     /// Same locally-visible `host_move` steps indexed by `(turn, unit, from)`
     /// so lateral progress still verifies when a later step crosses a callback gap.
@@ -91,7 +94,14 @@ impl ArrivalLog {
     pub(super) fn note(&mut self, event: &Value, kind: &str, seat: Option<&Seat>) {
         if !matches!(
             kind,
-            "state" | "orders_peek_wake" | "host_move" | "move_refused" | "order_refused" | "tiles"
+            "state"
+                | "orders_peek_wake"
+                | "orders_dispatch"
+                | "host_move"
+                | "move_refused"
+                | "order_refused"
+                | "tiles"
+                | "strike"
         ) {
             return;
         }
@@ -136,8 +146,20 @@ impl ArrivalLog {
                 });
             return;
         }
-        if kind == "orders_peek_wake" {
+        if matches!(kind, "orders_peek_wake" | "orders_dispatch") {
             if let Some(frame) = value_u32(event, "frame") {
+                // A scheduled Solo poll can deliver a plan without a peek.
+                // This dates the response, not the arrival. Require a fresh
+                // answer for the same computer seat and observed board.
+                if kind == "orders_dispatch"
+                    && (!seat.computer
+                        || value_u32(event, "seen").unwrap_or(0) == 0
+                        || !self.state_frames.get(&(turn, frame)).is_some_and(|board| {
+                            board.generation == self.generation && same_seat(&board.seat, seat)
+                        }))
+                {
+                    return;
+                }
                 self.wakes.entry((turn, frame)).or_insert_with(|| Wake {
                     seat: seat.clone(),
                     generation: self.generation,
@@ -157,6 +179,12 @@ impl ArrivalLog {
                 .next()
                 .is_some();
         if !has_turn_boundary {
+            return;
+        }
+        if seat.computer {
+            self.owned.note(event, kind, turn, self.line);
+        }
+        if kind == "strike" {
             return;
         }
         let (Some(unit), Some(dest)) = (

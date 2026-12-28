@@ -111,7 +111,7 @@ fn decision_views_share_one_ruleset_until_the_ruleset_changes() {
 
     // An in-place edit must not reach a view through the shared copy.
     let before = Arc::as_ptr(&game.rules);
-    Arc::make_mut(&mut game.rules);
+    game.edit_rules();
     assert_ne!(
         Arc::as_ptr(&game.rules),
         before,
@@ -323,6 +323,51 @@ fn a_met_rivals_mission_with_the_viewer_is_shown_and_no_other() {
     assert_eq!(shown(&game), (Some("embassy".into()), None, 1.0));
     game.players[1].diplomatic_missions.remove(&0);
     assert_eq!(shown(&game), (None, None, 0.0));
+}
+
+/// A rival's denouncement of the viewer, and its Grievances against them, are
+/// shown once they have met, as the live mirror fills them in. Whoever has been
+/// denounced may answer with a Formal War at once and cannot denounce back, so a
+/// planner that is not told asks for what the board refuses. What the rival
+/// thinks of a third player stays off the board.
+#[test]
+fn a_met_rivals_denouncement_of_the_viewer_is_shown_and_no_other() {
+    let mut game = Game::new_full(3, 40, 30, 91_706, 120, 0, false);
+    game.turn = 60;
+    for target in [0, 2] {
+        game.players[1].denounced_until.insert(target, 80);
+        game.players[1].denounced_since.insert(target, 58);
+        game.players[1].grievances.insert(target, 25.0);
+    }
+    let formal = |view: &Game| {
+        view.legal_actions(0).iter().any(|action| {
+            matches!(action, Action::DeclareWarWithCasusBelli { player: 1, casus_belli }
+                     if casus_belli == "formal_war")
+        })
+    };
+    let denounce = |view: &Game| {
+        view.legal_actions(0)
+            .contains(&Action::Denounce { player: 1 })
+    };
+    let view = game.player_decision_view(0);
+    assert!(view.players[1].denounced_until.is_empty(), "nobody has met");
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    let view = game.player_decision_view(0);
+    let shown = &view.players[1];
+    assert_eq!(shown.denounced_until.get(&0), Some(&80));
+    assert_eq!(shown.denounced_since.get(&0), Some(&58));
+    assert_eq!(shown.grievances.get(&0), Some(&25.0));
+    assert!(shown.denounced_until.get(&2).is_none());
+    assert!(shown.grievances.get(&2).is_none());
+    assert!(formal(&view), "the board allows it, so the view offers it");
+    assert!(!denounce(&view), "nobody denounces back");
+    // The kept copy of a rival follows the end of it.
+    game.players[1].denounced_until.remove(&0);
+    game.players[1].denounced_since.remove(&0);
+    let view = game.player_decision_view(0);
+    assert!(!formal(&view));
+    assert!(denounce(&view));
 }
 
 #[test]
@@ -892,4 +937,40 @@ fn observed_foreign_spaceports_enable_only_the_observed_spy_target() {
     let seen_again = game.player_decision_view(0);
     assert!(seen_again.map.get(location).unwrap().pillaged);
     assert!(!offers(&seen_again), "visibly pillaged");
+}
+
+/// Nobody hears that a civilization they never met has fallen, except in a
+/// world played to its last one: its last civilization has to know that it is.
+#[test]
+fn a_world_played_to_its_last_civ_tells_the_survivor_that_it_is() {
+    let mut game = Game::new_full(3, 30, 20, 11, 250, 2, false);
+    let (rival, state) = (2, 3);
+    assert!(game.players[state].is_city_state());
+    for seat in [0, state] {
+        let settler = game.player_unit_ids(seat)[0];
+        let at = game.units[&settler].pos;
+        game.found_city_for(seat, at, None);
+    }
+    for (first, second) in [(0, 1), (0, state)] {
+        game.players[first].met.insert(second);
+        game.players[second].met.insert(first);
+    }
+    game.players[0].met.remove(&rival);
+    for gone in [1, rival] {
+        game.players[gone].alive = false;
+    }
+    let alive =
+        |game: &Game| [1, rival].map(|seat| game.player_decision_view(0).players[seat].alive);
+    assert_eq!(alive(&game), [false, true]);
+    assert_eq!(alive(&game), [false, true], "from the kept seat too");
+
+    game.winner = Some(0);
+    game.victory_type = Some("score".to_string());
+    assert!(game.play_on(PlayOnMode::LastCivStanding));
+    assert_eq!(alive(&game), [false, false]);
+    let view = game.player_decision_view(0);
+    assert!(
+        view.fight_to_the_last(0, state),
+        "its city is still to take"
+    );
 }

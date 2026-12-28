@@ -11,6 +11,7 @@
 
 use civvis::trade_decider::answer::{self, Answer, Exchange};
 use civvis::trade_decider::board::DealBoard;
+use civvis::trade_decider::propose::EngineOffer;
 use civvis::trade_decider::value::Position;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,28 +48,79 @@ fn position_for(
     position
 }
 
+#[derive(Default)]
+pub(super) struct Replies {
+    pub orders: Vec<super::Order>,
+    pub notes: Vec<String>,
+    pub invitation: bool,
+}
+
 /// The supported `deal` replies on `state`'s board, at most one per
 /// proposer, and a journal note for each. Nothing off the opening frame, and
 /// nothing on a board with no readable `deals`.
-pub(super) fn answer_orders(
+pub(super) fn answer_orders_with_invitations(
     state: &civvis::mirror::StateSnapshot,
     lane: Option<civvis::ai::VictoryTarget>,
-) -> (Vec<super::Order>, Vec<String>) {
-    let mut orders = Vec::new();
-    let mut notes = Vec::new();
+    price_trades: bool,
+    refusals: &super::HostOrderRefusals,
+    welcomes: impl Fn(usize, usize) -> bool,
+) -> Replies {
+    let mut replies = Replies::default();
     if state.frame != 0 {
-        return (orders, notes);
+        return replies;
     }
-    let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
-        return (orders, notes);
+    let Some(raw) = state.deals.as_ref() else {
+        return replies;
     };
+    // Most frames have no proposal. Avoid parsing the whole market to
+    // discover that, especially when only a war invitation can get an answer.
+    if !raw["incoming"].as_array().is_some_and(|incoming| {
+        incoming
+            .iter()
+            .any(|offer| price_trades || offer["get"][0]["name"] == "JOINT_WAR")
+    }) {
+        return replies;
+    }
+    let Some(board) = DealBoard::from_json(raw) else {
+        return replies;
+    };
+    // One bare strategic invitation uses this frame's diplomacy session.
+    // No barter valuation, second reply or fresh proposal can share it.
+    for deal in &board.incoming {
+        if state
+            .rivals
+            .iter()
+            .any(|rival| rival.player == deal.from && rival.at_war)
+        {
+            continue;
+        }
+        let Some(target) = super::joint_war::invited_target(state, deal) else {
+            continue;
+        };
+        let Ok(id) = i32::try_from(deal.id) else {
+            continue;
+        };
+        let verb = if welcomes(deal.from, target) {
+            "ACCEPT"
+        } else {
+            "REJECT"
+        };
+        replies
+            .notes
+            .push(format!("joint_war_offer={}:{}:{verb}", deal.from, target));
+        replies.orders.push(super::Order {
+            kind: "deal",
+            subject: Some(deal.from as i64),
+            verb: Some(verb.to_owned()),
+            pos: Some((id, 0)),
+        });
+        replies.invitation = true;
+        return replies;
+    }
+    if !price_trades {
+        return replies;
+    }
     let position = position_for(state, &board, lane);
-    // What a computer player offers for Favor is weighed against Favor that
-    // decides nothing here, not against another table's market.
-    let to_ai = Position {
-        idle_favor_gold: super::hotseat_favor::idle_point_gold(state),
-        ..position.clone()
-    };
     let works = own_works(state);
     let turn = i64::from(state.turn);
     let mut seen: BTreeSet<usize> = BTreeSet::new();
@@ -77,15 +129,29 @@ pub(super) fn answer_orders(
             continue;
         }
         let Ok(id) = i32::try_from(deal.id) else {
-            notes.push(format!("own_price_deal={}:id_out_of_range", deal.from));
+            replies
+                .notes
+                .push(format!("own_price_deal={}:id_out_of_range", deal.from));
             continue;
         };
-        let position = if deal.from_kind == "ai" {
-            &to_ai
-        } else {
-            &position
-        };
+        // In Hot Seat, Firaxis's DealManager sometimes returns a one-sided
+        // AI counter giving small Gold for nothing (`give: []`). Ignore those
+        // glitch offers instead of farming free Gold from computer players.
+        if deal.from_kind == "ai" && deal.terms.give.is_empty() {
+            replies.notes.push(format!(
+                "own_price_deal={}:ai_one_sided_gift_ignored",
+                deal.from
+            ));
+            continue;
+        }
+        let position = &position;
         let partner = state.rivals.iter().find(|rival| rival.player == deal.from);
+        if partner.is_some_and(|rival| rival.at_war) {
+            replies
+                .notes
+                .push(format!("own_price_deal={}:at_war_ignored", deal.from));
+            continue;
+        }
         let mut refused = answer::refused_terms(&board.outcomes, deal.from, turn);
         if board.is_person(deal.from) {
             refused.extend(
@@ -93,6 +159,19 @@ pub(super) fn answer_orders(
                     .refused_by_person
                     .iter()
                     .filter_map(|(_, _, terms)| terms.key()),
+            );
+        }
+        // In Hot Seat, a counterpart's counteroffer (`deal.counter_of`) leaves our
+        // earlier outgoing offer open in `board.outgoing` instead of moving it to
+        // `board.outcomes`. Treat that countered outgoing offer's terms as refused
+        // so we never bounce the exact same terms back.
+        if let Some(counter_of) = deal.counter_of {
+            refused.extend(
+                board
+                    .outgoing
+                    .iter()
+                    .filter(|out| out.to == deal.from && out.id == counter_of)
+                    .filter_map(|out| out.terms.key()),
             );
         }
         let exchange = Exchange {
@@ -116,20 +195,45 @@ pub(super) fn answer_orders(
             answer::answer(position, deal, partner, &works, &exchange)
         };
         let Some(answered) = answered else {
-            notes.push(format!("own_price_deal={}:unpriced", deal.from));
+            replies
+                .notes
+                .push(format!("own_price_deal={}:unpriced", deal.from));
             continue;
         };
-        let verb = match &answered {
-            Answer::Accept => "ACCEPT".to_string(),
-            Answer::Reject(_) => "REJECT".to_string(),
+        // If the exact counter we would send is already live in `board.outgoing`
+        // for this counterpart, don't re-send it every turn: Civ VI Hot Seat leaves
+        // both deals open until the counterpart answers, so resending burns our
+        // Hot Seat deal session and triggers repeated `deal_still_incoming` failures.
+        if deal.from_kind != "ai"
+            && matches!(&answered, Answer::Counter(terms) if counter_already_pending(&board, deal.from, terms))
+        {
+            replies.notes.push(format!(
+                "own_price_deal={}:counter_pending:net={net:.0}",
+                deal.from
+            ));
+            continue;
+        }
+        let (verb, counter_fallback) = match &answered {
+            Answer::Accept => ("ACCEPT".to_string(), false),
+            Answer::Reject(_) => ("REJECT".to_string(), false),
             Answer::Counter(terms) => match terms.render() {
-                Some(items) => format!("COUNTER;{items}"),
-                None => "REJECT".to_string(),
+                Some(items) => {
+                    let counter = format!("COUNTER;{items}");
+                    if deal.from_kind != "ai"
+                        && counter_refused_by_host(refusals, state.turn, deal.from, id, &counter)
+                    {
+                        ("REJECT".to_string(), true)
+                    } else {
+                        (counter, false)
+                    }
+                }
+                None => ("REJECT".to_string(), false),
             },
         };
         let why = match &answered {
             Answer::Accept if quoted => ":quick_deals_quote".to_string(),
             Answer::Reject(why) => format!(":{why}"),
+            Answer::Counter(_) if counter_fallback => ":counter_refused".to_string(),
             _ => String::new(),
         };
         // CivvisTrade.seatOrder returns deal_not_human for every other
@@ -137,24 +241,103 @@ pub(super) fn answer_orders(
         // offer pending. A later turn can still find it worth taking.
         let action = verb.split(';').next().unwrap_or("");
         if deal.from_kind == "ai" && !matches!(answered, Answer::Accept) {
-            notes.push(format!(
+            replies.notes.push(format!(
                 "own_price_deal={}:ai_accept_only:{action}{why}:net={net:.0}",
                 deal.from
             ));
             continue;
         }
-        notes.push(format!(
+        replies.notes.push(format!(
             "own_price_deal={}:{action}{why}:net={net:.0}",
             deal.from
         ));
-        orders.push(super::Order {
+        replies.orders.push(super::Order {
             kind: "deal",
             subject: Some(deal.from as i64),
             verb: Some(verb),
             pos: Some((id, 0)),
         });
     }
-    (orders, notes)
+    replies
+}
+
+/// Whether `terms` is already live in `board.outgoing` for `to`.
+fn counter_already_pending(
+    board: &DealBoard,
+    to: usize,
+    terms: &civvis::trade_decider::board::Terms,
+) -> bool {
+    let Some(key) = terms.key() else {
+        return false;
+    };
+    board
+        .outgoing
+        .iter()
+        .any(|out| out.to == to && out.terms.key().as_deref() == Some(key.as_str()))
+}
+
+/// Whether a rendered `COUNTER;give=...;get=...` verb carries `item`
+/// (`OPEN_BORDERS`, `RESOURCE_HORSES`, `GOLD`, `FAVOR`, `GREATWORK#<id>` or
+/// `GREATWORK`).
+fn counter_carries_item(verb: &str, item: &str) -> bool {
+    let Some(body) = verb.strip_prefix("COUNTER;") else {
+        return false;
+    };
+    body.split(';').any(|side| {
+        side.strip_prefix("give=")
+            .or_else(|| side.strip_prefix("get="))
+            .is_some_and(|list| {
+                list.split(',').any(|token| {
+                    let head = token.split(['=', '@']).next().unwrap_or("");
+                    head == item || (item == "GREATWORK" && head.starts_with("GREATWORK#"))
+                })
+            })
+    })
+}
+
+/// Whether the host recently refused a `COUNTER` on this same incoming deal
+/// `(from, id)` because an item or the terms could not be built
+/// (`deal_item_refused:*`, `deal_item_unsupported:*`, `deal_invalid`,
+/// `deal_empty`). Transient session refusals (`deal_session_open`, etc.) do
+/// not match.
+fn counter_refused_by_host(
+    refusals: &super::HostOrderRefusals,
+    turn: u32,
+    from: usize,
+    id: i32,
+    verb: &str,
+) -> bool {
+    let subject = Some(from as i64);
+    let pos = Some((id, 0));
+    refusals.failed_on.iter().any(|(key, &failed)| {
+        let (kind, Some(prior_verb), prior_subject, prior_pos) = key else {
+            return false;
+        };
+        if kind != "deal"
+            || *prior_subject != subject
+            || *prior_pos != pos
+            || !prior_verb.starts_with("COUNTER;")
+            || !(1..super::ORDER_REFUSAL_COOLDOWN_TURNS).contains(&turn.saturating_sub(failed))
+        {
+            return false;
+        }
+        let Some(record) = refusals.seen.get(key) else {
+            return false;
+        };
+        let reason = record.reason.as_str();
+        if prior_verb == verb
+            && matches!(
+                reason,
+                "deal_refused:deal_invalid" | "deal_refused:deal_empty"
+            )
+        {
+            return true;
+        }
+        reason
+            .strip_prefix("deal_refused:deal_item_refused:")
+            .or_else(|| reason.strip_prefix("deal_refused:deal_item_unsupported:"))
+            .is_some_and(|item| counter_carries_item(verb, item))
+    })
 }
 
 /// Our luxuries the host lately refused to put into an opening proposal, each
@@ -222,6 +405,44 @@ fn repeats_a_refusal(
         })
 }
 
+/// Counterparts whose `PROPOSE` the host recently refused with `deal_cooldown`
+/// (e.g. a stale hotseat session whose `seat.proposed[to]` never reached
+/// `board.outcomes`) or `deal_pending_exists`. Filtering them inside
+/// `propose_with_engine_offers` lets the seat propose to the next eligible
+/// partner instead of burning turns repeating a cooldown refusal.
+fn refused_propose_partners(refusals: &super::HostOrderRefusals, turn: u32) -> BTreeSet<usize> {
+    let cooldown = u32::try_from(civvis::trade_decider::propose::PROPOSE_COOLDOWN_TURNS)
+        .unwrap_or(5)
+        .saturating_sub(1);
+    let mut blocked = BTreeSet::new();
+    for (key, &failed) in &refusals.failed_on {
+        let (kind, Some(verb), Some(to), None) = key else {
+            continue;
+        };
+        if kind != "deal" || !verb.starts_with("PROPOSE;") {
+            continue;
+        }
+        let age = turn.saturating_sub(failed);
+        if age == 0 {
+            continue;
+        }
+        let Some(record) = refusals.seen.get(key) else {
+            continue;
+        };
+        let skip = match record.reason.as_str() {
+            "deal_refused:deal_cooldown" => age < cooldown,
+            "deal_refused:deal_pending_exists" => age == 1,
+            _ => false,
+        };
+        if skip {
+            if let Ok(player) = usize::try_from(*to) {
+                blocked.insert(player);
+            }
+        }
+    }
+    blocked
+}
+
 /// `own-price-proposes-the-deal`: this turn's one proposal, if the seat has
 /// a deal worth proposing (`trade_decider::propose`), as a `PROPOSE` order,
 /// with its journal note. Nothing off the opening frame or without a board.
@@ -232,6 +453,7 @@ pub(super) fn propose_order(
     state: &civvis::mirror::StateSnapshot,
     lane: Option<civvis::ai::VictoryTarget>,
     refusals: &super::HostOrderRefusals,
+    engine_offers: &[(usize, EngineOffer)],
 ) -> Option<(super::Order, String)> {
     if state.frame != 0 {
         return None;
@@ -244,20 +466,33 @@ pub(super) fn propose_order(
         i64::from(state.turn),
     );
     let refused = refused_offer_items(refusals, state.turn);
-    let proposal = civvis::trade_decider::propose::propose_where(
+    let blocked_partners = refused_propose_partners(refusals, state.turn);
+    // Replies and proposals share one snapshot. A bid just accepted can
+    // take our last spare before a new proposal reaches another buyer.
+    let committed = |name: &str| {
+        let claimed = board
+            .incoming
+            .iter()
+            .flat_map(|deal| &deal.terms.give)
+            .filter(|item| item.name.as_deref() == Some(name))
+            .count();
+        claimed > 0 && position.luxuries.get(name).copied().unwrap_or(0) <= 1 + claimed as i64
+    };
+    let proposal = civvis::trade_decider::propose::propose_with_engine_offers(
         &position,
         &state.rivals,
         &board,
         &own_works(state),
         person_window,
+        engine_offers,
         |partner, terms| {
-            !terms.give.iter().any(|item| {
-                item.class.as_deref() == Some("luxury")
-                    && item
-                        .name
-                        .as_deref()
-                        .is_some_and(|name| repeats_a_refusal(&refused, partner, name))
-            })
+            !blocked_partners.contains(&partner.player)
+                && !terms.give.iter().any(|item| {
+                    item.class.as_deref() == Some("luxury")
+                        && item.name.as_deref().is_some_and(|name| {
+                            committed(name) || repeats_a_refusal(&refused, partner, name)
+                        })
+                })
         },
     )?;
     let items = proposal.terms.render()?;
@@ -400,6 +635,88 @@ pub(super) fn withheld_deal_orders(
     held
 }
 
+/// Keep at most one hotseat-session `deal` order on this frame.
+///
+/// `CivvisTrade.seatOrder` runs one `kind = "hotseat"` diplomacy session at a
+/// time and refuses any second hotseat `deal` in the same frame with
+/// `deal_session_open`. AI `ACCEPT` orders use `seatAcceptAi`
+/// (`sessionless = true`) and do not contend for that session.
+///
+/// A computer player's seat (`Seat::computer`) sends them all: its offers wait in a
+/// mailbox, and `CivvisSoloSeat.lua` closes the session before the next one asks.
+pub(super) fn keep_one_hotseat_session(
+    state: &civvis::mirror::StateSnapshot,
+    orders: &mut Vec<super::Order>,
+) -> usize {
+    if state.seat.computer {
+        return 0;
+    }
+    let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
+        return 0;
+    };
+    let before = orders.len();
+    let mut used_hotseat_session = false;
+    orders.retain(|order| {
+        if order.kind != "deal" || !human_counterpart(&board, order.subject) {
+            return true;
+        }
+        if used_hotseat_session {
+            return false;
+        }
+        used_hotseat_session = true;
+        true
+    });
+    before - orders.len()
+}
+
+fn peer_offer(
+    state: &civvis::mirror::StateSnapshot,
+    board: &DealBoard,
+    order: &super::Order,
+) -> Option<(usize, EngineOffer)> {
+    let peer = usize::try_from(order.subject?).ok()?;
+    if board.counterparts.get(&peer)? != "civvis" {
+        return None;
+    }
+    let (price, cash) = order.pos?;
+    let offer = match (order.kind, order.verb.as_deref()?) {
+        ("sell", "OPEN_BORDERS") => EngineOffer::GrantPassage(price),
+        ("sell", verb) if verb.starts_with("GREATWORK_") && cash == 0 && price > 0 => {
+            let name = verb.strip_suffix("=1")?;
+            let instance = super::work_sale::instance(state, name)?;
+            // A pending sale or a reply on this board can already have
+            // promised the spare. Wait for a fresh inventory.
+            let incoming = board.incoming.iter().flat_map(|d| &d.terms.give);
+            let outgoing = board.outgoing.iter().flat_map(|d| &d.terms.give);
+            if incoming
+                .chain(outgoing)
+                .any(|item| item.kind == "GREATWORK")
+            {
+                return None;
+            }
+            EngineOffer::SellGreatWork {
+                name: name.into(),
+                instance,
+                floor: price,
+            }
+        }
+        ("buy", verb) if verb.starts_with("RESOURCE_") => {
+            let (name, gpt) = verb.split_once(";GPT_CAP=")?;
+            let per_turn = gpt.parse::<i32>().ok()?;
+            if i64::from(price) != i64::from(cash) + 25 * i64::from(per_turn) {
+                return None;
+            }
+            EngineOffer::BuyLuxury {
+                name: name.into(),
+                cash,
+                per_turn,
+            }
+        }
+        _ => return None,
+    };
+    Some((peer, offer))
+}
+
 /// No `sell` or `buy` ask toward a hotseat human seat. Both are EQUALIZE /
 /// INSPECT asks a deal AI answers, and a human seat has none (the owner's
 /// self-play duel `selfplay-duel-20261127T0654Z-p0`: `deal_offer OPEN_BORDERS
@@ -407,24 +724,39 @@ pub(super) fn withheld_deal_orders(
 /// one unsent as `deal_human_seat`, every turn it is planned. At a hotseat
 /// table a trade goes as a `deal` order. Only a board that carries `deals`
 /// (hotseat) is touched, and only orders whose counterpart the board calls
-/// `person` or `civvis`. Returns how many were dropped.
+/// `person` or `civvis`. Keep the planner's offer for a CIVVIS peer so it
+/// can compete with the other proposals in the seat's own mailbox.
 pub(super) fn drop_human_seat_asks(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<super::Order>,
-) -> usize {
+) -> (usize, Vec<(usize, EngineOffer)>) {
+    let mut engine_offers = Vec::new();
     let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
-        return 0;
+        return (0, engine_offers);
     };
     let before = orders.len();
     orders.retain(|order| {
-        !(matches!(order.kind, "sell" | "buy") && human_counterpart(&board, order.subject))
+        if !matches!(order.kind, "sell" | "buy")
+            || (!state.seat.computer && !human_counterpart(&board, order.subject))
+        {
+            return true;
+        }
+        if let Some(quote) = peer_offer(state, &board, order) {
+            engine_offers.push(quote);
+        }
+        false
     });
-    before - orders.len()
+    (before - orders.len(), engine_offers)
 }
 
 /// Whether `player` can answer a `sell` or `buy` ask: everyone away from a Hot
-/// Seat table, the computer players at one ([`drop_human_seat_asks`]).
+/// Seat table, the computer players at a Hot Seat human table, and nobody on a
+/// Single Player computer rival (`Seat::computer`, where `CivvisSoloSeat.lua`
+/// cannot evaluate Firaxis AI deals; [`drop_human_seat_asks`]).
 pub(super) fn answers_asks(state: &civvis::mirror::StateSnapshot, player: usize) -> bool {
+    if state.seat.computer {
+        return false;
+    }
     let board = state.deals.as_ref().and_then(DealBoard::from_json);
     !board.is_some_and(|board| human_counterpart(&board, Some(player as i64)))
 }
@@ -446,11 +778,11 @@ pub(super) fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool
 /// none), and 33 `order_failed friendship not_friends` in
 /// `selfplay-duel-20261127T0654Z-p1`. Returns how many were dropped.
 ///
-/// A computer player's seat (`Seat::computer`) keeps its friendships and alliances with
-/// another CIVVIS rival: there the script makes them (`CivvisSolo.pact`), once the other
-/// engine has said it would accept ([`pact_welcome`]). Until this, no two rivals had
-/// become friends in any of four long Single Player games. It may ask the person for a
-/// friendship as well: they answer on the leader's screen (`CivvisSolo.befriend`).
+/// A computer player's seat (`Seat::computer`) keeps its friendships, delegations,
+/// embassies, and alliances toward fellow CIVVIS rivals (`CivvisSolo.pact` /
+/// `CivvisSolo.act`) and the human player (`CivvisSolo.befriend` / `CivvisSoloSpeak`
+/// / locked `ALLIANCE` deals), while dropping session asks toward Firaxis AI seats
+/// in Split games that `CivvisSoloSeat.lua` cannot answer.
 pub(super) fn hold_human_sessions(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<super::Order>,
@@ -460,20 +792,17 @@ pub(super) fn hold_human_sessions(
     };
     let before = orders.len();
     orders.retain(|order| {
-        !(matches!(order.kind, "friendship" | "delegation" | "alliance")
-            && human_counterpart(&board, order.subject))
-            || (state.seat.computer
-                && order.kind != "delegation"
-                && (order.kind == "friendship" || fellow_rival(&board, order.subject)))
+        if !matches!(order.kind, "friendship" | "delegation" | "alliance") {
+            return true;
+        }
+        let human = human_counterpart(&board, order.subject);
+        if state.seat.computer {
+            human
+        } else {
+            !human
+        }
     });
     before - orders.len()
-}
-
-fn fellow_rival(board: &DealBoard, subject: Option<i64>) -> bool {
-    subject
-        .and_then(|player| usize::try_from(player).ok())
-        .and_then(|player| board.counterparts.get(&player))
-        .is_some_and(|kind| kind == "civvis")
 }
 
 /// Once a turn, the other CIVVIS rivals whose friendship this computer player's seat
@@ -504,6 +833,17 @@ pub(super) fn pact_welcome(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn answer_orders(
+        state: &civvis::mirror::StateSnapshot,
+        lane: Option<civvis::ai::VictoryTarget>,
+    ) -> (Vec<super::super::Order>, Vec<String>) {
+        let reply =
+            answer_orders_with_invitations(state, lane, true, &Default::default(), |_, _| {
+                panic!("unexpected invitation")
+            });
+        (reply.orders, reply.notes)
+    }
 
     /// Seat p3 (Canada) of the owner's game `hotseat-20261128T045523Z` on
     /// turn 32, as `civvis::trade_decider`'s tests read it, with a `deals`
@@ -555,6 +895,7 @@ mod tests {
             &state,
             Some(civvis::ai::VictoryTarget::Religion),
             &Default::default(),
+            &[],
         )
         .expect("a proposal");
         assert_eq!(
@@ -565,12 +906,12 @@ mod tests {
         let mut later = state.clone();
         later.frame = 1;
         assert!(
-            propose_order(&later, None, &Default::default()).is_none(),
+            propose_order(&later, None, &Default::default(), &[]).is_none(),
             "the opening frame only"
         );
         let mut bare = state;
         bare.deals = None;
-        assert!(propose_order(&bare, None, &Default::default()).is_none());
+        assert!(propose_order(&bare, None, &Default::default(), &[]).is_none());
     }
 
     #[test]
@@ -624,7 +965,10 @@ mod tests {
             ask("alliance", 3),
             ask("delegation", 3),
             ask("friendship", 0),
+            ask("delegation", 0),
             ask("alliance", 0),
+            ask("friendship", 4),
+            ask("alliance", 4),
         ];
         assert_eq!(hold_human_sessions(&state, &mut orders), 2);
         assert_eq!(
@@ -635,9 +979,12 @@ mod tests {
             [
                 ("friendship", Some(3)),
                 ("alliance", Some(3)),
-                ("friendship", Some(0))
+                ("delegation", Some(3)),
+                ("friendship", Some(0)),
+                ("delegation", Some(0)),
+                ("alliance", Some(0)),
             ],
-            "the person is asked for a friendship, on the leader's screen, and nothing else"
+            "a computer seat keeps friendships, delegations and alliances with fellow rivals and the person, and drops them for Firaxis AI seats"
         );
         let said = |state: &civvis::mirror::StateSnapshot, yes: bool| {
             pact_welcome(state, |player| yes && player == 3).and_then(|order| order.verb)
@@ -646,6 +993,83 @@ mod tests {
         assert_eq!(said(&state, false).as_deref(), Some("FROM="));
         state.frame = 1;
         assert!(said(&state, true).is_none(), "once a turn");
+    }
+
+    #[test]
+    fn joint_war_prices_only_one_exact_invitation_from_a_known_partner() {
+        let mut state = canada_with_deals(0);
+        let ask = serde_json::json!({
+            "from":1,"from_kind":"civvis","id":7,"give":[],
+            "get":[{"type":"AGREEMENT","name":"JOINT_WAR","duration":30,"target":0,"war_type":-72}]
+        });
+        let offers = |s: &mut civvis::mirror::StateSnapshot, rows: serde_json::Value| {
+            s.deals.as_mut().unwrap()["incoming"] = rows;
+        };
+        assert!(answer_orders_with_invitations(
+            &state,
+            None,
+            false,
+            &Default::default(),
+            |_, _| unreachable!()
+        )
+        .orders
+        .is_empty());
+        offers(&mut state, serde_json::json!([ask]));
+        for approved in [false, true] {
+            let reply = answer_orders_with_invitations(
+                &state,
+                None,
+                false,
+                &Default::default(),
+                |from, rival| {
+                    assert_eq!((from, rival), (1, 0));
+                    approved
+                },
+            );
+            let with_trades =
+                answer_orders_with_invitations(&state, None, true, &Default::default(), |_, _| {
+                    approved
+                });
+            assert!(reply.invitation && with_trades.invitation);
+            let orders = reply.orders;
+            assert_eq!(rendered(&orders), rendered(&with_trades.orders));
+            assert_eq!(orders.len(), 1);
+            assert_eq!(orders[0].subject, Some(1));
+            assert_eq!(orders[0].pos, Some((7, 0)));
+            assert_eq!(
+                orders[0].verb.as_deref(),
+                Some(if approved { "ACCEPT" } else { "REJECT" })
+            );
+        }
+        for path in ["/get/0/target", "/get/0/war_type", "/get/0/duration"] {
+            let mut bad = ask.clone();
+            *bad.pointer_mut(path).unwrap() = serde_json::Value::Null;
+            offers(&mut state, serde_json::json!([bad]));
+            assert!(answer_orders(&state, None)
+                .0
+                .iter()
+                .all(|r| r.verb.as_deref() != Some("ACCEPT")));
+        }
+        for change in [
+            serde_json::json!({"from_kind":"ai"}),
+            serde_json::json!({"counter_of":3}),
+            serde_json::json!({"give":[{"type":"GOLD","amount":1}]}),
+        ] {
+            let mut bad = ask.clone();
+            bad.as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            offers(&mut state, serde_json::json!([bad]));
+            assert!(answer_orders(&state, None)
+                .0
+                .iter()
+                .all(|r| r.verb.as_deref() != Some("ACCEPT")));
+        }
+        offers(&mut state, serde_json::json!([ask, ask]));
+        assert!(answer_orders(&state, None)
+            .0
+            .iter()
+            .all(|r| r.verb.as_deref() != Some("ACCEPT")));
     }
 
     #[test]
@@ -730,6 +1154,13 @@ mod tests {
         offer["give"] = serde_json::json!([]);
         offer["get"] = serde_json::json!([{"type":"GOLD","amount":15,"duration":0}]);
         let (orders, notes) = answer_orders(&state, lane);
+        assert_eq!(rendered(&orders), original[1..]);
+        assert_eq!(notes[0], "own_price_deal=1:ai_one_sided_gift_ignored");
+
+        let offer = &mut state.deals.as_mut().unwrap()["incoming"][0];
+        offer["give"] = serde_json::json!([{"type":"RESOURCE","name":"RESOURCE_HORSES","amount":10,"duration":0}]);
+        offer["get"] = serde_json::json!([{"type":"GOLD","amount":200,"duration":0}]);
+        let (orders, notes) = answer_orders(&state, lane);
         assert_eq!(orders[0].subject, Some(1));
         assert_eq!(orders[0].verb.as_deref(), Some("ACCEPT"));
         assert_eq!(orders[0].pos, Some((5101, 0)));
@@ -758,34 +1189,30 @@ mod tests {
         assert!(notes[0].starts_with("own_price_deal=1:ai_accept_only:REJECT:"));
     }
 
-    /// Game 6, seat 1, turn 81: we asked for 133 Gold, RHAI answered twenty a
-    /// turn for our 96 Favor, and the seat let it lapse at 5.5 a point.
     #[test]
-    fn idle_favor_goes_for_what_a_computer_player_pays() {
+    fn ai_favor_offers_use_standard_market_valuation() {
         use civvis::ai::VictoryTarget::{Diplomacy, Science};
         let mut state = canada_with_deals(0);
         state.favor = Some(116.0);
         state.world_era = Some(2);
-        let offered = |per_turn: i64| {
+        let offered = |lump: i64| {
             serde_json::json!({"v": 1,
                 "counterparts": [{"player": 3, "kind": "ai"}],
                 "incoming": [{"from": 3, "id": 1892196625, "from_kind": "ai",
                     "give": [{"type": "FAVOR", "amount": 96}],
-                    "get": [{"type": "GOLD", "amount": per_turn, "duration": 30}]}]})
+                    "get": [{"type": "GOLD", "amount": lump, "duration": 0}]}]})
         };
-        state.deals = Some(offered(20));
+        // Below the standard market price (~5.5 Gold/Favor), an AI offer is not
+        // accepted via a Hot Seat fire-sale discount.
+        state.deals = Some(offered(400));
+        assert!(answer_orders(&state, Some(Science)).0.is_empty());
+        // A full market offer still clears for a non-Diplomacy seat, while a
+        // Diplomacy seat keeps its votes.
+        state.deals = Some(offered(700));
         let (orders, notes) = answer_orders(&state, Some(Science));
         assert_eq!(orders.len(), 1, "{notes:?}");
         assert_eq!(orders[0].verb.as_deref(), Some("ACCEPT"));
-        // A Diplomacy seat's Favor is its votes.
         assert!(answer_orders(&state, Some(Diplomacy)).0.is_empty());
-        // RHAI's token answers stay where they are.
-        state.deals = Some(offered(3));
-        assert!(answer_orders(&state, Some(Science)).0.is_empty());
-        // From ten points on the bank is votes again.
-        state.deals = Some(offered(20));
-        state.dvp = Some(super::super::hotseat_favor::HOTSEAT_FAVOR_HOLD_DVP);
-        assert!(answer_orders(&state, Some(Science)).0.is_empty());
     }
 
     fn issued(subject: i64, verb: &str, x: Option<i32>) -> super::super::IssuedOrder {
@@ -916,7 +1343,8 @@ mod tests {
         let mut state = ottoman_with_table();
         state.luxury_counts = Some(BTreeMap::from([("RESOURCE_COCOA".into(), 2.0)]));
         let proposal = |state: &_, refusals: &_| {
-            let (order, _) = propose_order(state, None, refusals).expect("a trade with Canada");
+            let (order, _) =
+                propose_order(state, None, refusals, &[]).expect("a trade with Canada");
             assert_eq!(order.subject, Some(3));
             order.verb.unwrap()
         };
@@ -985,7 +1413,7 @@ mod tests {
                 Some(offers.iter().map(|(n, v)| (n.to_string(), *v)).collect());
         };
         let offers_cocoa = |state: &_, refusals: &_| {
-            propose_order(state, None, refusals)
+            propose_order(state, None, refusals, &[])
                 .and_then(|(order, _)| order.verb)
                 .is_some_and(|verb| verb.starts_with("PROPOSE;give=RESOURCE_COCOA="))
         };
@@ -1066,6 +1494,153 @@ mod tests {
     }
 
     #[test]
+    fn an_incoming_bid_and_a_new_offer_cannot_spend_the_same_spare() {
+        let mut state = ottoman_with_table();
+        let gives_cocoa = |state: &_| {
+            propose_order(state, None, &Default::default(), &[])
+                .and_then(|(order, _)| order.verb)
+                .is_some_and(|verb| verb.starts_with("PROPOSE;give=RESOURCE_COCOA="))
+        };
+        state.luxury_counts = Some([("RESOURCE_COCOA".into(), 2.0)].into());
+        assert!(gives_cocoa(&state));
+        state.deals.as_mut().unwrap()["incoming"] = serde_json::json!([{
+            "from":0, "from_kind":"civvis", "id":6, "pending_turns":0,
+            "give":[{"type":"RESOURCE","name":"RESOURCE_COCOA","class":"luxury","amount":1,"duration":30}],
+            "get":[{"type":"GOLD","amount":26,"duration":0}]
+        }]);
+        assert!(!gives_cocoa(&state));
+        state.luxury_counts = Some([("RESOURCE_COCOA".into(), 3.0)].into());
+        assert!(gives_cocoa(&state));
+    }
+
+    #[test]
+    fn only_the_selected_peer_can_answer_a_missing_luxury_bid() {
+        let mut state = ottoman_with_table();
+        state.gold = 120;
+        state.rivals = vec![civvis::mirror::StateRival {
+            player: 3,
+            tradeable_luxuries: Some(vec!["RESOURCE_TEA".into()]),
+            ..Default::default()
+        }];
+        let ask = |id| super::super::Order {
+            kind: "buy",
+            subject: Some(id),
+            verb: Some("RESOURCE_TEA;GPT_CAP=0".to_string()),
+            pos: Some((26, 26)),
+        };
+        let mut orders = vec![ask(0), ask(3)];
+        let (dropped, quotes) = drop_human_seat_asks(&state, &mut orders);
+        assert_eq!(dropped, 2);
+        assert!(orders.is_empty());
+        assert_eq!(
+            quotes,
+            [(
+                3,
+                EngineOffer::BuyLuxury {
+                    name: "RESOURCE_TEA".into(),
+                    cash: 26,
+                    per_turn: 0
+                }
+            )]
+        );
+        let proposal =
+            |s: &_| propose_order(s, None, &Default::default(), &quotes).and_then(|(o, _)| o.verb);
+        assert_eq!(
+            proposal(&state).as_deref(),
+            Some("PROPOSE;give=GOLD=26;get=RESOURCE_TEA=1@30")
+        );
+        state.rivals[0].tradeable_luxuries = Some(Vec::new());
+        let ordinary =
+            propose_order(&state, None, &Default::default(), &[]).and_then(|(order, _)| order.verb);
+        assert_eq!(proposal(&state), ordinary);
+        assert!(!ordinary.is_some_and(|verb| verb.contains("RESOURCE_TEA")));
+    }
+
+    #[test]
+    fn a_peer_buys_the_actual_spare_instance_or_receives_no_quote() {
+        let mut state = ottoman_with_table();
+        state.rivals = vec![civvis::mirror::StateRival {
+            player: 3,
+            gold: 550.0,
+            our_tradeable_resources: Some(Default::default()),
+            ..Default::default()
+        }];
+        state.cities[0].great_works = Some(crate::work_sale::writings());
+        let proposal = |state: &_, seat| {
+            let mut orders = vec![super::super::Order {
+                kind: "sell",
+                subject: Some(seat),
+                verb: Some("GREATWORK_LI_BAI_1=1".to_string()),
+                pos: Some((450, 0)),
+            }];
+            let (dropped, quotes) = drop_human_seat_asks(state, &mut orders);
+            assert_eq!(dropped, 1);
+            assert!(orders.is_empty());
+            if quotes.is_empty() {
+                return None;
+            }
+            propose_order(state, None, &Default::default(), &quotes)
+                .and_then(|(order, _)| order.verb)
+        };
+        assert_eq!(
+            proposal(&state, 3).as_deref(),
+            Some("PROPOSE;give=GREATWORK#17;get=GOLD=450")
+        );
+        assert_eq!(proposal(&state, 0), None);
+        state.cities[0].great_works.as_mut().unwrap()[0].instance = None;
+        assert_eq!(proposal(&state, 3), None);
+        state.cities[0].great_works.as_mut().unwrap()[0].instance = Some(18);
+        assert_eq!(proposal(&state, 3), None);
+        state.cities[0].great_works.as_mut().unwrap()[0].instance = Some(17);
+        state.deals.as_mut().unwrap()["incoming"] = serde_json::json!([{
+            "from":0, "from_kind":"person", "id":6, "pending_turns":0,
+            "give":[{"type":"GREATWORK","instance":17,"name":"GREATWORK_LI_BAI_1"}],
+            "get":[{"type":"GOLD","amount":450,"duration":0}]
+        }]);
+        assert_eq!(proposal(&state, 3), None);
+    }
+
+    #[test]
+    fn a_priced_grant_competes_in_the_other_seats_mailbox_only_once() {
+        let mut state = ottoman_with_table();
+        state.rivals = vec![civvis::mirror::StateRival {
+            player: 3,
+            gold: 65.0,
+            open_borders: Some(true),
+            open_borders_granted: Some(false),
+            our_tradeable_resources: Some(Default::default()),
+            ..Default::default()
+        }];
+        let sale = |id| super::super::Order {
+            kind: "sell",
+            subject: Some(id),
+            verb: Some("OPEN_BORDERS".to_string()),
+            pos: Some((40, 0)),
+        };
+        let mut orders = vec![sale(0), sale(3)];
+        let (dropped, quotes) = drop_human_seat_asks(&state, &mut orders);
+        assert!(orders.is_empty());
+        assert_eq!(dropped, 2);
+        assert_eq!(
+            quotes,
+            [(3, EngineOffer::GrantPassage(40))],
+            "a person's seat receives no automatic quote"
+        );
+        let proposal = |state: &_, quotes: &[(usize, EngineOffer)]| {
+            propose_order(state, None, &Default::default(), quotes)
+                .and_then(|(order, _)| order.verb)
+        };
+        let expected = Some("PROPOSE;give=OPEN_BORDERS@30;get=GOLD=40".to_string());
+        assert_ne!(proposal(&state, &[]), expected);
+        assert_eq!(proposal(&state, &quotes), expected);
+        state.frame = 1;
+        assert_ne!(proposal(&state, &quotes), expected);
+        state.frame = 0;
+        state.rivals[0].open_borders_granted = Some(true);
+        assert_ne!(proposal(&state, &quotes), expected);
+    }
+
+    #[test]
     fn no_equalize_ask_goes_to_a_human_seat_at_a_hotseat_table() {
         let state = ottoman_with_table();
         let ask = |kind: &'static str, subject: i64| super::super::Order {
@@ -1081,7 +1656,7 @@ mod tests {
             ask("deal", 3),
             ask("friendship", 0),
         ];
-        assert_eq!(drop_human_seat_asks(&state, &mut orders), 2);
+        assert_eq!(drop_human_seat_asks(&state, &mut orders), (2, vec![]));
         assert_eq!(
             orders
                 .iter()
@@ -1099,9 +1674,29 @@ mod tests {
         let mut kept = vec![ask("sell", 0)];
         assert_eq!(
             drop_human_seat_asks(&bare, &mut kept),
-            0,
+            (0, vec![]),
             "off hotseat, nothing changes"
         );
+
+        // Single Player computer rival (`Seat::computer`): drops EQUALIZE asks for Firaxis AI too.
+        let mut solo = ottoman_with_table();
+        solo.seat.computer = true;
+        let mut solo_orders = vec![
+            ask("sell", 0),
+            ask("buy", 3),
+            ask("sell", 7),
+            ask("deal", 3),
+        ];
+        assert_eq!(drop_human_seat_asks(&solo, &mut solo_orders), (3, vec![]));
+        assert_eq!(
+            solo_orders
+                .iter()
+                .map(|o| (o.kind, o.subject))
+                .collect::<Vec<_>>(),
+            [("deal", Some(3))],
+            "SoloSeat drops sell/buy EQUALIZE asks for all counterparts including Firaxis AI in Split games"
+        );
+        assert!(!answers_asks(&solo, 7));
     }
 
     #[test]
@@ -1118,7 +1713,8 @@ mod tests {
         assert!(propose_order(
             &state,
             Some(civvis::ai::VictoryTarget::Religion),
-            &Default::default()
+            &Default::default(),
+            &[],
         )
         .is_none());
         state.turn = 39;
@@ -1126,6 +1722,7 @@ mod tests {
             &state,
             Some(civvis::ai::VictoryTarget::Religion),
             &Default::default(),
+            &[],
         )
         .expect("the person, in our window");
         assert_eq!(order.subject, Some(0));
@@ -1134,8 +1731,252 @@ mod tests {
         assert!(propose_order(
             &state,
             Some(civvis::ai::VictoryTarget::Religion),
-            &Default::default()
+            &Default::default(),
+            &[],
         )
         .is_none());
+    }
+
+    #[test]
+    fn incoming_deals_from_at_war_rivals_are_ignored() {
+        let mut state = canada_with_deals(0);
+        state
+            .rivals
+            .iter_mut()
+            .find(|r| r.player == 1)
+            .unwrap()
+            .at_war = true;
+        let (orders, notes) = answer_orders(&state, Some(civvis::ai::VictoryTarget::Science));
+        assert_eq!(orders.len(), 1, "{:?}", rendered(&orders));
+        assert_eq!(orders[0].subject, Some(0));
+        assert!(
+            notes.iter().any(|n| n == "own_price_deal=1:at_war_ignored"),
+            "{notes:?}"
+        );
+
+        // Joint War invitations from an at-war seat are also skipped.
+        state.deals.as_mut().unwrap()["incoming"] = serde_json::json!([{
+            "from": 1, "from_kind": "civvis", "id": 7, "give": [],
+            "get": [{"type": "AGREEMENT", "name": "JOINT_WAR", "duration": 30, "target": 0, "war_type": -72}]
+        }]);
+        let reply =
+            answer_orders_with_invitations(&state, None, false, &Default::default(), |_, _| {
+                unreachable!("at-war proposer must not be answered")
+            });
+        assert!(reply.orders.is_empty());
+        assert!(!reply.invitation);
+    }
+
+    #[test]
+    fn host_refused_counter_falls_back_to_reject_and_clears_deadlock() {
+        use super::super::{HostOrderRefusals, OrderCheck, Verdict};
+        let state = canada_with_deals(0);
+        let lane = Some(civvis::ai::VictoryTarget::Science);
+        // Baseline on turn 32: seat 1 gets COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30
+        let baseline = answer_orders(&state, lane).0;
+        assert_eq!(
+            baseline[0].verb.as_deref(),
+            Some("COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30")
+        );
+
+        // If the host refused a COUNTER on this incoming deal (5101) on turn 31
+        // because RESOURCE_HORSES could not be added (even if the Gold ask shifted),
+        // fall back immediately to REJECT instead of deadlocking the mailbox.
+        let mut refusals = HostOrderRefusals::default();
+        refusals.observe(
+            &[OrderCheck {
+                order: issued(
+                    1,
+                    "COUNTER;give=RESOURCE_HORSES=10;get=GOLD=2@30",
+                    Some(5101),
+                ),
+                verdict: Verdict::Failed("deal_refused:deal_item_refused:RESOURCE_HORSES".into()),
+            }],
+            31,
+        );
+        let reply =
+            answer_orders_with_invitations(&state, lane, true, &refusals, |_, _| unreachable!());
+        assert_eq!(reply.orders[0].subject, Some(1));
+        assert_eq!(reply.orders[0].verb.as_deref(), Some("REJECT"));
+        assert_eq!(reply.orders[0].pos, Some((5101, 0)));
+        assert!(
+            reply.notes[0].starts_with("own_price_deal=1:REJECT:counter_refused:net="),
+            "{:?}",
+            reply.notes
+        );
+
+        // Transient session refusals must NOT trigger REJECT.
+        let mut transient = HostOrderRefusals::default();
+        transient.observe(
+            &[OrderCheck {
+                order: issued(
+                    1,
+                    "COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30",
+                    Some(5101),
+                ),
+                verdict: Verdict::Failed("deal_refused:deal_session_open".into()),
+            }],
+            31,
+        );
+        let retry =
+            answer_orders_with_invitations(&state, lane, true, &transient, |_, _| unreachable!());
+        assert_eq!(
+            retry.orders[0].verb.as_deref(),
+            Some("COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30")
+        );
+
+        // Exact-match deal_invalid also falls back to REJECT, and OPEN_BORDERS item tokens match cleanly.
+        assert!(counter_carries_item(
+            "COUNTER;give=OPEN_BORDERS@25;get=GOLD=26",
+            "OPEN_BORDERS"
+        ));
+        assert!(!counter_carries_item(
+            "COUNTER;give=OPEN_BORDERS@25;get=GOLD=26",
+            "OPEN"
+        ));
+        assert!(counter_carries_item(
+            "COUNTER;give=GREATWORK#17;get=GOLD=200",
+            "GREATWORK"
+        ));
+    }
+
+    #[test]
+    fn keep_one_hotseat_session_holds_extra_human_deals_but_keeps_ai_accepts() {
+        let mut state = canada_with_deals(0);
+        state.deals.as_mut().unwrap()["counterparts"] = serde_json::json!([
+            {"player": 0, "kind": "person"},
+            {"player": 1, "kind": "civvis"},
+            {"player": 3, "kind": "ai"}
+        ]);
+        let mut orders = vec![
+            super::super::Order {
+                kind: "deal",
+                subject: Some(3),
+                verb: Some("ACCEPT".into()),
+                pos: Some((5200, 0)),
+            },
+            super::super::Order {
+                kind: "deal",
+                subject: Some(1),
+                verb: Some("COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30".into()),
+                pos: Some((5101, 0)),
+            },
+            super::super::Order {
+                kind: "deal",
+                subject: Some(0),
+                verb: Some("PROPOSE;give=GOLD=20;get=RESOURCE_SILVER=1@30".into()),
+                pos: None,
+            },
+        ];
+        state.seat.computer = true;
+        assert_eq!(keep_one_hotseat_session(&state, &mut orders), 0);
+        assert_eq!(
+            orders.len(),
+            3,
+            "a computer player's offers need no session"
+        );
+        state.seat.computer = false;
+        assert_eq!(keep_one_hotseat_session(&state, &mut orders), 1);
+        assert_eq!(
+            orders.iter().map(|o| o.subject).collect::<Vec<_>>(),
+            vec![Some(3), Some(1)],
+            "sessionless AI ACCEPT and the first hotseat deal stay; the second waits a turn"
+        );
+    }
+
+    #[test]
+    fn host_refused_deal_cooldown_and_pending_skip_partner_for_next_counterpart() {
+        use super::super::{HostOrderRefusals, OrderCheck, Verdict};
+        let mut state = ottoman_with_table();
+        // Baseline on turn 32 picks seat 3 (Canada).
+        let (base, _) = propose_order(&state, None, &Default::default(), &[])
+            .expect("baseline proposes to Canada");
+        assert_eq!(base.subject, Some(3));
+
+        // After host refuses seat 3 with deal_cooldown on turn 31, turns 32..=34
+        // skip seat 3 and fall through to seat 0; turn 35 (age 4 = PROPOSE_COOLDOWN_TURNS - 1)
+        // allows seat 3 again.
+        let mut cooldown = HostOrderRefusals::default();
+        cooldown.observe(
+            &[OrderCheck {
+                order: issued(3, "PROPOSE;give=OPEN_BORDERS@30;get=OPEN_BORDERS@30", None),
+                verdict: Verdict::Failed("deal_refused:deal_cooldown".into()),
+            }],
+            31,
+        );
+        for turn in 32..=34 {
+            state.turn = turn;
+            let picked = propose_order(&state, None, &cooldown, &[]).map(|(o, _)| o.subject);
+            assert_ne!(picked, Some(Some(3)), "seat 3 must wait on turn {turn}");
+        }
+        state.turn = 35;
+        let resumed = propose_order(&state, None, &cooldown, &[])
+            .expect("seat 3 resumes once host cooldown expires");
+        assert_eq!(resumed.0.subject, Some(3));
+
+        // deal_pending_exists skips the partner on the very next turn (age == 1)
+        // and resumes once a turn passes (age == 2).
+        let mut pending = HostOrderRefusals::default();
+        pending.observe(
+            &[OrderCheck {
+                order: issued(3, "PROPOSE;give=GOLD=20;get=RESOURCE_FURS=1@30", None),
+                verdict: Verdict::Failed("deal_refused:deal_pending_exists".into()),
+            }],
+            31,
+        );
+        state.turn = 32;
+        let skipped = propose_order(&state, None, &pending, &[]).map(|(o, _)| o.subject);
+        assert_ne!(skipped, Some(Some(3)));
+        state.turn = 33;
+        let cleared =
+            propose_order(&state, None, &pending, &[]).expect("seat 3 resumes after pending wait");
+        assert_eq!(cleared.0.subject, Some(3));
+    }
+
+    #[test]
+    fn countered_outgoing_terms_are_refused_and_pending_counter_is_not_resent() {
+        let mut state = canada_with_deals(0);
+        let lane = Some(civvis::ai::VictoryTarget::Science);
+        // Baseline on turn 32: seat 1 gets COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30.
+        let baseline = answer_orders(&state, lane).0;
+        assert_eq!(
+            baseline[0].verb.as_deref(),
+            Some("COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30")
+        );
+
+        // When incoming deal 5101 is a counter to our still-open outgoing offer 7777
+        // carrying those exact terms, those terms are already refused -> REJECT instead
+        // of bouncing the same offer back into a Hot Seat deadlock.
+        let outgoing_counter = serde_json::json!([{
+            "to": 1, "id": 7777, "proposed_turn": 31,
+            "give": [{"type": "RESOURCE", "name": "RESOURCE_HORSES", "amount": 10, "duration": 0, "class": "strategic"}],
+            "get": [{"type": "GOLD", "amount": 1, "duration": 30}]
+        }]);
+        state.deals.as_mut().unwrap()["outgoing"] = outgoing_counter;
+        state.deals.as_mut().unwrap()["incoming"][0]["counter_of"] = serde_json::json!(7777);
+        let (orders, notes) = answer_orders(&state, lane);
+        assert_eq!(orders[0].subject, Some(1));
+        assert_eq!(orders[0].verb.as_deref(), Some("REJECT"));
+        assert!(
+            notes[0].starts_with("own_price_deal=1:REJECT:no_terms_worth_it:net="),
+            "{notes:?}"
+        );
+
+        // When outgoing offer 7777 is our already-sent counter waiting on seat 1
+        // (not what 5101 countered), skip re-sending the identical COUNTER so we
+        // don't burn our Hot Seat deal session or loop `deal_still_incoming`.
+        state.deals.as_mut().unwrap()["incoming"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("counter_of");
+        let (orders, notes) = answer_orders(&state, lane);
+        assert_eq!(orders.len(), 1, "{:?}", rendered(&orders));
+        assert_eq!(orders[0].subject, Some(0));
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.starts_with("own_price_deal=1:counter_pending:net=")),
+            "{notes:?}"
+        );
     }
 }

@@ -15,7 +15,7 @@ use crate::shared_sort::SharedSort;
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::rules::{Rules, ERA_NAMES};
+use crate::rules::{RuleSheet, ERA_NAMES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -63,7 +63,7 @@ fn waivers() -> BTreeMap<String, String> {
 }
 
 struct Check<'a> {
-    rules: &'a Rules,
+    rules: &'a RuleSheet,
     findings: Vec<Finding>,
     great_person_kinds: BTreeSet<String>,
     promotion_classes: BTreeSet<String>,
@@ -165,7 +165,7 @@ impl<'a> Check<'a> {
 
 /// Check a ruleset, hardest problems first. An empty result means the data is
 /// internally consistent; see [`Severity`] for what the entries mean.
-pub fn validate(rules: &Rules) -> Vec<Finding> {
+pub fn validate(rules: &RuleSheet) -> Vec<Finding> {
     let great_person_kinds = rules
         .great_people
         .values()
@@ -303,6 +303,22 @@ fn world_events(check: &mut Check) {
 /// Technology and civic trees: prerequisites resolve, nothing is its own
 /// ancestor, and everything a node claims to unlock exists.
 fn trees(check: &mut Check) {
+    // BBG's Base/base.sql raises these six Technologies.Cost entries by 5%.
+    // TechnologyRandomCosts retains both stock prices. Recognize the entire
+    // schedule, so a stray override or a changed column still fails validation.
+    const BBG_DRAW: [&str; 6] = [
+        "advanced_ai",
+        "advanced_power_cells",
+        "cybernetics",
+        "predictive_systems",
+        "seasteads",
+        "smart_materials",
+    ];
+    let bbg_prices = BBG_DRAW.iter().all(|&name| {
+        check.rules.techs.get(name).is_some_and(|tech| {
+            tech.random_prereqs && tech.cost == 2310.0 && tech.random_costs == [2200.0, 2300.0]
+        })
+    });
     for (tree_name, tree) in [
         ("techs", &check.rules.techs),
         ("civics", &check.rules.civics),
@@ -340,7 +356,9 @@ fn trees(check: &mut Check) {
                     check.error(&subject, "has non-positive or unordered randomized costs");
                 }
                 if let Some(first) = spec.random_costs.first() {
-                    if *first != spec.cost {
+                    let separate_list_price =
+                        bbg_prices && tree_name == "techs" && BBG_DRAW.contains(&id.as_str());
+                    if *first != spec.cost && !separate_list_price {
                         check.error(
                             &subject,
                             "base cost is not the first randomized-column cost",
@@ -712,6 +730,9 @@ fn terrain_and_improvements(check: &mut Check) {
     for (id, spec) in &resources {
         let subject = format!("resources/{id}");
         check.gates(&subject, spec.tech.as_ref(), spec.civic.as_ref());
+        if let Some(terrain) = &spec.hill_terrain {
+            check.references(&subject, "hill_terrain", terrain, &terrains, "terrain");
+        }
         check.references(&subject, "terrain", &spec.terrain, &terrains, "terrain");
         check.references(&subject, "feature", &spec.feature, &features, "feature");
         if !spec.improvement.is_empty() && !improvements.contains_key(&spec.improvement) {
@@ -918,7 +939,7 @@ fn people(check: &mut Check) {
     // engine that reads it, or the civilization silently has no ability at
     // all — a misspelt key is indistinguishable from a fair one until someone
     // measures a whole game against the note in the ruleset.
-    const CIV_EFFECTS: [&str; 39] = [
+    const CIV_EFFECTS: [&str; 40] = [
         "city_food",
         "city_production",
         "city_gold",
@@ -956,6 +977,8 @@ fn people(check: &mut Check) {
         "levied_unit_combat_strength",
         "levied_unit_movement",
         "same_religion_envoy_bonus",
+        // Georgia's Glory of the World, Kingdom and Faith (`TRAIT_LEADER_FAITH_KILLS`).
+        "faith_on_kill_strength_pct",
         // Rome's All Roads Lead to Rome; read by `Game::trading_post_route_gold`.
         "free_trading_posts",
         "own_trading_post_route_gold",
@@ -1155,7 +1178,7 @@ pub fn report(findings: &[Finding]) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::{validate, Severity};
-    use crate::rules::Rules;
+    use crate::rules::{RuleSheet, Rules};
 
     /// The shipped ruleset is internally consistent. A failure here names the
     /// data file and entry to fix.
@@ -1196,7 +1219,7 @@ mod tests {
 
     #[test]
     fn an_effect_that_names_what_it_pays_for_has_to_name_something() {
-        let mut rules = Rules::embedded();
+        let mut rules = RuleSheet::clone(&Rules::shared());
         let effects = &mut rules.policies.get_mut("agoge").unwrap().effects;
         let good = ["city_yield_with:campus:science", "building_yield:*:gold"];
         let bad = [
@@ -1224,7 +1247,7 @@ mod tests {
     /// A broken reference is caught rather than reaching the engine.
     #[test]
     fn a_dangling_reference_is_an_error() {
-        let mut rules = Rules::embedded();
+        let mut rules = RuleSheet::clone(&Rules::shared());
         rules.units.get_mut("warrior").unwrap().tech = Some(crate::name!("nonexistent_tech"));
         let findings = validate(&rules);
         assert!(findings
@@ -1237,7 +1260,7 @@ mod tests {
     /// Difficulty and speed are validated like any other catalogue.
     #[test]
     fn a_broken_difficulty_ladder_is_an_error() {
-        let mut rules = Rules::embedded();
+        let mut rules = RuleSheet::clone(&Rules::shared());
         rules.difficulties.get_mut("deity").unwrap().order = 99;
         rules
             .difficulties
@@ -1256,8 +1279,26 @@ mod tests {
     }
 
     #[test]
+    fn a_league_technology_list_price_requires_the_whole_league_draw() {
+        let unexpected = |sheet: &RuleSheet| {
+            validate(sheet).iter().any(|finding| {
+                finding.subject == "techs/advanced_ai"
+                    && finding.message.contains("first randomized-column cost")
+                    && finding.severity == Severity::Error
+            })
+        };
+        let mut stock = RuleSheet::clone(&Rules::shared());
+        stock.techs.get_mut("advanced_ai").unwrap().cost = 2310.0;
+        assert!(unexpected(&stock));
+        let mut league = RuleSheet::clone(&Rules::better_balanced_game());
+        assert!(!unexpected(&league));
+        league.techs.get_mut("seasteads").unwrap().random_costs[1] = 2310.0;
+        assert!(unexpected(&league));
+    }
+
+    #[test]
     fn malformed_randomized_research_metadata_is_an_error() {
-        let mut rules = Rules::embedded();
+        let mut rules = RuleSheet::clone(&Rules::shared());
         let advanced_ai = rules.techs.get_mut("advanced_ai").unwrap();
         advanced_ai.requires.push(crate::name!("robotics"));
         advanced_ai.random_costs = vec![2300.0, 2200.0];

@@ -47,10 +47,17 @@ impl Shop<'_, '_> {
     fn model_district_price(&self, district: Name, currency: Currency) -> f64 {
         let (game, buyer) = (self.buyer.game, self.buyer);
         let mut discount = self.district_discount();
+        if game.base_ruleset.uses_bbg() {
+            discount += game.governor_effect(
+                buyer.pid,
+                self.cid,
+                crate::name!("district_purchase_discount_pct"),
+            );
+        }
         if currency == Currency::Gold {
             discount += buyer.government_discount(currency);
         }
-        let cost = game.district_cost_for_placement(buyer.pid, &district, true);
+        let cost = game.district_cost_for_placement(buyer.pid, &district);
         Game::round_purchase_cost(
             game.game_speed.scale(cost)
                 * currency.per_production()

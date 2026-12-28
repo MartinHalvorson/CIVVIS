@@ -1,5 +1,6 @@
 use super::*;
 use crate::doctrine::{build, position};
+use crate::game::expected_damage;
 use crate::hex;
 
 fn open_field() -> Game {
@@ -2755,4 +2756,332 @@ fn trailing_straggler_routes_cleanly_toward_vanguard_rally_around_barrier() {
         route_after < route_before,
         "straggler must strictly shorten its A* route distance to the vanguard rally ({route_before} -> {route_after}, moved {start:?} -> {after_pos:?})"
     );
+}
+
+#[test]
+fn position_end_tile_keeps_land_units_dry_around_same_landmass_water_and_allows_crossings() {
+    let start = at(10, 6);
+    let slot = at(14, 6);
+
+    // Same-landmass bay: coast lies directly between start and slot, while dry
+    // plains loop around the north and south ends of the bay.
+    let mut bay = open_field();
+    bay.players[0].techs.insert(crate::name!("shipbuilding"));
+    for pos in [at(11, 5), at(11, 6), at(11, 7)] {
+        if let Some(tile) = bay.map.tiles.get_mut(&pos) {
+            tile.terrain = crate::name!("coast");
+        }
+    }
+    let unit = bay.spawn_unit("warrior", 0, start);
+    assert!(
+        bay.same_dry_landmass(start, slot),
+        "dry plains around the bay connect start and slot on the same landmass"
+    );
+    let plan = PositionPlan {
+        group: unit,
+        target: slot,
+        contacts: 0,
+        slots: vec![Slot {
+            role: SlotRole::Front,
+            tile: slot,
+            depth: 1,
+        }],
+        placements: vec![Placement {
+            unit,
+            tile: slot,
+            role: Some(SlotRole::Front),
+            depth: 1,
+        }],
+        pace_floor: None,
+    };
+    let reserved = BTreeSet::new();
+
+    let live = version_three();
+    let mut live_field = DangerField::new(&bay, 0);
+    let (live_end, _) = live.position_end_tile(&bay, &mut live_field, unit, slot, &reserved, &plan);
+    assert!(
+        bay.map
+            .get(live_end)
+            .is_some_and(|tile| !bay.rules.is_water(tile)),
+        "live planning rules must not embark into a same-landmass bay: chose {live_end:?}"
+    );
+
+    let mut frozen = version_three();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_field = DangerField::new(&bay, 0);
+    let (frozen_end, _) =
+        frozen.position_end_tile(&bay, &mut frozen_field, unit, slot, &reserved, &plan);
+    assert!(
+        bay.map
+            .get(frozen_end)
+            .is_some_and(|tile| bay.rules.is_water(tile)),
+        "frozen rivals retain legacy coastal shortcut parity: chose {frozen_end:?}"
+    );
+
+    // True overseas crossing: full north-south sea channels on both sides
+    // separate start and slot even on east-west wrapping maps.
+    let mut strait = open_field();
+    strait.players[0].techs.insert(crate::name!("shipbuilding"));
+    for row in 0..strait.map.height {
+        for col in [0, 11] {
+            if let Some(tile) = strait.map.tiles.get_mut(&at(col, row)) {
+                tile.terrain = crate::name!("coast");
+            }
+        }
+    }
+    let swimmer = strait.spawn_unit("warrior", 0, start);
+    assert!(
+        !strait.same_dry_landmass(start, slot),
+        "full north-south strait separates the two landmasses"
+    );
+    let strait_plan = PositionPlan {
+        group: swimmer,
+        target: slot,
+        contacts: 0,
+        slots: vec![Slot {
+            role: SlotRole::Front,
+            tile: slot,
+            depth: 1,
+        }],
+        placements: vec![Placement {
+            unit: swimmer,
+            tile: slot,
+            role: Some(SlotRole::Front),
+            depth: 1,
+        }],
+        pace_floor: None,
+    };
+    let mut strait_field = DangerField::new(&strait, 0);
+    let (crossing_end, _) = live.position_end_tile(
+        &strait,
+        &mut strait_field,
+        swimmer,
+        slot,
+        &reserved,
+        &strait_plan,
+    );
+    assert!(
+        strait
+            .map
+            .get(crossing_end)
+            .is_some_and(|tile| strait.rules.is_water(tile)),
+        "genuine overseas crossings must still embark onto the strait: chose {crossing_end:?}"
+    );
+}
+
+/// One warrior at (10, 6) sent to a slot at (14, 6), with coast in column 11 on
+/// the rows given, and the tile it stands on after each of eight turns.
+fn marches_past_water(rows: std::ops::RangeInclusive<i32>, frozen: bool) -> (Game, Vec<Pos>) {
+    let (start, slot) = (at(10, 6), at(14, 6));
+    let mut g = open_field();
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    // Column 0 is water too: no way round the back of a map that wraps.
+    let wet = (0..g.map.height)
+        .map(|row| at(0, row))
+        .chain(rows.map(|row| at(11, row)))
+        .collect::<Vec<_>>();
+    for pos in wet {
+        g.map.tiles.get_mut(&pos).expect("on the map").terrain = crate::name!("coast");
+    }
+    let unit = g.spawn_unit("warrior", 0, start);
+    assert!(g.same_dry_landmass(start, slot), "a road there exists");
+    let place = Placement {
+        unit,
+        tile: slot,
+        role: Some(SlotRole::Front),
+        depth: 1,
+    };
+    let plan = PositionPlan {
+        group: unit,
+        target: slot,
+        contacts: 0,
+        slots: vec![Slot {
+            role: SlotRole::Front,
+            tile: slot,
+            depth: 1,
+        }],
+        placements: vec![place],
+        pace_floor: None,
+    };
+    let mut ai = version_three();
+    if frozen {
+        ai.set_rival_rules_frozen();
+    }
+    let mut stood = vec![start];
+    for _ in 0..8 {
+        ai.battle_planner_ordered.clear();
+        g.units.get_mut(&unit).expect("unit").moves_left = 2.0;
+        let mut field = DangerField::new(&g, 0);
+        ai.apply_position_plan(&mut g, 0, &mut field, &plan);
+        stood.push(g.units[&unit].pos);
+    }
+    (g, stood)
+}
+
+/// Coast on three rows: the road round it is a few steps longer than the swim.
+/// The unit takes it to the end, though its first steps lead no nearer the slot.
+#[test]
+fn a_march_goes_round_a_bay_and_never_steps_back() {
+    let (g, stood) = marches_past_water(5..=7, false);
+    assert!(
+        stood
+            .iter()
+            .all(|pos| g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))),
+        "by land all the way: {stood:?}"
+    );
+    let arrived = stood.iter().position(|pos| *pos == at(14, 6));
+    let way = &stood[..=arrived.expect("it arrives")];
+    let tiles: BTreeSet<Pos> = way.iter().copied().collect();
+    assert_eq!(tiles.len(), way.len(), "no tile twice: {way:?}");
+}
+
+/// Coast on every row but the last: the same landmass, and a road of fourteen
+/// steps where the swim is four. Kept dry, the unit never left the shore.
+#[test]
+fn a_march_crosses_water_that_only_a_very_long_road_goes_round() {
+    let (g, stood) = marches_past_water(0..=12, false);
+    assert!(
+        stood
+            .iter()
+            .any(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile))),
+        "it swims: {stood:?}"
+    );
+    assert_eq!(stood.last(), Some(&at(14, 6)), "and arrives: {stood:?}");
+}
+
+/// The rivals' chairs swim both, as they did before either rule.
+#[test]
+fn a_frozen_rival_still_swims_the_bay() {
+    let (g, stood) = marches_past_water(5..=7, true);
+    assert!(
+        stood
+            .iter()
+            .any(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile))),
+        "{stood:?}"
+    );
+}
+
+fn league_front(rules: crate::setup::BaseRuleset) -> Game {
+    use crate::game::GameOptions;
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset: rules,
+        barbarians: false,
+        ..GameOptions::new(2, 36, 22, 4_175, 300, 0)
+    });
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    for tile in g.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("grassland");
+    }
+    g.map.clear_rivers();
+    g.found_city_for(0, (2, 8), None);
+    g.found_city_for(1, (22, 8), None);
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.current = 0;
+    g
+}
+
+#[test]
+fn league_danger_and_return_fire_use_the_blow_that_will_land() {
+    use crate::setup::BaseRuleset::{Bbg, Civ6, CplPractice};
+    for rules in [Civ6, Bbg, CplPractice] {
+        let base = league_front(rules);
+        for (kind, ranged) in [("warrior", false), ("archer", true)] {
+            let mut g = base.clone();
+            let from = (15, 8);
+            let target = (16, 8);
+            let unit = g.spawn_test_unit(kind, 0, from);
+            let guard = g.spawn_test_unit("warrior", 1, target);
+            let preview = g.combat_forecast(0, unit, target, ranged).unwrap();
+            let att = preview.attacker_strength;
+            let def = preview.defender_strength;
+            let mut candidate = Candidate {
+                shooter: 0,
+                target: 0,
+                from,
+                ranged,
+                att,
+                def_base: def,
+                host: None,
+                kill_only: false,
+            };
+            let mut field = DangerField::new(&g, 1);
+            let dealt = candidate.damage_on(&g, def);
+            let back = candidate.return_on(&g, def);
+            assert_eq!(field.danger(target, guard), dealt);
+            let upper = field.upper_danger(target, guard);
+            let action = if ranged {
+                Action::Ranged { unit, target }
+            } else {
+                Action::Attack { unit, target }
+            };
+            let floor = melee_health_floor(&g, 0, &action);
+            g.apply(0, &action).unwrap();
+            if rules.uses_bbg() {
+                assert_eq!(dealt, preview.damage_dealt.round());
+                assert_eq!(upper, dealt);
+                assert_eq!(dealt, f64::from(100 - g.units[&guard].hp));
+                if !ranged {
+                    assert_eq!(back, f64::from(100 - g.units[&unit].hp));
+                    assert_eq!(floor, Some((unit, g.units[&unit].hp)));
+                }
+            } else {
+                assert_eq!(dealt, expected_damage(att, def));
+                assert_eq!(back, expected_damage(def, att));
+                assert_eq!(upper, (dealt * crate::game::BLOW_HIGH_SHARE).ceil());
+                assert!(upper > dealt);
+            }
+            candidate.host = Some((7.0, 13.0));
+            assert_eq!(candidate.damage_on(&g, def), 7.0);
+            assert_eq!(candidate.return_on(&g, def), 13.0);
+        }
+    }
+}
+
+#[test]
+fn league_breach_and_finish_bounds_are_not_stock_rolls() {
+    use crate::ai::advanced::open_city_objective::open_city_take_turns;
+    use crate::setup::BaseRuleset::{Bbg, Civ6, CplPractice};
+    for rules in [Civ6, Bbg, CplPractice] {
+        let g = league_front(rules);
+        let take = |attack, hp| open_city_take_turns(&g, &[(attack, 100, 1)], 20.0, hp, 1);
+        if rules.uses_bbg() {
+            assert_eq!((g.combat_roll_min(), g.combat_roll_max()), (1.0, 1.0));
+            assert_eq!(take(20.0, 30), Some(1));
+            assert_eq!(take(20.0, 31), None);
+            assert_eq!(take(90.0, 200), Some(1));
+            assert_eq!(g.expected_damage(90.0, 20.0), 100.0);
+        } else {
+            assert_eq!(g.combat_roll_min(), crate::game::BLOW_LOW_SHARE);
+            assert_eq!(g.combat_roll_max(), crate::game::BLOW_HIGH_SHARE);
+            assert_eq!(take(20.0, 30), None);
+            assert_eq!(take(90.0, 200), None);
+        }
+    }
+}
+
+#[test]
+fn league_apostles_read_the_same_exchange_before_moving_and_attacking() {
+    use crate::setup::BaseRuleset::{Bbg, CplPractice};
+    for rules in [Bbg, CplPractice] {
+        let mut g = league_front(rules);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".into());
+        g.players[1].religion = Some("B".into());
+        let target = (16, 8);
+        let unit = g.spawn_test_unit("apostle", 0, (15, 8));
+        let guard = g.spawn_test_unit("apostle", 1, target);
+        let read = g.theological_exchange_preview(unit, target).unwrap();
+        assert_eq!(
+            g.theological_exchange_preview_with_defender_at(unit, guard, target),
+            Some(read)
+        );
+        g.apply(0, &Action::TheologicalAttack { unit, target })
+            .unwrap();
+        assert_eq!(read.0, f64::from(100 - g.units[&guard].hp));
+        assert_eq!(read.1, f64::from(100 - g.units[&unit].hp));
+    }
 }

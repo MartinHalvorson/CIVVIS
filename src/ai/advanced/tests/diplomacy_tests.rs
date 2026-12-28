@@ -691,6 +691,7 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires,
     };
 
@@ -1134,6 +1135,8 @@ fn culture_quick_deals_buy_the_direction_that_increases_our_tourism() {
     game.turn = 6;
     game.players[0].gold = 1_000.0;
     game.players[1].gold = 1_000.0;
+    game.players[0].gold_per_turn = 10.0;
+    game.players[1].gold_per_turn = 10.0;
     game.players[0].civics.insert(crate::name!("early_empire"));
     game.players[1].civics.insert(crate::name!("early_empire"));
 
@@ -1156,6 +1159,7 @@ fn a_seat_quoted_the_market_leaves_passage_to_the_culture_lane() {
     game.turn = 6;
     for pid in 0..2 {
         game.players[pid].gold = 1_000.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid]
             .civics
             .insert(crate::name!("early_empire"));
@@ -1776,6 +1780,7 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         requested: vote_game.turn,
         religion: None,
         called_by: None,
+        taken_from: None,
     }];
     vote_game.congress = Some(crate::game::CongressSession {
         convened: vote_game.turn,
@@ -1853,7 +1858,8 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
     }
     ai.resolve_city_dispositions(&mut conquest, 2, GrandStrategy::Science);
     assert_eq!(conquest.cities[&objective].owner, 1);
-    assert!(conquest.active_emergencies.is_empty());
+    // The target has lost the city: the Emergency ends with the turn.
+    assert_eq!(conquest.active_emergencies[0].turns_held, 1);
 }
 
 #[test]
@@ -2222,15 +2228,31 @@ fn envoy_dividends_save_until_a_paying_package_is_affordable() {
     g.players[0].envoys = vec![(states[0], 1), (states[1], 6), (states[2], 6)];
     g.players[1].envoys = vec![(states[0], 100)];
     g.players[0].envoys_free = 1;
-    let mut ai = AdvancedAi::new();
-    ai.enable_envoy_building_dividends();
-    ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_envoy_building_dividends();
+    legacy.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
     assert_eq!(g.players[0].envoys_free, 1);
     assert_eq!(g.envoys_at(0, states[0]), 1);
     g.players[0].envoys_free += 1;
-    ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+    legacy.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
     assert_eq!(g.envoys_at(0, states[0]), 3);
     assert_eq!(g.players[0].envoys_free, 0);
+
+    // Victory-planning seats step immediately toward permanent tier-3/6
+    // building dividends while still saving when no paying tier remains.
+    let (mut g2, states2) = envoy_dividend_board(10);
+    g2.players[0].envoys = vec![(states2[0], 1), (states2[1], 6), (states2[2], 6)];
+    g2.players[1].envoys = vec![(states2[0], 100)];
+    g2.players[0].envoys_free = 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_envoy_building_dividends();
+    ai.advanced_envoys(&mut g2, 0, GrandStrategy::Science, None);
+    assert_eq!(g2.players[0].envoys_free, 0);
+    assert_eq!(g2.envoys_at(0, states2[0]), 2);
+    g2.players[0].envoys_free += 1;
+    ai.advanced_envoys(&mut g2, 0, GrandStrategy::Science, None);
+    assert_eq!(g2.envoys_at(0, states2[0]), 3);
+    assert_eq!(g2.players[0].envoys_free, 0);
 }
 
 #[test]
@@ -2319,7 +2341,7 @@ fn live_science_peace_offer_keeps_the_war_and_threats_until_host_acceptance() {
     assert!(game.is_at_war(0, 1));
     assert!(science.peace_offers.contains(&1));
     // Only the authoritative accepted state closes this mirrored war.
-    game.apply(0, &Action::MakePeace { player: 1 }).unwrap();
+    game.sign_test_peace(0, 1);
     science.advanced_diplomacy(&mut game, 0, &plan);
     assert!(!game.is_at_war(0, 1));
     assert!(!science.peace_offers.contains(&1));
@@ -2585,6 +2607,7 @@ fn peace_reparations_extracts_gold_from_strength_and_falls_back_on_odd_turns() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 5,
     };
     assert!(
@@ -2727,6 +2750,7 @@ fn calibrated_denied_partner_peace_tribute_accepts_realistic_offers_while_holdin
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires,
     };
 
@@ -2910,6 +2934,7 @@ fn surplus_market_board(turn: u32) -> Game {
             .unwrap();
         game.found_city_for(pid, game.units[&settler].pos, None);
         game.players[pid].gold = 500.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid].diplomatic_favor = 100.0;
         for cid in game.player_city_ids(pid) {
             game.cities.get_mut(&cid).unwrap().pop = 6;
@@ -3049,4 +3074,106 @@ fn diplomacy_seat_protects_favor_from_bilateral_sales() {
             "non-Diplomacy seat should sell surplus Favor at turn {turn}"
         );
     }
+}
+
+#[test]
+fn senior_spy_runs_gain_sources_before_risky_missions_in_fresh_city() {
+    let mut base = Game::new_full(2, 24, 16, 109, 250, 0, false);
+    let cities: Vec<u32> = (0..2)
+        .map(|pid| {
+            let settler = base
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|unit| base.units[unit].kind == "settler")
+                .unwrap();
+            base.found_city_for(pid, base.units[&settler].pos, None)
+        })
+        .collect();
+    let target = cities[1];
+    install_ai_test_district(&mut base, target, "campus");
+    install_ai_test_district(&mut base, target, "spaceport");
+    base.players[1].techs.insert(crate::name!("writing"));
+    base.turn = 140;
+    let spy = base.next_id;
+    base.next_id += 1;
+    base.spies.insert(
+        spy,
+        crate::game::Spy {
+            id: spy,
+            owner: 0,
+            level: 2,
+            promotions: ["technologist".to_string(), "disguise".to_string()]
+                .into_iter()
+                .collect(),
+            city: Some(target),
+            ready_turn: base.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: Some(1),
+        target_city: Some(target),
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: base.turn,
+    };
+
+    // 1. Live Level 2 Spy without active sources runs Gain Sources first.
+    let mut live_game = base.clone();
+    AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut live_game, 0, &plan);
+    assert_eq!(
+        live_game.spies[&spy]
+            .mission
+            .as_ref()
+            .map(|mission| mission.kind.as_str()),
+        Some("gain_sources"),
+        "Level 2+ Spy should gain sources (+2 effective levels) before risky operations in a fresh city"
+    );
+
+    // 2. Frozen rivals preserve the historical skip past level 2.
+    let mut frozen_game = base.clone();
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.rival_rules_frozen = true;
+    frozen.advanced_spies(&mut frozen_game, 0, &plan);
+    assert_eq!(
+        frozen_game.spies[&spy]
+            .mission
+            .as_ref()
+            .map(|mission| mission.kind.as_str()),
+        Some("steal_tech_boost"),
+        "frozen rivals keep the historical skip of Gain Sources at level 2+"
+    );
+
+    // 3. Once Mars Colony is launched, urgent Disrupt Rocketry skips Gain Sources.
+    let mut urgent_game = base.clone();
+    urgent_game.players[1]
+        .science_projects
+        .insert("launch_mars_colony".to_string());
+    AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut urgent_game, 0, &plan);
+    assert_eq!(
+        urgent_game.spies[&spy]
+            .mission
+            .as_ref()
+            .map(|mission| mission.kind.as_str()),
+        Some("disrupt_rocketry"),
+        "urgent post-Mars Disrupt Rocketry must not delay for Gain Sources"
+    );
+
+    // 4. With active sources already established, the Spy runs the risky mission immediately.
+    let mut sourced_game = base;
+    sourced_game.spies.get_mut(&spy).unwrap().sources_city = Some(target);
+    sourced_game.spies.get_mut(&spy).unwrap().sources_until = sourced_game.turn + 24;
+    AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut sourced_game, 0, &plan);
+    assert_eq!(
+        sourced_game.spies[&spy]
+            .mission
+            .as_ref()
+            .map(|mission| mission.kind.as_str()),
+        Some("steal_tech_boost"),
+        "once sources are active, the Spy runs its primary offensive mission"
+    );
 }

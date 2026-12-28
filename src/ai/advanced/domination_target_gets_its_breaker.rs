@@ -32,7 +32,8 @@
 //!   with that major; otherwise, from
 //!   [`BREACH_TARGET_FROM_STANDARD`] standard turns (turn 35 Online), the
 //!   nearest original capital of a met major on our capital's landmass within
-//!   [`BREACH_TARGET_REACH`] tiles of a city of ours.
+//!   [`BREACH_TARGET_REACH`] tiles of a city of ours. Neither route starts
+//!   preparing a siege against friends, allies or a seat sharing the win.
 //! - **Breaker** ([`AdvancedAi::domination_breaker_fits`]): a Battering Ram
 //!   or Siege Tower while one works on those walls (`city_allows_siege_support`:
 //!   a Ram on Ancient Walls or none yet, a Tower on Medieval), else a land
@@ -50,7 +51,10 @@
 //!   reaches it within [`BREAKER_BUY_ARRIVAL`] standard turns, Gold above the
 //!   purchase upkeep floor buys it in the city of ours nearest the target
 //!   within [`BREAKER_BUY_REACH`] tiles; once per [`BREAKER_BUY_COOLDOWN`]
-//!   standard turns per target.
+//!   standard turns per target. Nothing is bought while
+//!   `besieged-capital-holds-the-chest` reads our own capital as besieged:
+//!   in Hot Seat `rhai5-ffa-20261227T182221Z` (t55) that rule kept 168 Gold
+//!   for the war, and this one spent it on a Ram for a city 8 tiles away.
 //! - **March** ([`AdvancedAi::domination_breaker_step`]): before the war a
 //!   Ram or Tower that works on the target walks to the melee unit of ours
 //!   nearest the target within `MUSTER_BREACH_FAR` of it, so the
@@ -59,7 +63,6 @@
 //! Off, or on any other lane, nothing changes.
 
 use super::*;
-use crate::game::expected_damage;
 
 /// Standard turns before a land capital the plan does not target yet is named
 /// the breach target: turn 35 Online. Rival capitals read 100 walls or less
@@ -102,11 +105,15 @@ impl AdvancedAi {
         if !self.domination_breaker_active(g) {
             return None;
         }
+        // The nearest capital can belong to a new ally. On the observed
+        // turn 63 Mumbai reserved a Ram against Rome two turns after the
+        // Research Alliance. Check both the saved objective and the fallback
+        // before ordering production, purchases or a support march.
         let major = |owner: usize| {
-            owner != pid
-                && g.players.get(owner).is_some_and(|player| {
-                    player.alive && player.is_major() && !g.same_team(pid, owner)
-                })
+            g.players.get(owner).is_some_and(|player| player.is_major())
+                && !g.same_team(pid, owner)
+                && self.campaign_target_legal(g, pid, owner)
+                && (g.is_at_war(pid, owner) || !g.pact_bars_war(pid, owner))
         };
         if let Some(city) = plan
             .target_city
@@ -117,6 +124,15 @@ impl AdvancedAi {
             })
         {
             return Some(city.id);
+        }
+        // Under Recovery while not at war with a campaign target, do not fall
+        // through to the pre-war capital fallback: `advanced_production` scores
+        // peacetime breach equipment at `-10000` and overwrites it on the same
+        // frame (Series 3 Game 6 p2 t65 Angkor Thom `battering_ram` -> `settler`),
+        // and Recovery Gold should stay for home survival rather than an
+        // offensive pre-war Ram.
+        if self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery {
+            return None;
         }
         if g.turn < g.standard_duration(BREACH_TARGET_FROM_STANDARD) {
             return None;
@@ -168,7 +184,7 @@ impl AdvancedAi {
             && spec.siege
             && spec.has_ranged_attack()
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            && expected_damage(spec.ranged_attack_strength(), g.city_strength(cid))
+            && g.expected_city_damage(spec.ranged_attack_strength(), g.city_strength(cid))
                 > super::siege_production::BREAKER_MATCH_MIN_HIT
     }
 
@@ -346,6 +362,75 @@ impl AdvancedAi {
         Some((own, item))
     }
 
+    /// Whether `item`, currently at the head of `cid`'s queue, is a valid
+    /// `domination-target-gets-its-breaker` reservation that must survive
+    /// `advanced_production` rescoring (where `support_unit_value` prices
+    /// Rams and Towers at `-10,000` before war is declared) and be preserved
+    /// by `restore_wall_breaker_queues` before war opens.
+    ///
+    /// Releases immediately if the gene or planning rules are off, the city is
+    /// threatened or recently attacked, the treasury needs recovery, the
+    /// target is gone/allied/unwalled, walls outgrew this breaker kind, a
+    /// matching breaker is already alive, or another city of ours already
+    /// holds a matching breaker ahead of `cid`.
+    pub(super) fn domination_breaker_claim_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if !self.plays_planning_rules() || !self.domination_breaker_active(g) {
+            return false;
+        }
+        let Item::Unit { unit } = item else {
+            return false;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || plan.threatened_city == Some(cid)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            || !g.can_produce(pid, cid, item)
+        {
+            return false;
+        }
+        let counts = self.counts(g, pid);
+        let recovery_due = g.players[pid].gold_per_turn < -0.5
+            && g.players[pid].gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
+        if recovery_due || self.live_war_economy_requires_recovery(g, pid, &counts) {
+            return false;
+        }
+        let Some(target) = self.domination_breach_target(g, pid, plan) else {
+            return false;
+        };
+        if !Self::domination_breaker_wanted(g, target) {
+            return false;
+        }
+        let kinds = Self::domination_breaker_kinds(g, pid, target);
+        if !kinds.iter().any(|(_, k)| k == unit) {
+            return false;
+        }
+        let held = g
+            .units
+            .values()
+            .any(|u| u.owner == pid && kinds.iter().any(|(_, k)| k == &u.kind));
+        if held {
+            return false;
+        }
+        // Hold at most one matching breaker queue across the empire so two
+        // cities cannot both lock their queues on duplicate pre-war Rams.
+        let other_leads = g.player_city_ids(pid).into_iter().any(|other| {
+            other < cid
+                && g.cities[&other].queue.first().is_some_and(|head| {
+                    matches!(head, Item::Unit { unit: k } if kinds.iter().any(|(_, want)| want == k))
+                })
+        });
+        !other_leads
+    }
+
     /// Buy the target's breaker when the war or the declaration waits on it
     /// and nothing queued arrives soon. True when one was bought. See the
     /// module.
@@ -403,6 +488,11 @@ impl AdvancedAi {
             && turn.saturating_sub(self.declaration_hold_seen) <= 1;
         let at_war = g.is_at_war(pid, owner) && near(&|_| true);
         if !declaration_held && !at_war {
+            return false;
+        }
+        // Our own capital comes first. The defenders of a besieged capital
+        // can stand near a target 8 tiles off without marching on it.
+        if self.besieged_capital_holds_the_chest(g, pid) {
             return false;
         }
         let swingers = near(&|spec| crate::ai::siege_support::eligible_attacker(spec));

@@ -3,14 +3,16 @@
 //! (`Game::new_city_gifts`).
 //!
 //! - **China**, `TRAIT_(CIVIC|TECHNOLOGY)_BOOST_WONDER_ERA`: a random Eureka and
-//!   Inspiration of a Wonder's era when it is finished.
+//!   Inspiration of a Wonder's era when it is finished. BBG moves both to Qin's
+//!   First Emperor trait.
 //! - **Phoenicia**, `TRAIT_CIVILIZATION_MEDITERRANEAN_COLONIES`: the Eureka of
 //!   Writing from the start, and a coastal city it founded on its capital's
 //!   continent is always wholly loyal. **Dido**: a Trade Route for the
 //!   Government Plaza and one for each building in it.
 //! - **Sweden**, `TRAIT_CIVILIZATION_NOBEL_PRIZE`: a Great Scientist point from
 //!   a University, a Great Engineer point from a Factory, and 50 Favor at
-//!   Standard speed for a Great Person.
+//!   Standard speed for a Great Person. In BBG each Campus and Industrial
+//!   Zone building contributes a point, and the Favor award is 20.
 //! - **Byzantium**, `BYZANTIUM_GREATPROPHETPOINTS`: a Great Prophet point from a
 //!   Holy Site.
 //! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, 2 less for each
@@ -86,7 +88,7 @@ impl Game {
     pub(super) fn digs_early(&self, pid: usize, district: Name) -> bool {
         district == crate::name!("canal")
             && self.led_by_default(pid, "China", "LEADER_QIN")
-            && self.has_tech(pid, crate::name!("masonry"))
+            && self.players[pid].techs.contains(&crate::name!("masonry"))
     }
 
     /// Catherine de Medici leads `pid`: neither Eleanor's France nor the
@@ -101,7 +103,7 @@ impl Game {
         if self.owns_civ_unique(pid, "France") && !self.has_flying_squadron(pid) {
             return 0.0;
         }
-        self.civ_contextual_modifier_effect(pid, "spy_capacity")
+        self.civ_contextual_modifier_effect(pid, "spy_capacity") + self.wu_zetian_spy_room(pid)
     }
 
     /// `UNIQUE_LEADER_ADD_SPY_UNIT`: "Receives a free Spy (and extra spy
@@ -127,7 +129,12 @@ impl Game {
     }
 
     pub(super) fn wonder_teaches_china(&mut self, pid: usize, wonder: &str) {
-        if self.owns_civ_unique(pid, "China") && !self.host_gives_to(pid) {
+        let qualifies = if self.base_ruleset.uses_bbg() {
+            self.led_by_the_first_emperor(pid)
+        } else {
+            self.owns_civ_unique(pid, "China")
+        };
+        if qualifies && !self.host_gives_to(pid) {
             let era = self.wonder_era(wonder);
             let amounts = &self.rules.abilities;
             let eurekas = amounts.trait_technology_boost_wonder_era as usize;
@@ -149,6 +156,7 @@ impl Game {
         }
         let at = self.cities[&cid].pos;
         self.kupe_makes_landfall(pid, cid);
+        self.caesar_founder_grant(pid, cid);
         let Some(capital) = self.home_capital(pid).map(|city| city.pos) else {
             return;
         };
@@ -158,7 +166,8 @@ impl Game {
         let near = self.rules.abilities.trait_leader_nearby_cities_gain_builder > 0.0
             && self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
             && self.wdist(at, capital) <= SIX_SKY_TILES;
-        let overseas = self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
+        let overseas = !self.base_ruleset.uses_bbg()
+            && self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
             && self.on_foreign_continent(pid, at);
         if near || overseas {
             self.place_new_unit("builder", pid, at);
@@ -167,9 +176,8 @@ impl Game {
             let Some(way) = self.trade_route_way(pid, at, capital) else {
                 return;
             };
-            let level = self.road_level_for(pid);
             for pos in std::iter::once(at).chain(way.tiles.iter().copied()) {
-                self.lay_road(pos, level);
+                self.lay_road(pos, self.road_level_at(pid, pos));
             }
         }
     }
@@ -178,6 +186,7 @@ impl Game {
         self.cities
             .with_ids_for_owner(pid, |held| held.len() == cities)
             && self.led_by_default(pid, "Maori", "LEADER_KUPE")
+            && !self.kupe_opens_on_land(pid)
     }
 
     /// `SCIENCE_PRESETTLEMENT` and `CULTURE_PRESETTLEMENT`: what Kupe has of
@@ -248,9 +257,25 @@ impl Game {
     }
 
     /// The class and the points `city` earns of each.
-    pub(super) fn city_prize_points(&self, prize: PrizePoints, city: &City) -> [(usize, bool); 2] {
-        let built = |name: Name| self.city_has_active_building_family(city, name);
+    pub(super) fn city_prize_points(&self, prize: PrizePoints, city: &City) -> [(usize, u8); 2] {
+        let built = |name: Name| u8::from(self.city_has_active_building_family(city, name));
         match prize {
+            PrizePoints::Nobel if self.base_ruleset.uses_bbg() => [
+                (
+                    SCIENTIST,
+                    built(crate::name!("library"))
+                        + built(crate::name!("university"))
+                        + built(crate::name!("research_lab")),
+                ),
+                (
+                    ENGINEER,
+                    built(crate::name!("workshop"))
+                        + built(crate::name!("factory"))
+                        + built(crate::name!("coal_power_plant"))
+                        + built(crate::name!("oil_power_plant"))
+                        + built(crate::name!("nuclear_power_plant")),
+                ),
+            ],
             PrizePoints::Nobel => [
                 (SCIENTIST, built(crate::name!("university"))),
                 (ENGINEER, built(crate::name!("factory"))),
@@ -258,16 +283,21 @@ impl Game {
             PrizePoints::Taxis => [
                 (
                     PROPHET,
-                    self.city_has_active_district_family(city, crate::name!("holy_site")),
+                    u8::from(self.city_has_active_district_family(city, crate::name!("holy_site"))),
                 ),
-                (PROPHET, false),
+                (PROPHET, 0),
             ],
         }
     }
 
     pub(super) fn award_nobel_favor(&mut self, pid: usize) {
         if self.owns_civ_unique(pid, "Sweden") {
-            self.players[pid].diplomatic_favor += self.one_time_yield(NOBEL_FAVOR);
+            let award = if self.base_ruleset.uses_bbg() {
+                20.0
+            } else {
+                NOBEL_FAVOR
+            };
+            self.players[pid].diplomatic_favor += self.one_time_yield(award);
         }
     }
 

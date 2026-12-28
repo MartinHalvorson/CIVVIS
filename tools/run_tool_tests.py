@@ -24,6 +24,7 @@ clock) can fail side by side and pass apart. So a file that fails is run
 again with nothing beside it, and that second verdict is the one that counts:
 red twice is a failure, red then green is reported as a warning that names
 the file and does not fail the run. A file that passes is never run twice.
+With --strict the first failure stands and an entirely empty suite fails.
 
 A passing file's output is not printed, with one exception: a line that is a
 warning or a notice to the workflow (`::warning ...::`, `::notice ...::`).
@@ -53,20 +54,21 @@ TOOLS = REPO / "tools"
 #: which suites count as wired into CI.
 PATTERN = "test_*.py"
 
-#: The files that take longest, started first so that none of them is the
-#: last thing running on an otherwise idle machine. Order of starting only:
-#: a name that is missing here costs seconds, never a test. The eight slowest
-#: on the hosted runner on 2026-12-13 (the run prints the current ten);
-#: `tools/test_run_tool_tests.py` fails on a name that no longer exists.
+#: Start long files while other workers still have work. In 16 hosted runs
+#: on 2026-12-26 the ranker was among the two slowest every time, yet it
+#: started 306th of 315. Refresh from the individual file timings printed
+#: by run_all. The recorder suite no longer needs a head start now that its
+#: pipe closes promptly. The web asset tests would otherwise start 313th.
 START_FIRST = (
-    "test_ops_win_clips.py",
-    "test_gene_fires.py",
-    "test_treatment_append_points.py",
-    "test_build_script_invalidation.py",
-    "test_genes.py",
-    "test_civvis_hotseat_app.py",
-    "test_civ6_ladder.py",
-    "test_civ6_hotseat.py",
+    "test_train_decision_ranker.py",
+    "test_mutate.py",
+    "test_harness_share.py",
+    "test_civvis_collab.py",
+    "test_wasm_gene_prune.py",
+    "test_silent_genes.py",
+    "test_live_status.py",
+    "test_hotseat_release_gate.py",
+    "test_web_assets.py",
 )
 
 #: unittest's exit status when a run collected nothing (Python 3.12 and later).
@@ -84,10 +86,8 @@ def files_at_a_time(cores: int | None, hosted: bool = True) -> int:
     that is doing something else too.
 
     ★ ONE FILE TO A CORE LEFT MORE THAN A CORE IDLE. Some of the longest files
-    wait on child processes and timers (`test_ops_win_clips.py` takes 31 s on
-    a hosted runner whatever runs beside it), and a place that is waiting is
-    a core doing nothing: four at a time on four cores used 2.6 to 2.7 of
-    them. Measured on 2026-12-13, every setting on each of three hosted
+    wait on child processes and timers. Four files at a time on four cores
+    used 2.6 to 2.7 of them. Measured on 2026-12-13 on each of three hosted
     runners (#7449), in seconds for the whole suite:
 
         at a time     runner A   runner B   runner C
@@ -160,7 +160,8 @@ def start_order(names: Iterable[str]) -> list[str]:
     names = list(names)
     present = set(names)
     first = [name for name in START_FIRST if name in present]
-    return first + [name for name in names if name not in set(first)]
+    scheduled = set(first)
+    return first + [name for name in names if name not in scheduled]
 
 
 def run_one(name: str, *, tools: Path = TOOLS, timeout: float = 480.0) -> Result:
@@ -195,10 +196,11 @@ def run_all(
     names: Sequence[str],
     *,
     jobs: int,
+    retry: bool = True,
     run: Callable[[str], Result] = run_one,
     say: Callable[[str], None] = print,
 ) -> tuple[list[Result], list[str]]:
-    """Run `names` side by side, then settle each failure by itself.
+    """Run `names` side by side and optionally retry each failure alone.
 
     Returns the final result for every name and the names that failed beside
     the others but passed alone.
@@ -214,7 +216,7 @@ def run_all(
 
     only_alone: list[str] = []
     for name in names:
-        if results[name].passed:
+        if not retry or results[name].passed:
             continue
         say(f"running {name} again, by itself")
         again = run(name)
@@ -300,6 +302,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=files_at_a_time(os.cpu_count(), on_a_hosted_runner()),
                         help="how many files to run at once (default: three to every two cores on a "
                              f"hosted runner, at most {SHARED_AT_MOST} anywhere else)")
+    parser.add_argument("--strict", action="store_true",
+                        help="keep first failures and require at least one test")
     parser.add_argument("--list", action="store_true",
                         help="print the files that would run, and stop")
     args = parser.parse_args(argv)
@@ -312,7 +316,10 @@ def main(argv: list[str] | None = None) -> int:
         print("no test files found", file=sys.stderr)
         return 1
     started = time.monotonic()
-    results, only_alone = run_all(names, jobs=args.jobs)
+    results, only_alone = run_all(names, jobs=args.jobs, retry=not args.strict)
+    if args.strict and not any(r.tests for r in results) and all(r.passed for r in results):
+        print("no tests ran", file=sys.stderr)
+        return 1
     passed = report(results, only_alone,
                     wall=time.monotonic() - started, jobs=max(1, args.jobs))
     return 0 if passed else 1

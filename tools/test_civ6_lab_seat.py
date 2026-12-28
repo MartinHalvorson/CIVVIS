@@ -8,13 +8,16 @@ import json
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import civ6_civvis_climb as climb  # noqa: E402
 import civ6_lab_seat as seat  # noqa: E402
+import civ6_switches  # noqa: E402
 from civ6_lab_seat import lab, play  # noqa: E402
 
 try:
@@ -47,11 +50,42 @@ class LabSeat(unittest.TestCase):
                          map_seed=self.game.setup["MapSeed"], game_seed=self.game.setup["GameSeed"], rival_mods=[],
                          victories={key.removeprefix("VICTORY_").lower(): True for key in play.VICTORY_TYPES})
 
+    def test_player_profile_only_on_request(self):
+        self.assertNotIn("player_profile", self.game.report)
+        self.assertEqual(self.game.args.civvis_with, seat.lane_force.live_genome([], "science"))
+        self.args.player_profile = True
+        self.args.label = "player"
+        with mock.patch("workshop_lab_match.player_tags", return_value=["player-only"]) as flags:
+            player = seat.Seat(self.args, self.binary)
+        flags.assert_called_once_with(self.binary, "science")
+        self.assertTrue(player.report["player_profile"])
+        self.assertEqual(player.args.civvis_with, ["player-only"])
+        self.assertEqual(player.report["forced"], player.args.civvis_with)
+        self.assertEqual(player.setup, self.game.setup)
+
+    def test_only_the_player_profile_renders_the_world_in_its_private_home(self):
+        options = self.game.root / lab.OPTIONS / "GraphicsOptions.txt"
+        options.parent.mkdir(parents=True, exist_ok=True)
+        options.write_text("UIOnlyRendering 1\nQuality 1\n")
+        with mock.patch.object(lab.Game, "prepare"), mock.patch.object(lab, "BROKEN_OFF", threading.Event()):
+            self.game.prepare()
+            self.assertEqual(options.read_text(), "UIOnlyRendering 1\nQuality 1\n")
+            self.args.player_profile = True
+            with mock.patch("workshop_lab_match.player_tags", return_value=["one"]):
+                player = seat.Seat(self.args, self.binary)
+            player.prepare()
+            self.assertEqual(options.read_text(), "UIOnlyRendering 0\nQuality 1\n")
+            self.assertEqual(lab.GRAPHICS_OPTIONS["UIOnlyRendering"], 1)
+            options.write_text("Quality 1\n")
+            with self.assertRaisesRegex(RuntimeError, "UIOnlyRendering"):
+                player.prepare()
+
     def test_both_builds_get_the_same_map_a_different_database_and_no_rival_arm(self):
         self.args.label, self.args.home = "change", 2
         other = seat.Seat(self.args, self.binary)
         a, b = self.game.controller_config(), other.controller_config()
         self.assertTrue(a["CivvisDecides"] and a["Play"] and a["ExportState"])
+        self.assertTrue(a["LabSeatHandoff"] and b["LabSeatHandoff"])
         self.assertFalse(a["RivalMods"] or a.get("AiFixSeats"))
         self.assertEqual(a["VictoryLane"], "science")
         self.assertEqual(a["RunTag"], self.game.out.name)
@@ -64,6 +98,44 @@ class LabSeat(unittest.TestCase):
         self.assertEqual(float(command[command.index("--github-refresh-seconds") + 1]), 0)
         self.assertEqual(command[command.index("--with") + 1], "one")
         self.assertNotIn("--war-from-plan", command)
+
+    def test_a_configured_host_cant_override_the_checkouts_deal_or_voting_policy(self):
+        policy, host = self.root / "tree", self.root / "host"
+        host.write_text("CIVVIS_DEAL_SESSIONS=off\nCIVVIS_DEAL_COUNTER_REFUSE=1\nCIVVIS_DV_JOIN_CAST=0\n")
+        with mock.patch.object(climb, "TREE_POLICY_FILE", policy), \
+                mock.patch.object(climb, "VERIFICATION_POLICY_FILE", host), \
+                mock.patch.dict("os.environ", CIVVIS_DEAL_SESSIONS="off", CIVVIS_DEAL_ASK_ON_TICK="0"):
+            for mode, expected in [("all", True), ("peace", "peace"), ("trade", "trade"), ("off", False)]:
+                with self.subTest(mode=mode):
+                    policy.write_text(f"CIVVIS_DEAL_SESSIONS={mode}\nCIVVIS_DEAL_ASK_ON_TICK=yes\n"
+                                      "CIVVIS_DV_JOIN_CAST=1\nCIVVIS_WC_CARRY_TIE=on\n")
+                    game = seat.Seat(self.args, self.binary)
+                    cfg = game.controller_config()
+                    self.assertEqual(cfg["DealSessions"], expected)
+                    self.assertTrue(cfg["DealAskOnTick"] and cfg["DvJoinCast"] and cfg["WcCarryTie"])
+                    self.assertFalse(cfg["DealCounterRefuse"])
+                    self.assertEqual(game.report["policy"], {"DealSessions": expected, **civ6_switches.config(game.args)})
+                    game.event("base", self.loaded(game))
+                    self.assertIsNone(game.fault)
+                    self.assertEqual(game.report["policy_loaded"], game.report["policy"])
+
+    def loaded(self, game=None):
+        config = (game or self.game).controller_config()
+        return dict(kind="loaded", ctx="agent", play=True, deal_sessions=config["DealSessions"],
+                    **{s.name: config[s.key] for s in civ6_switches.SWITCHES})
+
+    def test_switches_must_reach_the_game(self):
+        row = self.loaded()
+        self.game.event("base", row)
+        self.assertIsNone(self.game.fault)
+        for key in ("deal_sessions", "deal_counter_refuse", "dv_join_cast", "wc_join_cast"):
+            self.game.fault = None
+            self.game.event("base", {**row, key: not row[key]})
+            self.assertIn("policy", self.game.fault)
+        self.game.fault = None
+        del row["deal_ask_on_tick"]
+        self.game.event("base", row)
+        self.assertIn("DealAskOnTick", self.game.fault)
 
     def test_host_must_confirm_the_requested_game(self):
         self.game.event("base", self.good)
@@ -121,7 +193,8 @@ class LabSeat(unittest.TestCase):
     def test_worker_and_host_share_only_this_homes_tag(self):
         def game_loop(place):
             self.game.logs.mkdir(parents=True)
-            rows = [self.good, dict(kind="turn", turn=1, orders_source="civvis"), dict(kind="orders", turn=1, source="civvis", applied=4),
+            rows = [self.loaded(), self.good, dict(kind="turn", turn=1, orders_source="civvis"),
+                    dict(kind="orders", turn=1, source="civvis", applied=4),
                     dict(kind="order_verified"), dict(kind="order_failed"), dict(kind="defeat", ours=False),
                     dict(kind="state", turn=1), dict(kind="victory", run="other", team=9)]
             self.game.bridge.path.write_text("".join("CIVVISJSON " + json.dumps({"run": "base", **row}) + "\n"
@@ -145,7 +218,7 @@ class LabSeat(unittest.TestCase):
         self.assertTrue(report["valid"])
         self.assertEqual((report["applied"], report["verified"], report["failed"]), (4, 1, 1))
         with gzip.open(self.game.out / "events.jsonl.gz") as saved:
-            self.assertEqual(len(list(saved)), 7)
+            self.assertEqual(len(list(saved)), 8)
         with self.assertRaises(FileExistsError):
             self.game.run()
 
@@ -172,6 +245,9 @@ class LabSeat(unittest.TestCase):
         self.game.event("base", self.good)
         self.game.event("base", dict(kind="turn", turn=1, orders_source="civvis"))
         self.game.event("base", dict(kind="orders", turn=1, source="civvis", applied=1))
+        with self.assertRaisesRegex(RuntimeError, "policy"):
+            self.game.verify("turn 11")
+        self.game.event("base", self.loaded())
         with self.assertRaisesRegex(RuntimeError, "acknowledgement on turn 2"):
             self.game.verify("turn 11")
         self.game.until = 1

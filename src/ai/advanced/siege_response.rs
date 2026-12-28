@@ -88,7 +88,7 @@
 //! Off (the defaults) nothing here runs.
 use super::civilian_safety::REACH_SCAN_RADIUS;
 use super::AdvancedAi;
-use crate::game::{expected_damage, Action, Game};
+use crate::game::{Action, Game};
 use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
@@ -140,22 +140,25 @@ impl AdvancedAi {
         let covering = self
             .barbarian_reach(g, pid, settler_pos, REACH_SCAN_RADIUS)
             .raiders_covering(g, settler_pos);
+        let visible = g.player_vision_frame(pid);
         let mut best: Option<(f64, Pos, bool, String)> = None;
         for raider in g.units.values().filter(|raider| {
             (g.barb_pid == Some(raider.owner) || (ranged && g.is_at_war(pid, raider.owner)))
                 && g.rules.units[raider.kind].class == "military"
                 && (1..=range).contains(&g.wdist(raider.pos, unit.pos))
+                && g.sees(&visible, raider.pos)
+                && g.unit_visible_to(raider.id, pid)
         }) {
             let (dealt, taken) = if ranged {
                 let Some((att, def)) = g.ranged_strike_strengths(uid, raider.id, raider.pos) else {
                     continue;
                 };
-                (expected_damage(att, def), 0.0)
+                (g.expected_damage(att, def), 0.0)
             } else {
                 let Some((att, def)) = g.melee_exchange_strengths(uid, raider.id) else {
                     continue;
                 };
-                (expected_damage(att, def), expected_damage(def, att))
+                (g.expected_damage(att, def), g.expected_damage(def, att))
             };
             let lethal = dealt + f64::EPSILON >= f64::from(raider.hp);
             if f64::from(unit.hp) - taken < GUARD_STRIKE_MIN_HP_AFTER {

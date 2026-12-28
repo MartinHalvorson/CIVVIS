@@ -1,17 +1,18 @@
 //! What a leader's own trait pays a city: the rows of the shipped database
 //! that adjust a city's yields and belong to one leader or civilization.
 //!
-//! Two hooks in `Game::city_yields_for_training_with_cs`: `add_leader_yields`
+//! Two hooks in `Game::city_yields_for_order_with_cs`: `add_leader_yields`
 //! before the percentages, `add_leader_yield_pct` in their one additive sum.
 //! Ethiopia's Science and Culture come after both, because the host reads the
 //! city's finished Faith (`faith_to_science_and_culture`). A civilization with
 //! no row here costs one `None` check.
 
 use super::*;
+use crate::game::adjacency::Kinds;
 
 /// The civilizations with a row, some of them for one of their leaders only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LeaderYields {
+pub(in crate::game) enum LeaderYields {
     /// Lady Six Sky: `OBJECT_IS_6_TILES_FROM_CAPITAL_NOT_CAPITAL` +10% of all
     /// six yields, `OBJECT_IS_7_OR_MORE_TILES_FROM_CAPITAL` -15%.
     Maya,
@@ -32,15 +33,16 @@ pub(super) enum LeaderYields {
     Seondeok,
     /// Suleiman the Magnificent: +15% Science and Culture in a Golden Age.
     Suleiman,
-    /// Yongle: a Science, a Culture and two Gold a citizen from 10 citizens.
+    /// Yongle pays per citizen from 10 citizens, with lower rates under BBG.
     Yongle,
-    /// Theodora: a Holy Site's Faith adjacency is paid again as Culture.
+    /// Theodora: a Holy Site's Faith adjacency is paid again as Culture, and a
+    /// Farm pays the Holy Site or Hippodrome beside it a Faith.
     Theodora,
-    /// Victoria, Age of Steam: +10% Production in a city for each of its
-    /// Workshop, Factory and Power Plant.
+    /// Victoria, Age of Steam: +10% Production for each industrial building.
+    /// BBG awards 5% each for the Factory and Power Plant.
     AgeOfSteam,
-    /// Exalted Goddess of the Three Worlds: 2 Faith from a City Center beside
-    /// the Coast.
+    /// Exalted Goddess of the Three Worlds: 2 Faith from a coastal City Center.
+    /// In BBG, Sailing unlocks this and a separate payment on coastal districts.
     Gitarja,
     /// Ludwig, Swan King: Culture from a Wonder for each district beside
     /// it. [`Game::swan_king_tourism`] is the rest of the trait.
@@ -86,14 +88,49 @@ impl LeaderYields {
             Self::Gitarja => Some(("LEADER_GITARJA", true)),
             Self::SwanKing => Some(("LEADER_LUDWIG", false)),
             Self::Saladin => Some(("LEADER_SALADIN", true)),
-            Self::Maya | Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
+            Self::Maya => Some(("LEADER_LADY_SIX_SKY", true)),
+            Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
         }
     }
 }
 
 impl Game {
+    /// Hwarang is Seondeok's. BBG has six separate Science grants, each
+    /// requiring one more title of an established Governor.
+    #[inline]
+    pub(in crate::game) fn league_seondeok(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg() && self.led_by_default(pid, "Korea", "LEADER_SEONDEOK")
+    }
+
+    /// BBG moves several English production bonuses to this persona alone.
+    #[inline]
+    pub(in crate::game) fn league_age_of_steam(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.owns_civ_unique(pid, "England")
+            && self.leader_yields(pid, LeaderYields::AgeOfSteam).is_some()
+    }
+
+    /// BBG's two Lijia milestones use the same random boosts as a village.
+    /// Record a crossing per city so losing citizens and regrowing cannot
+    /// farm the reward. Loading an older game does not itself award boosts.
+    pub(in crate::game) fn note_yongle_growth(&mut self, pid: usize, cid: u32, pop: i64) {
+        if !self.owns_civ_unique(pid, "China")
+            || self.leader_yields(pid, LeaderYields::Yongle).is_none()
+        {
+            return;
+        }
+        let milestone = format!("yongle_population:{cid}:{pop}");
+        if self.players[pid].counters.insert(milestone, 1).is_none() {
+            self.grant_earliest_boosts(pid, 1, pop == 13);
+        }
+    }
+
     /// `row` if the leader `pid` plays is the one it belongs to.
-    pub(super) fn leader_yields(&self, pid: usize, row: LeaderYields) -> Option<LeaderYields> {
+    pub(in crate::game) fn leader_yields(
+        &self,
+        pid: usize,
+        row: LeaderYields,
+    ) -> Option<LeaderYields> {
         let Some((leader, by_default)) = row.leader() else {
             return Some(row);
         };
@@ -115,21 +152,76 @@ impl Game {
                 }
                 ys.food += self.holy_site_faith_adjacency(city);
             }
-            LeaderYields::Theodora => ys.culture += self.holy_site_faith_adjacency(city),
+            LeaderYields::Theodora => {
+                ys.culture += self.holy_site_faith_adjacency(city);
+                ys.faith += self.hippodrome_farm_faith(city);
+            }
             LeaderYields::Ethiopia => ys.faith += self.improved_resource_copies_squared(city),
-            LeaderYields::Gitarja if self.city_is_coastal(city) => ys.faith += 2.0,
+            LeaderYields::Gitarja => ys.faith += self.gitarja_coastal_faith(city),
             LeaderYields::SwanKing => {
-                for &wonder in city.wonders.values() {
+                for wonder in self.wonder_plots(city) {
                     ys.culture += self.swan_king_culture(city.owner, wonder);
                 }
             }
             LeaderYields::Yongle if city.pop >= 10 => {
-                ys.science += citizens;
-                ys.culture += citizens;
-                ys.gold += 2.0 * citizens;
+                let (science, culture, gold) = if self.base_ruleset.uses_bbg() {
+                    (0.7, 0.5, 0.5)
+                } else {
+                    (1.0, 1.0, 2.0)
+                };
+                ys.science += science * citizens;
+                ys.culture += culture * citizens;
+                ys.gold += gold * citizens;
             }
             _ => {}
         }
+    }
+
+    fn gitarja_coastal_faith(&self, city: &City) -> f64 {
+        let league = self.base_ruleset.uses_bbg();
+        let techs = &self.players[city.owner].techs;
+        if league && !techs.contains(&crate::name!("sailing")) {
+            return 0.0;
+        }
+        let mut faith = if city.keepsakes.water_came_late == 0 && self.city_is_coastal(city) {
+            2.0
+        } else {
+            0.0
+        };
+        if league {
+            // BBG_FAITH_DISTRICT_INDO_BASE and its Shipbuilding partner
+            // check each finished district's own shore, even in an inland city.
+            let per = if techs.contains(&crate::name!("shipbuilding")) {
+                2.0
+            } else {
+                1.0
+            };
+            for &(district, ref positions) in &city.districts.0 {
+                if matches!(
+                    self.district_family(district).as_str(),
+                    "city_center"
+                        | "aqueduct"
+                        | "canal"
+                        | "dam"
+                        | "neighborhood"
+                        | "spaceport"
+                        | "wonder"
+                ) {
+                    continue;
+                }
+                for &at in positions {
+                    if self.district_is_active(city, district, at)
+                        && !city.sunk_land.is_inland(at)
+                        && self.plot_borders(at, |tile| {
+                            matches!(tile.terrain.as_str(), "coast" | "lake")
+                        })
+                    {
+                        faith += per;
+                    }
+                }
+            }
+        }
+        faith
     }
 
     fn maya_capital(&self, pid: usize) -> Option<&City> {
@@ -138,17 +230,21 @@ impl Game {
             .find(|city| city.owner == pid && self.city_has_palace(city))
     }
 
-    /// Whether [`Game::add_leader_yield_pct`] takes from all six yields of a
-    /// city of `pid`'s at `at`, Food too, for how far off it lies.
-    pub(in crate::game) fn pays_for_its_distance(&self, pid: usize, at: Pos) -> bool {
+    /// Whether [`Game::add_leader_yield_pct`] may take from all six yields of a
+    /// city of `pid`'s at `at`, Food too: for how far off it lies, or for having
+    /// no Governor, as every new city.
+    pub(in crate::game) fn may_lose_food(&self, pid: usize, at: Pos) -> bool {
         let row = LeaderYields::of_civ(&self.players[pid].civ);
         match row.and_then(|row| self.leader_yields(pid, row)) {
             Some(LeaderYields::Maya) => self
                 .maya_capital(pid)
                 .is_some_and(|capital| self.wdist(capital.pos, at) > MAYA_NEAR),
-            Some(LeaderYields::Nzinga) => {
+            Some(LeaderYields::Nzinga) if !self.base_ruleset.uses_bbg() => {
                 self.home_continent(pid).is_some() && self.on_foreign_continent(pid, at)
             }
+            Some(LeaderYields::Seondeok) if self.base_ruleset.uses_bbg() => self.players[pid]
+                .civics
+                .contains(&crate::name!("feudalism")),
             _ => false,
         }
     }
@@ -180,6 +276,13 @@ impl Game {
                     all_six(pct, percent);
                 }
             }
+            LeaderYields::Nzinga if self.base_ruleset.uses_bbg() => {
+                // BBG_CITY_HAS_MBANZA pays once per city, even with two.
+                if !city.districts.positions(crate::name!("mbanza")).is_empty() {
+                    pct.gold += 15.0;
+                    pct.culture += 15.0;
+                }
+            }
             LeaderYields::Nzinga => {
                 if self.home_continent(city.owner).is_some() {
                     let abroad = self.on_foreign_continent(city.owner, city.pos);
@@ -194,6 +297,19 @@ impl Game {
                 };
                 pct.production += percent;
                 pct.culture += percent;
+            }
+            LeaderYields::Seondeok if self.base_ruleset.uses_bbg() => {
+                // BBG_CITY_FOUNDED_AND_NO_GOV_REQSET checks assignment.
+                // The established Governor's bonus applies to buildings
+                // alone, alongside the Rationalism multiplier.
+                if city.owner == city.original_owner
+                    && self.players[city.owner]
+                        .civics
+                        .contains(&crate::name!("feudalism"))
+                    && !self.city_governor_active(city.owner, city.id)
+                {
+                    all_six(pct, -10.0);
+                }
             }
             LeaderYields::Seondeok => {
                 let percent = 3.0 * self.city_governor_titles(city) as f64;
@@ -212,8 +328,9 @@ impl Game {
                         .iter()
                         .any(|&name| self.city_has_active_building_family(city, name))
                 };
+                let league = self.base_ruleset.uses_bbg();
                 let steps = [
-                    built(&[crate::name!("workshop")]),
+                    !league && built(&[crate::name!("workshop")]),
                     built(&[crate::name!("factory")]),
                     built(&[
                         crate::name!("coal_power_plant"),
@@ -221,12 +338,14 @@ impl Game {
                         crate::name!("nuclear_power_plant"),
                     ]),
                 ];
-                pct.production += 10.0 * steps.iter().filter(|built| **built).count() as f64;
+                let percent = if league { 5.0 } else { 10.0 };
+                pct.production += percent * steps.iter().filter(|built| **built).count() as f64;
             }
             LeaderYields::Saladin if self.has_own_worship_building(city) => {
-                pct.science += crate::game::leader_learning::WORSHIP_YIELD_PCT;
-                pct.faith += crate::game::leader_learning::WORSHIP_YIELD_PCT;
-                pct.culture += crate::game::leader_learning::WORSHIP_YIELD_PCT;
+                let bonus = self.worship_yield_pct(city.owner);
+                pct.science += bonus;
+                pct.faith += bonus;
+                pct.culture += bonus;
             }
             _ => {}
         }
@@ -263,12 +382,28 @@ impl Game {
         percent / 100.0 * faith.max(0.0)
     }
 
+    /// The plots of `city`'s Wonders, finished or only begun, whether it goes on with
+    /// them or not. To the game such a plot is a finished district from the day the Wonder
+    /// is begun. So Ludwig is paid for it, "even if not finished", and a Suzerain of Nan
+    /// Madol too. The Canals the Panama Canal lays out are no Wonders.
+    pub(in crate::game) fn wonder_plots<'a>(
+        &'a self,
+        city: &'a City,
+    ) -> impl Iterator<Item = Pos> + 'a {
+        let begun = city.owned_tiles.iter().copied().filter(|&at| {
+            let tile = self.map.get(at);
+            let wonder = tile.and_then(|tile| tile.wonder_foundation);
+            wonder.is_some_and(|wonder| self.rules.wonders.contains_key(wonder))
+        });
+        city.wonders.values().copied().chain(begun)
+    }
+
     /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
-    /// it counts as a district, as it does for every other adjacency.
+    /// it counts as a district, as it does for every other adjacency, and so does
+    /// a pillaged district: the row is one of `adjacency/leaders.rs`'s kind.
     fn swan_king_culture(&self, pid: usize, at: Pos) -> f64 {
-        let (_, neighbors) = self.district_neighbors_at(at);
-        self.rules.abilities.ludwig_wonder_adjacency
-            * self.neighbor_districts(Some(pid), &neighbors, None).general as f64
+        let districts = self.surroundings(pid, at).count(Kinds::ANY_DISTRICT);
+        self.rules.abilities.ludwig_wonder_adjacency * districts as f64
     }
 
     /// `LUDWIG_CULTURE_TOURISM_DISTRICTS`: with Castles, a Wonder and a
@@ -286,15 +421,14 @@ impl Game {
         for id in self.player_city_ids(pid) {
             let city = &self.cities[&id];
             sites.extend(
-                city.wonders
-                    .values()
-                    .map(|&at| (id, at, self.swan_king_culture(pid, at))),
+                self.wonder_plots(city)
+                    .map(|at| (id, at, self.swan_king_culture(pid, at))),
             );
             for &(district, ref positions) in &city.districts.0 {
                 for &at in positions {
                     if self.district_is_active(city, district, at) {
-                        let paid = self.district_yields_for_city(city, district, at, None);
-                        sites.push((id, at, paid.culture));
+                        let beside = self.district_adjacency_for_city(city, district, at);
+                        sites.push((id, at, beside.culture.trunc()));
                     }
                 }
             }
@@ -337,34 +471,12 @@ impl Game {
         faith
     }
 
-    /// The sum over the city's improved resources of how many copies of each
-    /// it has improved. A resource under the City Center or a district, and
-    /// one whose improvement is pillaged, pays nothing.
+    /// The sum over the city's improved resources of the square of how many
+    /// plots of each it has improved.
     fn improved_resource_copies_squared(&self, city: &City) -> f64 {
-        let mut copies: Vec<(Name, u32)> = Vec::new();
-        for &position in &city.owned_tiles {
-            let Some(tile) = self.map.get(position) else {
-                continue;
-            };
-            let (Some(resource), Some(improvement)) = (tile.resource, tile.improvement) else {
-                continue;
-            };
-            if tile.pillaged
-                || tile.district.is_some()
-                || position == city.pos
-                || !self.improvement_connects_resource(improvement, resource)
-            {
-                continue;
-            }
-            match copies.iter_mut().find(|(name, _)| *name == resource) {
-                Some((_, count)) => *count += 1,
-                None => copies.push((resource, 1)),
-            }
-        }
-        copies
-            .iter()
-            .map(|&(_, count)| f64::from(count * count))
-            .sum()
+        let improved = self.resources_improved_in(city);
+        let squares = improved.iter().map(|&(_, plots)| f64::from(plots * plots));
+        squares.sum()
     }
 }
 

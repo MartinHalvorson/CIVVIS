@@ -23,6 +23,19 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
 		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };
+	-- Restore the shared defaults on every assignment. Culture and Religion
+	-- can have different experimental lists even though they use one switch.
+	do
+		local cfg = CivvisControlConfig;
+		local science, other = cfg.ScienceCongressRacer, cfg.LaneCongressRacer;
+		function CivvisSolo.congress(extra)
+			local lanes, lane = cfg.SoloCongressLanes, cfg.VictoryLane;
+			if type(lanes) ~= "table" then return; end
+			local race = (extra == true or extra == 1) and lanes[lane] == true;
+			cfg.ScienceCongressRacer = (race and lane == "science") or science;
+			cfg.LaneCongressRacer = (race and (lane == "culture" or lane == "religious")) or other;
+		end
+	end
 	-- The gameplay side reserves the seat on PlayerTurnStarted. The interface
 	-- can still be on the previous turn. On two openings a tick in this gap
 	-- spent the entire first turn on refused orders, including the Settler's.
@@ -33,7 +46,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- Wait for the same activation the shipped UnitPanel hears (UnitPanel.lua:4251).
 	-- Keep checking the core as well. It can move on before deactivation arrives.
 	function CivvisSolo.open()
-		return CivvisSolo.played == true and CivvisSolo.reserved();
+		return CivvisSolo.played == true and CivvisSolo.reserved()
+			and (not CivvisSolo.channel or CivvisSolo.channel.live());
 	end
 	-- Whose seat this copy answers for: its own while its turn is open, and
 	-- while it hears that turn end (the news arrives after the close).
@@ -42,7 +56,21 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	function CivvisSolo.over(shipped, ours)
 		return setmetatable(ours, { __index = function(_, key) return shipped[key]; end });
 	end
+	-- A game that starts in a later era does not begin at turn 1: at Online speed one of
+	-- the Information era opens on turn 208, and its 250 turns count from there. The engine
+	-- counts from 1, and so does this copy of the agent (`TopPanel.lua:390` takes the start
+	-- off as well). `counted` is for a turn that the game itself names. What CivvisSolo
+	-- keeps for the other scripts stays in the game's own turns.
+	function CivvisSolo.counted(turn)
+		local known, start = pcall(CivvisSolo.shipped.GameConfiguration.GetStartTurn);
+		start = known and tonumber(start) or 1;
+		if start <= 1 or type(turn) ~= "number" or turn < 0 then return turn; end
+		return math.max(0, turn - start + 1);
+	end
 	Game = CivvisSolo.over(Game, {
+		GetCurrentGameTurn = function()
+			return CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
+		end,
 		GetLocalPlayer = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
 			-- CivvisSeat.mine admits the matching local player. The person's
@@ -135,6 +163,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			items[i] = setmetatable({ GetFromPlayerID = function() return term.from; end,
 				GetType = function() return term.kind; end, GetSubType = function() return term.sub; end,
 				GetValueType = function() return term.value; end, GetAmount = function() return term.amount; end,
+				IsLocked = function() return term.locked; end,
+				GetParameterValue = function(_, name) if name == "WarType" then return term.war_type; end end,
 				GetDuration = function() return term.duration; end }, quiet);
 		end
 		return setmetatable({ GetItemCount = function() return #items; end,
@@ -146,6 +176,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- Only what the shipped screen would let a person choose
 	-- (DiplomacyStatementSupport.lua:167).
 	function CivvisSolo.act(to, kind, choice)
+		if DiplomacyActionTypes == nil or DiplomacyActionTypes[kind] == nil then return false; end
 		local valid, why = Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true);
 		if valid ~= true then
 			-- The game's own reasons, for our log (DiplomacyStatementSupport.lua:176 shows a person them).
@@ -250,6 +281,31 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisSolo.say(to, "DECLARE_FRIEND");
 		return true, "friendship_asked";
 	end
+	function CivvisSolo.isAllianceDeal(items)
+		local alliance = DealAgreementTypes and DealAgreementTypes.ALLIANCE;
+		if alliance == nil or type(items) ~= "table" then return false; end
+		for _, term in ipairs(items) do
+			if term.kind == DealItemTypes.AGREEMENTS and term.sub == alliance then return true; end
+		end
+		return false;
+	end
+	-- Polite escalating backoff (15 / 30 / 45 turns) for Alliance proposals to the
+	-- person, mirroring `befriend`. Resets once an alliance is actually enacted.
+	function CivvisSolo.allyReady(to)
+		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+		local allied = ExposedMembers.CivvisSoloAllied or {};
+		local last = allied[CivvisSolo.seat];
+		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
+			return false;
+		end
+		for _, ask in ipairs((ExposedMembers.CivvisSoloAsks or {})[CivvisSolo.seat] or {}) do
+			if ask.kind == "MAKE_DEAL" and ask.to == to and ask.turn == turn
+					and CivvisSolo.isAllianceDeal(ask.items) then
+				return false;
+			end
+		end
+		return true;
+	end
 	DiplomacyManager = CivvisSolo.over(DiplomacyManager, {
 		RequestSession = function(from, to, kind, ...)
 			if from ~= CivvisSolo.seat or not CivvisSolo.open() then
@@ -257,6 +313,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			local war = string.find(tostring(kind), "^DECLARE_.*WAR") ~= nil;
 			if kind == "DENOUNCE" and not CivvisSolo.act(to, kind, "DIPLOACTION_DENOUNCE") then return; end
+			if kind == "DIPLOMATIC_DELEGATION" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then
+				CivvisSolo.act(to, "SET_DELEGATION", "DIPLOACTION_DIPLOMATIC_DELEGATION");
+				return;
+			end
+			if kind == "RESIDENT_EMBASSY" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then
+				CivvisSolo.act(to, "SET_EMBASSY", "DIPLOACTION_RESIDENT_EMBASSY");
+				return;
+			end
 			if kind == "DECLARE_FRIEND" and CivvisSolo.fellow(to) then CivvisSolo.pact(to); return; end
 			if kind == "MAKE_DEAL" then
 				-- Answered at once: the agent has one session at a time, and turned down
@@ -291,6 +355,38 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return CivvisSolo.shipped.DiplomacyManager.GetKeyName(key);
 		end,
 	});
+	-- Whether `to` is the active recipient of an Aid Request emergency that this
+	-- seat is competing in (`GetEmergencyInfoTable`, as in CivvisControlAgent.lua).
+	function CivvisSolo.aidTarget(to)
+		local ok, matched = pcall(function()
+			local manager = CivvisSolo.shipped.Game.GetEmergencyManager
+				and CivvisSolo.shipped.Game.GetEmergencyManager();
+			if not manager then return false; end
+			for _, crisis in ipairs(manager:GetEmergencyInfoTable(CivvisSolo.seat) or {}) do
+				local row = GameInfo and GameInfo.EmergencyAlliances
+					and GameInfo.EmergencyAlliances[crisis.EmergencyType];
+				local kind = (row and row.EmergencyType) or tostring(crisis.EmergencyType or "");
+				if (kind == "EMERGENCY_SEND_AID" or kind == "EMERGENCY_SEND_MILITARY_AID")
+						and tonumber(crisis.TargetID) == to
+						and (crisis.HasBegun == true or crisis.HasBegun == nil)
+						and (tonumber(crisis.TurnsLeft) or 0) >= 0 then
+					for _, mid in ipairs(crisis.MemberIDs or {}) do
+						if tonumber(mid) == CivvisSolo.seat then return true; end
+					end
+				end
+			end
+			return false;
+		end);
+		return ok and matched == true;
+	end
+	function CivvisSolo.isPeaceDeal(items)
+		local peace = DealAgreementTypes and DealAgreementTypes.MAKE_PEACE;
+		if peace == nil or type(items) ~= "table" then return false; end
+		for _, term in ipairs(items) do
+			if term.kind == DealItemTypes.AGREEMENTS and term.sub == peace then return true; end
+		end
+		return false;
+	end
 	DealManager = CivvisSolo.over(DealManager, {
 		HasPendingDeal = function(from, to)
 			if from == CivvisSolo.person() or to == CivvisSolo.person() then
@@ -324,13 +420,16 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				mail[back] = nil;
 			end
 			local items = offers and ExposedMembers.CivvisSoloTerms(from, to) or {};
-			-- Gold for nothing warms a leader Civ VI plays; another engine it only pays.
-			local gift = true;
+			-- Gold for nothing warms a leader Civ VI plays; another engine it only pays,
+			-- except for lump-Gold Aid Request gifts during an active emergency.
+			local gift, lumpGold = #items > 0, #items > 0;
 			for _, term in ipairs(items) do
 				local money = term.kind == DealItemTypes.GOLD or term.kind == DealItemTypes.FAVOR;
 				gift = gift and money and term.from == from;
+				lumpGold = lumpGold and term.kind == DealItemTypes.GOLD
+					and term.from == from and (term.duration or 0) == 0 and (term.amount or 0) > 0;
 			end
-			if offers and not gift then
+			if offers and (not gift or (lumpGold and CivvisSolo.aidTarget(to))) then
 				mail[out] = { turn = CivvisSolo.shipped.Game.GetCurrentGameTurn(), items = items };
 			end
 		end,
@@ -343,8 +442,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if type(asks) ~= "table" then asks = {}; ExposedMembers.CivvisSoloAsks = asks; end
 		local mine = asks[CivvisSolo.seat] or {};
 		asks[CivvisSolo.seat] = mine;
-		-- An offer waits behind anything else.
-		table.insert(mine, deal and #mine + 1 or 1, { to = to, kind = kind,
+		-- An ordinary trade offer waits behind wars, denouncements and peace offers.
+		local back = deal and not (kind == "MAKE_DEAL" and CivvisSolo.isPeaceDeal(items));
+		table.insert(mine, back and #mine + 1 or 1, { to = to, kind = kind,
 			turn = ExposedMembers.CivvisSoloOpen.turn, items = items });
 	end
 	-- Answer the agent in the game's place: its session is open, and once it has said
@@ -374,7 +474,21 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end });
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
 		if pid ~= CivvisSolo.seat or not CivvisSolo.reserved() then return; end
+		if CivvisSolo.readNamedLane then
+			local ok, lane = pcall(ExposedMembers.CivvisRivalsAppLane, pid);
+			if ok and lane then CivvisControlConfig.VictoryLane = lane; end
+			CivvisSolo.congress(ok and lane and GameConfiguration.GetValue("CIVVIS_LIVE_RULES"));
+		end
 		CivvisSolo.played = true;
+		-- Once the person accepts an alliance, clear any prior refusal backoff so
+		-- renewal after the alliance expires starts fresh.
+		pcall(function()
+			local allied = ExposedMembers.CivvisSoloAllied;
+			if type(allied) == "table" and allied[CivvisSolo.seat] ~= nil
+					and (tonumber(Players[CivvisSolo.seat]:GetDiplomacy():GetAllianceType(CivvisSolo.person())) or -1) >= 0 then
+				allied[CivvisSolo.seat] = nil;
+			end
+		end);
 		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end
 	end);
@@ -407,16 +521,23 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisFrames.wakeHeld = true;
 	end);
 	function CivvisSolo.fought(fight)
+		local turn = CivvisSolo.counted(fight.turn);
 		local first, struck = nil, nil;
 		for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
-			if shot.player == fight.player and shot.unit == fight.unit
+			-- A late fight must not release this turn's shot. A field
+			-- volley names one defender, a city blow one district.
+			local group = shot.group;
+			if shot.player == fight.player and shot.unit == fight.unit and shot.turn == turn
+					and (not group or (group.owner == fight.victim and group.id == fight.target))
+					and (shot.city_blow_at == nil or (shot.city_owner == fight.victim
+						and shot.city_district ~= nil and shot.city_district == fight.district))
 					and (first == nil or ticket < first) then
 				first, struck = ticket, shot;
 			end
 		end
 		if struck == nil then return; end
 		CivvisFrames.finishStrike(first);
-		if fight.target ~= nil and UnitManager.GetUnit(fight.victim, fight.target) == nil then
+		if struck.city_blow_at == nil and fight.target ~= nil and UnitManager.GetUnit(fight.victim, fight.target) == nil then
 			CivvisFrames.releaseKilledTarget(struck.turn, struck.x, struck.y);
 		end
 	end

@@ -8,7 +8,10 @@
 //!
 
 use super::*;
+use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
+
+pub(in crate::game) mod at_once;
 
 #[derive(Clone)]
 enum ParsedBoostTrigger {
@@ -21,6 +24,7 @@ enum ParsedBoostTrigger {
     TotalPop,
     Units,
     LandUnits,
+    LandUnitLevel,
     Corps,
     Armies,
     CoastalCity,
@@ -33,7 +37,7 @@ enum ParsedBoostTrigger {
     TradeRoutes,
     Wonders,
     WonderEra,
-    GovernmentSlots,
+    GovernmentTier,
     NaturalWonder,
     MetCiv,
     MetCityStates,
@@ -41,21 +45,23 @@ enum ParsedBoostTrigger {
     AirbaseForeignContinent,
     UnitsOf(Name),
     District(Name),
-    Building(Name),
+    /// A building, and the ones civilizations build in its place.
+    Building(Name, Vec<Name>),
     Tech(Name),
     Civic(Name),
+    ImprovedTiles,
     Improvement(Name),
     ImprovementOnResource(Name),
     ImproveResource {
         resource: Name,
         req_imp: Name,
-        alt_imps: Vec<Name>,
     },
     GreatPersonOf(Box<str>),
     ThemedBuildings,
     DistrictAppeal(Name),
     BuildingNearMountain {
         building: Name,
+        uniques: Vec<Name>,
         host: Name,
     },
     UnitAndImprove {
@@ -79,6 +85,8 @@ const UF_LAND_MILITARY: u8 = 1 << 1;
 struct CachedBoostRules {
     techs: Vec<ParsedNodeBoost>,
     civics: Vec<ParsedNodeBoost>,
+    /// What finding a second continent boosts.
+    of_a_continent: Vec<Name>,
     by_trigger: crate::fast_map::FastMap<Box<str>, ParsedBoostTrigger>,
     unit_flags: Vec<u8>,
 }
@@ -88,12 +96,21 @@ thread_local! {
         std::cell::RefCell::new(BoostTurnCache::new());
 }
 
+/// The buildings a civilization of its own builds in place of `building`.
+fn replacing(rules: &crate::rules::Rules, building: Name) -> Vec<Name> {
+    rules
+        .buildings
+        .iter()
+        .filter(|(_, spec)| spec.replaces == Some(building))
+        .map(|(&name, _)| name)
+        .collect()
+}
+
 fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTrigger {
     match trig {
-        "kills" | "improvements" | "camps" | "captures" | "barbs_killed" | "received_dow"
-        | "casus_belli" | "national_park" | "great_people" => {
-            ParsedBoostTrigger::Counter(trig.into())
-        }
+        "kills" | "camps" | "captures" | "barbs_killed" | "received_dow" | "casus_belli"
+        | "national_park" | "great_people" => ParsedBoostTrigger::Counter(trig.into()),
+        "improvements" => ParsedBoostTrigger::ImprovedTiles,
         "artifacts" => ParsedBoostTrigger::Artifacts,
         "cities" => ParsedBoostTrigger::Cities,
         "districts" => ParsedBoostTrigger::Districts,
@@ -102,6 +119,7 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
         "total_pop" => ParsedBoostTrigger::TotalPop,
         "units" => ParsedBoostTrigger::Units,
         "land_units" => ParsedBoostTrigger::LandUnits,
+        "land_unit_level" => ParsedBoostTrigger::LandUnitLevel,
         "corps" => ParsedBoostTrigger::Corps,
         "armies" => ParsedBoostTrigger::Armies,
         "coastal_city" => ParsedBoostTrigger::CoastalCity,
@@ -114,7 +132,7 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
         "trade_routes" => ParsedBoostTrigger::TradeRoutes,
         "wonders" => ParsedBoostTrigger::Wonders,
         "wonder_era" => ParsedBoostTrigger::WonderEra,
-        "government_slots" => ParsedBoostTrigger::GovernmentSlots,
+        "government_tier" => ParsedBoostTrigger::GovernmentTier,
         "natural_wonder" => ParsedBoostTrigger::NaturalWonder,
         "met_civ" => ParsedBoostTrigger::MetCiv,
         "met_city_states" => ParsedBoostTrigger::MetCityStates,
@@ -127,7 +145,8 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
             } else if let Some(d) = trig.strip_prefix("district:") {
                 ParsedBoostTrigger::District(Name::new(d))
             } else if let Some(bn) = trig.strip_prefix("building:") {
-                ParsedBoostTrigger::Building(Name::new(bn))
+                let name = Name::new(bn);
+                ParsedBoostTrigger::Building(name, replacing(rules, name))
             } else if let Some(t) = trig.strip_prefix("tech:") {
                 ParsedBoostTrigger::Tech(Name::new(t))
             } else if let Some(c) = trig.strip_prefix("civic:") {
@@ -143,16 +162,9 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
                     .get(r)
                     .map(|spec| Name::new(&spec.improvement))
                     .unwrap_or_else(|| crate::name!(""));
-                let alt_imps: Vec<Name> = rules
-                    .improvements
-                    .iter()
-                    .filter(|(&imp, spec)| imp != req_imp && spec.resources.iter().any(|c| c == r))
-                    .map(|(&imp, _)| imp)
-                    .collect();
                 ParsedBoostTrigger::ImproveResource {
                     resource: res_name,
                     req_imp,
-                    alt_imps,
                 }
             } else if let Some(kind) = trig.strip_prefix("great_person_of:") {
                 ParsedBoostTrigger::GreatPersonOf(kind.into())
@@ -172,6 +184,7 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
                     .unwrap_or_else(|| crate::name!(""));
                 ParsedBoostTrigger::BuildingNearMountain {
                     building: b_name,
+                    uniques: replacing(rules, b_name),
                     host,
                 }
             } else if let Some(spec) = trig.strip_prefix("unit_and_improve:") {
@@ -251,9 +264,16 @@ fn build_cached_boost_rules(rules: &crate::rules::Rules) -> CachedBoostRules {
             unit_flags[u.id() as usize] = f;
         }
     }
+    let of_a_continent = techs
+        .iter()
+        .chain(&civics)
+        .filter(|entry| matches!(entry.trigger, ParsedBoostTrigger::DiscoverContinent))
+        .map(|entry| entry.node)
+        .collect();
     CachedBoostRules {
         techs,
         civics,
+        of_a_continent,
         by_trigger,
         unit_flags,
     }
@@ -316,16 +336,23 @@ struct BoostTurnCache {
     unit_kind_counts: Vec<(Name, i64)>,
 
     tiles_ready: bool,
+    improved_tiles: i64,
     imp_counts: Vec<(Name, i64)>,
-    imp_on_res_counts: Vec<(Name, i64)>,
     res_imp_tiles: Vec<(Name, Name)>,
     airbase_continents: Vec<usize>,
 
-    gov_slots_total: Option<i64>,
     trade_routes: Option<i64>,
 }
 
 impl BoostTurnCache {
+    /// How many of `building`, or of what a civilization builds in its place.
+    fn buildings_like(&self, building: Name, uniques: &[Name]) -> i64 {
+        std::iter::once(&building)
+            .chain(uniques)
+            .map(|&name| get_name_count(&self.building_counts, name))
+            .sum()
+    }
+
     fn new() -> Self {
         Self {
             cities_ready: false,
@@ -346,11 +373,10 @@ impl BoostTurnCache {
             armies: 0,
             unit_kind_counts: Vec::new(),
             tiles_ready: false,
+            improved_tiles: 0,
             imp_counts: Vec::new(),
-            imp_on_res_counts: Vec::new(),
             res_imp_tiles: Vec::new(),
             airbase_continents: Vec::new(),
-            gov_slots_total: None,
             trade_routes: None,
         }
     }
@@ -362,11 +388,10 @@ impl BoostTurnCache {
         self.units_ready = false;
         self.unit_kind_counts.clear();
         self.tiles_ready = false;
+        self.improved_tiles = 0;
         self.imp_counts.clear();
-        self.imp_on_res_counts.clear();
         self.res_imp_tiles.clear();
         self.airbase_continents.clear();
-        self.gov_slots_total = None;
         self.trade_routes = None;
     }
 
@@ -385,7 +410,6 @@ impl BoostTurnCache {
         self.has_museum = false;
         let art_museum = crate::name!("art_museum");
         let arch_museum = crate::name!("archaeological_museum");
-        let by_table = super::BuildingYieldTable::get(&g.rules);
         let mut specialty = SmallList::<Name, 16>::new(crate::name!(""));
         g.cities.with_ids_for_owner(pid, |cids| {
             self.city_count = cids.len() as i64;
@@ -398,7 +422,7 @@ impl BoostTurnCache {
                 self.total_pop += pop;
                 self.district_count += c.districts.len() as i64;
                 for &d in c.districts.keys() {
-                    let fam = by_table.district_family_of(d);
+                    let fam = g.rules.district_family_of(d);
                     bump_name_count(&mut self.district_family_counts, fam);
                     if !specialty.contains(&fam)
                         && g.rules
@@ -418,7 +442,7 @@ impl BoostTurnCache {
                 if !c.wonders.is_empty() {
                     self.wonder_count += c.wonders.len() as i64;
                     for &w in c.wonders.keys() {
-                        let era = g.wonder_era(w.as_str()) as i64;
+                        let era = g.wonder_boost_era(w.as_str());
                         if era > self.max_wonder_era {
                             self.max_wonder_era = era;
                         }
@@ -448,11 +472,11 @@ impl BoostTurnCache {
                         self.land_military_units += 1;
                     }
                 }
-                if u.formation >= 1 {
+                if u.formation == 1 && (uf & UF_LAND_MILITARY) != 0 {
                     self.corps += 1;
-                    if u.formation >= 2 {
-                        self.armies += 1;
-                    }
+                }
+                if u.formation >= 2 {
+                    self.armies += 1;
                 }
                 bump_name_count(&mut self.unit_kind_counts, u.kind);
             }
@@ -475,11 +499,13 @@ impl BoostTurnCache {
                         if tile.pillaged {
                             continue;
                         }
-                        if let Some(imp) = tile.improvement {
+                        if let Some(imp) = tile.improvement.filter(|_| !is_unimproved(tile)) {
+                            self.improved_tiles += 1;
                             bump_name_count(&mut self.imp_counts, imp);
                             if let Some(res) = tile.resource {
-                                bump_name_count(&mut self.imp_on_res_counts, imp);
-                                self.res_imp_tiles.push((res, imp));
+                                if g.resource_visible_to(pid, res) {
+                                    self.res_imp_tiles.push((res, imp));
+                                }
                             }
                         }
                         if tile.improvement == Some(airstrip)
@@ -508,6 +534,8 @@ mod inspiration_tests;
 mod random_node_tests;
 #[cfg(test)]
 mod study_switch_tests;
+#[cfg(test)]
+mod unique_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -515,7 +543,11 @@ impl Game {
     /// beakers in GetResearchProgress stay put (TechTree.lua:1114).
     pub(super) fn grant_eureka(&mut self, pid: usize, tech: Name) {
         if self.eurekas_pay_in_full(pid) {
-            return self.learn_from_eureka(pid, tech);
+            if !self.players[pid].techs.contains(&tech) {
+                self.learn_from_eureka(pid, tech);
+                self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
+            }
+            return;
         }
         // A Eureka pays no more than the technology still asks.
         let left = self.science_left(pid, tech);
@@ -531,6 +563,8 @@ impl Game {
             let worked = bank.get(&tech).copied().unwrap_or(0.0);
             bank.insert(tech, worked + credit);
         }
+        self.kinich_eureka(pid);
+        self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
     }
 
     /// Babylon's Enuma Anu Enlil: `EFFECT_ADJUST_TECHNOLOGY_BOOST` 100, "Eurekas
@@ -570,7 +604,7 @@ impl Game {
 
     /// Science waiting on a technology that is not under study: its Eureka,
     /// and what was put into it before the player turned to another.
-    pub(super) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
+    pub(crate) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
         let player = &self.players[pid];
         match player.banked_eurekas.get(&tech) {
             Some(&bank) => bank,
@@ -581,7 +615,7 @@ impl Game {
     }
 
     /// Culture waiting on a civic that is not under study.
-    pub(super) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
+    pub(crate) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
         let player = &self.players[pid];
         match player.banked_inspirations.get(&civic) {
             Some(&bank) => bank,
@@ -677,6 +711,14 @@ impl Game {
                 amounts.trait_civic_boost
             };
         }
+        // The BBG Geneva bonus is on Eurekas at the time they fire, in or out of war.
+        if techs
+            && self.base_ruleset.uses_bbg()
+            && self.player_can_have_cs_bonus(pid)
+            && self.grants_city_state_unique_bonus(pid, "Geneva")
+        {
+            bonus += 5.0;
+        }
         // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
         // add ten percentage points in the age when the boost is earned.
         let dedication = if techs {
@@ -755,6 +797,7 @@ impl Game {
             let worked = bank.get(&node).copied().unwrap_or(0.0);
             bank.insert(node, worked + credit);
         }
+        self.quest_is_met(pid, "trigger_civic_boost", node.as_str());
     }
 
     /// Civ VI teams do not pool Science. Completing a technology instead
@@ -798,7 +841,7 @@ impl Game {
         node: &str,
         first: bool,
     ) {
-        self.refresh_district_tally(pid);
+        self.compare_every_district_family(pid);
         let effects = if technology {
             // A free technology can skip selection altogether.
             self.players[pid].banked_eurekas.remove(&Name::new(node));
@@ -820,12 +863,17 @@ impl Game {
         if !technology && first && node == "diplomatic_service" {
             self.recall_delegations(pid);
         }
-        if !technology && first && node == "natural_history" && self.players[pid].is_major() {
-            self.lay_antiquities();
+        if !technology && first && self.players[pid].is_major() {
+            self.lay_antiquities_for(node);
         }
         if first {
             self.better_roads_for_a_new_era(pid, technology, node);
             self.note_era_first_tree_node(pid, technology, node);
+            if technology {
+                self.pay_sejong_for_an_era(pid, node);
+            } else if node == "defensive_tactics" {
+                self.defensive_tactics_bring_a_spy(pid);
+            }
             if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
                 let total = self.tree_effect(pid, "urban_defenses");
                 // The node is already recorded. Only grant the new capacity
@@ -838,13 +886,21 @@ impl Game {
         if first {
             if !technology {
                 self.retire_civic_policies(pid, node);
+                if node == "code_of_laws" {
+                    self.caesar_adopts_code_of_laws(pid);
+                }
             }
             self.players[pid].envoys_free +=
                 effects.get("free_envoys").copied().unwrap_or(0.0) as i64;
+            let hwarang = !technology
+                && node == "feudalism"
+                && self.league_seondeok(pid)
+                && !self.host_gives_to(pid);
             *self.players[pid]
                 .counters
                 .entry("district_governor_titles".to_string())
-                .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
+                .or_insert(0) +=
+                effects.get("governor_titles").copied().unwrap_or(0.0) as i64 + i64::from(hwarang);
             if technology {
                 if node == "castles" {
                     self.castles_bring_a_spy(pid);
@@ -998,6 +1054,7 @@ impl Game {
                 cache.ensure_units(self, pid, unit_flags);
                 (cache.military_units, n)
             }
+            ParsedBoostTrigger::LandUnitLevel => (self.land_unit_promotions(pid, unit_flags), n),
             ParsedBoostTrigger::LandUnits => {
                 cache.ensure_units(self, pid, unit_flags);
                 (cache.land_military_units, n)
@@ -1063,13 +1120,7 @@ impl Game {
                 cache.ensure_cities(self, pid);
                 (cache.max_wonder_era, n)
             }
-            ParsedBoostTrigger::GovernmentSlots => {
-                let total = *cache.gov_slots_total.get_or_insert_with(|| {
-                    let slots = self.gov_slots(pid);
-                    slots.military + slots.economic + slots.diplomatic + slots.wildcard
-                });
-                (total, n)
-            }
+            ParsedBoostTrigger::GovernmentTier => flag(self.governs_at_tier(pid, n)),
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.players.iter().any(|other| {
                 other.id != pid && other.alive && other.is_major() && p.met.contains(&other.id)
@@ -1092,38 +1143,36 @@ impl Game {
             }
             ParsedBoostTrigger::UnitsOf(kind) => {
                 cache.ensure_units(self, pid, unit_flags);
-                (get_name_count(&cache.unit_kind_counts, *kind), n)
+                let own = self.player_unit_replacement(pid, *kind);
+                (get_name_count(&cache.unit_kind_counts, own), n)
             }
             ParsedBoostTrigger::District(fam) => {
                 cache.ensure_cities(self, pid);
                 (get_name_count(&cache.district_family_counts, *fam), n)
             }
-            ParsedBoostTrigger::Building(b_name) => {
+            ParsedBoostTrigger::Building(b_name, uniques) => {
                 cache.ensure_cities(self, pid);
-                (get_name_count(&cache.building_counts, *b_name), n)
+                (cache.buildings_like(*b_name, uniques), n)
             }
             ParsedBoostTrigger::Tech(t) => flag(p.techs.contains(t)),
             ParsedBoostTrigger::Civic(c) => flag(p.civics.contains(c)),
+            ParsedBoostTrigger::ImprovedTiles => {
+                cache.ensure_tiles(self, pid);
+                (cache.improved_tiles, n)
+            }
             ParsedBoostTrigger::Improvement(imp_name) => {
                 cache.ensure_tiles(self, pid);
                 (get_name_count(&cache.imp_counts, *imp_name), n)
             }
             ParsedBoostTrigger::ImprovementOnResource(imp_name) => {
-                cache.ensure_tiles(self, pid);
-                (get_name_count(&cache.imp_on_res_counts, *imp_name), n)
+                (self.built_on_resource(pid, *imp_name), n)
             }
-            ParsedBoostTrigger::ImproveResource {
-                resource,
-                req_imp,
-                alt_imps,
-            } => {
+            ParsedBoostTrigger::ImproveResource { resource, req_imp } => {
                 cache.ensure_tiles(self, pid);
                 let count = cache
                     .res_imp_tiles
                     .iter()
-                    .filter(|&&(res, imp)| {
-                        res == *resource && (imp == *req_imp || alt_imps.contains(&imp))
-                    })
+                    .filter(|&&(res, imp)| res == *resource && imp == *req_imp)
                     .count() as i64;
                 (count, 1)
             }
@@ -1157,12 +1206,16 @@ impl Game {
                 }),
                 n,
             ),
-            ParsedBoostTrigger::BuildingNearMountain { building, host } => {
+            ParsedBoostTrigger::BuildingNearMountain {
+                building,
+                uniques,
+                host,
+            } => {
                 cache.ensure_cities(self, pid);
-                if get_name_count(&cache.building_counts, *building) == 0 {
+                if cache.buildings_like(*building, uniques) == 0 {
                     (0, 1)
                 } else {
-                    flag(self.boost_building_near_mountain(pid, *building, *host))
+                    flag(self.boost_building_near_mountain(pid, *building, uniques, *host))
                 }
             }
             ParsedBoostTrigger::UnitAndImprove {
@@ -1171,7 +1224,8 @@ impl Game {
                 req_imp,
             } => {
                 cache.ensure_units(self, pid, unit_flags);
-                if get_name_count(&cache.unit_kind_counts, *unit) == 0 {
+                let own = self.player_unit_replacement(pid, *unit);
+                if get_name_count(&cache.unit_kind_counts, own) == 0 {
                     (0, 1)
                 } else {
                     cache.ensure_tiles(self, pid);
@@ -1210,28 +1264,107 @@ impl Game {
         })
     }
 
+    /// `BOOST_TRIGGER_HAVE_GOVERNMENT_TIER` compares the tier of the government
+    /// just adopted with the row's own and reads no count of slots, whatever
+    /// its text says: with a slot more from the Alhambra or the Forbidden City,
+    /// 8 under a Monarchy never brought Computers in the logged games.
+    fn governs_at_tier(&self, pid: usize, tier: i64) -> bool {
+        !self.in_anarchy(pid)
+            && (self.players[pid].government.as_deref())
+                .and_then(crate::rules::government_tier)
+                .is_some_and(|held| i64::from(held) == tier)
+    }
+
+    /// The unit `kind` is a civilization's own version of.
+    pub(super) fn replaced_unit(&self, kind: &str) -> Option<&'static str> {
+        let base = self.rules.units.get(kind)?.replaces?;
+        Some(base.as_str())
+    }
+
+    /// `pid` won a fight with a `weapon`: it brought down a unit, or a city or
+    /// an Encampment (`BOOST_TRIGGER_KILL_WITH` asks for either). A Hoplite's
+    /// victory is a Spearman's too.
+    pub(super) fn tally_kill_with(&mut self, pid: usize, weapon: &str) {
+        let base = self.replaced_unit(weapon);
+        if !self.visibility_suppressed {
+            for name in std::iter::once(weapon).chain(base) {
+                bump(&mut self.players[pid], &format!("kill_with:{name}"));
+            }
+            return;
+        }
+        // A search branch keeps only the count a pending boost still reads.
+        if !self.players[pid].is_major() {
+            return;
+        }
+        let kind = base.unwrap_or(weapon);
+        let player = &self.players[pid];
+        let tech =
+            |name: Name| !player.techs.contains(&name) && !player.boosted_techs.contains(&name);
+        let civic =
+            |name: Name| !player.civics.contains(&name) && !player.boosted_civics.contains(&name);
+        let pending = match kind {
+            "slinger" => tech(crate::name!("archery")),
+            "spearman" => tech(crate::name!("military_tactics")),
+            "musketman" => tech(crate::name!("square_rigging")),
+            "knight" => tech(crate::name!("military_science")),
+            "quadrireme" => civic(crate::name!("naval_tradition")),
+            // BBG awards Guidance Systems for a kill by a Fighter. Stock
+            // counts a fallen Fighter separately in record_kill.
+            "fighter" => {
+                let node = crate::name!("guidance_systems");
+                tech(node)
+                    && self
+                        .rules
+                        .techs
+                        .get_interned(node)
+                        .and_then(|spec| spec.boost.as_ref())
+                        .is_some_and(|boost| boost.trigger == "kill_with:fighter")
+            }
+            _ => false,
+        };
+        if pending {
+            bump(&mut self.players[pid], &format!("kill_with:{kind}"));
+        }
+    }
+
     /// Sailing asks for a city on the sea: of the first cities in the logged
     /// games that had water beside them, 117 of 117 by the sea brought the
-    /// Eureka and 2 of 49 by a lake did.
+    /// Eureka and 2 of 49 by a lake did. It has to be founded: a city that
+    /// comes from another player is left out (`58440` in the installed library).
     fn boost_has_coastal_city(&self, pid: usize) -> bool {
-        let sea = [crate::name!("coast"), crate::name!("ocean")];
         self.cities.with_ids_for_owner(pid, |cids| {
-            cids.iter().any(|cid| {
-                self.nbrs(self.cities[cid].pos)
-                    .into_iter()
-                    .any(|beside| (self.map.get(beside)).is_some_and(|t| sea.contains(&t.terrain)))
-            })
+            (cids.iter().map(|cid| &self.cities[cid]))
+                .filter(|city| city.original_owner == pid)
+                .any(|city| self.plot_borders(city.pos, |t| self.makes_a_coast(t)))
         })
     }
 
     /// "Meet 3 city-states": contact, by unit or by city, is the condition.
-    /// Seeing the city is only one way to make it.
+    /// Seeing the city is only one way to make it. One that has fallen since
+    /// was met all the same: 10 logged games had the Inspiration with three met
+    /// and two left, and none went without.
     fn boost_met_city_states_count(&self, pid: usize) -> i64 {
-        self.players[pid]
-            .met
+        let met = |minor: &&usize| {
+            (self.players.get(**minor))
+                .is_some_and(|state| state.is_city_state() && !state.is_free_city)
+        };
+        self.players[pid].met.iter().filter(met).count() as i64
+    }
+
+    /// Whether finding a second continent would still boost something: the only boost that
+    /// reads which tiles a player has seen.
+    fn seeks_a_continent(&self, pid: usize) -> bool {
+        let p = &self.players[pid];
+        let has = |node: &Name| {
+            p.techs.contains(node)
+                || p.boosted_techs.contains(node)
+                || p.civics.contains(node)
+                || p.boosted_civics.contains(node)
+        };
+        !cached_boost_rules(&self.rules)
+            .of_a_continent
             .iter()
-            .filter(|&&minor| self.is_living_city_state(minor))
-            .count() as i64
+            .all(has)
     }
 
     fn boost_discovered_continent(&self, pid: usize) -> bool {
@@ -1311,14 +1444,22 @@ impl Game {
         }
     }
 
-    fn boost_building_near_mountain(&self, pid: usize, b_name: Name, host: Name) -> bool {
+    fn boost_building_near_mountain(
+        &self,
+        pid: usize,
+        b_name: Name,
+        uniques: &[Name],
+        host: Name,
+    ) -> bool {
         let mountain = crate::name!("mountain");
         let tiles = self.map.tiles.values().as_slice();
         let cached_nbs = self.map.cached_neighbor_indices();
         self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter().any(|cid| {
                 let c = &self.cities[cid];
-                c.buildings.contains(&b_name)
+                c.buildings
+                    .iter()
+                    .any(|have| *have == b_name || uniques.contains(have))
                     && c.districts.iter().any(|(have, pos)| {
                         self.district_family(*have) == host
                             && if let Some(idx) = self.map.tiles.index_of(*pos) {
@@ -1342,6 +1483,61 @@ impl Game {
                     })
             })
         })
+    }
+
+    /// How often `pid` has built `improvement` on a resource then in sight.
+    fn built_on_resource(&self, pid: usize, improvement: Name) -> i64 {
+        (self.players[pid].resource_builds.get(&improvement)).map_or(0, |&built| i64::from(built))
+    }
+
+    /// Count `improvement`, just built by `pid` at `pos`, for the Eurekas that
+    /// ask for one on a resource (`RequiresResource`). The host looks once, as
+    /// the improvement goes up. A Mine that stood on Iron before Bronze Working
+    /// found it never brings the Wheel's, and neither does a Mine built later on
+    /// bare ground.
+    pub(super) fn note_built_on_resource(&mut self, pid: usize, improvement: Name, pos: Pos) {
+        let in_sight = (self.map.get(pos))
+            .and_then(|tile| tile.resource)
+            .is_some_and(|resource| self.resource_visible_to(pid, resource));
+        if in_sight {
+            *(self.players[pid].resource_builds)
+                .entry(improvement)
+                .or_default() += 1;
+        }
+    }
+
+    /// Nobody saw the improvements of a board rebuilt from a live game go up.
+    /// Take those standing on a resource in sight for built there, but stay one
+    /// short of a Eureka the host has not given: one of them was there first.
+    pub(crate) fn recall_resource_builds(&mut self, pid: usize) {
+        let mut built: BTreeMap<Name, u32> = BTreeMap::new();
+        for city in self.player_city_ids(pid) {
+            for pos in &self.cities[&city].owned_tiles {
+                let Some(tile) = self.map.get(*pos) else {
+                    continue;
+                };
+                if let (Some(improvement), Some(resource)) = (tile.improvement, tile.resource) {
+                    if self.resource_visible_to(pid, resource) {
+                        *built.entry(improvement).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let rules = Arc::clone(&self.rules);
+        let player = &mut self.players[pid];
+        for entry in &cached_boost_rules(&rules).techs {
+            let ParsedBoostTrigger::ImprovementOnResource(improvement) = &entry.trigger else {
+                continue;
+            };
+            if player.techs.contains(&entry.node) || player.boosted_techs.contains(&entry.node) {
+                continue;
+            }
+            if let Some(standing) = built.get_mut(improvement) {
+                *standing = (*standing).min((entry.count - 1).max(0) as u32);
+            }
+        }
+        built.retain(|_, standing| *standing > 0);
+        player.resource_builds = built;
     }
 
     #[cfg(test)]
@@ -1369,7 +1565,7 @@ impl Game {
     ///
     /// Live, `player.counters` is never populated by the mirror, so every
     /// counter-backed arm (`kills`, `barbs_killed`, `kill_with:*`, `camps`,
-    /// `captures`, `improvements`, `trained:*`) reads `have = 0` on the host
+    /// `captures`, `trained:*`) reads `have = 0` on the host
     /// seat. That is the truthful answer for a chase table: the host itself
     /// says when such a boost fires (`boosted_techs` / `boosted_civics`
     /// arrive already-fired), and until then the chase stays open.
@@ -1404,6 +1600,29 @@ impl Game {
                 let parsed = parse_boost_trigger(&self.rules, b.trigger.as_str());
                 self.boost_progress_single(pid, b.count, &parsed, &cached.unit_flags)
             }
+        })
+    }
+
+    /// BBG's LOC_BOOST_TRIGGER_NATIONALISM counts promotions on one land
+    /// combat unit or Spy. A fresh soldier already displays level one.
+    fn land_unit_promotions(&self, pid: usize, unit_flags: &[u8]) -> i64 {
+        self.units.with_owner_ids(pid, |uids| {
+            uids.iter()
+                .map(|uid| &self.units[uid])
+                .filter(|unit| {
+                    unit_flags
+                        .get(unit.kind.id() as usize)
+                        .is_some_and(|flags| flags & UF_LAND_MILITARY != 0)
+                })
+                .map(|unit| unit.promotions.len())
+                .chain(
+                    self.spies
+                        .values()
+                        .filter(|spy| spy.owner == pid)
+                        .map(|spy| spy.promotions.len()),
+                )
+                .max()
+                .unwrap_or(0) as i64
         })
     }
 
@@ -1483,6 +1702,7 @@ impl Game {
                 }),
                 n,
             ),
+            ParsedBoostTrigger::LandUnitLevel => (self.land_unit_promotions(pid, unit_flags), n),
             ParsedBoostTrigger::LandUnits => (
                 self.units.with_owner_ids(pid, |uids| {
                     uids.iter()
@@ -1501,7 +1721,12 @@ impl Game {
             ParsedBoostTrigger::Corps => (
                 self.units.with_owner_ids(pid, |uids| {
                     uids.iter()
-                        .filter(|uid| self.units[uid].formation >= 1)
+                        .filter(|uid| {
+                            let unit = &self.units[uid];
+                            let flags = unit_flags.get(unit.kind.id() as usize);
+                            unit.formation == 1
+                                && flags.is_some_and(|flags| flags & UF_LAND_MILITARY != 0)
+                        })
                         .count() as i64
                 }),
                 n,
@@ -1569,19 +1794,13 @@ impl Game {
                 self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter()
                         .flat_map(|cid| self.cities[cid].wonders.keys())
-                        .map(|wonder| self.wonder_era(wonder) as i64)
+                        .map(|wonder| self.wonder_boost_era(wonder))
                         .max()
                         .unwrap_or(i64::MIN)
                 }),
                 n,
             ),
-            ParsedBoostTrigger::GovernmentSlots => {
-                let slots = self.gov_slots(pid);
-                (
-                    slots.military + slots.economic + slots.diplomatic + slots.wildcard,
-                    n,
-                )
-            }
+            ParsedBoostTrigger::GovernmentTier => flag(self.governs_at_tier(pid, n)),
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.players.iter().any(|other| {
                 other.id != pid && other.alive && other.is_major() && p.met.contains(&other.id)
@@ -1603,14 +1822,15 @@ impl Game {
                 };
                 (have, 1)
             }
-            ParsedBoostTrigger::UnitsOf(kind) => (
-                self.units.with_owner_ids(pid, |uids| {
+            ParsedBoostTrigger::UnitsOf(kind) => {
+                let own = self.player_unit_replacement(pid, *kind);
+                let held = self.units.with_owner_ids(pid, |uids| {
                     uids.iter()
-                        .filter(|uid| self.units[uid].kind == *kind)
+                        .filter(|uid| self.units[uid].kind == own)
                         .count() as i64
-                }),
-                n,
-            ),
+                });
+                (held, n)
+            }
             ParsedBoostTrigger::District(fam) => (
                 self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter()
@@ -1620,36 +1840,33 @@ impl Game {
                 }),
                 n,
             ),
-            ParsedBoostTrigger::Building(b_name) => (
+            ParsedBoostTrigger::Building(b_name, uniques) => (
                 self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter()
-                        .filter(|cid| self.cities[cid].buildings.contains(b_name))
+                        .flat_map(|cid| self.cities[cid].buildings.iter())
+                        .filter(|have| *have == b_name || uniques.contains(have))
                         .count() as i64
                 }),
                 n,
             ),
             ParsedBoostTrigger::Tech(t) => flag(p.techs.contains(t)),
             ParsedBoostTrigger::Civic(c) => flag(p.civics.contains(c)),
+            ParsedBoostTrigger::ImprovedTiles => (
+                self.boost_owned_tiles_where(pid, |tile| !is_unimproved(tile)),
+                n,
+            ),
             ParsedBoostTrigger::Improvement(imp_name) => (
                 self.boost_owned_tiles_where(pid, |tile| tile.improvement == Some(*imp_name)),
                 n,
             ),
-            ParsedBoostTrigger::ImprovementOnResource(imp_name) => (
-                self.boost_owned_tiles_where(pid, |tile| {
-                    tile.improvement == Some(*imp_name) && tile.resource.is_some()
-                }),
-                n,
-            ),
-            ParsedBoostTrigger::ImproveResource {
-                resource,
-                req_imp,
-                alt_imps,
-            } => (
+            ParsedBoostTrigger::ImprovementOnResource(imp_name) => {
+                (self.built_on_resource(pid, *imp_name), n)
+            }
+            ParsedBoostTrigger::ImproveResource { resource, req_imp } => (
                 self.boost_owned_tiles_where(pid, |tile| {
                     tile.resource == Some(*resource)
-                        && tile
-                            .improvement
-                            .is_some_and(|imp| imp == *req_imp || alt_imps.contains(&imp))
+                        && self.resource_visible_to(pid, *resource)
+                        && tile.improvement == Some(*req_imp)
                 }),
                 1,
             ),
@@ -1690,16 +1907,19 @@ impl Game {
                 }),
                 n,
             ),
-            ParsedBoostTrigger::BuildingNearMountain { building, host } => {
-                flag(self.boost_building_near_mountain(pid, *building, *host))
-            }
+            ParsedBoostTrigger::BuildingNearMountain {
+                building,
+                uniques,
+                host,
+            } => flag(self.boost_building_near_mountain(pid, *building, uniques, *host)),
             ParsedBoostTrigger::UnitAndImprove {
                 unit,
                 resource,
                 req_imp,
             } => flag(
                 self.units.with_owner_ids(pid, |uids| {
-                    uids.iter().any(|uid| self.units[uid].kind == *unit)
+                    let own = self.player_unit_replacement(pid, *unit);
+                    uids.iter().any(|uid| self.units[uid].kind == own)
                 }) && self.boost_owned_tiles_where(pid, |tile| {
                     tile.resource == Some(*resource) && tile.improvement == Some(*req_imp)
                 }) >= 1,
@@ -1710,7 +1930,7 @@ impl Game {
 
     /// A free technology can also finish the current research and give
     /// teammates a Eureka. Do not pay those effects again for a known node.
-    pub(super) fn grant_free_technology(&mut self, pid: usize, node: Name) {
+    pub(crate) fn grant_free_technology(&mut self, pid: usize, node: Name) {
         let player = &mut self.players[pid];
         if !player.techs.insert(node) {
             return;

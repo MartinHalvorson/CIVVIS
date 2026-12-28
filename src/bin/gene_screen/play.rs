@@ -114,6 +114,7 @@ impl Session {
             self.run.jobs,
             |at| {
                 let game = mine[at];
+                let _room = room::wait_for_room();
                 play_game(
                     &self.profile,
                     &self.genes,
@@ -152,6 +153,10 @@ impl Session {
             VIEW_YIELD_READS[0].load(Ordering::Relaxed),
             VIEW_YIELD_READS[1].load(Ordering::Relaxed),
         );
+        if self.header.stop_at > 0 {
+            println!("{}", stopped_line(self.header.stop_at));
+            return;
+        }
         print_table(
             &self.header,
             &rows,
@@ -283,7 +288,7 @@ impl Header {
                 .unwrap_or_default(),
             difficulty: when(rotation.is_none(), &profile.difficulty),
             difficulty_rotate: rotation.map(DifficultyRotation::id).unwrap_or_default(),
-            barbarian_difficulty: SCREEN_BARBARIAN_DIFFICULTY.to_string(),
+            barbarian_difficulty: barbarian_rung().to_string(),
             difficulty_games: rotation
                 .map(|rotation| rotation.games_by_rung(seed, games))
                 .unwrap_or_default(),
@@ -312,6 +317,7 @@ impl Header {
             rival_victory_pace: profile.rival_victory_pace.unwrap_or(0),
             rival_late_science: profile.rival_late_science.unwrap_or(0),
             rival_live_yields: profile.rival_live_yields,
+            stop_at: profile.stop_at.unwrap_or(0),
             rival_space_floor: profile.rival_space_floor.unwrap_or(0),
             rival_luxury_sales: profile.rival_luxury_sales,
             rival_war_pace: profile.rival_war_pace.unwrap_or(0),
@@ -335,6 +341,7 @@ impl Header {
             seat_cheat_level: profile.seat_cheat_level,
             seat_civ: profile.seat_civ.clone().unwrap_or_default(),
             deployment_genome: draw.deployment_genome,
+            seat_genes: SEAT_GENES.get().cloned().unwrap_or_default(),
             design: "independent".to_string(),
             prior: draw.probabilities.clone(),
             families: draw

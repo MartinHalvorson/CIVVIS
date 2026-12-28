@@ -182,6 +182,72 @@ impl AdvancedAi {
         self.claim_recovery_breach_defender_in(g, pid, plan, Some(capital), true)
     }
 
+    /// Whether `city` already holds enough local or empire-wide land shooters
+    /// that `recovery-holds-the-muster` should not queue another emergency
+    /// shooter ahead of walls, repairs, districts, or melee/cavalry counters
+    /// (Series 3 `211101Z-p1` queued 24 Crossbowmen across 10 cities via
+    /// repeated breach-defender claims, clogging city rings with stacked
+    /// units). Always returns `false` while the city or its walls are damaged
+    /// or while nearby wartime enemies outgun local defenders.
+    fn recovery_shooters_saturated(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        if !self.plays_planning_rules() {
+            return false;
+        }
+        let city = &g.cities[&cid];
+        let max_wall = g.city_max_wall_hp(city);
+        if city.hp < 200 || (max_wall > 0 && city.wall_hp < max_wall) {
+            return false;
+        }
+        let is_land_shooter = |unit: &crate::game::Unit| {
+            let spec = &g.rules.units[unit.kind];
+            spec.class == "military"
+                && spec.domain.as_deref().is_none_or(|domain| domain == "land")
+                && !spec.siege
+                && spec.promotion_class != "recon"
+                && spec.has_ranged_attack()
+        };
+        let mut local_shooters = 0usize;
+        let mut local_defenders = 0usize;
+        let mut local_friendly_power = 0.0_f64;
+        let mut total_shooters = 0usize;
+        for uid in g.player_unit_ids(pid) {
+            let unit = &g.units[&uid];
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military"
+                || !spec.domain.as_deref().is_none_or(|domain| domain == "land")
+            {
+                continue;
+            }
+            let shooter = is_land_shooter(unit);
+            if shooter {
+                total_shooters += 1;
+            }
+            if g.wdist(city.pos, unit.pos) <= 4 {
+                local_defenders += 1;
+                if shooter {
+                    local_shooters += 1;
+                }
+                let base = spec.strength.max(spec.ranged_attack_strength());
+                local_friendly_power += crate::game::effective_strength(base, unit.hp);
+            }
+        }
+        let mut local_enemy_power = 0.0_f64;
+        for enemy in Self::capital_watch_seen(g, pid, city.pos, 4)
+            .filter(|unit| g.is_at_war(pid, unit.owner))
+        {
+            let spec = &g.rules.units[enemy.kind];
+            let base = spec.strength.max(spec.ranged_attack_strength());
+            local_enemy_power += crate::game::effective_strength(base, enemy.hp);
+        }
+        if local_shooters >= 3 && local_friendly_power >= 1.5 * local_enemy_power {
+            return true;
+        }
+        let empire_cap = (g.player_city_ids(pid).len() + 4).max(6);
+        total_shooters >= empire_cap
+            && local_defenders >= 1
+            && local_friendly_power >= local_enemy_power
+    }
+
     fn claim_recovery_breach_defender_in(
         &self,
         g: &mut Game,
@@ -209,6 +275,11 @@ impl AdvancedAi {
             .filter(|&cid| only.is_none_or(|city| city == cid))
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
+                if self.plays_planning_rules()
+                    && self.paused_district_finish_item(g, pid, cid).is_some()
+                {
+                    return None;
+                }
                 let incoming = Self::capital_watch_seen(g, pid, city.pos, 3)
                     .filter(|unit| g.is_at_war(pid, unit.owner))
                     .map(|unit| g.wdist(city.pos, unit.pos))
@@ -233,6 +304,46 @@ impl AdvancedAi {
                         && g.can_produce(pid, cid, head))
                     .then(|| (true, incoming, cid, turns, head.clone()));
                 }
+                if self.plays_planning_rules() {
+                    let repair_walls = Item::Project {
+                        project: crate::name!("repair_outer_defenses"),
+                    };
+                    let repair_center = Item::Repair {
+                        repair: crate::name!("district"),
+                        pos: city.pos,
+                    };
+                    if g.can_produce(pid, cid, &repair_walls)
+                        || g.can_produce(pid, cid, &repair_center)
+                        || self.recovery_shooters_saturated(g, pid, cid)
+                    {
+                        return None;
+                    }
+                }
+                let can_train = self.plays_planning_rules().then(|| g.can_train(pid, cid));
+                let obsolete_ranged_shooter = |unit| {
+                    let Some(can_train) = can_train.as_ref() else {
+                        return false;
+                    };
+                    let Some(spec) = g.rules.units.get(unit) else {
+                        return false;
+                    };
+                    let power = spec.strength.max(spec.ranged_attack_strength());
+                    let best_role_power = g
+                        .rules
+                        .units
+                        .iter()
+                        .filter(|(name, candidate)| {
+                            candidate.class == "military"
+                                && candidate.domain == spec.domain
+                                && candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                && can_train(**name)
+                        })
+                        .map(|(_, candidate)| {
+                            candidate.strength.max(candidate.ranged_attack_strength())
+                        })
+                        .fold(0.0_f64, f64::max);
+                    power + 5.0 < best_role_power
+                };
                 let shot = g
                     .rules
                     .units
@@ -246,8 +357,11 @@ impl AdvancedAi {
                         } else {
                             turns <= deadline + 1.0 && capital_runway(turns, false)
                         };
-                        (turns > 0.0 && can_arrive && g.can_produce(pid, cid, &item))
-                            .then_some((strength, turns, unit, item))
+                        (turns > 0.0
+                            && can_arrive
+                            && !obsolete_ranged_shooter(unit)
+                            && g.can_produce(pid, cid, &item))
+                        .then_some((strength, turns, unit, item))
                     })
                     .max_by(|a, b| {
                         a.0.total_cmp(&b.0)
@@ -329,6 +443,20 @@ impl AdvancedAi {
             self.sieges.get(&cid).map(|siege| siege.stage),
             Some(SiegeStage::Invest | SiegeStage::Reduce | SiegeStage::Take)
         )
+    }
+
+    /// Whether the train has invested a city of an enemy. Recovery does not
+    /// call such a siege off, so what it needs is still built.
+    pub(super) fn a_siege_goes_on(&self, g: &Game, pid: usize) -> bool {
+        self.sieges.iter().any(|(cid, siege)| {
+            matches!(
+                siege.stage,
+                SiegeStage::Invest | SiegeStage::Reduce | SiegeStage::Take
+            ) && g
+                .cities
+                .get(cid)
+                .is_some_and(|city| city.owner != pid && g.is_at_war(pid, city.owner))
+        })
     }
 }
 

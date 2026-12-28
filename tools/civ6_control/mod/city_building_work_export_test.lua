@@ -9,7 +9,9 @@ local a = assert(source:find("-- BEGIN own city building and Great Work reads", 
 local b = assert(source:find("-- END own city building and Great Work reads", a, true))
 local try = assert(source:match("local function try%(fn, fallback%)\n.-\nend"))
 local failures = {}
-CivvisK = { noteError = function(_, message) failures[#failures + 1] = message; end }
+CivvisK = { noteError = function(_, message) failures[#failures + 1] = message; end,
+	-- A seat counts its turns from the start of the game: 70 is where this one began.
+	turnHere = function(turn) return turn and turn - 69; end }
 local workStart = assert(source:find("-- BEGIN own city works from roster", b, true))
 local workEnd = assert(source:find("-- END own city works from roster", workStart, true))
 local workBody = source:sub(workStart, workEnd - 1)
@@ -75,13 +77,15 @@ check("slot reads use just the owned buildings", table.concat(queriedSlots, ",")
 check("two works", #works, 2)
 check("leader-granted Market slot", works[1].building, "BUILDING_MARKET")
 check("Writing identity", works[1].type, "GREATWORK_OVID_1")
+check("the work index, not the database row", works[1].instance, 17)
 check("Writing slot", works[1].slot, 0)
 check("creator", works[1].creator, "Ovid")
 check("Wonder slot", works[2].building, "BUILDING_APADANA")
 check("Relic identity", works[2].object, "GREATWORKOBJECT_RELIC")
+check("missing creator data preserves the instance", works[2].instance, 18)
 check("Wonder slot order", works[2].slot, 1)
 check("unknown creator", works[2].creator, "")
-check("creation turn", turns.GREATWORK_OVID_1, 75)
+check("creation turn", turns.GREATWORK_OVID_1, 6)
 check("unknown creation turn", turns.GREATWORK_RELIC_1, nil)
 check("guarded failures still reported", #failures, 2)
 

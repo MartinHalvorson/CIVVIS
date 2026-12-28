@@ -1,30 +1,43 @@
 # [CIVVIS.ai](https://www.civvis.ai/) (CIV VI Simulator)
 
-On a quest to fix Civ 6 AI
+On a quest to fix Civ 6 AI!
 
-All for fun. Everything is free, open source, and runs locally. Only ask is that you don't use AI against other players in multiplayer online.
+All for fun. Everything from me is free, open source, and runs locally. Please don't try to use AI against other players in multiplayer online.
 
-CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score). Live ratings, benchmark rates, and milestones are updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/project-chronology/).
+I'm going to try to keep this README in my words. Everything else (code, civvis.ai website, etc) is very liberally vibecoded, thanks to Claude, Codex & Gemini. Apologies for any mistakes here or there. Trying to move fast, but will cleanup and fix things where I can.
+
+The Civilization Players League (CPL) is CIVVIS's source of truth for competitive Civ 6 rules, mods and tournament conventions. CIVVIS is working towards full alignment with their rules. [See how CIVVIS compares with CPL](docs/COMPETITIVE.md).
+
+## Civ AI Performance
+
+~12/27/26 - CIVVIS.ai beat RHAI v5.222 (beta) 9-1 in a 10 game Series 3 after giving the RHAI mod Lv 6 (Emperor) handicaps. Details and Videos on YouTube under [Series 3](https://www.youtube.com/watch?v=Dd-lc8FsDm8&list=PLFgHzFIVy5gw&index=7)
+
+~12/25/26 - CIVVIS.ai beat RHAI v5.222 (beta) 10-0 in a 10 game Series 2 on equal footing (both mods competing at Lv 4 Prince, no handicaps). Details and Videos on YouTube under [Series 2](https://www.youtube.com/watch?v=RYNqz1fOMP4&list=PLFgHzFIVy5gw&index=17)
+
+~11/30/26 - CIVVIS.ai has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score).
+
+11/5/26 - [First Lv 8 win](https://www.youtube.com/watch?v=Gu5cxEIGTuE&list=PLWcKlP8e8iy4&index=37)
+
+8/25/26 - [First Lv 4 win](https://www.youtube.com/watch?v=-ft0Ah99J1g&list=PLecirlzIUSSo&index=6) (Lv 4 is the highest no-cheat AI Firaxis has)
+
+8/16/26 - [First Lv 1 win](https://www.youtube.com/watch?v=0RSjsQb9A4I&list=PLecirlzIUSSo&index=3)
+
+7/21/26 - Day 1, First commit
+
+My intent is for live ratings, benchmark rates, and milestones to be updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/project-chronology/), though this does oftentimes have mistakes.
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>
 <a id="play-against-civvisai-agents-in-civ-6"></a>
 
-## Battle CIVVIS AI in Civ 6
+## Battle CIVVIS AI yourself in Civ 6
 
-[**CIVVIS AI fix on the Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([docs](docs/CIV6_WORKSHOP.md)) packages five
-CIVVIS strategies as normal single-player computer opponents inside Civ VI (public beta).
+**12/27/26 - v13 of the Steam mod is released. I'd recommend subscribing and playing against this as the best and simplest option.**
 
-**Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns.
+There are two setup paths. Either should work. In both paths, you need your own copy of the original Civ 6 with Gathering Storm (to support the original team).
 
-It's not a polished process yet but roughly:
-1. Buy or make sure you already own Civ 6 with Gathering Storm (to support the original team).
-2. Follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to set up a game against CIVVIS agents (1 command and ~1 minute).
+Recommended Setup Path: [**Steam mod: "CIVVIS AI fix"**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) Available on Steam. Setup is the standard Steam mod setup: Go subscribe to the mod and I think things should just work after that. This has CIVVIS play in a Firaxis Civ 6 "AI seat".
 
-[Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install.
-
-At present, it's probably the most fun for Lv 7 Immortal players.
-
-(I haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.)
+Alternative Setup Path: **Desktop Hot Seat** runs the full CIVVIS engine and uses computer-control-like Lua scripting to control a "Human seat". Follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to set up a game against CIVVIS agents (1 command and ~1 minute). [Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install. (I have tested both Windows and Mac, but I obviously haven't tested this on every combination of hardware and software yet so there may be bugs :) I am also continue to work on the code and may break things that once worked :( Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.)
 
 ## CIVVIS (CIV VI Simulator)
 

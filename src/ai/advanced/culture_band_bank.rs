@@ -95,14 +95,23 @@ impl AdvancedAi {
             return 0.0;
         }
         let player = &g.players[pid];
-        if player.civics.contains(&crate::name!("cold_war")) {
+        let band_civic = Self::rock_band_civic(g);
+        if player.civics.contains(&band_civic) {
             return 0.0;
         }
-        let nearing = (self.culture_banks_for_the_bands
-            && (player.civics.contains(&crate::name!("ideology"))
-                || matches!(player.civic.as_deref(), Some("ideology" | "cold_war"))))
-            || (self.culture_bank_opens_at_nationalism
-                && player.civics.contains(&crate::name!("nationalism")));
+        let nearing = if Self::rock_bands_unlock_at_cold_war(g) {
+            (self.culture_banks_for_the_bands
+                && (player.civics.contains(&crate::name!("ideology"))
+                    || matches!(player.civic.as_deref(), Some("ideology" | "cold_war"))))
+                || (self.culture_bank_opens_at_nationalism
+                    && player.civics.contains(&crate::name!("nationalism")))
+        } else {
+            // Under BBG 7.5.1 Rock Bands unlock at Space Race (Information Era)
+            // rather than Cold War; do not freeze Faith at Nationalism/Ideology
+            // while National Parks and Great Creators still drive Tourism.
+            player.civics.contains(&crate::name!("cold_war"))
+                || player.civic.as_deref() == Some(band_civic.as_str())
+        };
         let under_fire = g.player_city_ids(pid).iter().any(|cid| {
             let city = &g.cities[cid];
             city.last_attacked > 0
@@ -175,6 +184,33 @@ impl AdvancedAi {
             "culture-bank-holds-the-counterweight: Nationalism is known and {} is short of match point; the Faith stays for the Rock Bands",
             threat);
         true
+    }
+
+    /// Whether a Culture seat from Nationalism onward holds secondary
+    /// religious unit spending (including a founded religion's own
+    /// Missionaries, Apostles, Gurus, Inquisitors, and Holy City guard) so
+    /// its Faith stays available for Naturalists and Rock Bands. Stands aside
+    /// whenever any living rival founder is at religious match point or
+    /// religious victory denial is active. False with
+    /// `culture-bank-holds-the-counterweight` off.
+    pub(super) fn culture_bank_holds_secondary_religion(&self, g: &Game, pid: usize) -> bool {
+        if !self.culture_bank_holds_the_counterweight
+            || self.lane_lost
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+        {
+            return false;
+        }
+        let rival_at_match_point = g.players.iter().any(|player| {
+            player.id != pid
+                && player.alive
+                && player.religion.is_some()
+                && self.faith_at_match_point(g, player.id)
+        });
+        let denial_active = self
+            .victory_denial(g, pid)
+            .is_some_and(|(_, counter)| counter == GrandStrategy::Religion);
+        !(rival_at_match_point || denial_active)
     }
 }
 
@@ -465,5 +501,72 @@ mod tests {
         let mut lost = counterweight_seat();
         lost.lane_lost = true;
         assert!(!lost.culture_bank_holds_counterweight(&g, 0, "buddhism"));
+    }
+
+    #[test]
+    fn founder_religious_defense_and_secondary_spending_keep_faith_for_bands() {
+        let mut g = Game::new_full(4, 30, 20, 79_208, 250, 0, false);
+        for pid in 0..4 {
+            g.current = pid;
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind == "settler")
+                .unwrap();
+            g.apply(pid, &Action::FoundCity { unit: settler }).unwrap();
+        }
+        g.current = 0;
+        g.turn = 140;
+        g.players[0].religion = Some("catholicism".into());
+        g.players[1].religion = Some("buddhism".into());
+        let cap0 = g.player_city_ids(0)[0];
+        let city0 = g.cities.get_mut(&cap0).unwrap();
+        let pos0 = city0.pos;
+        city0.districts.insert(crate::name!("holy_site"), pos0);
+        city0.buildings.push(crate::name!("shrine"));
+        city0.pressure.insert("catholicism".into(), 300.0);
+        city0.pressure.insert("buddhism".into(), 200.0);
+        g.players[0].faith = 900.0;
+
+        let mut ai = counterweight_seat();
+        assert!(!ai.culture_bank_holds_secondary_religion(&g, 0));
+
+        known(&mut g, "nationalism");
+        assert!(
+            ai.culture_bank_holds_secondary_religion(&g, 0),
+            "secondary religious spending holds from Nationalism when rivals are short of match point"
+        );
+        let faith_before = g.players[0].faith;
+        ai.religious_defense(&mut g, 0, "buddhism");
+        assert_eq!(
+            g.players[0].faith, faith_before,
+            "a Culture founder must not spend Rock Band Faith in religious_defense below match point"
+        );
+
+        known(&mut g, "cold_war");
+        assert!(
+            ai.culture_bank_holds_secondary_religion(&g, 0),
+            "secondary religious spending stays held after Cold War so Rock Bands get the Faith"
+        );
+        ai.religious_defense(&mut g, 0, "buddhism");
+        assert_eq!(g.players[0].faith, faith_before);
+
+        // Once the rival founder reaches match point (3 of 4 majors converted),
+        // religious defense stands back up.
+        for pid in 1..4 {
+            let cid = g.player_city_ids(pid)[0];
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .pressure
+                .insert("buddhism".into(), 1_000.0);
+        }
+        assert!(ai.faith_at_match_point(&g, 1));
+        assert!(!ai.culture_bank_holds_secondary_religion(&g, 0));
+        assert!(!ai.culture_bank_holds_counterweight(&g, 0, "buddhism"));
+
+        // With the gene off, nothing is held.
+        let off = AdvancedAi::targeting(VictoryTarget::Culture);
+        assert!(!off.culture_bank_holds_secondary_religion(&g, 0));
     }
 }

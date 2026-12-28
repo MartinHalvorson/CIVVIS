@@ -3,6 +3,86 @@
 
 use super::*;
 
+/// Give every incremental host ledger a seekable view of exactly the
+/// journal the mirror read, including when there is no filesystem.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn open_events(path: &Path) -> std::io::Result<(std::fs::File, Option<u64>)> {
+    let file = std::fs::File::open(path)?;
+    let length = file.metadata().ok().map(|meta| meta.len());
+    Ok((file, length))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn open_events(
+    path: &Path,
+) -> std::io::Result<(impl std::io::Read + std::io::Seek, Option<u64>)> {
+    struct Bytes(std::rc::Rc<String>);
+    impl AsRef<[u8]> for Bytes {
+        fn as_ref(&self) -> &[u8] {
+            self.0.as_bytes()
+        }
+    }
+    let text = mirror::read_events(path)?;
+    let length = text.len() as u64;
+    Ok((std::io::Cursor::new(Bytes(text)), Some(length)))
+}
+
+/// A ledger's necessary literals are already searchable in the Workshop
+/// journal. Skip unrelated exports without reading them into a BufReader and
+/// copying each complete board into a second buffer. The ordinary ledger
+/// parser still decides which lines are evidence.
+///
+/// Only whole rows with a cursor at a line boundary take this path. Return
+/// false without consuming anything after truncation, on a partial export
+/// or with an unusual cursor. The caller then runs its normal stream reader.
+#[cfg(any(target_arch = "wasm32", test))]
+#[inline(never)]
+pub(super) fn indexed_events<L>(
+    ledger: &mut L,
+    events: &Path,
+    markers: &[&str],
+    cursor: fn(&mut L) -> &mut u64,
+    read: fn(&mut L, &[u8]),
+) -> bool {
+    let Ok(raw) = civvis::mirror::read_events(events) else {
+        return false;
+    };
+    let Ok(from) = usize::try_from(*cursor(ledger)) else {
+        return false;
+    };
+    let bytes = raw.as_bytes();
+    if from > bytes.len()
+        || (from > 0 && bytes[from - 1] != b'\n')
+        || (!bytes.is_empty() && bytes.last() != Some(&b'\n'))
+    {
+        return false;
+    }
+    if from == bytes.len() {
+        return true;
+    }
+    let mut lines = Vec::new();
+    for marker in markers {
+        let hits = civvis::mirror::line_ranges_containing(&raw, marker);
+        let first = hits.partition_point(|&(start, _)| start < from);
+        lines.extend_from_slice(&hits[first..]);
+    }
+    if markers.len() > 1 {
+        lines.sort_unstable();
+        lines.dedup();
+    }
+    for (start, end) in lines {
+        // Match read_until including the terminator, even on a CRLF relay.
+        let next = end + 1 + usize::from(bytes[end] == b'\r');
+        read(ledger, &bytes[start..next]);
+    }
+    *cursor(ledger) = raw.len() as u64;
+    true
+}
+
+#[cfg(test)]
+#[path = "host_log/indexed_tests.rs"]
+mod indexed_tests;
+
 /// The events that [`Readback`] reads as proof, or as the reason why there is none.
 pub(super) const EVIDENCE_KINDS: &[&str] = &[
     // A step. `move_refused`, `move_noop`, `move_fallback` and `order_refused` carry the
@@ -32,6 +112,7 @@ pub(super) const EVIDENCE_KINDS: &[&str] = &[
     "artifact_extraction_pending",
     "improved",
     "improvement_replacement_started",
+    "queue_follow_up_unlanded",
     "repair_result",
     // Diplomacy. The mod refused a `deal_refused` as it applied the order, or its session
     // failed; see `hotseat_deals::verify`.
@@ -52,6 +133,7 @@ pub(super) const EVIDENCE_KINDS: &[&str] = &[
 #[derive(Default)]
 pub(super) struct ReceiptNeeds {
     pub(super) repairs: bool,
+    pub(super) improvements: bool,
     pub(super) levies: bool,
     pub(super) detours: bool,
     pub(super) pillages: bool,
@@ -99,6 +181,7 @@ pub(super) fn ledger_evidence_and_states(
         // Most turns have no repair request. Do not search the growing log
         // for another event kind unless this settlement can use it.
         if (*kind == "repair_result" && !needs.repairs)
+            || (*kind == "queue_follow_up_unlanded" && !needs.improvements)
             || (*kind == "levy" && !needs.levies)
             || (matches!(*kind, "move_capped" | "escort_cap_synced") && !needs.detours)
         {
@@ -116,6 +199,17 @@ pub(super) fn ledger_evidence_and_states(
     lines.sort_unstable();
     lines.dedup();
     for (start, end) in lines {
+        #[cfg(target_arch = "wasm32")]
+        if let Some((event, mut state)) = mirror::embedded_cached_state(&raw, start, end) {
+            if turns.contains(&state.turn) {
+                arrivals.note(&event, "state", seat.as_ref());
+                if let Some(seat) = &seat {
+                    state.seat = seat.clone();
+                }
+                states.push(state);
+            }
+            continue;
+        }
         let line = &raw[start..end];
         let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
@@ -132,7 +226,11 @@ pub(super) fn ledger_evidence_and_states(
         let kind = event.get("kind").and_then(|k| k.as_str()).unwrap_or("");
         arrivals.note(&event, kind, seat.as_ref());
         if kind == "state" {
-            if let Ok(mut state) = serde_json::from_value::<civvis::mirror::StateSnapshot>(event) {
+            #[cfg(target_arch = "wasm32")]
+            let decoded = mirror::embedded_ledger_state(&raw, start, end, event);
+            #[cfg(not(target_arch = "wasm32"))]
+            let decoded = serde_json::from_value::<civvis::mirror::StateSnapshot>(event);
+            if let Ok(mut state) = decoded {
                 if let Some(seat) = &seat {
                     state.seat = seat.clone();
                 }
@@ -373,7 +471,7 @@ pub(super) fn sibling_killed_target_at(
             .and_then(|v| v.as_i64());
         match (killed_player, killed_id) {
             (Some(player), Some(id)) => {
-                !foreign_units(after).any(|u| u.player == player && u.id == id)
+                !foreign_units_by_owner(after).any(|(owner, u)| owner == player && u.id == id)
             }
             (None, Some(id)) => !foreign_units(after).any(|u| u.id == id),
             _ => plot_empty,
@@ -439,21 +537,49 @@ pub(super) fn anonymous_air_combat(
     })
 }
 
-pub(super) fn deal_answered(evidence: &[serde_json::Value], subject: Option<i64>) -> bool {
-    evidence.iter().any(|event| {
-        let kind = event.get("kind").and_then(|k| k.as_str()).unwrap_or("");
-        let party = event
-            .get("from")
-            .or_else(|| event.get("target"))
-            .and_then(|p| p.as_i64());
-        let same_party = subject.is_none() || party.is_none() || party == subject;
-        same_party
-            && match kind {
-                "deal_closed" | "deal_declined" => true,
-                "deal_session" => event.get("phase").and_then(|p| p.as_str()) == Some("answered"),
-                _ => false,
+/// A refusal proves the rival answered. A verdict on peace or an alliance
+/// says nothing about a purchase or sale, even in the same turn and session.
+pub(super) fn trade_reply(ask: &Readback) -> Verdict {
+    let order = ask.order;
+    let (Some(rival), Some(verb)) = (order.subject, order.verb.as_deref()) else {
+        return Verdict::Unverifiable;
+    };
+    let mut ambiguous = false;
+    for event in ask.evidence {
+        let (party, direction, session) = match event["kind"].as_str() {
+            Some("deal_closed" | "deal_declined") if event["market"] != true => {
+                (&event["from"], &event["direction"], false)
             }
-    })
+            Some("deal_session") if event["phase"] == "answered" => {
+                (&event["target"], &event["session_kind"], true)
+            }
+            _ => continue,
+        };
+        if *party != rival
+            || event.get("asked_turn").unwrap_or(&event["turn"]) != ask.turn
+            || (!direction.is_null() && *direction != order.kind)
+        {
+            continue;
+        }
+        // Old session rows lost the request kind when emit set the event
+        // name. Keep looking for an actual close, decline or counteroffer.
+        if session && (direction.is_null() || event["asked_verb"].is_null()) {
+            ambiguous = true;
+            continue;
+        }
+        match event.get("asked_verb") {
+            Some(sent) if sent != verb => continue,
+            None if trade_counter::conflicting_offer(ask, rival) => ambiguous = true,
+            _ => return Verdict::Verified,
+        }
+    }
+    if trade_counter::answered(ask) {
+        Verdict::Verified
+    } else if ambiguous {
+        Verdict::Unverifiable
+    } else {
+        Verdict::Failed("no_deal_response".into())
+    }
 }
 
 /// A repair spends no charge and can be queued behind a walk. Use the tile

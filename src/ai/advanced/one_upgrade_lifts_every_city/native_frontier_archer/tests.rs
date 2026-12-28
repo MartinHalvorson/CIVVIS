@@ -89,6 +89,7 @@ fn no_exception_for_fast_walls_peace_or_unseen_recon() {
     let (g, ai, frontier, slinger, attacker) = fixture();
     for case in 0..5 {
         let mut test = g.clone();
+        let mut runner = ai.clone();
         match case {
             0 => test.at_war.clear(),
             1 => test.units.get_mut(&attacker).unwrap().kind = crate::name!("scout"),
@@ -105,13 +106,14 @@ fn no_exception_for_fast_walls_peace_or_unseen_recon() {
                     .turns = Some(2.0)
             }
             4 => {
+                runner.set_rival_rules_frozen();
                 test.victory_conditions =
                     VictoryConditions::parse("science,domination,score").unwrap();
             }
             _ => unreachable!(),
         }
         assert!(
-            !ai.upgrade_native_frontier_slinger(&mut test, 0),
+            !runner.upgrade_native_frontier_slinger(&mut test, 0),
             "case {case}"
         );
         assert_eq!(test.units[&slinger].kind, crate::name!("slinger"));
@@ -149,4 +151,19 @@ fn keep_the_treasury_and_require_an_authoritative_offer() {
         );
         assert_eq!(test.units[&slinger].kind, crate::name!("slinger"));
     }
+}
+
+#[test]
+fn planning_rules_upgrades_frontier_slinger_on_any_map_speed_and_difficulty() {
+    let (mut g, ai, _, slinger, _) = fixture();
+    g.difficulty = "king".into();
+    g.game_speed = GameSpeed::Standard;
+    g.map_script = MapScript::Continents;
+    g.victory_conditions = VictoryConditions::default();
+    let extra_id = g.players.len();
+    let mut extra = g.players[2].clone();
+    extra.id = extra_id;
+    g.players.push(extra);
+    assert!(ai.upgrade_native_frontier_slinger(&mut g, 0));
+    assert_eq!(g.units[&slinger].kind, crate::name!("archer"));
 }

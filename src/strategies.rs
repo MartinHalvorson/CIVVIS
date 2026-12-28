@@ -14,7 +14,7 @@
 //! alone at a table of agents playing on the human's terms. `docs/ELO.md`
 //! says what that does and does not prove.
 use crate::ai::player::scripted::ScriptedSeat;
-use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+use crate::ai::{AdvancedAi, Ai, BasicAi, SeatPlan, TableSeat, VictoryTarget};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
@@ -328,6 +328,15 @@ pub const ROSTER: &[PlayerStrategy] = &[
 ];
 
 impl PlayerStrategy {
+    /// What the others at the table know of this player's plan.
+    fn seat_plan(&self) -> SeatPlan {
+        match self.target {
+            Some(victory) => SeatPlan::PlaysFor(victory),
+            None if self.chassis == Chassis::Deployment && !self.industry_first => SeatPlan::Free,
+            None => SeatPlan::Unknown,
+        }
+    }
+
     /// The agent this row describes. Panics on a gene tag the registry does
     /// not hold; `every_roster_row_builds` keeps that from shipping.
     pub fn build(&self) -> Box<dyn Ai + Send> {
@@ -335,25 +344,37 @@ impl PlayerStrategy {
             Chassis::Basic => Box::new(ScriptedSeat::new(BasicAi::new())),
             Chassis::Legacy => Box::new(through_fog(AdvancedAi::legacy())),
             Chassis::Stock | Chassis::Deployment => {
-                let mut ai = match self.target {
-                    Some(target) => AdvancedAi::targeting(target),
-                    None => AdvancedAi::new(),
+                // The watched table and the Workshop companion must build
+                // the same planner. A dealt row has no extra switches.
+                let named = Named {
+                    row: self,
+                    target: None,
+                    switches: Vec::new(),
                 };
-                if self.chassis == Chassis::Deployment {
-                    seat_deployment_chassis(&mut ai);
-                }
-                if self.industry_first {
-                    ai.play_industry_first();
-                }
-                for tag in self.genes {
-                    let gene = crate::ai::gene(tag)
-                        .unwrap_or_else(|| panic!("{}: unknown gene `{tag}`", self.id));
-                    (gene.enable)(&mut ai);
-                }
-                Box::new(seated(ai))
+                let ai = named
+                    .planner()
+                    .unwrap_or_else(|e| panic!("{}: {e}", self.id));
+                Box::new(ai)
             }
         }
     }
+}
+
+/// Tell every agent at a table who the others are, as the lobby shows them:
+/// `rows` has each player's roster row, `None` for a person, a city-state and
+/// whoever else is not of the roster. A seat that chooses its own victory leaves
+/// the races of the others to them (`ai/advanced/reads_the_line_up.rs`).
+pub fn announce(rows: &[Option<&PlayerStrategy>], agents: &mut [Box<dyn Ai + Send>]) {
+    let line_up = line_up(rows);
+    for agent in agents {
+        agent.read_the_line_up(&line_up);
+    }
+}
+
+pub(crate) fn line_up(rows: &[Option<&PlayerStrategy>]) -> Vec<SeatPlan> {
+    rows.iter()
+        .map(|row| row.map_or(SeatPlan::Unknown, PlayerStrategy::seat_plan))
+        .collect()
 }
 
 /// A strategy by id, handle or an older id.
@@ -399,16 +420,44 @@ pub fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
     Ok((named.planner()?, named.written()))
 }
 
+/// Tell `ai` who else of ours is at its table (`ai/advanced/a_race_each.rs`):
+/// `tourist,jack:me,holy:no-prophet` names the agents of the computer seats in
+/// their order, marks this one, and says whose civilization can recruit no Great
+/// Prophet.
+pub fn sit_at(ai: &mut AdvancedAi, table: &str) -> Result<(), String> {
+    let (mut seats, mut place) = (Vec::new(), None);
+    for word in table.split(',') {
+        let mut marks = word.split(':');
+        let named = Named::parse(marks.next().unwrap_or_default())?;
+        let mut seat = TableSeat {
+            victory: named.target.or(named.row.target),
+            names_it_late: named.row.industry_first,
+            no_prophet: false,
+        };
+        for mark in marks {
+            match mark {
+                "me" if place.is_none() => place = Some(seats.len()),
+                "no-prophet" => seat.no_prophet = true,
+                _ => return Err(format!("cannot read {word} in the table {table}")),
+            }
+        }
+        seats.push(seat);
+    }
+    let place = place.ok_or_else(|| format!("no seat of the table {table} is marked :me"))?;
+    ai.sit_at(seats, place);
+    Ok(())
+}
+
 /// A name `build_named` takes, read: the row, the victory target named, and
 /// each gene switched, on (`true`) or off, in the order written.
-struct Named {
-    row: &'static PlayerStrategy,
+struct Named<'a> {
+    row: &'a PlayerStrategy,
     target: Option<VictoryTarget>,
     switches: Vec<(&'static crate::ai::Gene, bool)>,
 }
 
-impl Named {
-    fn parse(name: &str) -> Result<Named, String> {
+impl Named<'_> {
+    fn parse(name: &str) -> Result<Named<'static>, String> {
         let sign = |c: char| c == '+' || c == '!';
         let start = name.find(sign).unwrap_or(name.len());
         let head = name[..start].trim();
@@ -458,8 +507,8 @@ impl Named {
         }
     }
 
-    /// The row's planner, built the way the row builds it, with this
-    /// target and these switches thrown after the row's own genes.
+    /// Build every roster planner here. A named target replaces the row's
+    /// target and the switches follow the row's own genes.
     fn planner(&self) -> Result<AdvancedAi, String> {
         self.takes_genes()?;
         let row = self.row;
@@ -1258,6 +1307,32 @@ mod tests {
             let _ = row.build();
         }
         assert!(find(CIV6_REFERENCE).is_some());
+    }
+
+    #[test]
+    fn the_watched_table_and_the_workshop_planner_play_the_same_opening() {
+        let start = Game::new_with(crate::game::GameOptions::new(4, 32, 22, 812_905, 250, 0));
+        let play = |agent: &mut dyn Ai| {
+            let mut game = start.clone();
+            let before = game.log.len();
+            agent.take_turn(&mut game, 0);
+            game.log.since(before).cloned().collect::<Vec<_>>()
+        };
+        for row in ROSTER {
+            let mut table = row.build();
+            let planner = planner_named(row.id);
+            if matches!(row.chassis, Chassis::Basic | Chassis::Legacy) {
+                assert!(planner.is_err(), "{}", row.id);
+                continue;
+            }
+            let (mut workshop, id) = planner.unwrap();
+            assert_eq!(id, row.id);
+            assert_eq!(workshop.victory_target(), row.target, "{id}");
+            assert!(workshop.uses_player_observation(), "{id}");
+            let opening = play(table.as_mut());
+            assert!(opening.len() > 1, "{id}");
+            assert_eq!(opening, play(&mut workshop), "{id}");
+        }
     }
 
     /// `!` switches a gene off as `+` switches one on, in the order written,

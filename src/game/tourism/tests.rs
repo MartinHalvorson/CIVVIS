@@ -187,6 +187,42 @@ fn beach(game: &mut Game, city: u32, distance: i32) -> Pos {
     site
 }
 
+#[test]
+fn geothermal_power_and_biosphere_tourism_follow_the_league_upgrade_together() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, id) = capital();
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let pos = beach(&mut g, id, 2);
+        let site = g.map.tiles.get_mut(&pos).unwrap();
+        site.feature = Some(crate::name!("geothermal_fissure"));
+        site.improvement = Some(crate::name!("geothermal_plant"));
+        let watts = |g: &Game| g.city_renewable_power(&g.cities[&id]);
+        let tourism = |g: &Game| g.tourism_by_tile(0).get(&pos).copied().unwrap_or(0.);
+        let base = if rules.uses_bbg() { 3. } else { 4. };
+        assert_eq!((watts(&g), tourism(&g)), (base, 0.));
+        let center = g.cities[&id].pos;
+        g.cities
+            .get_mut(&id)
+            .unwrap()
+            .wonders
+            .insert(crate::name!("biosphere"), center);
+        assert_eq!((watts(&g), tourism(&g)), (base * 3., base * 3.));
+        g.players[0]
+            .techs
+            .insert(crate::name!("synthetic_materials"));
+        let upgraded = if rules.uses_bbg() { 18. } else { 12. };
+        assert_eq!((watts(&g), tourism(&g)), (upgraded, upgraded));
+        g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+        assert_eq!((watts(&g), tourism(&g)), (0., 0.));
+    }
+}
+
 /// 0x2dc7b8 looks for improvements in the 37 plots about the City Center.
 #[test]
 fn an_improvement_pays_within_three_tiles_of_its_city() {
@@ -197,6 +233,139 @@ fn an_improvement_pays_within_three_tiles_of_its_city() {
         assert!(appeal >= 4.0);
         let expected = if pays { appeal } else { 0.0 };
         assert_eq!(game.tourism_per_turn(0), expected, "{distance} tiles away");
+    }
+}
+
+/// `Improvement_Tourism` gives the Open-Air Museum's row no `PrereqTech`: in
+/// 175 of 179 live cases before Flight, Tourism rose by the new museum's
+/// Culture or more. That is 2 for each kind of ground the empire's cities
+/// stand on, whatever land the museum's own city holds.
+#[test]
+fn an_open_air_museum_pays_its_culture_before_flight_and_once() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let centre = game.cities[&city].pos;
+    game.map.tiles.get_mut(&centre).unwrap().terrain = crate::name!("plains");
+    game.map.tiles.get_mut(&site).unwrap().improvement = Some(crate::name!("open_air_museum"));
+    assert_eq!(game.tourism_per_turn(0), 2.0);
+
+    let far = (game.map.tiles.keys().copied())
+        .find(|at| {
+            game.cities
+                .values()
+                .all(|city| game.wdist(city.pos, *at) > 8)
+        })
+        .unwrap();
+    let ground = game.map.tiles.get_mut(&far).unwrap();
+    ground.terrain = crate::name!("tundra");
+    ground.hills = true;
+    ground.feature = None;
+    game.found_city_for(0, far, None);
+    assert_eq!(game.tourism_per_turn(0), 4.0);
+
+    game.players[0].techs.insert(crate::name!("flight"));
+    assert_eq!(game.tourism_per_turn(0), 4.0, "Flight adds nothing to it");
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(game.tourism_per_turn(0), 0.0);
+}
+
+#[test]
+fn a_seasteads_reefs_draw_once() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("coast");
+    tile.improvement = Some(crate::name!("seastead"));
+    for reef in game.nbrs(site).into_iter().take(2) {
+        game.map.tiles.get_mut(&reef).unwrap().feature = Some(crate::name!("reef"));
+    }
+    for knows_flight in [false, true] {
+        if knows_flight {
+            game.players[0].techs.insert(crate::name!("flight"));
+        }
+        assert_eq!(game.tourism_per_turn(0), 2.0, "Flight: {knows_flight}");
+    }
+}
+
+/// Greece's Tourism went from 0 to 4 with Flight at t110 of
+/// `civvis-20261223T045429Z`: four Pastures, God of the Open Sky.
+#[test]
+fn flight_draws_visitors_to_a_pasture_that_has_culture() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.resource = Some(crate::name!("cattle"));
+    tile.improvement = Some(crate::name!("pasture"));
+    game.players[0].pantheon = Some("god_of_the_open_sky".into());
+    assert_eq!(game.tourism_per_turn(0), 0.0);
+    game.players[0].techs.insert(crate::name!("flight"));
+    assert_eq!(game.tourism_per_turn(0), 1.0);
+    game.players[0].pantheon = None;
+    assert_eq!(game.tourism_per_turn(0), 0.0);
+}
+
+/// `civvis-t12-20261215T174136Z`: 75 to 77 with Flight, for one Plantation on
+/// Rainforest in the city with Chichen Itza. `civvis-t11-20261215T172910Z`: 47 to
+/// 53, for three. What the land has by itself draws nobody.
+#[test]
+fn an_improvement_draws_by_all_that_its_tile_has_beyond_the_bare_land() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.feature = Some(crate::name!("jungle"));
+    tile.resource = Some(crate::name!("coffee"));
+    tile.improvement = Some(crate::name!("plantation"));
+    game.players[0].techs.insert(crate::name!("flight"));
+    let mut game = game.clone();
+    assert_eq!(game.tourism_per_turn(0), 0.0, "Coffee's own Culture");
+    let ring = game.nbrs(game.cities[&city].pos);
+    let chichen_itza = crate::name!("chichen_itza");
+    let before = game.city_yields(city).culture;
+    let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+    wonders.insert(chichen_itza, ring[0]);
+    let mut game = game.clone();
+    assert!(game.city_yields(city).culture >= before);
+    let by_tile = game.tourism_by_tile(0);
+    assert_eq!(by_tile[&site], 2.0);
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    let game = game.clone();
+    assert!(!game.tourism_by_tile(0).contains_key(&site));
+}
+
+/// A Kampung draws by its Food, and a Lighthouse's is on its tile too.
+#[test]
+fn a_kampung_draws_by_a_lighthouses_food_as_well() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("coast");
+    tile.improvement = Some(crate::name!("kampung"));
+    game.players[0].techs.insert(crate::name!("flight"));
+    let mut game = game.clone();
+    let alone = game.tourism_per_turn(0);
+    crate::game::install_test_district(&mut game, city, "harbor");
+    let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
+    buildings.push(crate::name!("lighthouse"));
+    let game = game.clone();
+    assert_eq!(game.tourism_per_turn(0), alone + 1.0);
+}
+
+#[test]
+fn every_improvement_that_draws_by_its_culture_is_one_of_ours() {
+    let rules = crate::rules::Rules::shared();
+    let named = crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.iter();
+    for improvement in named.chain(&crate::rules::CULTURE_DRAWS_AT_ONCE) {
+        if *improvement == "conuco" {
+            let practice = crate::rules::Rules::base(BaseRuleset::CplPractice);
+            assert!(practice.improvements.contains_key(*improvement));
+            assert!(!rules.improvements.contains_key(*improvement));
+            continue;
+        }
+        assert!(
+            rules.improvements.contains_key(*improvement),
+            "{improvement}"
+        );
     }
 }
 
@@ -295,4 +464,44 @@ fn a_wonder_in_ruins_pays_no_tourism() {
     assert_eq!(game.tourism_per_turn(0) - 16.0, both - one);
     game.cities.get_mut(&city).unwrap().ruined.insert(cathedral);
     assert_eq!(game.tourism_per_turn(0), 8.0);
+}
+
+#[test]
+fn a_league_resort_draws_from_the_gold_it_adds_and_stops_when_pillaged() {
+    use crate::setup::BaseRuleset;
+    use std::sync::Arc;
+
+    let resort = crate::name!("seaside_resort");
+    for ruleset in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, city) = capital();
+        game.base_ruleset = ruleset;
+        game.rules = crate::rules::Rules::base(ruleset);
+        game.players[0].techs.insert(crate::name!("radio"));
+        let site = beach(&mut game, city, 2);
+        game.map.tiles.get_mut(&site).unwrap().improvement = None;
+        for appeal in [1, 2, 3, 4] {
+            Arc::make_mut(&mut game.observed_appeal).insert(site, appeal);
+            let offered = game.valid_improvements(0, site).contains(&resort);
+            assert_eq!(offered, appeal >= if ruleset.uses_bbg() { 2 } else { 4 });
+        }
+        game.map.tiles.get_mut(&site).unwrap().improvement = Some(resort);
+        // An extra two Gold separates this source from Appeal before Flight.
+        game.edit_rules()
+            .improvements
+            .get_mut(resort)
+            .unwrap()
+            .yields
+            .gold = 2.0;
+        let expected = if ruleset.uses_bbg() { 6.0 } else { 4.0 };
+        assert_eq!(game.tourism_per_turn(0), expected);
+        game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert_eq!(
+            game.tourism_per_turn(0),
+            if ruleset.uses_bbg() { 0.0 } else { 4.0 }
+        );
+    }
 }

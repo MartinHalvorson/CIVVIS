@@ -103,6 +103,31 @@ fn a_spanish_route_pays_three_times_as_much_between_continents() {
     assert_eq!(extra(&g, abroad, home), Yields::default());
 }
 
+#[test]
+fn league_spain_doubles_only_foreign_routes_to_a_known_other_continent() {
+    use crate::setup::BaseRuleset;
+    for ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, home, second, abroad) = three_cities("Spain");
+        g.base_ruleset = ruleset;
+        g.rules = crate::rules::Rules::base(ruleset);
+        let one = pays(0.0, 1.0, 3.0, 0.0, 0.0, 2.0);
+        let two = pays(0.0, 2.0, 6.0, 0.0, 0.0, 4.0);
+        let plain = pays(0.0, 3.0, 8.0, 1.0, 0.0, 0.0);
+        for known in [Some(1), Some(2), None] {
+            for city in [second, abroad] {
+                let pos = g.cities[&city].pos;
+                g.map.tiles.get_mut(&pos).unwrap().continent = known;
+            }
+            assert_eq!(added(&g, home, second, plain), one);
+            assert_eq!(
+                added(&g, home, abroad, plain),
+                if known == Some(2) { two } else { one }
+            );
+            assert_eq!(added(&g, abroad, home, plain), Yields::default());
+        }
+    }
+}
+
 /// Pasargadae to Mashhad, t29 of Nader Shah's: 2 Gold and 1 Culture.
 #[test]
 fn a_persian_route_at_home_pays_gold_and_culture() {
@@ -127,6 +152,19 @@ fn an_ethiopian_route_abroad_pays_half_a_faith_a_resource() {
     });
     assert_eq!(extra(&g, home, abroad), pays(0.0, 0.0, 0.0, 0.0, 0.0, 2.5));
     assert_eq!(extra(&g, home, second), Yields::default());
+    // An Antiquity Site is no resource here, and Niter is one once it is seen.
+    change_land(&mut g, home, 1, |tile| {
+        tile.resource = Some(crate::name!("antiquity_site"))
+    });
+    g.players[0].civics.insert(crate::name!("natural_history"));
+    assert_eq!(extra(&g, home, abroad).faith, 2.0);
+    change_land(&mut g, home, 1, |tile| {
+        tile.resource = Some(crate::name!("niter"))
+    });
+    assert_eq!(extra(&g, home, abroad).faith, 2.0);
+    let military_engineering = crate::name!("military_engineering");
+    g.players[0].techs.insert(military_engineering);
+    assert_eq!(extra(&g, home, abroad).faith, 2.5);
 }
 
 /// Qusqu, t67 and t88 of Pachacuti's: 2 Food, then 3 with its third Mountain.
@@ -163,6 +201,45 @@ fn tokugawa_is_paid_for_districts_at_home_and_loses_a_quarter_abroad() {
         added(&g, home, abroad, plain),
         pays(0.0, 0.0, -2.0, -1.0, 0.0, 0.0)
     );
+}
+
+#[test]
+fn league_tokugawa_earns_science_and_culture_in_two_stages_without_gold() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, home, second, abroad) = three_cities("Japan");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        build(
+            &mut g,
+            second,
+            &["campus", "harbor", "holy_site", "aqueduct"],
+        );
+        assert_eq!(extra(&g, home, second), Yields::default());
+        led_by(&mut g, 0, "LEADER_TOKUGAWA");
+        assert_eq!(extra(&g, second, home), Yields::default());
+        let verify = |g: &Game, science, culture| {
+            assert_eq!(
+                extra(g, home, second),
+                pays(0., 0., 0., science, culture, 0.)
+            );
+        };
+        verify(&g, 1.5, 1.5);
+        g.players[0].techs.insert(crate::name!("education"));
+        verify(&g, 3., 1.5);
+        g.players[0].civics.insert(crate::name!("humanism"));
+        verify(&g, 3., 3.);
+        g.players[0].techs.insert(crate::name!("chemistry"));
+        g.players[0].techs.insert(crate::name!("radio"));
+        verify(&g, 3., 3.);
+        let plain = pays(0., 0., 8., 4., 0., 0.);
+        assert_eq!(
+            added(&g, home, abroad, plain),
+            pays(0., 0., -2., -1., 0., 0.)
+        );
+        led_by(&mut g, 0, "LEADER_HOJO");
+        assert_eq!(extra(&g, home, second), Yields::default());
+    }
 }
 
 #[test]
@@ -236,19 +313,109 @@ fn cleopatra_gains_gold_both_ways_and_feeds_who_trades_with_her() {
 }
 
 /// Mistawasis had one Camp and a route from each of four Cree cities at t112:
-/// "+4 from Incoming Trade Routes" of Gold, and a Food for each sender.
+/// "+4 from Incoming Trade Routes" of Gold, and a Food for each sender. In 26
+/// other Cree games the Gold came with foreign routes to them as well, for
+/// pillaged Camps too, and for none more than 3 tiles from the city.
 #[test]
-fn a_cree_route_pays_both_ends_for_camps_and_pastures() {
-    let (mut g, home, second, _) = three_cities("Cree");
-    change_land(&mut g, home, 3, |tile| {
-        tile.improvement = Some(crate::name!("camp"))
-    });
-    let broken = g.nbrs(g.cities[&home].pos)[0];
-    g.map.tiles.get_mut(&broken).unwrap().pillaged = true;
+fn poundmakers_cities_are_paid_for_camps_and_pastures_by_every_route() {
+    let camps = |g: &mut Game, city: u32| {
+        change_land(g, city, 3, |tile| {
+            tile.improvement = Some(crate::name!("camp"))
+        });
+        let broken = g.nbrs(g.cities[&city].pos)[0];
+        g.map.tiles.get_mut(&broken).unwrap().pillaged = true;
+    };
+    let (mut g, home, second, abroad) = three_cities("Cree");
+    camps(&mut g, home);
     // The second city's own yields are cut a tenth: too few Amenities.
-    assert_eq!(extra(&g, second, home).food, 2.0);
+    assert_eq!(extra(&g, second, home).food, 3.0);
     let (_, dest) = sent(&mut g, 0, second, home);
-    assert_eq!(dest, pays(0.0, 0.0, 2.0, 0.0, 0.0, 0.0));
+    assert_eq!(dest, pays(0.0, 0.0, 3.0, 0.0, 0.0, 0.0));
+    let (_, dest) = sent(&mut g, 1, abroad, home);
+    assert_eq!(dest, pays(0.0, 0.0, 3.0, 0.0, 0.0, 0.0), "a Roman route");
+
+    let (mut g, home, _, abroad) = three_cities("Cree");
+    camps(&mut g, abroad);
+    let (_, dest) = sent(&mut g, 0, home, abroad);
+    assert_eq!(dest, Yields::default(), "Rome is not Poundmaker");
+}
+
+/// A tile the citizens cannot reach adds nothing to a route: Poundmaker's
+/// Camps, the Incan Mountains and Mansa Musa's Desert.
+#[test]
+fn a_route_counts_no_tile_more_than_three_away() {
+    let (mut g, home, _, _) = three_cities("Cree");
+    let at = g.cities[&home].pos;
+    let camp = Some(crate::name!("camp"));
+    let ring = |g: &Game, away: i32| {
+        let mut ring: Vec<Pos> = (g.map.tiles.keys())
+            .filter(|&&tile| g.wdist(at, tile) == away)
+            .copied()
+            .collect();
+        ring.sort_unstable();
+        ring[0]
+    };
+    for (away, food) in [(4, 0.0), (3, 1.0)] {
+        let tile = ring(&g, away);
+        g.map.tiles.get_mut(&tile).unwrap().improvement = camp;
+        g.cities.get_mut(&home).unwrap().owned_tiles.push(tile);
+        let city = &g.cities[&home];
+        let camps = |tile: &Tile| tile.improvement == camp;
+        assert_eq!(g.count_tiles_in_reach(city, camps), food, "{away} away");
+    }
+}
+
+/// `civvis-t12-20261215T153034Z`, Nagano: one route from a Gold paid 2 less a
+/// quarter. Portugal's cities had 3 from Zhang Qian's 2, and 6 from an
+/// Economic ally's 4.
+#[test]
+fn a_city_is_paid_by_its_own_owners_percent_for_the_routes_that_reach_it() {
+    for (civ, leader, gold) in [
+        ("Portugal", None, 3.0),
+        ("Japan", Some("LEADER_TOKUGAWA"), 1.5),
+        ("Rome", None, 2.0),
+    ] {
+        let (mut g, home, _, abroad) = three_cities(civ);
+        if let Some(leader) = leader {
+            led_by(&mut g, 0, leader);
+        }
+        let city = g.cities.get_mut(&home).unwrap();
+        city.great_person_foreign_route_gold = 2.0;
+        assert_eq!(sent(&mut g, 1, abroad, home).1.gold, gold, "{civ}");
+        let (mut g, home, _, abroad) = three_cities(civ);
+        if let Some(leader) = leader {
+            led_by(&mut g, 0, leader);
+        }
+        let city = g.cities.get_mut(&abroad).unwrap();
+        city.great_person_foreign_route_gold = 2.0;
+        assert_eq!(sent(&mut g, 0, home, abroad).1.gold, 2.0, "Rome, by {civ}");
+    }
+    let (mut g, home, _, abroad) = three_cities("Rome");
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .great_person_foreign_route_gold = 2.0;
+    (g.players[0].policies).insert(crate::name!("letters_of_marque"));
+    assert_eq!(sent(&mut g, 1, abroad, home).1.gold, 1.0);
+}
+
+/// `SANKORE_TRADE_DOMESTIC_SCIENCE` is the sender's and
+/// `SANKORE_TRADE_GAIN_SCIENCE` asks for a foreign route. Đồng Hới, t206 to
+/// t238 of civvis-t12-20261215T144144Z: 2 Science for a foreign route and 0
+/// for two of its own cities', which had 2 Science and 1 Faith each.
+#[test]
+fn sankore_pays_its_city_for_foreign_routes_and_the_sender_at_home() {
+    let (mut g, home, second, abroad) = three_cities("Vietnam");
+    let at = g.cities[&home].owned_tiles[0];
+    let sankore = crate::name!("university_of_sankore");
+    g.map.tiles.get_mut(&at).unwrap().wonder = Some(sankore);
+    g.cities.get_mut(&home).unwrap().wonders.insert(sankore, at);
+    let (_, dest) = sent(&mut g, 0, second, home);
+    assert_eq!(dest, Yields::default());
+    let whole = g.whole_route_yields(&g.routes[0]);
+    assert_eq!((whole.science, whole.faith), (2.0, 1.0));
+    let (_, dest) = sent(&mut g, 1, abroad, home);
+    assert_eq!(dest, pays(0.0, 0.0, 0.0, 2.0, 0.0, 0.0));
 }
 
 /// What the AI compares and what the city is paid are one figure.
@@ -310,11 +477,17 @@ fn persia_has_a_route_more_with_political_philosophy_and_better_roads() {
         g.players[0]
             .civics
             .insert(crate::name!("political_philosophy"));
-        (g.trade_capacity(0) - before, g.road_level_for(0))
+        // What each of the two lays on the first one's land, on the second's and on nobody's.
+        let lands = [(8, 12), (20, 12), (30, 12)];
+        let laid = |pid: usize| lands.map(|pos| g.road_level_at(pid, pos));
+        (g.trade_capacity(0) - before, laid(0), laid(1))
     };
     let (persia, rome) = (gained("Persia"), gained("Rome"));
     assert_eq!((persia.0, rome.0), (1, 0));
-    assert_eq!(persia.1, rome.1 + 1);
+    // The civic brings the first of the two into the Classical era, whose roads are a level
+    // better. Whoever lays one on Persia's land lays it better still, and Persia none elsewhere.
+    assert_eq!((persia.1, persia.2), ([3, 2, 2], [2, 1, 1]));
+    assert_eq!((rome.1, rome.2), ([2; 3], [1; 3]));
 }
 
 #[test]
@@ -364,7 +537,8 @@ fn cleopatras_trade_with_an_ally_counts_twice() {
 }
 
 /// `LETTEROFMARQUE_TRADE_ROUTE_YIELD_DROP_*`: half of all six yields, at home
-/// and abroad, and it adds to what a leader's own percent does.
+/// and abroad. A leader's own percent is of what is left: `adf1cc` multiplies
+/// by the one and then by the other.
 #[test]
 fn letters_of_marque_halves_what_our_routes_pay() {
     let plain = pays(4.0, 2.0, 6.0, 2.0, 2.0, 2.0);
@@ -379,6 +553,48 @@ fn letters_of_marque_halves_what_our_routes_pay() {
     let half = pays(-2.0, -1.0, -3.0, -1.0, -1.0, -1.0);
     assert_eq!(paid("Greece", true), half);
     assert_eq!(paid("Greece", false), half);
-    // João III: +50% abroad, so nothing is lost there.
-    assert_eq!(paid("Portugal", false), Yields::default());
+    // João III: half as much again of the half, so a quarter is lost.
+    let quarter = pays(-1.0, -0.5, -1.5, -0.5, -0.5, -0.5);
+    assert_eq!(paid("Portugal", false), quarter);
+}
+
+#[test]
+fn league_persia_scales_gold_for_both_rulers_and_gives_each_a_different_yield() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, home, second, abroad) = three_cities("Persia");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        assert_eq!(extra(&g, home, second), pays(0.0, 0.0, 2.0, 0.0, 1.0, 0.0));
+        // Capturing the origin no longer adds Gold or Faith for Nader Shah.
+        g.cities.get_mut(&home).unwrap().original_owner = 1;
+        let check = |g: &mut Game, gold, culture, science| {
+            led_by(g, 0, "LEADER_CYRUS");
+            assert_eq!(
+                extra(g, home, second),
+                pays(0.0, 0.0, gold, 0.0, culture, 0.0)
+            );
+            assert_eq!(extra(g, home, abroad), Yields::default());
+            led_by(g, 0, "LEADER_NADER_SHAH");
+            let nader = pays(0.0, 0.0, gold, science, 0.0, 0.0);
+            assert_eq!(extra(g, home, second), nader);
+            assert_eq!(extra(g, second, home), nader);
+            assert_eq!(extra(g, home, abroad), Yields::default());
+        };
+        check(&mut g, 2.0, 1.0, 1.0);
+        g.players[0].techs.insert(crate::name!("education"));
+        check(&mut g, 2.0, 1.0, 3.0);
+        g.players[0].civics.insert(crate::name!("medieval_faires"));
+        g.players[0].techs.insert(crate::name!("banking"));
+        check(&mut g, 4.0, 3.0, 3.0);
+        g.players[0].techs.insert(crate::name!("scientific_theory"));
+        g.players[0].civics.insert(crate::name!("urbanization"));
+        check(&mut g, 4.0, 5.0, 5.0);
+        g.players[0].techs.insert(crate::name!("economics"));
+        check(&mut g, 6.0, 5.0, 5.0);
+
+        g.base_ruleset = BaseRuleset::Civ6;
+        g.rules = crate::rules::Rules::shared();
+        assert_eq!(extra(&g, home, second), pays(0.0, 0.0, 5.0, 0.0, 1.0, 2.0));
+    }
 }

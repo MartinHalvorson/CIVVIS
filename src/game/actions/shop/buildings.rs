@@ -85,9 +85,19 @@ impl Shop<'_, '_> {
         if spec.worship_belief.is_some() {
             return true;
         }
-        match family_of(game, spec).map_or("", Name::as_str) {
+        let Some(family) = family_of(game, spec) else {
+            return false;
+        };
+        if game.tibetan_faith_purchase(self.city, family) {
+            return true;
+        }
+        match family.as_str() {
             "city_center" | "encampment" => buyer.is_suzerain_of(&buyer.valletta, "Valletta"),
             "commercial_hub" => game.buys_commercial_buildings_with_faith(buyer.pid),
+            "harbor" => {
+                game.base_ruleset.uses_bbg()
+                    && game.led_by_default(buyer.pid, "Indonesia", "LEADER_GITARJA")
+            }
             "campus" | "theater_square" => {
                 self.has_jesuit_education()
                     || (building == crate::name!("archaeological_museum")
@@ -104,6 +114,7 @@ impl Shop<'_, '_> {
         *self.has_jesuit_education.get_or_init(|| {
             let effect = crate::name!("faith_purchase_science_culture_buildings");
             game.city_religion(self.city)
+                .filter(|_| !game.beliefs_wait(self.city))
                 .is_some_and(|religion| game.religion_belief_effect(religion, effect) > 0.0)
                 || game.minority_follower_belief_effect(self.city, effect) > 0.0
         })
@@ -115,6 +126,22 @@ impl Shop<'_, '_> {
         // Theocracy's 15% covers buildings as well: 190 Faith for a Mosque
         // becomes 160 and 80 for a Water Mill 65, rounded down to a five.
         let mut discount = self.district_discount() + buyer.government_discount(currency);
+        if game.base_ruleset.uses_bbg() {
+            discount += game.governor_effect(
+                buyer.pid,
+                self.cid,
+                crate::name!("building_purchase_discount_pct"),
+            );
+        }
+        if spec.district == Some(crate::name!("holy_site"))
+            && game.expanded_leader_is(buyer.pid, "LEADER_SUK_TRISONG_DETSEN")
+            && self.city.districts.iter().any(|(&district, &pos)| {
+                district == crate::name!("dzong")
+                    && game.district_is_active(self.city, district, pos)
+            })
+        {
+            discount += 10.0;
+        }
         // Walls take a further 50% off, on top of a government's percentage and
         // not after it (`MINOR_CIV_VALLETTA_PURCHASE_CHEAPER_*_BONUS`): 40 Faith
         // for Walls of 40 Production, and 25 under Theocracy. The game names the three
@@ -124,6 +151,20 @@ impl Shop<'_, '_> {
             "walls" | "medieval_walls" | "renaissance_walls"
         ) {
             discount += 50.0;
+        }
+        // `BBG_PURCHASE_CHEAPER_BUILDING_*`, the league's Jesuit Education.
+        if matches!(
+            building.as_str(),
+            "library"
+                | "university"
+                | "research_lab"
+                | "amphitheater"
+                | "art_museum"
+                | "archaeological_museum"
+                | "broadcast_center"
+        ) {
+            let effect = crate::name!("science_culture_building_discount_pct");
+            discount += game.city_religion_belief_effect(self.city, effect);
         }
         // A Flood Barrier grows dearer to build with every tile it guards, and
         // is sold at the price of one.
@@ -140,13 +181,16 @@ impl Shop<'_, '_> {
         Game::round_purchase_cost(price)
     }
 
-    /// The buildings a list has to ask the price of: any may stand on the host's menu, and
-    /// without one the city sells only what it could build.
+    /// Only buildings named on the host menu can have a price. Without
+    /// that menu the city sells only what it could build.
     fn building_candidates(&self) -> &[Name] {
         let game = self.buyer.game;
         self.building_candidates.get_or_init(|| {
-            if game.host_purchasable.contains_key(&self.cid) {
-                game.rules.buildings.keys().copied().collect()
+            if let Some(names) = self.host_offers("building:") {
+                names
+                    .filter_map(|name| game.rules.buildings.get_key_value(name))
+                    .map(|(&building, _)| building)
+                    .collect()
             } else {
                 self.menu.buildings().collect()
             }

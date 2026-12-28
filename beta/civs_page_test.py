@@ -176,8 +176,8 @@ class TheOrderOfThePage(unittest.TestCase):
         seen = drawn(odds=0.0065, clear=[])
         self.assertEqual(seen["say"], "Some civs win more: the rates spread wider than luck gives. No one civ clearly leads.")
         self.assertEqual(seen["self"], "Poland wins most, 27%; Mali least, 8.3%.")
-        self.assertIn("as each civ, Dec 1\u20132, every seat", seen["sub"])
-        self.assertIn(" sampled, Dec 1\u20132. One seat in six wins", seen["note"])
+        self.assertIn("as each civ, Dec 1\u20132, every player", seen["sub"])
+        self.assertIn(" sampled, Dec 1\u20132. One player in six wins", seen["note"])
         self.assertTrue(seen["note"].endswith("Earlier games are left out: civs\u2019 rules and the AI have changed since."))
         # A yield only the simulator gives is marked, and what it went with said.
         self.assertNotIn("marks", seen["sub"])
@@ -554,6 +554,15 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
             self.assertNotIn("newest", civs_page.for_page({**self.DATA, "self_play": held}, page))
         # Civ Analytics draws the seats and keeps them.
         self.assertEqual(civs_page.for_page({**self.DATA, "self_play": {"batches": batches}}, PAGE)["self_play"], {"batches": batches})
+
+    def test_a_tested_rule_brings_its_sentence(self):
+        words = json.loads((BETA / "rule_words.json").read_text(encoding="utf-8"))["words"]
+        named, block, modded = list(words)[:3]
+        games = {"screens": [named, "nobody-wrote-this-up"], "blocks": [{"name": block}, {"name": f"{named} + 2 more"}]}
+        self.assertEqual(civs_page.tested_rules(BETA.parent, games), {tag: words[tag] for tag in (named, block)})
+        games["modded"] = {"screens": [modded], "blocks": []}
+        self.assertEqual(civs_page.tested_rules(BETA.parent, games), {tag: words[tag] for tag in (named, block, modded)})
+        self.assertIsNone(civs_page.tested_rules(BETA.parent, {"screens": [], "blocks": []}))
 
     def test_the_dealt_blocks_go_only_to_a_page_that_reads_them(self):
         data = {"games": {**self.DATA["games"], "blocks": [{"name": "x", "genes": 1, "on": [0], "off": [1]}]}}
@@ -1321,6 +1330,7 @@ class TheSnapshots(unittest.TestCase):
 
     def test_a_card_and_a_tech_are_named_as_the_game_names_them(self):
         self.assertEqual(civs_page.type_name("POLICY_GOD_KING"), "God King")
+        self.assertEqual(civs_page.type_name("POLICY_GOV_CLASSICAL_REPUBLIC"), "Republican Legacy")
         self.assertEqual(civs_page.type_name("POLICY_FIVE_YEAR_PLAN"), "Five-Year Plan")
         self.assertEqual(civs_page.type_name("POLICY_FEED_THE_TROOPS"), "Hard Tack")
         self.assertEqual(civs_page.type_name("POLICY_LEVEE_EN_MASSE"), "Lev\u00e9e en Masse")

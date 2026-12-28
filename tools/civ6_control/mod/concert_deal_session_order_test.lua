@@ -261,7 +261,7 @@ local SEQ, sessions = {}, {}
 local realApply = transitions.apply
 transitions.apply = function(p, pid, order, turn)
 	local kind = tostring(order.kind or "")
-	if trade.SESSION_ORDER_KINDS[kind] then
+	if trade.SESSION_ORDER_KINDS[kind] or kind == "delegation" then
 		SEQ[#SEQ + 1] = "ask:" .. kind
 		sessions[#sessions + 1] = kind .. ":" .. order.subject
 		session(tonumber(order.subject), false, turn)
@@ -298,6 +298,7 @@ end
 do
 	local function order(kind, rival) return { kind = kind, subject = tostring(rival) } end
 	local sale, peace = order("sell", 3), order("peace", 1)
+	local visit, friend = order("delegation", 4), order("friendship", 2)
 	local function dispatch(rows)
 		clear()
 		SEQ, sessions = {}, {}
@@ -316,13 +317,17 @@ do
 		"sell:3,deal:2,peace:1")
 	check("a minor's direct peace opens no session", dispatch({ sale, order("peace", 63) }),
 		"sell:3,peace:63")
+	check("a minor's peace does not delay a visit", dispatch({ visit, order("peace", 63) }), "delegation:4,peace:63")
 	for _, mode in ipairs({ false, "peace", "trade" }) do
 		CivvisControlConfig.DealSessions = mode
 		check("direct deals stay in order " .. tostring(mode), dispatch({ sale, peace }), "sell:3,peace:1")
+		check("direct mode keeps visits first " .. tostring(mode), dispatch({ visit, friend, peace }),
+			"delegation:4,friendship:2,peace:1")
 	end
 	CivvisControlConfig.DealSessions = true
 	CivvisControlConfig.Hotseat = true
 	check("hotseat order stays intact", dispatch({ sale, peace }), "sell:3,peace:1")
+	check("hotseat keeps the visit", dispatch({ visit, peace }), "delegation:4,peace:1")
 	CivvisControlConfig.Hotseat = nil
 	CivvisControlConfig.CivvisDecides = false
 	check("no autonomous seat", dispatch({ sale, peace }), "sell:3,peace:1")
@@ -331,8 +336,31 @@ do
 	check("session circuit breaker", dispatch({ sale, peace }), "sell:3,peace:1")
 	trade.disabled = nil
 	check("a leading peace goes out only once", dispatch({ peace, sale }), "peace:1,sell:3")
-	check("a friendship request retains its position", dispatch({ order("friendship", 2), sale, peace }),
-		"friendship:2,sell:3,peace:1")
+	check("a friendship cannot occupy the peace screen", dispatch({ friend, sale, peace }),
+		"peace:1,friendship:2,sell:3")
+	check("a delegation usually runs with the unit orders", dispatch({ sale, concert(), visit, friend }),
+		"delegation:4,sell:3,friendship:2")
+	check("peace gets the screen before a delegation", dispatch({ visit, peace }),
+		"peace:1,delegation:4")
+	check("even a later delegation used to run ahead of the peace", dispatch({ peace, visit }),
+		"peace:1,delegation:4")
+	check("independent visits and sales keep their order behind peace",
+		dispatch({ friend, sale, visit, concert(), peace, order("peace", 3) }),
+		"peace:1,delegation:4,friendship:2,sell:3,peace:3")
+	check("a concert still plays before all the asks", table.concat(SEQ, ","),
+		"TOURISM_BOMB:true,ask:peace,ask:delegation,ask:friendship,ask:sell,ask:peace")
+	check("never move a visit to the same rival", dispatch({ order("delegation", 1), peace }),
+		"delegation:1,peace:1")
+	check("a same-rival visit protects the earlier visits too", dispatch({ visit, order("delegation", 1), peace }),
+		"delegation:4,delegation:1,peace:1")
+	check("a same-rival visit preserves the existing priority over sales",
+		dispatch({ sale, order("delegation", 1), peace }), "delegation:1,peace:1,sell:3")
+	check("a later same-rival visit is still in the earlier pass", dispatch({ friend, peace, order("delegation", 1) }),
+		"delegation:1,friendship:2,peace:1")
+	check("never pass a friendship with the same rival", dispatch({ order("friendship", 1), peace }),
+		"friendship:1,peace:1")
+	check("do not split a reply from a prior visit", dispatch({ friend, visit, order("deal", 3), peace }),
+		"delegation:4,friendship:2,deal:3,peace:1")
 end
 
 -- 3. A later frame of the same turn finds that session still opening: the

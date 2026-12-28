@@ -45,12 +45,16 @@ pub(super) struct Before {
     suzerains: BTreeMap<usize, Option<usize>>,
     /// Orders given so far, to tell this turn's from the rest.
     orders: usize,
-    stockpile: BTreeMap<Name, f64>,
+    /// The strategic resources every player holds, and the cap of each.
+    stockpiles: Vec<(BTreeMap<Name, f64>, f64)>,
+    /// What each city's queue has taken out of a stockpile, by order.
+    committed: BTreeMap<(u32, String), f64>,
     techs: NameSet,
     civics: NameSet,
     /// Specialty Districts in each of the player's cities.
     specialty: BTreeMap<u32, usize>,
     routes: i64,
+    capacity: i64,
     pub(super) spies: usize,
     accidents: i64,
 }
@@ -78,6 +82,11 @@ fn enemies(g: &Game, pid: usize) -> BTreeSet<usize> {
 }
 
 impl Before {
+    /// Whose a unit was before this turn, and where it stood.
+    pub(super) fn unit(&self, id: u32) -> Option<(usize, Pos)> {
+        self.units.get(&id).map(|unit| (unit.owner, unit.pos))
+    }
+
     pub(super) fn read(g: &Game, pid: usize) -> Self {
         Before {
             pid,
@@ -117,7 +126,13 @@ impl Before {
                 .collect(),
             suzerains: suzerains(g),
             orders: g.log.len(),
-            stockpile: g.players[pid].strategic_resources.clone(),
+            stockpiles: (g.players.iter())
+                .map(|player| {
+                    let cap = g.strategic_stockpile_capacity(player.id);
+                    (player.strategic_resources.clone(), cap)
+                })
+                .collect(),
+            committed: committed(g),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
             specialty: g
@@ -126,6 +141,7 @@ impl Before {
                 .map(|id| (id, g.city_specialty_district_count(&g.cities[&id])))
                 .collect(),
             routes: g.active_routes(pid),
+            capacity: g.trade_capacity(pid),
             spies: g.spy_agents(pid),
             accidents: accidents(g),
         }
@@ -174,6 +190,12 @@ impl Reported {
     }
 }
 
+/// Whether the player has the wonder in one of its cities.
+fn holds(g: &Game, pid: usize, wonder: &str) -> bool {
+    let mut own = g.cities.values().filter(|city| city.owner == pid);
+    own.any(|city| city.wonders.keys().any(|built| built.as_str() == wonder))
+}
+
 fn is_religious(g: &Game, kind: Name) -> bool {
     g.rules.units[kind].class == "religious"
 }
@@ -203,6 +225,9 @@ pub(super) fn audit_player_turn(
             && !g.is_at_war(pid, other)
             && g.players[other].alive
     };
+    // The next player's upkeep closed this call. It touches that player's own
+    // units, and Gran Colombia's Ribas, retired there, those of its enemies.
+    let upkeep_could = |owner: usize| owner == next || g.is_at_war(next, owner);
 
     for (id, was) in &before.units {
         // Theological combat is legal at peace.
@@ -226,14 +251,15 @@ pub(super) fn audit_player_turn(
                     );
                 }
             }
-            Some(unit) if unit.hp < was.hp && !world_ran && was.owner != next => found.violation(
-                "a unit was hurt at peace",
-                format!(
-                    "t{turn} {civ}: {} {id} of {victim} went from {} to {} HP",
-                    was.kind, was.hp, unit.hp
+            Some(unit) if unit.hp < was.hp && !world_ran && !upkeep_could(was.owner) => found
+                .violation(
+                    "a unit was hurt at peace",
+                    format!(
+                        "t{turn} {civ}: {} {id} of {victim} went from {} to {} HP",
+                        was.kind, was.hp, unit.hp
+                    ),
                 ),
-            ),
-            None if !world_ran && was.owner != next => found.violation(
+            None if !world_ran && !upkeep_could(was.owner) => found.violation(
                 "a unit was lost at peace",
                 format!(
                     "t{turn} {civ}: {} {id} of {victim} at {:?}",
@@ -305,14 +331,16 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
         let Some(host) = owner_at(unit.pos) else {
             continue;
         };
-        // Religious units, Traders and Rock Bands cross any border, and a melee
-        // attacker follows its victim in: a live Horseman did on turn 112 of
+        // Religious units, Traders and Rock Bands cross any border, Archaeologists
+        // with the Terracotta Army behind them, and a melee attacker follows its
+        // victim in: a live Horseman did on turn 112 of
         // civvis-t12-20261222T080057Z. It is the one clean case in 600 logs.
         if host == pid
             || owner_at(was.pos) == Some(host)
             || is_religious(g, unit.kind)
             || unit.kind == "trader"
             || unit.kind == "rock_band"
+            || (unit.kind == "archaeologist" && holds(g, pid, "terracotta_army"))
             || before.wars.contains(&host)
             || g.is_at_war(pid, host)
             || before.open.contains(&host)
@@ -343,7 +371,8 @@ fn audit_growth(g: &Game, before: &Before, found: &mut Findings) {
     let pid = before.pid;
     let civ = &g.players[pid].civ;
     let routes = g.active_routes(pid);
-    let capacity = g.trade_capacity(pid);
+    // Reyna takes her routes along when she moves on, after the Trader has set out.
+    let capacity = g.trade_capacity(pid).max(before.capacity);
     if routes > before.routes && routes > capacity {
         found.violation(
             "a Trade Route started above capacity",
@@ -374,6 +403,14 @@ fn audit_growth(g: &Game, before: &Before, found: &mut Findings) {
     }
 }
 
+fn committed(g: &Game) -> BTreeMap<(u32, String), f64> {
+    let orders = g.cities.values().flat_map(|city| {
+        let taken = city.strategic_resource_commitments.iter();
+        taken.map(|(order, amount)| ((city.id, order.clone()), *amount))
+    });
+    orders.collect()
+}
+
 /// What the player holds at the end of its turn.
 fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mut Findings) {
     let (pid, turn) = (before.pid, before.turn);
@@ -397,20 +434,40 @@ fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mu
             );
         }
     }
-    if !player.is_minor {
-        let cap = g.strategic_stockpile_capacity(pid);
-        for (resource, held) in &player.strategic_resources {
-            // Losing an Encampment lowers the cap under what is already held.
-            let had = before.stockpile.get(resource).copied().unwrap_or(0.0);
-            if *held < -1e-6 || (*held > cap + 1e-6 && *held > had + 1e-6) {
+    // Deals, villages and refunds can overfill a stockpile until the next
+    // income. A victory can end play before that income runs (20261228041).
+    // A lost Encampment can also lower the cap just after income, and a unit
+    // that grew obsolete in the queue gives its resource back after it.
+    let next = &g.players[g.current];
+    if next.is_major() {
+        let now = committed(g);
+        let left = |order| now.get(order).copied().unwrap_or(0.0);
+        let mut returned = 0.0;
+        for (order, taken) in &before.committed {
+            if g.cities.get(&order.0).is_some_and(|c| c.owner == next.id) {
+                returned += (taken - left(order)).max(0.0);
+            }
+        }
+        let (stock, cap) = &before.stockpiles[next.id];
+        let cap = cap.max(g.strategic_stockpile_capacity(next.id));
+        for (resource, held) in &next.strategic_resources {
+            let had = stock.get(resource);
+            let had = had.copied().unwrap_or(0.0);
+            let most = cap + returned + 1e-6;
+            if *held < -1e-6 || (!g.is_finished() && held.min(had) > most) {
                 reported.violation(
                     found,
                     "strategic stockpile out of range",
-                    format!("{pid} {resource}"),
-                    format!("t{turn} {civ}: {held} {resource}, capacity {cap}, had {had}"),
+                    format!("{} {resource}", next.id),
+                    format!(
+                        "t{turn} {}: {held} {resource}, capacity {cap}, had {had}",
+                        next.civ
+                    ),
                 );
             }
         }
+    }
+    if !player.is_minor {
         let slots = g.gov_slots(pid);
         let room = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
         if player.policies.len() as i64 > room {
@@ -567,9 +624,17 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                         })
                     };
                     let formed = !stood(a, one) || !stood(b, two);
+                    // Civilians stay in a city that changes hands, whoever's they are
+                    // (docs/FIDELITY.md), and the conqueror walks in.
+                    let civilian = |unit: &Unit| g.rules.units[unit.kind].class == "civilian";
+                    let taken = (civilian(one) || civilian(two))
+                        && (g.city_at(pos)).is_some_and(|city| {
+                            let was = before.cities.get(&city);
+                            was.is_some_and(|was| was.0 != g.cities[&city].owner)
+                        });
                     (
                         "two players' units share a tile",
-                        !trader && !faith && formed,
+                        !trader && !faith && formed && !taken,
                     )
                 };
                 let layered = one.owner != two.owner || g.units_share_stacking_layer(*a, *b);
@@ -743,7 +808,9 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
 
 #[cfg(test)]
 mod tests {
-    use civvis::game::{Action, Game, GameOptions};
+    use std::sync::Arc;
+
+    use civvis::game::{Action, Game, GameOptions, TradeRoute};
 
     use super::{audit_player_turn, Before, Findings, Reported};
 
@@ -764,6 +831,30 @@ mod tests {
     fn a_quiet_turn_breaks_no_rule() {
         let (g, _) = board();
         assert!(violations(&g, &Before::read(&g, 0)).is_empty());
+    }
+
+    #[test]
+    fn a_route_may_fill_a_place_that_is_lost_later_in_the_turn() {
+        let fault = "a Trade Route started above capacity".to_string();
+        for (first, last, over) in [(1, 1, false), (1, 0, false), (0, 1, false), (0, 0, true)] {
+            let (mut g, _) = board();
+            let settler = (g.player_unit_ids(0).into_iter())
+                .find(|id| g.units[id].kind == "settler")
+                .expect("a Settler to begin with");
+            g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+            let city = g.player_city_ids(0)[0];
+            g.observed_trade_capacity = Arc::new([(0, first)].into());
+            let before = Before::read(&g, 0);
+            g.routes.push(TradeRoute {
+                origin: city,
+                dest: city,
+                owner: 0,
+                ends: 99,
+            });
+            g.observed_trade_capacity = Arc::new([(0, last)].into());
+            let found = violations(&g, &before).contains(&fault);
+            assert_eq!(found, over, "{first} places, then {last}");
+        }
     }
 
     #[test]
@@ -790,6 +881,29 @@ mod tests {
     }
 
     #[test]
+    fn a_builder_stays_in_a_city_that_changes_hands() {
+        let shared = "two players' units share a tile".to_string();
+        let (mut g, theirs) = board();
+        let ours = g.player_unit_ids(0)[1];
+        let pos = g.units[&theirs].pos;
+        g.current = 1;
+        g.apply(1, &Action::FoundCity { unit: theirs }).unwrap();
+        let city = g.player_city_ids(1)[0];
+        let stays = g.player_unit_ids(1)[0];
+        let builder = g.units.get_mut(&stays).unwrap();
+        (builder.kind, builder.pos) = (civvis::name!("builder"), pos);
+        for taken in [false, true] {
+            let mut g = g.clone();
+            let before = Before::read(&g, 0);
+            g.units.get_mut(&ours).unwrap().pos = pos;
+            if taken {
+                g.cities.get_mut(&city).unwrap().owner = 0;
+            }
+            assert_eq!(violations(&g, &before).contains(&shared), !taken);
+        }
+    }
+
+    #[test]
     fn closed_borders_are_crossed_only_by_one_that_sent_envoys() {
         let crossed = "a unit entered closed borders at peace".to_string();
         for sent in [false, true] {
@@ -806,6 +920,101 @@ mod tests {
             let ours = g.player_unit_ids(0)[0];
             g.units.get_mut(&ours).unwrap().pos = inside;
             assert_eq!(violations(&g, &before).contains(&crossed), !sent);
+        }
+    }
+
+    #[test]
+    fn the_income_cuts_a_stockpile_to_its_cap() {
+        let fault = "strategic stockpile out of range".to_string();
+        let iron = civvis::name!("iron");
+        let (mut g, _) = board();
+        let cap = g.strategic_stockpile_capacity(1);
+        for (had, held, wrong) in [
+            (cap, cap + 9.0, false),
+            (cap + 9.0, cap, false),
+            (cap + 9.0, cap + 9.0, true),
+            (0.0, -1.0, true),
+        ] {
+            g.players[1].strategic_resources.insert(iron, had);
+            let before = Before::read(&g, 0);
+            g.players[1].strategic_resources.insert(iron, held);
+            g.current = 1;
+            assert_eq!(violations(&g, &before).contains(&fault), wrong);
+        }
+    }
+
+    /// Two turns running, Line Infantry became Infantry in the queue and gave its
+    /// Niter back after the income (map 20270305042).
+    #[test]
+    fn a_queue_may_give_back_what_it_took_after_the_income() {
+        let fault = "strategic stockpile out of range".to_string();
+        let niter = civvis::name!("niter");
+        let (mut g, theirs) = board();
+        g.current = 1;
+        g.apply(1, &Action::FoundCity { unit: theirs }).unwrap();
+        let city = g.player_city_ids(1)[0];
+        let cap = g.strategic_stockpile_capacity(1);
+        g.players[1].strategic_resources.insert(niter, cap + 20.0);
+        let order = "unit:line_infantry".to_string();
+        let taken = &mut g
+            .cities
+            .get_mut(&city)
+            .unwrap()
+            .strategic_resource_commitments;
+        taken.insert(order.clone(), 10.0);
+        let before = Before::read(&g, 0);
+        for (returned, held, wrong) in
+            [(false, 10.0, true), (true, 10.0, false), (true, 11.0, true)]
+        {
+            let mut g = g.clone();
+            g.players[1].strategic_resources.insert(niter, cap + held);
+            if returned {
+                let city = g.cities.get_mut(&city).unwrap();
+                city.strategic_resource_commitments.remove(&order);
+            }
+            assert_eq!(violations(&g, &before).contains(&fault), wrong);
+        }
+    }
+
+    #[test]
+    fn victory_before_the_next_income_leaves_an_overfull_stockpile_alone() {
+        let (mut g, _) = board();
+        let iron = civvis::name!("iron");
+        let fault = "strategic stockpile out of range".to_string();
+        let excess = g.strategic_stockpile_capacity(0) + 10.0;
+        g.players[0].strategic_resources.insert(iron, excess);
+        let before = Before::read(&g, 0);
+
+        // The last religious conversion ends the game during the player's turn.
+        g.winner = Some(0);
+        g.victory_type = Some("religious".into());
+        assert!(!violations(&g, &before).contains(&fault));
+
+        g.players[0].strategic_resources.insert(iron, -1.0);
+        assert!(violations(&g, &before).contains(&fault));
+    }
+
+    #[test]
+    fn the_terracotta_army_lets_archaeologists_across_closed_borders() {
+        let crossed = "a unit entered closed borders at peace".to_string();
+        for built in [false, true] {
+            let mut g = Game::new_with(GameOptions::new(2, 24, 16, 6_106, 250, 1));
+            let city = g.cities.values().next().expect("a city-state's city");
+            let (minor, inside) = (city.owner, city.pos);
+            g.players[minor].borders_enforced = Some(true);
+            let settler = g.player_unit_ids(0)[0];
+            g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+            let home = g.player_city_ids(0)[0];
+            if built {
+                let home = g.cities.get_mut(&home).unwrap();
+                let army = civvis::name!("terracotta_army");
+                home.wonders.insert(army, home.pos);
+            }
+            let ours = g.player_unit_ids(0)[0];
+            g.units.get_mut(&ours).unwrap().kind = civvis::name!("archaeologist");
+            let before = Before::read(&g, 0);
+            g.units.get_mut(&ours).unwrap().pos = inside;
+            assert_eq!(violations(&g, &before).contains(&crossed), !built);
         }
     }
 
@@ -875,6 +1084,22 @@ mod tests {
         // Player 1 up next: its own upkeep has run and may explain the loss.
         g.current = 1;
         assert!(violations(&g, &before).is_empty());
+    }
+
+    #[test]
+    fn a_wound_may_come_from_the_next_players_war() {
+        for at_war in [false, true] {
+            let mut g = Game::new_with(GameOptions::new(3, 24, 16, 6_106, 250, 0));
+            let theirs = g.player_unit_ids(2)[0];
+            if at_war {
+                g.at_war.insert((1, 2));
+            }
+            let before = Before::read(&g, 0);
+            g.current = 1;
+            g.units.get_mut(&theirs).unwrap().hp -= 30;
+            let found = violations(&g, &before);
+            assert_eq!(found.is_empty(), at_war, "{found:?}");
+        }
     }
 
     #[test]

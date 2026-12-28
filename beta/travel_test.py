@@ -21,7 +21,7 @@ PAGE = "\n".join([
     """
 let state = null, SPEC = false, sel = null; const window = {civvisSeatHandsOff: false}, unitOrders = new Map(), did = [], asked = [];
 const key = pos => pos.join(), whexDist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
-const DIRS = [1, -1], nbrTile = (pos, d) => state.map.tiles.find(t => t.pos[0] === pos[0] + d);
+const besideKeys = pos => [1, -1].map(d => key([pos[0] + d, 0])), TMAP = {has: at => state.map.tiles.some(t => key(t.pos) === at)};
 const drawUbar = () => did.push("bar"), drawTurnLoop = () => did.push("loop"), advanceToNextActionUnit = () => did.push("next unit");
 // The turn's picture counts the units that still wait, so what it finds under orders is part of it.
 const render = st => { state = st; did.push(`picture:${[...unitOrders].map(([id, held]) => id + held.order[0]).join(",")}`); };
@@ -42,11 +42,11 @@ const orderAnswer = async (url, order) => {
     walks.push({unit, no_route});
   }
   const far = Math.max(...before.map.tiles.map(t => t.pos[0]), ...units.filter(u => !u.rival).map(u => u.pos[0] + engine.sees));
-  return {turn: before.turn, units, walks, map: {tiles: Array.from({length: far + 1}, (_, x) => ({pos: [x, 0], terrain: "plains"}))}};
+  return {turn: before.turn, units, walks, error: engine.error || null, map: {tiles: Array.from({length: far + 1}, (_, x) => ({pos: [x, 0], terrain: "plains"}))}};
 };
 """,
     between(APP, "function unitTravelOrder(unit) {", "function nextAction() {"),
-    between(APP, "function exploreFrontier(from) {", "// ---- screens."),
+    between(APP, "function exploreFrontier(unit,", "// ---- screens."),
     """
 const unit = (id, x, moves_left = 2) => ({id, pos: [x, 0], moves_left, hp: 100});
 const world = (units, tiles = 30) => ({turn: 7, units, map: {tiles: Array.from({length: tiles}, (_, x) => ({pos: [x, 0], terrain: "plains"}))}});
@@ -55,6 +55,9 @@ const turn = () => { state = {...state, turn: state.turn + 1, units: state.units
 const orders = () => [...unitOrders].map(([id, held]) => [id, held.order]);
 const places = () => Object.fromEntries(state.units.map(u => [u.id, u.pos[0]]));
 const say = what => console.log(JSON.stringify(what));
+TMAP.get = at => state.map.tiles.find(t => key(t.pos) === at);
+// Tiles this unit cannot stand on; what the page says at the press.
+const barred = new Set(), said = [], canGoOn = (unit, tile) => !barred.has(tile.pos[0]), cannotGoWords = unit => `no way for ${unit.id}`, sayAtPress = words => said.push(words);
 """])
 
 
@@ -136,6 +139,23 @@ class TravelTest(unittest.TestCase):
           say([asked, did, unitTravelOrder({id: 1}), places()]);""")
         self.assertEqual(out, [[{"url": "/travel", "orders": [{"unit": 1, "to": [12, 0]}]}], ["bar", "loop", "asked", "picture:2g,1g"],
                                {"order": "goto", "to": [12, 0], "turn": 7, "stalled": 0}, {"1": 2, "2": 5}])
+
+    def test_a_journey_that_cannot_start_says_why(self):
+        out = run("""state = world([unit(1, 0), unit(2, 5), unit(3, 9)]); engine.walled.add(1); engine.blocked.add(2);
+          for (const id of [1, 2, 3]) await orderTravel(id, [25, 0]); say([said, orders()]);""")
+        # 1 has no way there, 2 is short of Movement for the first step and waits, 3 walks and needs no word.
+        self.assertEqual(out, [["no way for 1", "Too little Movement left: it goes next turn"], [[2, "goto"], [3, "goto"]]])
+
+    def test_a_walk_that_runs_out_of_movement_is_not_shown_as_a_failure(self):
+        out = run("""state = world([unit(1, 0), unit(2, 5)]); travel(1, 12); unitOrders.set(2, {order: "explore", turn: 6, hp: 100});
+          engine.error = "unreachable"; await walkTravellers([1]); const walked = state.error; await resumeExplore(2); say([walked, state.error, places()]);""")
+        self.assertEqual(out, [None, None, {"1": 2, "2": 3}])
+
+    def test_explore_aims_at_the_nearest_edge_the_unit_can_reach(self):
+        out = run("""state = world([unit(1, 3)], 10); unitOrders.set(1, {order: "explore", turn: 6, hp: 100}); barred.add(1);
+          await resumeAllTravel(); say(asked.map(a => a.orders));""")
+        # Tile 0 is nearer, and tile 1 on the way to it is a mountain.
+        self.assertEqual(out, [[{"unit": 1, "to": [9, 0]}]])
 
     def test_no_step_is_asked_for_on_its_own(self):
         walks = between(APP, "function unitTravelOrder(unit) {", "function nextAction() {") + between(APP, "async function resumeExplore(", "function exploreHere() {")

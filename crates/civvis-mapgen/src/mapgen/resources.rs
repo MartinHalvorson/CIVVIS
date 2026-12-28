@@ -38,7 +38,7 @@ use super::rows::Rows;
 use crate::name::Name;
 use crate::rng::Rng;
 use crate::rules::Rules;
-use crate::setup::{MapScript, MapSize, CIV6_MAP_SIZES};
+use crate::setup::{MapScript, MapSize, StartPosition, CIV6_MAP_SIZES};
 use crate::shared_sort::SharedSort;
 use crate::world::WorldMap;
 use crate::Pos;
@@ -117,12 +117,39 @@ pub(super) fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -
         return false;
     }
     let spec = &rules.resources[&resource];
+    // A lake is Coast to the shipped rules.
+    let in_a_lake = tile.terrain == "lake";
+    if in_a_lake && resource == NOT_IN_A_LAKE {
+        return false;
+    }
     let listed = match &tile.feature {
         Some(feature) => !rules.features[feature].natural_wonder && spec.feature.contains(feature),
-        None => spec.terrain.contains(&tile.terrain),
+        None if in_a_lake => spec.terrain.contains(&crate::name!("coast")),
+        None => spec.on_bare_ground(tile.terrain, tile.hills),
     };
-    listed && spec.hills.is_none_or(|hills| hills == tile.hills)
+    if !listed || spec.hills.is_some_and(|hills| hills != tile.hills) {
+        return false;
+    }
+    let mut beside = wm
+        .neighbors(pos)
+        .into_iter()
+        .filter_map(|plot| wm.get(plot));
+    // Resources.AdjacentToLand includes Penguins in the Expanded roster.
+    let mut land = !matches!(resource.as_str(), "amber" | "p0k_penguins") || !rules.is_water(tile);
+    let kept_off = beside.any(|other| {
+        land |= !rules.is_water(other);
+        other
+            .feature
+            .is_some_and(|feature| feature == KEEPS_RESOURCES_OFF)
+    });
+    land && !kept_off
 }
+
+/// The one sea resource `Resources.LakeEligible` keeps out of a lake.
+const NOT_IN_A_LAKE: &str = "whales";
+
+/// The one feature with `Features.NoResource`: nothing grows beside it.
+const KEEPS_RESOURCES_OFF: &str = "torres_del_paine";
 
 /// The bonus resources tagged `CLASS_PRODUCTION` in `TypeTags`. Copper pays
 /// Gold, and carries the tag all the same.
@@ -181,6 +208,9 @@ struct Generator<'a> {
     rows: Rows,
     rng: &'a mut Rng,
     arguments: Arguments,
+    sea_size: usize,
+    /// The Start Position setting, which the script calls its start config.
+    start_position: StartPosition,
     /// Every tile in plot-index order.
     by_rows: Vec<Pos>,
     /// Every tile column by column, the order the sea and bonus passes scan.
@@ -200,6 +230,7 @@ pub(super) fn place_resources(
     wm: &mut WorldMap,
     rules: &Rules,
     script: MapScript,
+    start_position: StartPosition,
     rows: Rows,
     rng: &mut Rng,
 ) {
@@ -207,6 +238,7 @@ pub(super) fn place_resources(
     let by_columns = rows.west_to_east(wm);
     let ice = crate::name!("ice");
     let coast = crate::name!("coast");
+    let lake = crate::name!("lake");
     let n = wm.tiles.len();
     let mut beside_ice_bits = crate::world::TileBits::with_capacity(n);
     let adj_resources = if let Some(adj) = wm.cached_neighbor_indices() {
@@ -245,12 +277,22 @@ pub(super) fn place_resources(
         if let Some(continent) = tile.continent {
             continents_map.entry(continent).or_default().push(pos);
         }
-        if tile.terrain == coast && !beside_ice_bits.contains(idx) {
+        // The script counts a lake with the rest: it is Coast there.
+        if (tile.terrain == coast || tile.terrain == lake) && !beside_ice_bits.contains(idx) {
             open_coast_count += 1;
         }
     }
     let cached_continents: Vec<Vec<Pos>> = continents_map.into_values().collect();
+    let sea_size = if script == MapScript::RichRiverlands {
+        script
+            .size_for_grid(wm.width, wm.height)
+            .and_then(|size| CIV6_MAP_SIZES.iter().position(|row| row.id == size.id))
+            .map_or_else(|| size_rank(wm), |n| n.min(5))
+    } else {
+        size_rank(wm)
+    };
     let mut generator = Generator {
+        sea_size,
         by_rows,
         by_columns,
         beside_ice_bits,
@@ -262,6 +304,7 @@ pub(super) fn place_resources(
         rows,
         rng,
         arguments: arguments(script),
+        start_position,
     };
     generator.land_luxuries();
     generator.sea_luxuries();
@@ -385,9 +428,11 @@ impl Generator<'_> {
         let mut types = self.shuffled(&self.types("luxury", false));
         for plots in self.continents() {
             // `__ValidLuxuryPlots`. A script that asks for no sea luxuries
-            // is a land-heavy map, and halves the count to match the rest.
+            // is a land-heavy map, and halves the count to match the rest,
+            // unless the starts are Legendary.
             let mut size = plots.len() as f64;
-            if self.arguments.water_luxuries == 1 {
+            if self.arguments.water_luxuries == 1 && self.start_position != StartPosition::Legendary
+            {
                 size /= 2.0;
             }
             let each =
@@ -435,7 +480,7 @@ impl Generator<'_> {
     /// `__GetWaterLuxuryResources`.
     fn sea_luxuries(&mut self) {
         let mut types = self.shuffled(&self.types("luxury", true));
-        let kinds = SEA_LUXURIES[self.arguments.water_luxuries - 1][size_rank(self.wm)];
+        let kinds = SEA_LUXURIES[self.arguments.water_luxuries - 1][self.sea_size];
         if kinds == 0 {
             return;
         }
@@ -664,3 +709,6 @@ impl Generator<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

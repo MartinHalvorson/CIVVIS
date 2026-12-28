@@ -9,15 +9,19 @@
 //!   Eureka and Inspiration for the first post in each civilization.
 //! - **Eleanor** of either civilization, `TRAIT_LEADER_ELEANOR_LOYALTY`: each
 //!   Great Work of hers takes 1 Loyalty a turn from every foreign city within
-//!   nine tiles, and a city that falls to her pressure is hers at once, never a
+//!   ten tiles, and a city that falls to her pressure is hers at once, never a
 //!   Free City.
 //! - **Lautaro**, `TRAIT_LEADER_LAUTARO_ABILITY`: a kill inside an enemy city's
 //!   borders takes 20 Loyalty from it, 40 if its owner is in a Golden Age.
+//!   BBG takes 15 and 30 respectively.
 //! - **Mvemba a Nzinga**, `TRAIT_LEADER_RELIGIOUS_CONVERT`: an Apostle of the
 //!   city's religion with each M'banza and Theater Square. He builds no Holy
 //!   Site and attracts no Great Prophet (`ExcludedDistricts`,
-//!   `ExcludedGreatPersonClasses`).
+//!   `ExcludedGreatPersonClasses`). His share in the beliefs of his cities'
+//!   religion is in `game/borrowed_beliefs.rs`.
 //! - **The Maori**, `TRAIT_CIVILIZATION_MAORI_MANA`: no Great Writer.
+//! - **Teddy Roosevelt (Rough Rider)**, `ROOSEVELT_COROLLARY`: an Envoy counts
+//!   twice at a city-state that a Trade Route joins to one of his cities.
 //! - **Cyrus**, `TRAIT_ADDITIONAL_MARTIAL_LAW`: a garrison in an occupied city
 //!   is worth 5 Loyalty more.
 //!
@@ -26,12 +30,13 @@
 
 use super::*;
 
-/// `IDENTITY_NEARBY_GREATWORKS`, and the reach its text gives.
+/// `IDENTITY_NEARBY_GREATWORKS`, and `CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF`:
+/// the text says nine tiles, but the tenth counts, as it does for a Governor.
 const COURT_LOYALTY_PER_WORK: f64 = 1.0;
-const COURT_RADIUS: i32 = 9;
+const COURT_RADIUS: i32 = 10;
 /// `TRAIT_DIMINISH_LOYALTY_IN_ENEMY_CITY`: `Amount`, `AdditionalGoldenAge`.
 const KILL_LOYALTY: f64 = 20.0;
-const KILL_LOYALTY_GOLDEN_AGE: f64 = 20.0;
+const BBG_KILL_LOYALTY: f64 = 15.0;
 /// `TRAIT_ADDITIONAL_MARTIAL_LAW`.
 const EXTRA_MARTIAL_LAW: f64 = 5.0;
 
@@ -68,6 +73,25 @@ impl Game {
         }
     }
 
+    /// `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_TRADE_ROUTE_TO`: how much more an
+    /// Envoy of `pid`'s counts at `minor`. The game takes a route from the
+    /// city-state as well as one to it.
+    pub(super) fn corollary_envoys(&self, pid: usize, minor: usize) -> i64 {
+        let leader = self.observed_leader_types.get(&pid);
+        if leader.is_none_or(|leader| leader != "LEADER_T_ROOSEVELT_ROUGHRIDER") {
+            return 0;
+        }
+        i64::from(self.trades_with_minor(pid, minor))
+    }
+
+    pub(in crate::game) fn trades_with_minor(&self, pid: usize, minor: usize) -> bool {
+        let joins = |route: &TradeRoute| {
+            let to = self.cities.owner_of(route.dest);
+            to == Some(minor) && route.owner == pid || to == Some(pid) && route.owner == minor
+        };
+        self.routes.iter().any(joins)
+    }
+
     /// `TRAIT_TRADING_POST_DIPLO_VISIBILITY`: what a post in one of `target`'s
     /// cities shows `source`, which outlasts the route.
     pub(super) fn trading_post_visibility(&self, source: usize, target: usize) -> f64 {
@@ -85,16 +109,27 @@ impl Game {
     /// Every city of an Eleanor's that weighs on `pid`'s cities, with what it
     /// takes a turn.
     pub(super) fn courts_against(&self, pid: usize) -> Vec<(Pos, f64)> {
+        (0..self.players.len())
+            .flat_map(|holder| self.courts_of(holder, pid))
+            .collect()
+    }
+
+    /// The same of one civilization's, which is none unless it is an Eleanor
+    /// that has met `pid`.
+    pub(super) fn courts_of(&self, holder: usize, pid: usize) -> Vec<(Pos, f64)> {
+        if holder == pid
+            || !self.holds_court(holder)
+            || !self.players[holder].alive
+            || self.shuts_out_pressure(pid, holder)
+            || self.known_strangers(holder, pid)
+        {
+            return Vec::new();
+        }
         let mut courts = Vec::new();
-        for player in &self.players {
-            if player.id == pid || !player.alive || !self.holds_court(player.id) {
-                continue;
-            }
-            for (cid, works) in self.housed_great_works(player.id).iter() {
-                let works: usize = works.values().sum();
-                if let Some(city) = self.cities.get(cid).filter(|_| works > 0) {
-                    courts.push((city.pos, works as f64 * COURT_LOYALTY_PER_WORK));
-                }
+        for (cid, works) in self.housed_great_works(holder).iter() {
+            let works: usize = works.values().sum();
+            if let Some(city) = self.cities.get(cid).filter(|_| works > 0) {
+                courts.push((city.pos, works as f64 * COURT_LOYALTY_PER_WORK));
             }
         }
         courts
@@ -146,13 +181,19 @@ impl Game {
             return;
         }
         let golden = matches!(self.players[owner].age.as_str(), "golden" | "heroic");
-        let taken = KILL_LOYALTY + if golden { KILL_LOYALTY_GOLDEN_AGE } else { 0.0 };
+        // Amount and AdditionalGoldenAge are equal in both data sets.
+        let loss = if self.base_ruleset.uses_bbg() {
+            BBG_KILL_LOYALTY
+        } else {
+            KILL_LOYALTY
+        };
+        let taken = if golden { 2.0 * loss } else { loss };
         let city = self.cities.get_mut(&cid).unwrap();
         city.loyalty = (city.loyalty - taken).max(0.0);
     }
 
     /// A Kongo not seen to be Nzinga Mbande's is Mvemba a Nzinga's.
-    fn seats_mvemba(&self, pid: usize) -> bool {
+    pub(super) fn seats_mvemba(&self, pid: usize) -> bool {
         self.owns_civ_unique(pid, "Kongo")
             && self
                 .observed_leader_types

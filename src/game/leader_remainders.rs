@@ -3,11 +3,11 @@
 //!
 //! - **Tamar** and **Gorgo**: half a dead unit's Combat Strength as Faith and
 //!   as Culture, when a unit of theirs kills it. The league pays Tamar all of it,
-//!   and Alexander 40% as Science.
+//!   and Alexander 40% as Science. Tamar also earns Faith from her Envoys.
 //! - **Matthias Corvinus**: two Envoys with a city-state whose military he
 //!   levies, and a quarter of the bill to upgrade what he levied.
 //! - **Philip II**: an Inquisitor has one more charge and leaves nothing of
-//!   the other religions.
+//!   the other religions. The league also discounts his Missionaries.
 //! - **Suleiman**: a Janissary costs the city that trains it a citizen.
 //! - **Kupe**: Sailing and Shipbuilding from the start, and a unit on a Pā
 //!   heals after acting.
@@ -54,7 +54,15 @@ impl Game {
             abilities.bbg_science_on_kills,
         );
         if self.played_by(pid, "Georgia", "LEADER_TAMAR", true) {
-            self.players[pid].faith += self.one_time_yield(strength * faith_pct / 100.0);
+            let catalog_faith = self.civ_effect(pid, "faith_on_kill_strength_pct");
+            let effective_faith_pct = if (faith_pct - 50.0).abs() > f64::EPSILON {
+                faith_pct
+            } else if catalog_faith > 0.0 {
+                catalog_faith
+            } else {
+                faith_pct
+            };
+            self.players[pid].faith += self.one_time_yield(strength * effective_faith_pct / 100.0);
         } else if self.played_by(pid, "Greece", "LEADER_GORGO", false) {
             self.players[pid].civic_overflow +=
                 self.one_time_yield(strength * CULTURE_KILL_PCT / 100.0);
@@ -68,17 +76,19 @@ impl Game {
         self.played_by(pid, "Hungary", "LEADER_MATTHIAS_CORVINUS", true)
     }
 
+    /// BBG_GEORGIA_FAITH_PER_ENVOY is independent of the city-state's religion.
+    pub(super) fn earns_envoy_faith(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg() && self.played_by(pid, "Georgia", "LEADER_TAMAR", true)
+    }
+
     /// The Envoys a levy brings. Like every Envoy that is not sent by hand,
     /// they claim no tile.
     pub(super) fn raven_king_envoys(&mut self, pid: usize, minor: usize) {
         if !self.led_by_the_raven_king(pid) {
             return;
         }
-        let brought = self.rules.abilities.levy_military_two_free_envoys as i64;
-        let envoys = &mut self.players[pid].envoys;
-        match envoys.iter_mut().find(|(at, _)| *at == minor) {
-            Some((_, sent)) => *sent += brought,
-            None => envoys.push((minor, brought)),
+        for _ in 0..self.rules.abilities.levy_military_two_free_envoys as usize {
+            self.envoy_arrives(pid, minor);
         }
     }
 
@@ -93,6 +103,19 @@ impl Game {
 
     fn led_by_philip(&self, pid: usize) -> bool {
         self.played_by(pid, "Spain", "LEADER_PHILIP_II", true)
+    }
+
+    /// BBG gives El Escorial the same Missionary modifier as Holy Order,
+    /// directly on Philip. A religion he adopts cannot give him Holy Order.
+    pub(super) fn philip_missionary_discount(&self, pid: usize) -> f64 {
+        if self.base_ruleset.uses_bbg() && self.led_by_philip(pid) {
+            self.belief_effect(
+                crate::name!("holy_order"),
+                crate::name!("religious_unit_faith_discount_pct"),
+            )
+        } else {
+            0.0
+        }
     }
 
     /// Charges an Inquisitor of `pid` has beyond its own.
@@ -121,10 +144,19 @@ impl Game {
         }
     }
 
+    /// Premier practice uses Kupe's land opening. The separate BBG profile
+    /// still deals his party an Ocean start, so it needs the voyage rules.
+    #[inline]
+    pub(crate) fn kupe_opens_on_land(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.players[pid].civ == "Maori"
+            && !crate::mapgen::starts_at_sea(&self.rules, "Maori")
+    }
+
     /// Mana's head start, once the start era has dealt its technologies.
     pub(super) fn maori_know_the_sea(&mut self) {
         for pid in 0..self.players.len() {
-            if self.has_ability(pid, "mana") {
+            if self.has_ability(pid, "mana") && !self.kupe_opens_on_land(pid) {
                 self.players[pid]
                     .techs
                     .extend([crate::name!("sailing"), crate::name!("shipbuilding")]);
@@ -155,7 +187,7 @@ impl Game {
 
     /// The site of the Wonder `cid` is building now, if a Builder of `pid` can
     /// spend a charge on it.
-    pub(crate) fn first_emperor_site(&self, pid: usize, cid: u32) -> Option<Pos> {
+    pub fn first_emperor_site(&self, pid: usize, cid: u32) -> Option<Pos> {
         if !self.led_by_the_first_emperor(pid) {
             return None;
         }
@@ -163,6 +195,17 @@ impl Game {
         let Some(Item::Wonder { wonder, pos }) = city.queue.first() else {
             return None;
         };
+        // A mirror can know the queue without knowing the foundation. Its
+        // City Center placeholder cannot take a charge. Also require the
+        // observed Qin persona before directing a live Builder to the site.
+        if pid == crate::game::MIRRORED_SEAT
+            && !self.host_observed.is_empty()
+            && (self.observed_leader_types.get(&pid).map(String::as_str) != Some("LEADER_QIN")
+                || *pos == city.pos
+                || !self.host_observed.contains(pos))
+        {
+            return None;
+        }
         (self.map.get(*pos)?.owner_city == Some(cid)
             && self.wonder_era(wonder) <= FIRST_EMPEROR_LAST_ERA)
             .then_some(*pos)

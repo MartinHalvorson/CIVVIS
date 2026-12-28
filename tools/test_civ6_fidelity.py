@@ -59,9 +59,54 @@ class EveryUnitColumnHasAnAnswer(unittest.TestCase):
         self.assertEqual((toa["tech"], toa["requires_resource"], toa["resource_cost"]), ("construction", "", 0))
         self.assertEqual((swordsman["requires_resource"], swordsman["resource_cost"]), ("iron", 20))
 
+    def test_a_unit_needs_the_building_and_not_its_unique_kinds(self):
+        """Temples, Stave Churches and Prasats each have a row, and so has a wonder."""
+        projected = civ6_fidelity.project_units(database_with({
+            "Units": [
+                {"UnitType": "UNIT_WARRIOR_MONK"}, {"UnitType": "UNIT_ENGINEER"},
+                {"UnitType": "UNIT_ARCHAEOLOGIST"}, {"UnitType": "UNIT_WARRIOR"},
+            ],
+            "Buildings": [{"BuildingType": "BUILDING_KOTOKU_IN", "IsWonder": "1"}],
+            "BuildingReplaces": [
+                {
+                    "CivUniqueBuildingType": "BUILDING_STAVE_CHURCH",
+                    "ReplacesBuildingType": "BUILDING_TEMPLE",
+                },
+            ],
+            "Unit_BuildingPrereqs": [
+                {"Unit": f"UNIT_{unit}", "PrereqBuilding": f"BUILDING_{building}"}
+                for unit, building in (
+                    ("WARRIOR_MONK", "TEMPLE"), ("WARRIOR_MONK", "STAVE_CHURCH"),
+                    ("WARRIOR_MONK", "KOTOKU_IN"), ("ENGINEER", "STABLE"),
+                    ("ENGINEER", "BARRACKS"), ("ARCHAEOLOGIST", "MUSEUM_ARTIFACT"),
+                )
+            ],
+        }))
+        self.assertEqual(
+            {name: entry["requires_building"] for name, entry in projected.items()},
+            {
+                "warrior_monk": "temple", "engineer": "barracks or stable",
+                "archaeologist": "archaeological_museum", "warrior": None,
+            },
+        )
+
     def test_a_column_nobody_answered_for_is_reported(self):
         rows = [{"UnitType": "UNIT_X", "BrandNewRule": "1"}, {"Cost": "1"}]
         self.assertEqual(civ6_fidelity.unaccounted_unit_columns(rows), ["BrandNewRule"])
+
+    def test_anti_air_combat_is_distinct_from_ground_strength(self):
+        self.assertIn("AntiAirCombat", civ6_fidelity.UNIT_COLUMNS_PROJECTED)
+        self.assertNotIn("AntiAirCombat", civ6_fidelity.UNIT_COLUMNS_NOT_AUDITED)
+        units = civ6_fidelity.project_units(database_with({"Units": [
+            {"UnitType": "UNIT_MOBILE_SAM", "AntiAirCombat": "125"},
+            {"UnitType": "UNIT_GIANT_DEATH_ROBOT", "Combat": "140", "AntiAirCombat": "120"},
+            {"UnitType": "UNIT_WARRIOR", "Combat": "20"},
+        ]}))
+        self.assertEqual(
+            {unit: row["anti_air_strength"] for unit, row in units.items()},
+            {"mobile_sam": 125, "giant_death_robot": 120, "warrior": 0},
+        )
+        self.assertEqual(civ6_fidelity.ours_units()["mobile_sam"]["anti_air_strength"], 100)
 
     def test_the_delivery_column_is_compared(self):
         self.assertIn("WMDCapable", civ6_fidelity.UNIT_COLUMNS_PROJECTED)
@@ -999,6 +1044,10 @@ class RandomEventsAreAudited(unittest.TestCase):
 
     def test_the_random_events_file_is_loaded(self):
         self.assertIsNotNone(civ6_fidelity.FILE_PATTERN.match("Expansion2_RandomEvents.xml"))
+
+    def test_the_world_congress_and_its_modifiers_are_loaded(self):
+        for name in ("Expansion2_Congress.xml", "Expansion2_Modifiers.xml", "Modifiers.xml"):
+            self.assertIsNotNone(civ6_fidelity.FILE_PATTERN.match(name), name)
 
     def test_a_table_that_compared_nothing_is_named(self):
         ours, theirs = {"flood": {"chance": 1}}, {"flood": {"chance": 1}}

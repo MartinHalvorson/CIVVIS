@@ -218,6 +218,8 @@ mod gaesatae_tests;
 #[cfg(test)]
 mod host_preview_tests;
 #[cfg(test)]
+mod league_conditions_tests;
+#[cfg(test)]
 mod promotion_deck_tests;
 #[cfg(test)]
 mod strike_boundary_tests;
@@ -317,6 +319,8 @@ impl Game {
             + self.vs_bonus(unit, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
             + self.ability_against_district(unit)
+            + self.militond_district_strength(unit)
+            + self.gdr_siege_bonus(unit)
             + self.promotion_effect(unit, crate::name!("vs_unit_in_district"))
             + self.promotion_effect(unit, crate::name!("district_melee"))
             - self.enemy_beside_penalty(unit)
@@ -349,7 +353,12 @@ impl Game {
     pub(super) fn unit_max_attacks(&self, uid: u32) -> i32 {
         self.units
             .get(&uid)
-            .map(|unit| 1 + self.promotion_effect(unit, crate::name!("extra_attacks")) as i32)
+            .map(|unit| {
+                let more = crate::name!("extra_attacks");
+                // The Warak'aq is born with it: `ABILITY_EXPERT_MARKSMAN`.
+                let born = self.rules.units[unit.kind].effects.get_name(more);
+                1 + (born.unwrap_or(0.0) + self.promotion_effect(unit, more)) as i32
+            })
             .unwrap_or(1)
     }
 
@@ -393,24 +402,11 @@ impl Game {
         )
     }
 
-    /// The government's Combat Strength, with the two conditions the shipped
-    /// abilities carry. Oligarchy's +4 reaches melee, anti-cavalry, naval
-    /// melee and Warrior Monks. Fascism's is `FASCISM_ATTACK_BUFF`, whose
-    /// `FASCISM_REQUIREMENTS` is a single `REQUIREMENT_PLAYER_IS_ATTACKING` —
-    /// it is an attacking bonus, and paying it on defence made the domination
-    /// government strictly stronger than the one Civ VI ships.
+    /// The government's Combat Strength, wherever the fight is.
     pub(super) fn government_combat_bonus(&self, u: &Unit, attacking: bool) -> f64 {
-        let bonus = self.gov_effects(u.owner).combat_strength;
-        let government = match self.players[u.owner].government.as_deref() {
-            Some("oligarchy") if !Self::oligarchy_applies(&self.rules.units[u.kind]) => 0.0,
-            Some("fascism") if !attacking => 0.0,
-            Some("fascism" | "digital_democracy") if !self.reaches(Reach::Card, u) => 0.0,
-            _ => bonus,
-        };
-        government
-            + self.oligarchic_legacy_strength(u)
+        self.government_strength(u)
             + if attacking {
-                self.fascist_legacy_strength(u)
+                self.government_attack_strength(u)
             } else {
                 0.0
             }
@@ -437,7 +433,15 @@ impl Game {
         self.map
             .get(ground)
             .and_then(|tile| tile.owner_city)
-            .filter(|city| self.cities.owner_of(*city) == Some(owner))
+            .filter(|city| {
+                self.cities.owner_of(*city) == Some(owner)
+                    || (self.base_ruleset.uses_bbg()
+                        && self.established_governor_city(owner, crate::name!("ibrahim"))
+                            == Some(*city))
+                    || self
+                        .emissary_post(owner)
+                        .is_some_and(|post| post.id == *city)
+            })
             .map_or(0.0, |city| {
                 self.governor_effect(owner, city, crate::name!("city_unit_defense"))
             })
@@ -468,10 +472,14 @@ impl Game {
     /// Gathering Storm's ABILITY_THE_RAVEN_KING adjusts the strength of
     /// levied units in all land combat, not just when they attack in melee.
     pub(super) fn levied_unit_combat_strength(&self, u: &Unit) -> f64 {
-        if u.levied_from.is_some() && self.reaches(Reach::Card, u) {
-            self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
+        if u.levied_from.is_none() {
+            return 0.0;
+        }
+        let bonus = self.emissary_levy_strength(u);
+        if self.reaches(Reach::Card, u) {
+            bonus + self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
         } else {
-            0.0
+            bonus
         }
     }
 
@@ -595,21 +603,30 @@ impl Game {
     /// by 4.3, 2.0 and 0.0, and gave a city whose walls stood at 85% nothing
     /// where the host takes a tenth of the roll.
     /// The share of a roll `dmg` a city takes behind walls standing at
-    /// `wall` of `max`: `dmg * (1 - wall / max)`, at least 1. See
+    /// `wall` of `max`: the roll less the part the walls hold back, at least
+    /// `COMBAT_MINIMUM_DAMAGE` (1). The library (`ad4a18`) keeps the walls'
+    /// share in 256ths and cuts what they hold back to a whole number. See
     /// [`Game::city_take_damage`].
     pub fn city_damage_through_walls(dmg: i32, wall: i32, max: i32) -> i32 {
         if wall <= 0 || max <= 0 {
             return dmg;
         }
-        let lost = 1.0 - (wall.min(max) as f64 / max as f64);
-        ((dmg as f64 * lost).round() as i32).max(1)
+        let standing = wall.min(max) * 256 / max;
+        (dmg - dmg * standing / 256).max(1)
+    }
+
+    /// What a roll `dmg` takes off the walls, for the share of it (15%, 50% or
+    /// all) such a blow brings: cut to a whole number, and so nothing for a
+    /// weak enough one.
+    pub fn wall_loss(dmg: i32, share: f64) -> i32 {
+        dmg * (share * 100.0).round() as i32 / 100
     }
 
     pub(super) fn city_take_damage(
         &mut self,
         attacker: usize,
         cid: u32,
-        dmg: i32,
+        (dmg, on_walls): (i32, i32),
         wall_mult: f64,
         bypass_walls: bool,
     ) {
@@ -618,6 +635,7 @@ impl Game {
             (c.wall_hp, self.city_max_wall_hp(c))
         };
         let c = self.cities.get_mut(&cid).unwrap();
+        let last_struck = c.last_attacked;
         c.last_attacked = self.turn;
         let before_hp = c.hp;
         if wall > 0 && max > 0 {
@@ -626,12 +644,20 @@ impl Game {
             } else {
                 Self::city_damage_through_walls(dmg, wall, max)
             };
-            c.wall_hp = (wall - ((dmg as f64 * wall_mult).round() as i32).max(1)).max(0);
-            c.hp -= through.max(1);
+            c.wall_hp = (wall - Self::wall_loss(on_walls, wall_mult)).max(0);
+            c.hp -= through;
         } else {
             c.hp -= dmg;
         }
         let (after_hp, after_wall) = (c.hp, c.wall_hp);
+        self.tally_city_blow(
+            attacker,
+            cid,
+            last_struck,
+            wall > 0 && max > 0,
+            before_hp.max(0) - after_hp.max(0),
+            wall - after_wall,
+        );
         self.chronicle.siege.blows += 1;
         self.chronicle.siege.damage += i64::from(before_hp - after_hp);
         if wall > 0 && after_wall == 0 {
@@ -1375,7 +1401,11 @@ impl Game {
                     mark_attack_word(words, min_word, max_word, index);
                     continue;
                 }
-                if fast_road_land && tile.road > 0 {
+                // An Ancient Road is no road over a river.
+                if fast_road_land
+                    && tile.road > 0
+                    && (origin.river_edges == [false; 6] || cur_road.min(tile.road) >= 2)
+                {
                     let route: f64 = match cur_road.min(tile.road) {
                         5 => 0.25,
                         4 => 0.5,
@@ -1389,7 +1419,7 @@ impl Game {
                 }
                 let step = melee_step.get_or_insert_with(|| self.step_on_tile(unit));
                 let source = *source_opt.get_or_insert_with(|| {
-                    cur_river_check = !no_river_penalty && !source_is_water;
+                    cur_river_check = origin.river_edges != [false; 6] && !source_is_water;
                     cur_is_ggb = origin.wonder == Some(tables.golden_gate_bridge);
                     step(origin)
                 });
@@ -1912,6 +1942,21 @@ impl Game {
         }
     }
 
+    /// Spain's early Fleets and Armadas apply to training, combining and
+    /// deciding whether to move two ships together before they can combine.
+    pub(crate) fn early_naval_formations(&self, pid: usize) -> [bool; 2] {
+        let civics = &self.players[pid].civics;
+        if self.base_ruleset.uses_bbg() && self.owns_civ_unique(pid, "Spain") {
+            return [
+                civics.contains(&crate::name!("mercenaries")),
+                civics.contains(&crate::name!("nationalism")),
+            ];
+        }
+        let early = self.civ_effect(pid, crate::name!("naval_formation_civic_mercantilism")) > 0.0
+            && civics.contains(&crate::name!("mercantilism"));
+        [early; 2]
+    }
+
     /// Whether this player may join units of `domain` as a pair, and as a three. Spain
     /// and Shaka have theirs early, from other civics.
     pub(super) fn formations_unlocked(&self, pid: usize, domain: Option<&str>) -> [bool; 2] {
@@ -1923,11 +1968,8 @@ impl Game {
         match domain {
             Some("air") => [pairs, threes],
             Some("sea") => {
-                let early = early(
-                    crate::name!("naval_formation_civic_mercantilism"),
-                    crate::name!("mercantilism"),
-                );
-                [pairs || early, threes || early]
+                let [fleet, armada] = self.early_naval_formations(pid);
+                [pairs || fleet, threes || armada]
             }
             _ => [
                 pairs
@@ -1955,6 +1997,10 @@ impl Game {
                 self.rules.units[unit.kind].domain.as_deref(),
                 Some("sea" | "air")
             )
+            // BBG's TRAIT_LAND_CORPS_COMBAT_STRENGTH and its Army twin
+            // require Mobilization. The earlier unlocks above still apply.
+            && (!self.base_ruleset.uses_bbg()
+                || self.players[unit.owner].civics.contains(&crate::name!("mobilization")))
         {
             base + self.civ_effect(unit.owner, crate::name!("formation_combat_strength"))
         } else {

@@ -272,13 +272,17 @@ impl AdvancedAi {
         } else {
             self.yield_value(yields, strategy)
         };
-        if strategy == GrandStrategy::Culture && has_effects {
+        let values_tourism = strategy == GrandStrategy::Culture
+            || (self.plays_planning_rules()
+                && self.active_victory_target(g) == Some(VictoryTarget::Culture));
+        if values_tourism && has_effects {
             // Tourism is cumulative: delaying a resort or national park by
             // dozens of turns loses visitors that cannot be recovered by an
             // equivalent late-game yield. Treat it as a durable strategic
             // yield so builders seek tourist sites as soon as they unlock.
-            let tourism =
-                spec.effects.get("tourism").copied().unwrap_or(0.0) + from_appeal("appeal_tourism");
+            let tourism = spec.effects.get("tourism").copied().unwrap_or(0.0)
+                + from_appeal("appeal_tourism")
+                + yields.gold * spec.effects.get("gold_tourism").copied().unwrap_or(0.0);
             value += tourism * 35.0;
         }
         // `sweden-builds-open-air-museums`: the museum's Culture and Tourism,
@@ -598,7 +602,7 @@ impl AdvancedAi {
             let order = g.improve_order(uid, improvement, site);
             return g.apply(pid, &order).ok().map(|_| true);
         }
-        let mut fallback: HashSet<Pos> = HashSet::new();
+        let mut fallback: FastSet<Pos> = FastSet::default();
         for &(_, position) in &candidates {
             if g.worked_from_beside(position) {
                 fallback.extend(g.nbrs(position));
@@ -830,6 +834,52 @@ impl AdvancedAi {
         self.base.step_toward(g, pid, uid, target)
     }
 
+    /// Whether `pos` currently holds a plain resourceless Farm on a Breathtaking
+    /// coastal tile that would legally host a Seaside Resort once cleared.
+    fn farm_blocks_seaside_resort(&self, g: &Game, pos: Pos) -> Option<i32> {
+        let tile = g.map.get(pos)?;
+        if tile.improvement != Some(crate::name!("farm"))
+            || tile.pillaged
+            || tile.resource.is_some()
+            || (tile.hills && g.rules.improvements.get("seaside_resort")?.requires_flat)
+            || tile.flooded
+            || tile.submerged
+            || tile.drought
+            || tile.district.is_some()
+            || tile.is_a_building_site()
+            || tile.wonder.is_some()
+            || g.city_at(pos).is_some()
+            || g.fallout_at(pos)
+            || tile
+                .feature
+                .is_some_and(|feature| feature != crate::name!("volcanic_soil"))
+            || !matches!(tile.terrain.as_str(), "grassland" | "plains" | "desert")
+            || (!g.blocked_improvement_sites.is_empty()
+                && g.blocked_improvement_sites.contains(&pos))
+            || (!g.great_person_plots.is_empty() && g.great_person_plots.contains_key(&pos))
+            || g.blocked_improvements
+                .get(&pos)
+                .is_some_and(|blocked| blocked.contains(&crate::name!("seaside_resort")))
+        {
+            return None;
+        }
+        if !g
+            .nbrs(pos)
+            .into_iter()
+            .any(|neighbor| g.map.get(neighbor).is_some_and(|t| g.makes_a_coast(t)))
+        {
+            return None;
+        }
+        let appeal = g.tile_appeal(pos);
+        (appeal
+            >= g.rules
+                .improvements
+                .get("seaside_resort")?
+                .min_appeal
+                .unwrap_or(4))
+        .then_some(appeal)
+    }
+
     pub(super) fn advanced_builder_step_unfiltered(
         &mut self,
         g: &mut Game,
@@ -936,6 +986,9 @@ impl AdvancedAi {
         if let Some(acted) = self.native_war_strategic_repair_step(g, pid, uid) {
             return acted;
         }
+        if let Some(acted) = self.planning_strategic_repair_step(g, pid, uid) {
+            return acted;
+        }
         if g.repairable_improvement_owner(current) == Some(pid) {
             self.builder_targets.remove(&uid);
             return g
@@ -1021,7 +1074,38 @@ impl AdvancedAi {
             }
             return false;
         }
-        let mut reserved: HashSet<Pos> = self
+        let culture_resort_active = self.plays_planning_rules()
+            && (strategy == GrandStrategy::Culture
+                || self.active_victory_target(g) == Some(VictoryTarget::Culture))
+            && g.rules
+                .improvements
+                .get("seaside_resort")
+                .is_some_and(|spec| {
+                    spec.tech
+                        .as_ref()
+                        .is_none_or(|tech| g.players[pid].techs.contains(tech))
+                        && spec
+                            .civic
+                            .as_ref()
+                            .is_none_or(|civic| g.players[pid].civics.contains(civic))
+                });
+        if culture_resort_active
+            && g.map
+                .get(current)
+                .and_then(|tile| tile.owner_city)
+                .and_then(|cid| g.cities.get(&cid))
+                .is_some_and(|city| city.owner == pid)
+            && self.farm_blocks_seaside_resort(g, current).is_some()
+            && g.apply(pid, &Action::RemoveImprovement { unit: uid })
+                .is_ok()
+        {
+            self.builder_targets.remove(&uid);
+            think!(self.journal(), Expansion, Decision,
+                "Clearing Farm at {current:?} for a Seaside Resort";
+                "Breathtaking coastal ground produces far more Tourism and Gold as a Seaside Resort than as a resourceless Farm"; current);
+            return true;
+        }
+        let mut reserved: FastSet<Pos> = self
             .builder_targets
             .iter()
             .filter(|(other, _)| **other != uid && g.units.contains_key(other))
@@ -1069,24 +1153,28 @@ impl AdvancedAi {
             let _memo = g.query_memo();
             let current_target = self.builder_targets.get(&uid).copied().filter(|pos| {
                 !reserved.contains(pos) && job_out_of_reach(*pos) && {
-                    let mut tree_cache = BuilderTreeYieldsCache::default();
-                    let tile = &g.map.tiles[pos];
-                    let mut local_city_ctx = tile
-                        .owner_city
-                        .and_then(|cid| g.cities.get(&cid))
-                        .filter(|c| c.owner == pid)
-                        .map(|c| BuilderCityCtx::new(c.id, c.pop));
-                    self.for_each_worthwhile_improvement_with_ctx(
-                        g,
-                        pid,
-                        *pos,
-                        strategy,
-                        false,
-                        &mut tree_cache,
-                        local_city_ctx.as_mut(),
-                        |_, _, _, _| ControlFlow::Break(()),
-                    )
-                    .is_break()
+                    if culture_resort_active && self.farm_blocks_seaside_resort(g, *pos).is_some() {
+                        true
+                    } else {
+                        let mut tree_cache = BuilderTreeYieldsCache::default();
+                        let tile = &g.map.tiles[pos];
+                        let mut local_city_ctx = tile
+                            .owner_city
+                            .and_then(|cid| g.cities.get(&cid))
+                            .filter(|c| c.owner == pid)
+                            .map(|c| BuilderCityCtx::new(c.id, c.pop));
+                        self.for_each_worthwhile_improvement_with_ctx(
+                            g,
+                            pid,
+                            *pos,
+                            strategy,
+                            false,
+                            &mut tree_cache,
+                            local_city_ctx.as_mut(),
+                            |_, _, _, _| ControlFlow::Break(()),
+                        )
+                        .is_break()
+                    }
                 }
             });
             match current_target {
@@ -1172,6 +1260,22 @@ impl AdvancedAi {
                                         ControlFlow::Continue(())
                                     },
                                 );
+                                if culture_resort_active {
+                                    if let Some(appeal) = self.farm_blocks_seaside_resort(g, *pos) {
+                                        // Clearing spends zero charges and adds one turn before
+                                        // placing the Seaside Resort worth ~appeal * 35 Tourism.
+                                        let score =
+                                            travel.score(f64::from(appeal) * 35.0, distance + 1);
+                                        if best
+                                            .map(|(old, bp)| {
+                                                score > old || (score == old && *pos < bp)
+                                            })
+                                            .unwrap_or(true)
+                                        {
+                                            best = Some((score, *pos));
+                                        }
+                                    }
+                                }
                             }
                         }
                     });
@@ -1331,7 +1435,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         strategy: GrandStrategy,
-        reserved: &HashSet<Pos>,
+        reserved: &FastSet<Pos>,
     ) -> Vec<Pos> {
         let current = g.units[&uid].pos;
         // `builder-prices-travel-in-turns`; untreated while the gene is off.

@@ -639,10 +639,11 @@ impl BasicAi {
                 let city_strength = g.city_strength(city.id);
                 let mut projected = 0.0_f64;
                 if let Some(attack) = melee_attack {
-                    projected = projected.max(expected_damage(attack, city_strength));
+                    projected = projected.max(g.expected_city_damage(attack, city_strength));
                 }
                 if let Some(attack) = ranged_city_attack {
-                    projected = projected.max(expected_damage(attack, city_strength) * wall_share);
+                    projected =
+                        projected.max(g.expected_city_damage(attack, city_strength) * wall_share);
                 }
                 if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE
                     && !threatened_positions.contains(&city.pos)
@@ -674,12 +675,12 @@ impl BasicAi {
                     if let Some((attack, defence)) =
                         g.ranged_strike_strengths(raider.id, defender.id, defender.pos)
                     {
-                        projected = projected.max(expected_damage(attack, defence));
+                        projected = projected.max(g.expected_damage(attack, defence));
                     }
                 }
                 if let Some(attack) = melee_attack {
                     let defence = effective_strength(g.unit_strength(defender, true), defender.hp);
-                    projected = projected.max(expected_damage(attack, defence));
+                    projected = projected.max(g.expected_damage(attack, defence));
                 }
                 if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE {
                     threatened_positions.push(defender.pos);

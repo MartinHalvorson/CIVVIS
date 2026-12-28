@@ -128,10 +128,23 @@ fn teammate_population_is_neutral_to_loyalty_pressure() {
 fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
     let mut domination = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_004);
     let capitals = found_capitals(&mut domination);
-    // A team victory needs both friendly capitals retained and every
-    // opponent to lose its own; teammates need not personally hold them.
+    // Every original Capital has to be somebody's on the team. The other
+    // side's do not count as lost to each other, and it does not matter which
+    // of us holds which.
     domination.cities.get_mut(&capitals[2]).unwrap().owner = 3;
     domination.cities.get_mut(&capitals[3]).unwrap().owner = 2;
+    domination.check_domination();
+    assert_eq!(domination.winner, None);
+    // The tracker counts them the same way: it read 4 of 4 here, and no win.
+    let held = |game: &Game| {
+        let races = game.victory_races(0, 1);
+        (races.controlled_capitals, races.capital_target)
+    };
+    assert_eq!(held(&domination), (2, 4));
+    for (capital, holder) in [(2, 0), (3, 1), (0, 1), (1, 0)] {
+        domination.cities.get_mut(&capitals[capital]).unwrap().owner = holder;
+    }
+    assert_eq!(held(&domination), (4, 4));
     domination.check_domination();
     assert_eq!(domination.winner, Some(0));
     assert_eq!(domination.winning_players(), vec![0, 1]);
@@ -145,11 +158,33 @@ fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
         city.atheist_pressure = 0.0;
         city.pressure = BTreeMap::from([(faith.to_string(), 1_000.0)]);
     }
+    // Two rivals to convert, not two and the seat itself.
+    let races = religion.victory_races(0, 1);
+    assert_eq!((races.converted_civs, races.religious_target), (2, 2));
     religion.check_religious_victory();
     assert_eq!(religion.winning_players(), vec![0, 1]);
 
     let team_score = religion.team_score_rank_key(0).0;
     assert_eq!(team_score, religion.score(0) + religion.score(1));
+    religion.players[1].alive = false;
+    assert_eq!(religion.team_score_rank_key(0).0, religion.score(0));
+}
+
+/// They fill the pool of who sends them and beat the other side's, not each other.
+#[test]
+fn a_teammates_tourists_count() {
+    let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_006);
+    for (a, b) in [(0, 1), (0, 2), (0, 3)] {
+        game.record_contact(a, b);
+    }
+    game.players[0].tourism_pressure.insert(1, 1_600.0);
+    for (pid, culture) in [(1, 900.0), (2, 100.0), (3, 100.0)] {
+        game.players[pid].culture_lifetime = culture;
+    }
+    assert_eq!(game.foreign_tourists(0), 2);
+    assert_eq!(game.domestic_tourists(1), 7);
+    game.check_culture_victory();
+    assert_eq!(game.winner, Some(0), "the teammate keeps more at home");
 }
 
 /// Two that are friends, for the thirty turns a Declaration of Friendship runs.
@@ -293,4 +328,83 @@ fn teammates_sign_each_kind_of_alliance_and_one_at_a_time() {
     assert!(game.alliance_with(0, 1).is_none());
     assert!(game.are_allied(0, 1));
     assert_eq!(alliance_kinds_offered(&game, 0, 1), kinds);
+}
+
+#[test]
+fn premier_faith_victory_waits_for_the_fourth_opponent_and_skips_secular_teammates() {
+    use crate::setup::{
+        BaseRuleset, GameSpeed, MapScript, MapTopology, StartPosition, TurnStructure, WorldAge,
+        PREMIER_EXCLUSIONS, PREMIER_TEAMS,
+    };
+
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset: BaseRuleset::CplPractice,
+        map_script: MapScript::Lakes,
+        map_topology: MapTopology::Flat,
+        start_position: StartPosition::Balanced,
+        world_age: WorldAge::New,
+        excluded_natural_wonders: PREMIER_EXCLUSIONS,
+        disaster_intensity: 0,
+        turn_structure: TurnStructure::Simultaneous,
+        speed: GameSpeed::Online.id().to_string(),
+        teams: PREMIER_TEAMS.map(Some).to_vec(),
+        difficulty: "prince".into(),
+        seat_cheat_levels: (0..8).map(|seat| (seat, 0)).collect(),
+        barbarians: false,
+        ..GameOptions::new(8, 84, 54, 88008, 250, 12)
+    });
+    let capital = found_capitals(&mut game);
+    let first = "Catholicism";
+    let second = "Islam";
+    game.players[0].religion = Some(first.into());
+    game.players[3].religion = Some(second.into());
+
+    let convert = |game: &mut Game, id: u32, faith: &str| {
+        let city = game.cities.get_mut(&id).unwrap();
+        city.atheist_pressure = 0.0;
+        city.pressure = BTreeMap::from([(faith.to_string(), 1000.0)]);
+    };
+    for (seat, faith) in [(0, first), (3, second), (1, first), (2, first), (4, second)] {
+        convert(&mut game, capital[seat], faith);
+    }
+    let check = |game: &mut Game, expected: usize| {
+        for seat in [0, 3, 5, 6] {
+            let races = game.victory_races(seat, 1);
+            assert_eq!(
+                (races.converted_civs, races.religious_target),
+                (expected, 4)
+            );
+        }
+        game.check_religious_victory();
+        if expected < 4 {
+            assert_eq!(game.winner, None);
+        } else {
+            assert_eq!(game.victory_type.as_deref(), Some("religious"));
+            assert_eq!(game.winning_players(), vec![0, 3, 5, 6]);
+        }
+    };
+    check(&mut game, 3);
+    let mut one_city = game.clone();
+    convert(&mut one_city, capital[7], second);
+    check(&mut one_city, 4);
+
+    // A single civilization must have a majority for one faith, even
+    // when both religions were founded by members of the same team.
+    let pos = game
+        .map
+        .tiles
+        .iter()
+        .find(|(pos, t)| {
+            game.terrain_allows_founding(t)
+                && t.owner_city.is_none()
+                && !game.within_city_range(**pos)
+        })
+        .map(|(pos, _)| *pos)
+        .unwrap();
+    let extra = game.found_city_for(7, pos, None);
+    convert(&mut game, capital[7], second);
+    convert(&mut game, extra, first);
+    check(&mut game, 3);
+    convert(&mut game, extra, second);
+    check(&mut game, 4);
 }

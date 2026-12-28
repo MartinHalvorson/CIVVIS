@@ -134,7 +134,7 @@ fn damage_to_one_fort_preserves_the_other_fort_and_city_center() {
     let (mut g, city, enc, opp) = fixture();
     let before = g.defending_district_state(city, enc).unwrap();
     let center_hp = (g.cities[&city].hp, g.cities[&city].wall_hp);
-    g.defending_district_take_damage(city, opp, 40, 1.0, false);
+    g.defending_district_take_damage(city, opp, (40, 40), 1.0, false);
     let after = g.defending_district_state(city, opp).unwrap();
     assert_eq!((after.hp, after.wall_hp), (99, 60));
     assert_eq!(g.defending_district_state(city, enc), Some(before));
@@ -457,6 +457,46 @@ fn a_point_of_production_mends_ten_points_of_wall() {
     assert_ne!(g.cities[&city].queue.first(), Some(&repair));
 }
 
+/// Whole points a turn, and nothing kept of a part of one.
+#[test]
+fn a_repair_keeps_no_part_of_a_point() {
+    let (mut g, city, _, _) = fixture();
+    let repair = mend_walls();
+    g.turn = 20;
+    let made = g.city_yields(city).production * g.item_prod_mult(0, city, Some(&repair));
+    let begin = |g: &mut Game, left_over: f64, standing: i32| {
+        let city = g.cities.get_mut(&city).unwrap();
+        city.wall_hp = standing;
+        (city.production, city.leftover_production) = (left_over, left_over);
+        city.queue = vec![mend_walls()];
+    };
+    // Half a point over whole ones.
+    let part = 1.05 - (made * 10.0).fract() / 10.0;
+    begin(&mut g, part, 0);
+    g.process_city(0, city);
+    let mended = g.cities[&city].wall_hp;
+    assert_eq!(mended, ((made + part) * 10.0).floor() as i32);
+    assert_eq!(g.cities[&city].production, 0.0);
+
+    // The last turn is charged the menu's price: a tenth of the wall, and on
+    // Online half of that.
+    for (speed, price) in [
+        (crate::setup::GameSpeed::Standard, 1.0),
+        (crate::setup::GameSpeed::Online, 0.0),
+    ] {
+        g.game_speed = speed;
+        begin(&mut g, 0.0, 85);
+        let plain = g.city_yields(city).production;
+        g.process_city(0, city);
+        assert_eq!(g.cities[&city].wall_hp, 100);
+        assert_eq!(
+            g.cities[&city].leftover_production,
+            plain - price,
+            "{speed:?}"
+        );
+    }
+}
+
 fn mend_walls() -> Item {
     Item::Project {
         project: crate::name!("repair_outer_defenses"),
@@ -510,4 +550,11 @@ fn a_broken_fort_wall_is_on_offer_by_itself() {
             "hit on turn {hit}, pillaged {pillaged}"
         );
     }
+    // Nor while the City Center lies in ruins.
+    g.set_defending_district_state(city, quiet);
+    assert!(g.can_produce(0, city, &mend_walls()));
+    g.cities.get_mut(&city).unwrap().center_pillaged = true;
+    g.query_memo.producible.borrow_mut().clear();
+    assert!(!g.can_produce(0, city, &mend_walls()));
+    assert!(!g.producible_items(0, city).contains(&mend_walls()));
 }

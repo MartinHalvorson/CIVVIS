@@ -27,18 +27,23 @@ impl AdvancedAi {
             return false;
         }
         let v = &g.victory_conditions;
+        let general = self.plays_planning_rules();
         let center = &g.cities[&cid];
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.religious
-            || v.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || !g.is_at_war(pid, 1)
+            || if general {
+                !g.at_war_with_a_major(pid)
+            } else {
+                g.game_speed != crate::setup::GameSpeed::Online
+                    || !v.domination
+                    || !v.score
+                    || v.science
+                    || v.culture
+                    || v.religious
+                    || v.diplomatic
+                    || crate::mirror::modeled_major_player_count(g) != 2
+                    || !g.is_at_war(pid, 1)
+            }
             || center.owner != pid
             || center.original_owner != pid
             || !center.is_capital
@@ -51,9 +56,14 @@ impl AdvancedAi {
         {
             return false;
         }
+        let max_turns = if general {
+            MAX_SORTIE_TURNS.max(g.game_speed.scale(MAX_SORTIE_TURNS))
+        } else {
+            MAX_SORTIE_TURNS
+        };
         let Some(turns) = g
             .host_production_turns(cid, head)
-            .filter(|turns| *turns > 0.0 && *turns <= MAX_SORTIE_TURNS)
+            .filter(|turns| *turns > 0.0 && *turns <= max_turns)
         else {
             return false;
         };
@@ -75,7 +85,12 @@ impl AdvancedAi {
         let mut adjacent_armor = 0;
         let mut armor_strength = 0.0_f64;
         for enemy in g.units.values().filter(|unit| {
-            unit.owner == 1
+            let hostile = if general {
+                unit.owner != pid && g.is_at_war(pid, unit.owner)
+            } else {
+                unit.owner == 1
+            };
+            hostile
                 && unit.hp >= 40
                 && g.host_observed.contains(&unit.pos)
                 && !g.is_embarked(unit)

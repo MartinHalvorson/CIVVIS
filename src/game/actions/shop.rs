@@ -13,6 +13,9 @@ use std::cell::OnceCell;
 
 mod buildings;
 mod districts;
+#[cfg(test)]
+mod host_tests;
+mod out_of_reach;
 mod units;
 
 /// What one player brings to every purchase, each worked out when a price first needs it.
@@ -20,9 +23,10 @@ pub(super) struct Buyer<'a> {
     game: &'a Game,
     pub(super) pid: usize,
     player: &'a Player,
+    /// Asks what is sold at any price: see [`Game::purchases_out_of_reach`].
+    only_looks: bool,
     monumentality: OnceCell<bool>,
     faith_buys_soldiers: OnceCell<bool>,
-    warrior_monks: OnceCell<bool>,
     lahore: OnceCell<bool>,
     ngazargamu: OnceCell<bool>,
     valletta: OnceCell<bool>,
@@ -98,9 +102,9 @@ impl<'a> Buyer<'a> {
             game,
             pid,
             player: &game.players[pid],
+            only_looks: false,
             monumentality: OnceCell::new(),
             faith_buys_soldiers: OnceCell::new(),
-            warrior_monks: OnceCell::new(),
             lahore: OnceCell::new(),
             ngazargamu: OnceCell::new(),
             valletta: OnceCell::new(),
@@ -131,12 +135,6 @@ impl<'a> Buyer<'a> {
         *self
             .faith_buys_soldiers
             .get_or_init(|| self.game.faith_buys_land_soldiers(self.pid))
-    }
-
-    fn has_warrior_monks(&self) -> bool {
-        *self
-            .warrior_monks
-            .get_or_init(|| self.game.player_has_warrior_monks_belief(self.pid))
     }
 
     fn government_discount(&self, currency: Currency) -> f64 {
@@ -184,26 +182,24 @@ impl<'a> Buyer<'a> {
     fn mercenary_factor(&self, currency: Currency) -> f64 {
         self.mercenary_factors.get_or_init(|| {
             Currency::ALL.map(|currency| {
-                let voted = |outcome: &str| {
-                    self.game.congress_effect_active(
-                        "mercenary_companies",
-                        outcome,
-                        currency.name(),
-                    )
-                };
-                if voted("A") {
-                    2.0
-                } else if voted("B") {
-                    0.5
-                } else {
-                    1.0
-                }
+                let side = self
+                    .game
+                    .congress_side("mercenary_companies", currency.name());
+                1.0 + side.map_or(0.0, |side| side.soldier_cost_pct) / 100.0
             })
         })[currency as usize]
     }
 }
 
 impl<'a, 'b> Shop<'a, 'b> {
+    /// Host purchase keys are sorted by their full spelling. Within one
+    /// prefix that is the same order as the ruleset. An empty menu is an
+    /// answer too, distinct from a city without a host menu.
+    fn host_offers(&self, prefix: &'static str) -> Option<impl Iterator<Item = &str>> {
+        let menu = self.buyer.game.host_purchasable.get(&self.cid)?;
+        Some(menu.keys().filter_map(move |key| key.strip_prefix(prefix)))
+    }
+
     /// `None` where the buyer does not own the city.
     pub(super) fn of(buyer: &'b Buyer<'a>, cid: u32) -> Option<Self> {
         let city = buyer.game.cities.get(&cid)?;
@@ -211,7 +207,7 @@ impl<'a, 'b> Shop<'a, 'b> {
             buyer,
             cid,
             city,
-            menu: Menu::of(buyer.game, buyer.pid, cid).for_sale(),
+            menu: Menu::of(buyer.game, buyer.pid, cid),
             preaches: OnceCell::new(),
             has_jesuit_education: OnceCell::new(),
             district_discount: OnceCell::new(),
@@ -242,8 +238,8 @@ impl<'a, 'b> Shop<'a, 'b> {
         self.add_buildings(Currency::Faith, purchases);
     }
 
-    /// Whether the owner has `price`.
+    /// Whether the owner has `price`, or only looks.
     fn is_affordable(&self, price: f64, currency: Currency) -> bool {
-        currency.held_by(self.buyer.player) + f64::EPSILON >= price
+        self.buyer.only_looks || currency.held_by(self.buyer.player) + f64::EPSILON >= price
     }
 }

@@ -17,6 +17,7 @@ fn two_traders(turn: u32, ours: f64, theirs: f64) -> Game {
         // (`MILITARY_TREASURY_SHARE`): enough for the deal, under the
         // powers each test pins.
         game.players[pid].gold = 300.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid]
             .civics
             .insert(crate::name!("early_empire"));
@@ -117,6 +118,42 @@ fn after_the_opening_only_a_rival_that_outguns_us_is_refused() {
     assert!(
         !outgunned.has_open_borders(0, 1),
         "a rival at 3x is not paid for passage"
+    );
+
+    // Declared Friends cannot declare war, so post-opening Open Borders are
+    // not withheld on military ratio for planning seats, while frozen rivals
+    // keep the legacy hold and the opening window still applies.
+    let mut friend_game = two_traders(84, 100.0, 300.0);
+    let until = friend_game.turn + 30;
+    friend_game.players[0].friends_until.insert(1, until);
+    friend_game.players[1].friends_until.insert(0, until);
+    let live = seat(VictoryTarget::Culture, true);
+    assert_eq!(live.passage_hold(&friend_game, 0, 1), None);
+    let mut friend_trade = friend_game.clone();
+    live.strategic_bilateral_trade(&mut friend_trade, 0, None, GrandStrategy::Expansion);
+    assert!(
+        friend_trade.has_open_borders(0, 1),
+        "a 3x Declared Friend still sells Open Borders after the opening"
+    );
+
+    let mut opening_friend = two_traders(6, 100.0, 300.0);
+    opening_friend.players[0].friends_until.insert(1, 36);
+    opening_friend.players[1].friends_until.insert(0, 36);
+    assert_eq!(
+        live.passage_hold(&opening_friend, 0, 1),
+        Some(PassageHold::Opening { until: 80 }),
+        "the opening hold still applies before turn 80"
+    );
+
+    let mut frozen = live;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.passage_hold(&friend_game, 0, 1),
+        Some(PassageHold::Stronger {
+            theirs: 300.0,
+            ours: 100.0,
+        }),
+        "frozen rival chair preserves legacy post-opening Friend hold"
     );
 }
 

@@ -11,8 +11,9 @@ use super::*;
 /// A row of the table. One civilization has one at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LeaderComfort {
-    /// Mayab: no Housing from fresh water or the coast, a whole Housing from
-    /// each Farm, and an Amenity for each luxury beside the City Center.
+    /// Mayab: no Housing from fresh water or the coast, 1 Housing from each Farm
+    /// on top of anybody's half, however far from the city, and an Amenity for
+    /// each luxury beside the City Center.
     Maya,
     /// Kupe's Voyage: +3 Housing and +1 Amenity from the Palace.
     Kupe,
@@ -27,7 +28,7 @@ enum LeaderComfort {
     Indonesia,
     /// Abraham Lincoln: +2 Amenities from an Industrial Zone.
     Lincoln,
-    /// Land Down Under: +3 Housing in a city on the coast.
+    /// Land Down Under: +3 Housing on the coast. BBG also rewards Appeal.
     Australia,
 }
 
@@ -73,11 +74,20 @@ impl Game {
         Some(row)
     }
 
-    /// Whether the city's civilization has Amenities of its own, which the
-    /// luxury split has to know to tell one board from another.
-    #[inline]
-    pub(super) fn has_leader_amenities(&self, pid: usize) -> bool {
-        self.leader_comfort(pid).is_some()
+    /// Whether the capital would have full opening water housing on this
+    /// tile. Mayab receives the same housing anywhere. Land Down Under
+    /// supplies three extra on the coast even without a river.
+    pub fn has_full_opening_water(&self, seat: usize, at: Pos) -> bool {
+        let tile = &self.map.tiles[&at];
+        if self.rules.is_water(tile) || !self.terrain_allows_founding(tile) {
+            return false;
+        }
+        let (fresh, coastal) = self.city_site_water(seat, at);
+        match self.leader_comfort(seat) {
+            Some(LeaderComfort::Maya) => true,
+            Some(LeaderComfort::Australia) => fresh || coastal,
+            _ => fresh,
+        }
     }
 
     /// Put `city`'s Housing right for its civilization and leader, once the
@@ -93,13 +103,22 @@ impl Game {
             Some(LeaderComfort::Maya) => {
                 sources.water = Self::city_housing_floor(false, false, has_aqueduct);
                 let farm = crate::name!("farm");
-                let farms = city.owned_tiles.iter().filter(|&&at| {
-                    self.map
-                        .get(at)
-                        .is_some_and(|tile| tile.improvement == Some(farm) && !tile.pillaged)
-                        && self.wdist_capped(city.pos, at, 3) <= 3
-                });
-                sources.improvements += 0.5 * farms.count() as f64;
+                let mut farms = 0;
+                for &at in &city.owned_tiles {
+                    let tile = self.map.get(at).filter(|tile| !tile.pillaged);
+                    farms += usize::from(tile.is_some_and(|tile| {
+                        tile.improvement == Some(farm) && !self.pays_its_builder_abroad(tile)
+                    }));
+                }
+                if self.city_has_palace(city) {
+                    // BBG 7.5.1 sql/NFP/Maya.sql, BBG_MAYA_CAPITAL_HOUSING.
+                    if self.base_ruleset.uses_bbg() {
+                        sources.buildings += 1.0;
+                    }
+                    let abroad = self.works_abroad(city.owner);
+                    farms += abroad.filter(|tile| tile.improvement == Some(farm)).count();
+                }
+                sources.improvements += farms as f64;
             }
             Some(LeaderComfort::Kupe) if self.city_has_palace(city) => {
                 sources.buildings += 3.0;
@@ -110,7 +129,9 @@ impl Game {
                     .filter(|&at| self.map.get(at).is_some_and(Tile::has_river));
                 sources.districts += 2.0 * on_a_river.count() as f64;
             }
-            Some(LeaderComfort::Australia) if self.city_water(city).1 => {
+            Some(LeaderComfort::Australia)
+                if city.keepsakes.sea_came_late == 0 && self.city_water(city).1 =>
+            {
                 sources.water += 3.0;
             }
             _ => {}
@@ -120,12 +141,20 @@ impl Game {
     /// The Amenities `city` has for its civilization and leader.
     #[inline]
     pub(super) fn leader_amenities(&self, city: &City) -> f64 {
+        if let Some(amenities) = self.batey_policy_amenities(city) {
+            return amenities;
+        }
+        if self.league_seondeok(city.owner) {
+            return f64::from(u8::from(self.city_governor_active(city.owner, city.id)));
+        }
         let Some(row) = self.leader_comfort(city.owner) else {
             return 0.0;
         };
         match row {
             LeaderComfort::Maya => self.luxuries_beside(city.pos) as f64,
-            LeaderComfort::Kupe => f64::from(u8::from(self.city_has_palace(city))),
+            LeaderComfort::Kupe => f64::from(u8::from(
+                self.city_has_palace(city) && !self.kupe_opens_on_land(city.owner),
+            )),
             LeaderComfort::Khmer => self
                 .active_districts_of(city, crate::name!("aqueduct"))
                 .count() as f64,
@@ -135,12 +164,13 @@ impl Game {
                 let on_the_coast = self
                     .active_districts_of(city, crate::name!("entertainment_complex"))
                     .filter(|&at| {
-                        self.nbrs(at).into_iter().any(|beside| {
-                            self.map.get(beside).is_some_and(|tile| {
-                                tile.terrain == crate::name!("coast")
-                                    || tile.terrain == crate::name!("lake")
+                        !city.sunk_land.is_inland(at)
+                            && self.nbrs(at).into_iter().any(|beside| {
+                                self.map.get(beside).is_some_and(|tile| {
+                                    tile.terrain == crate::name!("coast")
+                                        || tile.terrain == crate::name!("lake")
+                                })
                             })
-                        })
                     });
                 on_the_coast.count() as f64
             }
@@ -149,8 +179,23 @@ impl Game {
                     .active_districts_of(city, crate::name!("industrial_zone"))
                     .count() as f64
             }
+            LeaderComfort::Australia if self.appeal_gives_amenities(city.owner) => {
+                // BBG's two modifiers each have only a minimum and stack at 4 Appeal.
+                match self.tile_appeal(city.pos) {
+                    4.. => 2.0,
+                    2..=3 => 1.0,
+                    _ => 0.0,
+                }
+            }
             LeaderComfort::Australia => 0.0,
         }
+    }
+
+    fn appeal_gives_amenities(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.players[pid]
+                .civics
+                .contains(&crate::name!("early_empire"))
     }
 
     /// [`Game::leader_amenities`] of a city `pid` founds at `site`, or `None`
@@ -163,7 +208,11 @@ impl Game {
     ) -> Option<f64> {
         match self.leader_comfort(pid) {
             Some(LeaderComfort::Maya) => Some(self.luxuries_beside(site) as f64),
-            Some(LeaderComfort::Kupe) => Some(f64::from(u8::from(is_palace))),
+            // Owner-wide Appeal modifiers only take effect on the settled plot.
+            Some(LeaderComfort::Australia) if self.appeal_gives_amenities(pid) => None,
+            Some(LeaderComfort::Kupe) => Some(f64::from(u8::from(
+                is_palace && !self.kupe_opens_on_land(pid),
+            ))),
             // It may begin with followers of the founder's religion.
             Some(LeaderComfort::India) if self.players[pid].religion.is_some() => None,
             _ => Some(0.0),

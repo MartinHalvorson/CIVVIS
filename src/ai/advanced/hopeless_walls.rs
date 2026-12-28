@@ -26,7 +26,6 @@
 use super::outclassed_siege::ONE_BLOW_GAP;
 use super::siege_production::{matched_guns, BREAKER_MATCH_MAX, BREAKER_MATCH_MAX_TURNS};
 use super::*;
-use crate::game::expected_damage;
 
 /// Why a city's walls cannot be opened by anything we field or can build.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -198,7 +197,7 @@ impl AdvancedAi {
             })
             .map(|(_, spec)| spec.ranged_attack_strength());
         let attack = fielded.chain(buildable).reduce(f64::max);
-        let hit = attack.map(|attack| expected_damage(attack, defense));
+        let hit = attack.map(|attack| g.expected_city_damage(attack, defense));
         if let Some(hit) = hit {
             let walls = f64::from(city.wall_hp);
             let health = f64::from(city.hp.max(0));

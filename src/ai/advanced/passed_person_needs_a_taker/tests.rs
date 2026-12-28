@@ -58,3 +58,31 @@ fn short_of_the_price_it_holds_and_an_older_export_passes() {
     assert_eq!(choice(&short), UnwantedPerson::Hold);
     assert_eq!(choice(&board(1.0e6, None)), UnwantedPerson::Pass);
 }
+
+/// Series 3 Game 5 p3 & p5 (97 `gp_pass_not_due` refusals): after passing a
+/// Great Person, the seat's remaining points can still exceed the 20%-discounted
+/// cost, but Civ VI forbids passing or recruiting that same individual again.
+/// Hold the already-passed class while other classes remain free to pass/claim.
+#[test]
+fn an_already_passed_live_offer_holds_instead_of_repassing_or_claiming() {
+    let mut with_rival = board(1.0e6, None);
+    assert_eq!(choice(&with_rival), UnwantedPerson::Pass);
+    with_rival.players[0]
+        .live_great_person_offer_passed
+        .insert("scientist".to_string());
+    assert_eq!(choice(&with_rival), UnwantedPerson::Hold);
+
+    let mut no_rival = board(1.0e6, Some(Vec::new()));
+    assert_eq!(choice(&no_rival), UnwantedPerson::Claim);
+    no_rival.players[0]
+        .live_great_person_offer_passed
+        .insert("scientist".to_string());
+    assert_eq!(choice(&no_rival), UnwantedPerson::Hold);
+
+    // Passing Scientist does not block Engineer from passing or claiming.
+    with_rival.players[0].gpp.insert("engineer".into(), 1.0e6);
+    assert_eq!(
+        AdvancedAi::unwanted_person(&with_rival, 0, "engineer"),
+        UnwantedPerson::Pass
+    );
+}

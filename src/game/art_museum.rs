@@ -15,8 +15,7 @@
 //! Seven people's works are worth more than their kind. Their Tourism is 4
 //! where the kind has 2, and the four writers' works pay 4 Culture as well.
 
-use super::automatic_themes::{printed_yields, AutomaticThemes};
-use super::tourism::printed_work_tourism;
+use super::automatic_themes::AutomaticThemes;
 use super::*;
 
 /// The types of an artist's three works, from `GreatWorks`.
@@ -56,7 +55,7 @@ fn doubles_tourism(person: &str) -> bool {
     )
 }
 
-/// One spelling for "Kamal ud-Din Behzad" and the host's
+/// One spelling for "Kamāl ud-Dīn Behzād" and the host's
 /// `LOC_GREAT_PERSON_INDIVIDUAL_KAMAL_UD_DIN_BEHZAD_NAME`.
 fn person_key(creator: &str) -> String {
     let name = creator
@@ -68,7 +67,12 @@ fn person_key(creator: &str) -> String {
             if c.is_ascii_alphanumeric() {
                 c.to_ascii_lowercase()
             } else {
-                '_'
+                match c {
+                    'ā' => 'a',
+                    'ī' => 'i',
+                    'ō' => 'o',
+                    _ => '_',
+                }
             }
         })
         .collect()
@@ -104,10 +108,6 @@ fn trio<'a>(
 fn themed_art<'a>(pieces: &[&'a GreatWorkPiece]) -> Option<[&'a GreatWorkPiece; 3]> {
     trio(pieces, |a, b| a.object.is_some() && a.object == b.object)
 }
-
-/// `GREATWORK_ART_LOCK_TIME`: the turns a new work of art stays where it was
-/// made. The Great Works screen adds it to the turn as it is, at every speed.
-const ART_LOCK_TURNS: u32 = 10;
 
 /// One city's share of a kind of Great Work.
 pub(super) struct Hall {
@@ -191,11 +191,24 @@ fn by_new_artists<'a>(
 /// the same `hall`: `NonUniquePersonYield` and `NonUniquePersonTourism` of its
 /// row in `Building_GreatWorks`, 0 where the row or the hall names none.
 /// Writing, music, relics and artifacts always pay in full.
-fn repeated_artist_pays(hall: Name) -> (f64, f64) {
+fn repeated_artist_pays(game: &Game, hall: Name) -> (f64, f64) {
+    if let Some(rates) = &game.rules.parameters.great_work_rates {
+        return (rates.repeated_artist.culture, rates.repeated_artist.tourism);
+    }
     match hall.as_str() {
         "art_museum" | "palace" | "apadana" => (1.0, 1.0),
         "hermitage" | "queens_bibliotheque" => (3.0, 2.0),
         _ => (0.0, 0.0),
+    }
+}
+
+/// A mod can set the printed rate to zero. In that case the artwork
+/// contributes no percentage-based tourism.
+fn art_factor(paid: f64, printed: f64) -> f64 {
+    if printed > 0.0 {
+        paid / printed
+    } else {
+        0.0
     }
 }
 
@@ -251,7 +264,11 @@ impl Game {
     /// Whether `piece` may be moved to another slot: a work of art not in its
     /// first turns.
     pub(super) fn great_work_may_move(&self, piece: &GreatWorkPiece) -> bool {
-        !is_art(piece) || self.turn >= piece.made.saturating_add(ART_LOCK_TURNS)
+        !is_art(piece)
+            || self.turn
+                >= piece
+                    .made
+                    .saturating_add(self.rules.parameters.great_work_art_lock_time)
     }
 
     /// `pool`, the works of one kind in the order they were made, in the order
@@ -261,7 +278,7 @@ impl Game {
     /// so they hang where a player would want them: three of a theme in as many
     /// museums as can be, then three artists in the other Art Museums, whose
     /// repeats pay less, and new artists before repeats in the other cities. The two rules of `CanMoveWorkAtAll` hold: art in its
-    /// first [`ART_LOCK_TURNS`] stays where it is, and artifacts are only
+    /// first turns of the movement lock stays where it is, and artifacts are only
     /// swapped between full museums.
     pub(super) fn great_works_as_hung<'a>(
         &self,
@@ -452,7 +469,7 @@ impl Game {
         open.retain(|(_, slots)| *slots > 0);
         // New artists take the slots that would pay their next work least.
         open.sort_by_shared(|a, b| {
-            let pays = |hall: Name| repeated_artist_pays(hall).0;
+            let pays = |hall: Name| repeated_artist_pays(self, hall).0;
             pays(a.0).total_cmp(&pays(b.0))
         });
         let first = halls.len();
@@ -480,14 +497,22 @@ impl Game {
         pieces: &'a [GreatWorkPiece],
         themes: &AutomaticThemes,
     ) -> Vec<ShownArt<'a>> {
+        let art = self.rules.parameters.great_work("art");
+        let print = |piece: &GreatWorkPiece| {
+            if piece.doubles_tourism && self.rules.parameters.great_work_rates.is_none() {
+                art.tourism * 2.0
+            } else {
+                art.tourism
+            }
+        };
         let mut shown: Vec<ShownArt> = pieces
             .iter()
             .enumerate()
             .filter(|(place, piece)| is_art(piece) && themes.hold(*place))
             .map(|(_, piece)| ShownArt {
                 piece,
-                culture: 6.0,
-                printed: if piece.doubles_tourism { 4.0 } else { 2.0 },
+                culture: 2.0 * art.culture,
+                printed: print(piece),
                 doubled: true,
                 themed: false,
             })
@@ -496,11 +521,11 @@ impl Game {
             let themed = hall == crate::name!("art_museum")
                 && works.len() == 3
                 && themed_art(&works).is_some();
-            let again = repeated_artist_pays(hall);
+            let again = repeated_artist_pays(self, hall);
             for (i, &piece) in works.iter().enumerate() {
                 let new = works[..i].iter().all(|by| by.creator != piece.creator);
-                let printed = if piece.doubles_tourism { 4.0 } else { 2.0 };
-                let (culture, tourism) = if new { (3.0, printed) } else { again };
+                let printed = print(piece);
+                let (culture, tourism) = if new { (art.culture, printed) } else { again };
                 let times = if themed { 2.0 } else { 1.0 };
                 shown.push(ShownArt {
                     piece,
@@ -538,7 +563,7 @@ impl Game {
         // on a Great Work, and a resolution that ends the kind's ends this too.
         let theme = |kind: &str| {
             if self.great_work_tourism(pid, kind) > 0.0 {
-                printed_work_tourism(kind)
+                self.printed_work_tourism(kind)
             } else {
                 0.0
             }
@@ -554,16 +579,22 @@ impl Game {
             .enumerate()
             .filter(|(place, piece)| themes.hold(*place) && !is_art(piece))
         {
-            let (culture, faith) = printed_yields(piece);
+            let (culture, faith) = self.printed_yields(piece);
             extras.culture += culture;
             extras.faith += faith;
-            let printed = if piece.doubles_tourism { 2.0 } else { 1.0 };
+            let printed =
+                if piece.doubles_tourism && self.rules.parameters.great_work_rates.is_none() {
+                    2.0
+                } else {
+                    1.0
+                };
             extras.tourism += printed * theme(&piece.kind);
         }
-        for piece in pieces
-            .iter()
-            .filter(|piece| piece.doubles_tourism && !is_art(piece))
-        {
+        for piece in pieces.iter().filter(|piece| {
+            self.rules.parameters.great_work_rates.is_none()
+                && piece.doubles_tourism
+                && !is_art(piece)
+        }) {
             let local = if piece.kind == "artifact" {
                 0.0
             } else {
@@ -575,9 +606,10 @@ impl Game {
         let art = self.art_on_show(city, pieces, &themes);
         if !art.is_empty() {
             let flat = self.great_work_tourism_with(pid, "art", local_pct);
+            let rate = self.rules.parameters.great_work("art");
             for work in &art {
-                extras.culture += work.culture - 3.0;
-                extras.tourism += work.tourism(flat / 2.0) - flat;
+                extras.culture += work.culture - rate.culture;
+                extras.tourism += work.tourism(art_factor(flat, rate.tourism)) - flat;
             }
             extras.themed += usize::from(art.iter().any(|work| work.themed));
         }
@@ -589,7 +621,7 @@ impl Game {
                 .collect();
             if trio(&artifacts, |a, b| a.era == b.era).is_some() {
                 extras.themed += 1;
-                extras.culture += 9.0;
+                extras.culture += 3.0 * self.rules.parameters.great_work("artifact").culture;
                 extras.tourism += 3.0 * theme("artifact");
             }
         }
@@ -625,7 +657,10 @@ impl Game {
         if !pieces.iter().any(named) {
             return 0.0;
         }
-        let rate = self.great_work_tourism_with(pid, "art", flat_pct) / 2.0;
+        let rate = art_factor(
+            self.great_work_tourism_with(pid, "art", flat_pct),
+            self.printed_work_tourism("art"),
+        );
         let city = &self.cities[&cid];
         self.art_on_show(city, pieces, &self.automatic_themes(city, pieces))
             .iter()

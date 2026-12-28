@@ -86,6 +86,9 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        // `duel-grows-first-then-guards`: no Walls in this turn's builds and
+        // purchases; given back in `close_the_turn`.
+        let early_walls = self.hold_the_early_walls(g, pid);
         self.read_the_board(g, pid, lane);
         self.keep_the_campaigns_current(g, pid);
         self.read_the_rivals(g, pid);
@@ -111,6 +114,7 @@ impl AdvancedAi {
         // nothing they were chosen from has moved.
         let production_stands = production_stands
             && standing_production::production_has_nothing_new(g, pid, spending_begins);
+        self.production_kept = production_stands;
         let openings = if production_stands {
             Openings {
                 first_keshig_queues: self.native_duel_first_keshig_queues(g, pid, plan),
@@ -123,7 +127,7 @@ impl AdvancedAi {
         self.spend_what_is_left(g, pid, plan, lane, defense, acropolis_site);
         self.move_the_units(g, pid, plan);
         self.settle_the_last_heads(g, pid, plan, openings);
-        self.close_the_turn(g, pid, reviews);
+        self.close_the_turn(g, pid, reviews, early_walls);
     }
 
     // ---- what the turn starts from
@@ -207,6 +211,11 @@ impl AdvancedAi {
     // ---- which victory
 
     fn choose_a_lane(&mut self, g: &mut Game, pid: usize) {
+        // `diplomat-founds-for-the-mahabodhi`: a Diplomatic seat holds the
+        // Religion target until the Mahabodhi Temple is settled. Before the
+        // hand-over below, which gives a lost race to Science. See
+        // `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+        self.diplomat_founds_first(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
@@ -231,7 +240,7 @@ impl AdvancedAi {
         self.hand_over_a_stalled_conquest(g, pid);
         // `production-first`: the opening's industry turns to a victory. See
         // `advanced/production_first.rs`.
-        self.production_first_names_its_victory(g);
+        self.production_first_names_its_victory(g, pid);
         // `hopeless-duel-plays-for-score`: a duel whose offensive has read
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
@@ -285,6 +294,7 @@ impl AdvancedAi {
             || (self.found_against_a_rival_faith && lane.target == Some(VictoryTarget::Domination));
         let prophet_race_open = self.prophet_race_enterable_for(g, pid, lane.target);
         self.base.enter_prophet_race = prophet_race_open;
+        self.base.founds_no_religion = self.leaves_the_prophets(g, pid);
         // `prophet-race-takes-divine-spark`: see
         // `advanced/astrology_before_the_second_city.rs`.
         self.base.pantheon_for_the_prophet_race =
@@ -530,13 +540,16 @@ impl AdvancedAi {
         // peacetime buy below; the watched capital's Slinger upgrade still
         // runs. `false` with the gene off.
         let besieged_capital_chest = self.besieged_capital_holds_the_chest(g, pid);
+        let fresh_war_chest =
+            defense == DefensePurchase::None && self.fresh_war_holds_the_chest(g, pid);
         // The baseline buyer's civil branches and the worked backlog's
         // Builder purchase read the same hold until the baseline buyer has
         // run in `spend_what_is_left`.
-        self.base.civil_purchases_held = besieged_capital_chest;
+        self.base.civil_purchases_held = besieged_capital_chest || fresh_war_chest;
         if defense != DefensePurchase::None
             || self.capital_archers_hold_the_chest(g, pid)
             || besieged_capital_chest
+            || fresh_war_chest
         {
             return None;
         }
@@ -612,7 +625,6 @@ impl AdvancedAi {
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
         self.base.bank_envoys = banked_by_base;
         self.strategic_government(g, pid, plan.strategy);
-        self.base.corporations(g, pid);
         self.advanced_products(g, pid, plan.strategy);
     }
 
@@ -638,7 +650,9 @@ impl AdvancedAi {
         // after the defence purchases above and before patronage and the
         // stock purchase pass. Exact no-op while the gene is off. See
         // `advanced/score_sprints_to_the_tally.rs`.
-        if defense == DefensePurchase::None {
+        let fresh_war_chest =
+            defense == DefensePurchase::None && self.fresh_war_holds_the_chest(g, pid);
+        if defense == DefensePurchase::None && !fresh_war_chest {
             self.score_sprint_purchases(g, pid, plan);
         }
         // `culture-faith-patronizes-the-creators`: a Culture seat's idle Faith
@@ -654,26 +668,44 @@ impl AdvancedAi {
         // the corps' purchase city before the corps spends the bank. Exact
         // no-op with the gene off.
         self.religion_seat_buys_the_worship_house(g, pid, plan);
+        let religion_campaign_keeps_faith = self.active_victory_target(g)
+            == Some(VictoryTarget::Religion)
+            && g.players[pid].religion.is_some()
+            && plan.threatened_city.is_none();
         if self.victory_planning && g.victory_conditions.religious {
-            let committed =
-                plan.strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid);
-            let offensive = self.religious_offensive_posture(g, pid, plan.strategy);
-            // A secondary campaign spends only the bank above a substantial
-            // reserve, leaving Culture agents able to buy Naturalists or Rock
-            // Bands and every other plan able to react to an emergency.
-            let reserve = if committed {
-                80.0
+            let committed = plan.strategy == GrandStrategy::Religion
+                || self.religion_lane_spreads(g, pid)
+                || religion_campaign_keeps_faith;
+            if !committed && self.culture_bank_holds_secondary_religion(g, pid) {
+                // Keep `BasicAi::cities` from spending the held Rock Band /
+                // Naturalist Faith on routine Missionaries either.
+                self.base.bank_faith_for_apostle = true;
             } else {
-                g.game_speed.scale(1_200.0)
-            };
-            // See `advanced/culture_band_bank.rs`.
-            let reserve = reserve.max(self.culture_band_bank(g, pid));
-            self.religious_spending_with_reserve(g, pid, offensive, reserve);
+                let offensive = self.religious_offensive_posture(g, pid, plan.strategy)
+                    || religion_campaign_keeps_faith;
+                // A secondary campaign spends only the bank above a substantial
+                // reserve, leaving Culture agents able to buy Naturalists or Rock
+                // Bands and every other plan able to react to an emergency.
+                let reserve = if committed {
+                    80.0
+                } else {
+                    g.game_speed.scale(1_200.0)
+                };
+                // See `advanced/culture_band_bank.rs`.
+                let reserve = reserve.max(self.culture_band_bank(g, pid));
+                self.religious_spending_with_reserve(g, pid, offensive, reserve);
+            }
         }
         // See `lane_culture_spending`: the Culture reserve that keeps a
         // Naturalist affordable is chosen by this same value.
         self.faith_building_spending(g, pid, self.culture_faith_lane(g, pid, plan));
-        self.military_faith_spending(g, pid, plan);
+        // A Religion-target founder keeps its Faith for Apostles and
+        // Missionaries unless a home city is actually under threat; a distant
+        // war on a Recovery plan must not drain the Apostle war chest on land
+        // units through Grand Master's Chapel.
+        if !religion_campaign_keeps_faith {
+            self.military_faith_spending(g, pid, plan);
+        }
         // Live spectator majors choose an adaptive plan instead of carrying
         // an explicit `victory_target`. Give both modes the same strategic
         // purchase pass; otherwise the adaptive agents are limited to the
@@ -688,16 +720,18 @@ impl AdvancedAi {
             // wartime ring-2/3 major pass buyout once wartime upgrades have run
             // and before discretionary Gold spending drains the treasury.
             self.wartime_chokepoint_pass_tile_buyout(g, pid, plan);
-            // `culture-gold-buys-the-shrines`: a standing Holy Site's Shrine
-            // or Temple, before the general purchase pass. Exact no-op while
-            // the gene is off. See `advanced/culture_faith_sources.rs`.
-            self.buy_culture_shrine(g, pid, plan);
-            // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
-            // near the Spaceport once Royal Society stands. Exact no-op while
-            // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
-            self.buy_royal_society_builder(g, pid, plan);
+            if !fresh_war_chest {
+                // `culture-gold-buys-the-shrines`: a standing Holy Site's Shrine
+                // or Temple, before the general purchase pass. Exact no-op while
+                // the gene is off. See `advanced/culture_faith_sources.rs`.
+                self.buy_culture_shrine(g, pid, plan);
+                // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
+                // near the Spaceport once Royal Society stands. Exact no-op while
+                // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
+                self.buy_royal_society_builder(g, pid, plan);
+            }
         }
-        if self.victory_planning && defense == DefensePurchase::None {
+        if self.victory_planning && defense == DefensePurchase::None && !fresh_war_chest {
             self.advanced_gold_spending(g, pid, plan);
         }
     }
@@ -762,6 +796,15 @@ impl AdvancedAi {
         mut war: WarQueues,
         continents_shooter: Option<(u32, Item)>,
     ) -> Openings {
+        let early_prod_hook = self.early_prod_ranker.is_some() || self.forced_early_prod.is_some();
+        let idle_cities_before: Vec<u32> = if early_prod_hook {
+            g.player_city_ids(pid)
+                .into_iter()
+                .filter(|cid| g.cities[cid].queue.is_empty())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let (mut before, openings) = self.read_the_queues(g, pid, plan);
         self.claim_before_the_governors(g, pid, plan);
         // Preserve the proven four-build opening before switching every city
@@ -781,6 +824,9 @@ impl AdvancedAi {
         self.keep_the_lane_builds(g, pid, plan, &mut before);
         self.guard_the_cities(g, pid, plan);
         self.hand_queues_to_the_defense(g, pid, plan, &war, &before, continents_shooter);
+        if early_prod_hook {
+            self.apply_early_prod_ranker(g, pid, plan, &idle_cities_before);
+        }
         openings
     }
 
@@ -1108,6 +1154,9 @@ impl AdvancedAi {
         // the turn still win). Exact no-op while the gene is off. See
         // `advanced/science_denial_trains_spies.rs`.
         self.claim_queues_for_denial_spies(g, pid, plan);
+        // Train one home Counterspy when a standing Spaceport has no Spy
+        // covering it and Spy capacity is open. See `advanced/home_counterspy.rs`.
+        self.claim_queue_for_spaceport_guard(g, pid, plan);
         // `plaza-serves-the-scientist-2`: the Science Plaza's next tier
         // building (the Intelligence Agency's Spy slot and level) under
         // the same displacement rule. Exact no-op while the gene is off.
@@ -1496,7 +1545,13 @@ impl AdvancedAi {
         self.claim_screened_first_campus(g, pid, plan, openings.screened_first_campus);
     }
 
-    fn close_the_turn(&mut self, g: &mut Game, pid: usize, reviews: HostReviews) {
+    fn close_the_turn(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        reviews: HostReviews,
+        early_walls: Option<duel_grows_first_then_guards::HeldWalls>,
+    ) {
         if let Some(review) = reviews.builder {
             self.finish_host_builder_review(g, pid, review);
         }
@@ -1512,10 +1567,19 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
+        // `duel-grows-first-then-guards`: the Colosseum's three builds, and
+        // the end of the turn's hold on Walls. No-op with the gene off.
+        self.claim_the_colosseum(g, pid);
+        Self::release_the_early_walls(g, early_walls);
+        if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
+            self.reassert_early_prod_override(g, pid);
+        }
+        self.review_queue_production_cards(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
         if g.winner.is_none() && g.current == pid {
+            g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }
         self.battlefront_frame = None;

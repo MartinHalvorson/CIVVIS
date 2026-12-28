@@ -24,10 +24,13 @@ impl AdvancedAi {
         pid: usize,
         visible: &crate::world::TileBits,
     ) -> Option<u32> {
+        let duel_profile = g.difficulty == "deity"
+            && g.map_script == MapScript::Pangaea
+            && DangerField::native_duel_city_trade(g, pid);
         if !self.capital_defense_holds
-            || g.difficulty != "deity"
-            || g.map_script != MapScript::Pangaea
-            || !DangerField::native_duel_city_trade(g, pid)
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || (!self.plays_planning_rules() && !duel_profile)
         {
             return None;
         }
@@ -40,8 +43,8 @@ impl AdvancedAi {
         if !defense.is_finite() || defense <= 0.0 {
             return None;
         }
-        let mut taker_owner = None;
-        let mut gun_owner = None;
+        let mut by_owner: std::collections::BTreeMap<usize, (bool, bool)> =
+            std::collections::BTreeMap::new();
         for pos in g.wdisk(city.pos, SHOT_RADIUS) {
             if pos == city.pos
                 || !g.host_observed.contains(&pos)
@@ -74,12 +77,13 @@ impl AdvancedAi {
                 let Some((melee, ranged)) = g.city_pair_bases(uid, capital) else {
                     continue;
                 };
+                let entry = by_owner.entry(unit.owner).or_insert((false, false));
                 if distance == CONTACT && spec.is_melee_capable() {
                     let river = g.battle_crosses_river(pos, city.pos)
                         && g.promotion_effect(unit, crate::name!("amphibious")) <= 0.0;
                     let edge = CAPTURE_STRENGTH_EDGE + if river { 5.0 } else { 0.0 };
                     if effective_strength(melee, unit.hp) >= defense + edge {
-                        taker_owner = Some(unit.owner);
+                        entry.0 = true;
                     }
                 } else if spec.promotion_class == "siege"
                     && spec.bombard_strength > 0.0
@@ -87,9 +91,9 @@ impl AdvancedAi {
                     && g.unit_has_line_of_sight(uid, city.pos)
                     && effective_strength(ranged, unit.hp) >= defense + SIEGE_STRENGTH_EDGE
                 {
-                    gun_owner = Some(unit.owner);
+                    entry.1 = true;
                 }
-                if taker_owner.is_some() && taker_owner == gun_owner {
+                if entry.0 && entry.1 {
                     return Some(capital);
                 }
             }

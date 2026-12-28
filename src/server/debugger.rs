@@ -151,6 +151,7 @@ impl Layer {
             | Action::BuyBuilding { .. }
             | Action::BuyDistrict { .. }
             | Action::BuyPlot { .. }
+            | Action::SwapTile { .. }
             | Action::KeepCity { .. }
             | Action::RazeCity { .. }
             | Action::LiberateCity { .. }
@@ -168,7 +169,8 @@ impl Layer {
             | Action::ReassignGovernor { .. }
             | Action::PromoteGovernor { .. }
             | Action::RecruitGreatPerson { .. }
-            | Action::PatronizeGreatPerson { .. } => Layer::Empire,
+            | Action::PatronizeGreatPerson { .. }
+            | Action::PassGreatPerson { .. } => Layer::Empire,
             Action::DeclareWar { .. }
             | Action::DeclareWarWithCasusBelli { .. }
             | Action::MakePeace { .. }
@@ -180,6 +182,7 @@ impl Layer {
             | Action::RequestPromise { .. }
             | Action::DemandGold { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::AcceptDeal { .. }
             | Action::RejectDeal { .. }
             | Action::Trade { .. }
@@ -189,7 +192,8 @@ impl Layer {
             | Action::LevyMilitary { .. }
             | Action::AssignSpy { .. }
             | Action::SpyMission { .. }
-            | Action::PromoteSpy { .. } => Layer::Diplomacy,
+            | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. } => Layer::Diplomacy,
             // Everything else is done by something standing on the map.
             _ => Layer::Units,
         })
@@ -301,28 +305,16 @@ fn readings(game: &Game, conditions: &[Condition]) -> Vec<Option<Value>> {
     if conditions.is_empty() {
         return Vec::new();
     }
-    let observed = crate::obs::observation_spectator(game, 0);
-    let players = observed["players"].as_array();
+    let mut players = crate::obs::SpectatorRows::new(game, 0);
     conditions
         .iter()
-        .map(|condition| {
-            players?
-                .iter()
-                .find(|player| player["id"] == json!(condition.seat))?
-                .get(&condition.key)
-                .cloned()
-        })
+        .map(|condition| players.get(condition.seat)?.get(&condition.key).cloned())
         .collect()
 }
 
-/// What the conditions read of the world a step left.
-///
-/// A step holds each condition's reading before it against the reading after
-/// it, and both are the omniscient observation of the whole table: at turn
-/// 80 to 105 of a six-seat game the two cost a step 60 to 80 ms of its 150.
-/// The reading after one step is the reading before the next whenever the
-/// world between them is the same world and the conditions are the same
-/// conditions, so it is kept and only then used.
+/// What the conditions read of the world a step left. The reading after
+/// one step is the reading before the next whenever the world between them
+/// and the conditions are the same.
 #[derive(Clone)]
 struct Read {
     /// The world it was read of. A game is its seed and its log, so a world

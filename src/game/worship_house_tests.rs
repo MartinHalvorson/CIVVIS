@@ -47,7 +47,6 @@ fn follow(game: &mut Game, cid: u32, religion: Option<&str>) {
         city.pressure.insert(religion.to_string(), 10_000.0);
     }
     // One query scope's list, which an applied action or a new turn drops.
-    // The two menu caches behind it must see the conversion by themselves.
     game.query_memo.producible.borrow_mut().clear();
 }
 

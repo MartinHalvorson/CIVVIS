@@ -15,7 +15,11 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{game::Action, Pos};
+use crate::{
+    game::{Action, Game},
+    name::Name,
+    Pos,
+};
 
 /// One applied action, and everything applied before it.
 struct Entry {
@@ -45,6 +49,37 @@ impl Drop for Entry {
     }
 }
 
+/// What an action placed on the board when it finished. Only disposable
+/// simultaneous plans collect these, before the next order can move or
+/// consume the piece. The allocator also serves unrelated ids.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Placement {
+    Unit(Name, Pos),
+    City(Pos),
+    Spy(Pos),
+}
+
+impl Placement {
+    pub(crate) fn at(g: &Game, id: u32) -> Option<(usize, Self)> {
+        if let Some(u) = g.units.get(&id) {
+            Some((u.owner, Self::Unit(u.kind, u.pos)))
+        } else if let Some(c) = g.cities.get(&id) {
+            Some((c.owner, Self::City(c.pos)))
+        } else {
+            let spy = g.spies.get(&id)?;
+            Some((spy.owner, Self::Spy(g.cities.get(&spy.city?)?.pos)))
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Creation {
+    pub index: usize,
+    pub id: u32,
+    pub owner: usize,
+    pub placement: Placement,
+}
+
 #[derive(Clone, Default)]
 pub struct ActionLog {
     last: Option<Arc<Entry>>,
@@ -53,6 +88,8 @@ pub struct ActionLog {
     /// successful action, keyed by its log index. Only the disposable native
     /// plan collects these coordinates. They stay out of saved games.
     work_sites: Option<Arc<BTreeMap<usize, Pos>>>,
+    /// Branch-local like work sites. Never part of a replay or save.
+    creations: Option<Arc<Vec<Creation>>>,
 }
 
 impl ActionLog {
@@ -74,6 +111,29 @@ impl ActionLog {
             applied: (seat, action),
         }));
         self.len += 1;
+    }
+
+    pub(crate) fn track_creations(&mut self) {
+        self.creations = Some(Arc::default());
+    }
+
+    pub(crate) fn tracks_creations(&self) -> bool {
+        self.creations.is_some()
+    }
+
+    pub(crate) fn record_creation(&mut self, id: u32, owner: usize, placement: Placement) {
+        if let Some(created) = &mut self.creations {
+            Arc::make_mut(created).push(Creation {
+                index: self.len,
+                id,
+                owner,
+                placement,
+            });
+        }
+    }
+
+    pub(crate) fn creations(&self) -> &[Creation] {
+        self.creations.as_deref().map_or(&[], Vec::as_slice)
     }
 
     pub fn track_work_sites(&mut self) {

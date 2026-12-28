@@ -128,7 +128,6 @@ use super::city_centre::CENTRE_THREAT_REACH;
 use super::fight_model::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::objective_board::ObjectiveKey;
 use super::*;
-use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 
 /// Our land soldiers this close to a held city join its posts (its Defend
@@ -222,6 +221,18 @@ fn is_shooter(g: &Game, uid: u32) -> bool {
     g.units
         .get(&uid)
         .is_some_and(|unit| g.rules.units[unit.kind].has_ranged_attack())
+}
+
+/// A true land ranged defender preferred for the City Center garrison under
+/// planning rules: excludes Siege units (-17 CS vs units, low melee CS) and
+/// range-1 Recon units so they never displace a melee garrison or beat a true
+/// ranged defender for the centre.
+fn is_centre_shooter(g: &Game, uid: u32, planning_rules: bool) -> bool {
+    g.units.get(&uid).is_some_and(|unit| {
+        let spec = &g.rules.units[unit.kind];
+        spec.has_ranged_attack()
+            && (!planning_rules || (!spec.siege && spec.promotion_class != "recon"))
+    })
 }
 
 /// A ring soldier: melee-capable without a ranged attack; melee and
@@ -420,8 +431,12 @@ struct Threat {
     /// Version two: a civilization that can take the city (a major or a
     /// city-state), not barbarians or the Free Cities.
     capturer: bool,
-    /// Its blow: melee strength, or its ranged attack for a shooter.
+    /// Its blow against the city: melee strength, or full ranged/bombard
+    /// strength (siege deals full bombard strength against districts/walls).
     attack: f64,
+    /// Its blow against land soldiers: applies Civ VI's -17 bombard penalty
+    /// for siege engines when planning rules are active.
+    unit_attack: f64,
     /// Its strike range: 1 for melee.
     range: i32,
 }
@@ -507,6 +522,17 @@ impl AdvancedAi {
                     } else {
                         g.unit_strength(enemy, false)
                     },
+                    unit_attack: if self.plays_planning_rules()
+                        && spec.siege
+                        && spec.bombard_strength > 0.0
+                    {
+                        spec.ranged_strength
+                            .max((spec.bombard_strength - 17.0).max(0.0))
+                    } else if spec.has_ranged_attack() {
+                        spec.ranged_attack_strength().max(spec.bombard_strength)
+                    } else {
+                        g.unit_strength(enemy, false)
+                    },
                     range: if spec.has_ranged_attack() {
                         g.unit_attack_range(*id).max(1)
                     } else {
@@ -552,7 +578,7 @@ impl AdvancedAi {
                     targets: 1,
                     still,
                 }));
-                Some(odds * expected_damage(threat.strength, defence))
+                Some(odds * g.expected_damage(threat.strength, defence))
             })
             .sum()
     }
@@ -628,10 +654,12 @@ impl AdvancedAi {
         }
     }
 
-    /// The centre post (step 1 of the module), pushed onto `posts`: a
-    /// shooter keeps it, a melee occupant swaps with an adjacent shooter, an
-    /// empty centre takes the nearest shooter in reach, else the strongest
-    /// melee.
+    /// The centre post (step 1 of the module), pushed onto `posts`: a true
+    /// ranged defender keeps it, a melee/siege/recon occupant swaps with an
+    /// adjacent true ranged defender (and a siege/recon occupant swaps with a
+    /// stronger adjacent melee garrison), and an empty centre takes the nearest
+    /// true ranged defender in reach, else the strongest melee, else a fallback
+    /// siege/recon unit. `threats` is given under planning rules only.
     fn hold_the_centre(
         g: &mut Game,
         pid: usize,
@@ -639,7 +667,16 @@ impl AdvancedAi {
         at: Pos,
         candidates: &[u32],
         posts: &mut Vec<(u32, HoldPost)>,
+        threats: Option<&[Threat]>,
     ) {
+        let planning_rules = threats.is_some();
+        // A swap puts the occupant on the other's tile, often the very approach
+        // that one was blocking. Only a soldier of the line may stand there, not
+        // a siege engine or a scout.
+        let may_step_out = |g: &Game, holder: u32, tile: Pos| {
+            ring_rank(g, holder).is_some()
+                || threats.is_none_or(|threats| !on_the_way_in(g, at, tile, threats))
+        };
         let post = |at_tile: Pos, role: HoldRole| HoldPost {
             city: cid,
             at: at_tile,
@@ -654,7 +691,7 @@ impl AdvancedAi {
         });
         let occupant_ours = occupant.filter(|id| candidates.contains(id));
         match occupant {
-            Some(holder) if is_shooter(g, holder) => {
+            Some(holder) if is_centre_shooter(g, holder, planning_rules) => {
                 if occupant_ours.is_some() {
                     posts.push((holder, post(at, HoldRole::Centre)));
                 }
@@ -663,11 +700,15 @@ impl AdvancedAi {
                 let shooter = candidates
                     .iter()
                     .copied()
-                    .filter(|uid| Some(*uid) != occupant && is_shooter(g, *uid))
+                    .filter(|uid| {
+                        Some(*uid) != occupant && is_centre_shooter(g, *uid, planning_rules)
+                    })
                     .filter(|uid| {
                         let pos = g.units[uid].pos;
                         match occupant {
-                            Some(_) => occupant_ours.is_some() && g.wdist(pos, at) == 1,
+                            Some(_) => occupant_ours.is_some_and(|holder| {
+                                g.wdist(pos, at) == 1 && may_step_out(g, holder, pos)
+                            }),
                             None => can_reach(g, *uid, at),
                         }
                     })
@@ -684,19 +725,26 @@ impl AdvancedAi {
                 if let Some(shooter) = shooter {
                     let from = g.units[&shooter].pos;
                     match occupant_ours {
-                        Some(melee) => {
+                        Some(holder) => {
                             if g.apply(
                                 pid,
                                 &Action::Swap {
                                     unit: shooter,
-                                    other: melee,
+                                    other: holder,
                                 },
                             )
                             .is_ok()
                                 && g.units.get(&shooter).is_some_and(|unit| unit.pos == at)
                             {
+                                let displaced_role = if ring_rank(g, holder).is_some() {
+                                    HoldRole::Ring
+                                } else if is_shooter(g, holder) {
+                                    HoldRole::Shooter
+                                } else {
+                                    HoldRole::March
+                                };
                                 posts.push((shooter, post(at, HoldRole::Centre)));
-                                posts.push((melee, post(from, HoldRole::Ring)));
+                                posts.push((holder, post(from, displaced_role)));
                                 filled = true;
                             }
                         }
@@ -714,6 +762,53 @@ impl AdvancedAi {
                                     && g.units.get(&shooter).is_some_and(|unit| unit.pos == at))
                             {
                                 posts.push((shooter, post(at, HoldRole::Centre)));
+                                filled = true;
+                            }
+                        }
+                    }
+                }
+                if !filled && planning_rules {
+                    if let Some(holder) = occupant_ours.filter(|&id| ring_rank(g, id).is_none()) {
+                        let holder_strength = g.unit_strength(&g.units[&holder], true);
+                        let stronger_melee = candidates
+                            .iter()
+                            .copied()
+                            .filter(|uid| {
+                                *uid != holder
+                                    && ring_rank(g, *uid).is_some()
+                                    && g.wdist(g.units[uid].pos, at) == 1
+                                    && g.unit_strength(&g.units[uid], true) > holder_strength + 5.0
+                                    && may_step_out(g, holder, g.units[uid].pos)
+                            })
+                            .max_by_key(|uid| {
+                                let unit = &g.units[uid];
+                                (
+                                    (crate::game::effective_strength(
+                                        g.unit_strength(unit, true),
+                                        unit.hp,
+                                    ) * 100.0) as i64,
+                                    std::cmp::Reverse(*uid),
+                                )
+                            });
+                        if let Some(melee) = stronger_melee {
+                            let from = g.units[&melee].pos;
+                            if g.apply(
+                                pid,
+                                &Action::Swap {
+                                    unit: melee,
+                                    other: holder,
+                                },
+                            )
+                            .is_ok()
+                                && g.units.get(&melee).is_some_and(|unit| unit.pos == at)
+                            {
+                                let displaced_role = if is_shooter(g, holder) {
+                                    HoldRole::Shooter
+                                } else {
+                                    HoldRole::March
+                                };
+                                posts.push((melee, post(at, HoldRole::Centre)));
+                                posts.push((holder, post(from, displaced_role)));
                                 filled = true;
                             }
                         }
@@ -751,6 +846,31 @@ impl AdvancedAi {
                                     && g.units.get(&melee).is_some_and(|unit| unit.pos == at));
                             if arrived {
                                 posts.push((melee, post(at, HoldRole::Centre)));
+                                filled = true;
+                            }
+                        }
+                        if !filled && planning_rules {
+                            let fallback = candidates
+                                .iter()
+                                .copied()
+                                .filter(|uid| is_shooter(g, *uid) && can_reach(g, *uid, at))
+                                .min_by_key(|uid| {
+                                    let unit = &g.units[uid];
+                                    (
+                                        g.wdist(unit.pos, at),
+                                        std::cmp::Reverse(
+                                            (g.unit_strength(unit, true) * 100.0) as i64,
+                                        ),
+                                        *uid,
+                                    )
+                                });
+                            if let Some(unit) = fallback {
+                                let arrived = g.units[&unit].pos == at
+                                    || (g.apply(pid, &Action::MoveTo { unit, to: at }).is_ok()
+                                        && g.units.get(&unit).is_some_and(|u| u.pos == at));
+                                if arrived {
+                                    posts.push((unit, post(at, HoldRole::Centre)));
+                                }
                             }
                         }
                     }
@@ -803,7 +923,15 @@ impl AdvancedAi {
         };
 
         // 1. The centre.
-        Self::hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
+        Self::hold_the_centre(
+            g,
+            pid,
+            cid,
+            at,
+            &candidates,
+            &mut posts,
+            self.plays_planning_rules().then_some(&threats[..]),
+        );
         let mut posted: BTreeSet<u32> = posts.iter().map(|(uid, _)| *uid).collect();
 
         // 2. The ring tiles the enemy melee can take the city from.
@@ -1155,7 +1283,10 @@ impl AdvancedAi {
                 .units
                 .get(&uid)
                 .is_some_and(|unit| unit.moves_left > 0.0 && g.wdist(unit.pos, at) > 2);
-            if !walking || !self.base.step_toward_range(g, pid, uid, at, 2) {
+            if !walking
+                || !self.base.step_toward_range(g, pid, uid, at, 2)
+                || self.base.is_waiting(g, uid)
+            {
                 return;
             }
         }
@@ -1179,7 +1310,7 @@ impl AdvancedAi {
         let spec = &g.rules.units[unit.kind];
         let here = unit.pos;
         let hp = f64::from(unit.hp);
-        let roll = crate::ai::COMBAT_ROLL_MAX;
+        let roll = g.combat_roll_max();
         let enemy_on = |tile: Pos| -> Option<u32> {
             g.unit_ids_at(tile)
                 .iter()
@@ -1231,7 +1362,7 @@ impl AdvancedAi {
                     continue;
                 };
                 let target_hp = f64::from(g.units[&did].hp);
-                let dealt = expected_damage(att, def);
+                let dealt = g.expected_damage(att, def);
                 let kills = dealt >= target_hp;
                 let hp_after = (target_hp - dealt).max(0.0);
                 let beside = g.wdist(tile, centre) <= 1;
@@ -1284,8 +1415,8 @@ impl AdvancedAi {
                 };
                 let target_hp = f64::from(g.units[&did].hp);
                 let target_spec = &g.rules.units[g.units[&did].kind];
-                let dealt = expected_damage(att, def);
-                let taken = expected_damage(def, att);
+                let dealt = g.expected_damage(att, def);
+                let taken = g.expected_damage(def, att);
                 let survives = taken * roll < hp;
                 let kills = dealt >= target_hp;
                 let may_kill = dealt * roll >= target_hp;
@@ -1449,6 +1580,18 @@ fn threat_strikes(g: &Game, threat: &Threat, tile: Pos) -> Option<bool> {
     .then_some(still)
 }
 
+/// Whether `tile`, beside the city at `at`, is one an enemy that can take the
+/// city strikes from its own side of it.
+fn on_the_way_in(g: &Game, at: Pos, tile: Pos, threats: &[Threat]) -> bool {
+    threats.iter().any(|threat| {
+        threat.capturer
+            && threat.melee
+            && !threat.sea
+            && g.wdist(threat.pos, tile) <= g.wdist(threat.pos, at)
+            && threat_strikes(g, threat, tile).is_some()
+    })
+}
+
 /// Version two: the chance `uid` standing on `tile` is dead before our next
 /// turn, each visible enemy that can strike it landing its blow at the fitted
 /// host's odds (`dice::death_chance`), incorporating `tile`'s terrain
@@ -1481,7 +1624,7 @@ fn post_death_chance_at_hp(
             let still = threat_strikes(g, threat, tile)?;
             let defence = base_defence + river_defence_against(g, threat, tile);
             let held = crate::game::effective_strength(defence, hp);
-            let edge = crate::game::effective_strength(threat.attack, threat.hp) - held;
+            let edge = crate::game::effective_strength(threat.unit_attack, threat.hp) - held;
             let p = f64::from(strike_probability(&StrikeFeatures {
                 class: threat.class,
                 owner: threat.owner,
@@ -1491,10 +1634,11 @@ fn post_death_chance_at_hp(
                 targets: 1,
                 still,
             }));
-            Some((threat.attack as f32, defence as f32, p))
+            Some((threat.unit_attack as f32, defence as f32, p))
         })
         .collect();
-    super::fight_model::dice::death_chance(hp, 0.0, &blows)
+    use super::fight_model::dice::{death_chance, CombatRules};
+    death_chance(CombatRules::of(g), hp, 0.0, &blows)
 }
 
 impl AdvancedAi {
@@ -1726,7 +1870,7 @@ impl AdvancedAi {
         let per_turn: f64 = capturers
             .iter()
             .filter(|threat| threat_strikes(g, threat, at).is_some())
-            .map(|threat| expected_damage(threat.attack, defence))
+            .map(|threat| g.expected_city_damage(threat.attack, defence))
             .sum();
         CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
@@ -1746,7 +1890,7 @@ impl AdvancedAi {
         let per_turn: f64 = threats
             .iter()
             .filter(|threat| threat.capturer && threat_strikes(g, threat, at).is_some())
-            .map(|threat| expected_damage(threat.attack, defence))
+            .map(|threat| g.expected_city_damage(threat.attack, defence))
             .sum();
         CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
@@ -1809,13 +1953,13 @@ impl AdvancedAi {
             let spec = &g.rules.units[unit.kind];
             if spec.has_ranged_attack() {
                 if let Some((att, def)) = g.ranged_city_strengths(threat.uid, cid) {
-                    let dmg = expected_damage(att, def);
+                    let dmg = g.expected_city_damage(att, def);
                     let mult = if spec.siege { 1.0 } else { 0.5 };
                     wall_dmg_per_turn += dmg * mult;
                 }
             } else if threat.melee {
                 if let Some((att, def)) = g.city_melee_exchange_strengths(threat.uid, cid) {
-                    let dmg = expected_damage(att, def);
+                    let dmg = g.expected_city_damage(att, def);
                     let melee_support_class =
                         matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry");
                     let ram = melee_support_class && support_near(unit.owner, "battering_ram");
@@ -1930,12 +2074,12 @@ impl AdvancedAi {
                     let spec = &g.rules.units[unit.kind];
                     if spec.has_ranged_attack() {
                         if let Some((att, def)) = g.ranged_city_strengths(threat.uid, cid) {
-                            let dmg = expected_damage(att, def);
+                            let dmg = g.expected_city_damage(att, def);
                             wall_dmg_per_turn += dmg * if spec.siege { 1.0 } else { 0.5 };
                         }
                     } else if threat.melee {
                         if let Some((att, def)) = g.city_melee_exchange_strengths(threat.uid, cid) {
-                            let dmg = expected_damage(att, def);
+                            let dmg = g.expected_city_damage(att, def);
                             let (ram, tower) =
                                 g.siege_support_effects(unit.owner, cid, at, &spec.promotion_class);
                             wall_dmg_per_turn += dmg * if ram { 1.0 } else { 0.15 };
@@ -2074,7 +2218,15 @@ impl AdvancedAi {
             role,
         };
         // 1. The centre, as version one.
-        Self::hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
+        Self::hold_the_centre(
+            g,
+            pid,
+            cid,
+            at,
+            &candidates,
+            &mut posts,
+            self.plays_planning_rules().then_some(&threats[..]),
+        );
         let mut posted: BTreeSet<u32> = posts.iter().map(|(uid, _)| *uid).collect();
 
         // Whether blocking matters, and whether we are outclassed.
@@ -2093,15 +2245,20 @@ impl AdvancedAi {
         let strongest = |uid: &u32| -> f64 {
             g.units.get(uid).map_or(0.0, |unit| {
                 let spec = &g.rules.units[unit.kind];
-                g.unit_strength(unit, true)
-                    .max(spec.ranged_attack_strength())
+                // Our guns less the 17 that theirs lose against units.
+                let blow = if spec.siege && self.plays_planning_rules() {
+                    Self::land_siege_field_power(spec)
+                } else {
+                    spec.ranged_attack_strength()
+                };
+                g.unit_strength(unit, true).max(blow)
             })
         };
         let ours = candidates.iter().map(strongest).fold(0.0, f64::max);
         let theirs = threats
             .iter()
             .filter(|threat| g.wdist(threat.pos, at) <= OUTCLASSED_RADIUS)
-            .map(|threat| threat.attack)
+            .map(|threat| threat.unit_attack)
             .fold(0.0, f64::max);
         let outclassed = theirs >= ours + OUTCLASSED_EDGE;
         let limit = if outclassed {

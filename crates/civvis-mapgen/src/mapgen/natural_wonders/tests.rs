@@ -65,6 +65,10 @@ fn a_rolled_wonder_keeps_every_rule_of_the_script() {
         for seed in seeds {
             let wm = world(&rules, "small", script, 9_438_000 + seed);
             let found = footprints(&rules, &wm);
+            let ice: Vec<Pos> = (wm.tiles.iter())
+                .filter(|(_, tile)| tile.feature.as_deref() == Some("ice"))
+                .map(|(position, _)| *position)
+                .collect();
             for (name, tiles) in &found {
                 seen += 1;
                 let spec = &rules.features[*name];
@@ -77,11 +81,22 @@ fn a_rolled_wonder_keeps_every_rule_of_the_script() {
                     assert!(tile.resource.is_none(), "{at}: a resource");
                     assert!(!(placement.no_river && tile.has_river()), "{at}: a river");
                     assert_eq!(tile.terrain == "lake", spec.lake, "{at}: {}", tile.terrain);
+                    if !placement.avoid_feature.is_empty() {
+                        let nearest = ice.iter().map(|ice| wm.distance(*ice, *position)).min();
+                        assert!(
+                            nearest.is_none_or(|gap| gap > 13),
+                            "{at}: {nearest:?} from Ice"
+                        );
+                    }
                     for beside in wm.neighbors(*position) {
                         let other = &wm.tiles[&beside];
                         if other.feature == Some(*name) || other.feature.as_deref() == Some("ice") {
                             continue;
                         }
+                        assert!(
+                            !(spec.lake && other.terrain == "lake"),
+                            "{at}: beside a lake"
+                        );
                         assert!(
                             !placement.not_adjacent_terrain.contains(&other.terrain),
                             "{at}: beside {}",
@@ -117,6 +132,7 @@ fn a_wonder_that_fits_nowhere_is_not_placed() {
         &rules,
         5,
         MapScript::Continents,
+        &[],
         &mut Rng::new(1),
     );
     let found = footprints(&rules, &snow);
@@ -124,6 +140,18 @@ fn a_wonder_that_fits_nowhere_is_not_placed() {
     assert_eq!(found.len(), 1, "{:?}", found.keys().collect::<Vec<_>>());
     assert!(found.contains_key(&crate::name!("eyjafjallajokull")));
     assert!(snow.tiles.values().all(|tile| tile.terrain == "snow"));
+
+    // An exclusion is binding even when no other wonder has a site.
+    let without = place_natural_wonders(
+        board("snow"),
+        BTreeMap::new(),
+        &rules,
+        5,
+        MapScript::Continents,
+        &["eyjafjallajokull"],
+        &mut Rng::new(1),
+    );
+    assert!(footprints(&rules, &without).is_empty());
 }
 
 /// `ResetTerrain`: Everest stands on flat ground of its Mountains' climate.
@@ -300,6 +328,83 @@ fn a_frozen_shore_is_no_coast_to_a_wonder() {
     assert_ne!(survey_wonder_sites(&wm)[index].terrains & coast, 0);
     wm.tiles.get_mut(&shore).unwrap().feature = Some(crate::name!("ice"));
     assert_eq!(survey_wonder_sites(&wm)[index].terrains & coast, 0);
+}
+
+/// Whether `name` may have a hex at `position`.
+fn may_stand(rules: &Rules, wm: &WorldMap, name: &str, position: Pos) -> bool {
+    let spec = &rules.features[name];
+    let wonder = Wonder {
+        name,
+        spec,
+        beside: wonder_terrain_mask(&spec.placement.adjacent_terrain),
+        not_beside: wonder_terrain_mask(&spec.placement.not_adjacent_terrain),
+    };
+    wonder_anchor(
+        wm,
+        &wonder,
+        position,
+        &survey_wonder_sites(wm),
+        &BTreeMap::new(),
+    )
+}
+
+/// Crater Lake, the Dead Sea and Lake Retba keep off every lake: none of 225
+/// logged hexes has one beside it. A lake of a single hex may become Crater
+/// Lake itself, as 2 of 58 had.
+#[test]
+fn a_lake_wonder_takes_over_a_small_lake_and_stands_beside_none() {
+    let rules = Rules::embedded();
+    let anchor = centre();
+    let mut wm = board("plains");
+    assert!(may_stand(&rules, &wm, "crater_lake", anchor));
+    wm.tiles.get_mut(&anchor).unwrap().terrain = crate::name!("lake");
+    assert!(may_stand(&rules, &wm, "crater_lake", anchor));
+    assert!(!may_stand(&rules, &wm, "pantanal", anchor));
+    for beside in wm.neighbors(anchor) {
+        assert!(!may_stand(&rules, &wm, "crater_lake", beside));
+        assert!(!may_stand(&rules, &wm, "lake_retba", beside));
+        assert!(may_stand(&rules, &wm, "pantanal", beside));
+    }
+    let beside = wm.step(anchor, EAST).unwrap();
+    wm.tiles.get_mut(&beside).unwrap().terrain = crate::name!("lake");
+    assert!(!may_stand(&rules, &wm, "crater_lake", anchor));
+}
+
+/// The distance is the map's plots over 256 and 24 at most, and the first hex
+/// that will do is one further. Of 315 logged hexes on Small maps the nearest
+/// is 14 from Ice, and of 108 on Duel maps 5.
+#[test]
+fn a_sea_wonder_keeps_its_distance_from_ice() {
+    let rules = Rules::embedded();
+    for (width, height, kept) in [
+        (44, 26, 4),
+        (60, 38, 8),
+        (74, 46, 13),
+        (84, 54, 17),
+        (96, 60, 22),
+        (106, 66, 24),
+    ] {
+        let mut wm = WorldMap::new(width, height);
+        assert_eq!(hexes_kept_from_ice(&wm), kept, "{width} by {height}");
+        for tile in wm.tiles.values_mut() {
+            tile.terrain = crate::name!("ocean");
+            tile.feature = None;
+            tile.resource = None;
+        }
+        let row = height / 2;
+        let ice = crate::hex::offset_to_axial(2, row);
+        wm.tiles.get_mut(&ice).unwrap().feature = Some(crate::name!("ice"));
+        for (gap, may) in [(1, false), (kept, false), (kept + 1, true)] {
+            let position = crate::hex::offset_to_axial(2 + gap, row);
+            let at = format!("{gap} from Ice, {width} by {height}");
+            assert_eq!(wm.distance(ice, position), gap, "{at}");
+            assert_eq!(
+                may_stand(&rules, &wm, "bermuda_triangle", position),
+                may,
+                "{at}"
+            );
+        }
+    }
 }
 
 /// Print how often each wonder is drawn. `cargo test -- --ignored --nocapture`.

@@ -58,7 +58,7 @@ pub(super) struct Deck {
     pub(super) cards: Vec<&'static str>,
     /// The wanted cards that keep their seats against ordinary ones. A Republican Legacy
     /// wanted only for a spare seat is not among them.
-    pub(super) protected: HashSet<&'static str>,
+    pub(super) protected: FastSet<&'static str>,
     /// Cards that would yield nothing today: the first to give up a seat.
     pub(super) without_yield: BTreeSet<String>,
     /// Rationalism is wanted, but no city would gain from it yet.
@@ -107,6 +107,9 @@ pub(super) struct Deck {
     /// In a league game, what each seated card the plan does not name is worth, and
     /// each of the plan's own that asks for a seat. Empty in any other.
     pub(super) measured: BTreeMap<Name, f64>,
+    /// `republican-legacy-claims-its-seat`: what Republican Legacy, each seated card and each
+    /// card that asks for a seat is worth. Empty with the gene off.
+    pub(super) beside_the_legacy: BTreeMap<Name, f64>,
     /// Cards kept because the army is paid with them, and the reason to log.
     pub(super) kept_for_the_army: BTreeMap<Name, String>,
 }
@@ -169,13 +172,16 @@ pub(super) fn plan_cards(objective: GrandStrategy) -> &'static [&'static str] {
             "integrated_space_cell",
             "future_victory_science",
             "five_year_plan",
+            "empirical_method",
             "rationalism",
+            "master_artisans",
             "nobel_prize",
             "international_space_agency",
             "ecommerce",
             "market_economy",
             "new_deal",
             "levee_en_masse",
+            "kolkhoz",
             "military_research",
             "cryptography",
             "future_counter_science",
@@ -232,8 +238,10 @@ pub(super) fn plan_cards(objective: GrandStrategy) -> &'static [&'static str] {
             "future_victory_domination",
             "future_counter_domination",
             "military_first",
+            "modern_drill",
             "strategic_air_force",
             "lightning_warfare",
+            "battlefield_medicine",
             "total_war",
             "propaganda",
             "levee_en_masse",
@@ -250,6 +258,8 @@ pub(super) fn plan_cards(objective: GrandStrategy) -> &'static [&'static str] {
             "expropriation",
             "public_works",
             "five_year_plan",
+            "empirical_method",
+            "master_artisans",
             "economic_union",
             "collectivization",
             "ecommerce",
@@ -259,6 +269,7 @@ pub(super) fn plan_cards(objective: GrandStrategy) -> &'static [&'static str] {
             "colonial_offices",
             "gunboat_diplomacy",
             "levee_en_masse",
+            "kolkhoz",
             "logistics",
             "rationalism",
             "cryptography",
@@ -298,6 +309,7 @@ impl AdvancedAi {
         let now = self.policy_outlook(g, pid, strategy);
         let mut deck = self.wanted_cards(g, &now);
         self.measure_the_league_deck(g, &now, &mut deck);
+        self.measure_the_legacy(g, &now, &mut deck);
         self.drop_cards_that_no_longer_suit(g, &now, &deck);
         self.seat_the_wanted(g, &now, &mut deck);
     }
@@ -476,7 +488,7 @@ impl AdvancedAi {
     /// `military_research`) while staying strictly behind `levee_en_masse` and
     /// wartime military cards.
     fn protect_empire_yield_cards(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
-        if !self.victory_planning || self.base.minor || self.base.barb {
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb {
             return;
         }
         let player = &g.players[now.pid];
@@ -514,8 +526,31 @@ impl AdvancedAi {
         if iz_adj + sci_adj >= 4.0 && offered("five_year_plan") {
             core_power.push("five_year_plan");
         }
-        if !now.at_major_war && iz_adj >= 3.0 && offered("craftsmen") {
-            core_power.push("craftsmen");
+        if sci_adj >= 3.0 && offered("empirical_method") {
+            core_power.push("empirical_method");
+        }
+        if !now.at_major_war && iz_adj >= 3.0 {
+            if offered("master_artisans") {
+                core_power.push("master_artisans");
+            } else if offered("craftsmen") {
+                core_power.push("craftsmen");
+            }
+        }
+        if offered("kolkhoz") {
+            let kolkhoz_districts = now
+                .cities
+                .iter()
+                .map(|cid| {
+                    let city = &g.cities[cid];
+                    usize::from(g.city_has_district_family(city, crate::name!("campus")))
+                        + usize::from(
+                            g.city_has_district_family(city, crate::name!("industrial_zone")),
+                        )
+                })
+                .sum::<usize>();
+            if kolkhoz_districts >= 2 {
+                core_power.push("kolkhoz");
+            }
         }
 
         core_power.retain(|card| !deck.wants(card) && !deck.without_yield.contains(*card));
@@ -759,11 +794,12 @@ impl AdvancedAi {
             // promote the science/culture multipliers which keep that army current.
             // This preserves the conquest plan and all of its tactical behavior; it
             // only prevents a winning war from freezing the civic economy forever.
-            const WARTIME_ECONOMY: [&str; 5] = [
+            const WARTIME_ECONOMY: [&str; 6] = [
                 "rationalism",
                 "grand_opera",
                 "five_year_plan",
                 "aesthetics",
+                "empirical_method",
                 "natural_philosophy",
             ];
             deck.cards.retain(|card| !WARTIME_ECONOMY.contains(card));
@@ -781,13 +817,15 @@ impl AdvancedAi {
         // while `civvis-20260802T220818Z` had Rationalism and Natural
         // Philosophy in and reached 60.9 science against the other's 12.3.
         //
-        // Natural Philosophy doubles adjacency. Rationalism needs a building
-        // in a qualifying city. Check that before protecting its slot below.
-        // Inserted after the lane's own leading cards rather than in front of
-        // them: a Religion empire keeps its opening, and picks these up with a
-        // slot it would otherwise fill from the tail of its list.
+        // Natural Philosophy (and BBG's Empirical Method) boosts adjacency.
+        // Rationalism needs a building in a qualifying city. Check that before
+        // protecting its slot below. Inserted after the lane's own leading cards
+        // rather than in front of them: a Religion empire keeps its opening, and
+        // picks these up with a slot it would otherwise fill from the tail of its
+        // list.
         if self.research_economy {
-            const RESEARCH_MULTIPLIERS: [&str; 2] = ["rationalism", "natural_philosophy"];
+            const RESEARCH_MULTIPLIERS: [&str; 3] =
+                ["rationalism", "empirical_method", "natural_philosophy"];
             if now.has_a_campus(g) {
                 deck.cards
                     .retain(|card| !RESEARCH_MULTIPLIERS.contains(card));
@@ -814,11 +852,21 @@ impl AdvancedAi {
         // city's surplus allocates the whole empire again.
         deck.liberalism_repairs = self.amenity_project_preemption_on() && {
             let _memo = g.query_memo();
+            let min_districts = if g
+                .rules
+                .policies
+                .get("liberalism")
+                .is_some_and(|spec| spec.effects.contains_key("amenity_at_1_district"))
+            {
+                1
+            } else {
+                2
+            };
             now.cities
                 .iter()
                 .filter(|cid| {
                     let city = &g.cities[cid];
-                    g.city_has_active_specialty_districts(city, 2)
+                    g.city_has_active_specialty_districts(city, min_districts)
                         && g.city_amenity_surplus(city) < self.liberalism_repair_bar(g, now.pid)
                 })
                 .take(2)
@@ -838,6 +886,7 @@ impl AdvancedAi {
         // the demotion above cannot unslot it on a Culture target. See
         // `advanced/culture_aesthetics.rs`.
         if self.culture_aesthetics_leads(g, &now.cities) {
+            deck.leave_out("empirical_method");
             deck.leave_out("natural_philosophy");
             deck.lead_with("aesthetics");
         }
@@ -1008,11 +1057,24 @@ impl AdvancedAi {
                    "no active Campus building in a city of 15 Population or with 4 base Campus adjacency");
         }
         // On a Science seat, defer zero-yield Military Research when the
-        // empire holds zero active Military Academies, Seaports, or
-        // Renaissance Walls (otherwise it evicts Craftsmen on Monarchy).
+        // empire holds zero qualifying buildings (in BBG, Armories, Shipyards,
+        // Hangars, and Medieval Walls also qualify).
+        let military_research_buildings: &[&str] = if g.base_ruleset.uses_bbg() {
+            &[
+                "armory",
+                "military_academy",
+                "shipyard",
+                "seaport",
+                "hangar",
+                "medieval_walls",
+                "renaissance_walls",
+            ]
+        } else {
+            &["military_academy", "seaport", "renaissance_walls"]
+        };
         let military_research_waits = now.objective == GrandStrategy::Science
             && deck.wants("military_research")
-            && !now.has_working(g, &["military_academy", "seaport", "renaissance_walls"]);
+            && !now.has_working(g, military_research_buildings);
         if military_research_waits {
             deck.set_aside("military_research");
         }
@@ -1042,6 +1104,7 @@ impl AdvancedAi {
                 "triangular_trade",
                 "town_charters",
                 "free_market",
+                "master_artisans",
                 "craftsmen",
                 "gunboat_diplomacy",
             ]
@@ -1056,7 +1119,8 @@ impl AdvancedAi {
         }
     }
 
-    /// Ranks Craftsmen ahead of routine Logistics while the empire is at peace.
+    /// Ranks Craftsmen (or BBG's Master Artisans) ahead of routine Logistics
+    /// while the empire is at peace.
     fn keep_the_craftsmen(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
         if !deck.wants("logistics") {
             return;
@@ -1066,12 +1130,13 @@ impl AdvancedAi {
         else {
             return;
         };
+        let card = self.domination_iz_adjacency_card(g, now.pid);
         deck.craftsmen_stay = true;
-        deck.leave_out("craftsmen");
-        if let Some(at) = deck.cards.iter().position(|card| *card == "logistics") {
-            deck.cards.insert(at, "craftsmen");
+        deck.leave_out(card);
+        if let Some(at) = deck.cards.iter().position(|c| *c == "logistics") {
+            deck.cards.insert(at, card);
         }
-        think!(self.journal(), Policies, Detail, "Craftsmen keeps the industrial output";
+        think!(self.journal(), Policies, Detail, "{} keeps the industrial output", plain(card);
                "standing Industrial Zones gain {production:.1} Production per turn; \
                 routine Logistics ranks below it while at peace");
     }
@@ -1124,7 +1189,7 @@ impl AdvancedAi {
             // a diplomatic seat from a wanted card ranked after it.
             deck.merchant_takes_a_seat = self.merchant_confederation_earns_its_slot_2;
             deck.leave_out("merchant_confederation");
-            let skip_isa = self.victory_planning
+            let skip_isa = self.plays_planning_rules()
                 && now.objective == GrandStrategy::Science
                 && (player
                     .policies
@@ -1190,7 +1255,7 @@ impl AdvancedAi {
     }
 
     fn hasten_the_walls(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
-        if let Some((capital, turns)) = Self::native_duel_limes_window(g, now.pid) {
+        if let Some((capital, turns)) = self.native_duel_limes_window(g, now.pid) {
             deck.limes = Some(Limes::ForTheCapital);
             deck.lead_with("limes");
             think!(self.journal(), Policies, Detail, "Limes hastens the walls of {}", g.cities[&capital].name;
@@ -1401,6 +1466,55 @@ mod yield_protection_tests {
         assert!(
             !war_deck.wants("craftsmen"),
             "Craftsmen must stand down during a major war"
+        );
+    }
+
+    #[test]
+    fn bbg_science_deck_includes_empirical_method_master_artisans_and_kolkhoz() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 40_121, 250, 0);
+        options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        if g.player_city_ids(0).is_empty() {
+            let settler = g
+                .player_unit_ids(0)
+                .into_iter()
+                .find(|unit| g.units[unit].kind == "settler")
+                .unwrap();
+            g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        }
+        for cid in g.player_city_ids(0) {
+            let pos = g.cities[&cid].pos;
+            let nbrs = g.nbrs(pos);
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.districts.insert(Name::new("campus"), nbrs[0]);
+            city.districts.insert(Name::new("industrial_zone"), nbrs[1]);
+        }
+        for civic in ["civil_engineering", "class_struggle", "mobilization"] {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        g.players[0].government = Some("communism".into());
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
+        let deck = ai.wanted_cards(&g, &now);
+        assert!(
+            deck.wants("empirical_method"),
+            "BBG Science deck must include empirical_method after civil_engineering: {:?}",
+            deck.cards
+        );
+        assert!(
+            deck.wants("master_artisans"),
+            "BBG Science deck must include master_artisans after civil_engineering: {:?}",
+            deck.cards
+        );
+        assert!(
+            deck.wants("kolkhoz"),
+            "BBG Communism Science deck must include kolkhoz: {:?}",
+            deck.cards
+        );
+        assert!(
+            g.policy_available(0, Name::new("empirical_method")),
+            "empirical_method must be available in BBG"
         );
     }
 }

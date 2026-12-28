@@ -31,6 +31,9 @@
     "ranged_strength": 70,
     "strength": 75
   },
+  "bireme": {
+    "strength": 39
+  },
   "bomber": {
     "bombard_strength": 105,
     "strength": 80
@@ -56,8 +59,12 @@
   },
   "crouching_tiger": {
     "cost": 170,
+    "effects": {
+      "adjacent_unit_shot": 7
+    },
     "range": 2,
-    "ranged_strength": 40
+    "ranged_strength": 40,
+    "replaces": "crossbowman"
   },
   "destroyer": {
     "moves": 6,
@@ -94,6 +101,7 @@
     "strength": 74
   },
   "giant_death_robot": {
+    "anti_air_strength": 120,
     "resource_maintenance": 2,
     "strength": 140
   },
@@ -110,7 +118,8 @@
   },
   "hetairoi": {
     "cost": 110,
-    "obsolete_tech": "ballistics"
+    "obsolete_tech": "ballistics",
+    "replaces": null
   },
   "highlander": {
     "ranged_strength": 70,
@@ -121,6 +130,9 @@
     "strength": 32
   },
   "huszar": {
+    "effects": {
+      "combat_per_suzerain": 2
+    },
     "strength": 63
   },
   "hypaspist": {
@@ -195,9 +207,14 @@
     "ranged_strength": 80
   },
   "malon_raider": {
+    "effects": {
+      "free_promotion": 1,
+      "pillage_cost": null
+    },
     "maintenance": 3,
     "moves": 5,
     "obsolete_tech": "synthetic_materials",
+    "replaces": "courser",
     "requires_resource": "horses",
     "resource_cost": 20,
     "strength": 48,
@@ -232,6 +249,11 @@
   "military_engineer": {
     "charges": 3,
     "moves": 3,
+    "requires_any_buildings": [
+      "barracks",
+      "stable"
+    ],
+    "requires_building": null,
     "tech": "engineering"
   },
   "minas_geraes": {
@@ -242,6 +264,7 @@
     "range": 4
   },
   "mobile_sam": {
+    "anti_air_strength": 125,
     "moves": 5,
     "tech": "satellites"
   },
@@ -271,6 +294,9 @@
   },
   "okihtcitaw": {
     "strength": 15
+  },
+  "oromo_cavalry": {
+    "modifiers": null
   },
   "p51_mustang": {
     "ranged_strength": 95,
@@ -393,6 +419,9 @@
   },
   "war_cart": {
     "cost": 40,
+    "effects": {
+      "escort_mobility": 1
+    },
     "strength": 20
   },
   "warakaq": {
@@ -406,6 +435,7 @@
   "warrior_monk": {
     "cost": 60,
     "cost_progression_max_pct": 1000,
+    "requires_building": "shrine",
     "strength": 32
   },
   "winged_hussar": {

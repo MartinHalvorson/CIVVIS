@@ -7,8 +7,9 @@
 //! utilities they share: `MapUtilities.lua`, `MountainsCliffs.lua` and
 //! `TerrainGenerator.lua`. Each function here is the Lua function of the same
 //! name, read top to bottom, on the engine's own fractal
-//! ([`fractal::CvFractal`]). The rivers two of them lay with functions of
-//! their own are in [`sea_rivers`].
+//! ([`fractal::CvFractal`]). Their rivers, `RiversLakes.lua`'s, are in
+//! [`downhill_rivers`], and those two of them lay with functions of their own
+//! in [`sea_rivers`].
 //!
 //! Two things are kept that a tidy rewrite would lose, because they shape the
 //! worlds the game ships:
@@ -34,6 +35,7 @@
 //! exposed, so a seed here is not the same world there: the rules are the
 //! same, and the worlds are drawn from the same distribution.
 
+pub mod downhill_rivers;
 pub mod fractal;
 pub mod sea_rivers;
 
@@ -155,6 +157,39 @@ impl Grid {
     }
 }
 
+/// `GlobalParameters.OCEAN_MIN_WATER_SIZE`: `Plot:IsCoastalLand` asks for a
+/// body of water at least this big.
+const OCEAN_MIN_WATER_SIZE: i32 = 10;
+
+/// `AreaBuilder.Recalculate`: the map cut up by water and by what no unit can
+/// cross, which is what `kind` tells of a plot. Gives each plot's area and
+/// each area's size.
+fn areas(grid: Grid, kind: &dyn Fn(i32) -> (bool, bool)) -> (Vec<usize>, Vec<i32>) {
+    let mut area_of = vec![usize::MAX; grid.plots() as usize];
+    let mut sizes = Vec::new();
+    for start in 0..grid.plots() {
+        if area_of[start as usize] != usize::MAX {
+            continue;
+        }
+        let area = sizes.len();
+        area_of[start as usize] = area;
+        let (mut stack, mut size) = (vec![start], 0);
+        while let Some(plot) = stack.pop() {
+            size += 1;
+            for direction in 0..NUM_DIRECTIONS {
+                if let Some(beside) = grid.across(plot, direction) {
+                    if area_of[beside as usize] == usize::MAX && kind(beside) == kind(start) {
+                        area_of[beside as usize] = area;
+                        stack.push(beside);
+                    }
+                }
+            }
+        }
+        sizes.push(size);
+    }
+    (area_of, sizes)
+}
+
 /// A Lua table of plot types, keyed by whatever integer a script used.
 #[derive(Clone)]
 struct PlotTable {
@@ -264,10 +299,21 @@ pub fn generate(
     scattered_heat: bool,
     rng: &mut Rng,
 ) -> StockWorld {
+    generate_layout(script, grid, age, scattered_heat, false, rng)
+}
+
+pub(super) fn generate_layout(
+    script: StockScript,
+    grid: Grid,
+    age: WorldAge,
+    scattered_heat: bool,
+    east_west: bool,
+    rng: &mut Rng,
+) -> StockWorld {
     let world_age = world_age(script, age);
     let mut plot_table = match script {
         StockScript::Continents => continents_plot_types(grid, world_age, rng),
-        StockScript::Pangaea => pangaea_plot_types(grid, world_age, rng),
+        StockScript::Pangaea => pangaea_plot_types(grid, world_age, east_west, rng),
         StockScript::SmallContinents => small_continents_plot_types(grid, world_age, rng),
         StockScript::IslandPlates => island_plates_plot_types(grid, world_age, rng),
         StockScript::InlandSea => inland_sea_plot_types(grid, world_age, rng),
@@ -461,9 +507,9 @@ fn continents_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable
 /// jungles tend to dominate". It looks for the Pangaea by comparing each
 /// plot's area object with the biggest area's id, which never matches, so
 /// the shift never runs and is not ported; only its one die is thrown.
-fn pangaea_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
+fn pangaea_plot_types(grid: Grid, world_age: i32, east_west: bool, rng: &mut Rng) -> PlotTable {
     let (w, h) = (grid.w, grid.h);
-    let water_percent = 58;
+    let water_percent = if east_west { 51 } else { 58 };
     let mut plot_types = PlotTable::new();
 
     // "Reject the result until the largest landmass occupies 84% or more of
@@ -490,6 +536,18 @@ fn pangaea_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
                     total_land += 1;
                 }
             }
+        }
+        if east_west {
+            super::premier::shape_ultima(
+                grid,
+                &mut land,
+                |x, y| field.height(x, y),
+                water_threshold,
+            );
+            for (index, &is_land) in land.iter().enumerate() {
+                plot_types.set(index as i32, if is_land { PLOT_LAND } else { PLOT_OCEAN });
+            }
+            break;
         }
         let biggest = biggest_land_area(grid, &land);
         if f64::from(biggest) >= f64::from(total_land) * 0.84 || attempt >= 200 {

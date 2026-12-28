@@ -23,17 +23,18 @@ impl Game {
         !self.observed_rival_cards.is_empty() && self.observed_rival_cards.contains(&(owner, card))
     }
 
-    /// Oligarchy's bonus on a unit whose owner has left it and holds its card,
-    /// in its own deck or as a preview showed it.
+    /// Oligarchy's bonus on a unit whose owner has left it, where a preview
+    /// showed its card and the owner's deck does not.
     #[inline]
-    pub(super) fn oligarchic_legacy_strength(&self, u: &Unit) -> f64 {
-        if !(self.holds_legacy_card(u.owner, crate::name!("gov_oligarchy"))
-            || self.previewed_card(u.owner, PreviewedCard::OligarchicLegacy))
+    pub(super) fn previewed_oligarchic_strength(&self, u: &Unit) -> f64 {
+        if !self.previewed_card(u.owner, PreviewedCard::OligarchicLegacy)
             || !Self::oligarchy_applies(&self.rules.units[u.kind])
+            || self.holds_legacy_card(u.owner, crate::name!("gov_oligarchy"))
         {
             return 0.0;
         }
-        self.rules.governments["oligarchy"].effects.combat_strength
+        let oligarchy = &self.rules.governments["oligarchy"].effects;
+        oligarchy.melee_combat_strength
     }
 
     /// Wars of Religion, from `owner`'s deck or as a preview showed it.

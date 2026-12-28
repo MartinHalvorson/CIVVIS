@@ -23,6 +23,9 @@ local X = ExposedMembers;
 -- a turn left open there, are cleared here too and not only once the interface has loaded
 -- (CivvisSoloMark.lua, `start`): this script hears the first turn whenever that begins.
 X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
+X.CivvisSoloSeats, X.CivvisAiFixRest = nil, nil;
+X.CivvisSoloLoading = {};
+X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil;
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
@@ -38,7 +41,10 @@ local function say(kind, text)
 	end);
 end
 -- The next CIVVIS seat to move after `pid`: the game goes through the players by id.
-local function following(pid)
+-- Ignore a delayed end notification once the next turn is under way.
+local active = nil;
+local function following(pid, ending)
+	if ending and active ~= nil and active ~= pid then return nil; end
 	for id = pid + 1, 62 do
 		local player = Players[id];
 		if player ~= nil and player:IsMajor() and player:IsAlive() then
@@ -50,13 +56,25 @@ end
 -- Civ VI's own AI asks this of every player, and makes no plans where the answer is yes
 -- (CivvisSolo.sql). In a game a person set up the seats are found once, as it loads, and
 -- the CIVVIS program can be closed at any time after. Civ VI then plays them, and needs
--- its plans to settle and to fight. `CivvisAiFixRest` is there only while the program is
--- (CivvisSoloMark.lua, `standIn`, just before each seat's turn).
+-- its plans to settle and to fight. CivvisAiFixRest lists the computers
+-- available for Civ VI while either controller is running.
 GameEvents.CivvisSoloPlays.Add(function(pid)
-	return ours(pid) and (type(X.CivvisSoloSeats) ~= "table" or X.CivvisAiFixRest ~= nil);
+	if not ours(pid) then return false; end
+	if type(X.CivvisSoloSeats) ~= "table" then return true; end
+	-- The built-in engine can stop mid-turn. Keep the marked seat out
+	-- of Civ VI's second pass until the handoff finishes (CivvisSolo.sql).
+	local open = X.CivvisSoloOpen;
+	if X.CivvisSoloPlanner and open and open.seat == pid then return true; end
+	-- A reserved rival can still open as a computer, for example while a
+	-- deal waits for the person. Give it its operations on that turn too.
+	local rest = X.CivvisAiFixRest;
+	return type(rest) == "string" and string.find(rest, "," .. pid .. ",", 1, true) == nil;
 end);
 local person = nil;
 X.CivvisSoloAfter = following;
+-- A war between engines has no leader screen. Keep each confirmed surprise
+-- inside this game until the defender's first turn, even across the round.
+local surprises = {};
 
 -- `SoloDiag`: what a seat earns while it counts as a person and while it
 -- counts as a computer player, whose difficulty bonuses ask which it is.
@@ -81,9 +99,14 @@ end
 -- 0.06 s on a Mac, 0.4 s on a Windows laptop short of memory, which with five rivals was
 -- 2 s of every round for 8 MB a rival (hotseat-20261225T211759Z t15-t21). So it waits
 -- until there is enough to clear.
+--
+-- Civ VI counts the bytes in 64 bits, but the script reads the lower 32 of them, with a
+-- sign: from 2 GB on the count is negative, and at 4 GB it begins again. By estimate a Huge
+-- map with eleven rivals holds that much. So take the difference round that circle.
 local CLEAR_KB, kept = 64 * 1024, 0;
 local function clear()
-	if collectgarbage("count") - kept < CLEAR_KB then return; end
+	local grown = (collectgarbage("count") - kept) % 4194304;
+	if grown < CLEAR_KB or grown > 2097152 then return; end
 	collectgarbage("collect");
 	kept = collectgarbage("count");
 end
@@ -101,17 +124,48 @@ X.CivvisSoloRelease = function(expected)
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
-	if ours(pid) then yields(pid, "started"); end
+	-- A turn that has started can no longer be handed to the engine.
+	active = pid;
+	local loading = X.CivvisSoloLoading;
+	if loading then loading.active, loading.ended = pid, nil; end
+	local mine = ours(pid);
+	if mine then yields(pid, "started"); end
 	X.CivvisSoloRelease();
-	if ours(pid) and Players[pid]:IsHuman() then
-		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0 };
+	local marked = mine and Players[pid]:IsHuman();
+	local planner = X.CivvisSoloPlanner;
+	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then
+		planner.turn(mine and not marked and pid or nil, Game.GetCurrentGameTurn());
+	elseif X.CivvisSoloApp then
+		-- A pending deal can leave the app's seat a computer this turn.
+		-- Give it its plans, even while we prepare the next rival. Never
+		-- re-enable a reservation the heartbeat check has released.
+		local app = X.CivvisSoloApp;
+		app.rest = mine and not marked and (app.others .. pid .. ",") or app.others;
+		if X.CivvisAiFixRest then X.CivvisAiFixRest = app.rest; end
 	end
+	if marked then
+		-- Leave AI fix the same race if the player closes the app. Keep
+		-- existing timing and guard state when the goal has not changed.
+		local plan = X.CivvisSoloPlans and X.CivvisSoloPlans[pid];
+		if plan then
+			pcall(function()
+				local player = Players[pid];
+				local old = player:GetProperty("CivvisRivalsMemory1") or "";
+				if old:match("^%a+|(%a+)|%d+|%d+$") ~= plan then
+					player:SetProperty("CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0");
+				end
+			end);
+		end
+		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
+			surprises = surprises[pid] };
+	end
+	surprises[pid] = nil;
 end);
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	local mine = ours(pid);
 	if not mine and Players[pid]:IsHuman() then
 		-- The person's own turn lasts as long as they like. The seat after it is
-		-- marked when they end it (CivvisSoloMark.lua, LocalPlayerTurnEnd): until then
+		-- marked when they end it (CivvisSoloMark.lua, endPerson): until then
 		-- it answers their deals, and is saved, as the computer player it is.
 		person = pid;
 		-- And now is when the rivals can say something to them.
@@ -131,12 +185,29 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	end
 end);
 
+-- After a deal, the interface can still be waiting for LocalPlayerTurnEnd
+-- when the rival opens (Windows v13, t42). On t80 gameplay heard it first,
+-- then PlayerTurnDeactivated with the player's id before the rival started.
+-- A rival can be local while ending its borrowed turn. Ignore that end.
+local function personEnded(pid)
+	if pid ~= nil and pid == active and pid == person and X.CivvisSoloAfter == following and X.CivvisSoloEndPerson then
+		pcall(X.CivvisSoloEndPerson, pid);
+	end
+end
+if Events and Events.LocalPlayerTurnEnd then
+	Events.LocalPlayerTurnEnd.Add(function() personEnded(active); end);
+end
+if Events and Events.PlayerTurnDeactivated then
+	Events.PlayerTurnDeactivated.Add(personEnded);
+end
+
 -- PiratesScenario_StartScript.lua:1240 and :1617 hear every fight this way.
-GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target)
+GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target, _, defenderDistrict)
 	if not ours(attacker) then return; end
 	local fights = X.CivvisSoloFights;
 	if type(fights) ~= "table" then fights = {}; X.CivvisSoloFights = fights; end
-	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target };
+	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target,
+		turn = Game.GetCurrentGameTurn(), district = defenderDistrict };
 end);
 
 -- What changes the game itself is done on the game core's own thread. This script is the
@@ -153,7 +224,19 @@ end);
 GameEvents.CivvisSoloWar.Add(function(pid, order)
 	local war = WarTypes[(string.gsub(order.Statement, "^DECLARE_", ""))];
 	local diplomacy = Players[pid]:GetDiplomacy();
-	if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then diplomacy:DeclareWarOn(order.Target, war, true); end
+	local target = order.Target;
+	local surprise = war ~= nil and order.Statement == "DECLARE_SURPRISE_WAR" and ours(pid) and ours(target)
+		and diplomacy:IsAtWarWith(target) == false;
+	-- In the Siege trial at t53 the bare check said no while Formal War
+	-- said yes. Match the arguments in PiratesScenario_StartScript.lua
+	-- when it checks at line 780 and declares at line 754.
+	if war ~= nil and diplomacy:CanDeclareWarOn(target, war, true) == true then
+		diplomacy:DeclareWarOn(target, war, true);
+	end
+	if surprise and diplomacy:IsAtWarWith(target) == true then
+		surprises[target] = surprises[target] or {};
+		surprises[target][pid] = true;
+	end
 end);
 -- Two CIVVIS rivals become friends or allies: one engine asked, the other had said it
 -- would accept, and the game had offered it (CivvisSoloSeat.lua, `CivvisSolo.pact`).
@@ -179,6 +262,22 @@ X.CivvisSoloClose = function(pid, why)
 	open.close = open.close or why;
 	return true;
 end
+-- The interface can read back the slot it just wrote before the simulation
+-- has seen it. Only the game core can shorten the handoff. This operation
+-- never changes the player, spends moves or presses End Turn.
+GameEvents.CivvisSoloCheckMark.Add(function(pid, order)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or not order or open.seat ~= pid or open.turn ~= order.Turn
+			or open.checkingMark ~= order.Target or not open.checkingMark
+			or open.marked ~= order.Target or open.close ~= "agent" then return; end
+	local nextSeat = order.Target;
+	if Players[pid]:IsTurnActive() and following(pid) == nextSeat
+			and not Players[nextSeat]:IsTurnActive() and Players[nextSeat]:IsHuman()
+			and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+		open.markConfirmed = true;
+	end
+end);
+
 -- Do the game changes here, in the order they were asked for. When the
 -- interface sees this seat as local it can issue the actual End Turn.
 GameEvents.CivvisSoloPressed.Add(function(pid)
@@ -190,6 +289,19 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 	if open.waking then open.waking, open.asked = nil, nil; return; end
 	open.presses = (open.presses or 0) + 1;
 	for _, unit in Players[open.seat]:GetUnits():Members() do
+		-- Recruitment has settled. Save the site on the actual Merchant
+		-- in gameplay, so a rejected claim cannot reserve a future hire.
+		if open.corporations then
+			pcall(function()
+				-- Gameplay has GetType and GetIndividual. The interface's
+				-- GetUnitType and IsGreatPerson are absent here.
+				local info = GameInfo.Units[unit:GetType()];
+				if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end
+				local gp = unit:GetGreatPerson();
+				local job = gp and open.corporations[gp:GetIndividual()];
+				if job then unit:SetProperty("CivvisCorporation1", job); end
+			end);
+		end
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end

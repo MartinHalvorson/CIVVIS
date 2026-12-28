@@ -106,7 +106,7 @@ fn an_embarked_maori_settler_founds_under_the_live_settler_genes() {
 /// alone). Returns the game, the Settler and its start.
 fn maori_in_the_fog(seed: u64) -> (Game, u32, Pos) {
     let (mut g, settler) = maori_at_sea(seed);
-    std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     let start = g.units[&settler].pos;
     let positions: Vec<Pos> = g.map.tiles.keys().copied().collect();
     for pos in positions {
@@ -351,8 +351,8 @@ fn offset_rows(rows: &[(i32, i32, i32)]) -> Vec<Pos> {
 /// What lies under the fog of the `fast1-A-0802Z` sea: the recorded land and
 /// Coast east of the start, ocean everywhere else.
 struct Fast1Sea {
-    land: HashSet<Pos>,
-    coast: HashSet<Pos>,
+    land: FastSet<Pos>,
+    coast: FastSet<Pos>,
 }
 
 impl Fast1Sea {
@@ -394,7 +394,7 @@ fn fast1_turn_1() -> (Game, u32, u32) {
     }
     g.barb_camps.clear();
     g.barb_naval_camps.clear();
-    std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     let revealed = offset_rows(&FAST1_REVEALED);
     assert_eq!(revealed.len(), 37);
     let positions: Vec<Pos> = g.map.tiles.keys().copied().collect();
@@ -523,8 +523,8 @@ fn on_the_fast1_sea_version_two_turns_back_and_version_three_lands() {
 #[test]
 fn version_three_sails_on_past_its_aim_on_open_sea() {
     let open = Fast1Sea {
-        land: HashSet::new(),
-        coast: HashSet::new(),
+        land: FastSet::default(),
+        coast: FastSet::default(),
     };
     let mut three = live_settler_ai(false);
     three.enable_founding_voyage_3();
@@ -702,4 +702,20 @@ fn version_three_leaves_a_land_start_and_a_seat_with_a_city_alone() {
         ai.founding_voyage_heading.get().is_none(),
         "and forgets its heading"
     );
+}
+
+#[test]
+fn workshop_sea_opening_is_limited_to_sea_starts_and_preserves_the_ledger() {
+    let (mut sea, settler, start) = maori_in_the_fog(936_731);
+    sea.host_observed = std::sync::Arc::new([start].into_iter().collect());
+    let mut ai = live_settler_ai(false);
+    assert!(!ai.opened_at_sea(&sea, 0));
+    assert!(!ai.founding_voyage_step(&mut sea, 0, settler));
+    ai.use_workshop_sea_opening();
+    assert!(ai.opened_at_sea(&sea, 0));
+    assert!(!ai.founding_voyage_2 && !ai.founding_voyage_3);
+    assert!(ai.founding_voyage_step(&mut sea, 0, settler));
+    assert_ne!(sea.units[&settler].pos, start);
+    sea.players[0].civ = "Rome".to_owned();
+    assert!(!ai.opened_at_sea(&sea, 0));
 }

@@ -297,3 +297,49 @@ fn curator_pingala_scores_great_work_hub_above_empty_city() {
     }];
     check_live_post(&g, &plan, "pingala", 12, city_a);
 }
+
+#[test]
+fn bbg_curator_moksha_relocates_to_great_work_hub() {
+    let mut options = crate::game::GameOptions::new(2, 32, 20, 99_994, 250, 2);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut g = Game::new_with(options);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let city_a = g.found_city_for(0, crate::hex::offset_to_axial(5, 10), None);
+    let city_b = g.found_city_for(0, crate::hex::offset_to_axial(14, 10), None);
+    g.found_city_for(1, crate::hex::offset_to_axial(26, 10), None);
+    g.turn = 80;
+    let mut works: HousedGreatWorks = HousedGreatWorks::new();
+    works.insert(
+        city_b,
+        BTreeMap::from([("art".to_string(), 3), ("writing".to_string(), 2)]),
+    );
+    g.observed_great_work_housing = Some(works.into());
+    g.players[0].governor_roster.insert(
+        "moksha".into(),
+        GovernorState {
+            city: Some(city_a),
+            assigned_turn: 40,
+            disabled_until: 0,
+            promotions: BTreeSet::from(["curator".to_string()]),
+        },
+    );
+    g.players[0].governors = vec![city_a];
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        desired_cities: 4,
+        target_player: None,
+        threatened_city: None,
+        target_city: None,
+        assessed_turn: g.turn,
+    };
+    let modern = AdvancedAi::targeting(VictoryTarget::Culture);
+    modern.relocate_governors_for_payoff(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].governor_roster["moksha"].city,
+        Some(city_b),
+        "BBG Curator Moksha must relocate to the Great Work hub"
+    );
+}

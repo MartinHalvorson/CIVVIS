@@ -4,6 +4,7 @@
 //! remain authoritative. No win-rate uplift is assumed by these constants.
 
 use super::*;
+#[cfg(test)]
 use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 
@@ -146,6 +147,9 @@ impl AdvancedAi {
                 self.conversion.parks.extend(site);
             }
         }
+        let Some(resort) = g.rules.improvements.get("seaside_resort") else {
+            return;
+        };
         for cid in own_cities {
             let best = g.cities[&cid]
                 .owned_tiles
@@ -157,11 +161,11 @@ impl AdvancedAi {
                         && tile.district.is_none()
                         && tile.wonder.is_none()
                         && tile.resource.is_none()
-                        && !tile.hills
+                        && (!tile.hills || !resort.requires_flat)
                         && !tile.flooded
                         && !tile.submerged
                         && matches!(tile.terrain.as_str(), "grassland" | "plains" | "desert")
-                        && g.tile_appeal(*pos) >= 4
+                        && g.tile_appeal(*pos) >= resort.min_appeal.unwrap_or(4)
                         && !self.conversion.parks.contains(pos)
                         && g.nbrs(*pos)
                             .iter()
@@ -178,12 +182,9 @@ impl AdvancedAi {
         if !self.tourism_land_reservation {
             return 0.0;
         }
-        let tourism = g.rules.improvements[improvement]
-            .effects
-            .get("appeal_tourism")
-            .copied()
-            .unwrap_or(0.0)
-            > 0.0;
+        let effects = &g.rules.improvements[improvement].effects;
+        let tourism = effects.get("appeal_tourism").copied().unwrap_or(0.0) > 0.0
+            || effects.get("gold_tourism").copied().unwrap_or(0.0) > 0.0;
         let damages_appeal = g.rules.improvements[improvement]
             .effects
             .get("adjacent_appeal")
@@ -565,7 +566,7 @@ impl AdvancedAi {
                     attack += Self::gdr_city_ranged_bonus(g, unit);
                 }
             }
-            let damage = expected_damage(attack, g.city_strength(cid));
+            let damage = g.expected_city_damage(attack, g.city_strength(cid));
             let shooter = posted.is_some() && super::siege_train::is_siege_shooter(g, *uid);
             if shooter
                 && posted
@@ -615,13 +616,13 @@ impl AdvancedAi {
                 tower_swingers = true;
             }
             let mut incoming =
-                expected_damage(g.city_ranged_strength(cid), g.unit_strength(unit, false));
+                g.expected_damage(g.city_ranged_strength(cid), g.unit_strength(unit, false));
             // `unwalled-city-takes-the-swarm`: a member that swings every turn
             // takes the city's reply on every swing.
             if supported {
                 // `siege-budget-counts-the-ram`: a supported member swings
                 // every turn and takes the city's reply on each swing.
-                incoming += expected_damage(g.city_strength(cid), attack);
+                incoming += g.expected_damage(g.city_strength(cid), attack);
             }
             endurance += (unit.hp as f64 - 20.0).max(0.0) / incoming.max(1.0);
             taker |= (!ranged && spec.is_melee_capable())
@@ -699,9 +700,16 @@ impl AdvancedAi {
         force: &[u32],
     ) -> bool {
         !self.siege_positive_damage_budget
-            || self
-                .conversion_siege_budget_within(g, pid, cid, force, 5)
-                .is_some_and(|(turns, endurance)| turns <= endurance * 0.8)
+            || self.conversion_siege_budget_is_ready(
+                self.conversion_siege_budget_within(g, pid, cid, force, 5),
+            )
+    }
+
+    /// [`Self::conversion_siege_ready`] for a budget already read, over the
+    /// members within five tiles.
+    pub(super) fn conversion_siege_budget_is_ready(&self, budget: Option<(f64, f64)>) -> bool {
+        !self.siege_positive_damage_budget
+            || budget.is_some_and(|(turns, endurance)| turns <= endurance * 0.8)
     }
 
     fn conversion_reinforcement_bonus(

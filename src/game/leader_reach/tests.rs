@@ -113,10 +113,13 @@ fn hang_three_works(g: &mut Game) {
 }
 
 #[test]
-fn each_great_work_of_eleanors_takes_a_loyalty_within_nine_tiles() {
+fn each_great_work_of_eleanors_takes_a_loyalty_from_cities_near_by() {
     for leader in ["LEADER_ELEANOR_FRANCE", "LEADER_ELEANOR_ENGLAND"] {
         let (mut g, [paris, egypt, sumeria]) = board("France", Some(leader));
         open_a_library(&mut g, paris);
+        for (one, other) in [(0, 1), (1, 0), (0, 2), (2, 0)] {
+            g.players[one].met.insert(other);
+        }
         let near = g.city_loyalty_per_turn(&g.cities[&egypt]);
         let far = g.city_loyalty_per_turn(&g.cities[&sumeria]);
         let own = g.city_loyalty_per_turn(&g.cities[&paris]);
@@ -200,6 +203,78 @@ fn a_mapuche_kill_shakes_the_city_whose_land_it_was_on() {
 }
 
 #[test]
+fn league_lautaro_takes_fifteen_loyalty_and_twice_that_in_a_golden_age() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, [home, egypt, _]) = board("Mapuche", Some("LEADER_LAUTARO"));
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let beside = (17, 12);
+        g.shake_city_with_a_kill(0, beside);
+        assert_eq!(g.cities[&egypt].loyalty, 100.0);
+        g.at_war.insert((0, 1));
+        for (age, left) in [
+            ("normal", 85.),
+            ("dark", 70.),
+            ("golden", 40.),
+            ("heroic", 10.),
+            ("normal", 0.),
+        ] {
+            g.players[1].age = age.to_string();
+            g.shake_city_with_a_kill(0, beside);
+            assert_eq!(g.cities[&egypt].loyalty, left, "{age}");
+        }
+        g.shake_city_with_a_kill(0, (11, 12));
+        assert_eq!(g.cities[&home].loyalty, 100.0);
+    }
+}
+
+#[test]
+fn an_active_encampment_opens_a_chemamull_site_only_in_lautaros_league_city() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, [home, _, _]) = board("Mapuche", None);
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        g.players[0].civics.insert(crate::name!("craftsmanship"));
+        let (site, fort) = ((11, 12), (9, 12));
+        let allowed = |g: &Game| {
+            g.valid_improvements(0, site)
+                .contains(&crate::name!("chemamull"))
+        };
+        g.cities.get_mut(&home).unwrap().keepsakes.appeal = 3;
+        assert_eq!(g.tile_appeal(site), 3);
+        assert!(!allowed(&g));
+        let encampment = crate::name!("encampment");
+        g.cities
+            .get_mut(&home)
+            .unwrap()
+            .districts
+            .insert(encampment, fort);
+        g.map.tiles.get_mut(&fort).unwrap().district = Some(encampment);
+        let expected = if rules.uses_bbg() { 4 } else { 3 };
+        assert_eq!(g.tile_appeal(site), expected);
+        assert_eq!(allowed(&g), rules.uses_bbg());
+        assert_eq!(g.tile_appeal((17, 12)), 0);
+        g.cities.get_mut(&home).unwrap().encampment_pillaged = true;
+        assert_eq!(g.tile_appeal(site), 3);
+        assert!(!allowed(&g));
+        g.cities.get_mut(&home).unwrap().encampment_pillaged = false;
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_LAUTARO".into());
+        assert_eq!(g.tile_appeal(site), expected);
+        g.players[0].civ = "Rome".into();
+        assert_eq!(g.tile_appeal(site), 3);
+        g.players[0].civ = "Mapuche".into();
+        Arc::make_mut(&mut g.observed_appeal).insert(site, 2);
+        assert_eq!(g.tile_appeal(site), 2);
+    }
+}
+
+#[test]
 fn mvemba_is_sent_an_apostle_of_the_citys_religion() {
     let sent = |leader: Option<&str>, district: &str, faith: Option<&str>| {
         let (mut g, [mbanza, ..]) = board("Kongo", leader);
@@ -228,6 +303,21 @@ fn mvemba_is_sent_an_apostle_of_the_citys_religion() {
     assert!(sent(None, "campus", faith).is_empty());
     assert!(sent(None, "mbanza", None).is_empty());
     assert!(sent(Some("LEADER_NZINGA_MBANDE"), "mbanza", faith).is_empty());
+
+    // Another preacher holds the city, so this one stands beside it. The second city
+    // follows nothing, and the empire has no religion of its own.
+    let (mut g, [mbanza, ..]) = board("Kongo", None);
+    let center = g.cities[&mbanza].pos;
+    g.place_city(0, (28, 12), None);
+    g.spawn_unit("missionary", 0, center);
+    let pressure = &mut g.cities.get_mut(&mbanza).unwrap().pressure;
+    pressure.insert("Buddhism".to_string(), 5000.0);
+    g.send_convert_apostle(0, mbanza, Name::new("mbanza"));
+    let units = g.player_unit_ids(0).into_iter().map(|uid| &g.units[&uid]);
+    let sent: Vec<_> = units.filter(|unit| unit.kind == "apostle").collect();
+    assert_eq!(sent.len(), 1);
+    assert_ne!(sent[0].pos, center);
+    assert_eq!(sent[0].religion.as_deref(), Some("Buddhism"));
 }
 
 #[test]
@@ -350,6 +440,8 @@ fn a_persons_garrison_is_worth_what_the_difficulty_says() {
 #[test]
 fn a_kept_loyalty_rate_follows_the_works_in_an_eleanors_court() {
     let (mut g, [paris, egypt, _]) = board("France", Some("LEADER_ELEANOR_FRANCE"));
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
     open_a_library(&mut g, paris);
     let rate = |g: &Game| {
         let view = g.player_decision_view(1);
@@ -358,4 +450,38 @@ fn a_kept_loyalty_rate_follows_the_works_in_an_eleanors_court() {
     let before = rate(&g);
     hang_three_works(&mut g);
     assert_eq!(rate(&g), before - 3.0);
+}
+
+/// In fifteen logged games all 8 Envoys sent along a route of ours counted twice, and
+/// so did 10 to city-states that had a Trader out.
+#[test]
+fn the_rough_riders_envoy_counts_twice_along_a_trade_route() {
+    let sent = |leader: &str, route: Option<bool>| {
+        let (mut g, [home, _, _]) = board("America", Some(leader));
+        let minor = city_state_unique_tests::add_city_state(&mut g, "Kabul");
+        let theirs = g.place_city(minor, (24, 12), None);
+        g.record_contact(0, minor);
+        if let Some(ours) = route {
+            let (origin, dest, owner) = match ours {
+                true => (home, theirs, 0),
+                false => (theirs, home, minor),
+            };
+            let ends = g.turn + 20;
+            g.routes.push(TradeRoute {
+                origin,
+                dest,
+                owner,
+                ends,
+            });
+        }
+        let before = g.raw_envoys_at(0, minor);
+        g.players[0].envoys_free = 1;
+        g.apply(0, &Action::SendEnvoy { player: minor }).unwrap();
+        g.raw_envoys_at(0, minor) - before
+    };
+    let rider = "LEADER_T_ROOSEVELT_ROUGHRIDER";
+    assert_eq!(sent(rider, None), 1);
+    assert_eq!(sent(rider, Some(true)), 2);
+    assert_eq!(sent(rider, Some(false)), 2);
+    assert_eq!(sent("LEADER_T_ROOSEVELT", Some(true)), 1);
 }

@@ -1,0 +1,534 @@
+{
+  "America": {
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "mountain",
+          "tier": 4
+        },
+        {
+          "terrain": "mountain",
+          "tier": 4
+        }
+      ]
+    }
+  },
+  "Australia": {
+    "start_bias": {
+      "additional": [
+        {
+          "avoid_feature": [
+            "floodplains",
+            "grassland_floodplains",
+            "plains_floodplains"
+          ],
+          "tier": 2
+        },
+        {
+          "avoid_feature": [
+            "jungle"
+          ],
+          "tier": 4
+        }
+      ],
+      "placement": "i_am_salty",
+      "resource_tier": 4,
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Austria": {
+    "ability": "mer_crownlands",
+    "agenda": null,
+    "effects": null,
+    "note": null,
+    "traits": null
+  },
+  "Canada": {
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": false,
+          "terrain": "tundra",
+          "tier": 1
+        },
+        {
+          "hills": true,
+          "terrain": "tundra",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Cree": {
+    "start_bias": {
+      "resource": [
+        "cattle",
+        "deer",
+        "horses",
+        "sheep"
+      ],
+      "resource_tier": 4
+    }
+  },
+  "Egypt": {
+    "start_bias": {
+      "additional": [
+        {
+          "feature": [
+            "floodplains"
+          ],
+          "tier": 5
+        }
+      ],
+      "feature": [
+        "grassland_floodplains",
+        "plains_floodplains"
+      ]
+    }
+  },
+  "England": {
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Ethiopia": {
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": true,
+          "terrain": "grassland",
+          "tier": 3
+        },
+        {
+          "hills": true,
+          "terrain": "plains",
+          "tier": 3
+        }
+      ]
+    }
+  },
+  "France": {
+    "start_bias": {
+      "river_tier": 4
+    }
+  },
+  "Gaul": {
+    "start_bias": {
+      "additional": [
+        {
+          "resource": [
+            "copper",
+            "diamonds",
+            "gypsum",
+            "jade",
+            "marble",
+            "mercury",
+            "salt",
+            "silver",
+            "stone"
+          ],
+          "tier": 5
+        }
+      ],
+      "resource": [
+        "iron"
+      ],
+      "resource_tier": 3
+    }
+  },
+  "Georgia": {
+    "start_bias": {
+      "resource": [
+        "gypsum",
+        "marble",
+        "stone"
+      ],
+      "resource_tier": 4
+    }
+  },
+  "Germany": {
+    "start_bias": {
+      "river_tier": 3
+    }
+  },
+  "Goths": {
+    "ability": "mer_gothic_migration",
+    "leader": "Theodoric"
+  },
+  "Gran Colombia": {
+    "start_bias": {
+      "resource": [
+        "bananas",
+        "citrus",
+        "cocoa",
+        "coffee",
+        "cotton",
+        "dyes",
+        "incense",
+        "olives",
+        "silk",
+        "spices",
+        "sugar",
+        "tea",
+        "tobacco",
+        "wine"
+      ],
+      "resource_tier": 5
+    }
+  },
+  "Greece": {
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": true,
+          "terrain": "grassland",
+          "tier": 4
+        },
+        {
+          "hills": true,
+          "terrain": "plains",
+          "tier": 4
+        }
+      ]
+    }
+  },
+  "Hungary": {
+    "start_bias": {
+      "river_tier": 4
+    }
+  },
+  "Inca": {
+    "start_bias": {
+      "placement": "mountain_lover",
+      "terrain": [
+        {
+          "terrain": "mountain",
+          "tier": 3
+        },
+        {
+          "terrain": "mountain",
+          "tier": 3
+        }
+      ]
+    }
+  },
+  "Indonesia": {
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Japan": {
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Kongo": {
+    "start_bias": {
+      "additional": [
+        {
+          "feature": [
+            "forest"
+          ],
+          "tier": 5
+        }
+      ],
+      "feature": [
+        "jungle"
+      ],
+      "feature_tier": 3
+    }
+  },
+  "Korea": {
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": true,
+          "terrain": "grassland",
+          "tier": 4
+        },
+        {
+          "hills": true,
+          "terrain": "plains",
+          "tier": 4
+        }
+      ]
+    }
+  },
+  "Mali": {
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": false,
+          "terrain": "desert",
+          "tier": 1
+        },
+        {
+          "hills": true,
+          "terrain": "desert",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Maori": {
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    },
+    "starts_at_sea": null
+  },
+  "Mapuche": {
+    "start_bias": {
+      "additional": [
+        {
+          "avoid_feature": [
+            "floodplains",
+            "grassland_floodplains",
+            "plains_floodplains"
+          ],
+          "tier": 3
+        }
+      ],
+      "terrain": [
+        {
+          "terrain": "mountain",
+          "tier": 4
+        },
+        {
+          "terrain": "mountain",
+          "tier": 4
+        }
+      ]
+    }
+  },
+  "Maya": {
+    "start_bias": {
+      "additional": [
+        {
+          "resource": [
+            "bananas"
+          ],
+          "tier": 4
+        }
+      ],
+      "placement": "hydrophobic",
+      "resource_tier": 3,
+      "terrain": null
+    }
+  },
+  "Mongolia": {
+    "start_bias": {
+      "resource_tier": 4
+    }
+  },
+  "Netherlands": {
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 3
+        }
+      ]
+    }
+  },
+  "Norway": {
+    "start_bias": {
+      "additional": [
+        {
+          "avoid_feature": [
+            "jungle"
+          ],
+          "tier": 4
+        }
+      ],
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Nubia": {
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": false,
+          "terrain": "plains",
+          "tier": 2
+        },
+        {
+          "hills": true,
+          "terrain": "plains",
+          "tier": 2
+        }
+      ]
+    }
+  },
+  "Ottomans": {
+    "start_bias": {
+      "river_tier": 3
+    }
+  },
+  "Phoenicia": {
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Russia": {
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": false,
+          "terrain": "tundra",
+          "tier": 1
+        },
+        {
+          "hills": true,
+          "terrain": "tundra",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Scythia": {
+    "start_bias": {
+      "additional": [
+        {
+          "resource": [
+            "cattle",
+            "sheep"
+          ],
+          "tier": 4
+        }
+      ],
+      "resource_tier": 3,
+      "terrain": null
+    }
+  },
+  "Spain": {
+    "start_bias": {
+      "placement": "continent_split",
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    }
+  },
+  "Sumeria": {
+    "start_bias": {
+      "feature": [
+        "grassland_floodplains",
+        "plains_floodplains"
+      ],
+      "feature_tier": 4
+    }
+  },
+  "Swahili": {
+    "ability": "suk_coral_construction",
+    "agenda": null,
+    "effects": null,
+    "leader": "Al-Hasan ibn Sulaiman",
+    "note": null,
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    },
+    "traits": null
+  },
+  "Sweden": {
+    "start_bias": {
+      "placement": "king_of_the_north"
+    }
+  },
+  "Taino": {
+    "ability": "cvs_taino_ua",
+    "leader": "Anacaona"
+  },
+  "Teotihuacan": {
+    "ability": "lime_teo_men_become_gods",
+    "leader": "Spearthrower Owl"
+  },
+  "Thule": {
+    "ability": "lime_thule_hunting_bowhead",
+    "leader": "Kiviuq",
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": false,
+          "terrain": "tundra",
+          "tier": 1
+        },
+        {
+          "hills": true,
+          "terrain": "tundra",
+          "tier": 1
+        },
+        {
+          "terrain": "coast",
+          "tier": 2
+        }
+      ]
+    }
+  },
+  "Tibet": {
+    "ability": "suk_dharma_kings",
+    "agenda": null,
+    "effects": null,
+    "leader": "Trisong Detsen",
+    "note": null,
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "mountain",
+          "tier": 3
+        },
+        {
+          "terrain": "mountain",
+          "tier": 3
+        }
+      ]
+    },
+    "traits": null
+  },
+  "Vietnam": {
+    "start_bias": {
+      "feature_tier": 3
+    }
+  }
+}

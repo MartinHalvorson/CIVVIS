@@ -74,4 +74,66 @@ assert(second:find('"from_x":5', 1, true) and second:find('"from_y":6', 1, true)
 	"the observer advances its source coordinate after each event")
 assert(second:find('"state_change":true', 1, true), "the host callback metadata survives")
 
+assert(first:find('"locally_visible":true', 1, true))
+assert(second:find('"locally_visible":false', 1, true))
+
+-- In Single Player, Game.GetLocalPlayer() is the rival inside this copy.
+-- UnitMoved still reports what the person on the original seat can see.
+CivvisSeat.seat = 4
+CivvisControlConfig.SoloSeat = true
+local calls, observed, rows = 0, true, {}
+PlayersVisibility = { [4] = {
+    IsVisible = function(_, x, y)
+        calls = calls + 1
+        assert(x == 9 and y == 3)
+        return observed
+    end,
+} }
+local function move(screen)
+    ledger.positions["7"] = { x = 8, y = 3 }
+    ledger.onUnitMoved(4, 7, 9, 3, screen, false)
+end
+move(false)
+assert(log[#log]:find('"locally_visible":true', 1, true), "native rival observes its own destination")
+CivvisControlConfig.SoloEmbedded = true
+CivvisSolo = { channel = { emit = function(kind, payload)
+    assert(kind == "host_move")
+    rows[#rows + 1] = payload
+end } }
+for _, screen in ipairs({false, true}) do
+    observed = true
+    move(screen)
+    assert(rows[#rows].locally_visible == true)
+    observed = false
+    move(screen)
+    assert(rows[#rows].locally_visible == false)
+end
+assert(calls == 5, "read the rival's sight once per real edge")
+ledger.onUnitMoved(3, 7, 5, 3, true, false)
+ledger.onUnitMoved(4, 7, 9, 3, false, true)
+assert(calls == 5 and #rows == 4, "no new sight query on foreign or duplicate movement")
+observed = 1
+move(true)
+assert(rows[#rows].locally_visible == false, "require an actual boolean")
+PlayersVisibility[4].IsVisible = function() error("between turns") end
+move(true)
+assert(rows[#rows].locally_visible == false, "no screen fallback on an interrupted sight query")
+PlayersVisibility[4] = nil
+move(true)
+assert(#rows == 7 and rows[7].locally_visible == false, "no screen fallback without the moving seat")
+
+-- The rival can fire without moving. Identify the seat on the request
+-- itself, so the planner never needs information about the viewer.
+local reports = {}
+CivvisSolo.channel.emit = function(kind, payload)
+    if kind == "strike" then reports[#reports + 1] = payload end
+end
+local archer = { GetUnitType = function() return 1 end, GetDamage = function() return 0 end }
+ledger.strike(archer, 7, "RANGE_ATTACK", 10, 3, 77, nil, nil, true)
+assert(#reports == 1 and reports[1].solo_rival == true and reports[1].unit == 7,
+    "a rival declares that the host can omit the combat animation")
+CivvisControlConfig.SoloSeat = false
+ledger.strike(archer, 7, "RANGE_ATTACK", 10, 3, 78, nil, nil, true)
+assert(#reports == 2 and reports[2].solo_rival == nil, "do not change the ordinary local seat")
+
 print("host move observer checks passed")

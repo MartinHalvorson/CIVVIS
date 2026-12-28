@@ -1,7 +1,16 @@
 use super::*;
+use crate::setup::BaseRuleset;
 
 fn specialist_game() -> (Game, u32, Pos) {
-    let mut game = Game::new_full(1, 24, 16, 774_301, 120, 0, false);
+    specialist_game_for(BaseRuleset::Civ6)
+}
+
+fn specialist_game_for(base_ruleset: BaseRuleset) -> (Game, u32, Pos) {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(1, 24, 16, 774_301, 120, 0)
+    });
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -166,7 +175,7 @@ fn campus_slots_are_worked_and_tier_three_yield_applies_to_every_scientist() {
         .insert(crate::name!("research_lab"));
     let jobs = game.city_specialist_jobs(&game.cities[&city]);
     assert_eq!(jobs.len(), 2);
-    assert!(jobs.iter().all(|(_, yields)| yields.science == 2.0));
+    assert!(jobs.iter().all(|(_, yields)| yields.science == 3.0));
     assert_eq!(game.city_citizen_plan(city).specialists.len(), 2);
 
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
@@ -238,6 +247,37 @@ fn worship_and_each_power_plant_add_their_per_specialist_bonus() {
             jobs.iter().all(|(_, yields)| yields.production == 3.0),
             "{power_plant}"
         );
+    }
+}
+
+/// `civvis-t12-20261225T083604Z`: Hariharalaya's Research Lab was pillaged on
+/// turn 127. Two of its three Campus specialists were left, and brought in 6
+/// Science, 3 each as before.
+#[test]
+fn a_pillaged_building_houses_nobody_and_still_helps_who_works_there() {
+    for (district, buildings, pillaged) in [
+        ("campus", ["library", "university", "research_lab"], 2),
+        ("holy_site", ["shrine", "temple", "pagoda"], 2),
+        (
+            "industrial_zone",
+            ["workshop", "factory", "coal_power_plant"],
+            2,
+        ),
+        ("campus", ["library", "university", "research_lab"], 0),
+    ] {
+        let (mut game, city, position) = specialist_game();
+        install_district(&mut game, city, position, district);
+        let buildings = buildings.map(Name::new);
+        game.cities.get_mut(&city).unwrap().buildings = buildings.to_vec();
+        let whole = game.city_specialist_jobs(&game.cities[&city]);
+        assert_eq!(whole.len(), 3, "{district}");
+        let pillaged = buildings[pillaged];
+        (game.cities.get_mut(&city).unwrap().pillaged_buildings).insert(pillaged);
+        let left = game.city_specialist_jobs(&game.cities[&city]);
+        assert_eq!(left, whole[..2], "{district} {pillaged}");
+        // Nobody works in a district that is pillaged itself.
+        game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+        assert!(game.city_specialist_jobs(&game.cities[&city]).is_empty());
     }
 }
 
@@ -356,6 +396,43 @@ fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
         .districts
         .contains_key(crate::name!("aqueduct")));
     assert!((game.cities[&city].production - (cost * 0.2 - 1.0)).abs() < 1e-9);
+}
+
+#[test]
+fn league_barrier_cost_is_flat_and_an_engineer_supplies_half() {
+    use crate::setup::GameSpeed;
+    let building = crate::name!("flood_barrier");
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, city, position) = specialist_game_for(base);
+        let center = game.cities[&city].pos;
+        for tile in game.cities[&city].owned_tiles.clone() {
+            game.map.tiles.get_mut(&tile).unwrap().coastal_lowland = 0;
+        }
+        game.map.tiles.get_mut(&position).unwrap().coastal_lowland = 1;
+        game.climate_phase = 0;
+        let barrier = Item::Building { building };
+        let price = |game: &Game| game.item_cost_for_city(0, city, &barrier);
+        game.game_speed = GameSpeed::Standard;
+        assert_eq!(price(&game), if base.uses_bbg() { 120.0 } else { 80.0 });
+        game.map.tiles.get_mut(&center).unwrap().coastal_lowland = 2;
+        game.climate_phase = 2;
+        assert_eq!(price(&game), if base.uses_bbg() { 120.0 } else { 480.0 });
+        game.game_speed = GameSpeed::Online;
+        assert_eq!(price(&game), if base.uses_bbg() { 60.0 } else { 240.0 });
+        game.cities.get_mut(&city).unwrap().queue = vec![barrier.clone()];
+        let uid = game.spawn_unit("military_engineer", 0, center);
+        let charges = game.units[&uid].charges;
+        game.do_contribute_district(0, uid, city).unwrap();
+        assert_eq!(game.units[&uid].charges, charges - 1);
+        assert_eq!(
+            game.cities[&city].production,
+            if base.uses_bbg() { 30.0 } else { 48.0 }
+        );
+    }
 }
 
 /// `Building_BuildChargeProductions`: a fifth of a Flood Barrier, from the City

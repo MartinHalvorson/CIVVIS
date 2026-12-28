@@ -255,6 +255,7 @@ async function inHalves(wasmUrl, { first, second, bytes, held }) {
 // where that one was; `answer` is of the last thing it was asked.
 async function askedAgain({ asked }, heard = () => {}) {
   engine = await instanceOf(compiled);
+  stopped = false;
   let answer = null;
   for (const one of asked) answer = request(...one);
   heard(answer);
@@ -470,7 +471,19 @@ function applyEngineDelta(old, delta) {
     throw new Error("an engine difference for another engine");
   }
   const out = new Uint8Array(newSize);
+  // Most steps are short. Avoid making a typed array view for each
+  // of them. Large stretches still use the native bulk copy.
+  const copy = (source, start, length, dest) => {
+    if (length < 32) {
+      for (let i = 0; i < length; i++) out[dest + i] = source[start + i];
+    } else {
+      out.set(source.subarray(start, start + length), dest);
+    }
+  };
   let to = 0, from = 0, zeros = 0, changed = 0;
+  // The publisher verifies each patch by running this worker in a Node
+  // context. Looking up Math.min across that boundary for every run
+  // costs more than the copy itself.
   for (let step = 0; step < steps; step++) {
     let extra = 0, length = 0, seek = 0;
     for (let scale = 1; ; scale *= 128) { const b = delta[ctrlAt++]; extra += (b & 0x7f) * scale; if (b < 0x80) break; }
@@ -480,22 +493,22 @@ function applyEngineDelta(old, delta) {
     if (from < 0 || from + length > oldSize || to + extra + length > newSize) {
       throw new Error("an engine difference that reads outside its engines");
     }
-    out.set(delta.subarray(extraAt, extraAt + extra), to);
+    copy(delta, extraAt, extra, to);
     to += extra;
     extraAt += extra;
     // The old engine's bytes, and then the few of them that changed.
-    out.set(old.subarray(from, from + length), to);
+    copy(old, from, length, to);
     for (let left = length, spot = to; left > 0;) {
       if (zeros === 0 && changed === 0) {
         for (let scale = 1; ; scale *= 128) { const b = delta[runsAt++]; zeros += (b & 0x7f) * scale; if (b < 0x80) break; }
         for (let scale = 1; ; scale *= 128) { const b = delta[runsAt++]; changed += (b & 0x7f) * scale; if (b < 0x80) break; }
       }
       if (zeros > 0) {
-        const skip = Math.min(zeros, left);
+        const skip = zeros < left ? zeros : left;
         zeros -= skip; spot += skip; left -= skip;
         continue;
       }
-      const count = Math.min(changed, left);
+      const count = changed < left ? changed : left;
       for (let t = 0; t < count; t++) out[spot + t] += delta[dataAt + t];
       changed -= count; spot += count; left -= count; dataAt += count;
     }
@@ -589,8 +602,24 @@ function adopt(module, memory) {
     new Uint8Array(fresh.memory.buffer).set(new Uint8Array(memory));
     compiled = module;
     engine = fresh;
+    stopped = false;
     return engine;
   });
+  return ready;
+}
+
+// The same engine from its beginning, with no world in it: what a page asks
+// for when the one it had has stopped. Nothing is downloaded or compiled.
+function afresh() {
+  ready = (async () => {
+    if (behind) {
+      behind.waiting = true;
+      await behind.rest.catch(() => {});
+    }
+    engine = await instanceOf(compiled);
+    stopped = false;
+    return engine;
+  })();
   return ready;
 }
 
@@ -616,22 +645,34 @@ function lastPanic() {
   }
 }
 
+// An error in the engine ends it: what it was doing is half done, and it holds
+// on to what it had in hand, so nothing it is asked after that is answered.
+// The page is told so with the refusal (`stopped`) and asks for another engine
+// (`fork: "fresh"`; `shim.js`, "an engine that has stopped").
+let stopped = false;
+
 function request(method, path, body, seed) {
+  if (stopped) throw new Error("the engine has stopped");
   const began = performance.now();
   const encoded = UTF8_ENCODER.encode(
     JSON.stringify({ method, path, body: body || "", seed }),
   );
-  const inPtr = engine.civvis_alloc(encoded.length);
-  // Every view is taken *after* the call that might have grown the module's
-  // memory: growth detaches the old ArrayBuffer, and a view built before it
-  // reads zeroes.
-  memoryViews().bytes.set(encoded, inPtr);
+  try {
+    const inPtr = engine.civvis_alloc(encoded.length);
+    // Every view is taken *after* the call that might have grown the module's
+    // memory: growth detaches the old ArrayBuffer, and a view built before it
+    // reads zeroes.
+    memoryViews().bytes.set(encoded, inPtr);
 
-  // Copied out of the module's memory before it is freed, and sent on as a
-  // transferable so the answer crosses to the page without a second copy.
-  const answer = take(engine.civvis_request(inPtr, encoded.length));
-  busyMs += performance.now() - began;
-  return answer;
+    // Copied out of the module's memory before it is freed, and sent on as a
+    // transferable so the answer crosses to the page without a second copy.
+    const answer = take(engine.civvis_request(inPtr, encoded.length));
+    busyMs += performance.now() - began;
+    return answer;
+  } catch (error) {
+    stopped = true;
+    throw error;
+  }
 }
 
 // How long the engine has spent answering, since it began.
@@ -674,6 +715,11 @@ self.onmessage = async (event) => {
       self.postMessage({ id, ok: true, answer: null });
       return;
     }
+    if (fork === "fresh") {
+      await afresh();
+      self.postMessage({ id, ok: true, answer: null });
+      return;
+    }
     // `ready` is another engine after a request that needed the second part:
     // whatever was waiting for the one before it waits for that one.
     let waited;
@@ -700,6 +746,7 @@ self.onmessage = async (event) => {
       id,
       ok: false,
       error: panic ? `${panic} (${reported})` : reported,
+      stopped,
     });
   }
 };
