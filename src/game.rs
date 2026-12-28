@@ -8968,7 +8968,8 @@ pub fn is_agent_note(key: &str) -> bool {
         )
 }
 
-const RULE_HOT_WARLORDS_THRONE: u16 = 1 << 0;
+/// Timed production after a city capture, from the throne or BBG Macedon.
+const RULE_HOT_CONQUEST: u16 = 1 << 0;
 const RULE_HOT_GP_OIL: u16 = 1 << 1;
 const RULE_HOT_INQUISITION: u16 = 1 << 2;
 const RULE_HOT_FUTURE_TECH: u16 = 1 << 3;
@@ -8994,7 +8995,7 @@ const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_RESEARCH_LAB
     | RULE_HOT_GP_WORKSHOP
     | RULE_HOT_GP_FACTORY;
-const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
+const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_CONQUEST
     | RULE_HOT_GP_BUILDING_YIELD_MASK
     | RULE_HOT_GP_ROUTE
     | RULE_HOT_EMERG_ROUTE
@@ -9006,7 +9007,8 @@ const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
 fn rule_hot_bit(key: &str) -> u16 {
     let bytes = key.as_bytes();
     match bytes.first().copied() {
-        Some(b'w') if key == "warlords_throne_until" => RULE_HOT_WARLORDS_THRONE,
+        Some(b'w') if key == "warlords_throne_until" => RULE_HOT_CONQUEST,
+        Some(b'm') if key == "macedon_conquest_until" => RULE_HOT_CONQUEST,
         Some(b'i') if key == "inquisition" => RULE_HOT_INQUISITION,
         Some(b'l') if key.starts_with("leader_war_") => RULE_HOT_LEADER_WAR,
         Some(b'e') if key == "emergency_city_state_route_gold" => RULE_HOT_EMERG_ROUTE,

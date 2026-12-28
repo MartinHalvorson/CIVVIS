@@ -78,6 +78,13 @@ impl<'g> CityHousing<'g> {
     /// The Palace, and what a pantheon gives a City Center without water.
     fn in_the_center(&self) -> f64 {
         let mut housing = self.game.pantheon_dry_city_housing(self.city);
+        if self.titles > 0 && self.game.base_ruleset.uses_bbg() {
+            housing += self.game.governor_effect(
+                self.city.owner,
+                self.city.id,
+                crate::name!("city_center_housing"),
+            );
+        }
         if self.game.palace_works(self.city) {
             housing += self.tables.palace_housing;
         }
