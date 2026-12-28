@@ -31660,6 +31660,26 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 	end, "unreadable");
 end;
 
+-- On Single Player turn 143 the Apostle ahead vacated (45,30) just
+-- after six callbacks had discarded the walk to that tile. If all six
+-- callbacks see one UI timestamp, keep the existing grace only for a
+-- live rival's accepted walk with a matching, still pending destination.
+-- A missing watch doesn't prove a refusal. It leaves the usual limits.
+CivvisQueue.departureInFlight = function(pid, turn, dependency)
+	if dependency.verb ~= nil or #dependency.peers ~= 1 or not CivvisFrames.activeRival(pid) then return false; end
+	local id = dependency.peers[1];
+	local walk = CivvisQueue.pending[id];
+	local to = walk and walk.expect;
+	if not to or walk.opening_verb ~= "MOVE_TO" or CivvisQueue.departing[id] ~= true
+			or type(to.x) ~= "number" or type(to.y) ~= "number"
+			or (to.x == dependency.x and to.y == dependency.y) then return false; end
+	return try(function()
+		if Game.GetCurrentGameTurn() ~= turn then return false; end
+		local unit = liveUnit(pid, id);
+		return unit ~= nil and unit:GetX() == dependency.x and unit:GetY() == dependency.y;
+	end, false);
+end;
+
 -- ★★★ A QUEUED FIRST ORDER DOES NOT WAIT ON AN OPERATION THE QUEUE
 -- NEVER STARTED. A row the frame queues before its unit has had any order of
 -- this frame (a move waiting for the plot ahead, a strike waiting for its war,
@@ -33171,12 +33191,12 @@ CivvisQueue.drain = function(player, pid, turn)
 						end
 						local expired = (entry.departure_ticks or 0) >= CivvisQueue.MOVE_DEPARTURE_TICKS;
 						if expired and ahead == "leaving" and entry.departure_clock ~= nil then
-							-- Before six callbacks no clock can shorten the wait. After
-							-- six, only a progressing, normalized native clock extends
-							-- it, and only for a known submitted move.
+							-- No clock can shorten the first six callbacks. For one
+							-- unchanged timestamp require the live walk as well.
 							local now = CivvisClock.now();
-							if now ~= nil and now > entry.departure_clock
-									and now - entry.departure_clock < CivvisQueue.MOVE_DEPARTURE_SECONDS then
+							if now ~= nil and now - entry.departure_clock < CivvisQueue.MOVE_DEPARTURE_SECONDS
+									and (now > entry.departure_clock or (now == entry.departure_clock
+										and CivvisQueue.departureInFlight(pid, turn, entry.departure_wait))) then
 								expired = false;
 								entry.departure_grace = true;
 							end

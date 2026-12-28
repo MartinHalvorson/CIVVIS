@@ -3184,6 +3184,67 @@ do
 	check("frozen clock: no grace beyond six callbacks", queue.pending[BEHIND], nil)
 	check("frozen clock: no speculative move", ops(BEHIND), "")
 
+	-- A single render frame can run the queue repeatedly. Reproduce the
+	-- t143 Apostle column with a fixed UI clock and an accepted walk.
+	do
+		local config
+		for i = 1, 60 do
+			local name, value = debug.getupvalue(applyOrders, i)
+			if name == "cfg" then config = value; break end
+		end
+		local oldTurn = Game.GetCurrentGameTurn
+		withRivalTurn(config, function(mode)
+			local function start(archer)
+				Game.GetCurrentGameTurn = function() return 7 end
+				column(archer and "UNIT_ARCHER" or "UNIT_GURU")
+				if not archer then host.units[AHEAD].kind = "UNIT_APOSTLE" end
+				pulse = 50
+				applyOrders(player, PID, 7, archer and {follow(), row(BEHIND, "RANGE_ATTACK", 7, 5), lead()}
+					or {lead(), follow()})
+				for _ = 1, 5 do tickAt(0) end
+			end
+			start()
+			tickAt(0)
+			check(mode .. " burst: sixth poll keeps the blocked walk", queue.pending[BEHIND] ~= nil, true)
+			check(mode .. " burst: no movement through the Apostle", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			tickAt(0)
+			check(mode .. " burst: walk as soon as the Apostle leaves", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			check(mode .. " burst: record the extension",
+				(lastEvent("queue_move_departure_released") or ""):find('"grace":true', 1, true) ~= nil, true)
+
+			start(true)
+			for _ = 6, 9 do tickAt(0) end
+			check(mode .. " burst: neither move nor shot through an occupant", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			tickAt(0.04)
+			check(mode .. " burst: only the move after clearance", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			host.arrive(BEHIND)
+			tickAt(0.06)
+			check(mode .. " burst: fire from the new tile once", ops(BEHIND), "UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+
+			start()
+			for _ = 6, 18 do tickAt(0) end
+			check(mode .. " burst: absolute cap", queue.pending[BEHIND], nil)
+			check(mode .. " burst: no move after timeout", ops(BEHIND), "")
+
+			for _, case in ipairs({"ended", "turn", "wrong id", "lost watch", "same plot", "backwards", "elapsed"}) do
+				start()
+				local oldSent = UI.HasSentTurnComplete
+				if case == "ended" then UI.HasSentTurnComplete = function() return true end
+				elseif case == "turn" then Game.GetCurrentGameTurn = function() return 8 end
+				elseif case == "wrong id" then host.units[AHEAD].id = AHEAD + 65536
+				elseif case == "lost watch" then queue.pending[AHEAD].expect = nil
+				elseif case == "same plot" then queue.pending[AHEAD].expect = {x = 5, y = 5} end
+				tickAt(case == "backwards" and -1 or case == "elapsed" and 1.76 or 0)
+				check(mode .. " " .. case .. ": no extension", queue.pending[BEHIND], nil)
+				check(mode .. " " .. case .. ": no speculative move", ops(BEHIND), "")
+				UI.HasSentTurnComplete = oldSent
+			end
+		end)
+		Game.GetCurrentGameTurn = oldTurn
+	end
+
 	-- A high-frequency callback burst cannot outrun the hard total cap.
 	column()
 	applyOrders(player, PID, 7, {follow(), lead()})

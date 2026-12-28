@@ -169,6 +169,9 @@ fn what_an_expansion_brought_is_not_there_before_it() {
         let title = "district_governor_titles".to_string();
         g.players[0].counters.insert(title, 1);
         assert_eq!(g.governor_titles_available(0) > 0, first, "{base:?}");
+        let offered = g.legal_actions(0);
+        let appoints = |action: &Action| matches!(action, Action::AssignGovernor { .. });
+        assert_eq!(offered.iter().any(appoints), first, "{base:?}");
         let plaza = g.district_sites(city, crate::name!("government_plaza"));
         assert_eq!(!plaza.is_empty(), first, "{base:?}");
 
