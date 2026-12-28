@@ -7,7 +7,12 @@ local here = arg[0]:match("(.*)/[^/]*$") or "."
 local function read(path)
 	local f = assert(io.open(path)); local text = f:read("*a"); f:close(); return text
 end
+local staged = arg[1] == "--handoff" and assert(arg[2]) or nil
 local function run(name, env, before)
+	if staged and name ~= "CivvisSoloSeat.lua" then
+		local chunk = assert(loadfile(staged .. "/" .. name))
+		setfenv(chunk, env); chunk(); return
+	end
 	-- The Workshop build puts its loader first. Use the same heartbeat
 	-- helper here, with no settings files and the game's own test settings.
 	if name == "CivvisSoloLive.lua" or before == "CivvisSoloLive.lua" then
@@ -49,7 +54,7 @@ local function game(refuse, set, X0)
 			queue = {}
 		end
 	end
-	g.hooks = hooks
+	g.hooks, hooks.camera, hooks.layer = hooks, {}, {}
 	hooks.defeat, hooks.restored = {}, {}
 	g.defeated = {}
 	local X = X0 or {}
@@ -96,6 +101,21 @@ local function game(refuse, set, X0)
 		CivvisControlConfig = set and { RequireHarness = true, RunTag = "single-t", HarnessRun = "single-t", OrdersDb = "/o.sqlite" }
 			or { SoloSeats = { 1, 3 }, SoloTurnSeconds = 45 },
 		DB = { Query = function(sql)
+			-- Exercise the shipped loader with a live companion as well as
+			-- the no-settings path that selects the embedded planner.
+			if staged and set and set.app then
+				if sql:find(" AS civvisboot", 1, true) then g.boot = sql:match("'(.-)'"); return {} end
+				if g.boot then
+					if sql == "PRAGMA database_list" then return {{name="main"}, {name="civvisboot", file=g.boot}} end
+					if sql == "DETACH DATABASE civvisboot" then g.boot = nil; return {} end
+					if sql:find("sqlite_master", 1, true) then return {{name="config"}} end
+					return { {key="HarnessRun", kind="s", value="single-t"},
+						{key="OrdersDb", kind="s", value="/o.sqlite"},
+						{key="RunTag", kind="s", value="single-t"},
+						{key="SoloSharedDeal", kind="b", value="true"},
+						{key="SoloNamed", kind="b", value="true"}, {key="SoloRoster", kind="b", value="true"} }
+				end
+			end
 			if sql == "PRAGMA database_list" then
 				return { { name = "main" }, g.ping and { name = "civvisping", file = "/o.sqlite" } }
 			end
@@ -270,7 +290,7 @@ local function game(refuse, set, X0)
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
-			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
+			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
 			DiplomacyStatement = event(hooks.said) },
 		Keys = { VK_ESCAPE = 27 },
@@ -353,6 +373,123 @@ local function game(refuse, set, X0)
 	function g.toFirst() g.open(0); g.close(0); g.open(1) end
 	return g
 end
+
+-- Exercise this on the actual files in the public upload too. A successful
+-- End Turn says nothing about what the person could see or hear meanwhile.
+local function privacy(embedded, yields, volume, quit)
+	local set = embedded and { embedded = true, lineup = "site" } or { app = true, age = 1, lineup = "mixed" }
+	local h = game(0, set)
+	local on, city, writes, now, original = yields, not yields, 0, {}, {}
+	local shared = h.shared
+	for _, bus in ipairs({"SFX Volume", "Speech Volume", "Ambience Volume"}) do
+		now[bus], original[bus] = volume, volume
+	end
+	local function exact(expected)
+		for bus, initial in pairs(original) do
+			assert(now[bus] == (expected or initial), bus .. " at " .. tostring(now[bus]))
+		end
+	end
+	local function toggle(layer, value)
+		if layer == 71 then on = value else assert(layer == 72); city = value end
+		if value then fire(h.hooks.layer, layer) end
+	end
+	shared.UILens = {
+		CreateLensLayerHash = function(name) return ({Yield_Icons = 71, City_Yields = 72})[name] end,
+		IsLayerOn = function(layer) if layer == 71 then return on end; assert(layer == 72); return city end,
+		ToggleLayerOff = function(layer) toggle(layer, false) end,
+		ToggleLayerOn = function(layer) toggle(layer, true) end,
+	}
+	shared.Options = {
+		GetAudioOption = function(group, bus) assert(group == "Sound"); return now[bus] end,
+		SetAudioOption = function(group, bus, value, save)
+			assert(group == "Sound" and original[bus] and save == 0)
+			if h.rejectRestore and value > 0 then error("audio busy") end
+			writes = writes + 1; now[bus] = value
+		end,
+	}
+	local added, restored = 0, 0
+	local panel = {
+		ClearNotifications = function() end,
+		OnNotificationAdded = function(id) if id == h.localPlayer then added = added + 1 end end,
+		OnLocalPlayerChanged = function() restored = restored + 1 end,
+	}
+	setmetatable(panel, { __index = function(_, key) return shared[key] or _G[key] end })
+	run("NotificationPanel_Civvis.lua", panel)
+	fire(h.hooks.loaded); h.toFirst()
+	assert((h.X.CivvisSoloApp ~= nil) == (not embedded), "wrong planner path for the handoff test")
+	panel.OnNotificationAdded(0, 17)
+	assert(added == 1 and writes == 0 and on == yields)
+	local switch = shared.PlayerManager.SetLocalPlayerAndObserver
+	local borrowed = 0
+	shared.PlayerManager.SetLocalPlayerAndObserver = function(id)
+		-- A later frame is too late. Check outside the controller's pcall below.
+		if id > 0 then
+			borrowed = borrowed + 1
+			h.exposed = h.exposed or on or city or h.alpha ~= 0
+			for _, value in pairs(now) do if value ~= 0 then h.exposed = true end end
+		end
+		switch(id)
+		panel.OnLocalPlayerChanged(id)
+		panel.OnNotificationAdded(id, 18)
+	end
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 12 do h.frame(0.1) end
+	assert(borrowed == 1 and not h.exposed and h.over, "the rival became local before the shield was ready")
+	assert(not on and added == 1 and restored == 0 and h.observer == 0, "a rival's notifications reached the panel")
+	exact(0)
+	-- A lens refresh can re-enable yields before the next frame.
+	toggle(71, true); toggle(72, true); assert(not on and not city, "yield flash on a lens refresh")
+	on = true; h.frame(.05); assert(not on, "a silent yield reset lasted into the next frame")
+	if quit then
+		if volume > 0 then
+			-- Load Game before the old context's delayed shutdown.
+			game(0, set, h.X)
+			exact(); assert(on == yields and city ~= yields and h.X.CivvisSoloViewer == nil)
+			h.X.CivvisSoloViewer = 4
+			h.shutdown()
+			assert(h.X.CivvisSoloViewer == 4)
+			h.X.CivvisSoloViewer = nil
+		else
+			h.shutdown()
+		end
+	else
+		-- Allow the person to enter Options without ever saving temporary silence.
+		h.menu = {IsHidden = function() return true end, LookUpControl = function() end}
+		shared.UIManager = { IsInPopupQueue = function(_, menu) return menu == h.menu end }
+		h.frame(0.05); exact(); assert(not on)
+		h.menu.IsHidden = function() return false end
+		h.frame(0.05); exact(); assert(not on)
+		if volume > 0 then original["SFX Volume"], now["SFX Volume"] = 31, 31 end
+		h.menu = nil; h.frame(.05); exact(0)
+		h.close(1); h.open(2)
+		assert(h.localPlayer == 0 and added == 2 and restored == 1, "the person's panel must still refresh")
+		h.processing = true; h.frame(0.1); assert(not on and h.alpha == 0); exact(0)
+		h.processing, h.rejectRestore = false, true
+		h.frame(.1); h.rejectRestore = nil; h.frame(.1)
+		assert(on == yields and city ~= yields and h.alpha > 0); exact()
+		-- A second handoff interrupts the fade. A delayed End Turn can
+		-- leave a player local across several updates.
+		h.X.CivvisSoloClose(2, "agent")
+		for _ = 1, 12 do h.frame(0.1) end
+		assert(borrowed == 2 and not h.exposed and h.localPlayer == 2 and not on and added == 2)
+		exact(0)
+		h.close(2); h.open(0); h.frame(0.1)
+	end
+	assert(on == yields and city ~= yields and h.alpha == 0.7 and not h.cover, "restore the person's original map")
+	exact()
+	if volume == 0 then assert(writes == 0, "leave a muted bus alone") end
+	panel.OnNotificationAdded(h.localPlayer, 19)
+	assert(added == (quit and 2 or 4), "a stale guard hid a later notification")
+end
+for _, embedded in ipairs({true, false}) do
+	for _, initial in ipairs({true, false}) do
+		for _, quit in ipairs({true, false}) do
+			privacy(embedded, initial, 73, quit)
+			privacy(embedded, initial, 0, quit)
+		end
+	end
+end
+if staged then print("solo_seat_test: packaged handoffs ok"); return end
 
 -- The seat is marked just before its own turn, and only a seat of ours. Through the
 -- person's turn it stays the computer player they can trade with and save.
@@ -533,7 +670,9 @@ for _, quit in ipairs({ false, true }) do
 	assert(not h.input(0, 4) and not h.cover and not h.camera)
 	h.agent.UI.RequestAction("end")
 	for _ = 1, 5 do h.frame(0.1) end
-	assert(h.localPlayer == 1 and h.observer == 0 and h.cover and h.alpha == 0)
+	assert(h.localPlayer == 1 and h.observer == 0 and h.alpha == 0 and not h.cover, "a short handoff needs no words")
+	for _ = 1, 3 do h.frame(0.1) end
+	assert(h.localPlayer == 1 and h.alpha == 0 and h.cover)
 	assert(h.camera[1] == 11 and h.camera[2] == 3 and h.camera[3] == 0.45 and h.camera[4])
 	assert(h.input(0, 4) and not h.input(0, 27))
 	assert(table.concat(inputs) == "mapwaiting", "no Quick Save for another player")
@@ -548,15 +687,66 @@ for _, quit in ipairs({ false, true }) do
 		h.X.CivvisSoloRelease(previous)
 		assert(h.X.CivvisSoloOpen.seat == 2, "an old timeout cannot close the next seat")
 		h.frame(0.01)
-		assert(h.cover, "no HUD flash between consecutive rivals")
+		assert(h.alpha < 0.05, "the HUD does not come back in the same breath")
 		h.close(2); h.open(0)
-		h.processing = true; h.frame(0.1); assert(h.cover)
+		h.processing = true; h.frame(0.1); assert(h.alpha < 0.05)
 		h.processing = nil; h.frame(0.1)
 		assert(table.concat(inputs) == "mapwaitingmenu", "leave the menu on top")
 		table.remove(inputs); h.frame(0.1)
 	end
 	assert(not h.cover and not details and h.alpha == 0.7 and not h.input(0, 4))
 	assert(table.concat(inputs) == "map", "the person's shortcuts work again")
+end
+
+-- A person looks around their empire while a rival thinks (#11799). Only the
+-- moment a rival is local stays hidden, and the HUD fades in after it.
+do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded)
+	local held = 0
+	h.shared.include = function() h.shared.InputContext = { World = "map", Loading = "waiting" } end
+	h.shared.Input = { GetActiveContext = function() return held > 0 and "waiting" or "map" end,
+		PushActiveContext = function() held = held + 1 end, PopContext = function() held = held - 1 end }
+	-- The person moves the map: ours to undo only while a rival is local.
+	local function moves()
+		h.camera = nil; fire(h.hooks.camera); return h.camera == nil
+	end
+	local function free() return not h.cover and not h.input(0, 4) and held == 0 and moves() end
+	local function hidden() return h.alpha == 0 and held == 1 and not moves() end
+	-- The seat asks for its end, and the interface sees it as the local player.
+	local function handOff(id)
+		h.X.CivvisSoloClose(id, "agent")
+		for _ = 1, 12 do h.frame(0.1) end
+		assert(h.localPlayer == id and hidden() and h.input(0, 4), "nothing of seat " .. id .. " is shown")
+	end
+	h.toFirst(); h.frame(0.01)
+	assert(not h.cover and h.alpha == nil, "the first rival thinks in plain view")
+	handOff(1)
+	h.close(1); h.open(2)
+	assert(h.localPlayer == 0 and h.X.CivvisSoloOpen.seat == 2)
+	h.processing = true; h.frame(0.1); h.frame(0.1)
+	assert(hidden(), "what the HUD shows is still seat 1's while messages are on their way")
+	h.processing = nil; h.frame(0.1)
+	assert(free() and h.alpha > 0 and h.alpha < 0.7, "the map and the keys are theirs at once, and the HUD fades in")
+	for _ = 1, 3 do h.frame(0.1) end
+	assert(free() and h.alpha == 0.7)
+	for _ = 1, 20 do h.frame(0.1) end
+	assert(free() and h.alpha == 0.7 and h.X.CivvisSoloOpen.close == nil, "for as long as seat 2 thinks")
+	-- They have moved the map meanwhile. That is what the next handoff holds.
+	h.shared.UI.GetPlotCoordFromWorld = function() return 21, 8 end
+	handOff(2)
+	assert(h.camera[1] == 21 and h.camera[2] == 8, "their map stays where they left it")
+	-- Seat 3 is done in the middle of the fade: the HUD goes again, and
+	-- comes back to what it was.
+	h.close(2); h.open(3); h.frame(0.1)
+	assert(h.alpha > 0 and h.alpha < 0.7)
+	handOff(3)
+	h.close(3); h.open(0); h.frame(0.1)
+	assert(free() and h.alpha == 0.7, "their own turn waits for no fade")
+	-- However the seat becomes local, nothing of it is seen.
+	h.close(0); h.open(1); handOff(1); h.close(1); h.open(2); h.frame(0.1)
+	assert(h.alpha > 0)
+	h.localPlayer = 2; h.frame(0.1)
+	assert(hidden())
 end
 
 -- The gameplay clock can open the seat before the interface can operate

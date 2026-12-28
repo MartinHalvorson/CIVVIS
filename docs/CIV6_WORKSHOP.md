@@ -58,8 +58,10 @@ Single Player, **CIVVIS active** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
-can take longer to play. For faster planning in Gathering Storm, the
-[optional desktop app](#the-full-engine-in-single-player) runs the same
+can take longer to play. You can look around your empire while a rival plans.
+The interface goes away for a moment as each CIVVIS rival ends its turn, for
+Civ VI would show you that rival's totals then. For faster planning in
+Gathering Storm, the [optional desktop app](#the-full-engine-in-single-player) runs the same
 deployment strategies natively. Start a new game to change your lineup.
 
 | Choose AI | What happens |
@@ -516,11 +518,12 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 13. Single Player includes all eight CIVVIS planners and their unit tactics. No desktop app is required."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 14. In Single Player the interface returns while rivals plan. Hide rival yields and discovery sounds while switching players."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
 lua5.1 tools/civ6_control/mod/workshop_bonuses_test.lua
+lua5.1 tools/civ6_control/mod/solo_seat_test.lua --handoff ~/AI-fix-stage/content
 ```
 
 `vdf` puts the mod under `content/` and keeps the SteamCMD item file beside
@@ -748,6 +751,30 @@ available. A successful replay measures agreement on those inputs. Civ VI
 can still refuse an order or resolve combat differently. Keep the journals
 private because they include the rivals’ observations.
 
+### Check what the player sees and hears
+
+Version 13 brought the temporary local player switch to everyone using the
+built-in planner. The old checks could pass while a rival's yields or alerts
+were visible. They verified orders, saves and the observer, while the game
+also draws and plays sounds for the **local player**. A transparent HUD
+does not hide map lenses or silence notifications.
+
+Run this on the Mac used for the [isolated game check](CIV6_PLANNER.md#isolated-game-check-on-macos).
+Keep the report beside the staged content. A new build needs a new report.
+
+```sh
+python3 tools/workshop_trial.py ~/AI-fix-stage/content --turns 5 --live-rules --reload --check-handoffs > ~/AI-fix-stage/handoffs.json
+```
+
+The simulated human samples the real HUD, both yield layers and the three
+sound settings when the local player changes and during event processing.
+The disposable profiles start with yields on in a fresh game and off after
+reload. Every rival must be observed, the settings must return and the
+report must match the package digest. The lab checks volume readback.
+Listen for delayed sounds in normal play too. Check a saved game from the
+current subscription and open Options during a handoff. Confirm that the
+player's own notifications, camera, sound and map controls return.
+
 ### Publish the existing item
 
 1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
@@ -762,15 +789,17 @@ private because they include the rivals’ observations.
    refuses other files than BUILD, a version that is not newer, and an item that is
    not public or belongs to another account. The change note must begin with
    "Version N. " and the page must say what changed in that version.
+   It requires the fresh and reloaded handoff report and reruns the Lua 5.1
+   handoff test on the staged files for both built-in and app play. Missing
+   imports, a failed test or changed files stop the upload before submission.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
 
    An upload leaves the page's picture alone. `check` says whether there is one
    (`"picture"`), and `workshop_upload.py cover` sends `rivals/preview.jpg` when there
    is none. That makes no new version, so no player downloads anything.
-   Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
-   does the same from the publishing account. Check the item ID, visibility and
-   description while signed out.
+   Use the checked uploader for public updates. Submitting the VDF directly
+   with SteamCMD bypasses the release checks.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
    new match with the default civvis.ai lineup, play through a computer turn and open the report.
@@ -1259,9 +1288,12 @@ Saves are ordinary Single Player saves.
 4. After marking the next rival, the game core finishes the current rival's moves.
    The interface waits until that rival is the local player and its orders have
    finished processing before it sends **End Turn**. The observer stays with the
-   person so the map keeps their fog of war. A waiting strip covers the handoff
-   while the rival's totals and map icons are hidden. The person gets control
-   back as the next turn starts.
+   person so the map keeps their fog of war. Before the switch, the mod
+   hides the HUD and both yield layers, filters the rival's notifications
+   and temporarily lowers effects, ambience and speech. Music keeps playing.
+   After the local player returns and pending messages drain, the camera
+   and controls return and the HUD fades in while the next rival plans.
+   A waiting strip appears only for switches lasting at least 0.3 seconds.
 
 **The roster with the app.** On the civvis.ai lineup, the Workshop item
 tells the app which strategy each original opponent drew. If the list is
