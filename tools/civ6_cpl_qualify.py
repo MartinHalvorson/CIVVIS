@@ -19,7 +19,7 @@ import sys
 import unittest
 
 import civ6_cpl_match as match
-from civ6_control import cpl, cpl_board, cpl_draft, cpl_records
+from civ6_control import cpl, cpl_board, cpl_draft, cpl_endowment, cpl_records
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
@@ -67,7 +67,7 @@ def check_opening(folder: Path, stack: dict, database: dict) -> dict:
                 settings=len(actual), host=inputs["host"])
 
 
-def inspect_start(cli: Path, folder: Path) -> None:
+def inspect_start(cli: Path, folder: Path) -> dict:
     grid = json.loads((folder / cpl_board.FILE).read_text())
     result = subprocess.run([cli, "scrimmage", "--side-a", "siege,jack,holy,moonshot",
                              "--side-b", "swing,foundry,tourist,forward", "--inspect-starts",
@@ -82,6 +82,7 @@ def inspect_start(cli: Path, folder: Path) -> None:
             or start["opening"]["board"] != grid["board"]
             or any(start["cheat_levels"].values()) or "games" in start or "outcome" in start):
         raise ValueError("simulator and recorded opening differ")
+    return start
 
 
 def test_modules(folder: Path) -> list[str]:
@@ -134,8 +135,10 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> 
     missing = sorted(set(cpl_draft.MAPS) - set(maps))
     if all_maps and missing:
         raise ValueError("missing Premier maps " + ", ".join(missing))
-    for folder in openings:
-        inspect_start(cli, folder)
+    for folder, board in zip(openings, boards, strict=True):
+        start = inspect_start(cli, folder)
+        grid = json.loads((folder / cpl_board.FILE).read_text())
+        board["endowment"] = cpl_endowment.compare(folder, grid, start["opening_balances"])
     os.environ.update(CIVVIS_CPL_DATABASE=str(database), CIVVIS_CPL_VICTORY_DATABASE=str(database),
                       CIVVIS_CPL_CLI=str(cli), CIVVIS_CPL_OPENING=str(openings[0] / cpl_board.FILE))
     lua = run_lua(TOOLS / "civ6_control")
@@ -161,10 +164,20 @@ def main():
         db, cli = args.database.resolve(strict=True), args.cli.resolve(strict=True)
         openings = [path.resolve(strict=True) for path in args.opening]
         os.chdir(ROOT)
-        print(json.dumps(qualify(db, cli, openings, args.all_maps), sort_keys=True))
+        return qualify(db, cli, openings, args.all_maps)
     except (ValueError, KeyError, IndexError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 
 
+def report(run):
+    # This is the CLI boundary. Lupa's native print can flush to file
+    # descriptor 1 at process exit, after Python's redirect_stdout ends.
+    # Keep that descriptor on diagnostics until exit. Only the receipt
+    # goes to the original pipe, even on a buffered, non-interactive run.
+    with os.fdopen(os.dup(1), "w", encoding="utf-8") as receipt:
+        os.dup2(2, 1)
+        print(json.dumps(run(), sort_keys=True), file=receipt)
+
+
 if __name__ == "__main__":
-    main()
+    report(main)

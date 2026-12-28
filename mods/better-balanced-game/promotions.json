@@ -9,7 +9,7 @@
     "effects": {
       "attack_vs_melee_ranged": 5
     },
-    "note": "+5 Combat Strength when attacking melee and ranged units."
+    "note": "+5 Combat Strength when attacking Melee, Anti-Cavalry, Ranged, Recon, Warrior Monk or Nihang units."
   },
   "cobra_strike": {
     "effects": {

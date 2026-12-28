@@ -721,6 +721,13 @@ impl AdvancedAi {
                 "assault_on_uaxactun",
                 "overseer_of_kings",
             ],
+            "amani" if g.base_ruleset.uses_bbg() => &[
+                "affluence",
+                "foreign_investor",
+                "puppeteer",
+                "negotiator",
+                "local_informants",
+            ],
             "amani" => &[
                 "emissary",
                 "affluence",

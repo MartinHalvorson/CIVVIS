@@ -55,13 +55,14 @@ def local():
                 rhai=dict(id=rival.mod_id, digest=rival.digest, release=rival.release))
 
 
-def plan(name, count, shards, history, immediate, lock):
+def plan(name, count, shards, history, immediate, lock, *, domestic=False):
     """Commit the next round's maps, bans, leaders and settings together."""
     require(isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}", name),
             "invalid series name")
     require(type(count) is int and 1 <= count <= 999, "expected 1 to 999 pairs")
     require(type(shards) is int and 1 <= shards <= count, "invalid number of shares")
     require(type(immediate) is bool, "invalid gold policy")
+    require(type(domestic) is bool, "invalid Amani policy")
     exclusions = match.cpl_draft.rotation(history)
     fixtures = []
     seeds = set()
@@ -73,12 +74,18 @@ def plan(name, count, shards, history, immediate, lock):
         if "rhai_balance" in lock:
             require(lock["rhai_balance"] == match.cpl_rhai.receipt(), "unknown Premier RHAI balance")
             request["RhaiBalance"] = match.cpl_rhai.PROFILE
+        if domestic:
+            request["DomesticAmani"] = True
         require(request["MapSeed"] not in seeds, "repeated map seed")
         seeds.add(request["MapSeed"])
         fixtures.append(dict(index=index + 1, share=index % shards + 1, name=start,
                              draft=draft, seed=request["MapSeed"], request=fingerprint(request)))
-    return dict(format=FORMAT, name=name, count=count, shards=shards, history=history,
-                immediate_gold=immediate, lock=lock, fixtures=fixtures)
+    # Ordinary rounds retain the original plan format and fingerprints.
+    series = dict(format=FORMAT, name=name, count=count, shards=shards, history=history,
+                  immediate_gold=immediate, lock=lock, fixtures=fixtures)
+    if domestic:
+        series["domestic_amani"] = True
+    return series
 
 
 def save(folder, series):
@@ -93,7 +100,7 @@ def load(folder, expected):
     series = read(folder / "series.json")
     require(fingerprint(series) == expected, "wrong series fingerprint")
     rebuilt = plan(series["name"], series["count"], series["shards"], series["history"],
-                   series["immediate_gold"], series["lock"])
+                   series["immediate_gold"], series["lock"], domestic=series.get("domestic_amani", False))
     require(encoded(rebuilt) == encoded(series), "unreproducible series")
     for job in series["fixtures"]:
         require(encoded(read(folder / (job["name"] + ".json"))) == encoded(job["draft"]),
@@ -110,6 +117,8 @@ def play(folder, series, index, home):
                "--home", str(home), "--draft", str(folder / (job["name"] + ".json")), "--pair"]
     if series["immediate_gold"]:
         command.append("--immediate-gold")
+    if series.get("domestic_amani"):
+        command.append("--domestic-amani")
     return subprocess.run(command, check=False).returncode
 
 
@@ -129,6 +138,9 @@ def arm(path, series, job, control):
             and database["base_ai"] == match.RHAI and database["victories"]["profile"] == "bbg_default"
             and database["gold_policy"] == ("immediate" if series["immediate_gold"] else "monitored"),
             "unverified base game, victory rules, gold or handicap policy")
+    domestic = series.get("domestic_amani", False)
+    require(database.get("amani_policy") == ("domestic" if domestic else None),
+            "Amani policy differs from the plan")
     require(fingerprint(game["requested"]) == job["request"], "settings or seed differ from plan")
     rebuilt = match.audit(path, game["requested"], control, lock["build"], game["ending"], 250)
     for key, value in rebuilt.items():
@@ -195,6 +207,8 @@ def review(series, roots):
     counts = dict(Counter(row["status"] for row in results))
     complete = len(seen) == 1 and counts == {"verified": series["count"]}
     return dict(series=fingerprint(series), counts=counts, complete=complete,
+                amani_policy="domestic" if series.get("domestic_amani") else "standard",
+                gold_policy="immediate" if series["immediate_gold"] else "monitored",
                 mixed_conditions=len(seen) > 1, fixtures=results)
 
 
@@ -208,6 +222,8 @@ def main():
     create.add_argument("--shares", type=int, default=1)
     create.add_argument("--history", type=Path, help="completed private rounds for diversity bans")
     create.add_argument("--immediate-gold", action="store_true")
+    create.add_argument("--domestic-amani", action="store_true",
+                        help="stricter practice only, restrict Amani to domestic cities for both teams")
     run = commands.add_parser("play", help="one complete pair in a disposable lab home")
     run.add_argument("--index", type=int, required=True)
     run.add_argument("--home", type=int, required=True)
@@ -220,7 +236,7 @@ def main():
     try:
         if args.mode == "plan":
             series = plan(args.name, args.pairs, args.shares, read(args.history) if args.history else [],
-                          args.immediate_gold, local())
+                          args.immediate_gold, local(), domestic=args.domestic_amani)
             print(save(args.directory, series))
             return 0
         series = load(args.directory, args.expect)
