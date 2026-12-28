@@ -305,6 +305,25 @@ impl<'g> EmpireAmenities<'g> {
             }
             grounds.mounds += usize::from(row.mound);
             grounds.improvements += row.own;
+            if row.after_guilds != 0.0
+                && self.game.players[self.pid]
+                    .civics
+                    .contains(&crate::name!("guilds"))
+            {
+                grounds.improvements += row.after_guilds;
+            }
+            // The BBG Golf Course condition asks whether any Entertainment
+            // Complex is adjacent. Its Culture, in contrast, counts each one.
+            if row.beside_entertainment != 0.0
+                && self.game.nbrs(at).into_iter().any(|pos| {
+                    map.tiles[&pos].working_district().is_some_and(|district| {
+                        self.game
+                            .district_is_family(district, crate::name!("entertainment_complex"))
+                    })
+                })
+            {
+                grounds.improvements += row.beside_entertainment;
+            }
             if row.beside_water != 0.0 && (tile.has_river() || self.beside_water(at)) {
                 grounds.improvements += row.beside_water;
             }

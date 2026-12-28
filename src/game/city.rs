@@ -2960,6 +2960,10 @@ impl Game {
                 for neighbor in self.nbrs(pos) {
                     let adjacent = &self.map.tiles[&neighbor];
                     if self.city_at(neighbor).is_some() {
+                        yields.gold += effects
+                            .get("adjacent_city_center_gold")
+                            .copied()
+                            .unwrap_or(0.0);
                         yields.culture += effects
                             .get("adjacent_city_center_culture")
                             .copied()
