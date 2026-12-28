@@ -37186,6 +37186,12 @@ CivvisFrames.awaitProduction = function(player, pid, turn)
 end;
 
 local function applyOrders(player, pid, turn, rows)
+	-- A regular poll can deliver the current plan without a peek. Date
+	-- the batch before any command so the verifier can use host moves
+	-- that precede a subsequent attack. A stale batch has its own source.
+	if cfg.SoloSeat == true and awaiting.source == "civvis" and not awaiting.peekWake and #rows > 0 then
+		emit("orders_dispatch", { turn = turn, frame = awaiting.frame or 0, seen = #rows });
+	end
 	-- `--watch`: the watch context reads the board before the frame lands.
 	CivvisPace.batch(pid, turn, "before", rows);
 	-- Consume only the recognized batch directive. Attach the policy to the
@@ -38707,12 +38713,6 @@ local function settleTurn(player, pid, turn, playFallback)
 			-- blank on the turns it was meant to describe.
 			awaiting.source = "civvis";
 			awaiting.done = true;
-			-- A regular poll may fetch the rows before a peek sees them. Date
-			-- this answer before the first command so its movement callbacks
-			-- can still prove a walk followed by an attack on another tile.
-			if cfg.SoloSeat == true and ready > 0 and not awaiting.peekWake then
-				emit("orders_dispatch", { turn = turn, frame = frame, seen = ready });
-			end
 			applyOrders(player, pid, turn, rows);
 			-- ★★★★★ NOT `return true` — THAT ENDED THE TURN ON THE TICK THE
 			-- OPENING ORDERS WENT OUT. The caller requests `ACTION_ENDTURN` the
