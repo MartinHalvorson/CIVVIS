@@ -1,4 +1,4 @@
-//! Detect duplicate duel opponents before play and count treaty turns.
+//! Detect duplicate duel opponents before play and report treaty turns and combat losses.
 //! Only the referee sees these reports.
 
 use super::*;
@@ -58,6 +58,19 @@ pub(super) fn configure(game: &mut Game, allow: bool) -> Result<(), String> {
         game.seats_without_pacts = [0, 1].into();
     }
     Ok(())
+}
+
+/// Use the final ledger, including losses on the winning action or
+/// during a turn a seat never had the chance to play.
+pub(super) fn combat(game: &Game) -> Value {
+    let losses = [game.combat_ledger(0), game.combat_ledger(1)];
+    json!({
+        "by_seat": losses.map(|loss| json!({
+            "units_lost_to_majors": loss.units_lost_to_majors,
+            "cities_lost_to_majors": loss.cities.cities_lost.iter().sum::<u32>(),
+        })),
+        "units_lost_to_majors": losses.iter().map(|loss| loss.units_lost_to_majors).sum::<u32>(),
+    })
 }
 
 #[derive(Default)]

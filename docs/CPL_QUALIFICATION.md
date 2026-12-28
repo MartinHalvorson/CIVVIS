@@ -20,7 +20,7 @@ checks against the same database. It fails if even one test skips.
    Build the current simulator from this checkout with
    `cargo build --locked --release --bin civvis`.
 2. Use an accepted [recorded opening](CPL_REPLAY.md) from a drafted,
-   immediate-gold RHAI game with the current league settings. Keep its
+   RHAI game with the current league settings. Keep its
    `<fixture>/<map>/<side>` directory layout. The checker reconstructs both
    seeds from the fixture name. It reads the raw observer log, recorded lobby,
    board, game receipt and `Player_Stats.csv`. The [opening balance
@@ -41,6 +41,21 @@ python3 tools/civ6_cpl_qualify.py \
   --opening "$ARCHIVE/PremierRhai01-001/tilted_axis/civvis" \
   --opening "$ARCHIVE/PremierRhai01-001/tilted_axis/control"
 ```
+
+The example uses an older immediate-gold round. For a standalone game
+the checker keeps this default. Use `--gold-policy monitored` for standard
+recurring gold and `--domestic-amani` only for restricted practice.
+Both databases and every listed opening must use the selected policies.
+
+For a [predeclared series](CPL_SERIES.md), add `--series "$PLAN" --expect "$HASH"`
+instead of explicit policies. Supply the plan directory and the fingerprint
+recorded before play. Each opening must belong to the declared draw.
+The checker verifies the lobby, controller and seats from the event log,
+and checks the recorded runner against the plan for plans that pin it.
+Keep `inputs.json` and `events.jsonl` with the archive. A standalone check
+can compare the installer and observer but cannot independently establish
+which runner was planned. The receipt identifies the policies, each board
+format and any available runner and series digests.
 
 Add `--opening` once per archive. Add `--all-maps` to require coverage of
 all nine Premier maps. Two games on one map count once toward this requirement.

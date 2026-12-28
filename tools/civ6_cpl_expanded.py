@@ -67,6 +67,88 @@ def project(db):
     return result
 
 
+def anacaona_policies_match(db):
+    """Check the policy and dedication grants, including their leader gates."""
+    leader = "REQSET_CVS_LEADER_IS_TAINO"
+    batey = leader + "_AND_CITY_HAS_DISTRICT"
+    civic = leader + "_AND_UNLOCKED_POLITICAL_PHILOSOPHY"
+    checks = {("REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES", "LeaderType", "LEADER_CVS_ANACAONA", 0)}
+    for key, extra in (
+        (leader, set()),
+        (batey, {("REQUIREMENT_CITY_HAS_DISTRICT", "DistrictType", "DISTRICT_CVS_TAINO_UI", 0)}),
+        (civic, {("REQUIREMENT_PLAYER_HAS_CIVIC", "CivicType", "CIVIC_POLITICAL_PHILOSOPHY", 0)}),
+    ):
+        rows = db.execute("""
+            SELECT r.RequirementType,a.Name,a.Value,r.Inverse,s.RequirementSetType
+            FROM RequirementSets s JOIN RequirementSetRequirements USING(RequirementSetId)
+            JOIN Requirements r USING(RequirementId) LEFT JOIN RequirementArguments a USING(RequirementId)
+            WHERE s.RequirementSetId=?
+        """, (key,)).fetchall()
+        if {tuple(r[:4]) for r in rows} != checks | extra or any(
+                extra and r[4] != "REQUIREMENTSET_TEST_ALL" for r in rows):
+            return False
+
+    food = {
+        "THEATER": ("FRESCOES", "LITERARY_TRADITION", "SYMPHONIES"),
+        "CAMPUS": ("INSPIRATION", "NOBEL_PRIZE"),
+        "INDUSTRIAL_ZONE": ("INVENTION", "NOBEL_PRIZE"),
+        "COMMERCIAL_HUB": ("LAISSEZ_FAIRE", "TRAVELING_MERCHANTS"),
+        "HARBOR": ("LAISSEZ_FAIRE", "NAVIGATION"),
+        "ENCAMPMENT": ("MILITARY_ORGANIZATION", "STRATEGOS"),
+        "HOLY_SITE": ("REVELATION",),
+    }
+    expected = {}
+    for district, cards in food.items():
+        host = "DISTRICT_" + district
+        target = "BBG_DISTRICT_IS_" + host + "_REQSET"
+        tests = db.execute("""
+            SELECT RequirementType, Inverse, Name, Value FROM RequirementSetRequirements
+            JOIN Requirements USING(RequirementId) LEFT JOIN RequirementArguments USING(RequirementId)
+            WHERE RequirementSetId=?
+        """, (target,))
+        if list(map(tuple, tests)) != [("REQUIREMENT_DISTRICT_TYPE_MATCHES", 0, "DistrictType", host)]:
+            return False
+        buildings = db.execute("SELECT BuildingType FROM Buildings WHERE PrereqDistrict=?", (host,)).fetchall()
+        for card in cards:
+            policy = "POLICY_" + card
+            prefix = "BBG_" + policy + "_FOOD_"
+            expected[policy, prefix + host] = (
+                "MODIFIER_PLAYER_DISTRICTS_ADJUST_YIELD_CHANGE", leader, target,
+                {"Amount": "2", "YieldType": "YIELD_FOOD"})
+            for (building,) in buildings:
+                expected[policy, prefix + building] = (
+                    "MODIFIER_PLAYER_CITIES_ADJUST_BUILDING_YIELD_CHANGE", leader, None,
+                    {"Amount": "1", "YieldType": "YIELD_FOOD", "BuildingType": building})
+    if len(expected) != 98:
+        return False
+    for (card,) in db.execute("SELECT PolicyType FROM Policies WHERE GovernmentSlotType='SLOT_DIPLOMATIC'"):
+        expected[card, "LIME_LILI_" + card + "_AMENITIES"] = (
+            "MODIFIER_PLAYER_CITIES_ADJUST_POLICY_AMENITY", None, batey, {"Amount": "1"})
+    for slot, ages in {
+        "ECONOMIC": ("SCIENTIFIC", "ECONOMIC", "AERONAUTICAL"),
+        "DIPLOMATIC": ("CULTURAL", "EXPLORATION", "ESPIONAGE"),
+        "WILDCARD": ("INFRASTRUCTURE", "INDUSTRIAL", "TOURISM"),
+        "MILITARY": ("RELIGIOUS", "MILITARY", "AUTOMATON"),
+    }.items():
+        for age in ages:
+            expected["COMMEMORATION_" + age, "BBG_MODIFIER_" + slot + "_POLICY_SLOT_ON_DEDICATION"] = (
+                "MODIFIER_PLAYER_CULTURE_ADJUST_GOVERNMENT_SLOTS_MODIFIER", None, civic,
+                {"Amount": "1", "GovernmentSlotType": "SLOT_" + slot})
+    actual = {}
+    for source, modifier, kind, owner, target, name, value in db.execute("""
+            SELECT source,ModifierId,ModifierType,OwnerRequirementSetId,SubjectRequirementSetId,Name,Value
+            FROM (
+                SELECT PolicyType AS source, ModifierId FROM PolicyModifiers
+                WHERE ModifierId GLOB 'BBG_POLICY_*_FOOD_*' OR ModifierId GLOB 'LIME_LILI_*_AMENITIES'
+                UNION ALL
+                SELECT CommemorationType,ModifierId FROM CommemorationModifiers
+                WHERE ModifierId GLOB 'BBG_MODIFIER_*_POLICY_SLOT_ON_DEDICATION'
+            ) JOIN Modifiers USING(ModifierId) JOIN ModifierArguments USING(ModifierId)
+    """):
+        actual.setdefault((source, modifier), (kind, owner, target, {}))[3][name] = value
+    return actual == expected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database", type=Path)
@@ -74,6 +156,8 @@ def main():
     args = parser.parse_args()
     with closing(sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         result = project(db)
+        if not anacaona_policies_match(db):
+            parser.error("Anacaona policy or dedication grants differ from the accepted host")
     if args.write:
         OUTPUT.write_text(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
     if json.loads(OUTPUT.read_text(encoding="utf-8")) != result:

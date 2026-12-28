@@ -1959,14 +1959,18 @@ impl Game {
         let tech_yields = &tf_table.tech_affects_yields;
         let civic_yields = &tf_table.civic_affects_yields;
         h.usize(self.player_era(other));
+        // The league pays leaders by technologies and civics that pay nothing in
+        // the game's own rules, each named where its rule is. There every one
+        // counts, so that no list has to follow them.
+        let any = self.base_ruleset.uses_bbg();
         for &t in &player.techs {
-            if tech_yields.get(t.id() as usize).copied().unwrap_or(false) {
+            if any || tech_yields.get(t.id() as usize).copied().unwrap_or(false) {
                 h.u64(u64::from(t.id()));
             }
         }
         h.u64(0xdead_0011);
         for &c in &player.civics {
-            if civic_yields.get(c.id() as usize).copied().unwrap_or(false) {
+            if any || civic_yields.get(c.id() as usize).copied().unwrap_or(false) {
                 h.u64(u64::from(c.id()));
             }
         }
@@ -2201,6 +2205,7 @@ impl Game {
             let faith = self.majority_religion_of(other).unwrap_or_default();
             shared_h.bytes(faith.as_bytes());
         }
+        self.districts_paying_elsewhere(other, |fact| shared_h.u64(fact));
         self.cities.with_ids_for_owner(other, |cids| {
             shared_h.usize(cids.len());
             out_city_sigs.reserve(cids.len());
@@ -2571,6 +2576,7 @@ impl Game {
         cgk.u64(owner_tile_epoch);
         cgk.u64(per_city_player_stamp);
         cgk.u64(ctx.routes_stamp[other].finish());
+        self.districts_paying_elsewhere(other, |fact| cgk.u64(fact));
         // A project's price rises with every technology and civic, and it turns no more
         // Production into its yield than it costs.
         cgk.u64(self.game_progress_percent(other).to_bits());
@@ -5928,6 +5934,36 @@ mod public_city_rates_cache_tests {
         let adj = view.observed_yield_adjustments[&other];
         assert_eq!(adj.science.to_bits(), (direct.0 - modeled.0).to_bits());
         assert_eq!(adj.culture.to_bits(), (direct.1 - modeled.1).to_bits());
+    }
+
+    /// The league pays leaders by technologies and civics that pay nothing in the game's own
+    /// rules: Early Empire for a Maori wood, Shipbuilding for Indonesia's coast. A list of
+    /// those that pay missed both.
+    #[test]
+    fn under_league_rules_every_technology_and_civic_renews_the_kept_rates() {
+        for base_ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+            let mut g = Game::new_with(GameOptions {
+                base_ruleset,
+                ..GameOptions::new(2, 40, 26, 42, 250, 0)
+            });
+            let techs: Vec<Name> = g.rules.techs.keys().copied().collect();
+            let civics: Vec<Name> = g.rules.civics.keys().copied().collect();
+            g.players[1].techs.clear();
+            g.players[1].civics.clear();
+            let mut kept = g.public_city_rates_player_stamp(1).0;
+            for tech in techs {
+                g.players[1].techs.insert(tech);
+                let now = g.public_city_rates_player_stamp(1).0;
+                assert_ne!(kept, now, "{base_ruleset:?}: {}", tech.as_str());
+                kept = now;
+            }
+            for civic in civics {
+                g.players[1].civics.insert(civic);
+                let now = g.public_city_rates_player_stamp(1).0;
+                assert_ne!(kept, now, "{base_ruleset:?}: {}", civic.as_str());
+                kept = now;
+            }
+        }
     }
 
     /// A project pays for the work that goes into it, up to its price. The price rises with

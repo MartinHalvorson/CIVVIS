@@ -886,6 +886,9 @@ impl Game {
         if first {
             if !technology {
                 self.retire_civic_policies(pid, node);
+                if node == "code_of_laws" {
+                    self.caesar_adopts_code_of_laws(pid);
+                }
             }
             self.players[pid].envoys_free +=
                 effects.get("free_envoys").copied().unwrap_or(0.0) as i64;
@@ -1305,6 +1308,18 @@ impl Game {
             "musketman" => tech(crate::name!("square_rigging")),
             "knight" => tech(crate::name!("military_science")),
             "quadrireme" => civic(crate::name!("naval_tradition")),
+            // BBG awards Guidance Systems for a kill by a Fighter. Stock
+            // counts a fallen Fighter separately in record_kill.
+            "fighter" => {
+                let node = crate::name!("guidance_systems");
+                tech(node)
+                    && self
+                        .rules
+                        .techs
+                        .get_interned(node)
+                        .and_then(|spec| spec.boost.as_ref())
+                        .is_some_and(|boost| boost.trigger == "kill_with:fighter")
+            }
             _ => false,
         };
         if pending {

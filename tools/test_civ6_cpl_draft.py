@@ -38,6 +38,22 @@ class Draft(unittest.TestCase):
         self.assertEqual(first["map"], "east_west")
         self.assertNotEqual(first, d.generate("10"))
 
+    def test_selected_map_preserves_the_transcript_and_automatic_bans(self):
+        for name in d.MAPS:
+            game = d.generate("0", survivor=name)
+            self.assertEqual(game["map"], name)
+            self.assertEqual(len(game["map_bans"]), 8)
+            self.assertEqual(d.validate(game), game)
+        east = d.generate("0", survivor="east_west")
+        self.assertEqual(east["seats"][:2], ["LEADER_DIDO", "LEADER_LIME_PHOE_AHIRAM"])
+        first = d.generate("9")
+        self.assertEqual(d.generate("9", survivor=first["map"]), first)
+        blocked = d.rotation([[first, d.generate("10")]])
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            d.generate("11", blocked, survivor=blocked["maps"][0])
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            d.generate("11", survivor="continents")
+
     def test_invalid_map_bans_and_survivor(self):
         for item in (None, [], [2, "lakes"], [True, "lakes"], [1, "fractal"]):
             game = d.generate("0")

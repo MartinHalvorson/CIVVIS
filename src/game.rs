@@ -7244,6 +7244,14 @@ impl HousingSources {
     }
 }
 
+/// Premier League Season 6. Only a settlement founded in negative
+/// loyalty can start the founding team's allowance on rebellion.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum PhantomCity {
+    AwaitingRebellion,
+    Rebelled,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct City {
     pub id: u32,
@@ -7308,6 +7316,8 @@ pub struct City {
     pub wonders: BTreeMap<Name, Pos>,
     pub owned_tiles: Vec<Pos>,
     pub queue: Vec<Item>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_city: Option<PhantomCity>,
     pub original_owner: usize,
     pub is_capital: bool,
     #[serde(default)]
@@ -16703,8 +16713,12 @@ impl Game {
         }
         let speed = self.game_speed;
         let dark_base = self.rules.parameters.dark_age_score_base_threshold;
+        let mut losing_slots = Vec::new();
         for pid in majors.iter().copied() {
             let cities = self.player_city_ids(pid).len().max(1) as i64;
+            if self.has_dedication_slots(pid) {
+                losing_slots.push(pid);
+            }
             let player = &mut self.players[pid];
             let (normal, golden) = Self::age_thresholds(
                 dark_base,
@@ -16784,6 +16798,10 @@ impl Game {
                 self.players[pid]
                     .policies
                     .retain(|slotted| *slotted != policy);
+            }
+            // Expire Dark Age cards first to avoid dropping a legal card.
+            if losing_slots.contains(&pid) {
+                self.expire_dedication_slots(pid);
             }
         }
     }
@@ -17061,6 +17079,7 @@ impl Game {
         // its actions so the next observation sees the latest total and peak.
         self.sync_war_log();
         self.recall_routes_to_enemies();
+        self.recall_governors_from_enemies();
         let ending = self.current;
         self.spies_on_the_run_leave_on_foot(ending);
         self.welcome_the_cities_that_asked(ending);
@@ -17223,6 +17242,7 @@ impl Game {
             // alter a live total at the beginning of the next seat's turn.
             self.sync_war_log();
             self.recall_routes_to_enemies();
+            self.recall_governors_from_enemies();
         }
     }
 

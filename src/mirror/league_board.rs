@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Major starts in seat order and city-state locations with their names.
 type Places = (Vec<Pos>, Vec<(Pos, String)>);
 
+mod units;
+
 const FIELDS: [&str; 10] = [
     "terrain",
     "feature",
@@ -58,6 +60,7 @@ struct Opening {
     starts: [[i32; 2]; 8],
     minors: BTreeMap<String, [i32; 2]>,
     minor_seats: [(usize, String); 12],
+    armies: Option<Vec<Vec<(String, i32, i32)>>>,
     wonders: Vec<String>,
     fields: [String; 10],
     tiles: Vec<Cell>,
@@ -157,7 +160,12 @@ impl Opening {
         } else {
             (84, 54)
         };
-        if self.format != "cpl-bbm-board-1"
+        if self.format
+            != if self.armies.is_some() {
+                "cpl-bbm-board-2"
+            } else {
+                "cpl-bbm-board-1"
+            }
             || self.fields != FIELDS
             || (self.width, self.height) != dimensions
             || self.tiles.len() != (self.width * self.height) as usize
@@ -355,7 +363,8 @@ impl Game {
         Self::from_premier_layout(options, |rules| {
             let map = opening.world(rules, excluded)?;
             let (starts, minors) = opening.places(&map, rules)?;
-            Ok((map, starts, minors))
+            let troops = opening.troops(&map, rules, &starts, &minors)?;
+            Ok((map, starts, minors, troops))
         })
     }
 }

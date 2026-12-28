@@ -86,7 +86,7 @@ impl<'a> Readback<'a> {
                     Verdict::of(plot.o == after.seat.local_player, "plot_not_owned")
                 }
             },
-            "city_focus" => citizen_growth::verify(order, after),
+            "city_focus" => citizen_growth::verify_turn(self),
             "city" => verify_city_disposition(order, before, after),
             "city_strike" | "encampment_strike" | "district_strike" => self.city_strike(),
             // A silo's verb is `x:y:weapon`, its source tile and then the device.

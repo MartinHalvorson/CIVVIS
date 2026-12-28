@@ -129,6 +129,17 @@ pub(super) fn set_process_switches(args: &[String]) {
         }
         let _ = BARBARIAN_RUNG.set(rung);
     }
+    if present(args, "--no-barbarians") {
+        let _ = NO_BARBARIANS.set(());
+    }
+    if let Some(id) = text(args, "--base-ruleset") {
+        let ruleset = civvis::setup::BaseRuleset::from_id(&id).unwrap_or_else(|| {
+            refuse(format!(
+                "unknown --base-ruleset {id:?}; use civ6|bbg|rise_and_fall|standard|cpl_practice"
+            ))
+        });
+        let _ = BASE_RULESET.set(ruleset);
+    }
     // See `VIEW_YIELDS`. The audit wins when both are given: it is the one
     // that can fail.
     if present(args, "--audit-kept-yields") {

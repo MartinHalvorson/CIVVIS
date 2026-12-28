@@ -1185,6 +1185,8 @@ mod tunnels;
 pub(crate) use tunnels::Tunnels;
 
 #[cfg(test)]
+mod league_support_tests;
+#[cfg(test)]
 mod step_price_tests;
 
 /// `GlobalParameters.MOVEMENT_RIVER_COST`: what a crossing adds to the step.
@@ -1557,6 +1559,20 @@ impl Game {
         terms
     }
 
+    // BBG assigns a distinct modifier to each source and recipient class,
+    // each with SubjectStackLimit 1. Era tests use the unit's unlock.
+    fn league_support_movement(&self, unit: &Unit, ram: bool, tower: bool, medic: bool) -> f64 {
+        let tower_limit = match self.rules.units[unit.kind].promotion_class.as_str() {
+            "melee" | "anti_cavalry" | "ranged" => 3, // Renaissance
+            "warrior_monk" | "nihang" => 1,           // Classical
+            _ => return 0.0,
+        };
+        let era = self.unit_era(unit.kind.as_str());
+        f64::from(
+            u8::from(ram && era <= 1) + u8::from(tower && era <= tower_limit) + u8::from(medic),
+        )
+    }
+
     /// The tile-independent terms of a unit's movement allowance.
     ///
     /// `flow_past` re-derives the allowance at every neighbour it relaxes, and
@@ -1620,22 +1636,26 @@ impl Game {
             } else if let Some(origin) = origin_index() {
                 let mut best = 0.0f64;
                 let adj_tbl = tables.unit_support_adj_movement.as_slice();
+                let league = self.base_ruleset.uses_bbg() && (uflags & MOV_U_MILITARY) != 0;
+                let (mut ram, mut tower, mut medic) = (false, false, false);
+                let mut include = |kind: Name| {
+                    best = best.max(adj_tbl.get(kind.id() as usize).copied().unwrap_or(0.0));
+                    if league {
+                        ram |= kind == crate::name!("battering_ram");
+                        tower |= kind == crate::name!("siege_tower");
+                        medic |= kind == crate::name!("medic");
+                    }
+                };
                 let origin_occ = self.occ.get_index(origin);
                 if !origin_occ.is_empty() {
                     for &other in origin_occ {
                         if other == unit.id {
-                            let val = adj_tbl.get(unit.kind.id() as usize).copied().unwrap_or(0.0);
-                            if val > best {
-                                best = val;
-                            }
+                            include(unit.kind);
                             continue;
                         }
                         let u = &self.units[&other];
                         if u.owner == unit.owner {
-                            let val = adj_tbl.get(u.kind.id() as usize).copied().unwrap_or(0.0);
-                            if val > best {
-                                best = val;
-                            }
+                            include(u.kind);
                         }
                     }
                 }
@@ -1653,13 +1673,13 @@ impl Game {
                         for &other in occ {
                             let u = &self.units[&other];
                             if u.owner == unit.owner {
-                                let val = adj_tbl.get(u.kind.id() as usize).copied().unwrap_or(0.0);
-                                if val > best {
-                                    best = val;
-                                }
+                                include(u.kind);
                             }
                         }
                     }
+                }
+                if ram || tower || medic {
+                    best += self.league_support_movement(unit, ram, tower, medic);
                 }
                 best
             } else {

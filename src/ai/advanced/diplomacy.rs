@@ -228,7 +228,11 @@ impl AdvancedAi {
         if deal.open_borders {
             let seeking_culture = plan.strategy == GrandStrategy::Culture
                 || self.active_victory_target(g) == Some(VictoryTarget::Culture);
-            if !seeking_culture && self.is_culture_open_borders_threat(g, pid, partner) {
+            let rival_leads_culture =
+                g.base_ruleset.uses_bbg() && g.foreign_tourists(partner) > g.foreign_tourists(pid);
+            if (!seeking_culture || rival_leads_culture)
+                && self.is_culture_open_borders_threat(g, pid, partner)
+            {
                 return -1_000.0;
             }
             value += match plan.strategy {
@@ -1051,9 +1055,11 @@ impl AdvancedAi {
         // Outcome B (`0` Tourism, `Expansion2_CongressText.xml:34`) on a
         // threatening rival's most-held Great Work type instead of Outcome A
         // (`+100%` Tourism).
+        let (ob_min_era, ob_min_tourists, ob_min_pressure) =
+            Self::culture_open_borders_thresholds(g);
         let heritage_ban_work = if self.plays_planning_rules()
             && g.victory_conditions.culture
-            && g.world_era >= 4
+            && g.world_era >= ob_min_era
             && strategy != GrandStrategy::Culture
             && self.active_victory_target(g) != Some(VictoryTarget::Culture)
         {
@@ -1064,9 +1070,8 @@ impl AdvancedAi {
                     *rival != pid
                         && !g.same_team(pid, *rival)
                         && g.has_met(pid, *rival)
-                        && g.foreign_tourists(*rival)
-                            >= super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS
-                        && *pressure >= super::culture_strategy::CULTURE_OPEN_BORDERS_PRESSURE
+                        && g.foreign_tourists(*rival) >= ob_min_tourists
+                        && *pressure >= ob_min_pressure
                 })
                 .max_by_key(|(rival, pressure)| (*pressure, std::cmp::Reverse(*rival)))
                 .map(|(rival, _)| rival);

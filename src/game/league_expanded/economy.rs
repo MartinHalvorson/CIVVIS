@@ -12,6 +12,24 @@ const AL_HASAN: &str = "LEADER_SUK_AL_HASAN";
 const TRISONG: &str = "LEADER_SUK_TRISONG_DETSEN";
 const STANISLAW: &str = "LEADER_JFD_STANISLAW";
 
+/// TainoAnacaona.sql's TempPolicyDistricts. Two cards each pay two districts.
+const POLICY_FOOD: &[(&str, &str)] = &[
+    ("frescoes", "theater_square"),
+    ("inspiration", "campus"),
+    ("invention", "industrial_zone"),
+    ("laissez_faire", "commercial_hub"),
+    ("laissez_faire", "harbor"),
+    ("literary_tradition", "theater_square"),
+    ("military_organization", "encampment"),
+    ("navigation", "harbor"),
+    ("nobel_prize", "campus"),
+    ("nobel_prize", "industrial_zone"),
+    ("revelation", "holy_site"),
+    ("strategos", "encampment"),
+    ("symphonies", "theater_square"),
+    ("traveling_merchants", "commercial_hub"),
+];
+
 impl Game {
     fn mysteries_in(&self, city: &City) -> bool {
         city.buildings.contains(&crate::name!("basilikoi_paides"))
@@ -22,6 +40,87 @@ impl Game {
     pub(in crate::game) fn expanded_city_yields(&self, city: &City, yields: &mut Yields) {
         if self.expanded_leader_is(city.owner, OLYMPIAS) && self.mysteries_in(city) {
             yields.science += 0.5 * city.pop as f64;
+        } else if self.expanded_leader_is(city.owner, ANACAONA) {
+            for &(card, family) in POLICY_FOOD {
+                // Read even unslotted cards so the AI's policy forecast can see a change.
+                if !self.has_policy(city.owner, card) {
+                    continue;
+                }
+                let family = Name::new(family);
+                if self.city_has_active_district_family(city, family) {
+                    let buildings = city
+                        .buildings
+                        .iter()
+                        .filter(|&&building| {
+                            // The two Secret Societies buildings have no Food grants.
+                            !matches!(building.as_str(), "alchemical_society" | "gilded_vault")
+                                && !city.pillaged_buildings.contains(&building)
+                                && self.rules.buildings[building].district == Some(family)
+                        })
+                        .count();
+                    yields.food += 2.0 + buildings as f64;
+                }
+            }
+        }
+    }
+
+    pub(in crate::game) fn batey_policy_amenities(&self, city: &City) -> Option<f64> {
+        if !self.expanded_leader_is(city.owner, ANACAONA) {
+            return None;
+        }
+        if !city
+            .districts
+            .iter()
+            .any(|(&name, &pos)| name == "taino_batey" && self.district_is_active(city, name, pos))
+        {
+            return Some(0.0);
+        }
+        // A diplomatic card in a Wildcard slot still pays. The effect is
+        // attached to the card, independent of where the player slotted it.
+        Some(
+            self.rules
+                .policies
+                .iter()
+                .filter(|(name, spec)| {
+                    spec.slot == "diplomatic" && self.has_policy(city.owner, name.as_str())
+                })
+                .count() as f64,
+        )
+    }
+
+    pub(in crate::game) fn has_dedication_slots(&self, pid: usize) -> bool {
+        self.expanded_leader_is(pid, ANACAONA)
+            && !self.players[pid].dedications.is_empty()
+            && self.players[pid].government.is_some()
+            && self.players[pid]
+                .civics
+                .contains(&crate::name!("political_philosophy"))
+            && !self.in_anarchy(pid)
+    }
+
+    /// The slot grants are attached to dedications directly, without an
+    /// age test. In a Heroic Age each of the three choices contributes.
+    pub(in crate::game) fn add_dedication_slots(
+        &self,
+        pid: usize,
+        slots: &mut crate::rules::PolicySlots,
+    ) {
+        if self.has_dedication_slots(pid) {
+            for choice in &self.players[pid].dedications {
+                match choice.as_str() {
+                    "free_inquiry" | "reform_the_coinage" | "sky_and_stars" => slots.economic += 1,
+                    "pen_brush_and_voice" | "hic_sunt_dracones" | "bodyguard_of_lies" => {
+                        slots.diplomatic += 1
+                    }
+                    "monumentality" | "heartbeat_of_steam" | "wish_you_were_here" => {
+                        slots.wildcard += 1
+                    }
+                    "exodus_of_the_evangelists" | "to_arms" | "automaton_warfare" => {
+                        slots.military += 1
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 
@@ -229,6 +328,51 @@ impl Game {
                 "industrial_zone" => y.production += 1.0,
                 "theater_square" => y.culture += 1.0,
                 _ => {}
+            }
+        }
+    }
+
+    /// Whether the buildings of any Encampment beside `pid`'s land pay it,
+    /// another player's too: see [`Game::national_education`].
+    pub(in crate::game) fn encampments_pay_the_land(&self, pid: usize) -> bool {
+        self.expanded_leader_is(pid, STANISLAW)
+    }
+
+    /// Whatever the districts of one city decide in another city of `pid`'s:
+    /// what stands beside its land, near its mountains or in its Capital. It
+    /// belongs in the key of every city's kept yields.
+    pub(in crate::game) fn districts_paying_elsewhere(&self, pid: usize, mut key: impl FnMut(u64)) {
+        if self.base_ruleset != BaseRuleset::CplPractice {
+            return;
+        }
+        let forts = self.encampments_pay_the_land(pid);
+        if !forts
+            && !self.expanded_leader_is(pid, TRISONG)
+            && !self.expanded_leader_is(pid, THERESA)
+        {
+            return;
+        }
+        let encampment = crate::name!("encampment");
+        for city in self.cities.values() {
+            if !forts && city.owner != pid {
+                continue;
+            }
+            for &(district, ref positions) in &city.districts.0 {
+                if forts && !self.district_is_family(district, encampment) {
+                    continue;
+                }
+                key(u64::from(district.id()));
+                for &at in positions {
+                    key(at.0 as u64);
+                    key(at.1 as u64);
+                    key(u64::from(self.district_is_active(city, district, at)));
+                }
+                if forts {
+                    for building in ["barracks", "stable", "armory", "military_academy"] {
+                        let works = self.city_has_active_building_family(city, Name::new(building));
+                        key(u64::from(works));
+                    }
+                }
             }
         }
     }

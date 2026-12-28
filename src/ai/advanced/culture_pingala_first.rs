@@ -104,20 +104,19 @@ impl AdvancedAi {
 
     /// `culture-keeps-pingala-home`: the Governor the Loyalty pass spares and
     /// the runway inside which it still goes. `None` with the gene off or for
-    /// another target.
+    /// another target. Under BBG, Culture's Connoisseur/Curator governor is
+    /// Moksha while Science and Domination still anchor on Pingala.
     pub(super) fn culture_pingala_stays_home(&self, g: &Game) -> Option<(&'static str, f64)> {
         // `domination-seat-appoints-pingala-first` keeps its Pingala seated
         // the same way. See `advanced/domination_governors.rs`.
-        ((self.culture_keeps_pingala_home
-            && self.active_victory_target(g) == Some(VictoryTarget::Culture))
-            || self.domination_seat_titles_pingala_first(g)
-            || self.science_seat_titles_pingala_first(g))
-        .then(|| {
-            (
-                "pingala",
-                g.standard_duration(PINGALA_LOYALTY_RUNWAY_STANDARD) as f64,
-            )
-        })
+        let runway = g.standard_duration(PINGALA_LOYALTY_RUNWAY_STANDARD) as f64;
+        if self.culture_keeps_pingala_home
+            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+        {
+            return Some((Self::curator_governor(g), runway));
+        }
+        (self.domination_seat_titles_pingala_first(g) || self.science_seat_titles_pingala_first(g))
+            .then_some(("pingala", runway))
     }
 
     /// The plan that orders this frame's Governor titles.
@@ -135,8 +134,14 @@ impl AdvancedAi {
                 .governor_roster
                 .get("pingala")
                 .is_none_or(|state| state.promotions.len() < 2);
-        if culture_opening || science_opening {
+        if culture_opening {
             GrandStrategy::Culture
+        } else if science_opening {
+            if g.base_ruleset.uses_bbg() {
+                GrandStrategy::Science
+            } else {
+                GrandStrategy::Culture
+            }
         } else if self.domination_titles_follow_science(g, pid, strategy) {
             // `domination-seat-appoints-pingala-first`: see
             // `advanced/domination_governors.rs`.
@@ -146,20 +151,24 @@ impl AdvancedAi {
         }
     }
 
-    /// The plan that orders one governor's promotions: Pingala always takes
-    /// the Culture order on a Culture seat, and on a Science seat with
-    /// `science-seat-appoints-pingala-first`.
+    /// The plan that orders one governor's promotions: the Culture governor
+    /// (Pingala in GS, Moksha in BBG) always takes the Culture order on a
+    /// Culture seat, and Pingala follows the Science/Culture opening on a
+    /// Science seat with `science-seat-appoints-pingala-first`.
     pub(super) fn pingala_title_strategy(
         &self,
         g: &Game,
         strategy: GrandStrategy,
         governor: &str,
     ) -> GrandStrategy {
-        if governor == "pingala"
-            && (self.culture_seat_titles_pingala_first(g)
-                || self.science_seat_titles_pingala_first(g))
-        {
+        if governor == Self::curator_governor(g) && self.culture_seat_titles_pingala_first(g) {
             GrandStrategy::Culture
+        } else if governor == "pingala" && self.science_seat_titles_pingala_first(g) {
+            if g.base_ruleset.uses_bbg() {
+                GrandStrategy::Science
+            } else {
+                GrandStrategy::Culture
+            }
         } else if governor == "pingala"
             && strategy == GrandStrategy::Culture
             && self.domination_seat_titles_pingala_first(g)

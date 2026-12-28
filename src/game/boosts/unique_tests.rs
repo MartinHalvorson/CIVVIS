@@ -175,6 +175,42 @@ fn a_kill_by_a_civilization_s_own_unit_is_the_plain_unit_s_too() {
 }
 
 #[test]
+fn guidance_systems_follows_the_fighter_on_the_correct_side_in_search_too() {
+    use crate::setup::BaseRuleset;
+
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut board, _, ring) = board("America");
+        board.base_ruleset = base;
+        board.rules = Rules::base(base);
+        for (weapon, victim, expected) in [
+            ("fighter", "warrior", base.uses_bbg()),
+            ("p51_mustang", "warrior", base.uses_bbg()),
+            ("bomber", "p51_mustang", !base.uses_bbg()),
+            ("bomber", "warrior", false),
+        ] {
+            for mut game in [board.clone(), board.speculative_clone()] {
+                let id = game.spawn_test_unit(victim, 1, ring[0]);
+                let fallen = game.units[&id].clone();
+                game.record_kill(0, Some(weapon), &fallen);
+                game.check_boosts(0);
+                assert_eq!(
+                    game.players[0]
+                        .boosted_techs
+                        .contains(&crate::name!("guidance_systems")),
+                    expected,
+                    "{base:?} {weapon} vs {victim}, search={}",
+                    game.visibility_suppressed
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_knight_that_takes_a_city_has_its_kill() {
     let (mut game, center, ring) = controlled_game(727_812);
     let city = game.found_city_for(1, center, None);

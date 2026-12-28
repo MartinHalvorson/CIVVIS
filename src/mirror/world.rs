@@ -105,6 +105,13 @@ pub(super) fn apply_host_congress(
 /// Copy the host's Monopolies switch and victory checkboxes. Firaxis's
 /// `technology`/`conquest` names map to CIVVIS's `science`/`domination`.
 pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
+    if seat.no_barbarians == Some(true) {
+        if let Some(barb_pid) = game.barb_pid.take() {
+            if let Some(player) = game.players.get_mut(barb_pid) {
+                player.alive = false;
+            }
+        }
+    }
     if seat.modes.iter().any(|id| id == "GAMEMODE_MONOPOLIES") {
         game.game_modes.insert("monopolies".to_owned());
     } else {

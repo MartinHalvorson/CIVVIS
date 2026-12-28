@@ -4,15 +4,27 @@ On a quest to fix Civ 6 AI!
 
 All for fun. Everything from me is free, open source, and runs locally. Please don't try to use AI against other players in multiplayer online.
 
-I'm going to try to keep this README in my words. Everything else (code, civvis.ai website, etc) is very liberally vibecoded. Apologies for any mistakes here or there. Trying to move fast, but will cleanup and fix things where I can.
+I'm going to try to keep this README in my words. Everything else (code, civvis.ai website, etc) is very liberally vibecoded, thanks to Claude, Codex & Gemini. Apologies for any mistakes here or there. Trying to move fast, but will cleanup and fix things where I can.
 
 The Civilization Players League (CPL) is CIVVIS's source of truth for competitive Civ 6 rules, mods and tournament conventions. CIVVIS is working towards full alignment with their rules. [See how CIVVIS compares with CPL](docs/COMPETITIVE.md).
 
 ## Civ AI Performance
 
-(~12/27/26) CIVVIS.ai beat RHAI v5.222 (beta) 9-1 after giving the RHAI mod Lv 6 (Emperor) handicaps. Details and Videos on YouTube under [Series 3](https://www.youtube.com/watch?v=Dd-lc8FsDm8&list=PLFgHzFIVy5gw&index=7)
+~12/27/26 - CIVVIS.ai beat RHAI v5.222 (beta) 9-1 in a 10 game Series 3 after giving the RHAI mod Lv 6 (Emperor) handicaps. Details and Videos on YouTube under [Series 3](https://www.youtube.com/watch?v=Dd-lc8FsDm8&list=PLFgHzFIVy5gw&index=7)
 
-(~11/30/26) CIVVIS.ai has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score). Live ratings, benchmark rates, and milestones are updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/project-chronology/).
+~12/25/26 - CIVVIS.ai beat RHAI v5.222 (beta) 10-0 in a 10 game Series 2 on equal footing (both mods competing at Lv 4 Prince, no handicaps). Details and Videos on YouTube under [Series 2](https://www.youtube.com/watch?v=RYNqz1fOMP4&list=PLFgHzFIVy5gw&index=17)
+
+~11/30/26 - CIVVIS.ai has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score).
+
+11/5/26 - [First Lv 8 win](https://www.youtube.com/watch?v=Gu5cxEIGTuE&list=PLWcKlP8e8iy4&index=37)
+
+8/25/26 - [First Lv 4 win](https://www.youtube.com/watch?v=-ft0Ah99J1g&list=PLecirlzIUSSo&index=6) (Lv 4 is the highest no-cheat AI Firaxis has)
+
+8/16/26 - [First Lv 1 win](https://www.youtube.com/watch?v=0RSjsQb9A4I&list=PLecirlzIUSSo&index=3)
+
+7/21/26 - Day 1, First commit
+
+My intent is for live ratings, benchmark rates, and milestones to be updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/project-chronology/), though this does oftentimes have mistakes.
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>
 <a id="play-against-civvisai-agents-in-civ-6"></a>

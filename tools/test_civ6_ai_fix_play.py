@@ -381,9 +381,9 @@ end
         g = lua.globals()
 
         # A turn budget must never pick a different set
-        # of tactics. Exercise both switches in Civ VI's
+        # of tactics. Exercise the switches in Civ VI's
         # menu and read what the planner will actually get.
-        def check_switches(quick, live):
+        def check_switches(quick, live, last=False):
             shown = g.refresh()
             self.assertTrue(shown.CivvisQuickTurns.Visible and shown.CivvisQuickTurns.Enabled)
             self.assertTrue(shown.CivvisLiveRules.Visible and shown.CivvisLiveRules.Enabled)
@@ -391,6 +391,9 @@ end
             self.assertIs(shown.CivvisLiveRules.Value, live)
             self.assertIs(g.settings.CIVVIS_QUICK_TURNS, quick)
             self.assertIs(g.settings.CIVVIS_LIVE_RULES, live)
+            self.assertTrue(shown.CivvisLastSeen.Visible and shown.CivvisLastSeen.Enabled)
+            self.assertIs(shown.CivvisLastSeen.Value, last)
+            self.assertIs(g.settings.CIVVIS_LAST_SEEN, last)
             return shown
 
         values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
@@ -411,7 +414,7 @@ end
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if lobby == "single":
-                            expected |= {"CivvisQuickTurns", "CivvisLiveRules"}
+                            expected |= {"CivvisQuickTurns", "CivvisLiveRules", "CivvisLastSeen"}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
@@ -424,6 +427,8 @@ end
                             self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
+                            g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLastSeen, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, True, True).CivvisLastSeen, False)
                             g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisQuickTurns, True)
                             g.menu.SetParameterValue(g.menu, check_switches(True, True).CivvisLiveRules, False)
                             g.menu.SetParameterValue(g.menu, check_switches(True, False).CivvisQuickTurns, False)

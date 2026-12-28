@@ -36,6 +36,7 @@ mod great_mountains;
 mod last_best_west;
 mod leader_land;
 mod league_capital;
+mod league_improvements;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
@@ -45,6 +46,7 @@ pub(super) mod parks;
 /// Canals and the two Wonders that cut a ship passage. See
 /// `game/city/passages.rs`.
 mod passages;
+mod phantom;
 /// The districts of one city, looked up once. See `game/city/placed_districts.rs`.
 pub(in crate::game) mod placed_districts;
 mod premier_structures;
@@ -1819,20 +1821,17 @@ impl Game {
         if !self.terrain_allows_founding(t) {
             return false;
         }
-        if self.within_city_range(u.pos) {
+        if !self.league_improvements_fit(u.owner, u.pos) || self.within_city_range(u.pos) {
             return false;
         }
         // A tile can still name a city that has since been razed or removed
         // (the live gene screen of 2026-10-19 panicked here, seed 99001+ on
         // `prey-is-declared-on`'s wars); a city that is gone owns nothing.
-        if let Some(owner) = t
-            .owner_city
-            .and_then(|oc| self.cities.get(&oc))
-            .map(|city| city.owner)
-        {
-            return owner == u.owner;
-        }
-        !self.is_seen_to_be_anothers(u.owner, u.pos)
+        let available = match t.owner_city.and_then(|oc| self.cities.get(&oc)) {
+            Some(city) => city.owner == u.owner,
+            None => !self.is_seen_to_be_anothers(u.owner, u.pos),
+        };
+        available && self.league_allows_settlement(u.owner, u.pos)
     }
 
     /// The City's Outer Defense hit points, including any Urban Defenses from Steel.
@@ -4504,7 +4503,7 @@ impl Game {
             )
         };
         ys.add(center);
-        if city.is_capital && self.league_team_seat(city.owner) {
+        if self.league_founding_capital(city) {
             ys.production += self.league_capital_production(city.owner, center_tile);
         }
         if is_major {
