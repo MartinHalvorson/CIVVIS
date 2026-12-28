@@ -15374,10 +15374,10 @@ impl AdvancedAi {
                 "chiefdom",
             ],
             GrandStrategy::Conquest if faith_mobilization => &[
-                "theocracy",
                 "corporate_libertarianism",
                 "fascism",
                 "communism",
+                "theocracy",
                 "monarchy",
                 "merchant_republic",
                 "oligarchy",
@@ -15410,10 +15410,10 @@ impl AdvancedAi {
                 "chiefdom",
             ],
             GrandStrategy::Recovery if faith_mobilization => &[
-                "theocracy",
                 "digital_democracy",
                 "democracy",
                 "communism",
+                "theocracy",
                 "merchant_republic",
                 "monarchy",
                 "classical_republic",
@@ -15475,8 +15475,15 @@ impl AdvancedAi {
         let culture_match = Self::culture_government_match(g, pid, objective)
             .filter(|government| unlocked(government));
 
+        let has_faith_army_or_religion = g.players[pid].religion.is_some()
+            || g.player_city_ids(pid).into_iter().any(|cid| {
+                g.cities[&cid]
+                    .buildings
+                    .contains(&crate::name!("grand_masters_chapel"))
+            });
         let faith_mobilization =
             matches!(strategy, GrandStrategy::Conquest | GrandStrategy::Recovery)
+                && has_faith_army_or_religion
                 && g.players[pid].faith >= 600.0
                 && unlocked("theocracy");
         let priorities = Self::government_priorities(objective, faith_mobilization);
@@ -25008,6 +25015,44 @@ mod native_settlement_pressure_forecast_tests {
                 .settle_site_frontier_loyalty_verdict(&game, 0, site)
                 .is_some());
         }
+    }
+
+    #[test]
+    fn faith_mobilization_never_blocks_tier3_govs_or_fires_without_chapel_or_religion() {
+        let mut game = Game::new_full(2, 24, 16, 79_099, 200, 0, false);
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &crate::game::Action::FoundCity { unit: settler })
+            .unwrap();
+        game.players[0].civics.extend([
+            crate::name!("divine_right"),
+            crate::name!("reformed_church"),
+        ]);
+        game.players[0].government = Some("monarchy".to_string());
+        game.players[0]
+            .past_governments
+            .insert("monarchy".to_string());
+        game.players[0].faith = 1_500.0;
+
+        // Without a religion or Grand Master's Chapel, stray Faith must not
+        // push a Conquest seat from Monarchy into Theocracy.
+        game.open_government(0);
+        super::AdvancedAi::new().strategic_government(&mut game, 0, super::GrandStrategy::Conquest);
+        assert_eq!(game.players[0].government.as_deref(), Some("monarchy"));
+
+        // Even with Grand Master's Chapel and abundant Faith, an 8-slot
+        // Tier-3 government outranks 6-slot Theocracy.
+        let home = game.player_city_ids(0)[0];
+        game.raise_test_chapel(home);
+        game.players[0]
+            .civics
+            .insert(crate::name!("totalitarianism"));
+        game.open_government(0);
+        super::AdvancedAi::new().strategic_government(&mut game, 0, super::GrandStrategy::Conquest);
+        assert_eq!(game.players[0].government.as_deref(), Some("fascism"));
     }
 }
 
