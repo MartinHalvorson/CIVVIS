@@ -37,6 +37,33 @@ corrections, and production alone cannot establish every ownership change.
 These checks do not cover unlogged actions, all exploit sequences or human
 rulings. Preserve the raw records when investigating a discrepancy.
 
+## Turn saves
+
+The Premier host sets autosaves to every turn and keeps all of them in
+the temporary game profile. After the game exits it copies the numbered
+autosaves into the arm's private `turns/` folder and writes the turn
+numbers, byte counts and SHA-256 digests to `turns/index.json`. A gap from
+turn one through the last completed turn withholds the pair. The game may
+exit before the current turn produces a save.
+
+Run this check on each local archive to verify the saved bytes and turn
+coverage. Keep all saves and logs private.
+
+```sh
+python3 -m tools.civ6_control.cpl_records /path/to/game/civvis
+python3 -m tools.civ6_control.cpl_records /path/to/game/control
+```
+
+## Gold agreements
+
+League rules allow gold per turn under specific income conditions. The
+default host keeps those agreements possible and flags questionable
+payments. For a separate series, `--immediate-gold` requests only lump
+sums for both teams. This is a stricter private practice policy. It
+disables the duration option for the gold deal item, verifies the loaded
+database and checks actual deals. A recurring gold item under this policy
+holds the result for review. Other deal terms keep their usual durations.
+
 ## Opening housing
 
 A starting tile with fresh water is the fallback observation. When the

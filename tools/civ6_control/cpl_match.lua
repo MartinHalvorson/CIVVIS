@@ -68,6 +68,12 @@ local function snapshot()
     note("spacing", function() return Game:GetProperty("BBM_ACTUALMINDIST") end)
     note("limit", function() return GameConfiguration.GetValue("GAME_TURN_LIMIT") end)
     note("speed_limit", function() return DB.MakeHash("TURNLIMIT_GAMESPEED") end)
+    note("ruleset", function() return GameConfiguration.GetRuleSet() end)
+    note("speed", function() return GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].GameSpeedType end)
+    note("era", function() return GameInfo.Eras[GameConfiguration.GetStartEra()].EraType end)
+    note("map_script", function() return MapConfiguration.GetScript() end)
+    note("map_size", function() return GameInfo.Maps[Map.GetMapSize()].MapSizeType end)
+    local placed = {}
     note("board", function()
         local width, height = Map.GetGridSize()
         local checksum = 0
@@ -75,13 +81,19 @@ local function snapshot()
         for i = 0, width * height - 1 do
             local plot = Map.GetPlotByIndex(i)
             mix(plot:GetTerrainType())
-            mix(plot:GetFeatureType())
+            local feature = plot:GetFeatureType()
+            mix(feature)
+            local row = GameInfo.Features[feature]
+            if row and (row.NaturalWonder == true or row.NaturalWonder == 1) then
+                placed[row.FeatureType] = row.FeatureType
+            end
             mix(plot:GetResourceType())
             mix(plot:GetResourceCount())
             mix(plot:IsRiver() and 1 or 0)
         end
         return width .. "x" .. height .. "/" .. checksum
     end)
+    note("wonders", function() return placed end)
     note("unassisted", function() return GameInfo.GlobalParameters.CIVVIS_CPL_UNASSISTED.Value end)
     note("stock_modifiers", function()
         local count = 0
