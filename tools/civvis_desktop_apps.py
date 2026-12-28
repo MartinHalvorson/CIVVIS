@@ -347,6 +347,20 @@ def supervisor_runtime_inputs(source: pathlib.Path) -> Tuple[str, ...]:
     raise DesktopAppError("the supervisor no longer declares RUNTIME_INPUTS")
 
 
+def copy_supervisor(source: pathlib.Path, target: pathlib.Path) -> None:
+    """Keep the supervisor's imports with the script after its pinned checkout is gone."""
+    shutil.copy2(source, target)
+    # Older pins need only the modules present in their tools directory.
+    # Exercise the staged entry point in isolation before signing.
+    for name in ("spectator_inputs.py", "civ6_control/__init__.py",
+                 "civ6_control/gamelock.py", "civ6_control/screen_free.py"):
+        module = source.parent / name
+        if module.is_file():
+            dest = target.parent / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(module, dest)
+
+
 def runtime_source_snapshot(source: pathlib.Path) -> str:
     """Hash the inputs the native supervisor uses to validate a promoted build."""
     return runtime_snapshot(source, supervisor_runtime_inputs(source))
@@ -426,7 +440,7 @@ def build_artifacts(
         serve_script = build_root / "serve.py"
         shutil.copy2(source / "beta/serve.py", serve_script)
         supervisor_script = build_root / "spectator_supervisor.py"
-        shutil.copy2(source / "tools/spectator_supervisor.py", supervisor_script)
+        copy_supervisor(source / "tools/spectator_supervisor.py", supervisor_script)
         cargo_manifest = (source / "Cargo.toml").read_text(encoding="utf-8")
         version_match = re.search(r'^version\s*=\s*"([^"]+)"', cargo_manifest, re.MULTILINE)
         if not version_match:
@@ -608,8 +622,10 @@ def stage_apps(repo: pathlib.Path, artifacts: BuildArtifacts, template_path: pat
             binary = resources / ("civvis-" + artifacts.revision.commit)
             shutil.copy2(artifacts.native_binary, binary)
             binary.chmod(0o755)
-            shutil.copy2(artifacts.supervisor_script, resources / "spectator_supervisor.py")
-            (resources / "spectator_supervisor.py").chmod(0o755)
+            script = resources / "spectator_supervisor.py"
+            copy_supervisor(artifacts.supervisor_script, script)
+            script.chmod(0o755)
+            run(("/usr/bin/python3", "-I", "-B", str(script), "--help"), cwd=resources, capture=True)
             runtime = {
                 "revision": artifacts.revision.commit,
                 "embedded_revision": artifacts.revision.short,

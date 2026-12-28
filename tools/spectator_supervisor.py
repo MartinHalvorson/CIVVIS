@@ -40,6 +40,11 @@ from typing import Any
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+# The desktop app ships these modules inside its signed Resources folder.
+# Importing them must leave the bundle unchanged.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
