@@ -16,12 +16,14 @@ type Pos = (i32, i32);
 const LIMIT: usize = 13;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-pub(super) struct Site {
+/// An independent journey from a capital to a possible new city.
+pub struct Site {
     pos: Pos,
     turn: usize,
 }
 
-pub(super) fn additional_cities(map: MapScript) -> usize {
+/// Number of sites required beyond the capital on this map.
+pub fn additional_cities(map: MapScript) -> usize {
     match map {
         MapScript::RichHighlands
         | MapScript::RichRiverlands
@@ -65,12 +67,8 @@ fn choose(game: &Game, candidates: &[Site], remaining: usize, picked: &mut Vec<S
     false
 }
 
-pub(super) fn sites(
-    game: &Game,
-    origin: Pos,
-    occupied: &[Pos],
-    needed: usize,
-) -> Option<Vec<Site>> {
+/// Find mutually compatible settlements, ignoring future borders and bonuses.
+pub fn sites(game: &Game, origin: Pos, occupied: &[Pos], needed: usize) -> Option<Vec<Site>> {
     let tiles = &game.map.tiles;
     if game.rules.is_water(&tiles[&origin]) {
         return None;

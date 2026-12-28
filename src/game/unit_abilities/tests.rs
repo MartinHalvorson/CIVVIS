@@ -512,6 +512,46 @@ fn general_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::Land(1), TWO_OFF);
 }
 
+#[test]
+fn league_hetairoi_follow_their_own_general_on_attack_and_defense() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        // Compare the same fights with and without a General behind the unit.
+        // A Horseman has the regular General aura but no Hetairoi ability.
+        let gain = |kind, at| -> Quotes {
+            let read = |with| {
+                quotes_under(crate::rules::Rules::base(base), kind, &|g, _, _| {
+                    g.base_ruleset = base;
+                    if with {
+                        commander(g, Leads::Land(1), at);
+                    }
+                })
+            };
+            let before = read(false);
+            let after = read(true);
+            std::array::from_fn(|i| after[i] - before[i])
+        };
+        for (at, expected) in [(OURS, 5.0), (BESIDE, 5.0), (TWO_OFF, 0.0)] {
+            let heavy = gain("hetairoi", at);
+            let light = gain("horseman", at);
+            let bonus: Quotes = std::array::from_fn(|i| heavy[i] - light[i]);
+            assert_eq!(bonus, [expected; 4], "{base:?} at {at:?}");
+        }
+        let mut g = board_of(3);
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let id = g.spawn_test_unit("hetairoi", 0, OURS);
+        allied(&mut g, &[2], 100);
+        commander(&mut g, Leads::Land(1), OURS);
+        Arc::make_mut(&mut g.great_commanders)[0].owner = 2;
+        commander(&mut g, Leads::EveryLandUnit, OURS);
+        assert_eq!(g.ability_strength(&g.units[&id]), 0.0);
+        commander(&mut g, Leads::Land(2), OURS);
+        commander(&mut g, Leads::Land(3), BESIDE);
+        assert_eq!(g.ability_strength(&g.units[&id]), 5.0);
+    }
+}
+
 fn comandante_on_it(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::EveryLandUnit, OURS);
 }

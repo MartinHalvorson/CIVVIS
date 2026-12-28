@@ -99,7 +99,7 @@ impl Game {
         let stationed = options.players.min(starts.len());
         let (major_starts, minor_starts) = starts.split_at_mut(stationed);
         g.name_the_leaders(leaders, &majors);
-        g.seat_the_majors(&options, &majors, major_starts);
+        g.seat_the_majors(&options, &majors, major_starts, minor_starts);
         g.seat_the_city_states(&options, &city_states, major_starts, minor_starts);
         g.finish_opening(&options)
     }
@@ -513,7 +513,13 @@ impl Game {
 
     /// Gives every major its seat and its start: a Settler and soldiers, or on an
     /// arena its side of the battle.
-    fn seat_the_majors(&mut self, options: &GameOptions, majors: &[String], starts: &mut [Pos]) {
+    fn seat_the_majors(
+        &mut self,
+        options: &GameOptions,
+        majors: &[String],
+        starts: &mut [Pos],
+        minors: &[Pos],
+    ) {
         let script = options.map_script;
         // Civilization VI decides *which* start a civilization is given from
         // its shipped StartBias rows. Reorder the major sites to honour them
@@ -530,12 +536,16 @@ impl Game {
                 premier::assign_lines(&self.rules, &self.map, starts, majors, &mut rng);
             } else {
                 mapgen::assign_starts_by_bias(&self.rules, &self.map, starts, majors, &mut rng);
+                premier::sites::balance(self, options, majors, starts, minors);
             }
         }
         self.create_majors(options, majors);
         // The imported Premier layout already has its verified river edges.
         // Balance only a generated map, before any unit can see it.
         premier::coast::balance(self, options, starts);
+        if options.premier_minor_spacing() && options.start_position == StartPosition::Balanced {
+            mapgen::balance_premier_resources(&mut self.map, &self.rules, starts, self.seed);
+        }
         self.deploy_majors(options, starts);
     }
 

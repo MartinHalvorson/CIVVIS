@@ -32,7 +32,9 @@ Compare these receipts across hosts before pooling results.
 Season 6 lists BBM 1.39.5 and calls for stable updates during the season.
 These pins select the 1.40.1 release for reproducibility. A Workshop update
 can change the files behind an item ID. A cast requires Better Spectator Mod.
-Leave it out of these private, unbroadcast games.
+Leave it out of these private, unbroadcast games. The [private Mac
+host](CPL_ART.md) also isolates Teotihuacan’s registration for games
+that draft Spearthrower Owl.
 
 ## What each preset sets
 

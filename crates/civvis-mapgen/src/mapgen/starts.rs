@@ -65,7 +65,7 @@ pub(super) struct SpawnLayoutScore {
 /// A compact estimate of the capital site rather than just its center tile.
 /// Early food/production, fresh water and room to work land all matter, while
 /// only the best nearby tiles count so a large empty desert is not rewarded.
-pub(super) fn start_quality(rules: &Rules, wm: &WorldMap, pos: Pos) -> i32 {
+pub fn start_quality(rules: &Rules, wm: &WorldMap, pos: Pos) -> i32 {
     let center = &wm.tiles[&pos];
     let mut fresh_water = center.has_river();
     let mut coastal = false;
