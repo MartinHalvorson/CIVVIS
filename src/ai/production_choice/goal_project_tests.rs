@@ -31,3 +31,43 @@ fn a_seat_runs_the_project_its_goal_lends() {
         assert_eq!(first(Some(goal)), goal);
     }
 }
+
+#[test]
+fn fallback_projects_skip_send_aid_when_diplo_off_and_prefer_goal_over_cheaper_projects() {
+    let mut g = Game::new_full(2, 40, 24, 140_812, 250, 0, false);
+    g.current = 0;
+    g.victory_conditions.diplomatic = false;
+    let city = g.found_city_for(0, (12, 12), None);
+    install_test_district(&mut g, city, "campus");
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("library"));
+    g.replace_host_competitions(vec![crate::game::HostCompetition {
+        kind: "EMERGENCY_SEND_AID".to_string(),
+        ends: g.turn + 20,
+        ours: 0.0,
+        leader: 200.0,
+        rival: None,
+    }]);
+    let mut ai = BasicAi::new();
+    ai.goal_project = Some("campus_research_grants");
+    let projects: Vec<String> = ai
+        .fallback_projects(&g, 0, city)
+        .into_iter()
+        .map(|item| match item {
+            Item::Project { project } => project.to_string(),
+            other => panic!("not a project: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        projects.first().map(String::as_str),
+        Some("campus_research_grants"),
+        "goal project leads fallback_projects"
+    );
+    assert!(
+        !projects.iter().any(|p| p == "send_aid"),
+        "send_aid must be excluded from fallback_projects when Diplomatic Victory is off"
+    );
+}

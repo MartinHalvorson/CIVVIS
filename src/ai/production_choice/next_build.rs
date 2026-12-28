@@ -865,6 +865,26 @@ impl<'a> NextBuild<'a> {
         if self.ai.minor || !developed {
             return None;
         }
+        // Once a delegated Science seat enters the Space Race window (it holds
+        // Rocketry or a met rival holds Rocketry / has landed a space project),
+        // let idle core cities fall through to Campus Research Grants instead
+        // of starting random fallback Wonders (e.g. Panama Canal, Venetian
+        // Arsenal, Potala Palace).
+        let late_science_fallback_skip = self.ai.goal_project == Some("campus_research_grants")
+            && (self.g.players[self.pid]
+                .techs
+                .contains(&crate::name!("rocketry"))
+                || self.g.players.iter().any(|other| {
+                    other.id != self.pid
+                        && other.alive
+                        && other.is_major()
+                        && self.g.has_met(self.pid, other.id)
+                        && (other.techs.contains(&crate::name!("rocketry"))
+                            || !other.science_projects.is_empty())
+                }));
+        if late_science_fallback_skip {
+            return None;
+        }
         BasicAi::fallback_wonder(self.g, self.pid, self.cid)
     }
 

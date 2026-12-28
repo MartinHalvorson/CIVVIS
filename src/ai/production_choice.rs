@@ -722,12 +722,13 @@ impl BasicAi {
         // Cost and label taken once per candidate: the comparator used to
         // re-derive both, and its tiebreak built two Debug strings for
         // every comparison the sort made.
-        let mut ranked: Vec<(bool, f64, bool, String, Item)> = g
+        let mut ranked: Vec<(bool, bool, f64, String, Item)> = g
             .rules
             .projects
             .iter()
             .filter(|(project, spec)| {
                 spec.repeatable
+                    && spec.consumes_buildings.is_empty()
                     && !matches!(
                         project.as_str(),
                         "lagrange_laser_station"
@@ -736,6 +737,26 @@ impl BasicAi {
                     )
                     // Nobody has priced a leader's own project.
                     && spec.leader.is_none()
+                    // When Diplomatic Victory is off (e.g. CPL tournament
+                    // rules), never pick pure DVP competition projects
+                    // (`send_aid`, military aid, Climate Accords) or off-lane
+                    // World Games / Space Station projects in fallback —
+                    // `send_aid` costs less than district projects and would
+                    // otherwise steal dozens of late-game core-city builds.
+                    && (g.victory_conditions.diplomatic
+                        || !spec.requires_host_competition()
+                        || spec.host_competition_kinds().any(|kind| match kind {
+                            "EMERGENCY_SEND_AID"
+                            | "EMERGENCY_SEND_MILITARY_AID"
+                            | "EMERGENCY_CLIMATE_ACCORDS" => false,
+                            "EMERGENCY_WORLD_GAMES" => {
+                                self.goal_project == Some("theater_square_festival")
+                            }
+                            "EMERGENCY_SPACE_STATION" => {
+                                self.goal_project == Some("campus_research_grants")
+                            }
+                            _ => true,
+                        }))
             })
             .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
             .map(|(project, _)| (*project, Item::Project { project: *project }))
@@ -751,13 +772,13 @@ impl BasicAi {
                 let idle = loyal && project == "bread_and_circuses";
                 let off_goal = self.goal_project != Some(project.as_str());
                 let cost = g.item_cost_for(pid, &item);
-                (idle, cost, off_goal, format!("{item:?}"), item)
+                (idle, off_goal, cost, format!("{item:?}"), item)
             })
             .collect();
         ranked.sort_by_shared(|a, b| {
             a.0.cmp(&b.0)
-                .then_with(|| a.1.total_cmp(&b.1))
-                .then_with(|| a.2.cmp(&b.2))
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.total_cmp(&b.2))
                 .then_with(|| a.3.cmp(&b.3))
         });
         ranked.into_iter().map(|(.., item)| item).collect()
