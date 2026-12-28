@@ -93,6 +93,9 @@ fn a_committed_formation_survives_an_empty_stockpile() {
     let menu = assert_unit_menu(&g, cid);
     assert!(!menu.contains(&Item::Unit { unit }));
     assert!(menu.contains(&corps));
+    // What is paid does not keep a unit that has gone out of date.
+    g.players[0].techs.insert(crate::name!("replaceable_parts"));
+    assert!(!assert_unit_menu(&g, cid).contains(&corps));
 }
 
 #[test]
@@ -222,6 +225,45 @@ fn a_pillaged_aerodrome_trains_no_biplane() {
     g.map.tiles.get_mut(&field).unwrap().pillaged = true;
     g.board_written();
     assert!(!listed(&g));
+}
+
+/// The Aerodrome holds two, and the City Center's own slot does not count.
+#[test]
+fn a_full_aerodrome_trains_and_sells_no_aircraft() {
+    let (mut g, cid) = capital();
+    let field = install_test_district(&mut g, cid, "aerodrome");
+    g.players[0].techs.insert(Name::new("flight"));
+    g.players[0].gold = 10_000.0;
+    g.players[0]
+        .strategic_resources
+        .insert(Name::new("oil"), 20.0);
+    g.current = 0;
+    let biplane = Name::new("biplane");
+    let listed = |g: &Game| {
+        let mut g = g.clone();
+        g.board_written();
+        let made = g
+            .producible_items(0, cid)
+            .contains(&Item::Unit { unit: biplane });
+        let sold = g.legal_actions(0).iter().any(
+            |action| matches!(action, Action::Buy { city, unit, .. } if *city == cid && *unit == biplane),
+        );
+        assert_eq!(made, sold);
+        made
+    };
+    g.spawn_test_unit("biplane", 0, field);
+    assert!(listed(&g), "one slot is left");
+    let second = g.spawn_test_unit("biplane", 0, field);
+    assert!(!listed(&g));
+    let center = g.cities[&cid].pos;
+    assert!(g.can_air_base_at(0, center, None), "the Center has room");
+    g.relocate(second, center);
+    assert!(listed(&g), "and takes one of them");
+    g.spawn_test_unit("biplane", 0, field);
+    assert!(!listed(&g));
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.push(Name::new("hangar"));
+    assert!(listed(&g), "a Hangar has two more");
 }
 
 /// One satellite is launched, by whichever city is at work on it; a second order for one

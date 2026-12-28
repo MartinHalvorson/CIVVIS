@@ -152,11 +152,12 @@ impl Game {
     /// Whether `city` may work on Repair Outer Defenses: a wall is broken,
     /// nothing that carries one was hit in the last three turns, and no
     /// defending district is pillaged. The live menu never offered it beside
-    /// a pillaged Encampment (0 of 149 readings); that is repaired first, as a
-    /// district.
+    /// a pillaged Encampment (0 of 149 readings), nor with the City Center in
+    /// ruins; those are repaired first, as districts.
     pub(crate) fn wall_repair_on_offer(&self, city: &City) -> bool {
         let quiet = |hit: u32| self.turn.saturating_sub(hit) >= 3;
         self.broken_wall(city) > 0
+            && !city.center_pillaged
             && quiet(city.last_attacked)
             && self
                 .defending_districts(city)
