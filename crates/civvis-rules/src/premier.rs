@@ -2,6 +2,8 @@
 //! The Firaxis lobby reads the same catalog. A legal pick and a leader the
 //! simulator can play are separate checks, including for alternate personas.
 
+pub mod expanded;
+
 use crate::shared_sort::SharedSort;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

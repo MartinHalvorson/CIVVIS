@@ -113,9 +113,10 @@ impl GameOptions {
             Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
         let options = options.settled(&rules);
         let majors = options.draw_the_majors(&rules);
-        if majors
-            .iter()
-            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+        if !options.expanded_roster()
+            && majors
+                .iter()
+                .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
         {
             leader_roster::install_neutral_identities(Rules::edit(&mut rules), &majors);
         }
@@ -125,9 +126,10 @@ impl GameOptions {
 
     /// The leader of each seat that [`GameOptions::civs`] gives one by name.
     fn leaders_by_name(&self) -> Vec<(usize, &'static Leader)> {
+        let expanded = self.expanded_roster();
         let named = self.civs.iter().take(self.players).enumerate();
         named
-            .filter_map(|(seat, civ)| Some((seat, leaders::find(civ)?)))
+            .filter_map(|(seat, civ)| Some((seat, Self::selected_leader(civ, expanded)?)))
             .collect()
     }
 
@@ -135,8 +137,9 @@ impl GameOptions {
     fn settled(mut self, rules: &Rules) -> Self {
         // From here on a seat has a civilization. `leaders_by_name` kept who
         // leads it.
+        let expanded = self.expanded_roster();
         for civ in &mut self.civs {
-            if let Some(leader) = leaders::find(civ) {
+            if let Some(leader) = Self::selected_leader(civ, expanded) {
                 *civ = leader.civ.to_string();
             }
         }
@@ -212,7 +215,7 @@ impl GameOptions {
         {
             return sides.iter().map(|civ| (*civ).to_string()).collect();
         }
-        if self.randomize_civs {
+        let mut majors = if self.randomize_civs {
             let mut rng = Rng::new(self.seed ^ 0x4349_5656_4953_4349);
             if self.first_team_west().is_some() && self.leader_pool == LeaderPool::Civ6 {
                 return self.east_west_roster(rules, &known_civs, &mut rng);
@@ -226,7 +229,17 @@ impl GameOptions {
             )
         } else {
             seat_civs(self.players, &self.civs, &known_civs, self.leader_pool)
+        };
+        // Keep the stock filler and its random stream. A named Expanded
+        // civilization can occupy its own slot only in the Premier profile.
+        if self.expanded_roster() {
+            for (major, choice) in majors.iter_mut().zip(&self.civs) {
+                if civvis_rules::premier::expanded::has_identity(rules, choice) {
+                    major.clone_from(choice);
+                }
+            }
         }
+        majors
     }
 
     /// The city-states this world seats, by their places in the ruleset's roster.
@@ -248,8 +261,11 @@ impl GameOptions {
         city_states: &[usize],
         rng: &mut Rng,
     ) -> (WorldMap, Vec<Pos>) {
+        // Premier maps draw sites from the board, including for leaders
+        // without a True Start Earth position.
         let leader_starts: Vec<_> = majors
             .iter()
+            .filter(|_| self.map_script.is_true_start())
             .map(|civ| {
                 leader_roster::true_start(civ)
                     .unwrap_or_else(|| panic!("selected leader {civ:?} has no true-start point"))

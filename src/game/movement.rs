@@ -1234,6 +1234,8 @@ struct AllowanceConditions {
 /// Ground that speeds up one civilization's units, or one kind of unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FavoredGround {
+    /// Kiviuq grants Recon one extra point when starting on tundra or snow.
+    Boreal,
     /// `ABILITY_TRIEU_FEATURES`: Vietnam's land units in Woods, Rainforest and
     /// Marsh, 2 on its own land and 1 off it. In 11 live games 2,239 of 2,284
     /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft. In
@@ -2307,7 +2309,9 @@ impl Game {
                 abroad: abroad as u8,
             });
         }
-        if u.kind == names.viking_longship {
+        if self.boreal_recon(u) {
+            Some(FavoredGround::Boreal)
+        } else if u.kind == names.viking_longship {
             Some(FavoredGround::Longship)
         } else if u.kind == names.berserker {
             Some(FavoredGround::Berserker)
@@ -2320,6 +2324,7 @@ impl Game {
         let names = movement_names();
         let landowner = || tile.owner_city.and_then(|city| self.cities.owner_of(city));
         match ground {
+            FavoredGround::Boreal => u8::from(Self::boreal_tile(tile)),
             FavoredGround::Trieu { abroad } => {
                 let wooded = tile.feature.is_some_and(|feature| {
                     feature == names.forest || feature == names.jungle || feature == names.marsh
