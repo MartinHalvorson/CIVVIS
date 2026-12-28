@@ -117,8 +117,8 @@ rings must be complete. The housing test includes Mayab and coastal
 Australia. Starts at sea or later moves can require separate review.
 
 The [same conservative test as the private host](CPL_REMAP.md) looks for
-three additional sites on Lakes, Pangaea, Seven Seas and Highlands, and
-two on the other supported maps. Each route uses land only and leaves
+three additional sites on Lakes, both Pangaea variants, Seven Seas, Rich
+Highlands and Rich Riverlands. It looks for two on the other three maps. Each route uses land only and leaves
 movement to settle by turn seven. All sites for a player must be mutually
 compatible with each other and the starting cities. This does not allocate
 land among rivals. A failed search calls for review. The test omits
@@ -131,11 +131,15 @@ The practice pool has 54 entries before the three exclusions. Compare
 `lobby.excluded_natural_wonders` with `starts.natural_wonders` to check a
 deal. Duels and ordinary games keep their own wonder pools.
 
-Choose `lakes`, `pangaea`, `seven_seas`, `continents_islands`, `primordial`,
-`tilted_axis` or `highlands`. These are [simulator maps](COMPETITIVE.md#the-leagues-maps).
-Highlands stands in for Rich Highlands. Rich Riverlands and Pangaea Ultima
-East-West are absent. The command does not run the lobby draft, weekly bans
-or the [external game mods](CPL_MATCHES.md).
+Four per side uses the [nine Premier maps](CPL_MAPS.md). Choose `lakes`,
+`pangaea`, `rich_highlands`, `continents_islands`, `east_west`, `primordial`,
+`rich_riverlands`, `seven_seas` or `tilted_axis`. Ordinary `highlands` remains
+available for duels. On East-West the first two players of each team start
+in the rear. The draw excludes Mali and restricts coastal starts to the
+rear. The review checks the actual leaders and the starting columns.
+
+The command does not run the lobby draft, weekly bans or the
+[external game mods](CPL_MATCHES.md).
 
 Count independent **maps** when assessing results. Two wins on the same
 map are one sweep. Pairing controls seat advantage but cannot establish

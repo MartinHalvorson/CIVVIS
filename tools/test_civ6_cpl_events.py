@@ -90,6 +90,50 @@ class EventTests(unittest.TestCase):
         self.assertEqual(self.game.counts["routes_started"], 6)
         self.assertFalse(self.game.incomplete)
 
+    def test_war_ending_a_city_state_route_needs_positive_continuous_ownership(self):
+        def record(origin=CITY, target="LOC_CITY_NAME_PALENQUE", reason="War Declared"):
+            self.record("Game_TradeManager.csv", [
+                "Turn, Event, Origin City, Destination City",
+                f"22, Route Started, {origin}, {target}",
+                f"23, Route Ended ({reason}), {origin}, {target}",
+            ])
+
+        def observed():
+            game = cpl_conduct.Review(self.path)
+            for turn in (22, 23, 24):
+                game.transfers.read(f"CPLWATCH {turn} 3 0".split(), game)
+                game.suzerainty.read(self.lead(turn, "none").split(), game)
+                game.holds[turn] = {key: str(8 + i) for i, key in enumerate(self.minors)}
+            return game
+
+        record()
+        game = observed()
+        cpl_events.routes(game, self.capitals)
+        self.assertEqual(game.counts["independent_trader_wars"], 1)
+        self.assertEqual(game.counts["routes_started"], 1)
+        self.assertFalse(game.flags or game.incomplete)
+        for change in [
+                lambda g: g.holds[22].update({MINOR: "1"}),
+                lambda g: g.holds[23].update({MINOR: "replaced"}),
+                lambda g: g.holds[24].update({MINOR: "11"}),
+                lambda g: g.holds.pop(24),
+                lambda g: g.transfers.watch.pop(22),
+                lambda g: g.transfers.watch.update({23: 1}),
+                lambda g: g.transfers.read("CPLCITY 23 transfer 3 4".split(), g),
+                lambda g: g.suzerainty.turns[23].update({MINOR: "gone"}),
+                lambda g: g.suzerainty.changes[23, MINOR].append(("none", "gone")),
+                lambda g: g.suzerainty.turns[22].update({MINOR: "unknown"})]:
+            game = observed()
+            change(game)
+            cpl_events.routes(game, self.capitals)
+            self.assertEqual(len(game.flags), 1)
+            self.assertEqual(game.counts["independent_trader_wars"], 0)
+        for kwargs in ({"reason": "Canceled"}, {"origin": "LOC_CITY_NAME_TIKAL", "target": CITY}):
+            game = observed()
+            record(**kwargs)
+            cpl_events.routes(game, self.capitals)
+            self.assertEqual(len(game.flags), 1)
+
     def test_malformed_or_missing_routes_and_governor_records(self):
         self.record("Game_TradeManager.csv", ["Turn, Event, Origin City, Destination City",
                                               "8, Route Ended (Expired), B, A"])

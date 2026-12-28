@@ -72,6 +72,19 @@ pub struct BaseRulesetSpec {
     pub ruleset: BaseRuleset,
 }
 
+/// The map draft of Premier League Season 6, in the private host's order.
+pub const PREMIER_MAPS: [&str; 9] = [
+    "lakes",
+    "pangaea",
+    "rich_highlands",
+    "continents_islands",
+    "east_west",
+    "primordial",
+    "rich_riverlands",
+    "seven_seas",
+    "tilted_axis",
+];
+
 /// The eight uncast seats and the three omissions in Premier League Season 6.
 pub const PREMIER_TEAMS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
 pub const PREMIER_EXCLUSIONS: &[&str] = &["bermuda_triangle", "matterhorn", "namib_sand_sea"];
@@ -483,9 +496,38 @@ pub enum MapScript {
     DesertStorm,
     Fallujah,
     Mosul,
+    RichHighlands,
+    RichRiverlands,
+    EastWest,
 }
 
 impl MapScript {
+    /// The BBM Riverlands grid uses smaller dimensions but keeps the chosen
+    /// setup size for wonders, continents and the religion limit.
+    pub const fn grid_dimensions(self, width: i32, height: i32) -> (i32, i32) {
+        if matches!(self, Self::RichRiverlands) {
+            match (width, height) {
+                (60, 38) => (52, 32),
+                (74, 46) => (64, 40),
+                (84, 54) => (74, 46),
+                (96, 60) => (84, 54),
+                (106, 66) => (96, 60),
+                _ => (width, height),
+            }
+        } else {
+            (width, height)
+        }
+    }
+
+    pub fn size_for_grid(self, width: i32, height: i32) -> Option<&'static MapSize> {
+        if matches!(self, Self::RichRiverlands) {
+            return CIV6_MAP_SIZES
+                .iter()
+                .find(|size| self.grid_dimensions(size.width, size.height) == (width, height));
+        }
+        MapSize::from_dimensions(width, height)
+    }
+
     pub const fn id(self) -> &'static str {
         match self {
             Self::LandOnly => "land_only",
@@ -540,6 +582,9 @@ impl MapScript {
             Self::DesertStorm => "desert_storm",
             Self::Fallujah => "fallujah",
             Self::Mosul => "mosul",
+            Self::RichHighlands => "rich_highlands",
+            Self::RichRiverlands => "rich_riverlands",
+            Self::EastWest => "east_west",
         }
     }
 
@@ -802,6 +847,9 @@ impl MapScript {
             | Self::Highlands
             | Self::Islands => MapMenuGroup::Original,
             Self::DuelPangaea
+            | Self::RichHighlands
+            | Self::RichRiverlands
+            | Self::EastWest
             | Self::MirrorPlanet
             | Self::MirrorTennisBall
             | Self::MirrorContinents => MapMenuGroup::Comp,
@@ -860,6 +908,7 @@ impl MapScript {
             // number this one is measured from rather than chosen against.
             Self::GrandCanalsTwo => 44,
             Self::Pangaea => 44,
+            Self::EastWest => 54,
             // Both Earth choices sample the same fixed geography. The only
             // difference is where their civilizations begin.
             Self::Earth | Self::TrueStartEarth => 29,
@@ -868,7 +917,7 @@ impl MapScript {
             Self::SmallContinents => 38,
             Self::Primordial => 47,
             Self::TiltedAxis => 45,
-            Self::Highlands => 86,
+            Self::Highlands | Self::RichHighlands | Self::RichRiverlands => 86,
             // Forty percent open water, forty percent ordinary land, and
             // twenty percent mountains. Mountains are land in the generator,
             // so this is sixty percent total non-water terrain.
@@ -1351,7 +1400,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 29] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 32] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1465,6 +1514,24 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 29] = [
         name: "Water World",
         description: "Almost nothing but ocean — scattered specks of land, and the sea lanes between them are the map.",
         script: MapScript::WaterWorld,
+    },
+    MapScriptSpec {
+        id: "rich_highlands",
+        name: "Rich Highlands",
+        description: "A rugged inland world with a wider range of luxuries on land and water.",
+        script: MapScript::RichHighlands,
+    },
+    MapScriptSpec {
+        id: "rich_riverlands",
+        name: "Rich Riverlands",
+        description: "A smaller highland world with more freshwater routes through the hills.",
+        script: MapScript::RichRiverlands,
+    },
+    MapScriptSpec {
+        id: "east_west",
+        name: "Pangaea Ultima East-West",
+        description: "A broad central land bridge for two teams. In Premier 4v4 the first two seats on each side start behind their teammates.",
+        script: MapScript::EastWest,
     },
     MapScriptSpec {
         id: "duel_pangaea",
