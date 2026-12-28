@@ -49,7 +49,7 @@
 
 use crate::shared_sort::SharedSort;
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -61,10 +61,12 @@ use crate::game::{Action, Game, PlanningRole, UnitDelta};
 use crate::rng::Rng;
 use crate::setup::TurnStructure;
 
+mod moves;
+pub use moves::StepRefusals;
+
 /// What became of every action the seats planned, over a whole game.
 ///
-/// `planned == applied + dropped` by construction; the other counters are
-/// rare-path instruments that should read zero in a healthy run.
+/// Victory or elimination can leave planned actions unattempted.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct SimultaneousCensus {
     /// Actions captured from planning worlds and offered to the commit.
@@ -75,6 +77,9 @@ pub struct SimultaneousCensus {
     pub dropped: u64,
     /// Refused actions by [`kind_name`], for reading *what* gets outrun.
     pub dropped_by_kind: BTreeMap<&'static str, u64>,
+    /// Scrimmage diagnostics. Keep existing census and journal formats intact.
+    #[serde(skip)]
+    pub step_refusals: StepRefusals,
     /// Unit ids whose speculative branch no longer matches the live world
     /// when its plan reaches the commit cursor.
     pub unit_conflicts: u64,
@@ -100,21 +105,30 @@ impl SimultaneousCensus {
         *self.dropped_by_kind.entry(kind_name(action)).or_insert(0) += 1;
     }
 
-    fn commit_order(&mut self, g: &mut Game, seat: usize, action: &Action) {
-        // A priority order names a tile. Between planning and resolution
-        // another player can replace the Medic there with a Mobile SAM.
-        // Check the actual support unit without exposing it to the planner.
-        if let Action::PriorityTarget { unit, target } = action {
-            if g.priority_support_target_at(seat, *target)
-                .is_some_and(|defender| g.league_air_priority_blocked(seat, *unit, defender))
-            {
-                self.note_drop(action);
-                return;
+    fn commit_orders(&mut self, g: &mut Game, seat: usize, actions: &[Action]) {
+        let mut failed = BTreeSet::new();
+        for action in actions {
+            if g.winner.is_some() {
+                break;
             }
-        }
-        match g.apply(seat, action) {
-            Ok(()) => self.applied += 1,
-            Err(_) => self.note_drop(action),
+            // A priority order names a tile. Between planning and resolution
+            // another player can replace the Medic there with a Mobile SAM.
+            // Check the actual support unit without exposing it to the planner.
+            if let Action::PriorityTarget { unit, target } = action {
+                if g.priority_support_target_at(seat, *target)
+                    .is_some_and(|defender| g.league_air_priority_blocked(seat, *unit, defender))
+                {
+                    self.note_drop(action);
+                    continue;
+                }
+            }
+            match g.apply(seat, action) {
+                Ok(()) => self.applied += 1,
+                Err(reason) => {
+                    self.step_refusals.record(g, action, &reason, &mut failed);
+                    self.note_drop(action);
+                }
+            }
         }
     }
 
@@ -834,12 +848,7 @@ fn step_cycle_pipelined(
             Some(planned) => {
                 consumed.insert(seat);
                 census.unit_conflicts += planned.unit_delta.conflicts_with(&g.units).len() as u64;
-                for action in &planned.actions {
-                    if g.winner.is_some() {
-                        break;
-                    }
-                    census.commit_order(g, seat, action);
-                }
+                census.commit_orders(g, seat, &planned.actions);
             }
             None => census.unplanned_seats += 1,
         }
@@ -956,12 +965,7 @@ where
         match plans.remove(&seat) {
             Some(planned) => {
                 census.unit_conflicts += planned.unit_delta.conflicts_with(&g.units).len() as u64;
-                for action in &planned.actions {
-                    if g.winner.is_some() {
-                        break;
-                    }
-                    census.commit_order(g, seat, action);
-                }
+                census.commit_orders(g, seat, &planned.actions);
             }
             // The cursor reached a seat the planning pass never saw —
             // one that came alive during this cycle. It takes an empty
@@ -1027,7 +1031,7 @@ mod tests {
         let replacement = g.spawn_test_unit("mobile_sam", 2, target);
         let mut census = SimultaneousCensus::default();
         let log = g.log.len();
-        census.commit_order(&mut g, 0, &order);
+        census.commit_orders(&mut g, 0, std::slice::from_ref(&order));
         assert_eq!((census.applied, census.dropped), (0, 1));
         assert_eq!(g.log.len(), log);
         assert_eq!(g.units[&replacement].hp, 100);
@@ -1187,6 +1191,7 @@ mod tests {
         assert_eq!(census_serial.applied, census_fanned.applied);
         assert_eq!(census_serial.dropped_by_kind, census_fanned.dropped_by_kind);
         assert_eq!(census_serial.unit_conflicts, census_fanned.unit_conflicts);
+        assert_eq!(census_serial.step_refusals, census_fanned.step_refusals);
     }
 
     /// The pipeline must stay an execution detail on boards where the rare

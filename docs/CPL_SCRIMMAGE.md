@@ -67,6 +67,15 @@ inspection writes one start per seed without a `games` field.
 | `games[].winner`, `winning_seat`, `victory`, `turn` | Winner A or B follows the agents across the swap. A draw has a null winner. |
 | `games[].orders` | All seats combined. Planned orders split into applied, dropped and unattempted. An elimination or a victory can prevent a plan from reaching execution. |
 | `dropped_by_kind`, `unit_conflicts`, `forced` | The first groups rejected actions. The others count unit disagreements and compulsory choices. They can overlap with rejections and should be read separately. |
+| `games[].step_refusals` | First and later refused steps for the same unit during one seat's plan. Add both groups to recover `orders.dropped_by_kind.move`. |
+
+A blocked route can leave several later steps out of reach. Inspect the
+first refusals before counting movement mistakes. The report keeps a
+separate count for spent movement, zone of control, lost units and
+pending city decisions. When the engine gives only a generic refusal,
+the label describes the target at execution time. An occupied tile or
+a distant target need not be the cause. The totals exclude long-range
+`move_to` orders. No unit identity or hidden tile is sent to a player.
 
 In the map review, major starts within nine tiles and city-states within six
 tiles are flagged, including across the horizontal seam. The first two
