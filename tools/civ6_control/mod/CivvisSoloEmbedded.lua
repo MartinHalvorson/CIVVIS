@@ -306,9 +306,12 @@ do
 			-- No frame takes this long but the one after the computer slept.
 			local request, passed = pending, math.min(dt, 2);
 			if request then working = working + passed; else idle = idle + passed; end
-			-- Two minutes of thinking are a computer too slow for any of them.
-			if working > 120 then stop("time limit"); return; end
-			if idle > 40 or frames > 15000 then fail(open.seat, "time limit", true); return; end
+			-- Two minutes without a first decision is too slow for this computer.
+			-- A slow follow-up after successful decisions can be one busy seat
+			-- (Windows v13, t91). End its turn at the same limit and let the
+			-- usual repeated-wait check decide whether the others must stop.
+			if working > 120 and times.looks == 0 then stop("time limit"); return; end
+			if working > 120 or idle > 40 or frames > 15000 then fail(open.seat, "time limit", true); return; end
 			if not request then
 				if times.looks > 0 then stage = "last"; end
 				return;
