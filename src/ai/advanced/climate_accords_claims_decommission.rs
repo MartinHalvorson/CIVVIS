@@ -128,7 +128,7 @@ impl AdvancedAi {
         let prod = g.city_yields(cid).production.max(0.5);
         for (rank, name) in DECOMMISSION_PROJECTS.iter().enumerate() {
             let project = Name::new(name);
-            let Some(spec) = g.rules.projects.get(&project) else {
+            let Some(spec) = g.rules.projects.get(project) else {
                 continue;
             };
             if spec.competition_score <= 0.0 {
