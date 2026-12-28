@@ -5,6 +5,31 @@
 //! cannot express Pomegranates, Opal or Plums.
 
 use super::{Name, ResourceSpec};
+use serde::{Deserialize, Serialize};
+
+/// Additional rows when one civilization has features or resources in
+/// several tiers. Negative features are avoided at their own priority.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct AdditionalBias {
+    pub tier: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feature: Vec<Name>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub avoid_feature: Vec<Name>,
+}
+
+/// Custom placements loaded in a Premier game. Unknown values fail to load.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartPlacement {
+    ContinentSplit,
+    IAmSalty,
+    Hydrophobic,
+    KingOfTheNorth,
+    MountainLover,
+}
 
 impl ResourceSpec {
     /// Bare terrain list for the elevation of the plot. The global hills
@@ -24,6 +49,36 @@ mod tests {
     use super::*;
     use crate::rules::Rules;
     use crate::setup::BaseRuleset;
+
+    #[test]
+    fn resolved_placement_overrides_are_isolated() {
+        let rules = Rules::base(BaseRuleset::CplPractice);
+        let regular = Rules::better_balanced_game();
+        assert!(regular.civs["Maori"].starts_at_sea);
+        assert!(!rules.civs["Maori"].starts_at_sea);
+        let placement = |civ: &str| rules.civs[civ].start_bias.as_ref().unwrap();
+        assert_eq!(placement("Scythia").resource_tier, 3);
+        assert_eq!(placement("Scythia").additional[0].tier, 4);
+        assert_eq!(placement("Kongo").feature_tier, 3);
+        assert_eq!(placement("Kongo").additional[0].tier, 5);
+        assert_eq!(
+            placement("Maya").placement,
+            Some(StartPlacement::Hydrophobic)
+        );
+        assert_eq!(placement("Australia").additional[0].avoid_feature.len(), 3);
+        for spec in rules.civs.values() {
+            if let Some(bias) = &spec.start_bias {
+                for row in &bias.additional {
+                    for name in row.feature.iter().chain(&row.avoid_feature) {
+                        assert!(rules.features.contains_key(name.as_str()), "{name}");
+                    }
+                    for name in &row.resource {
+                        assert!(rules.resources.contains_key(name.as_str()), "{name}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn practice_resolves_the_whole_wonder_pool_before_exclusions() {

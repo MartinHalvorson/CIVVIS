@@ -52,36 +52,95 @@ local function housing(player, turn)
                          growth:GetHousingFromWater(), growth:GetHousing()}, " ")
 end
 
+local function suzerain(id)
+    local minor = Players[id]
+    if not minor:IsAlive() then return "gone" end
+    local owner = minor:GetInfluence():GetSuzerain()
+    if owner == -1 then return "none" end
+    return PlayerConfigurations[owner]:GetCivilizationTypeName()
+end
+
 function CplConduct.watch(starts, count, emit)
     local capitals = {}
     for id, plot in pairs(starts) do
         capitals[#capitals + 1] = {id=id, name=PlayerConfigurations[id]:GetCivilizationTypeName(),
                                   x=plot:GetX(), y=plot:GetY()}
     end
+    -- Firaxis names the transfer event CityTransfered in its tutorial loader.
+    -- A removal can also be a transfer. Count signals, never infer distinct
+    -- cities or conquests from the number of callbacks.
+    local observers, changes = 0, 0
+    local function watch(event, kind)
+        if not event or not event.Add then return end
+        event.Add(function(owner, id)
+            changes = changes + 1
+            emit("CPLCITY " .. Game.GetCurrentGameTurn() .. " " .. kind .. " " ..
+                 tostring(owner) .. " " .. tostring(id))
+        end)
+        observers = observers + 1
+    end
+    watch(Events.CityTransfered, "transfer")
+    watch(Events.CityRemovedFromMap, "removed")
+    watch(Events.CityLiberated, "liberated")
+    -- These events are also used by the stock city-state and governor panels.
+    -- Save transitions within a turn as well as the next turn's reading.
+    local influence, hooks = {}, 0
+    local function survey(snapshot)
+        local turn = Game.GetCurrentGameTurn()
+        if turn < 2 then return end
+        for _, minor in ipairs(capitals) do
+            local ok, name = pcall(suzerain, minor.id)
+            local current = ok and name or "unknown"
+            local old = influence[minor.id]
+            if old and old ~= current then
+                emit("CPLSHIFT " .. turn .. " " .. minor.name .. " " .. old .. " " .. current)
+            end
+            influence[minor.id] = current
+            if snapshot then snapshot[#snapshot + 1] = minor.name .. "=" .. current end
+        end
+    end
+    local function track(event)
+        if not event or not event.Add then return end
+        event.Add(function() survey(nil) end)
+        hooks = hooks + 1
+    end
+    track(Events.InfluenceChanged)
+    track(Events.InfluenceGiven)
+    track(Events.GovernorAssigned)
+    track(Events.GovernorChanged)
     local function review()
         local turn = Game.GetCurrentGameTurn()
         if turn < 2 then return end
+        -- A capped run can stop on the first log write at TurnBegin.
+        -- Keep all readings from this turn in the same write.
+        local batch = {"CPLWATCH " .. turn .. " " .. observers .. " " .. changes}
+        local function note(line) batch[#batch + 1] = line end
+        local envoys = {}
+        survey(envoys)
+        table.sort(envoys)
+        note("CPLLEAD " .. turn .. " " .. hooks .. " " .. table.concat(envoys, ","))
         local holds = {}
         for _, minor in ipairs(capitals) do
             local ok, owner = pcall(holding, minor)
             holds[#holds + 1] = minor.name .. "=" .. (ok and owner or "unknown")
         end
         table.sort(holds)
-        emit("CPLHOLD " .. turn .. " " .. table.concat(holds, ","))
+        note("CPLHOLD " .. turn .. " " .. table.concat(holds, ","))
         local checked = 0
         local alive = PlayerManager.GetAliveMajors()
         for _, player in ipairs(alive) do
             if turn <= 3 then
                 local ok, line = pcall(housing, player, turn)
-                if ok and line then emit(line) end
+                if ok and line then note(line) end
             end
             local ok, why = pcall(checkGold, player, count, turn)
             if ok then checked = checked + 1 end
             if not ok or why then
-                emit("CPLNET " .. turn .. " " .. player:GetID() .. " " .. (ok and why or "unknown"))
+                note("CPLNET " .. turn .. " " .. player:GetID() .. " " .. (ok and why or "unknown"))
             end
         end
-        emit("CPLFUNDS " .. turn .. " " .. checked .. " " .. #alive)
+        note("CPLFUNDS " .. turn .. " " .. checked .. " " .. #alive)
+        emit(table.concat(batch, "\n"))
     end
     Events.TurnBegin.Add(review)
 end

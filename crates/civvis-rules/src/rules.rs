@@ -16,6 +16,7 @@ mod future_technology;
 mod parameters;
 pub mod space_race;
 pub use abilities::Abilities;
+pub use cpl::{AdditionalBias, StartPlacement};
 pub use parameters::{GreatWorkRate, GreatWorkRates, HappinessBand, Parameters};
 mod world_congress;
 pub use world_congress::{Resolution, ResolutionSide};
@@ -1938,6 +1939,10 @@ pub struct StartBias {
     pub resource_tier: i32,
     #[serde(default)]
     pub river_tier: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional: Vec<AdditionalBias>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<StartPlacement>,
 }
 
 /// One terrain of `StartBiasTerrains`. The game has a Hills variant of each
@@ -4503,11 +4508,12 @@ macro_rules! overlay_files {
 }
 
 /// Supported BBG Expanded and BBM features, applied after the BBG overlay.
-pub const CPL_PRACTICE_FILES: [(&str, &str); 7] = overlay_files!(
+pub const CPL_PRACTICE_FILES: [(&str, &str); 8] = overlay_files!(
     "cpl-practice",
     "resources",
     "improvements",
     "features",
+    "civs",
     "parameters",
     "civics",
     "tree_effects",
