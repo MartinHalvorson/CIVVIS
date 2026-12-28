@@ -1,5 +1,6 @@
 """The compiler can shorten names only in generated code."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,7 @@ class Bindings(unittest.TestCase):
         for text in ("a=1\nb=c\n", "a=b[1]\n", "x=1 -- ]\ny=2\n", "x=[[a)\nb]]\n", ""):
             self.assertEqual(planner._compact(text), text)
 
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_short_trap_keeps_the_call_and_its_memory_write(self):
         module = bench.Builder()
         write = module.add((I32, I32), 0, [], get(0) + get(1) + access(0x36, 2))
