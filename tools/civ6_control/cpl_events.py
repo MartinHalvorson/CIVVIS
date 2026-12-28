@@ -1,0 +1,180 @@
+"""Read-only review of turn records from a private CPL practice game."""
+
+import re
+from collections import defaultdict, deque
+
+
+class Suzerainty:
+    """Amani has a cooldown only if the move caused the loss of suzerainty."""
+
+    def __init__(self):
+        self.turns = {}
+        self.changes = defaultdict(list)
+        self.invalid = False
+
+    def read(self, parts, review):
+        def invalid():
+            self.invalid = True
+            review.incomplete.add("suzerainty evidence")
+
+        if len(parts) < 3 or not parts[1].isdigit():
+            return invalid()
+        turn = int(parts[1])
+        name = r"CIVILIZATION_\w+"
+        state = rf"(?:{name}|gone|none|unknown)"
+        if parts[0] == "CPLSHIFT":
+            if (len(parts) != 5 or not re.fullmatch(name, parts[2])
+                    or not all(re.fullmatch(state, value) for value in parts[3:])):
+                return invalid()
+            self.changes[turn, parts[2]].append(tuple(parts[3:]))
+            return
+        if len(parts) != 4 or turn in self.turns or parts[2] != "4":
+            return invalid()
+        entries = parts[3].split(",")
+        if len(entries) != 12 or not all(re.fullmatch(rf"{name}={state}", entry) for entry in entries):
+            return invalid()
+        self.turns[turn] = dict(entry.split("=") for entry in entries)
+        if len(self.turns[turn]) != 12:
+            return invalid()
+
+    def possible_loss(self, owner, minor, departed):
+        """Return True for either a recorded loss or insufficient coverage."""
+        before = self.turns.get(departed, {}).get(minor)
+        after = self.turns.get(departed + 1, {}).get(minor)
+        if self.invalid or before in (None, "unknown") or after in (None, "unknown"):
+            return True
+        for turn in (departed, departed + 1):
+            for previous, new in self.changes.get((turn, minor), ()):
+                if "unknown" in (previous, new) or (previous == owner and new != owner):
+                    return True
+        return before == owner and after != owner
+
+
+class Transfers:
+    """A missing cultural identity log needs independent turn-by-turn evidence."""
+
+    def __init__(self):
+        self.watch = {}
+        self.events = []
+        self.invalid = False
+
+    def read(self, parts, review):
+        if parts[0] == "CPLWATCH":
+            if (len(parts) != 4 or not all(x.isdigit() for x in parts[1:])
+                    or int(parts[1]) in self.watch or int(parts[2]) != 3):
+                self.invalid = True
+                review.incomplete.add("city transfer observer")
+                return
+            self.watch[int(parts[1])] = int(parts[3])
+            return
+        if (len(parts) != 5 or parts[2] not in ("transfer", "removed", "liberated")
+                or not all(x.isdigit() for x in (parts[1], parts[3], parts[4]))):
+            self.invalid = True
+            review.incomplete.add("city transfer event")
+            return
+        turn, action, owner, city = parts[1:]
+        self.events.append((int(turn), action, owner, city))
+        review.counts["city_events"] += 1
+        if action == "liberated":
+            review.flags.append(f"turn {turn} confirm prior ownership and survival for liberation {owner}/{city}")
+
+    def quiet(self, last, holds):
+        """All three callbacks active and no changes or contradictory ownership."""
+        if self.invalid or self.events or not isinstance(last, int) or last < 2 or last > 251:
+            return False
+        if set(holds) != set(self.watch) or self.watch != dict.fromkeys(range(2, last + 1), 0):
+            return False
+        owners = {}
+        for turn in sorted(holds):
+            if len(holds[turn]) != 12:
+                return False
+            for key, slot in holds[turn].items():
+                if slot == "empty" and key not in owners:
+                    continue
+                if not slot.isdigit() or int(slot) < 8 or owners.setdefault(key, slot) != slot:
+                    return False
+        return len(owners) == 12 and len(set(owners.values())) == 12
+
+    def check(self, review, last):
+        if not self.events and not self.watch:
+            return  # Archives from before the independent witness.
+        if not isinstance(last, int) or not 2 <= last <= 251 or set(self.watch) != set(range(2, last + 1)):
+            review.incomplete.add("city transfer coverage")
+            return
+        previous = 0
+        for turn in sorted(self.watch):
+            # TurnBegin occurs before actions but host events can straddle the boundary.
+            if not previous <= self.watch[turn] <= len(self.events):
+                review.incomplete.add("city transfer counts")
+            previous = self.watch[turn]
+        if any(turn < 1 or turn > last for turn, *_ in self.events):
+            review.incomplete.add("city transfer dates")
+
+
+def governors(review, capitals):
+    """Find candidate returns even where a reassignment emits no unassignment."""
+    current, departed = {}, {}
+    previous = -1
+    fields = ["Turn", "EventType", "GovernorName", "Owner", "City"]
+    for turn, row in review.rows("Governors.csv", fields):
+        event, name, owner, city = row[1:5]
+        if turn < previous or event not in ("Governor Appointed", "Governor Promoted", "Governor Assigned",
+                                            "Governor Established", "Governor Unassigned"):
+            review.incomplete.add("Governors.csv")
+        previous = turn
+        if event not in ("Governor Assigned", "Governor Unassigned"):
+            continue
+        if not name or not owner or city in ("NO CITY", ""):
+            review.incomplete.add("Governors.csv")
+            continue
+        key = (owner, name)
+        if event == "Governor Unassigned":
+            if current.get(key) == city:
+                del current[key]
+            departed[key, city] = turn
+            continue
+        review.counts["governor_assignments"] += 1
+        origin = current.get(key)
+        if origin == city:
+            continue
+        if origin:
+            departed[key, origin] = turn
+        current[key] = city
+        left = departed.pop((key, city), None)
+        if left is None:
+            continue
+        if name == "LOC_GOVERNOR_THE_DEFENDER_NAME" and left == turn:
+            review.flags.append(f"turn {turn} check Victor's Embrasure and extra shots at {city} for {owner}")
+        if name == "LOC_GOVERNOR_THE_AMBASSADOR_NAME" and city in capitals and turn - left <= 5:
+            review.counts["quick_amani_returns"] += 1
+            if not review.suzerainty.possible_loss(owner, capitals[city], left):
+                continue
+            review.flags.append(f"turn {turn} check voluntary Amani removal and lost suzerainty at {city} "
+                                f"for {owner} on turn {left}")
+
+
+def routes(review):
+    """The route log identifies the two endpoints and the stated reason for ending."""
+    starts = defaultdict(deque)
+    previous = -1
+    fields = ["Turn", "Event", "Origin City", "Destination City"]
+    for turn, row in review.rows("Game_TradeManager.csv", fields):
+        event, origin, destination = row[1:4]
+        key = (origin, destination)
+        if turn < previous or not origin or not destination:
+            review.incomplete.add("Game_TradeManager.csv")
+        previous = turn
+        if event == "Route Started":
+            starts[key].append(turn)
+            review.counts["routes_started"] += 1
+            continue
+        if not event.startswith("Route Ended") or not starts[key]:
+            review.incomplete.add("Game_TradeManager.csv")
+            continue
+        opened = starts[key].popleft()
+        if event in ("Route Ended (Plundered)", "Route Ended (City Destroyed)", "Route Ended (Expired)"):
+            continue
+        if event in ("Route Ended (War Declared)", "Route Ended (Canceled)") and turn > opened + 1:
+            continue
+        review.flags.append(f"turn {turn} check trader reset for {origin} to {destination} "
+                            f"started on turn {opened} ({event})")
