@@ -173,7 +173,7 @@ local function holdClanSentry(pid)
 	local camp = GameInfo.Improvements.IMPROVEMENT_BARBARIAN_CAMP;
 	if not camp then return; end
 	local tribes = Game.GetBarbarianManager and Game.GetBarbarianManager();
-	if not tribes or not tribes.GetTribeIndexAtLocation or not tribes.GetTribeType then return; end
+	local canQuery = tribes and tribes.GetTribeIndexAtLocation and tribes.GetTribeType;
 	for _, unit in Players[pid]:GetUnits():Members() do
 		local kind = GameInfo.Units[unit:GetType()];
 		if kind and kind.PromotionClass == "PROMOTION_CLASS_ANTI_CAVALRY" and unit:GetMovesRemaining() > 0 then
@@ -182,9 +182,16 @@ local function holdClanSentry(pid)
 			if plot and plot:GetImprovementType() == camp.Index then
 				-- TreatWithTribePopup.lua:27,239. An anti-cavalry unit
 				-- can be a raider in a tribe with melee defenders.
-				local index = tribes:GetTribeIndexAtLocation(x, y);
-				local tribe = index and index >= 0 and GameInfo.BarbarianTribes[tribes:GetTribeType(index)];
-				if tribe and tribe.DefenderTag == "CLASS_ANTI_CAVALRY" then UnitManager.FinishMoves(unit); end
+				-- On Mac the gameplay script may lack those UI queries.
+				-- Only the camp Spearman gets the fallback. An explicit
+				-- non-defender or invalid tribe always takes precedence.
+				local guard = kind.UnitType == "UNIT_SPEARMAN";
+				if canQuery then
+					local index = tribes:GetTribeIndexAtLocation(x, y);
+					local tribe = index and index >= 0 and GameInfo.BarbarianTribes[tribes:GetTribeType(index)];
+					guard = tribe and tribe.DefenderTag == "CLASS_ANTI_CAVALRY";
+				end
+				if guard then UnitManager.FinishMoves(unit); end
 			end
 		end
 	end
