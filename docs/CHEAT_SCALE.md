@@ -1,5 +1,16 @@
 # The scale of cheating, 0 to 6
 
+> **Just want to play Civ VI against fair AI?** Subscribe to **CIVVIS AI fix** on Steam via the [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) guide, then pick **Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) - No bonuses** for zero AI handicaps.
+
+## In plain English
+
+- **Why "scale of cheating"?** Stock Civilization VI makes higher difficulties harder mostly by giving the AI bigger yield multipliers, extra starting Settlers/Warriors, and a Combat Strength bonus — not by making smarter decisions.
+- **Even stock Prince gives the AI small boosts:** Civ VI's own Lv 4 (Prince) AI receives `+8%` Science/Culture/Faith, `+20%` Production/Gold, and `+10%` unit XP. In CIVVIS AI fix, **Lv 4 (Prince) - No bonuses** turns all of those off so every rival plays strictly on equal footing.
+- **Stars on the ELO Leaderboard:** On [civvis.ai/charts/elo-rankings](https://civvis.ai/charts/elo-rankings/), `(none)` means zero AI bonuses; each star (`★`) adds one difficulty step of handicaps (up to Lv 10 / Deity+2, or extra bonuses added by third-party AI mods).
+- **Jump straight to the numbers:** [Exact bonus table by level](#what-each-level-hands-an-ai) · [How AI mods are scored](#ai-mods-on-the-scale)
+
+---
+
 Civilization VI makes its own AI harder by handing it bonuses, not by making
 it play better. The scale of cheating counts those bonuses in the game's own
 steps over Prince: King is 1 and Deity is 4. Prince is 0, though its AI already
