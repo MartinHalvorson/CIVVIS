@@ -85,6 +85,14 @@
 //! Hot Seat table's seat of that lane, which shares its table with two more
 //! of our seats, one of them often the Religion seat.
 //!
+//! **Beside a rival of ours that plays for Religion** (2026-12-27) the rule is
+//! off, as it leaves the Great Prophets to that one
+//! (`one_faith_at_the_table.rs`). The Workshop's SwingVote carries the tag with
+//! the competition tactics. It founded a religion in 155 of 160 simulated Deity
+//! games beside HolyRoller, who then won 35% of the games, against 86% with the
+//! civvis.ai settings, where SwingVote founds none. The Temple pays little
+//! there: Civilization VI casts its computers' votes in the World Congress.
+//!
 //! Off, below Deity, on the Religion target, or in a lobby without both
 //! victories, nothing changes.
 
@@ -138,7 +146,8 @@ impl AdvancedAi {
         if !self.diplomat_founds_for_the_mahabodhi {
             return;
         }
-        let pays = Self::founding_still_pays(g, pid);
+        // Another rival of ours plays for Religion: it is the one to found.
+        let pays = !self.table_has_one_faith && Self::founding_still_pays(g, pid);
         if self.diplomat_founding {
             if self.victory_target != Some(VictoryTarget::Religion) {
                 // Another rule moved the seat. The loan is over.
@@ -160,6 +169,7 @@ impl AdvancedAi {
         // the seat, and this one does not pull it back.
         if self.diplomacy_taken
             || self.lane_lost
+            || self.table_has_one_faith
             || self.victory_target == Some(VictoryTarget::Religion)
             || !Self::founding_lobby(g)
         {

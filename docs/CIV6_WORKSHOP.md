@@ -1285,7 +1285,9 @@ works out the same deal (`src/ai/advanced/a_race_each.rs`):
 - If a rival plays for Religion, the others found none and leave it the Great Prophets. They
   answer the person's religion at once: no friendship with its founder and a soldier at home
   for each city while its Missionaries are near. Once a first city or another civilization has
-  turned, a rival with those Missionaries at its cities goes to war against them.
+  turned, a rival with those Missionaries at its cities goes to war against them. The same goes
+  for SwingVote with the competition tactics, which by itself would found a religion on Deity
+  for the Mahabodhi Temple (`diplomat_founds_for_the_mahabodhi.rs`).
 - A rival that is alone at the table plays as before. Only a civilization that can recruit a
   Great Prophet plays for Religion.
 
