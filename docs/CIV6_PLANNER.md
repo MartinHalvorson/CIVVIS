@@ -17,6 +17,10 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   entry point to WebAssembly, initializes its immutable rules and translates
   it to ordinary Lua 5.1. The game gets source scripts. The Wasm module,
   native executable and compiler stay on the build machine.
+  When the native worker reads through the game log, the controller
+  writes percent signs as JSON escapes (`\u0025`). This keeps Civ VI from
+  dropping the sign and following space in amenity penalties. Compare the
+  decoded text with the in-memory event when checking the two paths.
 * The engine plays by the rule set the game reports. `data/` holds Gathering
   Storm's rules. What Rise and Fall and Standard Rules do otherwise is compiled
   in from `mods/rise-and-fall/` and `mods/standard-rules/`: other trees and

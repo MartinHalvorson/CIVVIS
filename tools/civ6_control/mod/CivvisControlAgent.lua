@@ -919,6 +919,9 @@ local function emit(kind, payload)
 		return;
 	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
+	-- Civ VI's log formatting can consume a percent sign and the following
+	-- space in a yield description. JSON decoders recover the original text.
+	if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
 	pcall(function() UI.DataError(line); end);
