@@ -110,6 +110,13 @@
     const opening = (play) => [OPEN, ...columns].find((key) => columns.includes(key) && board.rows.some((r) => ratedIn(play, r, key))) || null;
     const play = opening("firaxis") || !opening("self") ? "firaxis" : "self";
     const state = { play, fair: true, cheat: false, centaur: false, sort: opening(play) || columns[0] };
+    // A link to a comparison opens with the bonus rows alongside the fair
+    // ones. Keep the normal defaults for unknown and unrated setups.
+    const comparison = new URLSearchParams(location.search).get("compare");
+    if (columns.includes(comparison) && columnOf(comparison).rated) {
+      state.sort = comparison;
+      state.cheat = true;
+    }
     const rated = (r, key) => ratedIn(state.play, r, key);
     // After just one game the estimate can mostly reflect the prior. Show
     // the actual result alongside it instead of suggesting a hard limit.
@@ -244,7 +251,43 @@
       ].filter((mark) => mark[2]);
     };
     const body = block.querySelector("tbody");
+    // Show the audited free-for-alls separately by speed and seat count.
+    // A comparison reveals the opponents and ranks the same table by the
+    // setup they played, even when that is not the default column.
+    const hotseat = block.querySelector("[data-fair-hotseat]");
+    let hotseatGames = 0;
+    for (const column of board.columns) {
+      if (!column.hotseat || !column.hotseat.length) continue;
+      if (column.key === comparison) hotseat.open = true;
+      const heading = make("p");
+      heading.append(make("b", "", SAYS[column.key]));
+      hotseat.append(heading);
+      for (const match of column.hotseat) {
+        hotseatGames += match.games;
+        const line = make("p");
+        line.append(make("b", "", "CIVVIS won " + count(match.wins) + " of " + count(match.games)),
+          " against " + match.opponent + " · " + match.speed + " speed · " + match.ours + " CIVVIS "
+          + (match.ours === 1 ? "seat" : "seats") + " and " + match.theirs + " rival " + (match.theirs === 1 ? "seat" : "seats"));
+        hotseat.append(line);
+      }
+      const compare = make("button", "", "Compare ratings");
+      compare.type = "button";
+      compare.setAttribute("aria-label", "Compare ratings for " + SAYS[column.key]);
+      compare.addEventListener("click", () => {
+        state.sort = column.key;
+        state.cheat = state.fair = true;
+        for (const check of block.querySelectorAll("[data-fair-check]")) check.checked = state[check.dataset.fairCheck];
+        draw();
+        block.querySelector('[data-fair-col="' + state.sort + '"] button').focus();
+      });
+      const actions = make("div", "fair-elo-play");
+      actions.append(compare);
+      hotseat.append(actions);
+    }
+    hotseat.querySelector("summary").textContent = "Hot Seat results · " + count(hotseatGames)
+      + (hotseatGames === 1 ? " game" : " games") + " in the last " + days + " days";
     const draw = () => {
+      hotseat.hidden = state.play !== "firaxis" || !hotseatGames;
       const listed = board.rows.filter(listing);
       listed.sort((a, b) => {
         const x = rated(a, state.sort), y = rated(b, state.sort);
