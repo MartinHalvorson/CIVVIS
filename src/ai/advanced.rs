@@ -30,6 +30,9 @@ mod acropolis_before_the_deterrent;
 mod adaptive_and_diplomat_monuments;
 mod adaptive_early_victory;
 mod adopted_faith_sanctuary;
+/// `allied-and-domestic-route-cards-pay`: see
+/// `advanced/allied_and_domestic_route_cards_pay.rs`.
+mod allied_and_domestic_route_cards_pay;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
@@ -4425,6 +4428,10 @@ pub struct AdvancedAi {
     /// post-Prophet Holy Site discipline on adaptive seats. See
     /// `advanced/adaptive_and_diplomat_monuments.rs`.
     adaptive_and_diplomat_monuments: bool,
+    /// `allied-and-domestic-route-cards-pay`: promote Wisselbanken and
+    /// Collectivization across lanes when active routes qualify. See
+    /// `advanced/allied_and_domestic_route_cards_pay.rs`. Off by default.
+    allied_and_domestic_route_cards_pay: bool,
     /// Choose a race while the opening can still earn a Prophet or Congress
     /// points. See `advanced/adaptive_early_victory.rs`. Off by default.
     adaptive_early_victory: bool,

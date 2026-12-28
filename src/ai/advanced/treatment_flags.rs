@@ -83,6 +83,9 @@ impl AdvancedAi {
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
+        /// Opt-in gene `allied-and-domestic-route-cards-pay`; see
+        /// `advanced/allied_and_domestic_route_cards_pay.rs`.
+        allied_and_domestic_route_cards_pay => enable_allied_and_domestic_route_cards_pay, disable_allied_and_domestic_route_cards_pay;
         /// Opt-in gene `adaptive-early-victory`. See
         /// `advanced/adaptive_early_victory.rs`.
         adaptive_early_victory => enable_adaptive_early_victory, disable_adaptive_early_victory;

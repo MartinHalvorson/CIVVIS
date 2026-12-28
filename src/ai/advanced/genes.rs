@@ -3559,6 +3559,11 @@ pub const GENES: &[Gene] = &[
     // Holy Site discipline for adaptive seats. See
     // `advanced/adaptive_and_diplomat_monuments.rs`.
     Gene { tag: "adaptive-and-diplomat-monuments", field: "adaptive_and_diplomat_monuments", kind: Kind::OptIn, enable: AdvancedAi::enable_adaptive_and_diplomat_monuments, disable: AdvancedAi::disable_adaptive_and_diplomat_monuments },
+    // `allied-and-domestic-route-cards-pay`: promote Wisselbanken (Diplomatic
+    // slot) and Collectivization across lanes when active Allied/Suzerain or
+    // domestic routes pay off. See
+    // `advanced/allied_and_domestic_route_cards_pay.rs`.
+    Gene { tag: "allied-and-domestic-route-cards-pay", field: "allied_and_domestic_route_cards_pay", kind: Kind::OptIn, enable: AdvancedAi::enable_allied_and_domestic_route_cards_pay, disable: AdvancedAi::disable_allied_and_domestic_route_cards_pay },
     // Commit an unassigned opening to Diplomacy or a viable Prophet race.
     // See `advanced/adaptive_early_victory.rs`.
     Gene { tag: "adaptive-early-victory", field: "adaptive_early_victory", kind: Kind::OptIn, enable: AdvancedAi::enable_adaptive_early_victory, disable: AdvancedAi::disable_adaptive_early_victory },

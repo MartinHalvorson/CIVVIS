@@ -412,6 +412,13 @@ impl AdvancedAi {
         self.time_the_settler_and_builder_cards(g, now, &mut deck);
         self.relieve_the_upkeep(g, now, &mut deck);
         self.keep_the_multipliers(g, now, &mut deck);
+        for card in self
+            .allied_and_domestic_route_cards_for_deck(g, now.pid)
+            .into_iter()
+            .rev()
+        {
+            deck.lead_with(card);
+        }
         self.repair_the_amenities(g, now, &mut deck);
         self.slot_the_held_art(g, now, &mut deck);
         self.add_the_cards_of_the_age(g, now, &mut deck);
