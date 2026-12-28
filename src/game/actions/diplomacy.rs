@@ -21,6 +21,8 @@ const ALLIANCE_LEVEL_TWO_XP: u32 = 320;
 const ALLIANCE_LEVEL_THREE_XP: u32 = 960;
 
 #[cfg(test)]
+mod league_income_tests;
+#[cfg(test)]
 mod peace_terms_tests;
 
 impl Action {
@@ -785,32 +787,40 @@ impl Game {
         if self.league_trade_limits(self.current) {
             return 0.0;
         }
+        self.uncommitted_income(pid).max(0.0)
+    }
+
+    /// Keep the sign for recipients. Settled income already counts older
+    /// contracts. Only add the net amount agreed since that settlement.
+    fn uncommitted_income(&self, pid: usize) -> f64 {
         let Some(player) = self.players.get(pid) else {
             return 0.0;
         };
-        let same_turn_committed: f64 = self
-            .active_trade_deals
-            .iter()
-            .filter(|deal| deal.started == self.turn && deal.ends > self.turn)
-            .map(|deal| {
-                let outgoing = if deal.from == pid {
-                    deal.offer.gold_per_turn
-                } else if deal.to == pid {
-                    deal.request.gold_per_turn
-                } else {
-                    0.0
-                };
-                let incoming = if deal.to == pid {
-                    deal.offer.gold_per_turn
-                } else if deal.from == pid {
-                    deal.request.gold_per_turn
-                } else {
-                    0.0
-                };
-                outgoing - incoming
+        player.gold_per_turn
+            + self.net_deal_gold(pid, |deal| {
+                deal.started == self.turn && deal.ends > self.turn
             })
-            .sum();
-        (player.gold_per_turn - same_turn_committed).max(0.0)
+    }
+
+    /// Premier League Season 6, Negative gold-per-turn. The payer's
+    /// affordability check alone would allow a recipient to stay in
+    /// deficit. A corrective payment must cover the full shortfall.
+    pub(super) fn league_income_fits(
+        &self,
+        from: usize,
+        to: usize,
+        give: f64,
+        request: f64,
+    ) -> bool {
+        if self.base_ruleset != crate::setup::BaseRuleset::CplPractice {
+            return true;
+        }
+        let fits = |recipient, amount| {
+            amount == 0.0
+                || !self.league_team_seat(recipient)
+                || self.uncommitted_income(recipient) + amount >= -1e-9
+        };
+        fits(to, give) && fits(from, request)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -850,6 +860,7 @@ impl Game {
             || request_gold < 0.0
             || request_gpt < 0.0
             || (give_gpt > 0.0 && request_gpt > 0.0)
+            || !self.league_income_fits(pid, other, give_gpt, request_gpt)
             || give_gold > self.players[pid].gold
             || (give_gpt > 0.0 && give_gpt > self.available_deal_gpt(pid) + 1e-9)
             || request_gold > self.players[other].gold
@@ -1160,6 +1171,7 @@ impl Game {
             || deal.request_gold < 0.0
             || deal.request_gpt < 0.0
             || (deal.give_gpt > 0.0 && deal.request_gpt > 0.0)
+            || !self.league_income_fits(deal.from, deal.to, deal.give_gpt, deal.request_gpt)
             || self.players[deal.from].gold < deal.give_gold
             || (deal.give_gpt > 0.0 && deal.give_gpt > self.available_deal_gpt(deal.from) + 1e-9)
             || self.players[deal.to].gold < deal.request_gold
