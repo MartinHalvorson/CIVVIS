@@ -10,6 +10,23 @@
       "district": null
     }
   },
+  "alan_turing": {
+    "boost_targets": {
+      "grant_if_boosted": true
+    }
+  },
+  "alfred_nobel": {
+    "effects": {
+      "diplomatic_victory_points": 1
+    }
+  },
+  "alvar_aalto": {
+    "gifts": {
+      "keeps": {
+        "breathtaking_gold": 2
+      }
+    }
+  },
   "boudica": {
     "gifts": {
       "errand": null,
@@ -29,6 +46,11 @@
       "unit_site": "nearest_city"
     }
   },
+  "dmitri_mendeleev": {
+    "effects": {
+      "research_lab_production_pct": 50
+    }
+  },
   "douglas_macarthur": {
     "effects": {
       "oil_per_turn": null,
@@ -39,6 +61,20 @@
     "gifts": {
       "every_city": {
         "military_unit_production_pct": 15
+      }
+    }
+  },
+  "euclid": {
+    "boost_targets": {
+      "eras": null
+    },
+    "effects": {
+      "tech_boosts": 1
+    },
+    "gifts": {
+      "district": "campus",
+      "keeps": {
+        "district_slots": 1
       }
     }
   },
@@ -107,7 +143,16 @@
     }
   },
   "mimar_sinan": {
-    "charges": 2
+    "charges": 2,
+    "effects": {
+      "industrial_zone_culture_bomb": null
+    },
+    "gifts": {
+      "keeps": {
+        "amenities": 1,
+        "housing": 1
+      }
+    }
   },
   "napoleon_bonaparte": {
     "effects": {
@@ -142,6 +187,11 @@
     },
     "gifts": {
       "unit": "helicopter"
+    }
+  },
+  "sarah_breedlove": {
+    "effects": {
+      "trade_capacity": 1
     }
   },
   "simon_bolivar": {

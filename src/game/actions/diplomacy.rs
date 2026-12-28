@@ -1779,6 +1779,7 @@ impl Game {
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
             + self.emissary_favor(pid)
+            + self.amani_plaza_bonus(pid, crate::name!("favor_per_plaza_tier"))
             + alliance_favor
             + buildings
             + self.foreign_mission_favor(pid)

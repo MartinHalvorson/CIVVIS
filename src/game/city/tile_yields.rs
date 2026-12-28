@@ -712,6 +712,9 @@ impl Game {
                 pantheon.add_improved(tables, names, improvement, tile.resource, yields);
             }
         }
+        if city.keepsakes.breathtaking_gold != 0 && self.tile_appeal(pos) >= 4 {
+            yields.gold += f64::from(city.keepsakes.breathtaking_gold);
+        }
         // Both BBG Auckland tiers also require a working improvement.
         if is_coast_or_lake && (!self.base_ruleset.uses_bbg() || improvement.is_some()) {
             yields.production += bonuses.auckland_production;

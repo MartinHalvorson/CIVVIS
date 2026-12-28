@@ -2078,6 +2078,7 @@ impl Game {
         let city = &self.cities[&cid];
         self.governor_effect(city.owner, cid, crate::name!("city_siege_immunity")) <= 0.0
             && self.district_under_siege(city.owner, city.pos)
+            && self.foreign_governor_effect(city, crate::name!("city_siege_immunity")) <= 0.0
     }
 
     /// Whether two plots share a continent (both known and equal); water and
@@ -3005,6 +3006,13 @@ impl Game {
                 {
                     yields.gold += 1.0;
                     yields.faith += 1.0;
+                } else if adjacent > 0.0
+                    && self.base_ruleset.uses_bbg()
+                    && self.owns_civ_unique(pid, "China")
+                    && self.leader_yields(pid, LeaderYields::Yongle).is_some()
+                {
+                    // BBG_YONGLE_WALL_FOOD_ADJACENT is the only attached Food row.
+                    yields.food += 1.0;
                 }
             }
             ImpYieldKind::Chateau => {
@@ -5816,6 +5824,7 @@ impl Game {
             };
         if has_outgoing_route {
             self.add_trade_route_yields(cid, city, &mut ys, Some(cs_mask));
+            self.amani_route_bonus(city, &mut ys);
         }
         // A mirrored host can report that a foreign route enters this city
         // while its origin city remains outside our visibility. Such a route
@@ -6031,6 +6040,9 @@ impl Game {
                 .is_some_and(|until| *until >= self.turn as i64)
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
+        }
+        if self.macedon_conquest_active(city.owner) {
+            pct.production += 20.0;
         }
         if player.counters.has_leader_war() {
             pct.production += self.leader_war_production_pct(city.owner);
