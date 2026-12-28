@@ -141,26 +141,12 @@ mod tests {
         g.players[0].government = Some("merchant_republic".to_string());
         g.players[0].civics.insert(crate::name!("humanism"));
         g.players[0].civics.insert(crate::name!("capitalism"));
-        let iz0 = g
-            .nbrs(p0)
-            .into_iter()
-            .find(|n| !g.rules.is_water(&g.map.tiles[n]))
-            .unwrap();
-        let ch0 = g
-            .nbrs(p0)
-            .into_iter()
-            .find(|n| *n != iz0 && !g.rules.is_water(&g.map.tiles[n]))
-            .unwrap();
-        let iz1 = g
-            .nbrs(p1)
-            .into_iter()
-            .find(|n| !g.rules.is_water(&g.map.tiles[n]))
-            .unwrap();
-        let ch1 = g
-            .nbrs(p1)
-            .into_iter()
-            .find(|n| *n != iz1 && !g.rules.is_water(&g.map.tiles[n]))
-            .unwrap();
+        let mut n0 = g.nbrs(p0).into_iter();
+        let iz0 = n0.next().unwrap();
+        let ch0 = n0.next().unwrap();
+        let mut n1 = g.nbrs(p1).into_iter();
+        let iz1 = n1.next().unwrap();
+        let ch1 = n1.next().unwrap();
         {
             let city0 = g.cities.get_mut(&c0).unwrap();
             city0.districts.insert(crate::name!("industrial_zone"), iz0);
