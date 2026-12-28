@@ -12,6 +12,7 @@ from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_cpl_expanded as expanded  # noqa: E402
 from civ6_bbg_overlay import overlay_of  # noqa: E402
 from civ6_control import cpl_draft  # noqa: E402
 from civ6_fidelity import FEATURE_ALIASES, TERRAIN_ALIASES  # noqa: E402
@@ -108,6 +109,18 @@ def project(db):
             resolved["start_bias"] = preferences
         if changes := overlay_of(base, resolved):
             result[civ] = changes
+    # BBG Expanded has seven additional civilizations. Three names also
+    # occur in the neutral historical roster. Never inherit those effects.
+    for row in expanded.project(db):
+        if not row["civilization_ability"]:
+            continue
+        civ = row["civ"]
+        if civ in bbg or civ in result:
+            raise ValueError(f"overlapping Expanded identity for {civ}")
+        resolved = {"leader": row["name"], "ability": row["civilization_ability"]}
+        if preferences := bias(db, row["civilization"]):
+            resolved["start_bias"] = preferences
+        result[civ] = overlay_of(original.get(civ, {}), resolved)
     return result
 
 
@@ -122,7 +135,7 @@ def main():
         OUTPUT.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     if result != json.loads(OUTPUT.read_text()):
         ap.error("resolved starts differ from the practice overlay")
-    print(f"Checked {len(civs())} civilizations, {len(result)} placement overrides")
+    print(f"Checked {len(civs())} standard and {len(expanded.CIVS)} additional civilizations")
 
 
 if __name__ == "__main__":

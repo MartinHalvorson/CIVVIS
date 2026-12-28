@@ -561,6 +561,7 @@ impl Game {
             let worked = bank.get(&tech).copied().unwrap_or(0.0);
             bank.insert(tech, worked + credit);
         }
+        self.kinich_eureka(pid);
         self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
     }
 

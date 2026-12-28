@@ -95,7 +95,9 @@ pub fn assign_city_states_by_bias(
 }
 
 fn major_bias<'a>(rules: &'a Rules, civ: &str) -> Option<&'a StartBias> {
-    if !leader_roster::uses_civ6_mechanics(civ) {
+    if !leader_roster::uses_civ6_mechanics(civ)
+        && !civvis_rules::premier::expanded::has_identity(rules, civ)
+    {
         return None;
     }
     rules.civs.get(civ)?.start_bias.as_ref()
