@@ -142,6 +142,10 @@ pub(super) fn set_process_switches(args: &[String]) {
         if let Some(tag) = tags.iter().find(|tag| civvis::ai::gene(tag).is_none()) {
             refuse(format!("--seat-genes: no gene is called {tag:?}"));
         }
+        if !present(args, "--deployment-genome") {
+            // A row's `genome` is what the ledger reads, and it would not say it.
+            refuse("--seat-genes goes with --deployment-genome: a screen draws its genes");
+        }
         let _ = SEAT_GENES.set(tags);
     }
     // See `HOST_ONLY_KEEP`.
