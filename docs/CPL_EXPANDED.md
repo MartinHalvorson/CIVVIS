@@ -6,6 +6,14 @@ A leader type is part of the seat identity. For example, Olympias and
 Alexander can lead Macedon on opposing teams. A save and reload must preserve
 both types and capitals.
 
+Both Macedonian leaders gain 20% Production in every city for ten turns
+after a conquest. A second conquest restarts that window without stacking
+another bonus. A peaceful transfer does not start it. The [private check](../tools/test_civ6_cpl_macedon.py)
+runs the installed BBG handlers against test players and checks the active
+modifier in the game database. The [simulator scenarios](../src/game/leader_learning/expanded_tests.rs)
+cover both leaders, save and reload, and expiry. The live host remains
+responsible for its own grants.
+
 Use the exact `LEADER_...` entries from the [catalog](../crates/civvis-rules/src/premier/expanded.json)
 when specifying leaders. The simulator accepts those types in `cpl_practice`
 with the Civ VI roster on the Premier maps. Ordinary random fill uses the

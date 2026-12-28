@@ -5912,6 +5912,9 @@ impl Game {
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
         }
+        if self.macedon_conquest_active(city.owner) {
+            pct.production += 20.0;
+        }
         if player.counters.has_leader_war() {
             pct.production += self.leader_war_production_pct(city.owner);
         }
