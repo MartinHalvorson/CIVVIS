@@ -12,8 +12,12 @@ fn incumbent() -> Name {
 }
 
 fn native_peacetime_column() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
-    let mut g = Game::new(2, 38, 24, 104312, 250, 0);
-    for pid in [0, 1] {
+    column_among(2)
+}
+
+fn column_among(majors: usize) -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
+    let mut g = Game::new(majors, 38, 24, 104312, 250, 0);
+    for pid in 0..majors {
         for uid in g.player_unit_ids(pid) {
             g.remove_unit(uid);
         }
@@ -232,4 +236,20 @@ fn the_archer_upgrade_is_researched_whatever_the_seat_aims_at() {
             "{target:?}"
         );
     }
+}
+
+/// Among three civilizations the same column may be a neighbour's garrison: it
+/// interrupts research once its owner is hostile and no treaty holds it.
+#[test]
+fn a_peaceful_neighbours_border_garrison_does_not_interrupt() {
+    let (mut g, ai, _, _, _, _) = column_among(3);
+    assert_eq!(crate::mirror::modeled_major_player_count(&g), 3);
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
+
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "DENOUNCED".into());
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), Some(tech()));
+    g.peace_treaties.insert((0, 1), g.turn + 5);
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
 }

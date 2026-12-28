@@ -212,6 +212,20 @@ mod tests {
         ));
     }
 
+    /// The capital's window opening as well must not narrow the wartime list.
+    #[test]
+    fn the_capitals_window_keeps_the_wartime_cards_replaceable() {
+        let (mut g, mut ai, _, _) = roman_window();
+        g.players[0].policies.remove(&crate::name!("logistics"));
+        g.players[0].policies.insert(crate::name!("discipline"));
+        ai.enable_walls_for_the_war_front();
+        assert!(ai.native_duel_limes_window(&g, 0).is_some());
+        assert!(ai.wartime_limes_window(&g, 0, true).is_some());
+        ai.strategic_policies(&mut g, 0, GrandStrategy::Conquest);
+        let policies = &g.players[0].policies;
+        assert!(policies.contains(&crate::name!("limes")), "{policies:?}");
+    }
+
     #[test]
     fn a_paid_window_unstarted_wall_or_unseen_threat_does_not_take_a_slot() {
         let (g, ai, capital, column) = roman_window();

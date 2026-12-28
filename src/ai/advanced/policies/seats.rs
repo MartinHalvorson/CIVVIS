@@ -208,7 +208,7 @@ impl AdvancedAi {
         if Self::outearns_the_claim(now, deck, claim.card, claim.current) {
             return false;
         }
-        Self::rule_of_legacy_and_walls(g, now, deck, pass, claim)
+        self.rule_of_legacy_and_walls(g, now, deck, pass, claim)
             .or_else(|| self.rule_of_the_economy(g, now, deck, claim))
             .or_else(|| self.rule_of_the_upkeep(g, now, deck, claim))
             .unwrap_or_else(|| {
@@ -219,6 +219,7 @@ impl AdvancedAi {
 
     /// Republican Legacy, Bastions and Limes: `None` when the claim is about none of them.
     fn rule_of_legacy_and_walls(
+        &self,
         g: &Game,
         now: &Outlook,
         deck: &Deck,
@@ -244,17 +245,23 @@ impl AdvancedAi {
                 return Some(front.can_replace(g, &claim.current, front.keep_limes(deck.limes)));
             }
         }
-        match deck.limes.filter(|_| claim.card == "limes")? {
-            // Do not borrow a wildcard from a different lane or
-            // buy the wall tempo with disbanding or lost upgrades.
-            Limes::ForTheCapital => Some(Self::native_duel_limes_can_replace(g, &claim.current)),
-            Limes::InWartime => Some(Self::wartime_limes_can_replace(
-                g,
-                now.pid,
-                &claim.current,
-                now.at_major_war,
-            )),
+        let limes = deck.limes.filter(|_| claim.card == "limes")?;
+        // Do not borrow a wildcard from a different lane or
+        // buy the wall tempo with disbanding or lost upgrades.
+        if limes == Limes::ForTheCapital && Self::native_duel_limes_can_replace(g, &claim.current) {
+            return Some(true);
         }
+        // The capital's window is asked for first. Where the wartime window is
+        // open as well, its wider list holds too.
+        let wartime = limes == Limes::InWartime
+            || (self.plays_planning_rules()
+                && self
+                    .wartime_limes_window(g, now.pid, now.at_major_war)
+                    .is_some());
+        Some(
+            wartime
+                && Self::wartime_limes_can_replace(g, now.pid, &claim.current, now.at_major_war),
+        )
     }
 
     /// The Economic cards that keep a seat, or take one, by a rule of their own.
