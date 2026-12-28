@@ -906,3 +906,72 @@ fn a_source_under_a_district_brings_what_an_improved_one_does() {
     game.players[0].government = Some("corporate_libertarianism".to_string());
     assert_eq!(rate_both_ways(&game, "iron"), 4.0);
 }
+
+#[test]
+fn league_military_engineers_need_one_intact_barracks_or_stable_family() {
+    use crate::setup::BaseRuleset;
+    let unit = crate::name!("military_engineer");
+    let item = Item::Unit { unit };
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut base = Game::new_with(GameOptions {
+            base_ruleset: rules,
+            barbarians: false,
+            ..GameOptions::new(2, 36, 24, 591106, 250, 0)
+        });
+        let capital = base
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == "settler")
+            .unwrap()
+            .pos;
+        for id in base.units.keys().copied().collect::<Vec<_>>() {
+            base.remove_unit(id);
+        }
+        let cid = base.found_city_for(0, capital, None);
+        assert!(base.purchase_slot_open(&base.cities[&cid], unit));
+        let league = rules.uses_bbg();
+        base.players[0].gold = 3_000.0;
+        base.players[0].techs.insert(crate::name!("engineering"));
+        let offered = |g: &Game, expected| {
+            assert_eq!(g.can_produce(0, cid, &item), expected);
+            assert_eq!(g.can_train(0, cid)(unit), expected);
+            assert_eq!(
+                g.unit_purchase_cost(0, cid, "military_engineer", "gold")
+                    .is_some(),
+                expected,
+                "{rules:?} {:?}",
+                g.cities[&cid].buildings
+            );
+        };
+        offered(&base, false);
+        for building in ["barracks", "basilikoi_paides", "stable", "ordu", "armory"] {
+            let mut g = base.clone();
+            let here = Name::new(building);
+            g.cities.get_mut(&cid).unwrap().buildings.push(here);
+            let entitled = league == (building != "armory");
+            offered(&g, league && entitled);
+            g.players[0]
+                .techs
+                .insert(crate::name!("military_engineering"));
+            offered(&g, entitled);
+            if !entitled {
+                continue;
+            }
+            g.clone()
+                .do_buy(0, cid, "military_engineer", "gold")
+                .unwrap();
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.queue = vec![item.clone()];
+            city.pillaged_buildings.insert(here);
+            g.stop_work_on_pillaged_ground(cid);
+            assert!(g.cities[&cid].queue.is_empty());
+            offered(&g, false);
+            g.cities.get_mut(&cid).unwrap().pillaged_buildings.clear();
+            offered(&g, true);
+        }
+    }
+}

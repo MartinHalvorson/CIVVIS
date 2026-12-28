@@ -28,8 +28,8 @@ impl Game {
         ))
     }
 
-    /// `ranged_strike_strengths`' two bases, before ground, fortification and
-    /// wounds.
+    /// `ranged_strike_strengths`' two bases, before ground, fortification,
+    /// wounds and the adjacent shot bonus at the simulated firing position.
     pub(crate) fn ranged_pair_bases(&self, uid: u32, did: u32) -> Option<(f64, f64)> {
         let shooter = self.units.get(&uid)?;
         let defender = self.units.get(&did)?;
