@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -189,6 +190,28 @@ class SelfChecks(unittest.TestCase):
         self.assertEqual(sorted(set(games)), games)
         # Enough already: nothing is added.
         self.assertEqual(self_checks.wanted_games(20261229000, 200, 1), list(range(200)))
+
+    def test_github_plays_again_what_a_night_names(self) -> None:
+        workflow = (self_checks.ROOT / ".github/workflows/self-checks-again-manual-only.yml").read_text(encoding="utf-8")
+        build, play = (textwrap.dedent(part.split("        run: |\n")[1])
+                       for part in workflow.split("      - name: ")[1:])
+        lines = [self_checks.again(70, 3, 1, self_checks.switches(), kind) for kind in self_checks.PLAYERS]
+        asked = "; ".join(line.removeprefix("python3 tools/self_checks.py ") for line in lines)
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("cargo", "python3"):
+                stub = Path(folder) / name
+                stub.write_text('#!/bin/sh\necho "$(basename "$0") $*"\n', encoding="utf-8")
+                stub.chmod(0o755)
+
+            def said(script: str, again: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(["bash", "-eo", "pipefail", "-c", script], capture_output=True, text=True,
+                                      env={"PATH": f"{folder}:/usr/bin:/bin", "AGAIN": again})
+
+            self.assertEqual(sorted(said(play, asked).stdout.splitlines()), sorted(lines))
+            for (binary, _), line in zip(self_checks.PLAYERS.values(), lines):
+                built = said(build, line).stdout
+                self.assertEqual(built.split("--bin ")[1:], [f"{binary}\n"])
+            self.assertNotEqual(said(build, "--seed 70").returncode, 0)
 
     def test_nothing_checked_is_no_pass(self) -> None:
         self.assertEqual(self.run_it("--only", "NO_SUCH")[0], 2)
