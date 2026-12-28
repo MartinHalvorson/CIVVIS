@@ -420,7 +420,34 @@ impl Game {
         (totals, infrastructure_upkeep_total)
     }
 
+    /// PRIVATE, never pushed: `CIVVIS_EXP_GIFT="20:settler,warrior;40:settler"` hands Canada these
+    /// units in its first city as its turn begins.
+    fn exp_free_units(&mut self, pid: usize) {
+        static GIFT: std::sync::OnceLock<Vec<(u32, String)>> = std::sync::OnceLock::new();
+        let gifts = GIFT.get_or_init(|| {
+            std::env::var("CIVVIS_EXP_GIFT")
+                .unwrap_or_default()
+                .split(';')
+                .filter_map(|one| {
+                    let (turn, units) = one.split_once(':')?;
+                    Some((turn.parse().ok()?, units.to_string()))
+                })
+                .collect()
+        });
+        for (turn, units) in gifts {
+            if self.turn == *turn && self.owns_civ_unique(pid, "Canada") {
+                if let Some(cid) = self.player_city_ids(pid).first().copied() {
+                    for unit in units.split(',') {
+                        let put = self.place_city_unit(cid, crate::name::Name::new(unit));
+                        eprintln!("GIFT t{} {unit} {}", self.turn, put.is_some());
+                    }
+                }
+            }
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.exp_free_units(pid);
         self.forget_districts_finished(pid);
         self.end_the_gifts_of_pillaged_districts(pid);
         self.ask_sunk_land_again(pid);
