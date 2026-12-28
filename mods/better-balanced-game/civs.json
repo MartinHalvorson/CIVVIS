@@ -45,6 +45,9 @@
   "Khmer": {
     "note": "Grand Barays: An Aqueduct gives its city +1 Amenity. A Farm pays +2 Food beside an Aqueduct and +1 Faith beside a Holy Site.\nMonasteries of the King: A Holy Site also pays its Faith adjacency as Food, and claims the land around it, other players' too. On a River it has +2 adjacency and gives +2 Housing."
   },
+  "Kongo": {
+    "note": "Nkisi: Each Relic, Artifact and Sculpture pays +2 Food, +2 Production, +4 Gold and +2 Faith. The Palace has four more slots for Great Works. Great Artist, Writer and Musician points come 50% faster. Nzinga Mbande also earns Great Merchant points 50% faster.\nReligious Convert: Kongo cannot build Holy Sites or have a Great Prophet. Each Mbanza and Theater Square brings an Apostle of its city's religion. Each city following a religion earns +1 Gold and +0.2 Culture per citizen."
+  },
   "Macedon": {
     "note": "Hellenistic Fusion: Conquering another player's city brings a Eureka for its Encampment and one for its Campus, and an Inspiration for its Holy Site and one for its Theater Square.\nTo World's End: No war weariness. Every military unit heals completely when Macedon takes a city with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength."
   },
@@ -67,7 +70,7 @@
     "note": "People of the Steppe: Training a light cavalry unit or a Saka Horse Archer brings a second one.\nKiller of Cyrus: +3 Combat Strength when attacking a wounded unit, +5 from the Medieval Era. A unit that kills another heals 30 HP."
   },
   "Spain": {
-    "note": "Treasure Fleet: Fleets and Armadas both come with Mercantilism. A Trade Route earns +3 Gold, +2 Faith and +1 Production, and three times as much between continents. Cities off the Capital's continent start with a Builder and have +25% Production toward districts.\nEl Escorial: +3 Combat Strength and Religious Strength against players of another religion. Inquisitors have one more charge and remove other religions completely."
+    "note": "Treasure Fleet: Fleets and Armadas both come with Mercantilism. A Trade Route earns +3 Gold, +2 Faith and +1 Production, and three times as much between continents. Cities off the Capital's continent start with a Builder and have +25% Production toward districts.\nEl Escorial: +3 Combat Strength and Religious Strength against players of another religion. Inquisitors have one more charge and remove other religions completely. Missionaries cost 25% less."
   },
   "Sumeria": {
     "note": "Epic Quests: Clearing a Barbarian camp also brings a tribal village's reward. Levying a city-state's units costs half.\nAdventures of Enkidu: No Grievances for declaring war on somebody an ally is fighting. +1 Combat Strength and +2 Influence a turn for each level of its strongest alliance."

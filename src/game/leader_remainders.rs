@@ -100,6 +100,19 @@ impl Game {
         self.played_by(pid, "Spain", "LEADER_PHILIP_II", true)
     }
 
+    /// BBG gives El Escorial the same Missionary modifier as Holy Order,
+    /// directly on Philip. A religion he adopts cannot give him Holy Order.
+    pub(super) fn philip_missionary_discount(&self, pid: usize) -> f64 {
+        if self.base_ruleset.uses_bbg() && self.led_by_philip(pid) {
+            self.belief_effect(
+                crate::name!("holy_order"),
+                crate::name!("religious_unit_faith_discount_pct"),
+            )
+        } else {
+            0.0
+        }
+    }
+
     /// Charges an Inquisitor of `pid` has beyond its own.
     pub(super) fn leader_inquisitor_charges(&self, pid: usize, kind: &str) -> i32 {
         i32::from(kind == "inquisitor" && self.led_by_philip(pid))

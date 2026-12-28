@@ -414,6 +414,19 @@ NOTES = {
     "civs/Khmer": [
         ("+1 Amenity and +1 Faith for each citizen", "+1 Amenity"),
     ],
+    "civs/Kongo": [
+        ("+4 Gold and +1 Faith", "+4 Gold and +2 Faith"),
+        (
+            "Great Artist, Merchant and Musician points come 50% faster.",
+            "Great Artist, Writer and Musician points come 50% faster. "
+            "Nzinga Mbande also earns Great Merchant points 50% faster.",
+        ),
+        (
+            "When a religion that most of its cities follow takes on a belief, Kongo gets "
+            "what the belief gives the founder.",
+            "Each city following a religion earns +1 Gold and +0.2 Culture per citizen.",
+        ),
+    ],
     "civs/Macedon": [
         (
             "with a World Wonder.",
@@ -460,6 +473,7 @@ NOTES = {
         ),
     ],
     "civs/Spain": [
+        ("other religions completely.", "other religions completely. Missionaries cost 25% less."),
         ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
     ],
     "civs/Sumeria": [
@@ -1088,6 +1102,70 @@ def monks_purchase_matches(tables: dict) -> bool:
     }
 
 
+def leader_beliefs_match(tables: dict) -> bool:
+    """Check the two leader bonuses which cannot be given to every buyer or convert."""
+    traits = tables["TraitModifiers"]
+    price = "HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER"
+    if (("TRAIT_LEADER_EL_ESCORIAL", price) not in traits
+            or ("TRAIT_LEADER_EL_ESCORIAL", "HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER") in traits
+            or ("TRAIT_LEADER_RELIGIOUS_CONVERT", "TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION") in traits):
+        return False
+    always = {"once": ("0", "0"), "for whom": None}
+    if ability_values.circumstances(tables, price, set()) != {
+        **always, "type": "MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST", "to what": None,
+        "arguments": [("Amount", "25"), ("UnitType", "UNIT_MISSIONARY")],
+    } or tables["Modifiers"][price,].get("SubjectStackLimit"):
+        return False
+
+    followers = {
+        row["BeliefType"] for row in tables["Beliefs"].values()
+        if row["BeliefClassType"] == "BELIEF_CLASS_FOLLOWER"
+    }
+    grants = set()
+    for resource, amount in (("GOLD", "1"), ("CULTURE", "0.2")):
+        grant = f"BBG_KONGO_{resource}_PER_POPULATION_CONVERTED"
+        grants.update((belief, grant) for belief in followers)
+        child = grant + "_MODIFIER"
+        if ability_values.circumstances(tables, grant, set()) != {
+            **always, "type": "MODIFIER_ALL_CITIES_ATTACH_MODIFIER",
+            "to what": (None, (("REQUIREMENT_CITY_FOLLOWS_RELIGION", "0", (), None),)),
+            "arguments": [("ModifierId", child)],
+        } or ability_values.circumstances(tables, child, set()) != {
+            **always, "type": "MODIFIER_SINGLE_CITY_ADJUST_CITY_YIELD_PER_POPULATION",
+            "to what": (None, (("REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES", "0",
+                                (("LeaderType", "LEADER_MVEMBA"),), None),)),
+            "arguments": [("Amount", amount), ("YieldType", f"YIELD_{resource}")],
+        }:
+            return False
+    return bool(grants) and grants == {
+        (belief, modifier) for belief, modifier in tables["BeliefModifiers"]
+        if modifier.startswith(ability_values.FOR_KONGO)
+    }
+
+
+def nkisi_rewards_match(tables: dict) -> bool:
+    """Check the Great Work and Great Person bonuses in game/leader_great_works.rs."""
+    nkisi, mbande = "TRAIT_CIVILIZATION_NKISI", "TRAIT_LEADER_NZINGA_MBANDE"
+    always = {"once": ("0", "0"), "for whom": None, "to what": None}
+    for kind in ("RELIC", "ARTIFACT", "SCULPTURE"):
+        name = "TRAIT_GREAT_WORK_FAITH_" + kind
+        if (nkisi, name) not in tables["TraitModifiers"] or ability_values.circumstances(tables, name, set()) != {
+            **always, "type": "MODIFIER_PLAYER_CITIES_ADJUST_GREATWORK_YIELD",
+            "arguments": [("GreatWorkObjectType", "GREATWORKOBJECT_" + kind),
+                          ("YieldChange", "2"), ("YieldType", "YIELD_FAITH")],
+        }:
+            return False
+    for kind in ("WRITER", "MERCHANT", "ARTIST", "MUSICIAN"):
+        name = f"TRAIT_DOUBLE_{kind}_POINTS"
+        owners = {trait for trait, modifier in tables["TraitModifiers"] if modifier == name}
+        if owners != {mbande if kind == "MERCHANT" else nkisi} or ability_values.circumstances(tables, name, set()) != {
+            **always, "type": "MODIFIER_PLAYER_ADJUST_GREAT_PERSON_POINTS_PERCENT",
+            "arguments": [("Amount", "50"), ("GreatPersonClassType", "GREAT_PERSON_CLASS_" + kind)],
+        }:
+            return False
+    return True
+
+
 def marsh_wonders_match(tables: dict) -> bool:
     """The two conditions implemented in game/city/tile_yields.rs, including the
     unchanged Production amount. A different wonder or a new condition needs review."""
@@ -1107,6 +1185,10 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     stock = fidelity.load_cache_database(stock_path)
     modded = fidelity.load_cache_database(modded_path)
     ours, problems = Ours(), []
+    if not leader_beliefs_match(modded.tables):
+        problems.append("Philip or Mvemba has different religion modifiers")
+    if not nkisi_rewards_match(modded.tables):
+        problems.append("Kongo has different Great Work or Great Person rewards")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
