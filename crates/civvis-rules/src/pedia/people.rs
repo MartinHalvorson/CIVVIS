@@ -102,6 +102,8 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "+{}% Production toward Campus buildings",
     ),
     ("city_amenities", "+{} Amenities"),
+    ("city_center_housing", "+{} Housing from the City Center"),
+    ("nearby_unit_movement", "+{} Movement for your units within 10 tiles"),
     (
         "commercial_harbor_adjacency_pct",
         "+{}% adjacency bonuses of Commercial Hubs and Harbors",
