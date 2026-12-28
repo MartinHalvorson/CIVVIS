@@ -338,9 +338,10 @@ impl Game {
                 pct.production += percent * steps.iter().filter(|built| **built).count() as f64;
             }
             LeaderYields::Saladin if self.has_own_worship_building(city) => {
-                pct.science += crate::game::leader_learning::WORSHIP_YIELD_PCT;
-                pct.faith += crate::game::leader_learning::WORSHIP_YIELD_PCT;
-                pct.culture += crate::game::leader_learning::WORSHIP_YIELD_PCT;
+                let bonus = self.worship_yield_pct(city.owner);
+                pct.science += bonus;
+                pct.faith += bonus;
+                pct.culture += bonus;
             }
             _ => {}
         }
