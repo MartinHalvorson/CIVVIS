@@ -170,6 +170,46 @@
   "reyna": {
     "effects": {
       "incoming_foreign_trade_gold": 4
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "contractor": {
+        "effects": {
+          "building_purchase_discount_pct": 50,
+          "support_purchase_discount_pct": 50
+        }
+      },
+      "foreign_exchange": {
+        "effects": {
+          "economics_foreign_exchange": 1,
+          "foreign_exchange": 1
+        },
+        "requires": [
+          "tax_collector"
+        ],
+        "tier": 3
+      },
+      "forestry_management": {
+        "effects": {
+          "forestry_gold": 2,
+          "unimproved_feature_gold": null
+        }
+      },
+      "harbormaster": {
+        "effects": {
+          "market_lighthouse_capacity": 1
+        }
+      },
+      "renewable_subsidizer": null,
+      "tax_collector": {
+        "effects": {
+          "trade_route_capacity": 1
+        },
+        "requires": [
+          "forestry_management",
+          "harbormaster"
+        ]
+      }
     }
   },
   "victor": {

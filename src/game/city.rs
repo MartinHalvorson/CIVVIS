@@ -5849,6 +5849,21 @@ impl Game {
             if gov.incoming_foreign_trade_gold != 0.0 {
                 let passing = incoming_foreign_routes + self.foreign_routes_through(city);
                 ys.gold += passing * gov.incoming_foreign_trade_gold;
+                if self.base_ruleset.uses_bbg() && passing > 0.0 {
+                    // Foreign Exchange uses the same routes as Land Acquisition,
+                    // including a foreign route that continues beyond this city.
+                    let mut bonus =
+                        self.governor_effect(city.owner, cid, crate::name!("foreign_exchange"));
+                    if player.techs.contains(&crate::name!("economics")) {
+                        bonus += self.governor_effect(
+                            city.owner,
+                            cid,
+                            crate::name!("economics_foreign_exchange"),
+                        );
+                    }
+                    ys.science += passing * bonus;
+                    ys.culture += passing * bonus;
+                }
             }
         }
         if !player.is_minor {

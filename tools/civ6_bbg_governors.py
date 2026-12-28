@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 
 import civ6_bbg_moksha as moksha
+import civ6_bbg_reyna as reyna
 
 
 def titles(prefix, *names):
@@ -26,6 +27,12 @@ TREES = {
         ("INDUSTRIALIST", "industrialist"), ("SURPLUS_LOGISTICS", "surplus_logistics"),
         ("BLACK_MARKETEER", "black_marketeer"), ("VERTICAL_INTEGRATION", "vertical_integration"),
     )),
+    "reyna": ("GOVERNOR_THE_MERCHANT", {
+        **titles("MERCHANT_", ("LAND_ACQUISITION", None), ("HARBORMASTER", "harbormaster"),
+                 ("FORESTRY_MANAGEMENT", "forestry_management"), ("TAX_COLLECTOR", "tax_collector"),
+                 ("CONTRACTOR", "contractor")),
+        "BBG_GOVERNOR_PROMOTION_MANAGER": "foreign_exchange",
+    }),
     "pingala": ("GOVERNOR_THE_EDUCATOR", {
         **titles("EDUCATOR_", ("LIBRARIAN", None), ("GRANTS", "grants"),
                  ("RESEARCHER", "researcher"), ("SPACE_INITIATIVE", "space_initiative")),
@@ -86,6 +93,7 @@ PLANTS = {
 
 
 def effects(db, title, *, expanded):
+    merchant = reyna.expected(db, title) if title in TREES["reyna"][1] else None
     cardinal = {}
     result, plants = {}, {}
     for modifier, kind, owner, subject in db.execute("""
@@ -103,6 +111,9 @@ def effects(db, title, *, expanded):
         # The reconstructed stock database can retain XML booleans.
         args = {key: {"true": "1", "false": "0"}.get(str(val), str(val))
                 for key, val in args.items()}
+        if merchant is not None:
+            reyna.collect(merchant, result, kind, owner, subject, args)
+            continue
         if not owner and moksha.collect(db, title, kind, subject, args, cardinal):
             continue
         raw = args.pop("Amount", None)
@@ -122,6 +133,8 @@ def effects(db, title, *, expanded):
         if name in result:
             raise ValueError(f"{title}: duplicate {name}")
         result[name] = amount
+    if merchant:
+        raise ValueError(f"{title}: missing Reyna modifiers {merchant}")
     result.update(moksha.combine(title, cardinal))
     if plants:
         if plants.keys() != PLANTS or len(set(plants.values())) != 1:
