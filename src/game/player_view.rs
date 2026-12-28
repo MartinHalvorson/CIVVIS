@@ -1838,7 +1838,7 @@ impl Game {
             }),
         );
         if let Some(curve) = self.ai_yield_curve {
-            for factor in [curve.production, curve.science, curve.culture] {
+            for factor in [curve.production, curve.science, curve.culture, curve.parted] {
                 h.u64(factor.to_bits());
             }
         }
