@@ -245,12 +245,17 @@ impl AdvancedAi {
                 })
         });
         // Under No Barbarians, neither raiders nor camps ever trigger this
-        // goal, leaving Immortal+ seats without Archery until turn 36-64 while
-        // neighbors rush surprise wars at turns 24-35. Once we pass standard
-        // turn 18 (Online turn 12) and have met a non-friendly major with at
-        // least 2x our public military power, unlock Archery on time.
-        let no_barbs_threat =
-            g.turn >= g.standard_duration(18) && self.no_barbarians_threatened_for_archery(g, pid);
+        // goal. Unlock Archery once we are actually at war with a major rival,
+        // or past standard turn 24 (Online turn 16) when a nearby unfriendly
+        // 2x Immortal+ neighbor is within 10 tiles — without interrupting a
+        // peaceful Religion seat still chasing Astrology for its Prophet.
+        let waiting_on_astrology = !g.at_war_with_a_major(pid)
+            && self.active_victory_target(g) == Some(super::VictoryTarget::Religion)
+            && g.players[pid].religion.is_none()
+            && !g.players[pid].techs.contains(&crate::name!("astrology"));
+        let no_barbs_threat = !waiting_on_astrology
+            && (g.at_war_with_a_major(pid) || g.turn >= g.standard_duration(24))
+            && self.no_barbarians_threatened_for_archery(g, pid);
         (raider || camp || waiting || no_barbs_threat).then_some(node)
     }
 
@@ -564,12 +569,18 @@ mod tests {
         }
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
+        let cap_pos = g.cities[&g.player_city_ids(0)[0]].pos;
         let rival_pos = g
-            .player_unit_ids(1)
-            .into_iter()
-            .next()
-            .map(|uid| g.units[&uid].pos)
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|pos| {
+                !g.rules.is_water(&g.map.tiles[pos]) && (4..=6).contains(&g.wdist(*pos, cap_pos))
+            })
             .unwrap();
+        g.found_city_for(1, rival_pos, None);
+        g.players[0].explored.insert(rival_pos);
         for pos in g.nbrs(rival_pos).into_iter().take(4) {
             if !g.rules.is_water(&g.map.tiles[&pos]) {
                 g.spawn_test_unit("swordsman", 1, pos);
@@ -579,18 +590,26 @@ mod tests {
         let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
         ai.base.garrison_under_fire = true;
 
-        g.turn = g.standard_duration(18).saturating_sub(1);
+        g.turn = g.standard_duration(24).saturating_sub(1);
         assert_eq!(
             ai.opening_archery_goal(&g, 0),
             None,
-            "before standard turn 18, keep the opening research order"
+            "before standard turn 24 at peace, keep the opening research order"
         );
 
-        g.turn = g.standard_duration(18);
+        g.turn = g.standard_duration(24);
         assert_eq!(
             ai.opening_archery_goal(&g, 0),
             Some(crate::name!("archery")),
-            "once threatened under Immortal No-Barbarians, unlock Archery on time"
+            "once a nearby 2x Immortal neighbor threatens under No-Barbarians, unlock Archery"
+        );
+
+        let mut rel_ai = AdvancedAi::targeting(super::super::VictoryTarget::Religion);
+        rel_ai.base.garrison_under_fire = true;
+        assert_eq!(
+            rel_ai.opening_archery_goal(&g, 0),
+            None,
+            "a peaceful Religion seat finishes Astrology before unlocking Archery"
         );
     }
 }
