@@ -1665,6 +1665,35 @@ pub(super) fn revise_policy_deck_with_bonus(
         }
     }
 
+    // `empire_reading` prices yields rather than Tourism, so an already-slotted
+    // `heritage_tourism` (+100% Art/Artifact Tourism) otherwise scores 0.0 on
+    // every base policy review and gets dropped only for `strategic_policies`
+    // to re-slot it immediately afterwards (thrashing 50+ times a game). Keep
+    // an incumbent `heritage_tourism` while housed Art and Artifacts actually
+    // pay for the slot.
+    let heritage = crate::name!("heritage_tourism");
+    if w.pol_culture > 0.0 && held.contains(&heritage) {
+        let art_tourism: f64 = g
+            .housed_great_works(pid)
+            .values()
+            .flat_map(|kinds| kinds.iter())
+            .map(|(kind, count)| {
+                let each = match kind.as_str() {
+                    "art" | "religious_art" => 2.0,
+                    "artifact" => 3.0,
+                    _ => 0.0,
+                };
+                each * *count as f64
+            })
+            .sum();
+        if art_tourism >= 8.0 {
+            let max_score = scored.iter().map(|entry| entry.0).fold(0.0_f64, f64::max);
+            for entry in scored.iter_mut().filter(|entry| entry.3 == heritage) {
+                entry.0 += max_score + art_tourism;
+            }
+        }
+    }
+
     scored.sort_by_shared(|a, b| {
         b.0.partial_cmp(&a.0)
             .unwrap_or(std::cmp::Ordering::Equal)
