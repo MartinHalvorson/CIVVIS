@@ -401,7 +401,12 @@ impl AdvancedAi {
         }
     }
 
-    fn frontier_walls_threat(&self, g: &Game, pid: usize, cid: u32) -> Option<(usize, f64)> {
+    pub(super) fn frontier_walls_threat(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+    ) -> Option<(usize, f64)> {
         if !self.frontier_walls_before_the_surprise || !Self::frontier_watch_city(g, pid, cid) {
             return None;
         }
