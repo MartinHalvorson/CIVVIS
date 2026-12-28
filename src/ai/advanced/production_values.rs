@@ -2885,12 +2885,12 @@ mod siege_role_and_walls_tests {
             .get_mut(&city_a)
             .unwrap()
             .buildings
-            .insert(crate::name!("amphitheater"));
+            .push(crate::name!("amphitheater"));
         g.cities
             .get_mut(&city_a)
             .unwrap()
             .buildings
-            .insert(crate::name!("art_museum"));
+            .push(crate::name!("art_museum"));
 
         let new_theater_pos = g
             .wdisk(g.cities[&city_b].pos, 1)
