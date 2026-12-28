@@ -3268,6 +3268,7 @@ pub fn civ6_governor_base_promotion(civvis: &str) -> Option<&'static str> {
 /// ⚠ A superset is correct, not an error. Serde aliases mean one field answers to two
 /// names — `kind` also accepts `type` — and only the export side needs both.
 const CITY_KEYS: &[&str] = &[
+    "no_trade_route",
     "id",
     "name",
     "captured_from",
@@ -8350,6 +8351,20 @@ fn step_city_memory(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_trade_routes(ctx: &mut HostStepCtx<'_>) {
+    // A new city or newly revealed road can open the menu on the next
+    // frame of this same turn. Never carry the denial into another board.
+    let empty = ctx
+        .state
+        .cities
+        .iter()
+        .filter(|city| city.no_trade_route)
+        .filter_map(|city| {
+            ctx.game
+                .city_at(crate::hex::offset_to_axial(city.x, city.y))
+        })
+        .filter(|id| ctx.game.cities.get(id).is_some_and(|city| city.owner == 0))
+        .collect();
+    ctx.game.observed_empty_route_menus = Arc::new(empty);
     // Firaxis leaves an active Trader on the map, while CIVVIS normally removes
     // it into `game.routes`.  Reconstruct the economic state here and retain the
     // physical unit; the planner removes only active-route traders from its
