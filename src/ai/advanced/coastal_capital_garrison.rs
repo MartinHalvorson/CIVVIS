@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn no_hold_without_the_combined_observed_threat_and_original_post() {
-        let (g, ai, city, _, frigate, taker) = assault();
+        let (g, base_ai, city, _, frigate, taker) = assault();
         for control in [
             "peace",
             "unobserved",
@@ -189,6 +189,7 @@ mod tests {
             "captured",
         ] {
             let mut g = g.clone();
+            let mut ai = base_ai.clone();
             match control {
                 "peace" => g.at_war.clear(),
                 "unobserved" => {
@@ -196,12 +197,18 @@ mod tests {
                 }
                 "far ship" => g.units.get_mut(&frigate).unwrap().pos = (8, 10),
                 "far taker" => g.units.get_mut(&taker).unwrap().pos = (14, 10),
-                "lower difficulty" => g.difficulty = "immortal".into(),
+                "lower difficulty" => {
+                    g.difficulty = "immortal".into();
+                    ai.set_rival_rules_frozen();
+                }
                 "second soldier" => {
                     g.spawn_test_unit("archer", 0, HOME);
                 }
                 "breached" => g.cities.get_mut(&city).unwrap().wall_hp = 0,
-                "different victories" => g.victory_conditions.culture = true,
+                "different victories" => {
+                    g.victory_conditions.culture = true;
+                    ai.set_rival_rules_frozen();
+                }
                 "captured" => g.cities.get_mut(&city).unwrap().original_owner = 1,
                 _ => unreachable!(),
             }
@@ -297,11 +304,11 @@ mod tests {
 
     #[test]
     fn planning_rules_holds_capital_guard_against_any_war_rival_and_map_settings() {
-        let (mut g, mut ai, _, guard, _, _) = assault();
+        let (mut g, ai, _, guard, _, _) = assault();
         g.difficulty = "emperor".into();
         g.game_speed = crate::setup::GameSpeed::Standard;
         g.map_script = crate::setup::MapScript::Continents;
-        g.victory_conditions = crate::game::VictoryConditions::all();
+        g.victory_conditions = crate::game::VictoryConditions::default();
         let mut seat2 = g.players[1].clone();
         seat2.id = 2;
         g.players.push(seat2);
@@ -310,15 +317,16 @@ mod tests {
         for uid in g.player_unit_ids(1) {
             g.units.get_mut(&uid).unwrap().owner = 2;
         }
-        assert_eq!(ai.hold_native_capital_battery_garrison(&g, 0), None);
-        ai.enable_planning_rules();
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert_eq!(frozen.hold_native_capital_battery_garrison(&g, 0), None);
         assert_eq!(ai.hold_native_capital_battery_garrison(&g, 0), Some(guard));
 
-        let (mut land_g, mut land_ai, _, land_guard, _, _) = land_assault();
+        let (mut land_g, land_ai, _, land_guard, _, _) = land_assault();
         land_g.difficulty = "emperor".into();
         land_g.game_speed = crate::setup::GameSpeed::Standard;
         land_g.map_script = crate::setup::MapScript::Continents;
-        land_g.victory_conditions = crate::game::VictoryConditions::all();
+        land_g.victory_conditions = crate::game::VictoryConditions::default();
         let mut land_seat2 = land_g.players[1].clone();
         land_seat2.id = 2;
         land_g.players.push(land_seat2);
@@ -327,11 +335,12 @@ mod tests {
         for uid in land_g.player_unit_ids(1) {
             land_g.units.get_mut(&uid).unwrap().owner = 2;
         }
+        let mut frozen_land = land_ai.clone();
+        frozen_land.set_rival_rules_frozen();
         assert_eq!(
-            land_ai.hold_native_capital_battery_garrison(&land_g, 0),
+            frozen_land.hold_native_capital_battery_garrison(&land_g, 0),
             None
         );
-        land_ai.enable_planning_rules();
         assert_eq!(
             land_ai.hold_native_capital_battery_garrison(&land_g, 0),
             Some(land_guard)

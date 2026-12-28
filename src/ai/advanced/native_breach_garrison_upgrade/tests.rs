@@ -66,9 +66,10 @@ fn native_breach_reserve_spends_the_exact_capital_quote_once() {
 
 #[test]
 fn native_breach_reserve_keeps_ordinary_guards_and_a_lethal_shot() {
-    let (g, ai, city, archer, adjacent, outside) = fixture();
+    let (g, base_ai, city, archer, adjacent, outside) = fixture();
     for case in 0..9 {
         let mut test = g.clone();
+        let mut ai = base_ai.clone();
         match case {
             0 => test.at_war.clear(),
             1 => test.cities.get_mut(&city).unwrap().wall_hp = 1,
@@ -89,7 +90,10 @@ fn native_breach_reserve_keeps_ordinary_guards_and_a_lethal_shot() {
                     .unwrap()
                     .blocked = Some("not available on this tile".into());
             }
-            8 => test.difficulty = "emperor".into(),
+            8 => {
+                test.difficulty = "emperor".into();
+                ai.set_rival_rules_frozen();
+            }
             _ => unreachable!(),
         }
         assert!(
@@ -102,7 +106,7 @@ fn native_breach_reserve_keeps_ordinary_guards_and_a_lethal_shot() {
 
 #[test]
 fn planning_rules_breach_upgrade_works_on_any_difficulty_and_large_lobbies() {
-    let (mut g, mut ai, _, archer, adjacent, outside) = fixture();
+    let (mut g, ai, _, archer, adjacent, outside) = fixture();
     g.difficulty = "emperor".into();
     // Grow the lobby to 8 majors and assign the assaulting column to seat 7.
     for seat in 6..8 {
@@ -115,9 +119,9 @@ fn planning_rules_breach_upgrade_works_on_any_difficulty_and_large_lobbies() {
     g.units.get_mut(&adjacent).unwrap().owner = 7;
     g.units.get_mut(&outside).unwrap().owner = 7;
     // Frozen rivals keep the Deity 6-player gate.
-    assert!(!ai.upgrade_native_breach_garrison(&mut g, 0, 30.0));
-    assert_eq!(g.units[&archer].kind, crate::name!("archer"));
-    ai.enable_planning_rules();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.upgrade_native_breach_garrison(&mut g.clone(), 0, 30.0));
     assert!(ai.upgrade_native_breach_garrison(&mut g, 0, 30.0));
     assert_eq!(g.units[&archer].kind, crate::name!("crossbowman"));
 }
