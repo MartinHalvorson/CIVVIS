@@ -14834,28 +14834,27 @@ impl Game {
         UnitPowerTable::get(&self.rules).era_embarked_strength[era]
     }
 
-    /// All an embarked unit fights with before its wounds. Its Strength climbs
-    /// the shipped era ladder, 10 in the Ancient era up to 55 from the Atomic
-    /// era on, and a Corps, an Army and an unpaid fuel bill count. Nothing else
-    /// does: 2,253 of 2,253 logged fights.
-    fn strength_afloat(&self, u: &Unit) -> f64 {
-        self.embarked_strength_of(u.owner)
-            + self.unit_formation_bonus(u)
-            + self.unpaid_fuel_strength(u)
+    /// Whether `defender` strikes back at a melee attack. An embarked unit does
+    /// not: 639 of 640 logged attacks on our own cost the attacker nothing, and
+    /// the last was on a Giant Death Robot, which walks through water and fights
+    /// there as on land.
+    pub(crate) fn strikes_back(&self, defender: &Unit) -> bool {
+        !self.is_embarked(defender)
     }
 
-    /// What `u` is struck at in any fight if it is embarked.
-    fn struck_afloat(&self, u: &Unit) -> Option<f64> {
-        self.is_embarked(u)
-            .then(|| strength_in_a_blow(self.strength_afloat(u), u.hp))
-    }
-
+    /// `u`'s Strength before wounds and before what depends on the enemy.
+    ///
+    /// An embarked unit has its player's era Strength (10 in the Ancient era up
+    /// to 55 from the Atomic era on) for its own and keeps everything else. The
+    /// host's combat *preview* says otherwise, and only the preview: `0xad5998`
+    /// works out a fighter's bonuses and writes the preview's lines, and for an
+    /// embarked unit it stops early only when it has lines to write.
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
         let tables = embarkation::embark_unit_tables(&self.rules);
-        if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
-            return self.strength_afloat(u);
-        }
         let mut s = self.unit_unembarked_strength_with_tables(u, tables);
+        if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
+            s += self.embarked_strength_of(u.owner) - self.rules.units[u.kind].strength.max(1.0);
+        }
         if defending {
             struct DefendStrengthNames {
                 forest: Name,

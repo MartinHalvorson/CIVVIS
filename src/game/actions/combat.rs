@@ -97,10 +97,6 @@ impl Game {
                 att_base -= 10.0;
             }
         }
-        let attack = strength_in_a_blow(att_base, attacker.hp);
-        if let Some(afloat) = self.struck_afloat(defender) {
-            return Some((attack, afloat));
-        }
         let mut def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(did, attacker, false)
             + self.tile_defense_bonus(target)
@@ -110,7 +106,10 @@ impl Game {
         if self.crosses_river(attacker.pos, target) && !ignores_river {
             def_base += 5.0;
         }
-        Some((attack, strength_in_a_blow(def_base, defender.hp)))
+        Some((
+            strength_in_a_blow(att_base, attacker.hp),
+            strength_in_a_blow(def_base, defender.hp),
+        ))
     }
 
     /// The two strengths `do_ranged` resolves a shot with, `(shooter,
@@ -183,9 +182,6 @@ impl Game {
             + self.ground_strength(aircraft, target)
             + self.vs_bonus(aircraft, defender.owner);
         let attack = air_strike_strength(attack, took_off_with, aircraft.hp);
-        if let Some(afloat) = self.struck_afloat(defender) {
-            return (attack, afloat);
-        }
         let spec = &self.rules.units[defender.kind];
         let own = if spec.anti_air_strength > 0.0 {
             self.anti_air_defense(defender, target)
@@ -264,18 +260,16 @@ impl Game {
         owner: usize,
         from_the_center: bool,
     ) -> f64 {
-        self.struck_afloat(unit).unwrap_or_else(|| {
-            let base = self.unit_strength(unit, true)
-                + self.ranged_defense_bonus(unit, from_the_center)
-                + self.vs_bonus(unit, owner)
-                + self.matchup_bonus_against_player(unit.owner, owner)
-                + self.gdr_siege_bonus(unit)
-                + self.turkish_bombard_strength(unit)
-                + self.ability_facing_district(unit)
-                + self.shells_strength(unit)
-                - self.enemy_beside_penalty(unit);
-            strength_in_a_blow(base, unit.hp) + self.tile_defense_bonus(unit.pos)
-        })
+        let base = self.unit_strength(unit, true)
+            + self.ranged_defense_bonus(unit, from_the_center)
+            + self.vs_bonus(unit, owner)
+            + self.matchup_bonus_against_player(unit.owner, owner)
+            + self.gdr_siege_bonus(unit)
+            + self.turkish_bombard_strength(unit)
+            + self.ability_facing_district(unit)
+            + self.shells_strength(unit)
+            - self.enemy_beside_penalty(unit);
+        strength_in_a_blow(base, unit.hp) + self.tile_defense_bonus(unit.pos)
     }
 
     /// `SHELLS_BONUS_VS_DISTRICTS`. The other promotions with this effect are
@@ -1026,7 +1020,11 @@ impl Game {
             self.record_war_unit_participation(&attacker, d.owner);
             self.record_war_unit_participation(&d, attacker.owner);
             let dmg_out = damage(att, ds, &self.rules.parameters, &mut self.rng);
-            let dmg_in = damage(ds, att, &self.rules.parameters, &mut self.rng);
+            let dmg_in = if self.strikes_back(&d) {
+                damage(ds, att, &self.rules.parameters, &mut self.rng)
+            } else {
+                0
+            };
             let (dmg_out, dmg_in) = settle_melee(dmg_out, d.hp, dmg_in, attacker.hp);
             self.apply_unit_damage(uid, did, dmg_out);
             self.apply_unit_damage(did, uid, dmg_in);

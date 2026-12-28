@@ -4910,9 +4910,213 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 	local parked = 0;
 	local tries = {};
 	local submitted = cfg.CivvisDecides and mayDeferSubmittedHead and {} or nil;
+	local unstackedIds = {};
+	local stackState = nil;
+	-- Civ VI refuses SKIP_TURN / FORTIFY / ALERT / SLEEP when two owned units
+	-- share a tile in the same stacking layer (for instance newly recruited
+	-- Great People piled on the capital or a trained defender stacked on the
+	-- garrison), leaving ENDTURN_BLOCKING_UNITS stuck until a forced end turn.
+	-- Only after `orderIdle` fails does this step one stacked unit onto a safe
+	-- adjacent plot in the same pass, never touching unstacked units or walking
+	-- civilians into visible capture range.
+	local function stackLayer(unit)
+		local utype = try(function() return unit:GetUnitType(); end, nil);
+		local info = utype ~= nil and type(GameInfo) == "table"
+			and type(GameInfo.Units) == "table" and GameInfo.Units[utype] or nil;
+		local class = info ~= nil and info.FormationClass or nil;
+		if class == nil or class == "FORMATION_CLASS_AIR" then return nil; end
+		if info.UnitType == "UNIT_TRADER" or info.UnitType == "UNIT_SPY" then return nil; end
+		if class == "FORMATION_CLASS_CIVILIAN"
+				and type(tonumber) == "function"
+				and (tonumber(info.ReligiousStrength) or 0) > 0 then
+			return "religious";
+		end
+		return class;
+	end
+	local function initStackState()
+		if stackState ~= nil then return stackState; end
+		local pid = try(function() return player:GetID(); end, nil);
+		local slotCounts, plotCounts, nonSettlerMovers = {}, {}, {};
+		eachUnit(player, function(other)
+			local ox = try(function() return other:GetX(); end, -1);
+			local oy = try(function() return other:GetY(); end, -1);
+			if type(ox) ~= "number" or type(oy) ~= "number" or ox < 0 or oy < 0 then return; end
+			local pkey = ox .. ":" .. oy;
+			plotCounts[pkey] = (plotCounts[pkey] or 0) + 1;
+			local layer = stackLayer(other);
+			if layer == nil then return; end
+			local skey = pkey .. ":" .. layer;
+			slotCounts[skey] = (slotCounts[skey] or 0) + 1;
+			if layer == "FORMATION_CLASS_CIVILIAN" then
+				local utype = try(function() return other:GetUnitType(); end, nil);
+				local info = utype ~= nil and GameInfo.Units[utype] or nil;
+				local moves = try(function() return other:GetMovesRemaining(); end, 0) or 0;
+				if (info == nil or info.UnitType ~= "UNIT_SETTLER") and moves > 0 then
+					nonSettlerMovers[pkey] = (nonSettlerMovers[pkey] or 0) + 1;
+				end
+			end
+		end);
+		local hostiles = {};
+		if pid ~= nil and type(PlayerManager) == "table"
+				and type(PlayerManager.GetAliveIDs) == "function"
+				and type(Players) == "table" then
+			local diplo = try(function() return player:GetDiplomacy(); end, nil);
+			for _, otherId in ipairs(try(function() return PlayerManager.GetAliveIDs(); end, {}) or {}) do
+				if otherId ~= pid then
+					local other = Players[otherId];
+					local hostile = other ~= nil and (
+						try(function() return other:IsBarbarian(); end, false) == true
+						or try(function() return other:IsFreeCities(); end, false) == true
+						or (diplo ~= nil and try(function() return diplo:IsAtWarWith(otherId); end, false) == true)
+					);
+					if hostile then
+						eachUnit(other, function(ou)
+							local ox = try(function() return ou:GetX(); end, -1);
+							local oy = try(function() return ou:GetY(); end, -1);
+							if type(ox) ~= "number" or type(oy) ~= "number" or ox < 0 or oy < 0 then return; end
+							local vis = (type(CivvisUnitVisible) == "function" and CivvisUnitVisible(pid, ou) == true)
+								or try(function()
+									return PlayersVisibility ~= nil and PlayersVisibility[pid] ~= nil
+										and PlayersVisibility[pid]:IsVisible(ox, oy) == true;
+								end, false) == true;
+							if not vis then return; end
+							local outype = try(function() return ou:GetUnitType(); end, nil);
+							local oinfo = outype ~= nil and GameInfo.Units[outype] or nil;
+							local combat = (oinfo ~= nil and ((tonumber(oinfo.Combat) or 0) > 0
+								or (tonumber(oinfo.RangedCombat) or 0) > 0
+								or oinfo.UnitType == "UNIT_SCOUT"))
+								or (try(function() return ou:GetCombat(); end, 0) or 0) > 0;
+							local relig = oinfo ~= nil and (tonumber(oinfo.ReligiousStrength) or 0) > 0;
+							hostiles[#hostiles + 1] = { x = ox, y = oy, combat = combat, relig = relig };
+						end);
+					end
+				end
+			end
+		end
+		stackState = {
+			pid = pid, slotCounts = slotCounts, plotCounts = plotCounts,
+			nonSettlerMovers = nonSettlerMovers, hostiles = hostiles,
+		};
+		return stackState;
+	end
+	local function unstackUnit(unit, id)
+		if not cfg.CivvisDecides
+				or type(operate) ~= "function"
+				or type(Map) ~= "table"
+				or type(Map.GetAdjacentPlot) ~= "function"
+				or type(OP) ~= "table"
+				or OP["UNITOPERATION_MOVE_TO"] == nil
+				or type(UnitOperationTypes) ~= "table"
+				or UnitOperationTypes.PARAM_X == nil
+				or UnitOperationTypes.PARAM_Y == nil then
+			return false;
+		end
+		if type(id) == "number" and unstackedIds[id] then return false; end
+		local moves = try(function() return unit:GetMovesRemaining(); end, 0) or 0;
+		if moves <= 0 then return false; end
+		local layer = stackLayer(unit);
+		if layer == nil then return false; end
+		local ux = try(function() return unit:GetX(); end, -1);
+		local uy = try(function() return unit:GetY(); end, -1);
+		if type(ux) ~= "number" or type(uy) ~= "number" or ux < 0 or uy < 0 then return false; end
+		local st = initStackState();
+		local pkey = ux .. ":" .. uy;
+		local hereKey = pkey .. ":" .. layer;
+		if (st.slotCounts[hereKey] or 0) <= 1 then return false; end
+		local utype = try(function() return unit:GetUnitType(); end, nil);
+		local info = utype ~= nil and GameInfo.Units[utype] or nil;
+		local isSettler = info ~= nil and info.UnitType == "UNIT_SETTLER";
+		-- Keep a Settler on its plot when another movable civilian (such as a
+		-- Great Person or Builder) can step off the stack instead.
+		if isSettler and (st.nonSettlerMovers[pkey] or 0) > 0 then return false; end
+		local isCivilian = layer == "FORMATION_CLASS_CIVILIAN" or layer == "religious";
+		local candidates = {};
+		for dir = 0, 5 do
+			local adj = try(function() return Map.GetAdjacentPlot(ux, uy, dir); end, nil);
+			if adj ~= nil then
+				local nx = try(function() return adj:GetX(); end, -1);
+				local ny = try(function() return adj:GetY(); end, -1);
+				local impassable = try(function() return adj:IsImpassable(); end, true);
+				local water = try(function() return adj:IsWater(); end, false);
+				local cityPlot = try(function() return adj:IsCity(); end, false);
+				local owner = try(function() return adj:GetOwner(); end, -2);
+				local domainOk;
+				if layer == "FORMATION_CLASS_NAVAL" then
+					domainOk = water or cityPlot;
+				else
+					domainOk = not water;
+				end
+				local ownerOk = owner == -1 or (st.pid ~= nil and owner == st.pid);
+				local nkey = nx .. ":" .. ny;
+				local nskey = nkey .. ":" .. layer;
+				if type(nx) == "number" and type(ny) == "number" and nx >= 0 and ny >= 0
+						and not impassable and domainOk and ownerOk
+						and (st.slotCounts[nskey] or 0) == 0 then
+					local safe, minDist = true, 10;
+					for _, h in ipairs(st.hostiles) do
+						local d = type(plotDistance) == "function" and plotDistance(nx, ny, h.x, h.y)
+							or try(function() return Map.GetPlotDistance(nx, ny, h.x, h.y); end, 0);
+						if d <= 0 then safe = false; break; end
+						if isCivilian and h.combat then
+							local guardDist = isSettler and 4 or 3;
+							if d <= guardDist then safe = false; break; end
+						end
+						if layer == "religious" and h.relig and d <= 2 then
+							safe = false; break;
+						end
+						if d < minDist then minDist = d; end
+					end
+					if safe then
+						local score = (st.pid ~= nil and owner == st.pid and 100 or 0)
+							+ ((st.plotCounts[nkey] or 0) == 0 and 50 or 0)
+							+ minDist * 4;
+						candidates[#candidates + 1] = { x = nx, y = ny, nkey = nkey, nskey = nskey, score = score };
+					end
+				end
+			end
+		end
+		-- Try the safest, emptiest own-territory neighbor first.
+		for _ = 1, #candidates do
+			local bestIdx, bestScore = nil, nil;
+			for i = 1, #candidates do
+				local c = candidates[i];
+				if c ~= nil and (bestScore == nil or c.score > bestScore) then
+					bestIdx, bestScore = i, c.score;
+				end
+			end
+			if bestIdx == nil then break; end
+			local c = candidates[bestIdx];
+			candidates[bestIdx] = nil;
+			local params = {};
+			params[UnitOperationTypes.PARAM_X] = c.x;
+			params[UnitOperationTypes.PARAM_Y] = c.y;
+			if operate(unit, OP["UNITOPERATION_MOVE_TO"], params) then
+				st.slotCounts[hereKey] = st.slotCounts[hereKey] - 1;
+				st.slotCounts[c.nskey] = 1;
+				st.plotCounts[c.nkey] = (st.plotCounts[c.nkey] or 0) + 1;
+				if not isSettler and layer == "FORMATION_CLASS_CIVILIAN"
+						and (st.nonSettlerMovers[pkey] or 0) > 0 then
+					st.nonSettlerMovers[pkey] = st.nonSettlerMovers[pkey] - 1;
+				end
+				if type(id) == "number" and id >= 0 then unstackedIds[id] = true; end
+				if type(emit) == "function" then
+					emit("unstacked_unit", {
+						turn = turn, unit = id,
+						unit_kind = type(unitTypeName) == "function" and unitTypeName(unit) or nil,
+						from = { ux, uy }, to = { c.x, c.y }, layer = layer,
+					});
+				end
+				return true;
+			end
+		end
+		return false;
+	end
 	local function submitParking(unit, id)
 		if phaseClosed() then return; end
-		if orderIdle(unit) == nil then return; end
+		if type(id) == "number" and unstackedIds[id] then return; end
+		if orderIdle(unit) == nil then
+			if not unstackUnit(unit, id) then return; end
+		end
 		parked = parked + 1;
 		if submitted ~= nil and type(id) == "number" and id >= 0 then
 			submitted[id] = true;
