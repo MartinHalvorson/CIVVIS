@@ -203,6 +203,11 @@ static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new()
 /// chairs and field seats keep every one. Without the flag nothing changes.
 static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
+/// `--seat-genes TAG,...`: genes the measured seats play over their genome, and
+/// the rival chairs do not. `--live-genome` cannot ask that: a `random` chair
+/// plays the measured seats' own list, so both sides get what it adds.
+static SEAT_GENES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
 /// ⭐ `--no-host-join` (2026-12-15): the probe escape from the live host's
 /// World Congress join (`Game::congress_host_joiners`). Without the flag the
 /// measured seats of a game with rival chairs join as [`host_joiners`] says;

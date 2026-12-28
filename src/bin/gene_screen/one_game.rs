@@ -339,6 +339,14 @@ impl<'a> Table<'a> {
             return self.rival(index, offset);
         }
         let mut ai = seat_with_genome(self.genes, &self.genomes[index]);
+        for gene in SEAT_GENES
+            .get()
+            .into_iter()
+            .flatten()
+            .filter_map(|tag| civvis::ai::gene(tag))
+        {
+            (gene.enable)(&mut ai);
+        }
         if let Some(&keep) = HOST_ONLY_KEEP.get() {
             *host_only_off = withhold_host_only(keep, self.seed, index, &mut ai);
         }
