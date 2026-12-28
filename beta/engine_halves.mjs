@@ -190,34 +190,42 @@ function inside(reader) {
 
 // ------------------------------------------------------------------ counting
 
-/// The engine with a note taken at the start of every function: a byte each,
-/// from the address its exported variable holds, set when the function is
-/// entered. It plays what the engine plays.
+/// Keep one bit per function in the counting module's own globals.
+/// In particular, the engine must see its usual memory size and get
+/// the same addresses when it asks for space.
 export function noting(engine) {
   const { bytes, all, bodies, globals } = engine;
   const code = [leb(bodies.length)];
   bodies.forEach(({ start, end }, which) => {
     const begins = inside(new Reader(bytes, start)).at;
-    const note = [0x23, ...leb(globals.length), 0x41, 1, 0x3a, 0, ...leb(which)];
+    const word = leb(globals.length + (which >> 5));
+    // global.set(word, i32.or(global.get(word), mask))
+    const note = [0x23, ...word, 0x41, ...signed(1 << (which & 31)), 0x72, 0x24, ...word];
     code.push(leb(end - start + note.length), bytes.subarray(start, begins), note, bytes.subarray(begins, end));
   });
+  const words = Math.ceil(bodies.length / 32);
   const longer = (found, entry) => {
     const old = new Reader(bytes, found.from), entries = old.number();
-    return section(found.id, [leb(entries + 1), bytes.subarray(old.at, found.end), entry]);
+    const extra = Array.from({ length: words }, (_, i) => entry(i));
+    return section(found.id, [leb(entries + words), bytes.subarray(old.at, found.end), ...extra]);
   };
   return joined([MAGIC, ...all.filter((found) => found.name !== HINTS).map((found) =>
-    found.id === GLOBALS ? longer(found, [0x7f, 1, 0x41, 0, 0x0b])
-      : found.id === EXPORTS ? longer(found, [...text(ENTERED), 3, ...leb(globals.length)])
+    found.id === GLOBALS ? longer(found, () => [0x7f, 1, 0x41, 0, 0x0b])
+      : found.id === EXPORTS ? longer(found, (i) => [...text(ENTERED + i), 3, ...leb(globals.length + i)])
         : found.id === CODE ? section(CODE, code) : bytes.subarray(found.start, found.end))]);
 }
 
-/// Room for the notes past all the engine has, before it is asked anything
-/// (tools/engine_hints.mjs, `placeCounters`, has why).
 export function placeNotes(wasm, count) {
-  const first = wasm.memory.grow(Math.ceil(count / 65536)) * 65536;
-  wasm[ENTERED].value = first;
-  return () => new Uint8Array(wasm.memory.buffer.slice(first, first + count));
+  return () => {
+    const flags = new Uint8Array(count);
+    for (let i = 0; i < count; i += 32) {
+      const word = wasm[ENTERED + (i >> 5)].value;
+      for (let j = 0; j < 32 && i + j < count; j++) flags[i + j] = (word >>> j) & 1;
+    }
+    return flags;
+  };
 }
+
 
 // ----------------------------------------------------------------- splitting
 
