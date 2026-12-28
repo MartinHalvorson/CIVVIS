@@ -907,7 +907,12 @@ impl AdvancedAi {
     }
 
     /// Each city committing a Bomber removes that vacancy for the next city.
-    fn air_surge_production(&self, g: &Game, pid: usize, plan: &AirSurge) -> AirSurgeProduction {
+    fn air_surge_production_counts(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &AirSurge,
+    ) -> AirSurgeProduction {
         let field = Self::air_surge_field(g, pid);
         let mut status = AirSurgeProduction {
             bomber_goal: self.air_wing_bomber_goal(g, pid),
@@ -953,7 +958,7 @@ impl AdvancedAi {
     }
 
     pub(crate) fn air_surge_status(&self, g: &Game, pid: usize, plan: &AirSurge) -> AirSurgeStatus {
-        let counts = self.air_surge_production(g, pid, plan);
+        let counts = self.air_surge_production_counts(g, pid, plan);
         let wing_in_range = Self::air_surge_in_range(g, pid, plan.objective_pos);
         let metal_grab = self.air_surge_metal_grab(g, pid, plan);
         let denial_elsewhere = self
@@ -995,7 +1000,7 @@ impl AdvancedAi {
             .map(|(rival, _)| rival)
     }
 
-    /// `air_surge_production` through the scoring batch's frame: the batch's
+    /// `air_surge_production_counts` through the scoring batch's frame: the batch's
     /// first answer when one is open, a fresh derivation otherwise. See
     /// `AdvancedAi::air_surge_status_frame`.
     fn air_surge_production_framed(
@@ -1007,7 +1012,7 @@ impl AdvancedAi {
         if let Some(Some(status)) = self.air_surge_status_frame.borrow().as_ref() {
             return *status;
         }
-        let status = self.air_surge_production(g, pid, plan);
+        let status = self.air_surge_production_counts(g, pid, plan);
         if let Some(frame) = self.air_surge_status_frame.borrow_mut().as_mut() {
             *frame = Some(status);
         }
@@ -2343,7 +2348,7 @@ impl AdvancedAi {
                     // until the launch wing is committed; never subsidize a
                     // third field or a fresh candidate in another city.
                     let launch_base = status.aerodromes_committed <= 2
-                        && status.metal_ready
+                        && status.metal_ready()
                         && status.bombers_committed < AIR_SURGE_LAUNCH_BOMBERS;
                     if status.aerodromes_committed == 1 || launch_base {
                         return Some(AIR_SURGE_AERODROME_VALUE - turns * 8.0);
