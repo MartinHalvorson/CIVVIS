@@ -6761,10 +6761,14 @@ fn bbg_governor_promotions_and_league_trade_switches_translate_cleanly() {
     );
 
     // Gold/strategic/favor trade orders are suppressed when forbidden by lobby switches.
-    let mut offer = civvis::game::DealItems::default();
-    let mut request = civvis::game::DealItems::default();
-    offer.open_borders = true;
-    request.gold = 30.0;
+    let offer = civvis::game::DealItems {
+        open_borders: true,
+        ..Default::default()
+    };
+    let request = civvis::game::DealItems {
+        gold: 30.0,
+        ..Default::default()
+    };
     assert!(
         translate(
             &Action::Trade {
@@ -6781,8 +6785,10 @@ fn bbg_governor_promotions_and_league_trade_switches_translate_cleanly() {
     state.seat.no_trading_gold = None;
     let mut strat_offer = civvis::game::DealItems::default();
     strat_offer.resources.insert("iron".into(), 10);
-    let mut strat_req = civvis::game::DealItems::default();
-    strat_req.gold = 40.0;
+    let strat_req = civvis::game::DealItems {
+        gold: 40.0,
+        ..Default::default()
+    };
     assert!(
         translate(
             &Action::Trade {
