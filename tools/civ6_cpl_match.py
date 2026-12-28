@@ -128,6 +128,7 @@ def observer(control: Path, settings: dict, *, runner: str | None = None) -> Non
     review = script.with_name("cpl_remap.lua").read_text()
     review += "\n" + script.with_name("cpl_conduct.lua").read_text()
     review += "\n" + script.with_name("cpl_board.lua").read_text()
+    review += "\n" + script.with_name("cpl_worked.lua").read_text()
     (control / "CplMatch.lua").write_text("local config = " + install.lua_value(watch) + "\n" + review + "\n"
                                          + script.read_text())
     path = control / "CivvisControl.modinfo"
