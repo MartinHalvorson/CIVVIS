@@ -95,6 +95,66 @@ impl CombatForecast {
 }
 
 impl Game {
+    /// Unrounded centre for planners that scale a blow before rounding.
+    #[inline]
+    pub(crate) fn combat_centre(&self, att: f64, def: f64) -> f64 {
+        if self.base_ruleset.uses_bbg() {
+            self.rules.parameters.blow_mean() * blow_scale(att, def)
+        } else {
+            blow_centre(att, def)
+        }
+    }
+
+    /// Project the die without drawing it. The league's one face is certain
+    /// down to the last hit point, including the resolver's rounding. Leave
+    /// ordinary plans at their continuous centre between the twelve faces.
+    #[inline]
+    pub(crate) fn planned_blow(&self, att: f64, def: f64) -> f64 {
+        let centre = self.combat_centre(att, def);
+        if self.base_ruleset.uses_bbg() && self.rules.parameters.blow_faces() == 1 {
+            centre.round()
+        } else {
+            centre
+        }
+    }
+
+    #[inline]
+    pub(crate) fn expected_damage(&self, att: f64, def: f64) -> f64 {
+        self.planned_blow(att, def).clamp(1.0, 100.0)
+    }
+
+    /// The league's certain blow can take a whole city. Ordinary heuristics
+    /// keep their historical 100 HP cap.
+    #[inline]
+    pub(crate) fn expected_city_damage(&self, att: f64, def: f64) -> f64 {
+        if self.base_ruleset.uses_bbg() {
+            self.planned_blow(att, def)
+                .clamp(1.0, f64::from(CITY_BLOW_CAP))
+        } else {
+            expected_damage(att, def)
+        }
+    }
+
+    #[inline]
+    pub(crate) fn combat_roll_max(&self) -> f64 {
+        if self.base_ruleset.uses_bbg() {
+            let p = &self.rules.parameters;
+            p.blow_high() / p.blow_mean()
+        } else {
+            BLOW_HIGH_SHARE
+        }
+    }
+
+    #[inline]
+    pub(crate) fn combat_roll_min(&self) -> f64 {
+        if self.base_ruleset.uses_bbg() {
+            let p = &self.rules.parameters;
+            p.blow_low() / p.blow_mean()
+        } else {
+            BLOW_LOW_SHARE
+        }
+    }
+
     /// [`expected_damage`] with the die of this game's own rules, for a blow
     /// that takes `cap` at most.
     fn mean_damage(&self, att: f64, def: f64, cap: i32) -> f64 {

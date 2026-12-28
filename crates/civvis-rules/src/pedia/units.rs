@@ -508,6 +508,14 @@ pub(super) fn unit_facts(rules: &Rules, id: &str, spec: &UnitSpec) -> Facts {
     for place in spec.requires_building.iter().chain(&spec.requires_district) {
         say("Requires", format!("{} in the city", title(place)));
     }
+    if !spec.requires_any_buildings.is_empty() {
+        let choices = spec
+            .requires_any_buildings
+            .iter()
+            .map(|place| title(place))
+            .collect::<Vec<_>>();
+        say("Requires", format!("{} in the city", choices.join(" or ")));
+    }
     // The dig, the concert and the park have sentences of their own.
     let builds: Vec<String> = spec
         .builds

@@ -640,6 +640,10 @@ struct CityGovernorYieldEffects {
     gold_per_pop: f64,
     specialty_district_faith: f64,
     power_plant_production: f64,
+    // The two new titles apply to different sets of local buildings. Cache
+    // their presence so ordinary cities pay no extra building lookups.
+    campus_buildings: bool,
+    industry_buildings: bool,
     renewable_gold: f64,
     science_pct: f64,
     culture_pct: f64,
@@ -654,6 +658,8 @@ impl CityGovernorYieldEffects {
         self.gold_per_pop += other.gold_per_pop;
         self.specialty_district_faith += other.specialty_district_faith;
         self.power_plant_production += other.power_plant_production;
+        self.campus_buildings |= other.campus_buildings;
+        self.industry_buildings |= other.industry_buildings;
         self.renewable_gold += other.renewable_gold;
         self.science_pct += other.science_pct;
         self.culture_pct += other.culture_pct;
@@ -677,6 +683,13 @@ impl CityGovernorYieldEffects {
                 out.specialty_district_faith += value;
             } else if key == names.power_plant_production {
                 out.power_plant_production += value;
+            } else if matches!(
+                key.as_str(),
+                "library_science" | "university_science" | "research_lab_science"
+            ) {
+                out.campus_buildings = true;
+            } else if matches!(key.as_str(), "workshop_production" | "factory_production") {
+                out.industry_buildings = true;
             } else if key == names.renewable_gold {
                 out.renewable_gold += value;
             } else if key == names.science_pct {
@@ -696,6 +709,8 @@ impl CityGovernorYieldEffects {
             || self.gold_per_pop != 0.0
             || self.specialty_district_faith != 0.0
             || self.power_plant_production != 0.0
+            || self.campus_buildings
+            || self.industry_buildings
             || self.renewable_gold != 0.0
             || self.science_pct != 0.0
             || self.culture_pct != 0.0
@@ -2952,12 +2967,25 @@ impl Game {
                     .count() as f64;
                 yields.culture +=
                     adjacent * self.tree_effect(pid, crate::name!("great_wall_culture_adjacency"));
-                yields.gold += adjacent
-                    * self.rules.improvements["great_wall"]
-                        .effects
-                        .get("adjacent_great_wall_gold")
-                        .copied()
-                        .unwrap_or(0.0);
+                if !self.base_ruleset.uses_bbg()
+                    || self.players[pid].techs.contains(&crate::name!("masonry"))
+                {
+                    yields.gold += adjacent
+                        * self.rules.improvements["great_wall"]
+                            .effects
+                            .get("adjacent_great_wall_gold")
+                            .copied()
+                            .unwrap_or(0.0);
+                }
+                // Qin's two additional plot modifiers each test for any
+                // adjacent wall. Two neighbors still qualify only once.
+                if adjacent > 0.0
+                    && self.base_ruleset.uses_bbg()
+                    && self.led_by_the_first_emperor(pid)
+                {
+                    yields.gold += 1.0;
+                    yields.faith += 1.0;
+                }
             }
             ImpYieldKind::Chateau => {
                 let effects = &self.rules.improvements["chateau"].effects;
@@ -4664,7 +4692,11 @@ impl Game {
     #[inline(never)]
     fn add_city_wonders_non_regional_yields(&self, city: &City, ys: &mut Yields) {
         let tables = worked_yield_tables(&self.rules);
+        let qin = self.base_ruleset.uses_bbg() && self.led_by_the_first_emperor(city.owner);
         for (&wonder, _) in city.working_wonders() {
+            if qin {
+                ys.food += 1.0;
+            }
             if let Some(wy) = tables.wonder_non_regional_yield(wonder) {
                 ys.add(wy);
             } else if (wonder.id() as usize) >= tables.wonder_non_regional_slot.len() {
@@ -5287,6 +5319,30 @@ impl Game {
             ys.faith += specialty_faith * self.working_specialty_districts(city) as f64;
         }
         let power_plant_prod = gov.power_plant_production;
+        let local = |building, effect: Name| {
+            if self.city_has_active_building_family(city, building) {
+                self.governor_effect(city.owner, city.id, effect)
+            } else {
+                0.0
+            }
+        };
+        if gov.campus_buildings {
+            ys.science += local(crate::name!("library"), crate::name!("library_science"))
+                + local(
+                    crate::name!("university"),
+                    crate::name!("university_science"),
+                )
+                + local(
+                    crate::name!("research_lab"),
+                    crate::name!("research_lab_science"),
+                );
+        }
+        if gov.industry_buildings {
+            ys.production += local(
+                crate::name!("workshop"),
+                crate::name!("workshop_production"),
+            ) + local(names.factory, crate::name!("factory_production"));
+        }
         if power_plant_prod != 0.0 {
             let coal_pp = names.coal_power_plant;
             let oil_pp = names.oil_power_plant;
@@ -5814,6 +5870,8 @@ impl Game {
             ys.gold += gov.gold_per_pop * city.pop as f64;
             if gov.specialty_district_faith != 0.0
                 || gov.power_plant_production != 0.0
+                || gov.campus_buildings
+                || gov.industry_buildings
                 || gov.renewable_gold != 0.0
             {
                 self.add_governor_special_city_yields(city, gov, names, &mut ys);

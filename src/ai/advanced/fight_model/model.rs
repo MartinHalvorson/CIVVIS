@@ -46,6 +46,7 @@ pub struct Unit {
     pub fort: u8,
     pub flags: u8,
     pub range: u8,
+    pub adjacent_shot: f32,
     pub class: u8,
     pub acted: bool,
 }
@@ -452,10 +453,18 @@ impl<'b> Sim<'b> {
 
     /// `ranged_strike_strengths`, read from the model.
     pub fn ranged_strengths(&self, i: usize, j: usize) -> (f32, f32) {
+        self.ranged_strengths_from(i, j, self.s.units[i].tile)
+    }
+
+    fn ranged_strengths_from(&self, i: usize, j: usize, stand: u16) -> (f32, f32) {
         let (a, d) = (self.s.units[i], self.s.units[j]);
         let n = self.b.n;
+        let mut attack = self.b.ranged_att[i * n + j];
+        if a.adjacent_shot != 0.0 && self.b.d(stand, d.tile) == 1 {
+            attack += a.adjacent_shot;
+        }
         (
-            effective_strength(self.b.ranged_att[i * n + j], a.hp as i32),
+            effective_strength(attack, a.hp as i32),
             effective_strength(
                 self.b.ranged_def[i * n + j]
                     + self.b.combat.fortification(d.fort)
@@ -1264,7 +1273,8 @@ impl<'b> Sim<'b> {
                     // false), so price the blow before flooding or scanning
                     // `self.reach` for a firing stand.
                     let mut pre_v: Option<f32> = None;
-                    if best.is_some() {
+                    // A Tiger moving to fire needs the actual stand first.
+                    if best.is_some() && (in_range || me.adjacent_shot == 0.0) {
                         let (att, def) = self.ranged_strengths(i, j);
                         let dealt = self.b.combat.mean_damage(att, def);
                         let v = self.blow_value(i, dealt, 0.0, other.hp, other.value);
@@ -1306,7 +1316,7 @@ impl<'b> Sim<'b> {
                     };
                     contact = true;
                     let v = pre_v.unwrap_or_else(|| {
-                        let (att, def) = self.ranged_strengths(i, j);
+                        let (att, def) = self.ranged_strengths_from(i, j, stand);
                         let dealt = self.b.combat.mean_damage(att, def);
                         self.blow_value(i, dealt, 0.0, other.hp, other.value)
                     });
