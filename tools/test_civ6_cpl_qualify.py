@@ -1,0 +1,97 @@
+"""Qualification fails when an input or an entire layer of tests is missing."""
+
+import contextlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_cpl_qualify as q  # noqa: E402
+
+
+class Qualification(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_ci_executes_both_lua_globs_and_local_discovery_is_not_empty(self):
+        workflow = (q.ROOT / ".github/workflows/tests.yml").read_text()
+        self.assertIn("tests=(tools/civ6_control/mod/*_test.lua)", workflow)
+        self.assertIn("premier=(tools/civ6_control/cpl_*_test.lua)", workflow)
+        self.assertIn('tests+=("${premier[@]}")', workflow)
+        self.assertIn('python3 tools/run_mod_tests.py "${tests[@]}"', workflow)
+        self.assertIn("test_civ6_cpl_qualify", q.test_modules(q.TOOLS))
+        with self.assertRaisesRegex(ValueError, "missing Premier test modules"):
+            q.test_modules(self.root)
+        with self.assertRaisesRegex(ValueError, "missing Premier Lua fixtures"):
+            q.run_lua(self.root)
+
+    def test_missing_modules_skips_and_empty_suites_cannot_qualify(self):
+        def skipped():
+            raise unittest.SkipTest("no host")
+
+        for cases in ([], [unittest.FunctionTestCase(skipped)]):
+            with (patch.object(unittest.defaultTestLoader, "loadTestsFromName",
+                               return_value=unittest.TestSuite(cases)),
+                  contextlib.redirect_stderr(io.StringIO()), self.assertRaises(ValueError)):
+                q.run_tests(["fixture"])
+
+    def test_mismatched_inputs_or_technical_holds_fail_before_cli_launch(self):
+        stack = {"mods": {"mp": 1}, "presets": {"premier": {}}}
+        rules = {"gold_policy": "immediate"}
+        for change in ({"mods": {}}, {"presets": {}}, {"database": {}}):
+            data = {"inputs": {**stack, "database": rules, **change}}
+            (self.root / "match.json").write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "differ"):
+                q.check_opening(self.root, stack, rules)
+        data = {"inputs": {**stack, "database": rules}, "errors": [], "technical_review": ["remap"]}
+        (self.root / "match.json").write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "technical"):
+            q.check_opening(self.root, stack, rules)
+
+    def test_changed_opponent_fails_before_cli_launch(self):
+        stack = {"mods": {}, "presets": {}}
+        data = {"inputs": {**stack, "database": {}, "rhai": {**q.rival(), "digest": "0" * 64}},
+                "errors": [], "technical_review": []}
+        (self.root / "match.json").write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "opponent release"):
+            q.check_opening(self.root, stack, {})
+
+    def test_imported_position_includes_seats_and_not_just_the_board_hash(self):
+        grid = dict(map="pangaea", teams=list(q.match.TEAMS), map_seed=7, leaders=list(range(8)),
+                    starts=[[i, 2] for i in range(8)], minors=list(range(12)), board="a")
+        file = self.root / q.cpl_board.FILE
+        file.write_text(json.dumps(grid))
+        reply = dict(map="pangaea", teams=grid["teams"], seed=7, draft={"seats": grid["leaders"]},
+                     starts=dict(city_states=12, settlers=[[i - 1, 2] for i in range(8)]),
+                     opening=dict(sha256=q.cpl_records.digest(file), board="a"), cheat_levels={"a": 0})
+        for change in ({}, {"seed": 1}, {"draft": {"seats": grid["leaders"][::-1]}},
+                       {"cheat_levels": {"a": 3}}, {"games": []}):
+            result = subprocess.CompletedProcess([], 0, json.dumps({**reply, **change}))
+            with patch.object(q.subprocess, "run", return_value=result):
+                if change:
+                    with self.assertRaisesRegex(ValueError, "opening differ"):
+                        q.inspect_start(Path("simulator"), self.root)
+                else:
+                    q.inspect_start(Path("simulator"), self.root)
+
+    def test_two_copies_of_one_map_cannot_cover_the_rotation(self):
+        db = self.root / "DebugGameplay.sqlite"
+        cli = self.root / "cli"
+        for file in (db, cli, db.with_name("DebugConfiguration.sqlite")):
+            file.write_bytes(b"fixture")
+        with (patch.object(q.cpl, "checked", return_value={}), patch.object(q.match, "database", return_value={}),
+              patch.object(q.match.rival_mods, "problem", return_value=None),
+              patch.object(q, "check_opening", return_value={"map": "pangaea"}),
+              self.assertRaisesRegex(ValueError, "missing Premier maps")):
+            q.qualify(db, cli, [self.root] * len(q.cpl_draft.MAPS), True)
+
+
+if __name__ == "__main__":
+    unittest.main()

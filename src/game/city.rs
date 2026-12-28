@@ -147,6 +147,8 @@ fn cs_bonus_bit_for_civ(civ: &str) -> u16 {
         (8, b'A') if civ == "Auckland" => CS_BONUS_AUCKLAND,
         (6, b'G') if civ == "Geneva" => CS_BONUS_GENEVA,
         (6, b'T') if civ == "Taruga" => CS_BONUS_TARUGA,
+        (9, b'M') if civ == "Mogadishu" => CS_BONUS_MOGADISHU,
+        (9, b'J') if civ == "Jerusalem" => CS_BONUS_JERUSALEM,
         _ => 0,
     }
 }
@@ -488,6 +490,8 @@ enum ImpYieldKind {
     TerraceFarm,
     Conuco,
     HuntersHouse,
+    Chemamull,
+    GeothermalPlant,
 }
 
 impl ImpYieldKind {
@@ -531,6 +535,8 @@ impl ImpYieldKind {
             "terrace_farm" => Self::TerraceFarm,
             "conuco" => Self::Conuco,
             "hunters_house" => Self::HuntersHouse,
+            "chemamull" => Self::Chemamull,
+            "geothermal_plant" => Self::GeothermalPlant,
             _ => Self::Other,
         }
     }
@@ -634,6 +640,10 @@ struct CityGovernorYieldEffects {
     gold_per_pop: f64,
     specialty_district_faith: f64,
     power_plant_production: f64,
+    // The two new titles apply to different sets of local buildings. Cache
+    // their presence so ordinary cities pay no extra building lookups.
+    campus_buildings: bool,
+    industry_buildings: bool,
     renewable_gold: f64,
     science_pct: f64,
     culture_pct: f64,
@@ -648,6 +658,8 @@ impl CityGovernorYieldEffects {
         self.gold_per_pop += other.gold_per_pop;
         self.specialty_district_faith += other.specialty_district_faith;
         self.power_plant_production += other.power_plant_production;
+        self.campus_buildings |= other.campus_buildings;
+        self.industry_buildings |= other.industry_buildings;
         self.renewable_gold += other.renewable_gold;
         self.science_pct += other.science_pct;
         self.culture_pct += other.culture_pct;
@@ -671,6 +683,13 @@ impl CityGovernorYieldEffects {
                 out.specialty_district_faith += value;
             } else if key == names.power_plant_production {
                 out.power_plant_production += value;
+            } else if matches!(
+                key.as_str(),
+                "library_science" | "university_science" | "research_lab_science"
+            ) {
+                out.campus_buildings = true;
+            } else if matches!(key.as_str(), "workshop_production" | "factory_production") {
+                out.industry_buildings = true;
             } else if key == names.renewable_gold {
                 out.renewable_gold += value;
             } else if key == names.science_pct {
@@ -690,6 +709,8 @@ impl CityGovernorYieldEffects {
             || self.gold_per_pop != 0.0
             || self.specialty_district_faith != 0.0
             || self.power_plant_production != 0.0
+            || self.campus_buildings
+            || self.industry_buildings
             || self.renewable_gold != 0.0
             || self.science_pct != 0.0
             || self.culture_pct != 0.0
@@ -710,6 +731,8 @@ pub(in crate::game) const CS_BONUS_BOLOGNA: u16 = 1 << 10;
 pub(in crate::game) const CS_BONUS_AUCKLAND: u16 = 1 << 11;
 pub(in crate::game) const CS_BONUS_GENEVA: u16 = 1 << 12;
 pub(in crate::game) const CS_BONUS_TARUGA: u16 = 1 << 13;
+pub(in crate::game) const CS_BONUS_MOGADISHU: u16 = 1 << 15;
+pub(in crate::game) const CS_BONUS_JERUSALEM: u16 = 1 << 14;
 const CS_BONUS_ALL_CITY_YIELDS: u16 = CS_BONUS_NAN_MADOL
     | CS_BONUS_ANSHAN
     | CS_BONUS_KANDY
@@ -721,7 +744,9 @@ const CS_BONUS_ALL_CITY_YIELDS: u16 = CS_BONUS_NAN_MADOL
     | CS_BONUS_VENICE
     | CS_BONUS_AUCKLAND
     | CS_BONUS_GENEVA
-    | CS_BONUS_TARUGA;
+    | CS_BONUS_TARUGA
+    | CS_BONUS_JERUSALEM
+    | CS_BONUS_MOGADISHU;
 
 #[derive(Clone, Copy, Default)]
 struct CivCityYields {
@@ -1336,6 +1361,8 @@ impl WorkedYieldTables {
                 "Auckland" => CS_BONUS_AUCKLAND,
                 "Geneva" => CS_BONUS_GENEVA,
                 "Taruga" => CS_BONUS_TARUGA,
+                "Mogadishu" => CS_BONUS_MOGADISHU,
+                "Jerusalem" => CS_BONUS_JERUSALEM,
                 _ => 0,
             };
         }
@@ -2505,6 +2532,15 @@ impl Game {
         let plantation_name = names.plantation;
         let fishing_boats_name = names.fishing_boats;
         match imp_kind {
+            // Improvement_BonusYieldChanges in the league's tree_effects.
+            ImpYieldKind::Chemamull => {
+                yields.production += self.tree_effect(pid, crate::name!("chemamull_production"));
+            }
+            ImpYieldKind::GeothermalPlant => {
+                yields.production +=
+                    self.tree_effect(pid, crate::name!("geothermal_plant_production"));
+                yields.science += self.tree_effect(pid, crate::name!("geothermal_plant_science"));
+            }
             ImpYieldKind::Conuco => self.conuco_yields(pid, pos, tile, yields),
             ImpYieldKind::HuntersHouse => self.hunters_house_yields(pid, pos, tile, yields),
             ImpYieldKind::Seastead => {
@@ -2931,12 +2967,25 @@ impl Game {
                     .count() as f64;
                 yields.culture +=
                     adjacent * self.tree_effect(pid, crate::name!("great_wall_culture_adjacency"));
-                yields.gold += adjacent
-                    * self.rules.improvements["great_wall"]
-                        .effects
-                        .get("adjacent_great_wall_gold")
-                        .copied()
-                        .unwrap_or(0.0);
+                if !self.base_ruleset.uses_bbg()
+                    || self.players[pid].techs.contains(&crate::name!("masonry"))
+                {
+                    yields.gold += adjacent
+                        * self.rules.improvements["great_wall"]
+                            .effects
+                            .get("adjacent_great_wall_gold")
+                            .copied()
+                            .unwrap_or(0.0);
+                }
+                // Qin's two additional plot modifiers each test for any
+                // adjacent wall. Two neighbors still qualify only once.
+                if adjacent > 0.0
+                    && self.base_ruleset.uses_bbg()
+                    && self.led_by_the_first_emperor(pid)
+                {
+                    yields.gold += 1.0;
+                    yields.faith += 1.0;
+                }
             }
             ImpYieldKind::Chateau => {
                 let effects = &self.rules.improvements["chateau"].effects;
@@ -2956,10 +3005,16 @@ impl Game {
                 }
             }
             ImpYieldKind::GolfCourse => {
+                yields.gold += self.tree_effect(pid, crate::name!("golf_course_gold"));
+                yields.culture += self.tree_effect(pid, crate::name!("golf_course_culture"));
                 let effects = &self.rules.improvements["golf_course"].effects;
                 for neighbor in self.nbrs(pos) {
                     let adjacent = &self.map.tiles[&neighbor];
                     if self.city_at(neighbor).is_some() {
+                        yields.gold += effects
+                            .get("adjacent_city_center_gold")
+                            .copied()
+                            .unwrap_or(0.0);
                         yields.culture += effects
                             .get("adjacent_city_center_culture")
                             .copied()
@@ -3130,7 +3185,9 @@ impl Game {
                         .get("adjacent_campus_holy_site_science")
                         .copied()
                         .unwrap_or(0.0);
-                if self.players[pid]
+                if self.base_ruleset.uses_bbg() {
+                    yields.science += self.tree_effect(pid, crate::name!("mission_science"));
+                } else if self.players[pid]
                     .civics
                     .contains(&crate::name!("cultural_heritage"))
                 {
@@ -3253,7 +3310,9 @@ impl Game {
                 {
                     yields.faith += effects.get("faith_after_feudalism").copied().unwrap_or(0.0);
                 }
-                if self.players[pid]
+                if self.base_ruleset.uses_bbg() {
+                    yields.food += self.tree_effect(pid, crate::name!("stepwell_food"));
+                } else if self.players[pid]
                     .civics
                     .contains(&crate::name!("professional_sports"))
                 {
@@ -4633,7 +4692,11 @@ impl Game {
     #[inline(never)]
     fn add_city_wonders_non_regional_yields(&self, city: &City, ys: &mut Yields) {
         let tables = worked_yield_tables(&self.rules);
+        let qin = self.base_ruleset.uses_bbg() && self.led_by_the_first_emperor(city.owner);
         for (&wonder, _) in city.working_wonders() {
+            if qin {
+                ys.food += 1.0;
+            }
             if let Some(wy) = tables.wonder_non_regional_yield(wonder) {
                 ys.add(wy);
             } else if (wonder.id() as usize) >= tables.wonder_non_regional_slot.len() {
@@ -4665,7 +4728,14 @@ impl Game {
         }
         if let Some(works) = self.housed_great_works(city.owner).get(&cid) {
             let mut relic_faith: Option<f64> = None;
-            let anshan = (cs_mask & CS_BONUS_ANSHAN) != 0;
+            let anshan = (cs_mask & CS_BONUS_ANSHAN) != 0
+                && !(self.base_ruleset.uses_bbg()
+                    && matches!(
+                        self.observed_leader_types
+                            .get(&city.owner)
+                            .map(String::as_str),
+                        Some("LEADER_ELEANOR_ENGLAND" | "LEADER_ELEANOR_FRANCE")
+                    ));
             for (kind, count) in works {
                 let count = *count as f64;
                 match kind.as_str() {
@@ -4740,7 +4810,7 @@ impl Game {
             Some(mask) => mask,
             None => {
                 if self.player_can_have_cs_bonus(city.owner) {
-                    let mut wanted = CS_BONUS_NAN_MADOL;
+                    let mut wanted = CS_BONUS_NAN_MADOL | CS_BONUS_JERUSALEM;
                     if may_have_great_works {
                         wanted |= CS_BONUS_ANSHAN | CS_BONUS_KANDY;
                     }
@@ -4776,8 +4846,14 @@ impl Game {
         // "+2 from City Center" in Rome and "+2 from Wonder" in Mediolanum
         // beside the specialty districts the model already paid, two Culture
         // short in every coastal city for a hundred turns.
-        if (cs_mask & CS_BONUS_NAN_MADOL) != 0 {
+        if (cs_mask & CS_BONUS_NAN_MADOL) != 0 && !self.base_ruleset.uses_bbg() {
             self.add_nan_madol_coastal_culture(city, names, &mut ys);
+        }
+        if (cs_mask & CS_BONUS_JERUSALEM) != 0
+            && self.base_ruleset.uses_bbg()
+            && self.city_has_active_district_family(city, names.holy_site)
+        {
+            ys.gold += 1.0;
         }
         self.add_building_yields(city, &mut ys);
         let skip_regional = self
@@ -5243,6 +5319,30 @@ impl Game {
             ys.faith += specialty_faith * self.working_specialty_districts(city) as f64;
         }
         let power_plant_prod = gov.power_plant_production;
+        let local = |building, effect: Name| {
+            if self.city_has_active_building_family(city, building) {
+                self.governor_effect(city.owner, city.id, effect)
+            } else {
+                0.0
+            }
+        };
+        if gov.campus_buildings {
+            ys.science += local(crate::name!("library"), crate::name!("library_science"))
+                + local(
+                    crate::name!("university"),
+                    crate::name!("university_science"),
+                )
+                + local(
+                    crate::name!("research_lab"),
+                    crate::name!("research_lab_science"),
+                );
+        }
+        if gov.industry_buildings {
+            ys.production += local(
+                crate::name!("workshop"),
+                crate::name!("workshop_production"),
+            ) + local(names.factory, crate::name!("factory_production"));
+        }
         if power_plant_prod != 0.0 {
             let coal_pp = names.coal_power_plant;
             let oil_pp = names.oil_power_plant;
@@ -5515,7 +5615,10 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_cs_bonus_yield_pct(&self, city: &City, cs_mask: u16, pct: &mut Yields) {
-        if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_a_major(city.owner) {
+        if (cs_mask & CS_BONUS_GENEVA) != 0
+            && !self.base_ruleset.uses_bbg()
+            && !self.at_war_with_a_major(city.owner)
+        {
             pct.science += 15.0;
         }
         if (cs_mask & CS_BONUS_TARUGA) != 0 {
@@ -5639,7 +5742,8 @@ impl Game {
                         | CS_BONUS_CHINGUETTI
                         | CS_BONUS_HUNZA
                         | CS_BONUS_KUMASI
-                        | CS_BONUS_VENICE;
+                        | CS_BONUS_VENICE
+                        | CS_BONUS_MOGADISHU;
                 }
                 self.city_yield_cs_bonus_mask(city.owner, wanted)
             }
@@ -5647,7 +5751,7 @@ impl Game {
         if (cs_mask & CS_BONUS_JOHANNESBURG) != 0 {
             self.add_johannesburg_production(city, names, &mut ys);
         }
-        if (cs_mask & CS_BONUS_SINGAPORE) != 0 {
+        if (cs_mask & CS_BONUS_SINGAPORE) != 0 && !self.base_ruleset.uses_bbg() {
             self.add_singapore_production(cid, city, &mut ys);
         }
         // Public Transport pays per Neighborhood, not once per city, and its
@@ -5766,6 +5870,8 @@ impl Game {
             ys.gold += gov.gold_per_pop * city.pop as f64;
             if gov.specialty_district_faith != 0.0
                 || gov.power_plant_production != 0.0
+                || gov.campus_buildings
+                || gov.industry_buildings
                 || gov.renewable_gold != 0.0
             {
                 self.add_governor_special_city_yields(city, gov, names, &mut ys);

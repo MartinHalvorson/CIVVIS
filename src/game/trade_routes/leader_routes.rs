@@ -34,8 +34,8 @@ enum RouteTrait {
     Wilhelmina,
     /// Pachacuti: a Food at home for each Mountain of the origin.
     Pachacuti,
-    /// Tokugawa: at home a Culture, a Science and 2 Gold for each specialty
-    /// district of the destination; a quarter less of all six yields abroad.
+    /// Tokugawa earns domestic yields per specialty district of the destination.
+    /// He earns a quarter less of all six yields abroad.
     Tokugawa,
     /// Elizabeth: 3 Gold from a city-state for each specialty district of the
     /// origin.
@@ -290,9 +290,19 @@ impl Game {
             }
             RouteTrait::Tokugawa if domestic => {
                 let districts = self.city_specialty_district_count(dest) as f64;
-                route.culture += districts;
-                route.science += districts;
-                route.gold += 2.0 * districts;
+                if self.base_ruleset.uses_bbg() {
+                    // LP/Tokugawa.sql removes Gold. Only the first two of
+                    // its four additional modifiers are actually attached.
+                    let sender = &self.players[origin.owner];
+                    let educated = sender.techs.contains(&crate::name!("education"));
+                    let humanist = sender.civics.contains(&crate::name!("humanism"));
+                    route.science += districts * if educated { 1.0 } else { 0.5 };
+                    route.culture += districts * if humanist { 1.0 } else { 0.5 };
+                } else {
+                    route.culture += districts;
+                    route.science += districts;
+                    route.gold += 2.0 * districts;
+                }
             }
             RouteTrait::Elizabeth if self.players[dest.owner].is_minor => {
                 route.gold += 3.0 * self.city_specialty_district_count(origin) as f64;

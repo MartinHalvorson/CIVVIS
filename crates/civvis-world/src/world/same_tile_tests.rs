@@ -54,6 +54,7 @@ fn a_tile_that_differs_in_any_field_is_not_the_same() {
         submerged = true;
         still_walked = true;
         second_growth = true;
+        jahazi_boats = true;
         fallout_until = 1;
         storm = name("tornado");
     }
@@ -157,7 +158,7 @@ fn small_fields_lie_side_by_side() {
     );
     follow(
         &at![assumed_traversable assumed_navigable hills pillaged riverside drought flooded submerged
-             still_walked second_growth road pillaged_road disaster_science disaster_culture coastal_lowland],
+             still_walked second_growth jahazi_boats road pillaged_road disaster_science disaster_culture coastal_lowland],
         1,
     );
 }

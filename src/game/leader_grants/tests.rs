@@ -3,7 +3,15 @@ use super::*;
 /// Two seats on flat grass of one continent, a city each: seat 0's at (10, 12)
 /// and seat 1's at (30, 12). Nobody has a unit.
 fn board(civ: &str, leader: Option<&str>) -> (Game, u32) {
-    let mut g = Game::new_full(2, 60, 24, 77_310, 200, 0, false);
+    board_in(civ, leader, BaseRuleset::Civ6)
+}
+
+fn board_in(civ: &str, leader: Option<&str>, base_ruleset: BaseRuleset) -> (Game, u32) {
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 60, 24, 77_310, 200, 0)
+    });
     for pid in 0..2 {
         for unit in g.player_unit_ids(pid) {
             g.remove_unit(unit);
@@ -585,4 +593,90 @@ fn qin_digs_canals_with_masonry() {
     assert!(!digs("China", None, "mining"));
     assert!(!digs("China", Some("LEADER_QIN_ALT"), "masonry"));
     assert!(!digs("Rome", None, "masonry"));
+}
+
+#[test]
+fn bbg_moves_chinas_wonder_boosts_to_the_first_emperor_and_pays_him_food_per_wonder() {
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        for leader in [
+            "LEADER_QIN",
+            "LEADER_QIN_ALT",
+            "LEADER_KUBLAI_KHAN_CHINA",
+            "LEADER_WU_ZETIAN",
+            "LEADER_YONGLE",
+        ] {
+            let (mut g, id) = board_in("China", Some(leader), rules);
+            g.players[0].boosted_techs.clear();
+            g.players[0].boosted_civics.clear();
+            g.wonder_teaches_china(0, "pyramids");
+            let emperor = leader == "LEADER_QIN";
+            let boost = usize::from(emperor || !rules.uses_bbg());
+            assert_eq!(g.players[0].boosted_techs.len(), boost, "{leader}");
+            assert_eq!(g.players[0].boosted_civics.len(), boost, "{leader}");
+            let food = |g: &Game| {
+                g.city_yields_from_districts_to_palace(id, Yields::default())
+                    .food
+            };
+            let before = food(&g);
+            for (slot, wonder) in [crate::name!("oracle"), crate::name!("pyramids")]
+                .into_iter()
+                .enumerate()
+            {
+                let pos = g.nbrs(g.cities[&id].pos)[slot];
+                g.map.tiles.get_mut(&pos).unwrap().wonder = Some(wonder);
+                g.cities.get_mut(&id).unwrap().wonders.insert(wonder, pos);
+            }
+            assert_eq!(
+                food(&g) - before,
+                if emperor && rules.uses_bbg() {
+                    2.0
+                } else {
+                    0.0
+                },
+                "{leader}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_wall_pays_per_neighbor_and_qins_special_reward_only_once() {
+    for (rules, leader, each, extra) in [
+        (BaseRuleset::Civ6, "LEADER_QIN", 2.0, 0.0),
+        (BaseRuleset::Bbg, "LEADER_QIN", 1.0, 1.0),
+        (BaseRuleset::CplPractice, "LEADER_QIN", 1.0, 1.0),
+        (BaseRuleset::CplPractice, "LEADER_QIN_ALT", 1.0, 0.0),
+        (BaseRuleset::CplPractice, "LEADER_YONGLE", 1.0, 0.0),
+    ] {
+        let (mut g, id) = board_in("China", Some(leader), rules);
+        let pos = (10, 14);
+        let neighbors = g.nbrs(pos);
+        let wall = |g: &mut Game, at: Pos| {
+            let tile = g.map.tiles.get_mut(&at).unwrap();
+            tile.owner_city = Some(id);
+            tile.improvement = Some(crate::name!("great_wall"));
+        };
+        wall(&mut g, pos);
+        g.players[0].techs.insert(crate::name!("masonry"));
+        let alone = g.workable_tile_yields(pos);
+        assert_eq!(alone.faith, 0.0);
+        assert_eq!(alone.gold, if rules.uses_bbg() { 0.0 } else { 2.0 });
+        wall(&mut g, neighbors[0]);
+        let one = g.workable_tile_yields(pos);
+        assert_eq!(one.gold - alone.gold, each + extra, "{leader}");
+        assert_eq!(one.faith, extra, "{leader}");
+        assert_eq!(one.culture, 0.0);
+        g.players[0].techs.insert(crate::name!("castles"));
+        wall(&mut g, neighbors[3]);
+        let two = g.workable_tile_yields(pos);
+        assert_eq!(two.gold - one.gold, each, "{leader}");
+        assert_eq!(two.faith, extra, "{leader}");
+        assert_eq!(two.culture, 2.0 * each, "{leader}");
+        g.map.tiles.get_mut(&neighbors[0]).unwrap().pillaged = true;
+        assert_eq!(g.workable_tile_yields(pos).culture, each);
+    }
 }

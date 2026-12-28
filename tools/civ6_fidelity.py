@@ -2348,8 +2348,7 @@ def ours_great_people() -> dict[str, dict]:
 # CIVVIS names the adjacency source; the game names the column that matched.
 ADJACENCY_FEATURES = {
     "jungle": "rainforest",
-    "barrier_reef": "great_barrier_reef",
-    "everest": "mount_everest",
+    **FEATURE_ALIASES,
 }
 ADJACENCY_DISTRICTS = {
     "government": "government_plaza",

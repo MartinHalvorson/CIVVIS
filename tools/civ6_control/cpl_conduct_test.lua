@@ -26,7 +26,14 @@ CityManager = {GetCity=constant(city)}
 local gov = {GetAssignedCity=constant(city), IsEstablished=constant(true)}
 local info = {Hash=19,Name="LOC_GOVERNOR_THE_AMBASSADOR_NAME"}
 GameInfo={Governors={[1]=info, GOVERNOR_THE_AMBASSADOR=info}}
+Game.GetReligion = constant({GetReligions=constant({{Religion=1, Founder=0}}), HasBeenFounded=constant(true)})
+GameInfo.Religions = {[1]={ReligionType="RELIGION_BUDDHISM", Pantheon=false}}
+IconManager={FindIconAtlas=function(_, name, size)
+    assert(name=="ICON_RELIGION_BUDDHISM" and size==22)
+    return 22,0,"Art"
+end}
 local player = {
+    GetReligion=constant({CanCreatePantheon=constant(true)}),
     IsAlive=constant(true),GetGovernors=constant({GetGovernor=constant(gov)}),
     GetID=constant(0), GetTeam=constant(0),
     GetCities=constant({GetCapitalCity=constant(city)}),
@@ -49,12 +56,13 @@ end}
 DealManager = {GetPlayerDeals=function(a, b) assert(a==0 and b==1) return {deal} end}
 conduct.watch({[8]=city}, 2, record)
 callback()
-assert(next(messages)==nil)
+assert(messages["CIVVISCPL religion_icons=1"])
 turn=2
 callback()
 assert(messages["CPLHOLD 2 CIVILIZATION_GENEVA=8"] and messages["CPLFUNDS 2 1 1"])
 assert(messages["CPLHOME 2 0 12,19 6 7"] and messages["CPLNET 2 0 incoming"])
-assert(writes==1 and messages["CPLWATCH 2 3 0"])
+assert(writes==2 and messages["CPLWATCH 2 3 0"])
+assert(messages["CPLFAITH 2 yx 0=RELIGION_BUDDHISM@22:0:617274"])
 assert(messages["CPLLEAD 2 4 CIVILIZATION_GENEVA=CIVILIZATION_MAYA:0"])
 chief=-1
 hooks.GovernorAssigned(8,14,0,1)

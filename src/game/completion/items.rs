@@ -103,6 +103,9 @@ impl Game {
             self.cities.get_mut(&cid).unwrap().pop -= 1;
         }
         self.janissary_takes_a_citizen(pid, cid, &unit);
+        if self.base_ruleset == BaseRuleset::CplPractice && unit == "gadrauht" {
+            self.gadrauht_takes_a_citizen(pid, cid);
+        }
         bump(&mut self.players[pid], &format!("trained:{unit}"));
         if formation == 1 {
             bump(&mut self.players[pid], "corps");
@@ -160,6 +163,7 @@ impl Game {
         if stands_in(self, crate::name!("government_plaza")) {
             self.earn_government_legacy(pid, spec.government_tier);
             bump(&mut self.players[pid], "district_governor_titles");
+            self.grant_plaza_reward(pid, cid, building);
         }
         if spec.is_wall() {
             self.raise_walls(cid, spec.outer_defense);
@@ -243,7 +247,9 @@ impl Game {
         // Its foundation's price, or today's where it never had one.
         let item = Item::District { district, pos };
         let price = self.item_cost_for_city(pid, cid, &item);
-        self.clear_for_building(pos, kept);
+        if !self.clear_for_district(pid, district, pos, kept) {
+            return false;
+        }
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(district);
         tile.district_foundation = None;
