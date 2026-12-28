@@ -23,7 +23,8 @@ enum LeaderProduction {
     Hojo,
     /// Iteru: +15% toward districts on a river. (Wonders: `item_prod_mult`.)
     Egypt,
-    /// Treasure Fleet: +25% toward districts off the Capital's continent.
+    /// Treasure Fleet: +25% toward districts off the Capital's continent,
+    /// or at least eight tiles from the Capital in BBG.
     Spain,
     /// Pearl of the Danube: +50% toward districts across a river from the City
     /// Center, and toward the buildings in them.
@@ -70,6 +71,84 @@ impl Game {
         self.wdist(city.pos, at) == 1 && self.crosses_river(city.pos, at)
     }
 
+    /// League traits that name a district family or all the buildings in one.
+    /// These include leaders whose other modifiers are handled separately
+    /// below, for example Eleanor of France still has Grand Tour.
+    fn league_construction_pct(&self, pid: usize, item: &Item) -> Option<f64> {
+        let civ = self.players[pid].civ.as_str();
+        let leader = || self.observed_leader_types.get(&pid).map(String::as_str);
+        let holy_site = crate::name!("holy_site");
+        Some(match (civ, item) {
+            ("America", Item::District { district, .. })
+                if self.led_by_default(pid, civ, "LEADER_ABRAHAM_LINCOLN")
+                    && matches!(
+                        self.district_family(*district).as_str(),
+                        "aqueduct" | "industrial_zone"
+                    ) =>
+            {
+                100.0
+            }
+            ("Mali", Item::District { district, .. })
+                if self.led_by_default(pid, civ, "LEADER_MANSA_MUSA")
+                    && self.district_is_family(*district, holy_site) =>
+            {
+                10.0
+            }
+            ("Norway", Item::District { district, .. })
+                if self.district_is_family(*district, holy_site) =>
+            {
+                50.0
+            }
+            (
+                "Sweden" | "England" | "France" | "China" | "Mali" | "Norway",
+                Item::Building { building },
+            ) => {
+                let family = self.district_family_of_building(*building);
+                match (civ, family.as_str()) {
+                    ("Sweden", "campus" | "industrial_zone" | "government_plaza") => 50.0,
+                    ("England", "theater_square") if leader() == Some("LEADER_ELEANOR_ENGLAND") => {
+                        100.0
+                    }
+                    ("France", "theater_square") if leader() == Some("LEADER_ELEANOR_FRANCE") => {
+                        100.0
+                    }
+                    ("China", "encampment") if leader() == Some("LEADER_QIN_ALT") => 50.0,
+                    ("Mali", "holy_site") if self.led_by_default(pid, civ, "LEADER_MANSA_MUSA") => {
+                        10.0
+                    }
+                    ("Norway", "holy_site") if leader() == Some("LEADER_HARALD_ALT") => 25.0,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// BBG's leader bonus checks the city center. Iteru separately checks
+    /// the district tile, so either, both or neither bonus can apply.
+    fn egypt_district_pct(&self, city: &City, district: Name, pos: Pos) -> f64 {
+        let iteru = if self.map.get(pos).is_some_and(|tile| tile.has_river()) {
+            15.0
+        } else {
+            0.0
+        };
+        if !self.base_ruleset.uses_bbg()
+            || !self.map.get(city.pos).is_some_and(|tile| tile.has_river())
+        {
+            return iteru;
+        }
+        let leader = self
+            .observed_leader_types
+            .get(&city.owner)
+            .map(String::as_str);
+        match (leader, self.district_family(district).as_str()) {
+            (None | Some("LEADER_CLEOPATRA"), "commercial_hub" | "theater_square")
+            | (Some("LEADER_CLEOPATRA_ALT"), "campus" | "encampment")
+            | (Some("LEADER_RAMSES"), "holy_site" | "industrial_zone") => iteru + 15.0,
+            _ => iteru,
+        }
+    }
+
     /// Dido's `PRODUCTION_GOVERNMENT_DISTRICT`: +50% toward any district in the city
     /// with the Government Plaza. Part of the city's own Production
     /// ([`Game::order_production_pct`]).
@@ -98,6 +177,11 @@ impl Game {
         let player = &self.players[pid];
         if !player.is_major() {
             return 0.0;
+        }
+        if self.base_ruleset.uses_bbg() {
+            if let Some(bonus) = self.league_construction_pct(pid, item) {
+                return bonus;
+            }
         }
         if self.base_ruleset == BaseRuleset::CplPractice
             && player.civ == "Swahili"
@@ -167,12 +251,19 @@ impl Game {
                         0.0
                     }
                 }
-                LeaderProduction::Egypt
-                    if self.map.get(*pos).is_some_and(|tile| tile.has_river()) =>
-                {
-                    15.0
+                LeaderProduction::Egypt => self.egypt_district_pct(city, *district, *pos),
+                LeaderProduction::Spain => {
+                    let colony = if self.base_ruleset.uses_bbg() {
+                        self.is_colony_ground(pid, city.pos)
+                    } else {
+                        self.on_foreign_continent(pid, city.pos)
+                    };
+                    if colony {
+                        25.0
+                    } else {
+                        0.0
+                    }
                 }
-                LeaderProduction::Spain if self.on_foreign_continent(pid, city.pos) => 25.0,
                 LeaderProduction::Hungary if self.across_the_river(city, *pos) => 50.0,
                 _ => 0.0,
             },
