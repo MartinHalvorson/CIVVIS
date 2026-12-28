@@ -1543,10 +1543,12 @@ mod culture_tourism_tests {
                 .map(|tech| Name::new(tech)),
         );
         g.players[0].techs.insert(crate::name!("printing"));
-        // Leave Renaissance military backlog unresearched so the rolling era
+        // Leave an unrelated Classical tech (`celestial_navigation`, not an
+        // ancestor of Flight, Radio, or Steel) unresearched so the rolling era
         // window excludes Modern-era `flight` and `radio`.
-        g.players[0].techs.remove(&crate::name!("military_tactics"));
-        g.players[0].techs.remove(&crate::name!("siege_tactics"));
+        g.players[0]
+            .techs
+            .remove(&crate::name!("celestial_navigation"));
         g.players[0].research = None;
         g.current = 0;
         g.turn = 140;
@@ -1585,6 +1587,7 @@ mod culture_tourism_tests {
         );
 
         g.players[0].techs.insert(crate::name!("flight"));
+        g.players[0].techs.insert(crate::name!("steam_power"));
         assert!(g.available_techs(0).contains(&crate::name!("radio")));
         assert_eq!(
             ai.technology_to_research(&g, 0, &plan),
