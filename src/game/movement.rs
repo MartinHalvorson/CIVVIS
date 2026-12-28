@@ -1097,6 +1097,7 @@ struct MovementNames {
     war_cart: Name,
     maryannu_chariot_archer: Name,
     viking_longship: Name,
+    malon_raider: Name,
     voi_chien: Name,
     berserker: Name,
     settler: Name,
@@ -1139,6 +1140,7 @@ fn movement_names() -> &'static MovementNames {
         war_cart: Name::new("war_cart"),
         maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
         viking_longship: Name::new("viking_longship"),
+        malon_raider: Name::new("malon_raider"),
         voi_chien: Name::new("voi_chien"),
         berserker: Name::new("berserker"),
         settler: Name::new("settler"),
@@ -1248,6 +1250,8 @@ enum FavoredGround {
     Longship,
     /// `BERSERKER_FASTER_ENEMY_TERRITORY`: 2 on an enemy's land.
     Berserker,
+    /// `BBG_MALON_MOV_FLAT_TERRAIN`: one extra point off Hills.
+    MalonRaider,
 }
 
 impl Game {
@@ -2318,6 +2322,8 @@ impl Game {
             Some(FavoredGround::Longship)
         } else if u.kind == names.berserker {
             Some(FavoredGround::Berserker)
+        } else if u.kind == names.malon_raider && self.base_ruleset.uses_bbg() {
+            Some(FavoredGround::MalonRaider)
         } else if self.hlaiw_unit(u) {
             Some(FavoredGround::Hlaiw)
         } else {
@@ -2349,6 +2355,8 @@ impl Game {
                     .is_some_and(|landlord| landlord != owner && self.is_at_war(owner, landlord));
                 2 * u8::from(enemy)
             }
+            // BBG_PLOT_IS_FLAT inverts REQUIREMENT_PLOT_IS_HILLS. Woods count.
+            FavoredGround::MalonRaider => u8::from(!tile.hills),
         }
     }
 
