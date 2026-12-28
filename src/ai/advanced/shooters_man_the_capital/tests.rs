@@ -859,3 +859,17 @@ fn distant_enemy_garrison_engine_does_not_recall_active_siege_shooters() {
     );
     let _ = enemy_city;
 }
+
+/// A Catapult in its own city six tiles off is no engine on the march, and no
+/// soldier of a party either: with the one Swordsman beside it, it made two.
+#[test]
+fn a_garrisoned_engine_is_not_counted_as_a_soldier() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let enemy_city_pos = east(home, &g, 6);
+    g.found_city_for(1, enemy_city_pos, None);
+    spawn(&mut g, "catapult", 1, enemy_city_pos);
+    spawn_east(&mut g, "swordsman", 1, home, 5);
+    let reading = gene_on().shooters_man_reading(&g, 0).unwrap();
+    assert_eq!((reading.engines, reading.soldiers), (0, 1));
+}

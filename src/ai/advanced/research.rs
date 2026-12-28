@@ -12,6 +12,10 @@
 
 use super::*;
 
+/// How near one of our cities an enemy warship stands to be the war there: a
+/// Frigate's turn of sailing and its shot.
+const WARSHIP_OFF_A_CITY_TILES: i32 = 5;
+
 #[derive(Clone)]
 struct TechChildUnlockSummary {
     base_unlocks: usize,
@@ -959,6 +963,24 @@ impl AdvancedAi {
             .map(|(_, node)| node)
     }
 
+    /// Whether a warship at war with us is in sight within
+    /// [`WARSHIP_OFF_A_CITY_TILES`] of one of our cities: a war being lost at
+    /// sea is answered with ships.
+    pub(super) fn enemy_warships_off_our_cities(&self, g: &Game, pid: usize) -> bool {
+        g.units.values().any(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            unit.owner != pid
+                && unit.hp > 0
+                && spec.class == "military"
+                && spec.domain.as_deref() == Some("sea")
+                && g.is_at_war(pid, unit.owner)
+                && g.cities.values().any(|city| {
+                    city.owner == pid && g.wdist(city.pos, unit.pos) <= WARSHIP_OFF_A_CITY_TILES
+                })
+                && self.battlefront_unit_visible(g, pid, unit.id)
+        })
+    }
+
     pub(super) fn tech_value(
         &self,
         g: &Game,
@@ -1144,8 +1166,10 @@ impl AdvancedAi {
         // Zero with the gene off.
         value += self.early_archers_research_value(g, pid, tech);
         if let Some(goal) = BasicAi::water_research_goal(g, pid) {
-            if (!wartime_recovery || goal == "sailing")
-                && self.tech_leads_to(g, tech, goal)
+            if self.tech_leads_to(g, tech, goal)
+                && (!wartime_recovery
+                    || goal == "sailing"
+                    || self.enemy_warships_off_our_cities(g, pid))
                 && !self.native_duel_navigation_is_optional(g, pid, goal)
             {
                 // Embarkation and ocean access change which parts of the map

@@ -1727,4 +1727,59 @@ mod culture_tourism_tests {
             "Metal Casting without Machinery must still climb to Ballistics under outmatched home war"
         );
     }
+
+    #[test]
+    fn a_recovery_shelled_from_the_sea_still_researches_ships() {
+        let home = (6, 10);
+        let mut g = Game::new_full(2, 32, 20, 818_421, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        g.barb_naval_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+        }
+        // The rival's city is an island; ours stands on the shore.
+        for pos in g.wdisk((14, 10), 7) {
+            if pos != (14, 10) {
+                g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+            }
+        }
+        g.found_city_for(0, home, None);
+        g.found_city_for(1, (14, 10), None);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.turn = 120;
+        g.spawn_test_unit("musketman", 0, home);
+        for tech in [
+            "sailing",
+            "shipbuilding",
+            "celestial_navigation",
+            "cartography",
+        ] {
+            g.players[0].techs.insert(Name::new(tech));
+        }
+        let ship = g.spawn_test_unit("frigate", 1, (13, 10));
+        g.board_written();
+        assert_eq!(
+            BasicAi::water_research_goal(&g, 0),
+            Some("square_rigging"),
+            "fixture: a naval war"
+        );
+        let ai = AdvancedAi::new();
+        let value = |g: &Game| ai.tech_value(g, 0, "square_rigging", GrandStrategy::Recovery);
+        assert!(!ai.enemy_warships_off_our_cities(&g, 0));
+        let far = value(&g);
+
+        g.relocate(ship, (8, 10));
+        g.board_written();
+        assert!(ai.enemy_warships_off_our_cities(&g, 0));
+        let near = value(&g);
+        // The value is divided by the root of the technology's cost.
+        assert!(near > 1.5 * far, "{near:.1} vs {far:.1}");
+    }
 }

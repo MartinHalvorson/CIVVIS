@@ -9,6 +9,12 @@ fn wall() -> Item {
     }
 }
 
+fn monument() -> Item {
+    Item::Building {
+        building: crate::name!("monument"),
+    }
+}
+
 fn quote(g: &mut Game, cid: u32, item: &Item, turns: f64) {
     Arc::make_mut(&mut g.host_buildable)
         .entry(cid)
@@ -231,4 +237,48 @@ fn a_faster_paid_gun_still_vetoes_the_new_wall_after_the_adapter_pauses_it() {
         ai.claim_native_duel_frontier_wall(&mut g, 0, None, &observed),
         None
     );
+}
+
+#[test]
+fn a_launch_keeps_its_queue_when_the_armor_comes() {
+    let (g, ai, _, frontier, _, _) = frontier_duel();
+    let head = |item: &Item| {
+        let mut board = g.clone();
+        quote(&mut board, frontier, item, 3.0);
+        board.cities.get_mut(&frontier).unwrap().queue = vec![item.clone()];
+        board
+    };
+    let launch = Item::Project {
+        project: crate::name!("launch_earth_satellite"),
+    };
+    let mut board = head(&launch);
+    assert_eq!(
+        ai.claim_native_duel_frontier_wall(&mut board, 0, None, &BTreeMap::new()),
+        None
+    );
+    assert_eq!(board.cities[&frontier].queue.first(), Some(&launch));
+
+    // Three turns of a Monument wait for the wall.
+    let mut board = head(&monument());
+    assert_eq!(
+        ai.claim_native_duel_frontier_wall(&mut board, 0, None, &BTreeMap::new()),
+        Some((frontier, wall()))
+    );
+}
+
+/// The claim starts the wall once. The next turn's general pass would take the
+/// queue back for the work it displaced.
+#[test]
+fn a_wall_begun_for_the_armor_holds_against_civilian_work() {
+    let (g, ai, _, frontier, tank, _) = frontier_duel();
+    assert!(ai.frontier_wall_still_wanted(&g, 0, frontier));
+    assert!(ai.defence_holds_under_fire(&g, 0, frontier, &wall(), &monument()));
+
+    let mut gone = g.clone();
+    gone.remove_unit(tank);
+    assert!(!ai.frontier_wall_still_wanted(&gone, 0, frontier));
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.defence_holds_under_fire(&g, 0, frontier, &wall(), &monument()));
 }
