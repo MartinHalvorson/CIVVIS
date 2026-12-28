@@ -8,6 +8,7 @@ use super::PlanAssumption;
 use crate::game::{AdjacencySource, City, Game};
 use crate::name::{AsName, Name};
 use crate::rules::Yields;
+use crate::shared_sort::SharedSort;
 use crate::world::Tile;
 use crate::Pos;
 
@@ -73,7 +74,7 @@ impl<'a> Earned<'a> {
             }
             if let Some(lines) = self.lines.as_deref_mut() {
                 // Reunite named and ordinary rows in DistrictSpec's key order.
-                lines[start..].sort_unstable_by(|a, b| a.source.cmp(&b.source));
+                lines[start..].sort_unstable_by_shared(|a, b| a.source.cmp(&b.source));
             }
         }
     }
