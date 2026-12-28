@@ -1550,6 +1550,21 @@ def treasure_fleet_matches(tables: dict) -> bool:
     return True
 
 
+def district_routes_match(db) -> bool:
+    """League Preserve and Aerodrome income belongs to the sending city."""
+    rows = db.execute("""
+        SELECT DistrictType, YieldType, YieldChangeAsOrigin,
+               YieldChangeAsDomesticDestination, YieldChangeAsInternationalDestination
+        FROM District_TradeRouteYields
+        WHERE DistrictType IN ('DISTRICT_AERODROME', 'DISTRICT_PRESERVE')
+    """)
+    return set(map(tuple, rows)) == {
+        ("DISTRICT_AERODROME", "YIELD_PRODUCTION", 0, 1, 1),
+        ("DISTRICT_PRESERVE", "YIELD_FAITH", 0, 0, 1),
+        ("DISTRICT_PRESERVE", "YIELD_FOOD", 0, 1, 0),
+    }
+
+
 def tokugawa_routes_match(tables: dict) -> bool:
     """Only Education and Humanism are attached. Chemistry and Radio are unused."""
     active = {
@@ -2272,6 +2287,9 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Spain has different naval formation civics or trade bonuses")
     if not tokugawa_routes_match(modded.tables):
         problems.append("Tokugawa has different domestic trade modifiers")
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not district_routes_match(db):
+            problems.append("League Preserve or Aerodrome trade yields differ")
     if not japanese_gold_matches(modded.tables, modded_path):
         problems.append("Japan has different Gold adjacency")
     if not lautaro_matches(modded.tables):
