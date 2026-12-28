@@ -142,7 +142,9 @@ fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
         if other_cities.len() == 5 {
             break;
         }
-        if positions.contains(&position)
+        // A new city takes its ring from its sister, the park's tiles too.
+        let by_the_park = positions.iter().any(|&at| game.wdist(at, position) <= 1);
+        if by_the_park
             || game.map.tiles[&position].owner_city.is_some()
             || game
                 .cities

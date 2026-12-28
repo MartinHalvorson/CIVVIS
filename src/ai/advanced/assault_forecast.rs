@@ -84,7 +84,7 @@ use super::fight_model::model::{
 };
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
-use crate::game::{Game, Item};
+use crate::game::{City, Game, Item};
 use crate::name::Name;
 use crate::rules::UnitSpec;
 use crate::think;
@@ -477,7 +477,9 @@ fn signature(g: &Game, pid: usize, members: &[u32], hostiles: &[u32]) -> u64 {
         [
             u64::from(unit.kind.id()),
             ((unit.pos.0 as u32 as u64) << 32) | (unit.pos.1 as u32 as u64),
-            unit.hp as u32 as u64,
+            // A purchase can restore healing between two readings of the
+            // same front, before anybody moves or gains hit points.
+            unit.hp as u32 as u64 | (u64::from(g.unit_fuel_starved(unit)) << 32),
         ]
     };
     let mut ours: Vec<[u64; 3]> = members.iter().map(unit_words).collect();
@@ -883,7 +885,9 @@ impl<'a> CorpsPoseCache<'a> {
         let rep_theirs = hostiles
             .iter()
             .zip(&hostile_arrivals)
-            .find_map(|(uid, arr)| arr.is_some().then_some(*uid));
+            .find_map(|(uid, arr)| {
+                (arr.is_some() && !g.unit_fuel_starved(&g.units[uid])).then_some(*uid)
+            });
         let mut heal_theirs = vec![0u8; tiles];
         if let Some(uid) = rep_theirs {
             for (t, pos) in ground.iter().enumerate() {
@@ -1196,7 +1200,11 @@ impl<'a> CorpsPoseCache<'a> {
             standable[c].copy_from_slice(rep_standable);
         }
 
-        let rep_ours = (member_count > 0).then(|| ids[0]);
+        let supplied = supplies(self.g, &ids);
+        let rep_ours = ids[..member_count]
+            .iter()
+            .zip(&supplied)
+            .find_map(|(&id, &ready)| ready.then_some(id));
         if let Some(uid) = rep_ours {
             self.ensure_heal_ours(uid);
         }
@@ -1265,6 +1273,7 @@ impl<'a> CorpsPoseCache<'a> {
             city_at: self.city_at.clone(),
             cities: self.cities.clone(),
             heal,
+            supplied,
             flank: self.flank,
             support: self.flank,
             n,
@@ -1331,6 +1340,14 @@ fn pose(
     arrive: &BTreeMap<u32, u8>,
 ) -> Option<Posed> {
     pose_layout(g, pid, cid, members, hostiles, extras, arrive).map(|layout| layout.posed)
+}
+
+// Each side can share its terrain table. Whether a soldier has the
+// resource it needs to use that table is individual, even on the same tile.
+fn supplies(g: &Game, ids: &[u32]) -> Vec<bool> {
+    ids.iter()
+        .map(|id| !g.unit_fuel_starved(&g.units[id]))
+        .collect()
 }
 
 fn pose_layout(
@@ -1601,16 +1618,22 @@ fn pose_layout(
     }
     let city = city_ids.iter().position(|id| *id == cid)?;
 
-    // Heal rates by ground and side, from a representative soldier of each.
-    let rep_ours = ids.iter().zip(&sides).find(|(_, s)| **s == OURS);
-    let rep_theirs = ids.iter().zip(&sides).find(|(_, s)| **s == THEIRS);
+    // Read the terrain rate from a soldier that can actually heal.
+    let supplied = supplies(g, &ids);
+    let representative = |side| {
+        ids.iter()
+            .enumerate()
+            .find_map(|(i, &uid)| (sides[i] == side && supplied[i]).then_some(uid))
+    };
+    let rep_ours = representative(OURS);
+    let rep_theirs = representative(THEIRS);
     let mut heal = vec![[0u8; 2]; tiles];
     for (t, pos) in ground.iter().enumerate() {
-        if let Some((uid, _)) = rep_ours {
-            heal[t][OURS as usize] = g.unit_heal_rate_at(*uid, *pos).clamp(0, 100) as u8;
+        if let Some(uid) = rep_ours {
+            heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
         }
-        if let Some((uid, _)) = rep_theirs {
-            heal[t][THEIRS as usize] = g.unit_heal_rate_at(*uid, *pos).clamp(0, 100) as u8;
+        if let Some(uid) = rep_theirs {
+            heal[t][THEIRS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
         }
     }
 
@@ -1671,6 +1694,7 @@ fn pose_layout(
         city_at,
         cities,
         heal,
+        supplied,
         flank: [flanks(pid), flanks(target.owner)],
         support: [flanks(pid), flanks(target.owner)],
         n,
@@ -1725,7 +1749,6 @@ fn pose_layout(
 fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(ShortOf, u32)]) {
     let old_n = layout.ids.len();
     let old_classes_len = layout.classes.len();
-    let had_ours = layout.sides.contains(&OURS);
     let tiles = layout.ground.len();
     let mut added_extras: Vec<(ShortOf, u32, u16)> = Vec::with_capacity(extras.len());
     for &(what, uid) in extras {
@@ -1754,6 +1777,11 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
         layout.posed.entry_tile.push(tile);
 
         let u = &board.units[&uid];
+        layout
+            .posed
+            .board
+            .supplied
+            .push(!board.unit_fuel_starved(u));
         let spec = &board.rules.units[u.kind];
         let class_idx = match layout
             .classes
@@ -1839,8 +1867,13 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
         }
     }
 
-    if !had_ours {
-        let first_extra = added_extras[0].1;
+    let representative = layout
+        .sides
+        .iter()
+        .zip(&layout.posed.board.supplied)
+        .position(|(&side, &ready)| side == OURS && ready);
+    if let Some(index) = representative.filter(|&index| index >= old_n) {
+        let first_extra = layout.ids[index];
         for (t, pos) in layout.ground.iter().enumerate() {
             layout.posed.board.heal[t][OURS as usize] =
                 board.unit_heal_rate_at(first_extra, *pos).clamp(0, 100) as u8;
@@ -2597,6 +2630,14 @@ fn forecast_short_of(
     Some(forecast)
 }
 
+/// Whether a siege's reading is low enough to stand it down, if no one more
+/// unit would lift it: the force has gathered, P(capture) is under
+/// [`HOPELESS_P`], and the city is not falling already.
+fn looks_hopeless(city: &City, forecast: &AssaultForecast) -> bool {
+    let falling = city.wall_hp <= 0 && city.hp <= FALLING_CITY_HP;
+    !falling && forecast.gathered() && forecast.p() < HOPELESS_P
+}
+
 fn probe_short_of_extras(
     g: &Game,
     pid: usize,
@@ -2712,6 +2753,28 @@ impl AdvancedAi {
         force: &[u32],
     ) -> Option<AssaultForecast> {
         self.forecast_with(g, pid, city, force, true)
+    }
+
+    /// [`Self::assault_forecast`] for a siege under way: what the force is
+    /// short of is read only where someone asks. The journal's line prints
+    /// it, and [`Self::note_forecast_hopeless`] needs it for a gathered
+    /// force under [`HOPELESS_P`] that is not stood down already. Every
+    /// other siege decision is the curve's.
+    pub(super) fn siege_forecast(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        force: &[u32],
+    ) -> Option<AssaultForecast> {
+        if !self.journal().wants(crate::reasoning::Level::Decision) {
+            let curve = self.assault_capture_curve(g, pid, cid, force)?;
+            let city = &g.cities[&cid];
+            if !looks_hopeless(city, &curve) || self.forecast_stood_down_at(g, city.pos) {
+                return Some(curve);
+            }
+        }
+        self.assault_forecast(g, pid, cid, force)
     }
 
     /// [`Self::assault_forecast`] without the limiting factor: a quarter of
@@ -3224,14 +3287,12 @@ impl AdvancedAi {
             return false;
         };
         let (pos, name) = (city.pos, city.name.clone());
-        let falling = city.wall_hp <= 0 && city.hp <= FALLING_CITY_HP;
+        let low = looks_hopeless(city, forecast);
         let turn = g.turn;
         self.siege_forecast_hopeless
             .retain(|_, run| run.last + HOPELESS_STAND_DOWN_TURNS >= turn || turn < run.down_until);
-        let hopeless = !falling
-            && forecast.gathered()
-            && forecast.p() < HOPELESS_P
-            && (!hopeless_needs_nothing_short() || forecast.short_of == Some(ShortOf::Nothing));
+        let hopeless =
+            low && (!hopeless_needs_nothing_short() || forecast.short_of == Some(ShortOf::Nothing));
         let run = self.siege_forecast_hopeless.entry(pos).or_default();
         if turn < run.down_until {
             return false;
@@ -3381,6 +3442,7 @@ mod corps_cache_parity_tests {
             assert_eq!(actual.board.edge, expected.board.edge);
             assert_eq!(actual.board.city_at, expected.board.city_at);
             assert_eq!(actual.board.heal, expected.board.heal);
+            assert_eq!(actual.board.supplied, expected.board.supplied);
             assert_eq!(actual.board.flank, expected.board.flank);
             assert_eq!(actual.board.melee_att, expected.board.melee_att);
             assert_eq!(actual.board.melee_def, expected.board.melee_def);
@@ -3466,6 +3528,7 @@ mod corps_cache_parity_tests {
             assert_eq!(extended.board.n, fresh.board.n);
             assert_eq!(extended.board.edge, fresh.board.edge);
             assert_eq!(extended.board.heal, fresh.board.heal);
+            assert_eq!(extended.board.supplied, fresh.board.supplied);
             assert_eq!(extended.board.melee_att, fresh.board.melee_att);
             assert_eq!(extended.board.melee_def, fresh.board.melee_def);
             assert_eq!(extended.board.ranged_att, fresh.board.ranged_att);

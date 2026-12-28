@@ -393,6 +393,19 @@ fn a_district_the_hosts_menu_leaves_out_is_not_for_sale() {
     assert!(!game.legal_purchase_actions(0).contains(&buy));
 }
 
+/// A site beyond the edge of the board names no tile to weigh.
+#[test]
+fn a_site_beyond_the_board_is_not_on_the_menu() {
+    let (mut game, city) = governed_city("reyna", "contractor");
+    let campus = crate::name!("campus");
+    let site = campus_site(&game, city);
+    let sites = BTreeMap::from([(campus, BTreeSet::from([site, (9_000, 9_000)]))]);
+    let menu = BTreeMap::from([(city, sites)]);
+    game.replace_host_menus(BTreeMap::new(), BTreeMap::new(), menu);
+    let kept = &game.host_district_plots[&city][&campus];
+    assert_eq!(kept.iter().copied().collect::<Vec<_>>(), [site]);
+}
+
 /// `CITY_HAS_GARRISON_UNIT` walks every defended district of the city: the
 /// Encampment as well as the City Center, while it is not pillaged.
 #[test]

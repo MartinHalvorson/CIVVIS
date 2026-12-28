@@ -1716,6 +1716,13 @@ struct TraceSample {
     /// Older traces omit this field, even for a seat with an army.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     military: Option<f64>,
+    /// The seat's military units with Combat Strength on land or at sea, and
+    /// the ships among them: `tools/rhai_fleet.py` sets a simulated rival's
+    /// share of ships beside a live one's. Absent in older batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fighters: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ships: Option<u32>,
     population: i64,
     production: f64,
     food: f64,
@@ -1770,6 +1777,12 @@ struct TraceSample {
     units_lost: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     units_lost_to_majors: Option<u32>,
+    /// `units_lost_to_majors` by the seat of the major that removed them, one
+    /// count for each player up to the last major
+    /// (`CombatLedger::units_lost_to_seat`): `tools/rhai_refill.py` reads a
+    /// rival's soldiers our seat killed from it. Absent in older batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    units_lost_to_seat: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     units_lost_to_barbarians: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1843,11 +1856,26 @@ impl TraceSample {
                 route_yields.add(g.trade_route_yields(pid, route.dest));
             }
         }
+        let (mut fighters, mut ships) = (0u32, 0u32);
+        for uid in g.player_unit_ids(pid) {
+            let Some(unit) = g.units.get(&uid) else {
+                continue;
+            };
+            let spec = &g.rules.units[unit.kind];
+            let sea = spec.domain.as_deref() == Some("sea");
+            let land = spec.domain.as_deref().is_none_or(|domain| domain == "land");
+            if spec.class == "military" && spec.strength > 0.0 && (sea || land) {
+                fighters += 1;
+                ships += u32::from(sea);
+            }
+        }
         Self {
             turn: g.turn,
             alive: g.players[pid].alive,
             handicapped: !g.is_handicap_exempt(pid),
             military: Some(g.military_power(pid)),
+            fighters: Some(fighters),
+            ships: Some(ships),
             cities: cities.len(),
             population,
             production: yields.production,
@@ -1883,6 +1911,15 @@ impl TraceSample {
             units_killed: Some(g.combat_ledger(pid).units_killed),
             units_lost: Some(g.combat_ledger(pid).units_lost),
             units_lost_to_majors: Some(g.combat_ledger(pid).units_lost_to_majors),
+            units_lost_to_seat: Some({
+                let seats = g
+                    .players
+                    .iter()
+                    .rposition(|player| player.is_major())
+                    .map_or(0, |last| last + 1);
+                let by_seat = g.combat_ledger(pid).units_lost_to_seat;
+                by_seat[..seats.min(by_seat.len())].to_vec()
+            }),
             units_lost_to_barbarians: Some(g.combat_ledger(pid).units_lost_to_barbarians),
             civilians_lost: Some(g.combat_ledger(pid).civilians_lost),
             trade_capacity: Some(g.trade_capacity(pid)),
@@ -2998,6 +3035,10 @@ struct Header {
     /// (`GameOptions::ai_yield_curve`). Absent from every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_live_yields: bool,
+    /// ⭐ `--stop-at` (2026-12-27): the turn every unfinished game was left at,
+    /// or 0 for games played to their end, which every earlier file holds.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    stop_at: u32,
     /// ⭐ `--rival-space-floor` (2026-10-31): the techs a rival chair needed
     /// before a space project, or 0 for none, which every earlier file played.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
@@ -3464,6 +3505,9 @@ struct Profile {
     /// ⭐ `--trace`: write every major's [`TraceSample`]s at [`TRACE_TURNS`]
     /// onto its row. Off by default, so a row is byte for byte what it was.
     trace: bool,
+    /// ⭐ `--stop-at`: leave every game at the start of this turn, one of
+    /// [`TRACE_TURNS`], for `tools/score_games.py` to score from its trace.
+    stop_at: Option<u32>,
     /// ⭐ `--rival-rung`: the rung whose yield bonus the rival chairs play.
     /// `None` is the game's own rung.
     rival_rung: Option<RivalRung>,
@@ -6610,6 +6654,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.width != found.width
                                 || first.height != found.height
                                 || first.turns != found.turns
+                                || first.stop_at != found.stop_at
                                 || first.speed != found.speed
                                 || first.map != found.map
                                 || first.baseline != found.baseline
@@ -8491,10 +8536,22 @@ fn print_genes(genes: &[Gene]) {
     }
 }
 
+/// What a batch left at `turn` is read with instead of the table: its games
+/// have no winner, and the table would count each of them as a loss.
+fn stopped_line(turn: u32) -> String {
+    format!(
+        "games left at turn {turn} (--stop-at) have no winner to count; \
+         read them with tools/score_games.py"
+    )
+}
+
 /// `--analyze`: the table of the rows in `paths`, and what else is asked of
 /// them.
 fn analyze(args: &[String], paths: &[String]) {
     let (header, mut rows) = read_rows(paths);
+    if header.stop_at > 0 {
+        refuse(stopped_line(header.stop_at));
+    }
     if let Some(key) = text(args, "--mask") {
         rows = rows_in_mask(rows, &key);
         if !rows.iter().any(|row| row.kind == "game") {
@@ -8754,6 +8811,7 @@ mod tests {
             rival_victory_pace: 0,
             rival_late_science: 0,
             rival_live_yields: false,
+            stop_at: 0,
             rival_space_floor: 0,
             rival_luxury_sales: None,
             rival_war_pace: 0,
@@ -11332,6 +11390,8 @@ mod tests {
             handicapped: true,
             cities: 6,
             military: Some(521.5),
+            fighters: None,
+            ships: None,
             population: 45,
             production: 134.5,
             food: 60.0,
@@ -11356,6 +11416,7 @@ mod tests {
             units_killed: Some(3),
             units_lost: Some(5),
             units_lost_to_majors: Some(4),
+            units_lost_to_seat: None,
             units_lost_to_barbarians: Some(1),
             civilians_lost: None,
             trade_capacity: Some(3),
@@ -13013,7 +13074,20 @@ mod tests {
         g.players[0].combat_ledger.units_lost = 2;
         g.players[0].combat_ledger.units_lost_to_barbarians = 2;
         g.players[0].combat_ledger.civilians_lost = 1;
+        g.players[0].combat_ledger.units_lost_to_seat[1] = 3;
+        let fighters = |g: &Game| {
+            let units = g.player_unit_ids(0).into_iter();
+            units
+                .filter(|uid| g.rules.units[g.units[uid].kind].strength > 0.0)
+                .count() as u32
+        };
+        let before = fighters(&g);
+        let home = g.units[&g.player_unit_ids(0)[0]].pos;
+        g.spawn_unit("galley", 0, home);
         let sample = TraceSample::observe(&g, 0);
+        assert_eq!(sample.fighters, Some(before + 1), "a Settler is none");
+        assert_eq!(sample.ships, Some(1));
+        assert_eq!(sample.units_lost_to_seat, Some(vec![0, 3]), "one a major");
         assert_eq!(sample.military, Some(g.military_power(0)));
         assert_eq!(sample.units_killed, Some(4));
         assert_eq!(sample.units_lost, Some(2));
@@ -13057,14 +13131,31 @@ mod tests {
         let mut finished = 0;
         for &seat in &majors {
             // What it built is read off the same board: a seat that holds a
-            // city makes something a turn.
+            // city makes something a turn, unless each of them is in unrest,
+            // where a city makes nothing.
             let (districts, production) = unit_ledger::built(&world, seat);
             let own = world.cities.values().filter(|city| city.owner == seat);
             assert_eq!(
                 districts,
                 own.map(|city| city.districts.len()).sum::<usize>()
             );
-            assert_eq!(production > 0.0, !world.player_city_ids(seat).is_empty());
+            let mut own = world.cities.values().filter(|city| city.owner == seat);
+            let works = own.any(|city| Game::loyalty_state(city.loyalty) != "unrest");
+            let holds = !world.player_city_ids(seat).is_empty();
+            assert!(
+                if works {
+                    production > 0.0
+                } else {
+                    holds || production == 0.0
+                },
+                "seat {seat} makes {production} a turn with {:?}",
+                world
+                    .cities
+                    .values()
+                    .filter(|city| city.owner == seat)
+                    .map(|city| (&city.name, city.pop, city.loyalty))
+                    .collect::<Vec<_>>()
+            );
             finished += districts;
             let before = ais[seat].strategy_census().last_orders.deaths();
             ais[seat].settle_last_orders(&world, seat);

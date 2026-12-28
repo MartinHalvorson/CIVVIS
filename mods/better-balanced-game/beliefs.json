@@ -58,10 +58,6 @@
       "note": "Shrines provide +5 Gold and Temples +10"
     },
     "warrior_monks": {
-      "effects": {
-        "warrior_monk_purchase": null,
-        "warrior_monks_in_city": 1
-      },
       "note": "Cities with a Shrine can purchase Warrior Monks with Faith, whoever owns the city; completing a Holy Site triggers a Culture Bomb"
     },
     "work_ethic": {

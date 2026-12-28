@@ -1721,6 +1721,61 @@ fn the_whole_worlds_feed_is_every_civilizations_news() {
     assert_eq!(told(&observation(&game, 1)), [everything[1].clone(), war]);
 }
 
+/// A city-state's row has the seat's Envoys as they count, and the most any
+/// rival has: the number to beat, or how close the next one is. A running
+/// Trade Route says what it pays, as its offer did.
+#[test]
+fn a_seat_reads_the_envoys_to_beat_and_what_its_routes_pay() {
+    let mut game = Game::new_full(3, 22, 16, 81_005, 120, 1, false);
+    let mut founded = Vec::new();
+    for pid in [0, 1] {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        founded.push(game.found_city_for(pid, game.units[&settler].pos, None));
+        game.remove_unit(settler);
+    }
+    let minor = game
+        .players
+        .iter()
+        .find(|player| player.is_city_state())
+        .unwrap()
+        .id;
+    // Meeting a city-state first brings an Envoy, so the counts come after.
+    for other in [1, minor] {
+        game.record_contact(0, other);
+    }
+    for (pid, envoys) in [(0, 4), (1, 7), (2, 5)] {
+        game.players[pid].envoys = vec![(minor, envoys)];
+    }
+    game.routes.push(crate::game::TradeRoute {
+        origin: founded[0],
+        dest: founded[1],
+        owner: 0,
+        ends: game.turn + 30,
+    });
+    let read = |game: &Game, pid: usize| {
+        let seen = observation_spectator(game, pid);
+        let row = &seen["players"][minor];
+        json!([row["suzerain"], row["my_envoys"], row["rival_envoys"]])
+    };
+    assert_eq!(read(&game, 0), json!([1, 4, 7]));
+    assert_eq!(read(&game, 1), json!([1, 7, 5]));
+    let seen = observation(&game, 0);
+    assert!(
+        seen["players"][1]["rival_envoys"].is_null(),
+        "a civilization takes no Envoys"
+    );
+    let pays = tenths(&game.quoted_route_yields(0, founded[0], founded[1]));
+    assert!(pays.gold > 0.0, "a route abroad pays Gold");
+    assert_eq!(seen["me"]["routes"][0]["yields"], json!(pays));
+    // A city that is gone pays nothing, and stops nothing.
+    game.routes[0].dest = u32::MAX;
+    assert!(observation(&game, 0)["me"]["routes"][0]["yields"].is_null());
+}
+
 /// The browser draws movement tails straight off this field, so the wire
 /// shape is pinned here: the spectator reads every walked route whole,
 /// while a seated view keeps its own routes and sees everyone else's only
@@ -3064,8 +3119,17 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     let spectate = |game: &Game, held: Option<Vec<u64>>| {
         with_whole_map_as_text(held, Vec::new(), false, || observation_spectator(game, 0))
     };
+    let opening = opening_tile_marks(&game, 0);
     let (_, before) = spectate(&game, None);
+    assert_eq!(opening, before.as_ref().unwrap().marks);
     game.map.tiles.get_mut(&positions[12]).unwrap().road = 2;
+    let (_, from_file) = spectate(&game, Some(opening));
+    let (_, from_engine) = spectate(&game, Some(before.as_ref().unwrap().marks.clone()));
+    let patch = |frame: Option<FrameTileMarks>| sent_tiles(&mut frame.unwrap());
+    let (key, changed) = patch(from_file);
+    assert_eq!(key, "tiles_changed");
+    assert!(!changed.as_array().unwrap().is_empty());
+    assert_eq!((key, changed), patch(from_engine));
     let (_, after) = spectate(&game, None);
     let (before, after) = (before.unwrap().marks, after.unwrap().marks);
     let moved: Vec<usize> = (0..before.len())

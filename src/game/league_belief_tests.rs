@@ -3,6 +3,8 @@
 use super::*;
 use crate::setup::BaseRuleset;
 
+mod older;
+
 const HOME: Pos = (6, 8);
 const AWAY: Pos = (16, 8);
 const STOCK: BaseRuleset = BaseRuleset::Civ6;
@@ -707,18 +709,18 @@ fn league_founder_beliefs_pay_for_theology_and_for_followers_abroad() {
         ("tithe", true, &[("gold", 6.0)], &[("gold", 6.0)]),
         ("pilgrimage", false, &[("faith", 4.0)], &[("faith", 4.0)]),
         ("pilgrimage", true, &[("faith", 4.0)], &[("faith", 6.0)]),
-        // 5 followers here and 7 there: 12 in fours, or 7 in threes.
+        // 5 followers here and 7 there: a quarter of 12, or a third of 7.
         (
             "world_church",
             false,
             &[("culture", 3.0)],
-            &[("culture", 2.0)],
+            &[("culture", 7.0 / 3.0)],
         ),
         (
             "cross_cultural_dialogue",
             false,
             &[("science", 3.0)],
-            &[("science", 2.0)],
+            &[("science", 7.0 / 3.0)],
         ),
     ];
     for (belief, theology, stock, league) in cases {
@@ -817,15 +819,15 @@ fn league_jesuit_education_makes_a_library_cheaper_in_gold_too() {
     }
 }
 
-/// In the game the religion's founder calls them, from a Temple. In the league every
-/// city of the religion does, from a Shrine.
+/// Every city of the religion calls them, whoever founded it: from a Temple in the
+/// game, from a Shrine in the league.
 #[test]
-fn league_warrior_monks_come_from_the_city_and_not_from_the_founder() {
-    for (rules, buildings, founder, follower) in [
-        (STOCK, &["shrine"][..], false, false),
-        (STOCK, &["shrine", "temple"], true, false),
-        (LEAGUE, &[], false, false),
-        (LEAGUE, &["shrine"], true, true),
+fn warrior_monks_come_from_the_city_and_not_from_the_founder() {
+    for (rules, buildings, sold) in [
+        (STOCK, &["shrine"][..], false),
+        (STOCK, &["shrine", "temple"], true),
+        (LEAGUE, &[], false),
+        (LEAGUE, &["shrine"], true),
     ] {
         let (mut g, ours, theirs) = board(rules);
         for player in g.players.iter_mut() {
@@ -837,7 +839,17 @@ fn league_warrior_monks_come_from_the_city_and_not_from_the_founder() {
             district(&mut g, cid, "holy_site", buildings);
         }
         let g = with_religion(&g, "warrior_monks", &[ours, theirs]);
-        for (pid, cid, sold) in [(0, ours, founder), (1, theirs, follower)] {
+        // A city of the founder's that follows nothing sells none.
+        let bare = {
+            let mut bare = g.clone();
+            bare.cities.get_mut(&ours).unwrap().pressure.clear();
+            bare
+        };
+        for (g, pid, cid, sold) in [
+            (&g, 0, ours, sold),
+            (&g, 1, theirs, sold),
+            (&bare, 0, ours, false),
+        ] {
             let mut g = g.clone();
             g.current = pid;
             let bought = g.apply(

@@ -104,6 +104,7 @@ impl Shop<'_, '_> {
         *self.has_jesuit_education.get_or_init(|| {
             let effect = crate::name!("faith_purchase_science_culture_buildings");
             game.city_religion(self.city)
+                .filter(|_| !game.beliefs_wait(self.city))
                 .is_some_and(|religion| game.religion_belief_effect(religion, effect) > 0.0)
                 || game.minority_follower_belief_effect(self.city, effect) > 0.0
         })

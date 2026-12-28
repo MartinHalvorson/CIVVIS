@@ -45,6 +45,14 @@
 //! 200. At turn 125 the live rival nearest a Culture victory has 27% of the
 //! visitors it needs, and the nearest chair had 10%. Below Deity RHAI's
 //! Tourism is still unread, and such a field keeps its own.
+//!
+//! ## RHAI in a duel (2026-12-27)
+//!
+//! Every curve above was read among six players. In a two-player game RHAI v5
+//! makes the same Production a citizen to turn 100 and then a quarter to two
+//! fifths more, and from turn 60 on a quarter less Culture
+//! ([`RHAI_IN_A_DUEL`]). At Emperor the simulated rival made 601 Production on
+//! turn 150 with 135 citizens, a live one 1,018 with 142.
 use super::Game;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
@@ -195,6 +203,24 @@ const RHAI_TOURISM: [(f64, f64); 8] = [
     (175.0, 3.41),
 ];
 
+/// What the yields a citizen of RHAI v5 in a two-player game are of the curve
+/// for its level, King to Deity: the median over 57 duels of 2026-12-16 to
+/// 12-22, 49 of them still played at turn 100, 34 at turn 150 and 24 at turn
+/// 175. The levels agree with each other; Prince, 7 duels, lies on its own
+/// curve.
+const RHAI_IN_A_DUEL: Marks = [
+    (30.0, [1.00, 1.00, 0.94]),
+    (40.0, [1.00, 1.18, 0.88]),
+    (50.0, [1.00, 1.15, 0.90]),
+    (60.0, [1.00, 1.01, 0.78]),
+    (80.0, [1.00, 0.94, 0.73]),
+    (100.0, [1.00, 0.95, 0.70]),
+    (125.0, [1.25, 0.89, 0.71]),
+    (150.0, [1.40, 0.94, 0.74]),
+    (175.0, [1.32, 0.92, 0.83]),
+    (225.0, [1.32, 0.92, 0.83]),
+];
+
 /// How much of the gap one turn closes.
 const STEP: f64 = 0.5;
 /// The factor's bounds.
@@ -252,6 +278,17 @@ fn live_yields(order: usize, turn: f64, rhai: bool) -> Option<[f64; 3]> {
     }))
 }
 
+/// The live yields a citizen of a game's rivals, [`live_yields`], and in a
+/// `duel` against RHAI from King up what they are there.
+fn live_yields_of(order: usize, turn: f64, rhai: bool, duel: bool) -> Option<[f64; 3]> {
+    let six = live_yields(order, turn, rhai)?;
+    if !(rhai && duel && order >= 4) {
+        return Some(six);
+    }
+    let share = at(&RHAI_IN_A_DUEL, turn)?;
+    Some(std::array::from_fn(|i| six[i] * share[i]))
+}
+
 /// The live Tourism a citizen of RHAI v5 at `order` on the ladder: read at
 /// Deity alone, straight between two marks and flat past the last. `None`
 /// below Deity and before the first mark.
@@ -294,17 +331,24 @@ impl Game {
             return;
         };
         let online_turn = f64::from(self.turn) * 100.0 / f64::from(self.standard_duration(150));
-        let Some(live) = live_yields(self.difficulty_spec().order, online_turn, curve.rhai) else {
+        let duel = self.players.iter().filter(|p| p.is_major()).count() == 2;
+        let order = self.difficulty_spec().order;
+        let Some(live) = live_yields_of(order, online_turn, curve.rhai, duel) else {
             return;
         };
         let (mut citizens, mut made) = (0.0, [0.0; 3]);
-        for city in self.cities.values() {
-            if self.calibrated_rival_seat(city.owner) && self.players[city.owner].alive {
-                let yields = self.city_yields(city.id);
-                citizens += f64::from(city.pop);
-                made[0] += yields.production;
-                made[1] += yields.science;
-                made[2] += yields.culture;
+        {
+            // One reading of the board for the whole pass: what a city reads of
+            // its empire is worked out once a seat, not once a city.
+            let _memo = self.query_memo();
+            for city in self.cities.values() {
+                if self.calibrated_rival_seat(city.owner) && self.players[city.owner].alive {
+                    let yields = self.city_yields(city.id);
+                    citizens += f64::from(city.pop);
+                    made[0] += yields.production;
+                    made[1] += yields.science;
+                    made[2] += yields.culture;
+                }
             }
         }
         let factors = [
@@ -320,7 +364,6 @@ impl Game {
         }
         // RHAI's own Tourism is read at Deity: below it, its field keeps what
         // the chairs make.
-        let order = self.difficulty_spec().order;
         let live = if curve.rhai {
             rhai_tourism(order, online_turn)
         } else {

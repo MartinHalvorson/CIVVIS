@@ -268,6 +268,7 @@
     "replaces": "theater_square",
     "placement": "hills",
     "yields": {},
+    "adjacency_to_originals": true,
     "adjacency": {
       "wonder": {"culture": 2},
       "district": {"culture": 1},
@@ -457,6 +458,7 @@
     "unique_to": "Germany",
     "replaces": "industrial_zone",
     "yields": {},
+    "adjacency_to_originals": true,
     "adjacency": {
       "commercial_hub": {"production": 2},
       "resource": {"production": 1},

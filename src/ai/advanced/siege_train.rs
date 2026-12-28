@@ -87,10 +87,11 @@
 
 use crate::shared_sort::SharedSort;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::assault_forecast;
 use super::{AdvancedAi, AppliedAttack, ForceDomain, ForceGroup, StrategicPlan};
+use crate::fast_map::FastSet;
 use crate::game::{effective_strength, expected_damage, Action, Game, RouteReach};
 use crate::think;
 use crate::Pos;
@@ -1683,20 +1684,29 @@ impl SiegeRoutes {
     }
 }
 
-fn firing_post_reachable(
-    game: &Game,
-    routes: &mut SiegeRoutes,
+/// Check the previous post and then the ranked candidates for one gun.
+/// On a saved siege the standalone planner flooded the same gun's movement
+/// 29 times in a single search. Keep the walk through a friendly column as a
+/// fallback, so an ordinary route never pays for a movement flood.
+fn firing_post_search<'a>(
+    game: &'a Game,
+    routes: &'a mut SiegeRoutes,
     unit_id: u32,
-    post: Pos,
     city: Pos,
-) -> bool {
-    routes.reaches(game, unit_id, post)
-        || game.path_to(unit_id, post).is_some_and(|steps| {
-            steps.iter().all(|position| {
-                dry_stand(game, unit_id, *position)
-                    && (*position == post || game.wdist(*position, city) > 1)
+) -> impl FnMut(Pos) -> bool + 'a {
+    #[cfg(any(test, feature = "embedded-orders"))]
+    let mut path_to = game.candidate_paths(unit_id);
+    #[cfg(not(any(test, feature = "embedded-orders")))]
+    let path_to = move |post| game.path_to(unit_id, post);
+    move |post| {
+        routes.reaches(game, unit_id, post)
+            || path_to(post).is_some_and(|steps| {
+                steps.iter().all(|position| {
+                    dry_stand(game, unit_id, *position)
+                        && (*position == post || game.wdist(*position, city) > 1)
+                })
             })
-        })
+    }
 }
 
 /// [`siege_posts`], keeping each unit still walking in on last turn's post
@@ -1896,6 +1906,7 @@ fn siege_posts_reaching(
         let in_reach = |pos: Pos| {
             g.wdist(pos, city.pos) <= range || joined.is_some_and(|joined| joined.covers(g, pos))
         };
+        let mut reachable = firing_post_search(g, &mut routes, uid, city.pos);
         let kept = previous.get(&uid).copied().filter(|pos| {
             let distance = g.wdist(*pos, city.pos);
             *pos != here
@@ -1909,7 +1920,7 @@ fn siege_posts_reaching(
                 && g.unit_can_traverse(uid, *pos)
                 && g.unit_has_line_of_sight_from(uid, *pos, city.pos)
                 && g.unit_ids_at(*pos).is_empty()
-                && firing_post_reachable(g, &mut routes, uid, *pos, city.pos)
+                && reachable(*pos)
         });
         if let Some(pos) = kept {
             posts.insert(uid, pos);
@@ -1950,9 +1961,7 @@ fn siege_posts_reaching(
                     *pos,
                 )
             });
-            candidates
-                .into_iter()
-                .find(|pos| firing_post_reachable(g, &mut routes, uid, *pos, city.pos))
+            candidates.into_iter().find(|pos| reachable(*pos))
         });
         if let Some(pos) = best {
             posts.insert(uid, pos);
@@ -3034,8 +3043,8 @@ impl AdvancedAi {
                 && g.wdist(g.units[uid].pos, city.pos) <= g.unit_attack_range(*uid).max(1)
         });
 
-        let damage_ready = self.conversion_siege_ready(g, pid, cid, &force);
         let damage_budget = self.conversion_siege_budget_within(g, pid, cid, &force, 5);
+        let damage_ready = self.conversion_siege_budget_is_ready(damage_budget);
         // Entry needs a margin for the first reply. Once the train has
         // invested, a modest dip below that entry margin must not pull its
         // guns back out of firing range every other turn. A force that cannot
@@ -3156,7 +3165,7 @@ impl AdvancedAi {
         let forecast = (self.assault_forecast_read()
             && (self.siege_goes_on_the_forecast
                 || self.journal().wants(crate::reasoning::Level::Decision)))
-        .then(|| self.assault_forecast(g, pid, cid, &force))
+        .then(|| self.siege_forecast(g, pid, cid, &force))
         .flatten();
         if let Some(reading) = &forecast {
             self.journal_assault_forecast(g, cid, reading);
@@ -3893,7 +3902,7 @@ impl AdvancedAi {
                 // ring as this turn's movement reaches, to a tile outside the
                 // city's strike that passes the same danger test as the step.
                 if self.march_uses_its_moves {
-                    let goals: HashSet<Pos> = g.wdisk(city.pos, STAGING_FAR).into_iter().collect();
+                    let goals: FastSet<Pos> = g.wdisk(city.pos, STAGING_FAR).into_iter().collect();
                     let outside_and_safe = |g: &Game, pos: Pos, _: &[Pos]| {
                         g.wdist(pos, city.pos) > CITY_STRIKE_RANGE
                             && gun_danger.as_mut().is_none_or(|field| {
@@ -4143,7 +4152,7 @@ impl AdvancedAi {
         range: i32,
         step: Pos,
     ) -> Option<bool> {
-        let goals: HashSet<Pos> = g
+        let goals: FastSet<Pos> = g
             .wdisk(city.pos, range)
             .into_iter()
             .filter(|pos| *pos != city.pos)
@@ -5021,7 +5030,7 @@ impl AdvancedAi {
             }
         }
         for goal in goals {
-            let set: HashSet<Pos> = std::iter::once(*goal).collect();
+            let set: FastSet<Pos> = std::iter::once(*goal).collect();
             if let Some(next) = g
                 .route_step_to_any(uid, &set)
                 .filter(|pos| g.can_move(uid, *pos) && g.wdist(*pos, *goal) <= g.wdist(here, *goal))
@@ -5925,7 +5934,8 @@ mod tests {
         assert_eq!(ai.sieges[&cid].stage, SiegeStage::Hold);
         assert!(!ai.unit_is_reserved(swordsman), "the taker is released");
         // And the same city at 190 behind no wall is not within the blow, so
-        // the taker holds.
+        // the taker holds. The Warrior beside it may still strike where its own
+        // exchange pays, which hangs on the roll.
         let (mut g, cid) = walled_city();
         let swordsman = g.spawn_unit("swordsman", 0, ring[0]);
         g.spawn_unit("warrior", 0, ring[3]);
@@ -5937,7 +5947,10 @@ mod tests {
         play(&mut ai, &mut g, 0, &plan);
         assert_eq!(g.cities[&cid].owner, 1);
         assert_eq!(ai.sieges[&cid].taker, Some(swordsman));
-        assert_eq!(g.cities[&cid].hp, 190, "the taker waits for the guns");
+        assert!(
+            g.units[&swordsman].attacks_left > 0,
+            "the taker waits for the guns"
+        );
     }
 
     /// A catapult in range of both the city and a healthy defender shoots

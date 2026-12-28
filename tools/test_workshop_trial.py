@@ -1,10 +1,12 @@
 """Exercise the local proof harness without starting the game or writing to Steam."""
 import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree as ET
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -66,6 +68,10 @@ class TrialTests(unittest.TestCase):
             self.assertEqual(compare()["opening_sha256"], hashlib.sha256(raw).hexdigest())
             compare()
             self.assertEqual(starts, [(1, 3, None), (2, 6, raw), (2, 6, raw)])
+            with self.assertRaisesRegex(ValueError, "settings"):
+                w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, live_rules=True)
+            with self.assertRaisesRegex(ValueError, "settings"):
+                w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, modes=w.MODES[:1])
             roster[0] = "1=siege"
             with self.assertRaisesRegex(ValueError, "assignment"):
                 compare()
@@ -76,12 +82,193 @@ class TrialTests(unittest.TestCase):
                 compare()
             self.assertEqual(len(starts), 4)
 
+    def test_late_matched_opening_is_the_second_round_even_when_turn_one_is_skipped(self):
+        folder = self.root / "late"
+        starts = []
+
+        def play(game):
+            if game.number == 1:
+                game.first, game.until = 208, 210
+                auto = game.root / w.lab.DOCUMENTS / "Saves/Single/auto"
+                auto.mkdir(parents=True)
+                (auto / "AutoSave_0209.Civ6Save").write_bytes(b"late")
+            starts.append((game.first, game.until, game.opening, game.map_script, game.start_era))
+            return {"timing": {}}
+
+        def compare(era="ERA_INFORMATION", script="InlandSea.lua"):
+            return w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "siege", w.RULESETS[0], 3,
+                             map_script=script, start_era=era)
+
+        with patch.object(w.Trial, "exercise", play), patch.object(w.lab, "leave_seat"):
+            compare()
+            compare()
+            self.assertEqual(starts, [(208, 210, None, "InlandSea.lua", "ERA_INFORMATION")]
+                             + [(209, 211, b"late", "InlandSea.lua", "ERA_INFORMATION")] * 2)
+            for mismatch in (dict(era="ERA_ANCIENT"), dict(era="ERA_MODERN"), dict(script="Continents.lua")):
+                with self.assertRaisesRegex(ValueError, "settings"):
+                    compare(**mismatch)
+            self.assertEqual(len(starts), 3)
+
+    def test_the_hosted_game_gets_every_requested_mode(self):
+        modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
+        for live, wanted in ((False, ()), (True, modes)):
+            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted, live_rules=live,
+                           map_script="InlandSea.lua", start_era="ERA_INFORMATION")
+
+            def home(*_, **__):
+                (game.root / w.lab.DOCUMENTS / "Mods").mkdir(parents=True)
+
+            def stop(root, arm, config, front):
+                given = {key for key, on in config["GameModes"].items() if on}
+                self.assertEqual(given, set(wanted))
+                self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
+                self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
+                self.assertIs(front["GameValues"]["CIVVIS_LIVE_RULES"], live)
+                self.assertEqual(front["MapScript"], "InlandSea.lua")
+                self.assertEqual(front["StartEra"], "ERA_INFORMATION")
+                self.assertIn("GameConfiguration.SetStartEra(cfg.StartEra)", w.lab.MENU)
+                raise RuntimeError("far enough")
+
+            with patch.object(w, "available"), patch.object(w.lab, "make_home", home), \
+                    patch.object(w.lab, "install_mods", stop), self.assertRaisesRegex(RuntimeError, "far enough"):
+                game.prepare()
+            w.shutil.rmtree(game.root)
+        self.assertNotIn("GAMEMODE_RANDOM", w.MODES)
+        self.assertEqual(len(w.MODES), 8)
+
+    def test_late_start_tracks_the_host_turn_on_a_fresh_game_and_on_reload(self):
+        def trial(first, last):
+            return w.Trial(self.root / "stage", "MAPSIZE_DUEL", "siege", w.RULESETS[0], last,
+                           first=first, start_era="ERA_INFORMATION")
+
+        new, loaded = trial(1, 4), trial(210, 211)
+        with patch.object(w.lab.Game, "turn", side_effect=[-1, 208, 209, 210, 211]):
+            self.assertEqual([new.turn() for _ in range(3)], [-1, 208, 209])
+            self.assertEqual([loaded.turn() for _ in range(2)], [210, 211])
+        self.assertEqual((new.first, new.until), (208, 211))
+        self.assertEqual((loaded.first, loaded.until), (210, 211))
+
+    def test_board_requires_observed_era_origin_and_edges_even_after_reload(self):
+        log = self.root / "Automation.log"
+        game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "siege", w.RULESETS[0], 211, first=210,
+                       map_script="InlandSea.lua", start_era="ERA_INFORMATION")
+        human = dict(map="InlandSea.lua", size="MAPSIZE_DUEL", walled=True,
+                     start_era="ERA_INFORMATION", players=2, speed="GAMESPEED_ONLINE", victories={"conquest": True})
+        good = "CIVVISLAB board 208 ERA_INFORMATION false false\n"
+        log.write_text(good * 2, encoding="utf-8")
+        self.assertEqual(game.board(log, human)["origin"], 208)
+        self.assertFalse(game.board(log, human)["quick_turns"])
+        log.write_text(good.replace("false false", "false true"), encoding="utf-8")
+        self.assertTrue(game.board(log, human)["quick_turns"])
+        for changed in (dict(map="Continents.lua"), dict(size="MAPSIZE_SMALL"), dict(walled=None),
+                        dict(players=3), dict(start_era="ERA_ANCIENT"), dict(speed="?"), dict(victories={})):
+            with self.assertRaisesRegex(ValueError, "board"):
+                game.board(log, human | changed)
+        for wrong in ("", good + good.replace("208", "209"), good.replace("208", "1"),
+                      good.replace("INFORMATION", "ANCIENT"), good.replace("false", "true")):
+            log.write_text(wrong, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "board"):
+                game.board(log, human)
+
+    def test_controller_and_planner_must_observe_the_same_board_and_relative_rounds(self):
+        board = dict(origin=208, map="InlandSea.lua", walled=True, start_era="ERA_INFORMATION",
+                     players=2, speed="GAMESPEED_ONLINE", victories={"conquest": True, "religious": False})
+        report = dict(board=board, size="MAPSIZE_DUEL", first=210, last=211,
+                      ruleset=w.RULESETS[0], modes=["GAMEMODE_HEROES"])
+        who = dict(kind="seat", local_player=1, map=board["map"], walled=True, size=report["size"],
+                   ruleset=report["ruleset"], modes=report["modes"], computer=True, is_human=True,
+                   players=2, speed=board["speed"], start_era=board["start_era"], victories=board["victories"],
+                   replan_frames=True, replan_frame_limit=2, moves_at_turn_start=True, tile_delta=True,
+                   order_queue=True, settler_escort_sync=True)
+
+        def observed(seat, turns, frames=None):
+            stream = []
+            for index, t in enumerate(turns):
+                prefix = [dict(seat=1, turn=t, frame=frames[index] if frames else 0)]
+                if not index and seat:
+                    prefix.append(seat)
+                prefix.append(dict(kind="state", turn=t))
+                stream.append((b"".join(json.dumps(e).encode() + b"\n" for e in prefix), b"reply"))
+            w.check_board(1, stream, report)
+
+        observed(who, [3, 4])
+        observed(who, [3, 3, 3, 3, 4], [0, 1, 2, 3, 0])  # A contact can open an extra frame.
+        for frames in ([0, 2, 0], [1, 2, 0], [0, 1, 1], [0, 0, 0], [0, True, 0]):
+            with self.subTest(frames=frames), self.assertRaisesRegex(ValueError, "frame"):
+                observed(who, [3, 3, 4], frames)
+        for key in ("computer", "tile_delta", "replan_frames", "order_queue", "moves_at_turn_start",
+                    "settler_escort_sync", "replan_frame_limit"):
+            for value in (False, None, 1):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "planning"):
+                    observed(who | {key: value}, [3, 4])
+        for changed in ({"modes": []}, {"local_player": 2}, {"walled": False}, {"map": "Continents.lua"},
+                        {"ruleset": "RULESET_STANDARD"}, {"size": "MAPSIZE_SMALL"}, {"players": 3},
+                        {"speed": "GAMESPEED_STANDARD"}, {"victories": {"conquest": False}},
+                        {"start_era": "ERA_ANCIENT"}):
+            with self.assertRaisesRegex(ValueError, "board"):
+                observed(who | changed, [3, 4])
+        for turns in ([210, 211], [1, 2], [4, 3], [3]):
+            with self.assertRaisesRegex(ValueError, "round"):
+                observed(who, turns)
+        with self.assertRaisesRegex(ValueError, "board"):
+            observed(None, [3, 4])
+
+        # Identical policy-only replies do not exercise the opening.
+        report.update(first=208, last=209)
+        first = (b'{"seat":1,"turn":1,"frame":0}\n' + json.dumps(who).encode() + b"\n",
+                 b"1\t0\t1\ncombat_policy\t\tdefend\t\t\n")
+        second = b'{"seat":1,"turn":2,"frame":0}\n'
+        with self.assertRaisesRegex(ValueError, "no opening"):
+            w.check_board(1, [first, (second, b"2\t0\t0\n")], report)
+        for order in (b"unit\t12\tFOUND_CITY", b"produce\t7\tUNIT_SCOUT"):
+            w.check_board(1, [first, (second, b"2\t0\t1\n" + order + b"\t\t\n")], report)
+
+    def test_simulated_human_stops_after_the_requested_round_in_a_later_era(self):
+        self.write_controller_manifest()
+        target = self.root / "Agent.lua"
+        target.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        w.gate_human(self.root, 4, relative=True)
+        text = target.read_text(encoding="utf-8")
+        self.assertIn("GameConfiguration.GetStartTurn()", text)
+        self.assertIn("+1<=4", text)
+        self.assertIn("CIVVISLAB board ", text)
+
     def test_opening_never_replaces_an_existing_directory(self):
         with patch.object(w.Trial, "exercise") as play, self.assertRaisesRegex(ValueError, "local trial"):
             w.matched(self.root, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5)
         play.assert_not_called()
 
+    def write_controller_manifest(self):
+        info = self.root / "CivvisControl.modinfo"
+        info.write_bytes((w.install.MOD_SOURCE / info.name).read_bytes())
+        return info
+
+    def test_unattended_leader_screen_loads_after_quick_deals(self):
+        info = self.write_controller_manifest()
+        (self.root / "Agent.lua").write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        rival = self.root / "CivvisRivals.modinfo"
+        rival.write_bytes(b"Workshop content")
+        w.gate_human(self.root, 3)
+        action = ET.parse(info).find(".//ReplaceUIScript[@id='CivvisControlAutoCloseDiplomacyActionView']/Properties")
+        self.assertEqual(action.findtext("LuaContext"), "DiplomacyActionView")
+        self.assertEqual(action.findtext("LuaReplace"), "CivvisControlAutoClose.lua")
+        self.assertEqual([int(n.text) for n in action.findall("LoadOrder")], [w.install.HOTSEAT_LOAD_ORDER])
+        self.assertGreater(w.install.HOTSEAT_LOAD_ORDER, 99999)
+        self.assertEqual(rival.read_bytes(), b"Workshop content")
+
+    def test_missing_leader_screen_leaves_the_controller_unchanged(self):
+        info = self.root / "CivvisControl.modinfo"
+        info.write_text("<Mod/>", encoding="utf-8")
+        original = (w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes()
+        agent = self.root / "Agent.lua"
+        agent.write_bytes(original)
+        with self.assertRaisesRegex(SystemExit, "leader-screen"):
+            w.gate_human(self.root, 3)
+        self.assertEqual(agent.read_bytes(), original)
+        self.assertEqual(info.read_bytes(), b"<Mod/>")
+
     def test_simulated_player_never_follows_a_borrowed_seat(self):
+        self.write_controller_manifest()
         source = Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua"
         target = self.root / "Agent.lua"
         target.write_bytes(source.read_bytes())
@@ -98,6 +285,7 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), source.read_bytes())
 
     def test_compact_controller_is_gated_and_mixed_copies_are_ambiguous(self):
+        self.write_controller_manifest()
         agent = self.root / "Agent.lua"
         original = self.root / "Original.lua"
         rendered = w.install.prelude({"RunTag": "trial"}) + w.install.agent_body()
@@ -161,6 +349,59 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(w.lab.SEAT, key)
         self.assertTrue(self.root.is_dir())
 
+    def test_assigned_observer_checks_the_saved_lane_across_a_gap_in_the_seats(self):
+        self.write_controller_manifest()
+        target = self.root / "Agent.lua"
+        target.write_bytes((Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua").read_bytes())
+        w.gate_human(self.root, 3, assigned=True)
+        log = self.root / "Automation.log"
+        script = target.read_text()
+        self.assertIn(w.ASSIGNMENTS, script)
+        if not w.shutil.which("lua5.1"):
+            self.skipTest("requires lua5.1")
+        observe = r"""
+Game = {GetLocalPlayer=function() return 0 end, GetCurrentGameTurn=function() return turn end}
+Events = {LocalPlayerTurnBegin={Add=function(fn) observe=fn end}}
+Automation = {Log=function(row) io.write(row) end}
+ExposedMembers = {CivvisSoloPlans={[3]="moonshot", [1]="tourist"}}
+local function plan(lane)
+    return {GetProperty=function(_,key)
+        assert(key=="CivvisRivalsMemory1")
+        return "jack|"..lane.."|12|14"
+    end}
+end
+Players = {[1]=plan("tourist"), [3]=plan("moonshot")}
+""" + w.ASSIGNMENTS + """
+turn=2
+observe()
+turn=3
+observe()
+Players[3]=plan("swing")
+turn=4
+observe()
+"""
+        lines = w.subprocess.check_output(["lua5.1", "-"], input=observe, text=True)
+        log.write_text(lines)
+        self.assertEqual(w.draw(log, 1, 3, [1, 3], assigned=True), "1=tourist,3=moonshot")
+        for first, last, seats in [(2, 4, [1, 3]), (1, 3, [1, 2]), (2, 3, [1, 2, 3]), (5, 5, [1, 3])]:
+            with self.assertRaises(ValueError):
+                w.draw(log, first, last, seats, assigned=True)
+        with self.assertRaises(ValueError):
+            w.draw(log, 1, 3, [1, 3])
+        log.write_text(lines.replace("assigned", "draw"))
+        with self.assertRaises(ValueError):
+            w.draw(log, 1, 3, [1, 3], assigned=True)
+
+    def test_in_a_late_start_the_draw_is_due_by_its_second_round(self):
+        log = self.root / "Automation.log"
+        draw = "CIVVISLAB draw 208 1=jack nil\nCIVVISLAB draw 209 1=jack 1=jack\nCIVVISLAB draw 210 1=jack 1=jack\n"
+        log.write_text(draw)
+        self.assertEqual(w.draw(log, 208, 210, [1], origin=208), "1=jack")
+        log.write_text(draw.replace("209 1=jack 1=jack", "209 1=jack nil"))
+        with self.assertRaisesRegex(ValueError, "saved seats"):
+            w.draw(log, 208, 210, [1], origin=208)
+        self.assertEqual(w.draw(log, 210, 210, [1], origin=208), "1=jack")
+
     def test_turns_after_the_opening_must_match_the_draw_in_the_save(self):
         log = self.root / "Automation.log"
         hand = "1=jack,2=siege"
@@ -195,12 +436,40 @@ class TrialTests(unittest.TestCase):
         with log.open("a") as f:
             f.write(f"GameplayScripts - Registering {script}\n")
         events = t.out / "events.jsonl"
-        events.write_text('{"kind":"seat","local_player":0,"ruleset":"RULESET_EXPANSION_2"}\n')
+        events.write_text('{"kind":"seat","local_player":0,"ruleset":"RULESET_EXPANSION_2",'
+                          '"map":"Continents.lua","size":"MAPSIZE_DUEL","start_era":"ERA_ANCIENT",'
+                          '"players":2,"speed":"GAMESPEED_ONLINE","victories":{"conquest":true}}\n')
+        (t.out / "Automation.log").write_text("CIVVISLAB board 1 ERA_ANCIENT true false\n")
         result = dict(first=1, last=1, reported_applied=1)
         with patch.object(w.workshop_game, "verify", return_value=result), \
                 patch.object(w, "_resolved_setup", return_value=("site", None)) as setup:
+            with self.assertRaisesRegex(ValueError, "tactical profile"):
+                t.report()
+            result["live_rules"] = False
             self.assertEqual(t.report()["lineup"], "site")
-            for key in result:
+            with patch.object(t, "native", self.root / "worker"), \
+                    patch("workshop_live_replay.capture", return_value={1: [(b'{"turn":1,"frame":0}\n', b"reply")]}):
+                with self.assertRaisesRegex(ValueError, "missing board"):
+                    t.report()
+            t.live_rules = True
+            with self.assertRaisesRegex(ValueError, "tactical profile"):
+                t.report()
+            with patch.dict(result, live_rules=True):
+                self.assertIs(t.report()["live_rules"], True)
+            t.live_rules = False
+            # A mode the game did not switch on makes the trial worthless, and
+            # so does one it kept from an earlier game.
+            t.modes = ["GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
+            with self.assertRaisesRegex(ValueError, "game modes"):
+                t.report()
+            row = json.loads(events.read_text())
+            events.write_text(json.dumps(dict(row, modes=list(reversed(t.modes)))))
+            self.assertEqual(t.report()["modes"], t.modes)
+            t.modes = []
+            with self.assertRaisesRegex(ValueError, "game modes"):
+                t.report()
+            events.write_text(json.dumps(dict(row, modes=[])))
+            for key in ("first", "last", "reported_applied"):
                 result[key] = 0
                 with self.assertRaisesRegex(ValueError, "incomplete"):
                     t.report()

@@ -235,6 +235,22 @@ impl AdvancedAi {
             }
             let spec = &g.rules.units[unit.kind];
             let engine = Self::man_engine(spec, unit.kind.as_str());
+            // An enemy siege engine standing in or directly beside one of its
+            // own cities more than four tiles from our capital is defending
+            // that city, not marching on our capital. Counting it caused live
+            // Series 3 Game 8 p4 (Brazil) to pull all 7 siege Crossbowmen off
+            // the active siege of Kabul whenever they stepped into sight of
+            // Kabul's garrisoned Catapult 8 tiles from Rio de Janeiro. It is no
+            // soldier marching on us either.
+            if engine
+                && distance > 4
+                && self.plays_planning_rules()
+                && g.cities
+                    .values()
+                    .any(|city| city.owner == unit.owner && g.wdist(unit.pos, city.pos) <= 1)
+            {
+                continue;
+            }
             let soldier = !engine && distance <= MAN_PARTY_TILES && Self::man_soldier(g, unit);
             if !(engine || soldier)
                 || !self.man_watched(g, pid, unit.owner)
@@ -357,10 +373,42 @@ impl AdvancedAi {
         pid: usize,
         reading: &ManReading,
     ) -> Vec<u32> {
+        // Keep active/staging offensive siege shooters on their target unless
+        // the capital faces an immediate or combined threat (capital damaged,
+        // enemy siege gun within 5 tiles, 2+ enemy soldiers within 6 tiles, or
+        // an enemy soldier within 4 tiles). Non-siege home shooters still
+        // answer distant warnings as before.
+        let recall_siege = if !self.plays_planning_rules() {
+            reading.war
+        } else {
+            let capital_damaged = g.city_at(reading.home).is_some_and(|cid| {
+                let city = &g.cities[&cid];
+                city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city)
+            });
+            let close_gun = reading.guns.iter().any(|uid| {
+                g.units
+                    .get(uid)
+                    .is_some_and(|u| g.wdist(u.pos, reading.home) <= 5)
+            });
+            let close_or_multi_party = reading.soldiers >= 2
+                || (reading.soldiers >= 1 && {
+                    let visible = g.player_vision_frame(pid);
+                    g.units.values().any(|u| {
+                        u.owner != pid
+                            && u.hp > 0
+                            && g.is_at_war(pid, u.owner)
+                            && Self::man_soldier(g, u)
+                            && g.wdist(u.pos, reading.home) <= 4
+                            && g.sees(&visible, u.pos)
+                            && g.unit_visible_to(u.id, pid)
+                    })
+                });
+            reading.war && (capital_damaged || close_gun || close_or_multi_party)
+        };
         let mut free: Vec<u32> = g
             .player_unit_ids(pid)
             .into_iter()
-            .filter(|uid| self.man_free_shooter(g, pid, *uid, reading.home, reading.war))
+            .filter(|uid| self.man_free_shooter(g, pid, *uid, reading.home, recall_siege))
             .collect();
         free.sort_by_key_shared(|uid| {
             let unit = &g.units[uid];

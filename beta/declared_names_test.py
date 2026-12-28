@@ -18,7 +18,7 @@ NODE = shutil.which("node")
 # What the browser declares for a page or a worker.
 BROWSER = """addEventListener cancelAnimationFrame document Element getComputedStyle history HTMLElement Image
 innerHeight innerWidth localStorage location matchMedia MediaQueryList MutationObserver Node OffscreenCanvas Option Path2D
-requestAnimationFrame screen self sessionStorage WheelEvent window""".split()
+requestAnimationFrame self sessionStorage WheelEvent window""".split()
 SCAN = r"""
 const acorn = require("internal/deps/acorn/acorn/dist/acorn"), walk = require("internal/deps/acorn/acorn-walk/dist/walk");
 const fs = require("fs"), files = process.argv.slice(1);

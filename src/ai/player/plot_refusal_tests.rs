@@ -69,10 +69,13 @@ fn a_border_whose_city_is_hidden_cannot_starve_independent_orders() {
         view.unseen_major_borders.contains(&pos),
         "the border is visible"
     );
-    let cost = view
-        .plot_purchase_cost(0, city, pos)
-        .expect("the projection offers the plot");
+    assert!(
+        view.plot_purchase_cost(0, city, pos).is_none(),
+        "the seat can see whose land it is"
+    );
     assert!(game.plot_purchase_cost(0, city, pos).is_none());
+    // An order for it that reaches the board all the same is refused alone.
+    let cost = 0.0;
     let tail = independent_tail(&game, city, gun, target);
     let gold = game.players[0].gold;
     assert!(execute_frame(

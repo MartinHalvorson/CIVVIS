@@ -384,6 +384,12 @@ class SetupPage(unittest.TestCase):
             self.assertIn(named, [os for os, _ in SYSTEMS], "a link names a tab the page has not got")
             self.assertIn(f'data-os="{named}"', PAGE)
         self.assertIn("location.hash.slice(1).toLowerCase()", PAGE)
+        # And it brings that system's steps into view, below the Steam mod as
+        # they are. Until 2026-12-26 the reader was left at the top. The last
+        # thing the script does with the page: what a phone is shown moves it.
+        self.assertIn('id="desktop-app"', PAGE)
+        self.assertIn('if (named() && note.hidden) document.getElementById("desktop-app").scrollIntoView();', PAGE)
+        self.assertGreater(PAGE.index("\n    arrive();\n"), PAGE.index("note.hidden = false;"))
         # Platform commands stay on the linked setup page.
         self.assertNotIn("curl -L", section)
         self.assertNotIn("### Mac", section)

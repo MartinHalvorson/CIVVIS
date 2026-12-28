@@ -11,6 +11,7 @@ prints a simulated batch beside it:
     python3 tools/live_ledger.py pull                   # once, to have the games
     python3 tools/rhai_rival_size.py                    # live rivals by turn, and the world's eras
     python3 tools/rhai_rival_size.py --rows batch.jsonl # and the simulated chairs beside them
+    python3 tools/rhai_rival_size.py --duels            # two-player games instead, Prince to Deity
 
 **Live.** Deity, six players, rival mod `rhai-5`, games logged from their first
 turn. Every state row lists the rivals our seat has met with their public
@@ -26,6 +27,11 @@ It also prints the city curve the chairs keep to (`LIVE_CITIES` in
 `src/rival_war_pace/rival_cities.rs`) beside the live mean it was read from, so
 a ledger with new games shows when it has moved, and how close to its nearest
 neighbour a live rival city stands.
+
+With `--duels`: the cities of the one rival of a two-player game by level and
+turn, beside the curve its chair keeps to (`DUEL_CITIES`). `--rows` adds a
+batch of simulated duels, all of one level: the row does not name it, so give
+`--level`.
 
 ⚠ Early turns read few rivals: a seat has met one or two by turn 40, its
 neighbours. By turn 100 it has met four of five.
@@ -45,6 +51,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import live_ledger  # noqa: E402
+import rhai_refill  # noqa: E402
 import rhai_war_fit  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -178,6 +185,80 @@ def planned(source: Path | None = None) -> dict[int, float]:
     return {int(turn): float(cities) for turn, cities in re.findall(r"\((\d+),\s*([\d.]+)\)", block[1])}
 
 
+def duel_curves(source: Path | None = None, army: Path | None = None) -> dict[str, dict[int, float]]:
+    """The city curve a duel's chair keeps to at each level, as the Rust source has it."""
+    folder = REPO / "src" / "rival_war_pace"
+    block = re.search(r"const DUEL_CITIES[^=]*=\s*\[(.*?)\n\];",
+                      (source or folder / "rival_cities.rs").read_text(), re.S)
+    marks = re.search(r"const DUEL_TURNS[^=]*=\s*\[(.*?)\];",
+                      (army or folder / "rival_army.rs").read_text(), re.S)
+    if not block or not marks:
+        return {}
+    turns = [int(turn) for turn in re.findall(r"\d+", marks[1])]
+    rows = [[float(cities) for cities in re.findall(r"\d+\.\d*", row)]
+            for row in re.findall(r"\[(.*?)\]", block[1], re.S)]
+    return {level: dict(zip(turns, row)) for level, row in zip(rhai_refill.LEVELS, rows)}
+
+
+def duel_cities(root: Path, marks: tuple[int, ...]) -> dict[str, dict[int, list[int]]]:
+    """By level and turn: the cities the one rival held, a game each, once our seat had met it."""
+    out: dict[str, dict[int, list[int]]] = {level: {} for level in rhai_refill.LEVELS}
+    seen: set[tuple[str, int]] = set()
+    # A game played on in a second log counts a turn from the first that has it.
+    for run in sorted(live_ledger.run_dirs(root), key=lambda run: (
+            live_ledger.game_stem(run.name), live_ledger.segment_index(run.name))):
+        try:
+            summary = json.loads((run / "summary.json").read_text())
+        except (OSError, ValueError):
+            continue
+        events = live_ledger.events_path(run)
+        if events is None or not rhai_refill.wanted_duel(summary):
+            continue
+        game = live_ledger.game_stem(run.name)
+        level = rhai_refill.level_of(summary.get("difficulty"))
+        with live_ledger.open_events(events) as lines:
+            for line in lines:
+                if '"state"' not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                turn = row.get("turn")
+                if row.get("kind") != "state" or turn not in marks or (game, turn) in seen:
+                    continue
+                seen.add((game, turn))
+                sizes = [size for size in map(live_rival, row.get("rivals") or []) if size]
+                if len(sizes) == 1:
+                    out[level].setdefault(turn, []).append(sizes[0]["cities"])
+    return out
+
+
+def report_duels(root: Path, rows: list[Path] | None = None, level: str | None = None) -> dict:
+    curves = duel_curves()
+    marks = tuple(sorted({turn for curve in curves.values() for turn in curve}))
+    live = duel_cities(root, marks)
+    if not any(live.values()):
+        raise SystemExit(f"no duel against RHAI v5 under {root}: run `python3 tools/live_ledger.py pull` first")
+    sim = simulated(rows, marks)[0] if rows else {}
+    result: dict = {}
+    for name in rhai_refill.LEVELS:
+        if not live[name] or (level and name != level):
+            continue
+        print(f"\n{name}: cities of a duel's rival")
+        print("  turn  live  (games)  keeps to" + ("  simulated" if rows else ""))
+        for mark in marks:
+            there = live[name].get(mark)
+            if not there:
+                continue
+            mine = mean(sim.get(mark) or [], "cities")
+            result.setdefault(name, {})[mark] = {"live": statistics.fmean(there), "games": len(there),
+                                                 "keeps_to": curves[name].get(mark), "simulated": mine}
+            print(f"  {mark:4d} {number(statistics.fmean(there), 5)}  ({len(there):3d})   "
+                  f"{number(curves[name].get(mark), 5, 2)}" + (f"      {number(mine, 5)}" if rows else ""))
+    return result
+
+
 def tiles_apart(a: tuple[int, int], b: tuple[int, int], width: int) -> int:
     """Hex distance between two plots of a map that wraps east to west."""
     def axial(x: int, y: int) -> tuple[int, int]:
@@ -300,9 +381,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="a pulled ledger cache or a folder of runs (default: the cache)")
     parser.add_argument("--rows", type=Path, nargs="+", metavar="FILE",
                         help="gene_screen rows (played with --trace) to print beside the live rivals")
+    parser.add_argument("--duels", action="store_true", help="two-player games, Prince to Deity")
+    parser.add_argument("--level", choices=rhai_refill.LEVELS, help="with --duels: this level alone")
     parser.add_argument("--json", type=Path, help="also write the numbers here")
     args = parser.parse_args(argv)
-    result = report(args.root, args.rows)
+    if args.duels and args.rows and not args.level:
+        parser.error("--duels --rows needs --level: a row does not name the level it was played at")
+    result = report_duels(args.root, args.rows, args.level) if args.duels else report(args.root, args.rows)
     if args.json:
         args.json.write_text(json.dumps(result, indent=1) + "\n")
     return 0

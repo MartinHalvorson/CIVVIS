@@ -9,6 +9,8 @@
 
 use super::*;
 
+mod patrol;
+
 #[cfg(test)]
 mod tests;
 
@@ -369,7 +371,7 @@ impl Game {
                 self.units.get_mut(&fighter).unwrap().acted = true;
                 self.award_unit_combat_xp(fighter, &attacker, false, false, false);
             } else {
-                self.note_underdog_kill(attacker.owner, &attacker, &interceptor);
+                self.note_kill_moment(attacker.owner, &attacker, &interceptor);
                 self.record_kill(attacker.owner, Some(&attacker.kind), &interceptor);
                 self.remove_unit(fighter);
                 self.on_unit_lost(interceptor.owner);
@@ -379,7 +381,6 @@ impl Game {
             return true;
         }
         if let Some(killer) = killer {
-            self.note_underdog_kill(killer.owner, &killer, &attacker);
             self.record_kill(killer.owner, Some(&killer.kind), &attacker);
         }
         self.remove_unit(uid);
@@ -455,7 +456,7 @@ impl Game {
         }
         let visible = self.player_vision_frame(pid);
         let viewers = self.visibility_viewers(pid);
-        if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
+        if !self.strike_target_visible_at(pid, target, visible.as_ref(), &viewers) {
             return Err("invalid air strike".into());
         }
         let city = self.city_at(target);
@@ -484,7 +485,7 @@ impl Game {
             if city.is_some() {
                 self.record_war_city_garrison_participation(cid, pid);
                 self.record_emergency_attack_on_city(pid, owner);
-                let dealt = damage_to_city(
+                let dealt = blow_on_a_city(
                     attack,
                     self.city_strength(cid),
                     &self.rules.parameters,
@@ -495,12 +496,8 @@ impl Game {
                     self.cities.get_mut(&cid).unwrap().hp = 1;
                 }
             } else {
-                let dealt = damage(
-                    attack,
-                    self.defending_district_strength(cid, target),
-                    &self.rules.parameters,
-                    &mut self.rng,
-                );
+                let defense = self.defending_district_strength(cid, target);
+                let dealt = self.blow_on_an_encampment(attack, defense);
                 self.defending_district_take_damage(cid, target, dealt, effectiveness, false);
                 if self.defending_district_state(cid, target).unwrap().hp <= 0 {
                     self.set_defending_district_hp(cid, target, 1);
@@ -573,8 +570,7 @@ impl Game {
             self.award_unit_combat_xp(struck, &attacker, true, false, false);
             return;
         }
-        self.note_underdog_kill(pid, &attacker, &defender);
-        self.note_great_person_assisted_kill(pid, &attacker);
+        self.note_kill_moment(pid, &attacker, &defender);
         self.record_kill(pid, Some(&attacker.kind), &defender);
         self.note_barbarian_kill(uid);
         if self.rules.units[defender.kind].class == "military" {

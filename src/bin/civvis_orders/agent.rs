@@ -31,6 +31,34 @@ pub(super) fn victory_lane(victory: &str) -> Option<civvis::ai::AdvancedAi> {
         .map(civvis::ai::AdvancedAi::targeting)
 }
 
+/// What a strategy of civvis.ai also plays with as a computer rival inside Civ VI.
+///
+/// These settings answer things that only happen there. No simulated game acts on them
+/// (`tools/live_only_genes.json`), so neither self-play nor its ranking ever turns one
+/// on, and the strategy plays the same games on civvis.ai with and without them. One is
+/// partly played there: `person-units-threaten-civilians` also carries a rule for the
+/// Settler lens. What it is named for needs a person at the table, which the ranking
+/// does not see. The lane plans take theirs from `deploy/live-force-on.txt`,
+/// `deploy/hotseat-force-on.txt` and `deploy/lane-force-on/`.
+pub(super) const RIVAL_GENES: [&str; 8] = [
+    // Civ VI takes a FORTIFY behind the unit's own move and never pays it.
+    "fortify-waits-a-turn",
+    // The other rivals' offers get an answer, by the seat's own price.
+    "own-price-answers-the-deal",
+    // A person's soldiers and Scouts can take a Settler in one turn from peace.
+    "person-units-threaten-civilians",
+    // A later look at the turn still shows the Gold an earlier one spent.
+    "purchases-and-founds-go-once-a-turn",
+    // Coal or Oil for Research Labs that stand dark (a seat bound for Science).
+    "science-power-buys-fuel",
+    // Civ VI's own citizens favour Production where a Spaceport is built.
+    "space-city-leans-on-production",
+    // No Spaceport on ground the sea will take; in the simulator this is no choice.
+    "spaceport-above-the-sea",
+    // Civ VI lets no Great Person act that shares its tile with another.
+    "stacked-great-people-step-apart",
+];
+
 /// The agent of a live game, with the names on the command line checked.
 ///
 /// `decide` sets the genes again each turn, which changes nothing. They are set here as
@@ -40,7 +68,13 @@ pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
     let mut ai = if let Some(row) = options.workshop {
         // The roster constructor supplies the target, ballots, fog,
         // chassis and row-specific switches, including the industry plan.
-        civvis::strategies::planner_named(row.id)?.0
+        let mut rival = civvis::strategies::planner_named(row.id)?.0;
+        rival.use_workshop_sea_opening();
+        for tag in RIVAL_GENES {
+            let gene = civvis::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
+            (gene.enable)(&mut rival);
+        }
+        rival
     } else {
         let mut ai = victory_lane(victory)
             .ok_or_else(|| format!("unknown --victory {victory}; use {VICTORY_LANES}"))?;
@@ -54,6 +88,9 @@ pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
             return Err("--industry-first requires --victory civvis".into());
         }
         civvis::ai::player::SeatPlan::Production.give(&mut ai);
+    }
+    if let Some(table) = &options.table {
+        civvis::strategies::sit_at(&mut ai, table)?;
     }
     // Hold a Settler's site across a turn it could not move. The host stops our
     // Settlers more often than the engine does, for a unit in the way or a step into a
@@ -80,6 +117,12 @@ pub(super) fn genome_line(options: &Options, ai: &AdvancedAi) -> serde_json::Val
     } else {
         configured_live_genome(forced_on, &options.withheld)
     };
+    // Beside the strategy's own settings, which are the website's to the last one
+    // (`tools/workshop_parity.mjs` compares them).
+    let only_in_civ6: Vec<&str> = RIVAL_GENES
+        .into_iter()
+        .filter(|tag| options.workshop.is_some() && !treatments.contains(tag))
+        .collect();
     let ledger_withheld: Vec<&str> = civvis::ai::GENES
         .iter()
         .filter(|gene| gene.live())
@@ -107,6 +150,8 @@ pub(super) fn genome_line(options: &Options, ai: &AdvancedAi) -> serde_json::Val
         "treatments": treatments,
         // On in self-play too, so not among the live treatments.
         "production_on": production_on,
+        // What a strategy of civvis.ai plays with here and not there.
+        "only_in_civ6": only_in_civ6,
         "ledger_withheld": ledger_withheld,
         "forced": forced_on,
     })
@@ -318,6 +363,10 @@ pub(super) fn refuse_retired_strategy_flag(args: &[String]) -> Result<(), String
 }
 
 #[cfg(test)]
+#[path = "sea_opening_tests.rs"]
+mod sea_opening_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -384,6 +433,47 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    /// A rival plays with what only a real game needs. The record says so beside the
+    /// strategy's own settings, and a lane's plan is left as its lists make it.
+    #[test]
+    fn a_strategy_of_the_site_gets_what_only_a_real_game_needs() {
+        use civvis::strategies::{planner_named, Chassis, ROSTER};
+        let read = |words: &[&str]| {
+            let words = [&["--mirror", "/absent"], words].concat();
+            Options::read(words.into_iter().map(str::to_owned).collect()).unwrap()
+        };
+        let answers = |ai: &AdvancedAi| {
+            [
+                ai.fortify_waits_a_turn_enabled(),
+                ai.own_price_answers_the_deal_enabled(),
+                ai.purchases_and_founds_go_once_a_turn_enabled(),
+                ai.space_city_leans_on_production(),
+                ai.stacked_great_people_step_apart_on(),
+            ]
+        };
+        for row in ROSTER.iter().filter(|r| r.chassis == Chassis::Deployment) {
+            let options = read(&["--workshop-agent", row.id]);
+            let ai = live_agent(&options).unwrap();
+            assert_eq!(answers(&ai), [true; 5], "{}", row.id);
+            assert_eq!(answers(&planner_named(row.id).unwrap().0), [false; 5]);
+            let line = genome_line(&options, &ai);
+            for tag in RIVAL_GENES {
+                let told = ["treatments", "only_in_civ6"]
+                    .iter()
+                    .filter(|key| line[**key].as_array().unwrap().iter().any(|t| t == tag))
+                    .count();
+                assert_eq!(told, 1, "{} {tag}", row.id);
+            }
+        }
+        let lane = read(&["--victory", "science"]);
+        let ai = live_agent(&lane).unwrap();
+        assert_eq!(answers(&ai), [false; 5]);
+        assert_eq!(
+            genome_line(&lane, &ai)["only_in_civ6"],
+            serde_json::json!([])
+        );
     }
 
     #[test]

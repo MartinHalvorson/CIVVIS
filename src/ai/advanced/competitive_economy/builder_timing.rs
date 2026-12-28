@@ -31,7 +31,7 @@ impl AdvancedAi {
                 && g.host_production_turns(cid, item)
                     .is_some_and(|turns| turns >= 1.0 && turns <= horizon);
         }
-        let rate = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+        let rate = g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));
         rate > 0.0 && g.item_remaining_cost_for_city(pid, cid, item) <= horizon * rate
     }
 }

@@ -17,7 +17,8 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<Name> {
         let _memo = g.query_memo();
-        let available = g.available_civics(pid);
+        let mut available = g.available_civics(pid);
+        available.retain(|civic| Self::host_offers_civic(g, pid, *civic));
         let goal = self.forced_civic(g, pid, plan, &available);
         let step = goal.and_then(|goal| {
             let steps = available
@@ -243,10 +244,96 @@ impl AdvancedAi {
             // seat, finish `cold_war` -> `space_race` (Integrated Space Cell +
             // Music Censorship) before tier-4 government filler.
             .or_else(|| self.science_space_race_civic_goal(g, pid, objective, plan))
+            // Once `space_race` and a tier-3 government are owned on a Science
+            // seat, finish the `rapid_deployment` -> `globalization` branch of
+            // `synthetic_technocracy`'s prerequisites first (International Space
+            // Agency +5% Science/Suzerain, Ecommerce +2 Prod/route, Robotics
+            // 40% Eureka) without adding a single civic to the tier-4 road.
+            .or_else(|| self.science_globalization_before_tier4(g, pid, objective, plan))
             // Prioritize Cultural Heritage and Environmentalism ahead of
             // tier-4 government filler once Cold War and a tier-3 government
             // are held on a Culture seat.
             .or_else(|| self.culture_post_cold_war_tourism_civic(g, pid, objective, plan))
+    }
+
+    /// Take the `rapid_deployment` -> `globalization` half of tier-4
+    /// `synthetic_technocracy`'s prerequisite DAG first once `space_race` and
+    /// a tier-3 government are owned on a Science seat. Because `globalization`
+    /// is itself a prerequisite of `synthetic_technocracy`, ordering it before
+    /// `professional_sports` -> `social_media` never delays tier-4 while
+    /// unlocking `international_space_agency` (+5% Science per City-State
+    /// Suzerain), `ecommerce` (+2 Production / +5 Gold per Trade Route), and
+    /// the 40% `robotics` Eureka earlier.
+    fn science_globalization_before_tier4(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+        plan: &StrategicPlan,
+    ) -> Option<&'static str> {
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb || self.lane_lost {
+            return None;
+        }
+        let science_seat = objective == GrandStrategy::Science
+            || (self.victory_target == Some(VictoryTarget::Science) && !self.lane_lost);
+        let player = &g.players[pid];
+        if !science_seat
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+            || !player.civics.contains(&crate::name!("space_race"))
+            || player.civics.contains(&crate::name!("globalization"))
+            || !g.rules.civics.contains_key("globalization")
+        {
+            return None;
+        }
+        let slots = g.gov_slots(pid);
+        let has_tier3 = player.civics.contains(&crate::name!("class_struggle"))
+            || slots.military + slots.economic + slots.diplomatic + slots.wildcard >= 8;
+        has_tier3.then_some("globalization")
+    }
+
+    /// Science civic beeline: `space_race`, then (under planning rules)
+    /// `globalization` (`international_space_agency`, `ecommerce`, and the
+    /// `robotics` Eureka), then `synthetic_technocracy` (+30% Space Project
+    /// Production, +3 Power in all cities, 10 policy slots), and finally
+    /// `exodus_imperative` (`future_victory_science`) once visible on the
+    /// Future Civic Tree.
+    ///
+    /// Live confirmation (`rhai5-ffa-20261227T140851Z` seat 5, turns 195-199):
+    /// stopping the Science lane beeline at `space_race` while past the 50%
+    /// `government_ladder_goal` window left Khmer backfilling Ancient/Medieval
+    /// filler (`military_tradition`, `military_training`, `reformed_church`,
+    /// `mercenaries`, `exploration`) for five straight turns during the Space
+    /// Race instead of advancing to `globalization` and `synthetic_technocracy`.
+    fn science_lane_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        let player = &g.players[pid];
+        if !player.civics.contains(&crate::name!("space_race")) {
+            return Some("space_race");
+        }
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb {
+            return None;
+        }
+        if !player.civics.contains(&crate::name!("globalization"))
+            && g.rules.civics.contains_key("globalization")
+        {
+            return Some("globalization");
+        }
+        if !player
+            .civics
+            .contains(&crate::name!("synthetic_technocracy"))
+            && g.rules.civics.contains_key("synthetic_technocracy")
+        {
+            return Some("synthetic_technocracy");
+        }
+        if !player.civics.contains(&crate::name!("exodus_imperative"))
+            && g.rules.civics.contains_key("exodus_imperative")
+            && g.available_civics(pid)
+                .iter()
+                .any(|civic| self.civic_leads_to(g, civic, "exodus_imperative"))
+        {
+            return Some("exodus_imperative");
+        }
+        None
     }
 
     /// The lane's own beeline.
@@ -264,11 +351,140 @@ impl AdvancedAi {
         }
         let end = match self.decision_objective(plan.strategy) {
             GrandStrategy::Culture => return self.culture_civic_goal(g, pid),
-            GrandStrategy::Science => "space_race",
+            GrandStrategy::Science => return self.science_lane_civic_goal(g, pid),
             GrandStrategy::Diplomacy => "global_warming_mitigation",
             GrandStrategy::Religion => "theology",
             _ => return None,
         };
         (!g.players[pid].civics.contains(&Name::new(end))).then_some(end)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grant_civic_ancestors(g: &mut Game, target: &str) {
+        let mut stack = vec![Name::new(target)];
+        while let Some(civic) = stack.pop() {
+            if g.players[0].civics.insert(civic) {
+                if let Some(spec) = g.rules.civics.get(civic) {
+                    for req in &spec.requires {
+                        stack.push(Name::new(req));
+                    }
+                }
+            }
+        }
+    }
+
+    fn late_science_board() -> (Game, StrategicPlan) {
+        let (mut g, _) = crate::ai::industrial_zones::tests::producer_empire("SCIEND", 91_374, 3);
+        g.current = 0;
+        g.turn = 195;
+        g.max_turns = 330;
+        g.world_era = 6;
+        g.players[0].government = Some("communism".to_string());
+        // Own the exact prerequisite chains through `space_race` and
+        // `class_struggle`, leaving optional Ancient/Medieval/Renaissance
+        // filler (`military_tradition`, `reformed_church`, etc.) unowned
+        // (matching Live Game 5 seat 5 at turn 195).
+        grant_civic_ancestors(&mut g, "space_race");
+        grant_civic_ancestors(&mut g, "class_struggle");
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        (g, plan)
+    }
+
+    #[test]
+    fn science_continues_past_space_race_to_globalization_and_synthetic_technocracy() {
+        let (mut g, plan) = late_science_board();
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+
+        // Past the 50% government-ladder window (t195/330), `space_race` is owned:
+        // advance `rapid_deployment` -> `globalization` instead of Ancient filler.
+        assert_eq!(
+            ai.civic_to_adopt(&g, 0, &plan),
+            Some(crate::name!("rapid_deployment"))
+        );
+
+        g.players[0].civics.insert(crate::name!("rapid_deployment"));
+        assert_eq!(
+            ai.civic_to_adopt(&g, 0, &plan),
+            Some(crate::name!("globalization"))
+        );
+
+        // Once `globalization` is owned, advance to tier-4 `synthetic_technocracy`
+        // via `professional_sports` -> `social_media` -> `synthetic_technocracy`.
+        g.players[0].civics.insert(crate::name!("globalization"));
+        assert_eq!(
+            ai.civic_to_adopt(&g, 0, &plan),
+            Some(crate::name!("professional_sports"))
+        );
+        g.players[0]
+            .civics
+            .insert(crate::name!("professional_sports"));
+        assert_eq!(
+            ai.civic_to_adopt(&g, 0, &plan),
+            Some(crate::name!("social_media"))
+        );
+        g.players[0].civics.insert(crate::name!("social_media"));
+        assert_eq!(
+            ai.civic_to_adopt(&g, 0, &plan),
+            Some(crate::name!("synthetic_technocracy"))
+        );
+
+        // Once `synthetic_technocracy` is owned and `exodus_imperative` is open,
+        // route along its (potentially shuffled Future-era) prerequisite path.
+        g.players[0]
+            .civics
+            .insert(crate::name!("synthetic_technocracy"));
+        assert_eq!(ai.science_lane_civic_goal(&g, 0), Some("exodus_imperative"));
+        let next = ai
+            .civic_to_adopt(&g, 0, &plan)
+            .expect("should pick a step toward exodus_imperative");
+        assert!(
+            ai.civic_leads_to(&g, &next, "exodus_imperative"),
+            "expected step leading to exodus_imperative, got {next}"
+        );
+    }
+
+    #[test]
+    fn globalization_leads_synthetic_technocracy_even_within_ladder_window() {
+        let (mut g, mut plan) = late_science_board();
+        g.turn = 140;
+        plan.assessed_turn = g.turn;
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.enable_government_ladder_2();
+
+        // Even while `government_ladder_goal` is still active (< 50% clock),
+        // take `rapid_deployment` -> `globalization` ahead of `professional_sports`.
+        assert_eq!(
+            ai.civic_to_adopt(&g, 0, &plan),
+            Some(crate::name!("rapid_deployment"))
+        );
+    }
+
+    #[test]
+    fn legacy_ai_and_recovery_stand_down_post_space_race_routing() {
+        let (g, mut plan) = late_science_board();
+        let legacy = AdvancedAi::legacy();
+        assert_eq!(legacy.lane_civic(&g, 0, &plan), None);
+        assert_eq!(
+            legacy.science_globalization_before_tier4(&g, 0, GrandStrategy::Science, &plan),
+            None
+        );
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        plan.strategy = GrandStrategy::Recovery;
+        assert_eq!(
+            ai.science_globalization_before_tier4(&g, 0, GrandStrategy::Science, &plan),
+            None
+        );
     }
 }

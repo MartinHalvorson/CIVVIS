@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 mod abilities;
 mod future_technology;
 mod parameters;
+pub mod space_race;
 pub use abilities::Abilities;
 pub use parameters::{HappinessBand, Parameters};
 mod world_congress;
@@ -361,8 +362,9 @@ pub struct FeaturePlacement {
     /// Woods, Ik-Kil wants Rainforest).
     #[serde(default)]
     pub adjacent_feature: Vec<Name>,
-    /// `Feature_NotNearFeatures`: no neighbour may carry one of these. Every
-    /// shipped row names Sea Ice, keeping the water wonders out of the pack.
+    /// `Feature_NotNearFeatures`: none of these may lie near, and near is a
+    /// distance that grows with the map. Every shipped row names Sea Ice,
+    /// keeping the water wonders in warm seas.
     #[serde(default)]
     pub avoid_feature: Vec<Name>,
     /// `NoAdjacentFeatures`: no neighbour may carry *any* feature.
@@ -953,6 +955,10 @@ pub struct DistrictSpec {
     pub citizen_yields: Yields,
     #[serde(default)]
     pub adjacency: BTreeMap<String, Yields>,
+    /// The districts that `adjacency` names do not include their replacements:
+    /// a Hansa gains nothing special from a Suguba or a Bath.
+    #[serde(default)]
+    pub adjacency_to_originals: bool,
     /// Great Person points produced by the completed district itself.
     /// Buildings contribute their own points separately.
     #[serde(default)]
@@ -1319,18 +1325,39 @@ pub struct CityKeepsakes {
     /// The game asks whether a city is on the coast once, when it hands a bonus
     /// out. 1 where the rising sea reached the City Center later than that: its
     /// owner had it while no sea was beside it, or while no lake was either, or
-    /// its Lighthouse stood first.
+    /// its Lighthouse stood first. The same for ships, which a City Center launches only
+    /// where they could lie from the first; the Ice that melts later opens none either.
     #[serde(skip_serializing_if = "is_zero")]
     pub sea_came_late: i16,
     #[serde(skip_serializing_if = "is_zero")]
     pub water_came_late: i16,
     #[serde(skip_serializing_if = "is_zero")]
     pub lighthouse_came_first: i16,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub port_came_late: i16,
     /// How often its Electronics Factory was pillaged while Electricity had it
     /// pay Culture. Each time the game leaves that Culture with the city and
     /// adds it once more when the factory is repaired.
     #[serde(skip_serializing_if = "is_zero")]
     pub electronics_left: i16,
+    /// The religion most of its people followed when it came to its owner from
+    /// somebody else, and how many of them did. The religion's beliefs do nothing here
+    /// until either is different.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub came_following: Option<(Name, i16)>,
+    /// 1 where its Holy Site was finished while they waited.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub holy_site_came_later: i16,
+    /// Percent of a building's own yield that Rationalism, Free Market, Grand Opera and
+    /// Simultaneum, in this order, gave this city for a district's adjacency on the day it
+    /// came to its owner. The game forgets it at once, and still takes it away again with
+    /// the card.
+    #[serde(skip_serializing_if = "no_cards")]
+    pub cards_forgotten: [i16; 4],
+}
+
+fn no_cards(forgotten: &[i16; 4]) -> bool {
+    *forgotten == [0; 4]
 }
 
 fn is_zero(count: &i16) -> bool {
@@ -1362,7 +1389,8 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 28] {
+    fn fields(&self) -> [i16; 33] {
+        let [science, gold, culture, faith] = self.cards_forgotten;
         [
             self.housing,
             self.amenities,
@@ -1391,7 +1419,12 @@ impl CityKeepsakes {
             self.sea_came_late,
             self.water_came_late,
             self.lighthouse_came_first,
+            self.port_came_late,
             self.electronics_left,
+            science,
+            gold,
+            culture,
+            faith,
         ]
     }
 
@@ -1464,9 +1497,13 @@ impl CityKeepsakes {
             .sent_home
             .iter()
             .map(|kept| kept.map_or(0, |luxury| 1 + u64::from(luxury.id())));
+        let waiting = self.came_following.map_or(0, |(religion, followers)| {
+            (1 + u64::from(religion.id())) << 16 | u64::from(followers as u16)
+        });
         (self.fields().iter())
             .map(|&field| u64::from(field as u16))
             .chain(sent_home)
+            .chain([waiting])
             .fold(1, |stamp: u64, field| {
                 stamp
                     .wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -1551,6 +1588,10 @@ pub struct ProjectSpec {
     /// legal-production and valuation path.
     #[serde(default)]
     pub competition_score: f64,
+    /// Gold the player who asked for the aid receives when this project completes. The
+    /// sender pays none of it.
+    #[serde(default)]
+    pub gold_to_the_target: f64,
     #[serde(default)]
     pub repeatable: bool,
     /// Per-turn yield conversion percentages while this project is active.
@@ -2438,6 +2479,135 @@ pub fn grant_ability_effect_key(ability: &str) -> String {
     format!("{GRANT_ABILITY_EFFECT_PREFIX}{ability}")
 }
 
+/// A namespaced family of effect keys that a seat's bundles are asked about
+/// as a whole, before a key of the family is assembled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectFamily {
+    BuildingYield = 1,
+    UnitPurchase = 2,
+}
+
+impl EffectFamily {
+    pub const ALL: [Self; 2] = [Self::BuildingYield, Self::UnitPurchase];
+
+    /// What every key of the family begins with.
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Self::BuildingYield => BUILDING_YIELD_EFFECT_PREFIX,
+            Self::UnitPurchase => UNIT_PURCHASE_EFFECT_PREFIX,
+        }
+    }
+}
+
+/// What each modifier bundle of a set of rules names in its `effects`.
+///
+/// A seat that carries bundles is asked on every effect lookup whether one of
+/// them names the effect. Each bundle's own table answered that by text: a
+/// search of sorted strings, for every bundle the seat carries. Here it is a
+/// bit, and an effect no bundle of the rules names is ruled out before the
+/// seat's bundles are looked at ([`Rules::bundle_index`]).
+#[derive(Debug)]
+pub struct BundleIndex {
+    /// Every effect some bundle names. A bundle's bits go by position here.
+    effects: SpecMap<()>,
+    /// A row of `words` words for each bundle, in the order of `modifiers`.
+    bits: Box<[u64]>,
+    words: usize,
+    /// The [`EffectFamily`] bits of each bundle, in the order of `modifiers`.
+    families: Box<[u8]>,
+    /// The bits of every family some bundle names.
+    any_family: u8,
+    /// Each ability some bundle grants, and where its key stands in `effects`.
+    abilities: Box<[(Name, usize)]>,
+}
+
+impl BundleIndex {
+    fn of(bundles: &SpecMap<ModifierSpec>) -> Self {
+        let named: BTreeSet<&str> = bundles
+            .values()
+            .flat_map(|bundle| bundle.effects.keys())
+            .map(String::as_str)
+            .collect();
+        let effects: SpecMap<()> = named
+            .into_iter()
+            .map(|effect| (Name::new(effect), ()))
+            .collect();
+        let words = effects.len().div_ceil(64);
+        let mut bits = vec![0u64; bundles.len() * words].into_boxed_slice();
+        let mut families = vec![0u8; bundles.len()].into_boxed_slice();
+        for (bundle, spec) in bundles.values().enumerate() {
+            for key in spec.effects.keys() {
+                let (effect, _) = effects
+                    .get_index_key(key.as_str())
+                    .expect("every bundle's effects were just listed");
+                bits[bundle * words + (effect >> 6)] |= 1 << (effect & 63);
+                for family in EffectFamily::ALL {
+                    if key.starts_with(family.prefix()) {
+                        families[bundle] |= family as u8;
+                    }
+                }
+            }
+        }
+        let any_family = families.iter().fold(0, |any, bundle| any | bundle);
+        let abilities = effects
+            .keys()
+            .enumerate()
+            .filter_map(|(at, key)| {
+                let ability = key.as_str().strip_prefix(GRANT_ABILITY_EFFECT_PREFIX)?;
+                Some((Name::new(ability), at))
+            })
+            .collect();
+        Self {
+            effects,
+            bits,
+            words,
+            families,
+            any_family,
+            abilities,
+        }
+    }
+
+    /// Where `effect` stands among the effects bundles name, for
+    /// [`Self::names`]. `None`: no bundle of these rules names it.
+    #[inline]
+    pub fn effect(&self, effect: impl crate::specmap::SpecKey) -> Option<usize> {
+        self.effects.get_index_key(effect).map(|(at, _)| at)
+    }
+
+    /// [`Self::effect`] of the key that grants `ability`, found without putting
+    /// the key together. The shipped bundles grant three.
+    #[inline]
+    pub fn ability(&self, ability: &str) -> Option<usize> {
+        self.abilities
+            .iter()
+            .find(|(granted, _)| granted.as_str() == ability)
+            .map(|&(_, at)| at)
+    }
+
+    /// Whether the bundle at `bundle` in `modifiers` names the effect at
+    /// `effect` ([`Self::effect`]).
+    #[inline]
+    pub fn names(&self, bundle: usize, effect: usize) -> bool {
+        self.bits
+            .get(bundle * self.words + (effect >> 6))
+            .is_some_and(|word| word & (1 << (effect & 63)) != 0)
+    }
+
+    /// Whether some bundle of these rules names a key of `family`.
+    #[inline]
+    pub fn family_is_named(&self, family: EffectFamily) -> bool {
+        self.any_family & family as u8 != 0
+    }
+
+    /// Whether the bundle at `bundle` in `modifiers` names a key of `family`.
+    #[inline]
+    pub fn names_family(&self, bundle: usize, family: EffectFamily) -> bool {
+        self.families
+            .get(bundle)
+            .is_some_and(|families| families & family as u8 != 0)
+    }
+}
+
 pub fn grant_promotion_effect_key(promotion: &str) -> String {
     format!("{GRANT_PROMOTION_EFFECT_PREFIX}{promotion}")
 }
@@ -2796,6 +2966,7 @@ pub struct Rules {
     sheet: RuleSheet,
     id: u64,
     replacements: std::sync::OnceLock<SpecMap<Vec<Name>>>,
+    bundle_index: std::sync::OnceLock<BundleIndex>,
     pub movement_tables: DerivedAnyCache,
     pub zoc_tables: DerivedAnyCache,
     pub embark_tables: DerivedAnyCache,
@@ -4297,126 +4468,126 @@ static ACTIVE_VALUES: OnceLock<BTreeMap<String, serde_json::Value>> = OnceLock::
 /// The active ruleset with each pick of overlays a lobby can ask for merged
 /// on, built at most once per process and shared exactly like the stock one.
 /// See [`Rules::variant`].
-static VARIANTS: [OnceLock<Arc<Rules>>; 4] = [const { OnceLock::new() }; 4];
+static VARIANTS: [OnceLock<Arc<Rules>>; 2 * crate::setup::BaseRuleset::ALL.len()] =
+    [const { OnceLock::new() }; 2 * crate::setup::BaseRuleset::ALL.len()];
+
+/// Native builds read the files in the checkout. WebAssembly reads the
+/// same files with insignificant whitespace removed by the build script.
+macro_rules! overlay_files {
+    ($folder:literal, $($file:literal),* $(,)?) => {
+        [$((
+            $file,
+            {
+                #[cfg(target_arch = "wasm32")]
+                { include_str!(concat!(env!("OUT_DIR"), "/mods/", $folder, "/", $file, ".json")) }
+                #[cfg(not(target_arch = "wasm32"))]
+                { include_str!(concat!("../../../mods/", $folder, "/", $file, ".json")) }
+            },
+        )),*]
+    };
+}
 
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///
 /// It is embedded from `mods/modified-future-era/` rather than copied into
 /// `data/`, so there is one source of truth for it: the lobby setting loads
-/// these bytes, and `--mods mods/modified-future-era` loads the same folder
+/// these rules, and `--mods mods/modified-future-era` loads the same folder
 /// off disk. Growing it is editing those files, not this array.
-pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
-    (
-        "projects",
-        include_str!("../../../mods/modified-future-era/projects.json"),
-    ),
-    (
-        "resources",
-        include_str!("../../../mods/modified-future-era/resources.json"),
-    ),
-];
+pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] =
+    overlay_files!("modified-future-era", "projects", "resources",);
 
 /// The numbers of Better Balanced Game, embedded from
 /// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
 /// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = [
-    (
-        "abilities",
-        include_str!("../../../mods/better-balanced-game/abilities.json"),
-    ),
-    (
-        "beliefs",
-        include_str!("../../../mods/better-balanced-game/beliefs.json"),
-    ),
-    (
-        "buildings",
-        include_str!("../../../mods/better-balanced-game/buildings.json"),
-    ),
-    (
-        "civics",
-        include_str!("../../../mods/better-balanced-game/civics.json"),
-    ),
-    (
-        "civs",
-        include_str!("../../../mods/better-balanced-game/civs.json"),
-    ),
-    (
-        "disasters",
-        include_str!("../../../mods/better-balanced-game/disasters.json"),
-    ),
-    (
-        "districts",
-        include_str!("../../../mods/better-balanced-game/districts.json"),
-    ),
-    (
-        "features",
-        include_str!("../../../mods/better-balanced-game/features.json"),
-    ),
-    (
-        "goody_huts",
-        include_str!("../../../mods/better-balanced-game/goody_huts.json"),
-    ),
-    (
-        "governments",
-        include_str!("../../../mods/better-balanced-game/governments.json"),
-    ),
-    (
-        "governors",
-        include_str!("../../../mods/better-balanced-game/governors.json"),
-    ),
-    (
-        "great_people",
-        include_str!("../../../mods/better-balanced-game/great_people.json"),
-    ),
-    (
-        "improvements",
-        include_str!("../../../mods/better-balanced-game/improvements.json"),
-    ),
-    (
-        "modifiers",
-        include_str!("../../../mods/better-balanced-game/modifiers.json"),
-    ),
-    (
-        "parameters",
-        include_str!("../../../mods/better-balanced-game/parameters.json"),
-    ),
-    (
-        "policies",
-        include_str!("../../../mods/better-balanced-game/policies.json"),
-    ),
-    (
-        "projects",
-        include_str!("../../../mods/better-balanced-game/projects.json"),
-    ),
-    (
-        "promotions",
-        include_str!("../../../mods/better-balanced-game/promotions.json"),
-    ),
-    (
-        "resources",
-        include_str!("../../../mods/better-balanced-game/resources.json"),
-    ),
-    (
-        "techs",
-        include_str!("../../../mods/better-balanced-game/techs.json"),
-    ),
-    (
-        "terrains",
-        include_str!("../../../mods/better-balanced-game/terrains.json"),
-    ),
-    (
-        "tree_effects",
-        include_str!("../../../mods/better-balanced-game/tree_effects.json"),
-    ),
-    (
-        "units",
-        include_str!("../../../mods/better-balanced-game/units.json"),
-    ),
-    (
-        "wonders",
-        include_str!("../../../mods/better-balanced-game/wonders.json"),
-    ),
-];
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = overlay_files!(
+    "better-balanced-game",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "disasters",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "terrains",
+    "tree_effects",
+    "units",
+    "wonders",
+);
+
+/// What Rise and Fall does otherwise than Gathering Storm, and the base game
+/// otherwise than both. `tools/civ6_older_rules_overlay.py` writes the folders
+/// from the installed game's own files.
+pub const RISE_AND_FALL_FILES: [(&str, &str); 26] = overlay_files!(
+    "rise-and-fall",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "dedications",
+    "difficulties",
+    "disasters",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "historic_moments",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "tree_effects",
+    "units",
+    "wonders",
+);
+pub const STANDARD_RULES_FILES: [(&str, &str); 26] = overlay_files!(
+    "standard-rules",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "dedications",
+    "difficulties",
+    "disasters",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "historic_moments",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "tree_effects",
+    "units",
+    "wonders",
+);
 
 /// Merge one embedded overlay into a ruleset's JSON.
 fn merge_embedded(
@@ -4442,6 +4613,7 @@ impl From<RuleSheet> for Rules {
             sheet,
             id: MADE.fetch_add(1, Ordering::Relaxed),
             replacements: std::sync::OnceLock::new(),
+            bundle_index: std::sync::OnceLock::new(),
             movement_tables: DerivedAnyCache::default(),
             zoc_tables: DerivedAnyCache::default(),
             embark_tables: DerivedAnyCache::default(),
@@ -4509,6 +4681,15 @@ impl Rules {
             replacements.into_iter().collect()
         });
         replacements.get_interned(unit).map_or(&[], Vec::as_slice)
+    }
+
+    /// What each bundle of `modifiers` names. `modifiers` is the table a
+    /// World Congress resolution replaces mid-game, and that is an edit
+    /// ([`Rules::edit`]): the rules it leaves have this to work out again.
+    #[inline]
+    pub fn bundle_index(&self) -> &BundleIndex {
+        self.bundle_index
+            .get_or_init(|| BundleIndex::of(&self.sheet.modifiers))
     }
 }
 
@@ -4591,20 +4772,22 @@ impl Rules {
         base_ruleset: crate::setup::BaseRuleset,
         future_era: crate::setup::FutureEra,
     ) -> Arc<Rules> {
-        let balanced = base_ruleset == crate::setup::BaseRuleset::Bbg;
+        use crate::setup::BaseRuleset;
+        let overlay: Option<(&str, &[(&str, &str)])> = match base_ruleset {
+            BaseRuleset::Civ6 => None,
+            BaseRuleset::Bbg => Some(("Better Balanced Game", &BETTER_BALANCED_GAME_FILES)),
+            BaseRuleset::RiseAndFall => Some(("Rise and Fall", &RISE_AND_FALL_FILES)),
+            BaseRuleset::Standard => Some(("the base game", &STANDARD_RULES_FILES)),
+        };
         let modified = future_era == crate::setup::FutureEra::Modified;
-        if !balanced && !modified {
+        if overlay.is_none() && !modified {
             return Self::shared();
         }
-        VARIANTS[usize::from(balanced) * 2 + usize::from(modified)]
+        VARIANTS[base_ruleset as usize * 2 + usize::from(modified)]
             .get_or_init(|| {
                 let mut values = Rules::active_values();
-                if balanced {
-                    merge_embedded(
-                        &mut values,
-                        "Better Balanced Game",
-                        &BETTER_BALANCED_GAME_FILES,
-                    );
+                if let Some((what, files)) = overlay {
+                    merge_embedded(&mut values, what, files);
                 }
                 if modified {
                     merge_embedded(
@@ -4627,6 +4810,11 @@ impl Rules {
             crate::setup::BaseRuleset::Civ6,
             crate::setup::FutureEra::Modified,
         )
+    }
+
+    /// The active ruleset as `base_ruleset` has it, with the classic Future Era.
+    pub fn base(base_ruleset: crate::setup::BaseRuleset) -> Arc<Rules> {
+        Self::variant(base_ruleset, crate::setup::FutureEra::Classic)
     }
 
     /// The active ruleset with Better Balanced Game's numbers.
@@ -4905,7 +5093,7 @@ impl Rules {
                 .ok_or_else(|| format!("tree_effects.json references missing civic {node}"))?;
             add_effects(&mut spec.effects, &values);
         }
-        if rules.historic_moments.is_empty() {
+        if rules.has_ages() && rules.historic_moments.is_empty() {
             return Err("historic_moments.json contains no positive Moments".to_string());
         }
         for (moment, spec) in &rules.historic_moments {
@@ -5116,6 +5304,11 @@ impl RuleSheet {
                     .collect()
             })
             .collect();
+    }
+
+    /// Take every civic's ancestry again after replacing observed prerequisites.
+    pub fn index_civic_ancestors(&mut self) {
+        self.civic_ancestors = ancestry(&self.civics);
     }
 
     /// Build the one authoritative unlock list from each content object's

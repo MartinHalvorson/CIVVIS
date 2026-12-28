@@ -112,6 +112,20 @@ class ChooseAI(unittest.TestCase):
         self.assertEqual(set(self.goals("jack", victory="score").values()), {"score"})
         self.assertEqual(set(self.goals("strong", victory="domination").values()), {"domination"})
 
+    def test_competition_uses_the_same_force_lists_as_a_live_table(self):
+        import civ6_embedded_orders as worker
+
+        # Keep this independent of the current roster or any local overrides.
+        # An extra roster-only rule would otherwise pass app-to-Lua parity.
+        def live(table, binary, run, log, *, roster=()):
+            table.treatments = ["shared", *roster]
+            table.lane_treatments = {"science": ["for-science"]}
+
+        with mock.patch.object(solo.hotseat, "live_genome", side_effect=live):
+            plans = ["workshop:jack", "civvis", "science"]
+            settings = worker.live_profiles(Path("/bin"), Path("/game"), plans)
+        self.assertEqual(settings, {"civvis": ["shared"], "science": ["shared", "for-science"]})
+
     def test_the_deployment_openings_reach_their_workers(self):
         source = (Path(__file__).resolve().parents[1] / "src/strategies.rs").read_text(encoding="utf-8")
         chassis = re.search(r"const DEPLOYMENT_CHASSIS_GENES: .*? = &\[(.*?)\];", source, re.S)
@@ -138,7 +152,10 @@ class ChooseAI(unittest.TestCase):
                 with mock.patch.object(solo.hotseat.Brains, "start_all"):
                     table.seat(dict(lineup=key, seats=[1, 3], no_religion=[3]), mock.Mock())
                 workers = table.brains
-                self.assertEqual(workers.workshop_agents, {1: key, 3: "jack" if key == "holy" else key})
+                other = "jack" if key == "holy" else key
+                self.assertEqual(workers.workshop_agents, {1: key, 3: other})
+                table_told = f"{key}:me,{other}:no-prophet"
+                self.assertEqual(workers.tables, {1: table_told, 3: f"{key},{other}:no-prophet:me"})
                 self.assertEqual((workers.treatments, workers.lane_treatments), ([], {}))
                 with mock.patch.object(solo.subprocess, "Popen") as popen, \
                         mock.patch.object(solo.hotseat, "stop_stale_worker"):
@@ -147,10 +164,17 @@ class ChooseAI(unittest.TestCase):
                     command = popen.call_args.args[0]
                     workers.procs.clear()
                 self.assertEqual(command[command.index("--workshop-agent") + 1], key)
+                self.assertEqual(command[command.index("--table") + 1], table_told)
                 self.assertTrue({"--with", "--industry-first", "--victory"}.isdisjoint(command))
                 expected = ["--workshop-agent", key]
                 self.assertEqual(brain.plan_flags("workshop:" + key), expected)
                 self.assertEqual(brain.Decider(root / "bin", root, "workshop:" + key).command()[-2:], expected)
+                expected += ["--table", table_told]
+                self.assertEqual(brain.Decider(root / "bin", root, "workshop:" + key,
+                                               table=table_told).command()[-4:], expected)
+                with mock.patch.object(brain.subprocess, "run", side_effect=OSError) as run:
+                    brain.civvis_orders(root / "bin", root, 7, "workshop:" + key, table=table_told)
+                self.assertEqual(run.call_args.args[0][-4:], expected)
                 table.brains = None
             with mock.patch.object(solo.hotseat.Brains, "start_all"):
                 table.seat(dict(lineup="moonshot", seats=[1], open=["culture"]), mock.Mock())
@@ -158,6 +182,7 @@ class ChooseAI(unittest.TestCase):
                 table.brains = None
                 table.seat(dict(lineup="", seats=[1, 3]), mock.Mock())
                 self.assertEqual(table.brains.workshop_agents, {})
+                self.assertEqual(table.brains.tables, {})
                 self.assertEqual(table.brains.treatments, ["live-only"])
                 self.assertEqual(table.brains.lane_treatments, {"science": ["lane-only"]})
 
@@ -225,10 +250,36 @@ class ChooseAI(unittest.TestCase):
                     self.assertEqual(workers.victory,
                                      {1: "religious", 3: "production", 7: "science", 8: "culture", 10: "civvis"})
                     self.assertEqual((workers.treatments, workers.lane_treatments), ([], {}))
+                    # An eliminated rival keeps its place, so the races stay dealt.
+                    self.assertEqual(workers.tables[1], "holy:me,foundry,moonshot,tourist,jack")
+                    self.assertEqual(workers.tables[10], "holy,foundry,moonshot,tourist,jack:me")
                     table.brains = None
                 table.seat(dict(event, no_religion=[1], open=["culture", "religious"]), mock.Mock())
                 self.assertEqual(table.brains.workshop_agents, {1: "jack", 3: "foundry", 7: "jack",
                                                                8: "tourist", 10: "jack"})
+
+    def test_experimental_rules_keep_dealt_goals_and_validate_them_before_selecting_the_worker(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(solo.hotseat.Brains, "start_all"):
+            root = Path(directory)
+            brain.connect(root / "db").close()
+            table = solo.Table(root, "t", root / "db", root / "bin", ["live-only"],
+                               {"science": ["lane-only"]}, mock.Mock(), named=True)
+            event = dict(lineup="site", seats=[1, 2, 3, 4], no_religion=[3],
+                         site_agents={"1": "siege", "2": "moonshot", "3": "holy", "4": "foundry"})
+            for flag in (True, False, "true", True):
+                table.seat(dict(event, live_rules=flag), mock.Mock())
+                workers = table.brains
+                self.assertEqual(workers.victory,
+                                 {1: "domination", 2: "science", 3: "civvis", 4: "production"})
+                named = {1: "siege", 2: "moonshot", 3: "jack", 4: "foundry"}
+                self.assertEqual(workers.workshop_agents, {} if flag is True else named)
+                self.assertEqual(workers.treatments, ["live-only"] if flag is True else [])
+                self.assertEqual(workers.lane_treatments, {"science": ["lane-only"]} if flag is True else {})
+                self.assertEqual(workers.tables[3], "siege,moonshot,jack:no-prophet:me,foundry")
+                table.brains = None
+            table.seat(dict(lineup="siege", seats=[1, 3], live_rules=True), mock.Mock())
+            self.assertEqual(table.brains.workshop_agents, {})
+            self.assertEqual(table.brains.treatments, ["live-only"])
 
     def test_invalid_site_assignments_cannot_reach_worker_arguments(self):
         for deal in (None, 0, [], {"1": ["holy"], "3": "--with", "7": "bythebook"}):

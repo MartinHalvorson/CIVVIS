@@ -5,6 +5,12 @@
 use super::*;
 use crate::rules::ProjectSpec;
 
+/// The part of the work a project pays as its yield. The game keeps it in 256ths and drops
+/// what is over: 15% is 38 of them and 30% is 76.
+pub(super) fn share_of_the_work(percent: f64) -> f64 {
+    (percent * 256.0 / 100.0).floor() / 256.0
+}
+
 impl Game {
     /// The Production a district project or a Lijia turns into its yield this
     /// turn: what the city makes and what its last build left over, and no more

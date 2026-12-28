@@ -171,8 +171,8 @@ fn district_projects_convert_live_production_and_stop_when_the_district_is_pilla
     // it while the project runs, and turn processing pays exactly that.
     let running = game.city_yields(city);
     assert!(
-        (running.science - base.science - 0.15 * base.production).abs() < 1e-9,
-        "15% of the Production rate as Science: {} -> {}",
+        (running.science - base.science - 38.0 / 256.0 * base.production).abs() < 1e-9,
+        "15%, in whole 256ths, of the Production rate as Science: {} -> {}",
         base.science,
         running.science
     );
@@ -332,6 +332,7 @@ fn holy_site_prayers_double_the_pressure_their_city_exerts() {
         .unwrap();
     install_district(&mut game, source, site, "holy_site");
     let faith = "Test Faith".to_string();
+    game.players[0].religion = Some(faith.clone());
     game.cities
         .get_mut(&source)
         .unwrap()
@@ -344,7 +345,7 @@ fn holy_site_prayers_double_the_pressure_their_city_exerts() {
     let gained = |game: &Game| {
         let mut game = game.clone();
         let before = game.cities[&target].pressure.get(&faith).copied();
-        game.process_pressure(1);
+        game.process_pressure(0);
         game.cities[&target].pressure[&faith] - before.unwrap_or(0.0)
     };
     let prayers = Item::Project {

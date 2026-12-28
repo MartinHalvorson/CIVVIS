@@ -440,6 +440,18 @@ fn passage_follows_the_engines_book_and_the_partners_army() {
         culture.value_of_getting(&Item::OpenBorders, Some(&person))
             > ottoman.value_of_getting(&Item::OpenBorders, Some(&person))
     );
+    assert_eq!(ottoman.enforces_borders, None);
+    let mut early = state.clone();
+    early.civic = Some("CIVIC_CODE_OF_LAWS".into());
+    assert_eq!(
+        Position::from_board(&early, None).enforces_borders,
+        Some(false)
+    );
+    early.civics = vec!["CIVIC_CODE_OF_LAWS".into(), "CIVIC_EARLY_EMPIRE".into()];
+    assert_eq!(
+        Position::from_board(&early, None).enforces_borders,
+        Some(true)
+    );
 }
 
 #[test]

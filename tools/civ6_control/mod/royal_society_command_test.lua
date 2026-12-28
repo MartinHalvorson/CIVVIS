@@ -163,3 +163,41 @@ ok, why = applyOrder(player,PID,row,118)
 assert(ok and why == "district_contribution_requested")
 assert(#requests == 2 and requests[2].hash == districtHash and requests[2].unit == 41)
 print("Aztec district command: strict native gate, exact placement and parameterless request pass")
+
+row.verb = "CONTRIBUTE_BUILDING"
+local barrierHash = hashFor("UNITCOMMAND_BUILDING_PRODUCTION")
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "cannot_building_production" and #requests == 2)
+host.allow[barrierHash] = true
+row.x = nil
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "no_building_position" and #requests == 2)
+row.x = 6
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "building_position_changed" and #requests == 2)
+row.x = 4
+ok, why = applyOrder(player,PID,row,118)
+assert(ok and why == "building_contribution_requested")
+assert(#requests == 3 and requests[3].hash == barrierHash and requests[3].unit == 41)
+GameInfo.UnitCommands = setmetatable({}, {__index=function(_, name)
+ if name == "UNITCOMMAND_BUILDING_PRODUCTION" then return nil end
+ return commands[name]
+end})
+rawget(_G, "CivvisResolveActions")()
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "unknown_cmd_CONTRIBUTE_BUILDING" and #requests == 3)
+print("Engineer Flood Barrier command passed the host, position and ruleset checks")
+
+row.verb = "CONTRIBUTE_WONDER"
+local wonderHash = hashFor("UNITCOMMAND_WONDER_PRODUCTION")
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "cannot_wonder_production" and #requests == 3)
+host.allow[wonderHash] = true
+row.x = 6
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "wonder_position_changed" and #requests == 3)
+row.x = 4
+ok, why = applyOrder(player,PID,row,118)
+assert(ok and why == "wonder_contribution_requested")
+assert(#requests == 4 and requests[4].hash == wonderHash and requests[4].unit == 41)
+print("Qin Wonder command passed the host and position checks")

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import gc
 import sqlite3
 import sys
 import tempfile
 import unittest
+import weakref
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -63,6 +65,15 @@ class RulesOfARuleset(unittest.TestCase):
         found = play.rules(self.assets, ruleset, self.content, dlc, modes)
         return {row["ThingType"]: row["Cost"] for row in found.db.execute("SELECT * FROM Things")}
 
+    def test_the_sql_hash_function_does_not_keep_discarded_rules_alive(self) -> None:
+        source = play.Rules()
+        a, b, again = source.db.execute("SELECT Make_Hash('A'), Make_Hash('B'), Make_Hash('A')").fetchone()
+        self.assertEqual((a, b, again), (1 << 32, (1 << 32) + 1, source.hash("A")))
+        discarded = weakref.ref(source)
+        del source
+        gc.collect()
+        self.assertIsNone(discarded())
+
     def test_each_ruleset_gets_its_own_files_in_order(self) -> None:
         self.assertEqual(self.things("RULESET_STANDARD"), {"A": 5, "B": 6, "C": 7, "OURS": 2})
         self.assertEqual(self.things("RULESET_EXPANSION_2"), {"A": 5, "B": 60, "C": 70, "PACK": 1, "OURS": 2})
@@ -109,6 +120,43 @@ class RulesOfARuleset(unittest.TestCase):
         (self.content / "Ours.sql").unlink()
         with self.assertRaisesRegex(ValueError, "not in the build"):
             self.things("RULESET_STANDARD")
+
+
+@unittest.skipUnless(find_spec("lupa"), "needs Lua 5.1")
+class GameInfoTest(unittest.TestCase):
+    def test_games_share_only_the_database_rows(self) -> None:
+        from lupa.lua51 import LuaRuntime
+
+        source = play.Rules()
+        self.addCleanup(source.db.close)
+        source.db.executescript(SCHEMA + """
+            INSERT INTO Eras VALUES ('Ancient', 0), ('Modern', 1);
+            INSERT INTO Things VALUES ('Ship', 'Modern', 120, 0);
+        """)
+        queries = []
+        source.db.set_trace_callback(queries.append)
+        for _ in range(2):
+            lua = LuaRuntime()
+            info = play._table(lua, source, "Things")
+            lua.execute("""
+                local t = ...
+                local ship = t.rows[0]
+                assert(ship.Index == 0 and ship.Cost == 120 and ship.Hidden == false)
+                assert(ship == t.names.Ship and ship == t.hashes[ship.Hash])
+                ship.Cost = 1
+                t.names.Ship = nil
+            """, info)
+        self.assertEqual(sum("SELECT *" in q for q in queries), 1)
+
+        # A new rules file changes the database before the next game.
+        with tempfile.TemporaryDirectory() as folder:
+            sql = Path(folder) / "price.sql"
+            sql.write_text("UPDATE Things SET Cost = 250", encoding="utf-8")
+            source.load(sql, strict=True)
+        lua = LuaRuntime()
+        self.assertEqual(play._table(lua, source, "Things").rows[0].Cost, 250)
+        self.assertTrue(play._table(lua, source, "Eras").names.Modern.Hidden)
+        self.assertIsNone(play._table(lua, source, "Absent"))
 
 
 class Outcome(unittest.TestCase):
@@ -280,7 +328,9 @@ end
             Network = {IsInSession=function() return connected end, IsNetSessionHost=host, IsGameHost=host,
                        GetLocalPlayerID=function() return 0 end}
             Modding = {UpdateParameter=function() end}
-            Locale = {Lookup=function(s) return s end}
+            -- Lua's sort can compare an entry with itself.
+            Locale = {Lookup=function(s) return s end,
+                      Compare=function(a, b) return a == b and 0 or a < b and -1 or 1 end}
             function refresh()
                 menu:Refresh()
                 menu:Refresh()  -- the default lineup can make the bonus picker appear
@@ -306,6 +356,20 @@ end
     def test_picker_visibility_with_the_games_own_parameter_filters(self) -> None:
         lua, numbers = self._setup_menu()
         g = lua.globals()
+
+        # A turn budget must never pick a different set
+        # of tactics. Exercise both switches in Civ VI's
+        # menu and read what the planner will actually get.
+        def check_switches(quick, live):
+            shown = g.refresh()
+            self.assertTrue(shown.CivvisQuickTurns.Visible and shown.CivvisQuickTurns.Enabled)
+            self.assertTrue(shown.CivvisLiveRules.Visible and shown.CivvisLiveRules.Enabled)
+            self.assertIs(shown.CivvisQuickTurns.Value, quick)
+            self.assertIs(shown.CivvisLiveRules.Value, live)
+            self.assertIs(g.settings.CIVVIS_QUICK_TURNS, quick)
+            self.assertIs(g.settings.CIVVIS_LIVE_RULES, live)
+            return shown
+
         values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
         for lobby in ("single", "hotseat", "lan", "internet", "cloud"):
             g.lobby = lobby
@@ -324,7 +388,7 @@ end
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if lobby == "single":
-                            expected.add("CivvisQuickTurns")
+                            expected |= {"CivvisQuickTurns", "CivvisLiveRules"}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
@@ -337,12 +401,11 @@ end
                             self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
-                            quick = params.CivvisQuickTurns
-                            self.assertTrue(quick.Visible and quick.Enabled)
-                            self.assertIs(quick.Value, False)
-                            g.menu.SetParameterValue(g.menu, quick, True)
-                            self.assertIs(g.refresh().CivvisQuickTurns.Value, True)
-                            self.assertIs(g.settings.CIVVIS_QUICK_TURNS, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisQuickTurns, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(True, True).CivvisLiveRules, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(True, False).CivvisQuickTurns, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, False).CivvisLiveRules, True)
+                            check_switches(False, True)
                         if params.CivvisBonuses:
                             self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
                             for value in values:
@@ -362,8 +425,26 @@ end
                         self.assertIsNone(g.settings.CIVVIS_BONUSES)
                         self.assertIsNone(g.settings.CIVVIS_SHOW_STRATEGIES)
                         self.assertIsNone(g.settings.CIVVIS_QUICK_TURNS)
+                        self.assertIsNone(g.settings.CIVVIS_LIVE_RULES)
                     g.settings.WORLD_BUILDER = True
                     self.assertFalse(list(g.refresh()))
+            # The opponents of the tutorial, a scenario or another mod's ruleset are left alone.
+            for rules in ("RULESET_TUTORIAL", "RULESET_SCENARIO_VIKINGS", "RULESET_OF_A_MOD"):
+                g.guest, g.connected = False, False
+                g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers["ERA_ANCIENT"], "RULESET": rules})
+                self.assertFalse(list(g.create()), (lobby, rules))
+                self.assertIsNone(g.settings.CIVVIS_LINEUP)
+                # Another choice on the same screen brings the default back, and the way back clears it.
+                g.settings.RULESET = "RULESET_EXPANSION_2"
+                self.assertIn(which, set(g.refresh()))
+                self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
+                if lobby == "single":
+                    g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLiveRules, False)
+                    check_switches(False, False)
+                g.settings.RULESET = rules
+                self.assertFalse(list(g.refresh()))
+                self.assertIsNone(g.settings.CIVVIS_LINEUP)
+                self.assertIsNone(g.settings.CIVVIS_LIVE_RULES)
 
     def test_exact_openings_use_the_built_files_and_leave_the_default_alone(self) -> None:
         from lupa.lua51 import LuaError
@@ -423,39 +504,49 @@ end)
             self.assertEqual(result["counts"]["reload"], 1)
 
     def test_the_build_plays_and_a_fault_in_it_shows(self) -> None:
-        every = play.games
-
-        def some(*given, **more):
-            # Seed 14 has a Prophet before founding. The regular sample can
-            # miss that short window when the list of lineups changes.
-            jobs = every(*given, **more)
-            return [job for i, job in enumerate(jobs) if i % 25 == 0 or job["seed"] == 14]
-
-        with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
+        with tempfile.TemporaryDirectory() as stage:
             content = workshop.build_item(Path(stage) / "content")
-            self.assertGreater(play.play(content)["orders"]["build"], 1000)
-            for name, right, wrong in (
-                    ("CivvisReport.lua", "culture:RequestChangeGovernment(best.Hash)", "culture:RequestChangeGovernment(best.Index)"),
+            # Keep the full sample on the good build. For each deliberate fault
+            # replay the game that exposes it and require the specific complaint.
+            # Seed 14 has a Prophet before founding, 26 a refused Settler move.
+            jobs = play.games(env.assets_dir(), content.resolve())
+            sample = [job for i, job in enumerate(jobs) if i % 25 == 0 or job["seed"] == 14]
+            with patch.object(play, "games", return_value=sample):
+                self.assertGreater(play.play(content)["orders"]["build"], 1000)
+            by_seed = {job["seed"]: job for job in sample}
+            for seed, fault, name, right, wrong in (
+                    (1, "RequestChangeGovernment wants a hash", "CivvisReport.lua",
+                     "culture:RequestChangeGovernment(best.Hash)", "culture:RequestChangeGovernment(best.Index)"),
                     # Work the game's own AI has begun, and a religion that exists.
-                    ("CivvisReport.lua", "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
+                    (1, "CivvisReport:.*'absent'", "CivvisReport.lua",
+                     "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
                      "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return absent.here end"),
-                    ("CivvisRivals.lua", 'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
+                    (14, "CivvisRivals:.*'absent'", "CivvisRivals.lua",
+                     'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
                     # Two notices of a kind: the older one has to go first.
-                    ("CivvisReport.lua", "NotificationManager.Dismiss(id, number)", "NotificationManager.Find(id, number)"),
+                    (1, "two notices of a kind", "CivvisReport.lua",
+                     "NotificationManager.Dismiss(id, number)", "NotificationManager.Find(id, number)"),
                     # A tile for nothing.
-                    ("CivvisRivals.lua", "local due = math.max(0, had - cost) - unit:GetMovesRemaining()", "local due = had - unit:GetMovesRemaining()"),
+                    (1, "moves it cannot have", "CivvisRivals.lua",
+                     "local due = math.max(0, had - cost) - unit:GetMovesRemaining()", "local due = had - unit:GetMovesRemaining()"),
                     # A Builder that never leaves.
-                    ("CivvisRivals.lua", "local used = (unit:GetProperty(workKey) or 0) + 1", "local used = 0"),
+                    (1, "a Builder without charges", "CivvisRivals.lua",
+                     "local used = (unit:GetProperty(workKey) or 0) + 1", "local used = 0"),
                     # A Builder, and a Settler, that forget at once which tile the game refused.
-                    ("CivvisRivals.lua", "else now[#now+1] = job.plot end", "end"),
-                    ("CivvisRivals.lua", "if not founded then now[#now+1] = job.goal end", ""),
+                    (14, "tile the game refuses: UNIT_BUILDER", "CivvisRivals.lua",
+                     "else now[#now+1] = job.plot end", "end"),
+                    (26, "tile the game refuses: UNIT_SETTLER", "CivvisRivals.lua",
+                     "if not founded then now[#now+1] = job.goal end", ""),
                     # A Settler that founds one city after the other.
-                    ("CivvisRivals.lua", "if founded then UnitManager.Kill(unit) end", ""),
-                    ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
+                    (1, "a Settler that founded a city and goes on", "CivvisRivals.lua",
+                     "if founded then UnitManager.Kill(unit) end", ""),
+                    (1, "research it cannot start", "CivvisRivals.lua",
+                     "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1, (name, right))
                 (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "faults in", msg=right):
+                with patch.object(play, "games", return_value=[by_seed[seed]]), self.assertRaisesRegex(
+                        ValueError, fault, msg=right):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
 
@@ -486,30 +577,35 @@ end)
                 play.play(script.parent)
 
     def test_the_mod_plays_where_it_should_and_nowhere_else(self) -> None:
-        every = play.games
-
-        def some(*given, **more):
-            jobs = every(*given, **more)
-            return jobs[::50] + [j for j in jobs if j["table"] in ("online", "network") or j["lineup"] == "firaxis"]
-
-        with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
+        with tempfile.TemporaryDirectory() as stage:
             content = workshop.build_item(Path(stage) / "content")
-            self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
-            for right, wrong, fault in (
-                    ('lineup ~= "firaxis" and (localGame', '(localGame', "original AI got an order.*, firaxis,"),
-                    ("local localGame = isLocalGame()\n", "local localGame = true\n", "original AI got a strategy"),
-                    ("(localGame or networkLineup())", "localGame", "CIVVIS rival got no strategy"),
-                    ("local localGame = isLocalGame()\n", "local localGame = not GameConfiguration.IsAnyMultiplayer()\n",
+            jobs = play.games(env.assets_dir(), content.resolve())
+            sample = jobs[::50] + [j for j in jobs if j["table"] in ("online", "network") or j["lineup"] == "firaxis"]
+            with patch.object(play, "games", return_value=sample):
+                self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
+            # Each broken script gets a game with the affected table and lineup.
+            for table, lineup, right, wrong, fault in (
+                    ("single", "firaxis",
+                     'lineup ~= "firaxis" and (localGame', '(localGame', "original AI got an order.*, firaxis,"),
+                    ("online", "tourist",
+                     "local localGame = isLocalGame()\n", "local localGame = true\n", "original AI got a strategy"),
+                    ("network", "mixed",
+                     "(localGame or networkLineup())", "localGame", "CIVVIS rival got no strategy"),
+                    ("hotseat", "holy",
+                     "local localGame = isLocalGame()\n", "local localGame = not GameConfiguration.IsAnyMultiplayer()\n",
                      "CIVVIS rival got no strategy"),
                     # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.
-                    ('return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
+                    ("hotseat", "holy",
+                     'return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
                      "the game stopped: .*IsHotseat"),
-                    ("    return assigned ~= nil and assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
+                    ("single", "split",
+                     "    return assigned ~= nil and assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
                 kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
                 for name, text in kept.items():
                     self.assertEqual(text.count(right), 1, (name, right))
                     (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, fault):
+                case = next(j for j in sample if j["table"] == table and j["lineup"] == lineup)
+                with patch.object(play, "games", return_value=[case]), self.assertRaisesRegex(ValueError, fault):
                     play.play(content)
                 for name, text in kept.items():
                     (content / name).write_text(text, encoding="utf-8")
@@ -529,13 +625,13 @@ end)
                 play.play(new, before=old)
 
     def test_another_order_shows_and_other_files_are_named(self) -> None:
-        some = play.games
-        with tempfile.TemporaryDirectory() as stage, \
-                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+        with tempfile.TemporaryDirectory() as stage:
             old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
             data = new / "CivvisPriorities.sql"
             data.write_text(data.read_text(encoding="utf-8") + "-- more\n", encoding="utf-8")
-            found = play.same(new, old)
+            sample = play.games(env.assets_dir(), new.resolve())[::25]
+            with patch.object(play, "games", return_value=sample):
+                found = play.same(new, old)
             self.assertGreater(found["orders"], 10000)
             self.assertEqual(found["not_compared"], ["CivvisPriorities.sql"])
             script = new / "CivvisReport.lua"
@@ -546,20 +642,37 @@ end)
                     ("height == highest and worth > most", "height == highest and worth < most", "DISTRICT_.* at ")):
                 self.assertEqual(text.count(right), 1, right)
                 script.write_text(text.replace(right, wrong), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, f"are not the same.*{shown}"):
+                # The first sampled game issues both the card and district orders.
+                with patch.object(play, "games", return_value=sample[:1]), self.assertRaisesRegex(
+                        ValueError, f"are not the same.*{shown}"):
                     play.same(new, old)
 
+    def test_a_function_the_interface_leaves_behind_shows(self) -> None:
+        with tempfile.TemporaryDirectory() as stage:
+            item = workshop.build_item(Path(stage) / "item")
+            job = next(job for job in play.games(env.assets_dir(), item.resolve())
+                       if job["reload"] and not job["blind"] and job["table"] == "single")
+            self.assertEqual(play._game(job)[1]["problems"], [])
+            script = item / "CivvisReport.lua"
+            text = script.read_text(encoding="utf-8")
+            self.assertEqual(text.count('"Crew", "Settle"'), 1)
+            script.write_text(text.replace('"Crew", "Settle"', '"Settle"'), encoding="utf-8")
+            self.assertEqual([problem.partition(" ")[2] for problem in play._game(job)[1]["problems"]],
+                             ["the interface left CivvisRivalsCrew behind"])
+
     def test_a_save_that_loses_its_strategy_shows(self) -> None:
-        some = play.games
-        with tempfile.TemporaryDirectory() as stage, \
-                patch.object(play, "games", lambda *given, **more: some(*given, **more)[1::20]):
+        with tempfile.TemporaryDirectory() as stage:
             old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
-            self.assertGreater(play.play(new, before=old)["orders"]["reload"], 10)
+            sample = play.games(env.assets_dir(), new.resolve(), before=old.resolve())[1::20]
+            with patch.object(play, "games", return_value=sample):
+                self.assertGreater(play.play(new, before=old)["orders"]["reload"], 10)
             script = new / "CivvisRivals.lua"
             text = script.read_text(encoding="utf-8")
             self.assertEqual(text.count('"CivvisRivalsMemory1"'), 1)
             script.write_text(text.replace('"CivvisRivalsMemory1"', '"CivvisRivalsMemory2"'), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "changed the opening|ignored its saved strategy"):
+            restored = next(j for j in sample if j["before"])
+            with patch.object(play, "games", return_value=[restored]), self.assertRaisesRegex(
+                    ValueError, "changed the opening|ignored its saved strategy"):
                 play.play(new, before=old)
 
 

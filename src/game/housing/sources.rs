@@ -67,6 +67,7 @@ impl<'g> CityHousing<'g> {
             civics: self.by_cards() + self.by_government(),
             great_people: f64::from(city.keepsakes.housing),
             other: game.city_resource_industry_effects(city).housing
+                + game.start_housing(city)
                 + self.government.wall_level_housing * buildings.wall_levels as f64,
             ..HousingSources::default()
         };
@@ -157,7 +158,7 @@ impl<'g> CityHousing<'g> {
             let Some(row) = self.tables.building_housing.get_interned(*building) else {
                 continue;
             };
-            if city.pillaged_buildings.contains(building) || !self.districts.seat_works(row.seat) {
+            if city.pillaged_buildings.contains(building) || !self.districts.has(row.seat) {
                 continue;
             }
             working.housing += row.base;

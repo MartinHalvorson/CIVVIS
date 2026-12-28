@@ -129,6 +129,35 @@ impl Player {
 }
 
 impl Game {
+    /// Run `arrive`, whose units arm none of `pid`'s cities. The game remembers a
+    /// unit's Strength where a city makes it, where a Great Person brings it and
+    /// where it is upgraded (library `a2c6c8`, `a2cc54`), and nowhere else: not
+    /// those a player starts with, nor a prisoner.
+    pub(super) fn arming_no_city<T>(
+        &mut self,
+        pid: usize,
+        arrive: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let (melee, ranged) = self.start_strengths(pid);
+        let records = [
+            ("strongest_unit_built", melee),
+            ("strongest_ranged_built", ranged),
+        ]
+        .map(|(record, start)| {
+            let counters = &self.players[pid].counters;
+            let known = counters.get(record).copied();
+            (record, known.unwrap_or(start as i64))
+        });
+        let arrived = arrive(self);
+        for (record, strength) in records {
+            let counters = &mut self.players[pid].counters;
+            counters.insert(record.to_string(), strength);
+        }
+        arrived
+    }
+}
+
+impl Game {
     /// Charges a Builder trained by this player would carry today: the
     /// ruleset base plus building, wonder, policy and Dynastic Cycle
     /// bonuses. `spawn_unit` applies exactly this sum, so a production
@@ -281,6 +310,7 @@ impl Game {
         self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
+        self.quest_is_met(owner, "train_unit_type", kind);
         id
     }
 
@@ -382,12 +412,10 @@ impl Game {
                     .observe(&unit, cost);
             }
         }
+        if self.units.contains_key(&uid) {
+            self.unlink(uid);
+        }
         if let Some(u) = self.units.remove(&uid) {
-            if let Some(other) = u.linked_to {
-                if let Some(peer) = self.units.get_mut(&other) {
-                    peer.linked_to = None;
-                }
-            }
             self.occ.remove(&self.map.tiles, u.pos, uid);
             if !self.great_commanders.is_empty() {
                 self.commander_stands_at(uid, None);
@@ -424,21 +452,19 @@ impl Game {
 
     /// Change control of a unit without leaving an escort formation spanning
     /// two owners. Levies, captures and conversions can all transfer only one
-    /// member of a linked pair; every formation consumer assumes that both
+    /// member of a formation; every formation consumer assumes that all
     /// members still belong to the same player.
     pub(super) fn transfer_unit_owner(&mut self, uid: u32, owner: usize) {
-        let (old_owner, peer) = {
-            let unit = &self.units[&uid];
-            (unit.owner, unit.linked_to)
-        };
-        if old_owner == owner {
+        if self.units[&uid].owner == owner {
             return;
         }
-        self.units.get_mut(&uid).unwrap().linked_to = None;
-        if let Some(peer) = peer.and_then(|peer| self.units.get_mut(&peer)) {
-            peer.linked_to = None;
-        }
-        self.units.get_mut(&uid).unwrap().owner = owner;
+        self.unlink(uid);
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.owner = owner;
+        let kind = unit.kind;
+        // The game makes the new owner a new unit (`6c0b1c` in the installed
+        // library), and a quest for one of its kind is done by any that appears.
+        self.quest_is_met(owner, "train_unit_type", kind.as_str());
     }
 
     /// Where a defender forced out of its tile can go, if anywhere.
@@ -451,59 +477,51 @@ impl Game {
     /// unique. This is the missing half.
     ///
     /// Civilization VI pushes a unit that took more damage than it gave
-    /// (`LOC_ABILITY_PUSHBACK_DESCRIPTION`) directly away from its attacker and
-    /// damages it further when it cannot go. "Away" is every neighbour strictly
-    /// farther from the attacker than the defender's own tile, which on a hex
-    /// board is at most three tiles and on a globe is whatever the sphere says.
-    /// The choice is the first legal one in map order — deliberately not a
-    /// random pick, because combat already consumes the RNG and a retreat that
-    /// drew from it would move every later roll in the game.
+    /// (`LOC_ABILITY_PUSHBACK_DESCRIPTION`) directly away from its attacker, else to
+    /// that tile's neighbour clockwise, else to the other one (`374c4c` in the installed
+    /// library, with its tables at `138e368` and `138e380`), and damages it further when
+    /// it can go to none of them. A unit linked to it has to find room there too.
     ///
-    /// With a `partner`, the tile has to take the two of them.
-    fn forced_retreat_tile(
-        &self,
-        defender: u32,
-        partner: Option<u32>,
-        attacker_at: Pos,
-    ) -> Option<Pos> {
+    /// It takes nobody on its way: a tile with an enemy on it is no room, though a soldier
+    /// at war could walk in and capture a Builder there. No logged push had one there, so that
+    /// is our reading; without it the two stood on one tile (2026-12-27).
+    fn forced_retreat_tile(&self, defender: u32, party: &[u32], attacker_at: Pos) -> Option<Pos> {
         let from = self.units.get(&defender)?.pos;
         let standing = self.wdist(attacker_at, from);
-        self.wdisk(from, 1)
+        let toward = self.map.direction_to(from, attacker_at)?;
+        let sides = match self.map.sphere() {
+            Some(_) => self.map.neighbors(from).len(),
+            None => 6,
+        };
+        let away = toward + sides / 2;
+        // A heading grows anticlockwise.
+        [away, away + sides - 1, away + 1]
             .into_iter()
-            .filter(|pos| *pos != from)
+            .filter_map(|heading| self.map.step(from, heading))
             .filter(|pos| self.wdist(attacker_at, *pos) > standing)
             .find(|pos| {
-                let mut both = std::iter::once(defender).chain(partner);
-                both.all(|unit| self.can_enter(unit, from, *pos))
+                let owner = self.units[&defender].owner;
+                let mut there = self.unit_ids_at(*pos).iter();
+                let enemy = there.any(|other| self.is_at_war(owner, self.units[other].owner));
+                !enemy && party.iter().all(|unit| self.can_enter(*unit, from, *pos))
             })
     }
 
-    /// Push `defender` off its tile, away from `attacker_at`. The unit linked to
-    /// it goes along, or stays behind without the link where no tile takes both.
-    /// False when the defender has nowhere to go.
+    /// Push `defender` off its tile, away from `attacker_at`, with the units linked to
+    /// it. False when they have nowhere to go.
     pub(super) fn force_retreat(&mut self, defender: u32, attacker_at: Pos) -> bool {
         let Some(unit) = self.units.get(&defender) else {
             return false;
         };
         let here = unit.pos;
-        let partner = unit
-            .linked_to
-            .filter(|peer| self.units.get(peer).is_some_and(|peer| peer.pos == here));
-        if partner.is_some() {
-            if let Some(to) = self.forced_retreat_tile(defender, partner, attacker_at) {
-                for unit in std::iter::once(defender).chain(partner) {
-                    self.relocate(unit, to);
-                }
-                return true;
-            }
-        }
-        let Some(to) = self.forced_retreat_tile(defender, None, attacker_at) else {
+        let mut party = self.formation_of(defender);
+        party.retain(|unit| self.units[unit].pos == here);
+        let Some(to) = self.forced_retreat_tile(defender, &party, attacker_at) else {
             return false;
         };
-        for unit in partner.into_iter().chain([defender]) {
-            self.units.get_mut(&unit).unwrap().linked_to = None;
+        for unit in party {
+            self.relocate(unit, to);
         }
-        self.relocate(defender, to);
         true
     }
 

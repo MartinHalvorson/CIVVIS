@@ -80,10 +80,7 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
-        /// Opt-in gene `siege-never-displaces-field-defenders`: keep Siege
-        /// units separate from Field Ranged in military selection, Gold buys,
-        /// and production valuation; see
-        /// `ai/siege_never_displaces_field_defenders.rs`.
+        /// Keep siege guns out of basic defensive purchases and training.
         base.siege_never_displaces_field_defenders => enable_siege_never_displaces_field_defenders, disable_siege_never_displaces_field_defenders;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
@@ -464,6 +461,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
+        /// is the second Plaza building on every lane while the Diplomatic
+        /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
+        every_plaza_seats_the_ministry => enable_every_plaza_seats_the_ministry, disable_every_plaza_seats_the_ministry;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.
@@ -800,6 +801,11 @@ impl AdvancedAi {
         /// the vote that won one before; see `CivvisRacerIdleVotes` in
         /// `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`.
         racer_spends_its_idle_favor => enable_racer_spends_its_idle_favor, disable_racer_spends_its_idle_favor;
+        /// Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic
+        /// Victory a racing seat votes against itself only from 19 points;
+        /// see `CivvisRacerBraces` in `CivvisControlAgent.lua` and
+        /// `advanced/diplomacy/live_world_leader.rs`.
+        racer_wastes_no_late_ballot => enable_racer_wastes_no_late_ballot, disable_racer_wastes_no_late_ballot;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;

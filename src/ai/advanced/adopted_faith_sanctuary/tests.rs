@@ -718,3 +718,27 @@ fn a_faith_without_a_living_founder_is_always_safe() {
     g.players[2].alive = false;
     assert!(ai.counterfaith_is_safe(&g, 0, "Orthodoxy"));
 }
+
+#[test]
+fn sanctuary_yields_to_active_major_war_military_unit_queues() {
+    let (mut g, mut ai, plan, home) = fixture();
+    ai.enable_sanctuary_yields_a_held_queue();
+    let catapult = Item::Unit {
+        unit: crate::name!("catapult"),
+    };
+    g.cities.get_mut(&home).unwrap().queue = vec![catapult.clone()];
+
+    // At peace, a non-besieged military unit still yields to the sanctuary.
+    assert!(!ai.sanctuary_queue_held(&g, 0, home));
+
+    // During a major war, live planning preserves wartime military production.
+    g.at_war.insert((0, 1));
+    assert!(ai.sanctuary_queue_held(&g, 0, home));
+    ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
+    assert_eq!(g.cities[&home].queue.first(), Some(&catapult));
+
+    // Frozen rivals keep the legacy besieged-only unit check.
+    let mut frozen = ai;
+    frozen.rival_rules_frozen = true;
+    assert!(!frozen.sanctuary_queue_held(&g, 0, home));
+}

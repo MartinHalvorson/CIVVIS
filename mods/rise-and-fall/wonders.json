@@ -1,0 +1,36 @@
+{
+  "amundsen_scott_research_station": {
+    "civic": "cold_war"
+  },
+  "biosphere": {
+    "effects": {
+      "renewable_power_pct": null,
+      "renewable_power_tourism": null
+    },
+    "yields": {
+      "science": 8
+    }
+  },
+  "etemenanki": {
+    "feature": [
+      "floodplains",
+      "marsh"
+    ]
+  },
+  "golden_gate_bridge": null,
+  "great_bath": null,
+  "hagia_sophia": {
+    "tech": "education"
+  },
+  "machu_picchu": null,
+  "meenakshi_temple": null,
+  "mont_st_michel": {
+    "feature": [
+      "floodplains",
+      "marsh"
+    ]
+  },
+  "orszaghaz": null,
+  "panama_canal": null,
+  "university_of_sankore": null
+}

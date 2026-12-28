@@ -101,9 +101,8 @@
 //!
 //! **`competition-victory-points`.** A scored competition's first place pays
 //! Diplomatic Victory Points: 2 for the Climate Accords, Send Aid and Send
-//! Military Aid, 1 for the World Games, the World's Fair, the International
-//! Space Station and the Nobel Peace Prize (`Game::NATIVE_COMPETITIONS`,
-//! which #2379 completed to all seven). Thirteen of
+//! Military Aid, 1 for the World Games, the World's Fair and the International
+//! Space Station (`Game::NATIVE_COMPETITIONS`). Thirteen of
 //! the twenty points a diplomatic victory needs come from the Congress and
 //! these competitions, and `host_competition_score_value` prices **none of
 //! them** — it prices the competition's own score, at the same rate for a
@@ -235,6 +234,13 @@ impl AdvancedAi {
     /// at war from turn 104 bought no Rock Band until turn 126. Its Faith went
     /// from 705 to 7,164 at a price of 800, and it had 121 of the 257 visitors
     /// it needed. The other Culture seat had 229.
+    ///
+    /// Civilian and espionage Faith offers — Ethiopia's Council of Ministers
+    /// Archaeologist (live `rhai5-ffa-20261227T211101Z-p1`, 17 turns holding up
+    /// to 1,233 Faith with Cold War unlocked and zero Rock Bands bought),
+    /// Monumentality Builders/Settlers/Traders, or Spies (live
+    /// `rhai5-ffa-20261227T061532Z-p3`, 6 turns at up to 2,755 Faith) — are not
+    /// soldiers either and must not hold back Culture Faith purchases.
     fn recovery_faith_is_spare(g: &Game, pid: usize) -> bool {
         let mut culture_offer: Option<f64> = None;
         let mut religious_offer = false;
@@ -249,13 +255,12 @@ impl AdvancedAi {
                 if matches!(unit, "naturalist" | "rock_band") {
                     // The dearest, so that either purchase leaves the reserve.
                     culture_offer = Some(culture_offer.map_or(price, |other| other.max(price)));
-                } else if g
-                    .rules
-                    .units
-                    .get(unit)
-                    .is_some_and(|spec| spec.class == "religious")
-                {
-                    religious_offer = true;
+                } else if let Some(spec) = g.rules.units.get(unit) {
+                    if spec.class == "religious" {
+                        religious_offer = true;
+                    } else if spec.class != "civilian" && spec.class != "espionage" {
+                        return false;
+                    }
                 } else {
                     return false;
                 }
@@ -339,7 +344,9 @@ impl AdvancedAi {
         // the board; `raced_lane` walks every lane's progress and is asked
         // last, only for a project that is actually a scored competition's
         // and that this seat could actually take first place in.
-        if !self.competition_victory_points {
+        if !self.competition_victory_points
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
+        {
             return 0.0;
         }
         let points = Game::competition_victory_points(kind);
@@ -426,12 +433,13 @@ mod tests {
         let mut g = game();
         g.turn = 200;
         g.players[0].civics.insert(crate::name!("cold_war"));
+        let per_visitor = g.tourism_per_visitor();
         for rival in 1..4 {
             g.record_contact(0, rival);
             g.players[rival].culture_lifetime = 10_000.0;
             g.players[0]
                 .tourism_pressure
-                .insert(rival, 10.0 * 4.0 * crate::game::TOURISM_PER_VISITOR);
+                .insert(rival, 10.0 * per_visitor);
         }
         Arc::make_mut(&mut g.observed_tourism_per_turn).insert(0, 200.0);
         g.players[0].science_projects.extend([
@@ -747,8 +755,70 @@ mod tests {
             .get_mut(&city)
             .unwrap()
             .remove("unit:warrior");
+        // Civilian and espionage Faith offers (Ethiopia's Archaeologist,
+        // Monumentality Builders/Settlers/Traders, Spies) are not soldiers and
+        // do not block spare Recovery Culture Faith spending.
+        for non_soldier in [
+            "unit:archaeologist",
+            "unit:builder",
+            "unit:settler",
+            "unit:trader",
+            "unit:spy",
+        ] {
+            Arc::make_mut(&mut g.host_purchasable)
+                .get_mut(&city)
+                .unwrap()
+                .insert(
+                    non_soldier.to_string(),
+                    crate::game::HostPurchaseEntry {
+                        gold: None,
+                        faith: Some(535.0),
+                    },
+                );
+            assert!(
+                ai.culture_lane_spends(&g, 0, &plan),
+                "{non_soldier} is not a soldier and must not block spare Culture Faith"
+            );
+            Arc::make_mut(&mut g.host_purchasable)
+                .get_mut(&city)
+                .unwrap()
+                .remove(non_soldier);
+        }
+        // Military support and unknown Faith-purchasable units still hold Faith.
+        for blocker in ["unit:battering_ram", "unit:unknown_mod_unit"] {
+            Arc::make_mut(&mut g.host_purchasable)
+                .get_mut(&city)
+                .unwrap()
+                .insert(
+                    blocker.to_string(),
+                    crate::game::HostPurchaseEntry {
+                        gold: None,
+                        faith: Some(400.0),
+                    },
+                );
+            assert!(
+                !ai.culture_lane_spends(&g, 0, &plan),
+                "{blocker} retains the Recovery Faith hold"
+            );
+            Arc::make_mut(&mut g.host_purchasable)
+                .get_mut(&city)
+                .unwrap()
+                .remove(blocker);
+        }
         // A religious unit is offered to every seat with a religion. It holds
-        // back what the defence of the faith may cost, not the whole bank.
+        // back what the defence of the faith may cost, not the whole bank —
+        // even when a civilian Faith offer (e.g. Ethiopia's Archaeologist)
+        // shares the menu.
+        Arc::make_mut(&mut g.host_purchasable)
+            .get_mut(&city)
+            .unwrap()
+            .insert(
+                "unit:archaeologist".to_string(),
+                crate::game::HostPurchaseEntry {
+                    gold: None,
+                    faith: Some(535.0),
+                },
+            );
         Arc::make_mut(&mut g.host_purchasable)
             .get_mut(&city)
             .unwrap()
@@ -767,6 +837,10 @@ mod tests {
             .get_mut(&city)
             .unwrap()
             .remove("unit:missionary");
+        Arc::make_mut(&mut g.host_purchasable)
+            .get_mut(&city)
+            .unwrap()
+            .remove("unit:archaeologist");
         assert!(!AdvancedAi::new().culture_lane_spends(&g, 0, &plan));
         assert!(!AdvancedAi::targeting(VictoryTarget::Science).culture_lane_spends(&g, 0, &plan));
         let second = g

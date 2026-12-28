@@ -14,10 +14,7 @@
 
 use super::*;
 
-type RiverEdgeSet = std::collections::HashSet<
-    (Pos, Pos),
-    std::hash::BuildHasherDefault<crate::fast_map::FastHasher>,
->;
+type RiverEdgeSet = crate::fast_map::FastSet<(Pos, Pos)>;
 
 #[derive(Default)]
 struct DamRiverScratch {

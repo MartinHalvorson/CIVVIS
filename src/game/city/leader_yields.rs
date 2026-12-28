@@ -1,7 +1,7 @@
 //! What a leader's own trait pays a city: the rows of the shipped database
 //! that adjust a city's yields and belong to one leader or civilization.
 //!
-//! Two hooks in `Game::city_yields_for_training_with_cs`: `add_leader_yields`
+//! Two hooks in `Game::city_yields_for_order_with_cs`: `add_leader_yields`
 //! before the percentages, `add_leader_yield_pct` in their one additive sum.
 //! Ethiopia's Science and Culture come after both, because the host reads the
 //! city's finished Faith (`faith_to_science_and_culture`). A civilization with
@@ -132,7 +132,7 @@ impl Game {
                 ys.faith += 2.0;
             }
             LeaderYields::SwanKing => {
-                for wonder in self.swan_king_wonders(city) {
+                for wonder in self.wonder_plots(city) {
                     ys.culture += self.swan_king_culture(city.owner, wonder);
                 }
             }
@@ -276,10 +276,14 @@ impl Game {
         percent / 100.0 * faith.max(0.0)
     }
 
-    /// The Wonders Ludwig is paid for in `city`: "even if not finished", so the
-    /// ones it has begun as well, whether it goes on with them or not. The Canals
-    /// the Panama Canal lays out are no Wonders.
-    fn swan_king_wonders<'a>(&'a self, city: &'a City) -> impl Iterator<Item = Pos> + 'a {
+    /// The plots of `city`'s Wonders, finished or only begun, whether it goes on with
+    /// them or not. To the game such a plot is a finished district from the day the Wonder
+    /// is begun. So Ludwig is paid for it, "even if not finished", and a Suzerain of Nan
+    /// Madol too. The Canals the Panama Canal lays out are no Wonders.
+    pub(in crate::game) fn wonder_plots<'a>(
+        &'a self,
+        city: &'a City,
+    ) -> impl Iterator<Item = Pos> + 'a {
         let begun = city.owned_tiles.iter().copied().filter(|&at| {
             let tile = self.map.get(at);
             let wonder = tile.and_then(|tile| tile.wonder_foundation);
@@ -311,14 +315,14 @@ impl Game {
         for id in self.player_city_ids(pid) {
             let city = &self.cities[&id];
             sites.extend(
-                self.swan_king_wonders(city)
+                self.wonder_plots(city)
                     .map(|at| (id, at, self.swan_king_culture(pid, at))),
             );
             for &(district, ref positions) in &city.districts.0 {
                 for &at in positions {
                     if self.district_is_active(city, district, at) {
-                        let paid = self.district_yields_for_city(city, district, at, None);
-                        sites.push((id, at, paid.culture));
+                        let beside = self.district_adjacency_for_city(city, district, at);
+                        sites.push((id, at, beside.culture.trunc()));
                     }
                 }
             }

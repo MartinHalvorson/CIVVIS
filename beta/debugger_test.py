@@ -3765,7 +3765,7 @@ def check_autosearch(bar: Bar, address: str) -> None:
     bar.click('#dbg-search [data-dbg-search="go"]')
     bar.until("debugSearch.state === 'failed'", "an engine with no forks is not searched")
     refusal = bar.ev("document.getElementById('dbg-search-status').textContent")
-    assert "this build could not make them (/forks returned HTTP 404)" in refusal, refusal
+    assert refusal.endswith("the downloaded program cannot make them. It runs on civvis.ai, in the browser") and "404" not in refusal, refusal
     assert bar.ev("document.getElementById('dbg-search-found').hidden") is True
     bar.ev("forks.refuse = null, true")
 
@@ -3958,7 +3958,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                     "branch": ["⑂ 1-(player strategy)1-Jack", False], "search": ["Autosearch", False],
                     "swan": ["🦢 Generate Black Swan", False], "swan-kind": ["AnyPandemicInstant nuclear war", False],
                     "omen": ["", False], "send": ["Send it", False], "scale": ["Log scale", False],
-                    "say": ["One world so far. Play, and each player strategy takes it its own way", False],
+                    "say": ["The same game in each box, with a different AI playing it. Press Play Time to watch them part", False],
                     "follow-a": ["Following", True], "follow-b": ["Follow", False],
                     "close-a": ["✕", False], "close-b": ["✕", False],
                     "games": ["2", False], "turn": ["1", False], "limit": ["", False], "era": ["Ancient era", False]}, said
@@ -4565,8 +4565,8 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                     " return [swans.top >= meter.bottom, swans.bottom <= defeat.top, Math.abs(swans.right - meter.right) < 1, swans.left > versus.right,"
                     " strange.cards.some(card => card.left <= swans.left && card.right >= swans.right && card.top <= swans.top && card.bottom >= swans.bottom)]; })()")
     assert placed == [True] * 5, placed
-    bar.ev("strangeSwan('', 8), true")
-    assert bar.ev("[strange.swan !== null, strangeIdle(), document.querySelector('#strange-hud [data-strange=\"swan\"]').textContent,"
+    # Asked in the same breath: a swift engine has struck before a second question.
+    assert bar.ev("strangeSwan('', 8), [strange.swan !== null, strangeIdle(), document.querySelector('#strange-hud [data-strange=\"swan\"]').textContent,"
                   " document.querySelector('#strange-hud [data-strange=\"swan\"]').disabled]") == [True, False, "🦢 Striking…", True]
     bar.until("strange.swan === null && strange.omen !== null && ['a', 'b'].every(letter => (debugSplit.panes[letter].marks.swans || []).length === 1)",
               "a black swan strikes both worlds")

@@ -162,20 +162,30 @@ impl AdvancedAi {
     /// change military, wall, repair, or near-finished queues.
     fn native_short_reserve_shooter(&self, g: &Game, pid: usize, capital: u32) -> Option<Item> {
         let v = &g.victory_conditions;
+        let general = self.plays_planning_rules();
+        let (first_turn, last_turn) = if general {
+            (
+                (g.game_speed.scale(50.0).round() as u32).max(25),
+                (g.game_speed.scale(120.0).round() as u32).max(60),
+            )
+        } else {
+            (25, 60)
+        };
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || crate::mirror::modeled_major_player_count(g) != 3
-            || !(25..=60).contains(&g.turn)
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.religious
-            || v.diplomatic
-            || !self.conquest_or_score_seat(g)
+            || (!general
+                && (g.difficulty != "deity"
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || g.game_speed != crate::setup::GameSpeed::Online
+                    || crate::mirror::modeled_major_player_count(g) != 3
+                    || !v.domination
+                    || !v.score
+                    || v.science
+                    || v.culture
+                    || v.religious
+                    || v.diplomatic
+                    || !self.conquest_or_score_seat(g)))
+            || !(first_turn..=last_turn).contains(&g.turn)
         {
             return None;
         }
@@ -236,7 +246,15 @@ impl AdvancedAi {
                     return None;
                 }
                 let turns = g.host_production_turns(capital, &item)?;
-                (turns.is_finite() && turns > 0.0 && turns <= 2.0 && turns + 1.0 <= head_turns)
+                let max_turns = if general {
+                    2.0_f64.max(g.game_speed.scale(2.0))
+                } else {
+                    2.0
+                };
+                (turns.is_finite()
+                    && turns > 0.0
+                    && turns <= max_turns
+                    && turns + 1.0 <= head_turns)
                     .then_some((spec.ranged_attack_strength(), turns, *unit, item))
             })
             .max_by(|a, b| {

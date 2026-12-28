@@ -48,6 +48,9 @@ pub struct EmergencyMarks {
     /// there: it would claim a city and scores the host does not name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) host_strength: BTreeMap<usize, i64>,
+    /// On a live board, its cities the host's running war Emergencies are about.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) host_cities: BTreeSet<Pos>,
     /// Loyalty pressure each Citizen of its cities lost to failed Nuclear
     /// Emergencies.
     #[serde(default, skip_serializing_if = "is_unset_loss")]
@@ -164,7 +167,8 @@ impl Game {
     /// civilization stays at war with every other. Each nuclear strike on a
     /// city used to call one.
     pub(super) fn emergencies_are_heard_against(&self, target: usize) -> bool {
-        !self.is_arena()
+        self.rules.parameters.emergencies
+            && !self.is_arena()
             && !self.plays_to_the_last_civ()
             && self.world_era >= 2
             && self.players[target].is_major()
@@ -323,9 +327,19 @@ impl Game {
             .collect()
     }
 
+    /// Pressure moved in cities that followed what `before` says. The game counts a
+    /// city's followers anew after every change of its Pressure and tells the world
+    /// when its faith is another one (`0x32db3c`), whatever moved it: a Missionary, a
+    /// fight between Apostles, a neighbor's cities.
+    pub(super) fn cities_turned(&mut self, before: &[(u32, Option<String>)]) {
+        self.wake_beliefs();
+        self.award_conversion_era_score(before);
+        self.answer_for_turned_holy_cities(before);
+    }
+
     /// Call a Religious Emergency for every Holy City that follows another
     /// faith than it did `before`.
-    pub(super) fn answer_for_turned_holy_cities(&mut self, before: &[(u32, Option<String>)]) {
+    fn answer_for_turned_holy_cities(&mut self, before: &[(u32, Option<String>)]) {
         for (city, was) in before {
             let owner = self.cities[city].owner;
             if self.players[owner].holy_city != Some(*city) {
@@ -632,10 +646,12 @@ impl Game {
             .filter(|city| !self.observed_city_religion_markers.contains(&city.id))
             .map(|city| city.id)
             .collect();
+        let before = self.religions_of(&reached);
         for cid in reached {
             let city = self.cities.get_mut(&cid).unwrap();
             *city.pressure.entry(religion.to_string()).or_insert(0.0) += PRESSURE_BURST;
         }
+        self.cities_turned(&before);
     }
 
     /// What Emergencies, running and past, take off the Strength `owner`'s

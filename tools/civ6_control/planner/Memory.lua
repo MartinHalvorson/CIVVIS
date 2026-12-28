@@ -10,7 +10,8 @@ do
     local function trap() error("planner memory out of bounds") end
 
     function M.init(a,s)
-        start[#start+1] = {a,s}
+        start[#start+1] = a
+        start[#start+1] = s
     end
     function M.new()
         local m = { size=initial, limit=initial*65536, fuel=1024 }
@@ -18,8 +19,8 @@ do
         -- before it, including the destination for a partial write that
         -- needs to read its neighbors. Segments may overlap or go back.
         local filled = 0
-        for _, part in ipairs(start) do
-            local a, s = part[1], part[2]
+        for j=1,#start,2 do
+            local a, s = start[j], start[j+1]
             local stop = a+#s
             if stop>m.limit then trap() end
             local need, done
@@ -215,18 +216,42 @@ do
     function M.write(m,a,s)
         if a+#s>m.limit then trap() end
         local i=1
-        -- Both the heap image and most requests start on a word. Read
-        -- four words per Lua string call, retaining each 4 KiB yield.
+        -- The starting image and most requests arrive on word boundaries.
+        -- Read 64 bytes per string call. A 4 KiB checkpoint always ends
+        -- a full group, so the short tail cannot cross another checkpoint.
         if a%4==0 then
             local j=a/4
-            for pos=1,#s-15,16 do
+            for pos=1,#s-63,64 do
+                local b0,b1,b2,b3,c0,c1,c2,c3,d0,d1,d2,d3,e0,e1,e2,e3,
+                    f0,f1,f2,f3,g0,g1,g2,g3,h0,h1,h2,h3,i0,i1,i2,i3,
+                    j0,j1,j2,j3,k0,k1,k2,k3,l0,l1,l2,l3,m0,m1,m2,m3,
+                    n0,n1,n2,n3,o0,o1,o2,o3,p0,p1,p2,p3,q0,q1,q2,q3=byte(s,pos,pos+63)
+                m[j]   =b0+b1*256+b2*65536+b3*16777216
+                m[j+1] =c0+c1*256+c2*65536+c3*16777216
+                m[j+2] =d0+d1*256+d2*65536+d3*16777216
+                m[j+3] =e0+e1*256+e2*65536+e3*16777216
+                m[j+4] =f0+f1*256+f2*65536+f3*16777216
+                m[j+5] =g0+g1*256+g2*65536+g3*16777216
+                m[j+6] =h0+h1*256+h2*65536+h3*16777216
+                m[j+7] =i0+i1*256+i2*65536+i3*16777216
+                m[j+8] =j0+j1*256+j2*65536+j3*16777216
+                m[j+9] =k0+k1*256+k2*65536+k3*16777216
+                m[j+10]=l0+l1*256+l2*65536+l3*16777216
+                m[j+11]=m0+m1*256+m2*65536+m3*16777216
+                m[j+12]=n0+n1*256+n2*65536+n3*16777216
+                m[j+13]=o0+o1*256+o2*65536+o3*16777216
+                m[j+14]=p0+p1*256+p2*65536+p3*16777216
+                m[j+15]=q0+q1*256+q2*65536+q3*16777216
+                j=j+16
+                if (pos+63)%4096==0 then M.step(m,1024) end
+            end
+            for pos=#s-#s%64+1,#s-15,16 do
                 local b0,b1,b2,b3,c0,c1,c2,c3,d0,d1,d2,d3,e0,e1,e2,e3=byte(s,pos,pos+15)
                 m[j]  =b0+b1*256+b2*65536+b3*16777216
                 m[j+1]=c0+c1*256+c2*65536+c3*16777216
                 m[j+2]=d0+d1*256+d2*65536+d3*16777216
                 m[j+3]=e0+e1*256+e2*65536+e3*16777216
                 j=j+4
-                if (pos+15)%4096==0 then M.step(m,1024) end
             end
             a,i=j*4,#s-#s%16+1
         end

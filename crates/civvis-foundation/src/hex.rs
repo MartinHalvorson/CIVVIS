@@ -162,9 +162,39 @@ pub fn canon(p: Pos, width: i32) -> Pos {
     (p.0 + (m - col), p.1)
 }
 
+/// The same three images in the Workshop planner. Lua stores a number in a
+/// double but has to split an i64 into words. Here every intermediate is an
+/// integer below 2^35 in magnitude, even for opposite i32 extremes. The last
+/// sum is even, so all of the arithmetic is exact.
+#[inline]
+fn planner_wdistance(a: Pos, b: Pos, width: i32) -> i32 {
+    let dq = f64::from(a.0) - f64::from(b.0);
+    let dr = f64::from(a.1) - f64::from(b.1);
+    let across = (2.0 * dq + dr).abs();
+    let width = f64::from(width).abs();
+    // Of the two shifts by twice the width, only the one toward zero
+    // can help. Its midpoint with the unshifted image is at width.
+    let nearest = if across > width {
+        (across - 2.0 * width).abs()
+    } else {
+        across
+    };
+    let rows = dr.abs();
+    let distance = if nearest <= rows {
+        rows
+    } else {
+        (rows + nearest) * 0.5
+    };
+    // Keep the integer implementation's final narrowing even off the map.
+    distance as i64 as i32
+}
+
 /// Hex distance on a cylinder of the given width.
 #[inline]
 pub fn wdistance(a: Pos, b: Pos, width: i32) -> i32 {
+    if cfg!(all(target_arch = "wasm32", feature = "embedded-orders")) {
+        return planner_wdistance(a, b, width);
+    }
     // For any integers x and dr, max(|x|, |x + dr|) = (|2x + dr| + |dr|) / 2,
     // so distance((a.0 + s, a.1), b) = (|dr| + max(|dr|, |2(dq + s) + dr|)) / 2.
     // All three shifted values share parity with `dr`, so the sum is even.
@@ -215,11 +245,30 @@ mod ring_tests {
                                 .map(|s| distance((a.0 + s, a.1), b))
                                 .min()
                                 .unwrap();
+                            assert_eq!(planner_wdistance(a, b, width), expected);
                             assert_eq!(
                                 wdistance(a, b, width),
                                 expected,
                                 "a={a:?} b={b:?} width={width}"
                             );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn planner_distances_keep_the_low_word_even_at_coordinate_limits() {
+        let edges = [i32::MIN, i32::MIN + 1, -1, 0, 1, i32::MAX - 1, i32::MAX];
+        for width in edges {
+            for aq in edges {
+                for ar in edges {
+                    for bq in edges {
+                        for br in edges {
+                            let a = (aq, ar);
+                            let b = (bq, br);
+                            assert_eq!(planner_wdistance(a, b, width), wdistance(a, b, width));
                         }
                     }
                 }

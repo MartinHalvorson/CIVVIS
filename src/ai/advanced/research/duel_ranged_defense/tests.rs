@@ -12,8 +12,12 @@ fn incumbent() -> Name {
 }
 
 fn native_peacetime_column() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
-    let mut g = Game::new(2, 38, 24, 104312, 250, 0);
-    for pid in [0, 1] {
+    column_among(2)
+}
+
+fn column_among(majors: usize) -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
+    let mut g = Game::new(majors, 38, 24, 104312, 250, 0);
+    for pid in 0..majors {
         for uid in g.player_unit_ids(pid) {
             g.remove_unit(uid);
         }
@@ -133,12 +137,16 @@ fn nubias_pitati_line_prompts_research_at_its_own_upgrade_price() {
 
 #[test]
 fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
-    let (g, ai, _, _, _, _) = native_peacetime_column();
+    let (g, base_ai, _, _, _, _) = native_peacetime_column();
     for variant in 0..7 {
         let mut g = g.clone();
+        let mut ai = base_ai.clone();
         match variant {
             0 => g.host_observed = Arc::default(),
-            1 => g.victory_conditions.science = true,
+            1 => {
+                g.victory_conditions.science = true;
+                ai.set_rival_rules_frozen();
+            }
             2 => g.players[0].gold = 20.0,
             3 => {
                 Arc::make_mut(&mut g.host_research_quotes)
@@ -173,6 +181,19 @@ fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
             "variant {variant}"
         );
     }
+}
+
+#[test]
+fn live_planning_seat_prompts_archer_upgrade_on_general_speeds_and_rules() {
+    let (mut g, mut ai, _, _, _, _) = native_peacetime_column();
+    g.game_speed = crate::setup::GameSpeed::Quick;
+    g.players[0].gold = 250.0;
+    g.victory_conditions = VictoryConditions::default();
+    ai.victory_target = Some(VictoryTarget::Science);
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), Some(tech()));
+
+    ai.set_rival_rules_frozen();
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
 }
 
 #[test]
@@ -215,4 +236,20 @@ fn the_archer_upgrade_is_researched_whatever_the_seat_aims_at() {
             "{target:?}"
         );
     }
+}
+
+/// Among three civilizations the same column may be a neighbour's garrison: it
+/// interrupts research once its owner is hostile and no treaty holds it.
+#[test]
+fn a_peaceful_neighbours_border_garrison_does_not_interrupt() {
+    let (mut g, ai, _, _, _, _) = column_among(3);
+    assert_eq!(crate::mirror::modeled_major_player_count(&g), 3);
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
+
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "DENOUNCED".into());
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), Some(tech()));
+    g.peace_treaties.insert((0, 1), g.turn + 5);
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
 }

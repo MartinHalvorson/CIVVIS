@@ -129,18 +129,27 @@ class FairPlay(unittest.TestCase):
         # allies see test_rivals_become_friends_only_as_a_person_could.
         self.assertEqual(sorted(set(CHANGES.findall(turns))),
                          ["PlayerManager.SetLocalObserverTo", "PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
-                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship", "player:SetProperty"])
-        # Only the rival's saved AI fix plan may be written. No bonuses,
+                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship", "player:SetProperty",
+                          "unit:SetProperty"])
+        # Save only the rival's plan and the named Merchant's assignment. No bonuses,
         # resources, visibility or game rules belong in the handoff.
         self.assertEqual(re.findall(r"player:SetProperty\(([^)]*)\)", turns),
                          ['"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
+        self.assertEqual(re.findall(r"unit:SetProperty\(([^)]*)\)", turns),
+                         ['"CivvisCorporation1", job'])
+        self.assertIn('if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end '
+                      'local gp = unit:GetGreatPerson(); local job = gp and open.corporations[gp:GetIndividual()]; '
+                      'if job then unit:SetProperty("CivvisCorporation1", job); end', " ".join(turns.split()))
         self.assertEqual(re.findall(r"PlayerManager\.SetLocalObserverTo\(([^)]*)\)", turns), ["open.person"])
 
     def test_a_rival_declares_only_a_war_the_game_allows(self):
         turns = code(MOD / "CivvisSolo.lua")
         self.assertEqual(turns.count("DeclareWarOn("), 2, "the question and the declaration")
-        self.assertIn("if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then "
-                      "diplomacy:DeclareWarOn(order.Target, war, true)", turns)
+        # Check the same target and cause the game will receive. The bare
+        # target check can reject a legal Formal War after denouncement.
+        self.assertIn("local target = order.Target;", turns)
+        self.assertIn("if war ~= nil and diplomacy:CanDeclareWarOn(target, war, true) == true then "
+                      "diplomacy:DeclareWarOn(target, war, true); end", " ".join(turns.split()))
 
     def test_a_rival_makes_a_deal_alone_only_with_a_rival_whose_engine_agreed(self):
         # ACCEPTED settles a deal whatever the other side says, so it answers the mailbox
@@ -170,7 +179,12 @@ class FairPlay(unittest.TestCase):
         self.assertRegex(seat[refused:seat.index("SendAction(")],
                          r"return false;\s+end\s+local function send\(\)\s+CivvisSolo\.shipped\.DiplomacyManager\.$")
         self.assertEqual(re.findall(r'CivvisSolo\.act\((?:to|\w+), (?:kind|"\w+"), "(\w+)"\)', seat),
-                         ["DIPLOACTION_DENOUNCE"])
+                         ["DIPLOACTION_DENOUNCE", "DIPLOACTION_DIPLOMATIC_DELEGATION",
+                          "DIPLOACTION_RESIDENT_EMBASSY"])
+        # Delegations and embassies sent via SendAction go only to another CIVVIS
+        # rival, never bypassing the human player's accept/refuse screen.
+        self.assertIn('if kind == "DIPLOMATIC_DELEGATION" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then', seat)
+        self.assertIn('if kind == "RESIDENT_EMBASSY" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then', seat)
 
     def test_rivals_become_friends_only_as_a_person_could(self):
         # The other engine has said yes, and the game offers it (an alliance takes a

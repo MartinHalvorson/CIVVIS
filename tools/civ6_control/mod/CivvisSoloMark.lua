@@ -35,7 +35,8 @@ local function plans()
 end
 local function standIn()
 	if rest == nil then return; end
-	X.CivvisAiFixRest = CivvisSoloLive() and rest or nil;
+	local app = X.CivvisSoloApp;
+	X.CivvisAiFixRest = CivvisSoloLive() and (app and app.rest or rest) or nil;
 end
 local function mark(pid, human)
 	standIn();
@@ -184,6 +185,7 @@ if ContextPtr.SetShutdown then
 		endView();
 		if X.CivvisSoloMark == thisMark then
 			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
+			X.CivvisSoloApp = nil;
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane = nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
@@ -299,7 +301,8 @@ local function ready(open)
 	open.marked = X.CivvisSoloAfter(open.seat) or false;
 	if open.marked then
 		local marked = X.CivvisSoloMark(open.marked, true);
-		open.retryMark = cfg.SoloEmbedded == true and marked == false;
+		open.retryMark = marked == false and (cfg.SoloEmbedded == true
+			or (X.CivvisSoloApp ~= nil and open.close == "agent"));
 	end
 	return open.marked ~= false;
 end
@@ -329,6 +332,7 @@ end
 local function waitForPerson(open, dt)
 	local session = talking();
 	if session == nil then talked, unseen, woken = 0, 0, 0; return false; end
+	open.checkingMark = nil;
 	open.ending = 0;
 	talked = talked + dt;
 	if cfg.RequireHarness ~= true and talked > (tonumber(cfg.SoloTalkSeconds) or 5) then
@@ -375,6 +379,7 @@ local function sameTerms(a, b)
 			if not used[i] and item.from == term.from and item.kind == term.kind
 					and item.sub == term.sub and item.value == term.value
 					and item.war_type == term.war_type
+					and item.locked == term.locked
 					and item.amount == term.amount and item.duration == term.duration then
 				used[i], found = true, true;
 				break;
@@ -394,6 +399,7 @@ local function readTerms(from, to, expected)
 		local owner, kind = item:GetFromPlayerID(), item:GetType();
 		if (owner ~= from and owner ~= to) or kind == nil then return nil; end
 		local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
+		if item.IsLocked ~= nil and item:IsLocked() == true then term.locked = true; end
 		if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
 			term.sub, term.value = item:GetSubType(), item:GetValueType();
 			if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes and DealAgreementTypes.JOINT_WAR
@@ -420,15 +426,24 @@ local function lay(from, to, items)
 	DealManager.ClearWorkingDeal(DealDirection.OUTGOING, from, to);
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, from, to);
 	for _, term in ipairs(items) do
-		local item = deal:AddItemOfType(term.kind, term.from);
+		local city = DealItemTypes.CITIES ~= nil and term.kind == DealItemTypes.CITIES;
+		local item;
+		if city then
+			if type(term.sub) ~= "number" or type(term.value) ~= "number" then return false; end
+			local receiver = term.from == from and to or from;
+			item = deal:AddItemOfType(term.kind, term.from, receiver, term.sub, term.value);
+		else
+			item = deal:AddItemOfType(term.kind, term.from);
+		end
 		if item == nil then return false; end
 		if term.kind ~= DealItemTypes.GOLD and term.kind ~= DealItemTypes.FAVOR then
 			if term.sub ~= nil then item:SetSubType(term.sub); end
 			if term.value ~= nil then item:SetValueType(term.value); end
 		end
-		item:SetDuration(term.duration);
+		if not city then item:SetDuration(term.duration); end
 		if term.war_type ~= nil then item:SetParameterValue("WarType", term.war_type); end
-		if (term.amount or 0) > 0 then
+		if term.locked and item.SetLocked ~= nil then item:SetLocked(true); end
+		if not city and (term.amount or 0) > 0 then
 			item:SetAmount(term.amount);
 			if item:GetAmount() ~= term.amount then return false; end
 		end
@@ -542,16 +557,47 @@ local function word(seat, me, turn)
 	end
 	return nil;
 end
+local function isPeaceDeal(items)
+	local peace = DealAgreementTypes and DealAgreementTypes.MAKE_PEACE;
+	if peace == nil or type(items) ~= "table" then return false; end
+	for _, term in ipairs(items) do
+		if term.kind == DealItemTypes.AGREEMENTS and term.sub == peace then return true; end
+	end
+	return false;
+end
+local function isAllianceDeal(items)
+	local alliance = DealAgreementTypes and DealAgreementTypes.ALLIANCE;
+	if alliance == nil or type(items) ~= "table" then return false; end
+	for _, term in ipairs(items) do
+		if term.kind == DealItemTypes.AGREEMENTS and term.sub == alliance then return true; end
+	end
+	return false;
+end
 X.CivvisSoloSpeak = function(me)
 	local turn, offered = Game.GetCurrentGameTurn(), false;
 	telling, showing, hearer = {}, nil, me;
 	for seat = 0, 62 do
 		local ask = word(seat, me, turn);
 		if ask ~= nil then
-			local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
+			local peace = ask.kind == "MAKE_DEAL" and isPeaceDeal(ask.items);
+			local alliance = ask.kind == "MAKE_DEAL" and isAllianceDeal(ask.items);
+			local offer = (ask.kind == "MAKE_DEAL" and not peace)
+				or ask.kind == "DECLARE_FRIEND"
+				or ask.kind == "DIPLOMATIC_DELEGATION"
+				or ask.kind == "RESIDENT_EMBASSY";
 			local last = offers[seat];
 			local wait = offer and (offered or (last ~= nil and turn - last < (tonumber(cfg.SoloOfferTurns) or 6)));
-			if not wait and say(seat, ask) and offer then offered, offers[seat] = true, turn; end
+			if not wait and say(seat, ask) then
+				if offer then offered, offers[seat] = true, turn; end
+				if alliance then
+					local allied = X.CivvisSoloAllied or {};
+					X.CivvisSoloAllied = allied;
+					local prev = allied[seat];
+					if prev == nil or prev.turn ~= turn then
+						allied[seat] = { turn = turn, times = (prev ~= nil and prev.times or 0) + 1 };
+					end
+				end
+			end
 		end
 	end
 end
@@ -678,10 +724,28 @@ local function finish(open, dt)
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
 		open.ending = 0;
-		if ready(open) then return; end
+		if ready(open) then
+			if cfg.SoloEmbedded == true and open.close == "agent" and not open.retryMark then
+				open.checkingMark = open.marked;
+			end
+			return;
+		end
 	elseif open.ending < 0.15 then
-		return;
+		-- On the six opening turns of a Tiny save the core confirmed all
+		-- twelve marks in about 25 ms each. Ask once, on a later frame.
+		-- A dropped check never holds up the original 150 ms deadline.
+		if not open.checkingMark then return; end
+		if not open.askedMark then
+			open.askedMark = true;
+			pcall(function()
+				UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT,
+					{ OnStart = "CivvisSoloCheckMark", Turn = open.turn, Target = open.checkingMark });
+			end);
+			return;
+		end
+		if not open.markConfirmed or UI.IsGameCoreBusy() or UI.IsProcessingMessages() then return; end
 	end
+	open.checkingMark = nil;
 	-- A pending offer may have cleared during the handoff delay. Check
 	-- once more before the first End Turn, without answering the offer
 	-- or marking anyone after their turn could already have started.
@@ -739,6 +803,8 @@ end
 -- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 ContextPtr:SetUpdate(function(dt)
+	-- Load Game can replace the shared turn before this context shuts down.
+	if X.CivvisSoloMark ~= thisMark then return; end
 	-- No frame takes longer than five seconds but the one after the computer
 	-- slept. What it slept is not this seat's waiting.
 	local now = clock();
@@ -873,7 +939,7 @@ local function rivals()
 		end
 	end
 	table.sort(order);
-	local lineup = GameConfiguration.GetValue("CIVVIS_LINEUP");
+	local lineup = CivvisSoloLineup();
 	local found, list, others = {}, {}, ",";
 	for i, id in ipairs(order) do
 		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
@@ -900,6 +966,24 @@ local function prophetExclusions()
 		if traits[row.TraitType] then civs[row.CivilizationType] = true; end
 	end
 	return leaders, civs;
+end
+
+-- The seats of `list` that can recruit no Great Prophet. Some game contexts
+-- lack rule tables: use the Kongo fallback there, and for an unknown leader.
+local function withoutProphet(list)
+	local ok, leaders, civs = pcall(prophetExclusions);
+	if not ok then leaders, civs = { LEADER_MVEMBA = true }, {}; end
+	local barred = {};
+	for _, id in ipairs(list) do
+		local config = PlayerConfigurations[id];
+		local civ = config:GetCivilizationTypeName();
+		local known, leader = pcall(config.GetLeaderTypeName, config);
+		local unknown = not known or not leader or leader == "";
+		if civs[civ] or leaders[leader] or (unknown and civ == "CIVILIZATION_KONGO") then
+			barred[#barred + 1] = id;
+		end
+	end
+	return barred;
 end
 
 -- Keep every original rival in the lineup for the opening rotation and
@@ -956,6 +1040,8 @@ local function announce(list, lineup, agents)
 	-- In brackets: a save from before the setting has no value at all for it, not nil,
 	-- and `tostring()` of that is an error (single-20261225T164154Z t64).
 	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
+	local extra = GameConfiguration.GetValue("CIVVIS_LIVE_RULES");
+	if extra == true or extra == 1 then races = races .. ',"live_rules":true'; end;
 	-- Announce the request separately. Each rival reports what the game
 	-- actually gave it when it takes its turn.
 	local requested = bonuses == "fair4" and 4 or tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
@@ -964,25 +1050,12 @@ local function announce(list, lineup, agents)
 		if bonuses == "fair4" then races = races .. ',"fair_prince":true'; end
 	end
 	pcall(function()
-		local open, barred = {}, {};
+		local open = {};
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
 			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
 		end
-		-- Some game contexts lack rule tables. Keep the seed and victories
-		-- even there, and use the Kongo fallback only for an unknown leader.
-		local ok, leaders, civs = pcall(prophetExclusions);
-		if not ok then leaders, civs = { LEADER_MVEMBA = true }, {}; end
-		for _, id in ipairs(list) do
-			local config = PlayerConfigurations[id];
-			local civ = config:GetCivilizationTypeName();
-			local known, leader = pcall(config.GetLeaderTypeName, config);
-			local unknown = not known or not leader or leader == "";
-			if civs[civ] or leaders[leader] or (unknown and civ == "CIVILIZATION_KONGO") then
-				barred[#barred + 1] = id;
-			end
-		end
 		races = races .. string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
-			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
+			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(withoutProphet(list), ","));
 	end);
 	pcall(function()
 		if X.CivvisSoloLoad then
@@ -990,8 +1063,11 @@ local function announce(list, lineup, agents)
 		end
 		local ok, alive = pcall(aliveSeats, list);
 		if not ok then alive = table.concat(list, ","); end
+		-- As the seats count it: from the start of the game (CivvisSoloSeat.lua).
+		local start = GameConfiguration.GetStartTurn and tonumber(GameConfiguration.GetStartTurn()) or 1;
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
-			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
+			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag),
+			Game.GetCurrentGameTurn() - math.max(1, start) + 1,
 			alive, table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
 		Automation.Log("CIVVIS_SOLO .\n");
 		if #list == 0 then return; end
@@ -1011,12 +1087,12 @@ local function announce(list, lineup, agents)
 	end);
 end
 local function start()
-	planLoad, X.CivvisSoloPlans = nil, nil;
+	planLoad, X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloLoad = nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
-	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
+	X.CivvisSoloWelcome, X.CivvisSoloWooed, X.CivvisSoloAllied = nil, nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	if not found then return "waiting for player"; end
@@ -1024,7 +1100,9 @@ local function start()
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
 	if cfg.SoloEmbedded == true then
-		if #list == 0 or not CivvisEmbedded.start(list, others) then return; end
+		if #list == 0 then return; end
+		local ok, barred = pcall(withoutProphet, list);
+		if not CivvisEmbedded.start(list, others, ok and barred or {}) then return; end
 		X.CivvisSoloSeats = found;
 		return true;
 	end
@@ -1086,6 +1164,13 @@ local function start()
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
 	announce(list, lineup, agents);
+	-- Only the verified Workshop package has the deployment lanes.
+	-- An app that understands the whole deal can use its turn handling
+	-- too. Older apps and app-only helpers keep their existing protocol.
+	if #list > 0 and cfg.SoloSharedDeal == true and cfg.SoloNamed == true
+			and type(cfg.SoloDeploymentLanes) == "table" then
+		X.CivvisSoloApp = { others = others, rest = others };
+	end
 	return #list > 0;
 end
 -- Our own trial games name their seats beforehand; a person's game is looked at once.

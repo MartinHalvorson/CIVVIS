@@ -219,7 +219,14 @@ fn may_stand(g: &Game, improvement: Name, tile: &Tile) -> bool {
     let canadian = improvement == "farm"
         && tile.terrain == "tundra"
         && g.players.iter().any(|player| player.civ == "Canada");
+    // An eruption takes a Bonus resource and may leave the improvement on it, pillaged
+    // (docs/FIDELITY.md, 52 of 81 in live games).
+    let on_ash = tile.resource.is_none()
+        && !spec.resources.is_empty()
+        && (g.nbrs(tile.pos).into_iter())
+            .any(|beside| (g.map.get(beside)).is_some_and(|tile| g.rules.is_volcano(tile)));
     canadian
+        || on_ash
         || (spec.terrain.is_empty() && spec.feature.is_empty() && spec.resources.is_empty())
         || spec.terrain.contains(&tile.terrain)
         || on_feature

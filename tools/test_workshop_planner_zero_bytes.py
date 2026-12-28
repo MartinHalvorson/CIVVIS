@@ -16,6 +16,30 @@ def mask(value, other=None):
 
 class ByteSearch(unittest.TestCase):
     @TOOLS
+    def test_high_bits_of_either_word_keep_the_mask_value(self):
+        module = Builder(b"")
+        x, y = get(0), get(1) + b"\xa7"
+        # Test the actual bits (multiple high bytes can be set), both
+        # senses of a branch and similar operations that must stay distinct.
+        expr = x + y + b"\x72" + i32(0x80808080) + b"\x71"
+        cases = [expr, expr + b"\x45", expr + i32(0) + b"\x47",
+                 x + y + b"\x73" + i32(0x80808080) + b"\x71",
+                 x + y + b"\x72" + i32(0x80808000) + b"\x71"]
+        roots = [module.add(ROOT, I64, [], code + b"\xad") for code in cases]
+        binary = finish(module)
+        code = "".join(planner._pages(planner.Module.read(binary)))
+        self.assertEqual(code.count("N.byte_high_bits("), 3)
+        requests = questions(roots, 881, 64)
+
+        def word(bits):
+            return sum((128 if bits >> i & 1 else 127) << (8 * i) for i in range(4))
+
+        for root in roots:
+            for bits in range(256):
+                requests.append((0, struct.pack("<IIQ", root + 1, word(bits), word(bits >> 4)) + bytes(16)))
+        compare(binary, requests)
+
+    @TOOLS
     def test_compared_words_and_near_misses(self):
         module = Builder(b"")
         x, y = get(0), get(1) + b"\xa7"
@@ -27,7 +51,7 @@ class ByteSearch(unittest.TestCase):
         code = "".join(planner._pages(planner.Module.read(binary)))
         # One-word and two-word forms, for both equality and inequality.
         # The two forms that OR in a different word must stay unchanged.
-        self.assertEqual(code.count("%16777216<65536"), 6)
+        self.assertEqual(code.count("%2^24<2^16"), 6)
         requests = questions(roots, 487, 48)
         for root in roots:
             for value in (0, 1, 127, 128, 255):

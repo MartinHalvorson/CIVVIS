@@ -57,7 +57,8 @@
 //! - **Cool head (LXXIII).** The turn's threatened city (which puts the empire
 //!   in Recovery) needs two readings in a row before it is believed, unless the
 //!   city has been hit or damaged or a hostile soldier stands beside it; and it
-//!   stands down only after two clear readings in a row.
+//!   stands down after two clear readings in a row or as soon as the city
+//!   leaves our hands.
 //! - **Keeps pushing (IX).** A blow on a wounded enemy unit that the attacker
 //!   survives earns up to [`PURSUIT_WEIGHT`], in proportion to the wound: a
 //!   beaten unit is pursued before it heals.
@@ -134,6 +135,12 @@ pub(crate) struct CoolHead {
 }
 
 impl CoolHead {
+    /// A captured city may change owners or disappear from the next board.
+    fn held_city(&self, g: &Game, pid: usize) -> Option<u32> {
+        self.held
+            .filter(|cid| g.cities.get(cid).is_some_and(|city| city.owner == pid))
+    }
+
     /// Takes one turn's raw reading; `urgent` is a reading backed by the city
     /// itself (hit, damaged, or a hostile soldier beside it). Returns the
     /// reading to believe.
@@ -454,7 +461,14 @@ impl AdvancedAi {
         if !self.napoleon_cool_head_active() {
             return;
         }
-        if self.napoleon_cool_head_state.turn == g.turn && g.turn != 0 {
+        // A later frame of this turn can already show the loss. Keep the
+        // history of attacks, but stop counting clear turns for that city.
+        let head = &mut self.napoleon_cool_head_state;
+        if head.held.is_some() && head.held_city(g, pid).is_none() {
+            head.held = None;
+            head.clear_run = 0;
+        }
+        if head.turn == g.turn && g.turn != 0 {
             return;
         }
         let raw = self.relief_priority(g, pid);
@@ -462,15 +476,22 @@ impl AdvancedAi {
             g.cities.get(&cid).is_some_and(|city| {
                 let hit = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 1;
                 let damaged = city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city);
-                let contact = g.nbrs(city.pos).into_iter().chain([city.pos]).any(|pos| {
+                if hit || damaged {
+                    return true;
+                }
+                // Match the raw reading's visibility checks. An unseen Scout
+                // on a visible tile cannot confirm a more distant attack.
+                let visible = g.player_vision_frame(pid);
+                g.nbrs(city.pos).into_iter().chain([city.pos]).any(|pos| {
                     g.unit_ids_at(pos).iter().any(|other| {
                         let other = &g.units[other];
                         other.owner != pid
                             && g.is_at_war(pid, other.owner)
                             && g.rules.units[other.kind].class == "military"
+                            && g.sees(&visible, pos)
+                            && g.unit_visible_to(other.id, pid)
                     })
-                });
-                hit || damaged || contact
+                })
             })
         });
         let before = self.napoleon_cool_head_state.held;
@@ -493,7 +514,7 @@ impl AdvancedAi {
         if self.napoleon_cool_head_active() && self.napoleon_cool_head_state.turn == g.turn {
             return self
                 .napoleon_cool_head_state
-                .held
+                .held_city(g, pid)
                 .filter(|city| !self.napoleon_meets_the_threat(g, pid, *city));
         }
         // `napoleon-marches-to-meet-it`: not a threat the soldiers there
