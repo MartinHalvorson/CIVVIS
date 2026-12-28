@@ -156,6 +156,7 @@ impl Game {
         }
         let at = self.cities[&cid].pos;
         self.kupe_makes_landfall(pid, cid);
+        self.caesar_founder_grant(pid, cid);
         let Some(capital) = self.home_capital(pid).map(|city| city.pos) else {
             return;
         };
