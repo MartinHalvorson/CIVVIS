@@ -659,8 +659,16 @@ impl AdvancedAi {
             && project == "theater_square_festival"
             && competition_bonus <= 0.0
         {
-            let homeless = Self::homeless_great_work_needs(g, pid);
-            if homeless[0] + homeless[1] + homeless[2] >= 2 {
+            // A Festival pays points of three classes, and those of a class
+            // with a creator waiting are wasted. One already begun is finished.
+            let festival = Item::Project {
+                project: Name::new(project),
+            };
+            let wasted = Self::homeless_great_work_needs(g, pid)
+                .into_iter()
+                .filter(|waiting| *waiting > 0)
+                .count();
+            if wasted >= 2 && g.item_invested_production(cid, &festival) <= 0.0 {
                 return -10_000.0;
             }
         }
@@ -705,12 +713,67 @@ impl AdvancedAi {
         needs
     }
 
-    /// How many Great Work slots `spec` opens that match an idle homeless Great
-    /// Writer, Artist, or Musician (`[writing, art, music]`), and whether
+    /// The homeless creators nothing under way will house, seen from `cid`: a
+    /// Musician waits for Radio, since no Theater Square building has a music
+    /// slot before it, and a slot building at the head of another city's queue
+    /// takes as many as it has slots.
+    pub(super) fn unserved_great_work_needs(g: &Game, pid: usize, cid: u32) -> [usize; 3] {
+        let mut needs = Self::homeless_great_work_needs(g, pid);
+        if !g.players[pid].techs.contains(&crate::name!("radio")) {
+            needs[2] = 0;
+        }
+        if needs == [0, 0, 0] {
+            return needs;
+        }
+        for other in g.player_city_ids(pid) {
+            let Some(Item::Building { building }) = g.cities[&other].queue.first() else {
+                continue;
+            };
+            if other == cid {
+                continue;
+            }
+            for (slot, &count) in &g.rules.buildings[building].great_work_slots {
+                let class = match slot.as_str() {
+                    "writing" => 0,
+                    "art" | "religious_art" => 1,
+                    "music" => 2,
+                    _ => continue,
+                };
+                needs[class] = needs[class].saturating_sub(count.max(0) as usize);
+            }
+        }
+        needs
+    }
+
+    /// Whether some city other than `cid` stands ready for the museum an Artist
+    /// waits for, or is building the Amphitheater before it.
+    fn museum_stage_ready_elsewhere(g: &Game, pid: usize, cid: u32) -> bool {
+        let amphitheater = crate::name!("amphitheater");
+        g.player_city_ids(pid).into_iter().any(|other| {
+            let city = &g.cities[&other];
+            let has = |family: Name| {
+                city.buildings
+                    .iter()
+                    .any(|built| g.building_is_family(*built, family))
+            };
+            other != cid
+                && g.city_has_district_family(city, crate::name!("theater_square"))
+                && !has(crate::name!("art_museum"))
+                && !has(crate::name!("archaeological_museum"))
+                && (has(amphitheater)
+                    || matches!(city.queue.first(), Some(Item::Building { building })
+                        if g.building_is_family(*building, amphitheater)))
+        })
+    }
+
+    /// How many Great Work slots `spec` opens in `cid` that match an unserved
+    /// Great Writer, Artist, or Musician (`[writing, art, music]`), and whether
     /// `building` is an intermediate Theater Square prerequisite rung needed to
-    /// unlock that homeless creator's slot building.
+    /// unlock that creator's slot building: only while no other city has it.
     pub(super) fn homeless_great_work_building_match(
         g: &Game,
+        pid: usize,
+        cid: u32,
         building: Name,
         spec: &crate::rules::BuildingSpec,
         homeless: [usize; 3],
@@ -734,25 +797,30 @@ impl AdvancedAi {
                 matching_slots += count as usize;
             }
         }
-        let prereq = matching_slots == 0
-            && ((g.building_is_family(building, crate::name!("amphitheater"))
-                && (homeless[1] > 0 || homeless[2] > 0))
-                || (g.building_is_family(building, crate::name!("art_museum")) && homeless[2] > 0));
-        (matching_slots, prereq)
+        if matching_slots > 0 {
+            return (matching_slots, false);
+        }
+        let amphitheater = g.building_is_family(building, crate::name!("amphitheater"));
+        let museum = g.building_is_family(building, crate::name!("art_museum"));
+        let prereq =
+            (amphitheater && homeless[1] > 0 && !Self::museum_stage_ready_elsewhere(g, pid, cid))
+                || ((amphitheater || museum)
+                    && homeless[2] > 0
+                    && Self::live_great_person_work_stage_needed(g, pid, "music", "art_museum"));
+        (0, prereq)
     }
 
     /// Strategic bonus for starting another Theater Square in `cid` when
-    /// homeless Great Writers, Artists, or Musicians are stranded because
-    /// existing Theater Squares have already built their slot buildings (or
-    /// multiple creators are waiting simultaneously).
+    /// more Great Writers, Artists, or Musicians are stranded than the standing
+    /// Theater Squares still have slot buildings to raise and the queued ones
+    /// will bring.
     pub(super) fn homeless_theater_square_bonus(g: &Game, pid: usize, cid: u32) -> f64 {
-        let homeless = Self::homeless_great_work_needs(g, pid);
+        let homeless = Self::unserved_great_work_needs(g, pid, cid);
         let total = homeless[0] + homeless[1] + homeless[2];
         if total == 0 {
             return 0.0;
         }
-        let mut queued_theaters = 0usize;
-        let mut existing_theater_has_room = false;
+        let mut coming = 0usize;
         for other_cid in g.player_city_ids(pid) {
             let other = &g.cities[&other_cid];
             if other_cid != cid
@@ -764,7 +832,7 @@ impl AdvancedAi {
                     )
                 })
             {
-                queued_theaters += 1;
+                coming += 1;
             }
             if !g.city_has_district_family(other, crate::name!("theater_square")) {
                 continue;
@@ -775,18 +843,15 @@ impl AdvancedAi {
                     .iter()
                     .any(|built| g.building_is_family(*built, family))
             };
-            if (homeless[0] > 0 && lacks_family(crate::name!("amphitheater")))
-                || (homeless[1] > 0
-                    && lacks_family(crate::name!("art_museum"))
-                    && lacks_family(crate::name!("archaeological_museum")))
-                || (homeless[2] > 0
-                    && g.players[pid].techs.contains(&crate::name!("radio"))
-                    && lacks_family(crate::name!("broadcast_center")))
-            {
-                existing_theater_has_room = true;
-            }
+            coming += usize::from(homeless[0] > 0 && lacks_family(crate::name!("amphitheater")))
+                + usize::from(
+                    homeless[1] > 0
+                        && lacks_family(crate::name!("art_museum"))
+                        && lacks_family(crate::name!("archaeological_museum")),
+                )
+                + usize::from(homeless[2] > 0 && lacks_family(crate::name!("broadcast_center")));
         }
-        if queued_theaters >= total || (existing_theater_has_room && total < 2) {
+        if coming >= total {
             return 0.0;
         }
         520.0 + (total.saturating_sub(1).min(3) as f64) * 100.0
@@ -2845,6 +2910,84 @@ mod siege_role_and_walls_tests {
             0.0,
             "frozen rival chair preserves legacy 0.0 unthreatened wall score"
         );
+    }
+
+    /// One Musician waiting before Radio asked for a Theater Square in city
+    /// after city, and for an Amphitheater and a museum in each.
+    #[test]
+    fn a_waiting_creator_is_housed_once() {
+        let mut g = Game::new_full(2, 40, 24, 404_099, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+        }
+        let theater = crate::name!("theater_square");
+        let amphitheater = crate::name!("amphitheater");
+        let cities: Vec<u32> = [(6, 8), (12, 8), (18, 8)]
+            .into_iter()
+            .map(|pos| g.found_city_for(0, pos, None))
+            .collect();
+        let (first, second, third) = (cities[0], cities[1], cities[2]);
+        for &cid in &[first, second] {
+            let pos = g.nbrs(g.cities[&cid].pos).into_iter().next().unwrap();
+            g.map.tiles.get_mut(&pos).unwrap().district = Some(theater);
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.districts.insert(theater, pos);
+        }
+        let wait = |g: &mut Game, kinds: &[&str]| {
+            g.players[0].live_great_person_activation_needs = kinds
+                .iter()
+                .map(|kind| crate::game::LiveGreatPersonActivationNeed {
+                    kind: kind.to_string(),
+                    individual: None,
+                    required_district: None,
+                    required_missing_building: None,
+                    required_great_work: None,
+                })
+                .collect();
+        };
+        let rung = |g: &Game, cid: u32| {
+            AdvancedAi::homeless_great_work_building_match(
+                g,
+                0,
+                cid,
+                amphitheater,
+                &g.rules.buildings["amphitheater"],
+                AdvancedAi::unserved_great_work_needs(g, 0, cid),
+            )
+        };
+
+        // No building holds music before Radio.
+        wait(&mut g, &["musician", "musician"]);
+        assert_eq!(AdvancedAi::homeless_theater_square_bonus(&g, 0, third), 0.0);
+        assert_eq!(rung(&g, second), (0, false));
+        g.players[0].techs.insert(crate::name!("radio"));
+        assert_eq!(rung(&g, second), (0, true));
+
+        // Two standing Theater Squares can still raise what two Artists need,
+        // and three Artists ask for one more.
+        wait(&mut g, &["artist", "artist"]);
+        assert_eq!(AdvancedAi::homeless_theater_square_bonus(&g, 0, third), 0.0);
+        wait(&mut g, &["artist", "artist", "artist"]);
+        assert!(AdvancedAi::homeless_theater_square_bonus(&g, 0, third) > 0.0);
+
+        // One Amphitheater on the way opens the museum's place, and houses the
+        // one Writer. The city that builds it keeps its reason.
+        wait(&mut g, &["artist"]);
+        assert_eq!(rung(&g, second), (0, true));
+        g.cities.get_mut(&first).unwrap().queue = vec![Item::Building {
+            building: amphitheater,
+        }];
+        assert_eq!(rung(&g, second), (0, false));
+        assert_eq!(rung(&g, first), (0, true));
+        wait(&mut g, &["writer"]);
+        assert_eq!(rung(&g, second), (0, false));
+        assert!(rung(&g, first).0 > 0);
     }
 
     #[test]

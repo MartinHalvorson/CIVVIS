@@ -70,6 +70,11 @@ impl AdvancedAi {
         {
             return None;
         }
+        // The Archers already standing upgrade into Crossbowmen, and every city
+        // strikes at their strength.
+        if self.plays_planning_rules() && self.standing_archers_machinery_goal(g, pid).is_some() {
+            return None;
+        }
 
         let capital = Self::capital_watch_city(g, pid)?;
         let city = &g.cities[&capital];
@@ -149,14 +154,6 @@ impl AdvancedAi {
                     .ceil()
                     .max(1.0);
                 let field_turns = research_turns + training_turns;
-                let max_research = if self.plays_planning_rules() {
-                    g.game_speed
-                        .scale(MAX_RESEARCH_TURNS * 2.0)
-                        .ceil()
-                        .max(MAX_RESEARCH_TURNS)
-                } else {
-                    MAX_RESEARCH_TURNS
-                };
                 let max_field = if self.plays_planning_rules() {
                     g.game_speed
                         .scale(MAX_FIELD_TURNS * 2.0)
@@ -165,7 +162,8 @@ impl AdvancedAi {
                 } else {
                     MAX_FIELD_TURNS
                 };
-                (research_turns <= max_research
+                // Unscaled: the army six tiles off walks no slower on Marathon.
+                (research_turns <= MAX_RESEARCH_TURNS
                     && field_turns <= max_field
                     && field_turns < f64::from(g.max_turns.saturating_sub(g.turn)))
                 .then_some((

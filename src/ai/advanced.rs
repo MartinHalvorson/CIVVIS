@@ -21722,12 +21722,19 @@ impl AdvancedAi {
                 }
                 let great_work_vetoed = !spec.great_work_slots.is_empty();
                 let homeless_works = if self.plays_planning_rules() {
-                    Self::homeless_great_work_needs(g, pid)
+                    Self::unserved_great_work_needs(g, pid, cid)
                 } else {
                     [0; 3]
                 };
                 let (homeless_matching_slots, homeless_prereq) =
-                    Self::homeless_great_work_building_match(g, *building, spec, homeless_works);
+                    Self::homeless_great_work_building_match(
+                        g,
+                        pid,
+                        cid,
+                        *building,
+                        spec,
+                        homeless_works,
+                    );
                 if self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Culture)
                     && great_work_vetoed

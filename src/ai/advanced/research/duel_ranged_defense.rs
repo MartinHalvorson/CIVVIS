@@ -83,6 +83,19 @@ impl AdvancedAi {
             })
             .collect();
         let our_power = g.military_power(pid);
+        // With one rival its column can only be meant for us. Among several, a
+        // neighbour's border garrison is no column: ask for a war, or for one
+        // that may be declared on us.
+        let one_rival = crate::mirror::modeled_major_player_count(g) == 2;
+        let hostile = |rival: usize| {
+            one_rival
+                || g.is_at_war(pid, rival)
+                || (g.peace_treaty_until(pid, rival).is_none()
+                    && g.players[rival]
+                        .observed_diplomatic_state
+                        .get(&pid)
+                        .is_some_and(|s| matches!(s.as_str(), "UNFRIENDLY" | "DENOUNCED")))
+        };
         let rivals: Vec<usize> = if self.plays_planning_rules() {
             g.players
                 .iter()
@@ -93,6 +106,7 @@ impl AdvancedAi {
                         && !g.are_friends(pid, other.id)
                         && !g.are_allied(pid, other.id)
                         && g.military_power(other.id) >= 0.9 * our_power
+                        && hostile(other.id)
                 })
                 .map(|other| other.id)
                 .collect()
