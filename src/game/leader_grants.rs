@@ -183,6 +183,7 @@ impl Game {
         self.cities
             .with_ids_for_owner(pid, |held| held.len() == cities)
             && self.led_by_default(pid, "Maori", "LEADER_KUPE")
+            && !self.kupe_opens_on_land(pid)
     }
 
     /// `SCIENCE_PRESETTLEMENT` and `CULTURE_PRESETTLEMENT`: what Kupe has of

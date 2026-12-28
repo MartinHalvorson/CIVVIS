@@ -102,6 +102,8 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "+{}% Production toward Campus buildings",
     ),
     ("city_amenities", "+{} Amenities"),
+    ("city_center_housing", "+{} Housing from the City Center"),
+    ("nearby_unit_movement", "+{} Movement for your units within 10 tiles"),
     (
         "commercial_harbor_adjacency_pct",
         "+{}% adjacency bonuses of Commercial Hubs and Harbors",
@@ -113,8 +115,16 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "Disasters cannot damage its improvements, buildings and districts",
     ),
     (
+        "district_amenity",
+        "+{} Amenity for each district and Wonder",
+    ),
+    (
         "district_attack_strength_nearby",
         "+{} Combat Strength against defended districts, for units within 10 tiles",
+    ),
+    (
+        "district_housing",
+        "+{} Housing for each district and Wonder",
     ),
     (
         "district_production_pct",
@@ -131,11 +141,22 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ),
     ("fishery", "The city can build Fisheries"),
     (
+        "floodplain_volcanic_production",
+        "+{} Production on Floodplains and Volcanic Soil",
+    ),
+    (
         "foreign_city_loyalty",
         "Cities within 9 tiles that are not yours lose {} Loyalty a turn",
     ),
     ("garrison_strength", "+{} Combat Strength for the garrison"),
     ("gold_per_pop", "+{} Gold for each Citizen"),
+    ("building_purchase_discount_pct", "Purchasing a building costs {}% less"),
+    ("support_purchase_discount_pct", "Purchasing a support unit costs {}% less"),
+    ("forestry_gold", "+{} Gold on tiles with an unimproved feature or Breathtaking Appeal"),
+    ("trade_route_capacity", "+{} Trade Route capacity"),
+    ("market_lighthouse_capacity", "+{} Trade Route capacity if the city has both a Market and a Lighthouse"),
+    ("foreign_exchange", "+{} Science and Culture for each foreign Trade Route entering or crossing this city"),
+    ("economics_foreign_exchange", "With Economics, +{} more Science and Culture from each such route"),
     (
         "gold_purchase_districts",
         "Districts can be bought with Gold",
@@ -166,6 +187,14 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     (
         "ignore_foreign_religious_pressure",
         "Religions you did not found put no pressure on the city",
+    ),
+    (
+        "improved_resource_food",
+        "+{} Food on resources with an improvement or a City Center",
+    ),
+    (
+        "improved_resource_production",
+        "+{} Production on resources with an improvement or a City Center",
     ),
     (
         "incoming_foreign_trade_gold",

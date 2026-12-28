@@ -919,6 +919,9 @@ local function emit(kind, payload)
 		return;
 	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
+	-- Civ VI's log formatting can consume a percent sign and the following
+	-- space in a yield description. JSON decoders recover the original text.
+	if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
 	pcall(function() UI.DataError(line); end);
@@ -36964,6 +36967,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	CivvisFrames.contact = nil;
 	awaiting.done = false;
 	awaiting.polls = 0;
+	awaiting.peekWake = false;
 	awaiting.ticks = 0;
 	awaiting.source = "pending";
 	-- Each frame's follow-ups get their own queue budget; see the header.
@@ -37256,6 +37260,12 @@ CivvisFrames.awaitProduction = function(player, pid, turn)
 end;
 
 local function applyOrders(player, pid, turn, rows)
+	-- A regular poll can deliver the current plan without a peek. Date
+	-- the batch before any command so the verifier can use host moves
+	-- that precede a subsequent attack. A stale batch has its own source.
+	if cfg.SoloSeat == true and awaiting.source == "civvis" and not awaiting.peekWake and #rows > 0 then
+		emit("orders_dispatch", { turn = turn, frame = awaiting.frame or 0, seen = #rows });
+	end
 	-- `--watch`: the watch context reads the board before the frame lands.
 	CivvisPace.batch(pid, turn, "before", rows);
 	-- Consume only the recognized batch directive. Attach the policy to the
@@ -38612,6 +38622,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.turn = turn;
 	awaiting.ticks = 0;
 	awaiting.polls = 0;
+	awaiting.peekWake = false;
 	awaiting.done = false;
 	awaiting.source = "pending";
 	awaiting.openingPathWait = 0;
@@ -39745,8 +39756,17 @@ end;
 -- second later, try AddResponse NEGATIVE, then a bare CloseSession; after that
 -- give up and say so once. An unanswered-deal hold (`holdsEndTurn`) is
 -- deliberate and is left alone.
+-- In Single Player the rival is temporarily local to submit End Turn.
+-- The person's controller would see their own offer from the other side
+-- and refuse it for the rival (Windows v13 t94). Only the rival's own
+-- agent and the handoff script can act for that seat.
+CivvisTrade.borrowedTurn = function()
+	local open = ExposedMembers and ExposedMembers.CivvisSoloOpen;
+	return cfg.SoloSeat ~= true and type(open) == "table" and open.borrowed == true;
+end;
 CivvisTrade.answerOrphanSessions = function(turn)
 	local trade = CivvisTrade;
+	if trade.borrowedTurn() then return; end
 	if trade.holdsEndTurn(turn) or trade.missionPending(turn) then return; end
 	local w = CivvisQueue.endTurnWait;
 	local now = CivvisClock.now();
@@ -40397,6 +40417,7 @@ end;
 
 local function tick()
 	if finished or inTick or cfg.Play == false then return; end
+	if CivvisTrade.borrowedTurn() then return; end
 	if cfg.CheckSavedController and not cfg.Hotseat and not CivvisK.savedControllerChecked then return; end
 	inTick = true;
 	CivvisQueue.controllerTicks = (CivvisQueue.controllerTicks or 0) + 1;
@@ -42469,6 +42490,7 @@ CivvisQueue.onPeekPulse = function()
 	if CivvisBoard.hold.pacing then tick(); return; end
 	local now = CivvisClock.now();
 	local last = CivvisQueue.lastTickAt;
+	awaiting.peekWake = true;
 	emit("orders_peek_wake", {
 		turn = awaiting.turn, frame = awaiting.frame or 0, ui = CivvisClock.stamp(),
 		since_tick = (type(now) == "number" and type(last) == "number")

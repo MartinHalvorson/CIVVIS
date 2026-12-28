@@ -1762,6 +1762,24 @@ impl City {
 impl Game {
     // -------------------------------------------------------- city helpers
 
+    /// BBG's Housing Boom counts the City Center, the city's other
+    /// working districts and its working Wonders.
+    pub(in crate::game) fn housing_boom(&self, city: &City, effect: Name) -> f64 {
+        if !self.base_ruleset.uses_bbg() {
+            return 0.0;
+        }
+        let amount = self.governor_effect(city.owner, city.id, effect);
+        if amount == 0.0 {
+            return 0.0;
+        }
+        let districts = city
+            .districts
+            .iter()
+            .filter(|&(&name, &pos)| self.district_is_active(city, name, pos))
+            .count();
+        amount * (1 + districts + city.working_wonders().count()) as f64
+    }
+
     /// Shared by the Settler's opening scan and the actual founding. Natural
     /// wonders and Oasis block settlement (`Features.Settlement=false`).
     /// The four fire features in `GranColombia_Maya_Expansion2.xml` also
@@ -4964,15 +4982,27 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_johannesburg_production(&self, city: &City, names: &CityYieldNames, ys: &mut Yields) {
-        let per_resource = if self.players[city.owner]
-            .techs
-            .contains(&names.industrialization)
-        {
-            2.0
+        let techs = &self.players[city.owner].techs;
+        let resources = self.resources_improved_in(city);
+        let industrial = techs.contains(&names.industrialization);
+        if self.base_ruleset.uses_bbg() {
+            // Each of the three BBG requirement sets matches any improved
+            // member of its class. Another kind in that class adds nothing.
+            let tables = worked_yield_tables(&self.rules);
+            let mut classes = 0u8;
+            for &(resource, _) in resources.iter() {
+                let class = tables.class_of(Some(resource));
+                if class != 0 {
+                    classes |= 1 << class;
+                }
+            }
+            let ballistics = techs.contains(&crate::name!("ballistics"));
+            let per_class = 1 + u32::from(industrial) + u32::from(ballistics);
+            ys.production += f64::from(per_class * classes.count_ones());
         } else {
-            1.0
-        };
-        ys.production += per_resource * self.resources_improved_in(city).len() as f64;
+            let per_resource = if industrial { 2.0 } else { 1.0 };
+            ys.production += per_resource * resources.len() as f64;
+        }
     }
 
     #[cold]
@@ -5849,6 +5879,21 @@ impl Game {
             if gov.incoming_foreign_trade_gold != 0.0 {
                 let passing = incoming_foreign_routes + self.foreign_routes_through(city);
                 ys.gold += passing * gov.incoming_foreign_trade_gold;
+                if self.base_ruleset.uses_bbg() && passing > 0.0 {
+                    // Foreign Exchange uses the same routes as Land Acquisition,
+                    // including a foreign route that continues beyond this city.
+                    let mut bonus =
+                        self.governor_effect(city.owner, cid, crate::name!("foreign_exchange"));
+                    if player.techs.contains(&crate::name!("economics")) {
+                        bonus += self.governor_effect(
+                            city.owner,
+                            cid,
+                            crate::name!("economics_foreign_exchange"),
+                        );
+                    }
+                    ys.science += passing * bonus;
+                    ys.culture += passing * bonus;
+                }
             }
         }
         if !player.is_minor {
@@ -5986,6 +6031,9 @@ impl Game {
                 .is_some_and(|until| *until >= self.turn as i64)
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
+        }
+        if self.macedon_conquest_active(city.owner) {
+            pct.production += 20.0;
         }
         if player.counters.has_leader_war() {
             pct.production += self.leader_war_production_pct(city.owner);
@@ -6764,7 +6812,8 @@ impl Game {
                 if t.improvement.is_some() && !connects_strategic(name.as_str(), spec) {
                     continue;
                 }
-                if (name == fishery_name || name == city_park_name)
+                if (name == city_park_name
+                    || (name == fishery_name && !self.base_ruleset.uses_bbg()))
                     && oc.is_none_or(|city| self.governor_effect(pid, city, name) <= 0.0)
                 {
                     continue;

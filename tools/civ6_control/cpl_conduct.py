@@ -70,6 +70,17 @@ def full_housing(observed, slot, report):
     return float(row[2]) >= 5 and float(row[3]) >= 6
 
 
+def restricted_terms(kind, value):
+    """Firaxis can put the city or captive's localized name in either field."""
+    kind = kind.upper()
+    labels = {kind, value.upper()}
+    if labels & {"CITY", "CITIES", "DEAL_ITEM_CITIES"} or kind.startswith("LOC_CITY_NAME_"):
+        yield "check city cession" if kind.endswith(" CEDED") else "city trade"
+    if labels & {"CAPTIVE", "CAPTIVES", "SPY", "SPIES", "DEAL_ITEM_CAPTIVE",
+                 "UNIT_SPY", "LOC_UNIT_SPY_NAME"}:
+        yield "spy transfer"
+
+
 class Review:
     def __init__(self, directory: Path):
         self.path = directory
@@ -162,12 +173,8 @@ class Review:
                     # LOC_CITY_NAME_... Ceded. Read the value type too.
                     value = re.search(r", value type ([^,]*),", line)
                     labels = {kind, value[1].upper() if value else ""}
-                    if labels & {"CITY", "CITIES", "DEAL_ITEM_CITIES"} or kind.startswith("LOC_CITY_NAME_"):
-                        reason = "check city cession" if kind.endswith(" CEDED") else "city trade"
+                    for reason in restricted_terms(kind, value[1] if value else ""):
                         self.flags.append(f"turn {turn} {reason} between seats {item[1]} and {item[2]}")
-                    if labels & {"CAPTIVE", "CAPTIVES", "SPY", "SPIES", "DEAL_ITEM_CAPTIVE",
-                                 "UNIT_SPY", "LOC_UNIT_SPY_NAME"}:
-                        self.flags.append(f"turn {turn} spy transfer between seats {item[1]} and {item[2]}")
                     if turn < 20 and ("RELIC" in line.upper() or "GREATWORK" in line.upper().replace(" ", "")):
                         self.flags.append(f"turn {turn} check early relic trade from seat {item[1]}")
                     if labels & {"GOLD", "YIELD_GOLD"} and re.search(r"duration [1-9]\d*", line):
@@ -266,7 +273,11 @@ class Review:
                 production[row[1]].append(turn)
         if (not (self.path / "Cultural_Identity.csv").exists()
                 and self.transfers.quiet(last, self.holds)):
-            self.counts["verified_turns_without_transfers"] = last - 1
+            if self.transfers.events:
+                self.counts["verified_major_removals"] = len(self.transfers.events)
+                self.counts["verified_turns_without_city_state_transfers"] = last - 1
+            else:
+                self.counts["verified_turns_without_transfers"] = last - 1
             return
         changes = []
         for turn, row in self.rows("Cultural_Identity.csv", ["Turn", "EventType", "CityName", "Owner"]):

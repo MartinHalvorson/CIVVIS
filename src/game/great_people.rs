@@ -591,8 +591,12 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 29] = [
+const LASTING_EFFECTS: [(&str, &str); 32] = [
     ("trade_capacity", "great_person_trade_capacity"),
+    (
+        "research_lab_production_pct",
+        "great_person:research_lab_production_pct",
+    ),
     (
         "city_state_route_faith",
         "great_person:city_state_route_faith",
@@ -604,6 +608,8 @@ const LASTING_EFFECTS: [(&str, &str); 29] = [
         "great_person:industrial_zone_tourism",
     ),
     ("oil_per_turn", "great_person:oil_per_turn"),
+    ("aluminum_per_turn", "great_person:aluminum_per_turn"),
+    ("uranium_per_turn", "great_person:uranium_per_turn"),
     (
         "strategic_destination_trade_gold",
         "great_person:strategic_destination_trade_gold",

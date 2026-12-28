@@ -56,6 +56,7 @@ class Transfers:
     def __init__(self):
         self.watch = {}
         self.events = []
+        self.intact = []
         self.invalid = False
 
     def read(self, parts, review):
@@ -67,22 +68,46 @@ class Transfers:
                 return
             self.watch[int(parts[1])] = int(parts[3])
             return
+        intact = None
+        if len(parts) == 6 and parts[2] == "removed" and re.fullmatch("[0-7]", parts[3]):
+            entries = parts[5].split(",")
+            if len(entries) == 12 and all(re.fullmatch(r"CIVILIZATION_\w+=\d+", item) for item in entries):
+                intact = dict(entry.split("=") for entry in entries)
+                parts = parts[:5]
         if (len(parts) != 5 or parts[2] not in ("transfer", "removed", "liberated")
                 or not all(x.isdigit() for x in (parts[1], parts[3], parts[4]))):
             self.invalid = True
             review.incomplete.add("city transfer event")
             return
         turn, action, owner, city = parts[1:]
+        if intact is not None:
+            self.intact.append((int(turn), intact))
         self.events.append((int(turn), action, owner, city))
         review.counts["city_events"] += 1
         if action == "liberated":
             review.flags.append(f"turn {turn} confirm prior ownership and survival for liberation {owner}/{city}")
 
     def quiet(self, last, holds):
-        """All three callbacks active and no changes or contradictory ownership."""
-        if self.invalid or self.events or not isinstance(last, int) or last < 2 or last > 251:
+        """No city-state transfers, even between successive turn readings."""
+        if self.invalid or not isinstance(last, int) or last < 2 or last > 251:
             return False
-        if set(holds) != set(self.watch) or self.watch != dict.fromkeys(range(2, last + 1), 0):
+        if set(holds) != set(self.watch) or set(self.watch) != set(range(2, last + 1)):
+            return False
+        # Each event must be a major losing a city, with all twelve
+        # city-state plots checked in the callback and on both sides.
+        # Pre-witness archives with any removal still need the CSV.
+        if len(self.events) != len(self.intact):
+            return False
+        index = 0
+        for turn in range(2, last + 1):
+            if self.watch[turn] != index:
+                return False
+            while index < len(self.intact) and self.intact[index][0] == turn:
+                snapshot = self.intact[index][1]
+                if snapshot != holds[turn] or snapshot != holds.get(turn + 1):
+                    return False
+                index += 1
+        if index != len(self.events):
             return False
         owners = {}
         for turn in sorted(holds):

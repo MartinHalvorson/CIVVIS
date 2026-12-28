@@ -1696,6 +1696,30 @@ CivvisTrade.answerOrphanSessions(TURN)
 check("inside a deal hold the session is left alone", #answers, answersBefore)
 trade.turnHold, open = nil, {}
 
+-- Windows v13 t94: the rival was temporarily local for End Turn. The
+-- person's controller saw their session from the other side and refused it.
+do
+	TURN = 269
+	open[996] = { with = 3, from = 3 }
+	queue.requestEndTurn(TURN)
+	clock = clock + 11
+	local before, rejectedBefore = #answers, #rejected
+	local saved = rawget(_G, "ExposedMembers")
+	ExposedMembers = { CivvisSoloOpen = { person = 3, seat = 7, borrowed = true } }
+	local solo = CivvisControlConfig.SoloSeat
+	CivvisControlConfig.SoloSeat = true
+	check("the rival still runs its own controller", trade.borrowedTurn(), false)
+	CivvisControlConfig.SoloSeat = solo
+	trade.answerOrphanSessions(TURN)
+	check("the person's controller cannot close their rival's session", #answers, before)
+	check("it cannot reject an offer for the borrowed rival", #rejected, rejectedBefore)
+	ExposedMembers.CivvisSoloOpen = nil
+	trade.answerOrphanSessions(TURN)
+	check("the guard leaves the normal recovery available", #answers > before, true)
+	ExposedMembers = saved
+	open = {}
+end
+
 -- Three luxury offers at t106. The first was dismissed. Of the remaining
 -- two, both were "open" but Civ delivered the higher player ID first.
 do

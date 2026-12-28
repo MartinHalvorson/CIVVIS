@@ -170,6 +170,89 @@ fn a_nubian_pyramid_takes_a_yield_from_each_district_beside_it() {
     assert_eq!(pay(&g).culture, 1.0);
 }
 
+#[test]
+fn league_pastures_feed_australian_production_and_builder_estimates() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, plot, _) = land_of("Australia");
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let pasture = crate::name!("pasture");
+        assert_eq!(
+            g.leader_land_job_yields(0, plot, pasture),
+            Yields::default()
+        );
+        g.players[0]
+            .civics
+            .insert(crate::name!("political_philosophy"));
+        let extra = if base.uses_bbg() { 1.0 } else { 0.0 };
+        assert_eq!(
+            g.leader_land_job_yields(0, plot, pasture),
+            yields(0.0, extra, 0.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            g.leader_land_job_yields(0, plot, crate::name!("farm")),
+            Yields::default()
+        );
+        let tile = g.map.tiles.get_mut(&plot).unwrap();
+        tile.resource = Some(crate::name!("sheep"));
+        tile.improvement = Some(pasture);
+        for pillaged in [false, true] {
+            g.map.tiles.get_mut(&plot).unwrap().pillaged = pillaged;
+            g.players[0].civ = "Australia".into();
+            let australia = g.modeled_tile_yields(plot);
+            g.players[0].civ = "Rome".into();
+            let rome = g.modeled_tile_yields(plot);
+            assert_eq!(
+                australia.production - rome.production,
+                if pillaged { 0.0 } else { extra }
+            );
+        }
+    }
+}
+
+#[test]
+fn league_mana_delays_woods_and_boats_and_does_not_claim_land() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, plot, _) = land_of("Maori");
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        assert!(!g.leader_claims_land_around(0, "fishing_boats"));
+        let mut tile = g.map.tiles[&plot];
+        for (research, production, food) in [
+            ("", 0., 0.),
+            ("early_empire", 1., 0.),
+            ("celestial_navigation", 1., 1.),
+            ("mercantilism", 2., 1.),
+            ("conservation", 4., 1.),
+        ] {
+            if research == "celestial_navigation" {
+                g.players[0].techs.insert(Name::new(research));
+            } else if !research.is_empty() {
+                g.players[0].civics.insert(Name::new(research));
+            }
+            let land = g.leader_land(0).unwrap();
+            for feature in ["forest", "jungle"] {
+                tile.feature = Some(Name::new(feature));
+                tile.improvement = None;
+                assert_eq!(Game::standing_wood_production(land, &tile), production);
+                tile.improvement = Some(crate::name!("lumber_mill"));
+                assert_eq!(Game::standing_wood_production(land, &tile), 0.);
+            }
+            assert_eq!(
+                g.leader_land_plot(land, plot, None, crate::name!("fishing_boats"))
+                    .food,
+                food
+            );
+        }
+    }
+}
+
 /// civvis-t12-20261222T142711Z, Kupe: 107 of 107 tile-turns of an unimproved wood
 /// paid 1 or 2 Production more, and none of the Lumber Mills did, standing or
 /// pillaged.
