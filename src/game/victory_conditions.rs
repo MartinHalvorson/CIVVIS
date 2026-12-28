@@ -507,6 +507,26 @@ fn wipe_out(game: &mut Game, pid: usize) {
     game.check_elimination(pid);
 }
 
+/// One more turn after conquering everyone: with no barbarians and no
+/// city-states left, nobody else is alive to pass the turn to. It never
+/// advanced, and End Turn did nothing (2026-12-27).
+#[test]
+fn the_last_player_alive_can_go_on_ending_its_turn() {
+    let mut game = game_with_capitals(2, 90_103, 200);
+    wipe_out(&mut game, 1);
+    assert_eq!(game.players.iter().filter(|player| player.alive).count(), 1);
+    if !game.is_finished() {
+        assert!(game.set_winner(0, "domination"));
+    }
+    assert!(game.play_on(PlayOnMode::Indefinite));
+    let from = game.turn;
+    for ended in 1..=3 {
+        game.apply(0, &Action::EndTurn).expect("its own turn");
+        assert_eq!((game.current, game.turn), (0, from + ended));
+        assert!(!game.is_finished());
+    }
+}
+
 /// "Last civ standing" on the site: every other result is refused, nobody can
 /// sign the war away, and the world ends when one civilization owns every city.
 #[test]
