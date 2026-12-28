@@ -108,6 +108,21 @@
     "tech": "sailing",
     "unique_to": "Swahili"
   },
+  "longbowman": {
+    "civic": "medieval_faires",
+    "class": "military",
+    "cost": 180,
+    "maintenance": 3,
+    "moves": 2,
+    "obsolete_tech": "synthetic_materials",
+    "promotion_class": "ranged",
+    "range": 2,
+    "ranged_strength": 40,
+    "replaces": "crossbowman",
+    "strength": 30,
+    "unique_to": "England",
+    "upgrade_to": "field_cannon"
+  },
   "macana": {
     "class": "military",
     "cost": 40,
@@ -137,6 +152,43 @@
     "tech": "iron_working",
     "unique_to": "Goths",
     "upgrade_to": "man_at_arms",
+    "zone_of_control": true
+  },
+  "onager": {
+    "bombard_strength": 35,
+    "class": "military",
+    "cost": 120,
+    "effects": {
+      "free_promotion": 1
+    },
+    "maintenance": 2,
+    "moves": 2,
+    "obsolete_tech": "steel",
+    "promotion_class": "siege",
+    "range": 2,
+    "replaces": "catapult",
+    "siege": true,
+    "strength": 25,
+    "tech": "engineering",
+    "unique_to": "Rome",
+    "upgrade_to": "trebuchet"
+  },
+  "panzer": {
+    "cavalry": true,
+    "class": "military",
+    "clear_terrain_start_movement": 1,
+    "cost": 480,
+    "maintenance": 8,
+    "moves": 4,
+    "promotion_class": "heavy_cavalry",
+    "replaces": "tank",
+    "requires_resource": "oil",
+    "resource_cost": 1,
+    "resource_maintenance": 1,
+    "strength": 88,
+    "tech": "combustion",
+    "unique_to": "Germany",
+    "upgrade_to": "modern_armor",
     "zone_of_control": true
   },
   "rta_pa": {

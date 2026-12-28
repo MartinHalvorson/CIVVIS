@@ -1031,6 +1031,7 @@ def project_units(database: Database) -> dict[str, dict]:
             "strength": number(row.get("Combat")),
             "ranged_strength": number(row.get("RangedCombat")),
             "bombard_strength": number(row.get("Bombard")),
+            "anti_air_strength": number(row.get("AntiAirCombat")),
             "range": number(row.get("Range")),
             # One CIVVIS field covers four game columns: builders spend build
             # charges, religious units spend spread charges, gurus spend heal
@@ -2767,6 +2768,7 @@ UNIT_DEFAULTS = {
     "strength": 0,
     "ranged_strength": 0,
     "bombard_strength": 0,
+    "anti_air_strength": 0,
     "range": 0,
     "charges": 0,
     "zone_of_control": False,
@@ -2788,7 +2790,7 @@ UNIT_DEFAULTS = {
 # fails `--check` until it is projected above or given a reason here.
 UNIT_COLUMNS_PROJECTED = {
     "UnitType", "Cost", "Maintenance", "BaseMoves", "BaseSightRange", "Combat",
-    "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
+    "RangedCombat", "Bombard", "AntiAirCombat", "Range", "BuildCharges", "SpreadCharges",
     "ReligiousHealCharges", "ParkCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
     "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
     "PrereqTech", "PrereqCivic", "StrategicResource",
@@ -2802,7 +2804,7 @@ UNIT_COLUMNS_NOT_AUDITED = {
     # Carried in data/units.json under the name shown; not compared here.
     "Domain": "units.json domain", "PromotionClass": "units.json promotion_class",
     "PrereqDistrict": "units.json requires_district",
-    "TraitType": "units.json unique_to", "AntiAirCombat": "units.json anti_air_strength",
+    "TraitType": "units.json unique_to",
     "ObsoleteTech": "soft obsolescence; the Mandatory column closes the menu",
     "ObsoleteCivic": "soft obsolescence; the Mandatory column closes the menu",
     "MandatoryObsoleteCivic": "no shipped unit sets it",
