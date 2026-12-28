@@ -668,3 +668,75 @@ fn a_siege_that_goes_on_is_still_supplied() {
     g.at_war.clear();
     assert!(!ai.a_siege_goes_on(&g, 0));
 }
+
+#[test]
+fn recovery_breach_defender_stops_spamming_shooters_when_saturated_unless_damaged_or_outgunned() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let other = g.found_city_for(0, at(13, 8), None);
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    g.players[0].techs.insert(name!("archery"));
+    // Add a 3rd Archer beside `home` (board() already placed 2 Archers near home),
+    // with only one enemy Warrior near each city.
+    g.spawn_test_unit("archer", 0, at(6, 7));
+    g.spawn_test_unit("warrior", 1, at(6, 10));
+    g.spawn_test_unit("warrior", 1, at(13, 10));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    {
+        let menu = Arc::make_mut(&mut g.host_buildable);
+        for cid in [home, other] {
+            menu.entry(cid).or_default().insert(
+                Game::production_block_key(&archer),
+                crate::game::HostMenuEntry {
+                    cost: Some(25.0),
+                    turns: Some(2.0),
+                },
+            );
+        }
+    }
+    g.board_written();
+
+    let live = ai(true);
+    assert_eq!(
+        live.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((other, archer.clone())),
+        "saturated undamaged home (3 local shooters outgunning 1 Warrior) yields claim to undefended other"
+    );
+    assert!(g.cities[&home].queue.is_empty());
+
+    // Damaged home overrides local saturation and immediately queues a defender.
+    let mut damaged = g.clone();
+    damaged.cities.get_mut(&other).unwrap().queue.clear();
+    damaged.cities.get_mut(&home).unwrap().hp = 120;
+    assert_eq!(
+        live.claim_recovery_breach_defender(&mut damaged, 0, &recovery, Some(home)),
+        Some((home, archer.clone())),
+        "damaged city still receives an emergency shooter"
+    );
+
+    // Empire-wide saturation: 6+ shooters on a 2-city empire stops queueing on
+    // an undamaged city that already holds local strength parity.
+    let mut saturated = g.clone();
+    saturated.cities.get_mut(&other).unwrap().queue.clear();
+    for pos in [at(5, 7), at(5, 8), at(5, 9), at(13, 7)] {
+        saturated.spawn_test_unit("archer", 0, pos);
+    }
+    assert_eq!(
+        live.claim_recovery_breach_defender(&mut saturated, 0, &recovery, None),
+        None,
+        "empire at 7 shooters with local parity stops queueing additional recovery shooters"
+    );
+
+    // Frozen rival chair preserves legacy uncapped selection.
+    let mut frozen = ai(true);
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.claim_recovery_breach_defender(&mut saturated, 0, &recovery, None),
+        Some((home, archer)),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
