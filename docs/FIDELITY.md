@@ -1566,10 +1566,17 @@ came to them, and is taken off their sums for that city. On a live board
 before the activation, and that somebody else founded or that we held then under another
 id, came too late.
 
-- 🟡 **Not modelled.** In `civvis-t12-20261222T080057Z` the Campus where Hypatia was used
-  was pillaged on turns 58 to 72. The 8 cities founded from turn 65 on never got her 1
-  Science, not even after the repair. In no other game was that district pillaged before
-  a later city was founded.
+- **Once the district is pillaged, cities founded later get nothing** (2026-12-27), not
+  even after the repair. The cities that have it keep it. In 2,640 logged games 1,042
+  cities were founded after Newton or Hypatia was used and came to have the building.
+  Of those founded with the Campus never pillaged, 1,000 show the bonus. All 37 founded
+  after a pillaging lack it, and so do two more in `civvis-t12-20261211T192042Z-cont1`,
+  where the log puts Newton one tile beside his Campus. The remaining 3 cannot be read.
+  `src/game/great_people/lasting.rs` keeps where each of them acted, `Game::begin_turn`
+  looks for the pillaging, and a city founded later starts with the bonus missed.
+- 🟡 **By the same rows, not measured:** Einstein, Leonardo and Watt.
+- 🟡 **The live board does not know of a pillaging.** It reads only the turns near each use
+  of a Great Person, so it still expects the bonus in those later cities.
 - 🟡 **Not measured.** Whether a taken city also misses what the same kind of row gives
   the space race (Goddard, von Braun, Kwolek), Tourism (Ibuka, Tata, Leakey), Trade
   Routes (Rockefeller) and ships (Nimitz, Themistocles). Here it gets those.
