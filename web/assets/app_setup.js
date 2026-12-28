@@ -1307,7 +1307,7 @@ async function refreshSaves() {
   group.style.display = "block";
   document.getElementById("saves-count").textContent = saves.length ? ` ${saves.length}` : "";
   document.getElementById("saves-list").innerHTML = saves.length
-    ? saves.slice(0, 8).map(save =>
+    ? saves.map(save =>
         `<div class="save-entry"><div><b>${escapeAttr(save.name)}</b><br>` +
         `<span>Turn ${save.turn}${save.civ ? ` · ${escapeAttr(save.civ)}` : ""}` +
         `${save.difficulty ? ` · ${titleCase(save.difficulty)}` : ""}</span></div>` +

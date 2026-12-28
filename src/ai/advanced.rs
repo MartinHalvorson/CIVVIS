@@ -17068,23 +17068,34 @@ impl AdvancedAi {
             .count();
         if active_naturalists == 0
             && !g.national_park_sites(pid).is_empty()
-            && faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid)
             // See `advanced/culture_band_bank.rs`.
             && !self.culture_band_bank_holds_naturalists(g, pid)
         {
-            for city in g.player_city_ids(pid) {
-                if g.apply(
-                    pid,
-                    &Action::Buy {
-                        city,
-                        unit: crate::name!("naturalist"),
-                        formation: 0,
-                        currency: "faith".to_string(),
-                    },
-                )
-                .is_ok()
-                {
-                    return;
+            let use_engine_price = self.engine_faith_price && self.plays_planning_rules();
+            if use_engine_price || faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid) {
+                for city in g.player_city_ids(pid) {
+                    if use_engine_price {
+                        let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith")
+                        else {
+                            continue;
+                        };
+                        if faith_budget + f64::EPSILON < price {
+                            continue;
+                        }
+                    }
+                    if g.apply(
+                        pid,
+                        &Action::Buy {
+                            city,
+                            unit: crate::name!("naturalist"),
+                            formation: 0,
+                            currency: "faith".to_string(),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        return;
+                    }
                 }
             }
         }

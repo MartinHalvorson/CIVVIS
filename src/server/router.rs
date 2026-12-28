@@ -699,7 +699,7 @@ fn action(sh: &Shared, body: &Value) -> Value {
         let turn = session.game.turn;
         let path = std::path::Path::new(SAVE_DIR).join(format!("autosave-t{turn}.save.json"));
         if write_save(&session, &path).is_ok() {
-            prune_autosaves();
+            prune_autosaves(std::path::Path::new(SAVE_DIR));
             out["autosaved"] = json!(turn);
         }
     }
