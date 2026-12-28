@@ -41,7 +41,10 @@ local function say(kind, text)
 	end);
 end
 -- The next CIVVIS seat to move after `pid`: the game goes through the players by id.
-local function following(pid)
+-- Ignore a delayed end notification once the next turn is under way.
+local active = nil;
+local function following(pid, ending)
+	if ending and active ~= nil and active ~= pid then return nil; end
 	for id = pid + 1, 62 do
 		local player = Players[id];
 		if player ~= nil and player:IsMajor() and player:IsAlive() then
@@ -122,6 +125,7 @@ end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
 	-- A turn that has started can no longer be handed to the engine.
+	active = pid;
 	local loading = X.CivvisSoloLoading;
 	if loading then loading.active, loading.ended = pid, nil; end
 	local mine = ours(pid);
@@ -161,7 +165,7 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	local mine = ours(pid);
 	if not mine and Players[pid]:IsHuman() then
 		-- The person's own turn lasts as long as they like. The seat after it is
-		-- marked when they end it (CivvisSoloMark.lua, LocalPlayerTurnEnd): until then
+		-- marked when they end it (CivvisSoloMark.lua, endPerson): until then
 		-- it answers their deals, and is saved, as the computer player it is.
 		person = pid;
 		-- And now is when the rivals can say something to them.
@@ -180,6 +184,17 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 			.. " human=" .. tostring(Players[pid]:IsHuman()));
 	end
 end);
+
+-- After a deal, LocalPlayerTurnEnd can reach the interface after the next
+-- turn starts (Windows v13, t42). Also listen on the core, as in
+-- PiratesScenario_StartScript.lua. Never borrow a rival after it starts.
+if GameEvents.OnPlayerTurnEnded then
+	GameEvents.OnPlayerTurnEnded.Add(function(pid)
+		if pid ~= nil and pid == person and pid == active and X.CivvisSoloAfter == following and X.CivvisSoloEndPerson then
+			pcall(X.CivvisSoloEndPerson, pid);
+		end
+	end);
+end
 
 -- PiratesScenario_StartScript.lua:1240 and :1617 hear every fight this way.
 GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target, _, defenderDistrict)

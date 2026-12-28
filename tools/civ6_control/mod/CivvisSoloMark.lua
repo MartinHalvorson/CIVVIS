@@ -862,15 +862,16 @@ ContextPtr:SetUpdate(function(dt)
 end);
 local function afterPerson(me)
 	-- This one's turn is the very next, with nobody's in between.
-	local nextSeat = X.CivvisSoloAfter(me);
-	if nextSeat ~= nil then mark(nextSeat, true); end
+	local nextSeat = X.CivvisSoloAfter(me, true);
+	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() ~= SlotStatus.SS_TAKEN then
+		mark(nextSeat, true);
+	end
 end
--- The person has ended their turn and the next player's has not begun: the last
--- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
-Events.LocalPlayerTurnEnd.Add(function()
+-- Either the core or the interface can be first. Only broadcast once.
+local function endPerson(expected)
 	if X.CivvisSoloMark ~= thisMark then return; end
 	local me = home();
-	if me == nil then return; end
+	if me == nil or (expected ~= nil and me ~= expected) then return; end
 	local loading = X.CivvisSoloLoading;
 	if cfg.RequireHarness == true and loading then
 		-- On a fast reload the human turn can end before either load event
@@ -883,7 +884,9 @@ Events.LocalPlayerTurnEnd.Add(function()
 		return;
 	end
 	afterPerson(me);
-end);
+end
+X.CivvisSoloEndPerson = endPerson;
+Events.LocalPlayerTurnEnd.Add(function() endPerson(); end);
 -- Both load callbacks can precede a usable local ID. Only retry here
 -- after one of them has requested a roster and found none.
 local retryRoster;
