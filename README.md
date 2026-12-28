@@ -4,6 +4,8 @@ On a quest to fix Civ 6 AI!
 
 All for fun. Everything from me is free, open source, and runs locally. Please don't use AI against other players in multiplayer online.
 
+The Civilization Players League (CPL) is our source of truth for competitive Civ 6 rules, mods and tournament conventions. We're working towards full alignment with their rules. [See how CIVVIS compares with CPL](docs/COMPETITIVE.md).
+
 CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score). Live ratings, benchmark rates, and milestones are updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/project-chronology/).
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>

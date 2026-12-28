@@ -194,6 +194,12 @@ impl AdvancedAi {
             // `plant-reads-the-grid`: the plant our fuel can run, Oil included.
             // See `advanced/plant_reads_the_grid.rs`.
             plant
+        } else if self.plays_planning_rules() && self.plant_reads_the_grid {
+            // `plant-reads-the-grid` already evaluated Coal, Oil, and Nuclear
+            // against remaining fuel budgets (and respected Spaceports and
+            // already-queued plants); do not fall back to claiming an
+            // oversubscribed Coal plant.
+            return None;
         } else {
             // Try Coal first; on a driving Science seat also fall back to Oil
             // and Nuclear Power Plants when Coal is unavailable, keeping the

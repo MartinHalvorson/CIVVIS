@@ -1566,10 +1566,17 @@ came to them, and is taken off their sums for that city. On a live board
 before the activation, and that somebody else founded or that we held then under another
 id, came too late.
 
-- 🟡 **Not modelled.** In `civvis-t12-20261222T080057Z` the Campus where Hypatia was used
-  was pillaged on turns 58 to 72. The 8 cities founded from turn 65 on never got her 1
-  Science, not even after the repair. In no other game was that district pillaged before
-  a later city was founded.
+- **Once the district is pillaged, cities founded later get nothing** (2026-12-27), not
+  even after the repair. The cities that have it keep it. In 2,640 logged games 1,042
+  cities were founded after Newton or Hypatia was used and came to have the building.
+  Of those founded with the Campus never pillaged, 1,000 show the bonus. All 37 founded
+  after a pillaging lack it, and so do two more in `civvis-t12-20261211T192042Z-cont1`,
+  where the log puts Newton one tile beside his Campus. The remaining 3 cannot be read.
+  `src/game/great_people/lasting.rs` keeps where each of them acted, `Game::begin_turn`
+  looks for the pillaging, and a city founded later starts with the bonus missed.
+- 🟡 **By the same rows, not measured:** Einstein, Leonardo and Watt.
+- 🟡 **The live board does not know of a pillaging.** It reads only the turns near each use
+  of a Great Person, so it still expects the bonus in those later cities.
 - 🟡 **Not measured.** Whether a taken city also misses what the same kind of row gives
   the space race (Goddard, von Braun, Kwolek), Tourism (Ibuka, Tata, Leakey), Trade
   Routes (Rockefeller) and ships (Nimitz, Themistocles). Here it gets those.
@@ -4829,7 +4836,7 @@ the effects in `data/policies.json`. Of the 140 cards three were short:
 |---|---|---|
 | Rabblerousing | `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half of the Favor back for a vote that takes Diplomatic Victory Points from a player | pays it since this date (`src/game/congress.rs`); it paid only its +1 Favor a turn |
 | Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`: Great Generals +2 Movement | pays it since 2026-12-26, when Generals came onto the map ("Generals and Admirals stand on the map"); a live board takes the Movement the host prints |
-| Communications Office | `COMMUNICATIONS_OFFICE_GOVERNOR_IDENTITY_PER_TITLE`: +1 Loyalty for each title of the city's Governor | pays it since 2026-12-26 (`governor_loyalty_per_title`); it paid a flat 1. The library adds the card to the 8 a Governor brings once for each promotion held (`7099e0`). The sum of that count over all Governors is what it holds against the titles earned (`989c18`), so the appointment is one. No logged game played the card |
+| Communications Office | `COMMUNICATIONS_OFFICE_GOVERNOR_IDENTITY_PER_TITLE`: +1 Loyalty for each title of the city's Governor | pays it since 2026-12-26 (`governor_loyalty_per_title`); it paid a flat 1. The library adds the card to the 8 a Governor brings once for each promotion held (`7099e0`). The sum of that count over all Governors is what it holds against the titles earned (`989c18`), so the appointment is one. In the 8 logged games that played it, Governors of 3, 4, 5 and 6 titles gave their cities 3, 4, 5 and 6 more, one not yet established included |
 
 ## A Guru does not hurry in an evangelists' age (2026-12-26)
 
@@ -5086,7 +5093,12 @@ before and the turn after our seat gained or lost the city-state.
   about the route changed too.
 - 🟡 A Great Person has no place on the map in a simulated game, so the largest city
   stands in for where Vatican City's pressure starts.
-- 🟡 Fez is read from its row, its text and the library alone.
+- **Fez**, right as it was: 20 Science for each Citizen, 10 on Online (2026-12-27). In 75
+  logged games in which it was ours and we had Missionaries or Apostles, one city alone took
+  another religion between two looks of the same turn, with no technology finished, 306 times.
+  Of the 146 that had not been seen with that religion before, 108 paid 10 a Citizen, 36
+  nothing and 2 another sum; of the 160 that had, 154 paid nothing. Without Fez, 362 of 364
+  paid nothing.
 
 ## Which religion is a player's (2026-12-26)
 
@@ -7575,7 +7587,9 @@ Placed before the flood and finished after it counts as after. Theodora's Holy S
 left out, because their own Culture reads the same. CIVVIS asked every turn. A city now
 remembers which of its districts were there first (`LostLand::inland`), until the
 district falls, the Suzerainty ends or the city changes hands. Gitarja's Entertainment
-Complexes hang on the same question and are treated alike; no logged game shows one.
+Complexes hang on the same question and are treated alike. Of 5 in her 100 logged games
+(2026-12-27), the 4 finished before the sea came gained nothing by it, one of them pillaged
+and repaired since; the one finished after it had her extra Amenity.
 
 🟡 Some tiles with an older Lighthouse do pay 2 Food. Those of the first sample had extra
 soil or had changed hands; those of the second were not looked at one by one. The other bonuses named here are in no logged game with a
@@ -7618,7 +7632,7 @@ when it gives the bonus. CIVVIS asked every turn.
 |---|---|---|
 | Australia, 3 Housing | none in 2 cities: Perth for 43 turns, Goulburn for its last 7 | all 3, in Geelong, Bibrax and Toowoomba |
 | A Lighthouse, 2 more Housing than its 1 | none in 3 cities: Pella, Muscat, Nagara Jayasri | 3 in all, in the three cities that built nothing else meanwhile; at least 3 in five more |
-| Gitarja, 2 Faith from the City Center | the same question as the Lighthouse's; in no logged game | |
+| Gitarja, 2 Faith from the City Center | none in 21 cities, 514 readings (2026-12-27); where the sea was always there, paid on all 54,053 | paid in Banjarmasin, founded beside it afterwards |
 
 A city that changes hands is asked again, and so is a new Lighthouse. The city keeps the
 answers in `CityKeepsakes::sea_came_late`, `water_came_late` and `lighthouse_came_first`.
@@ -9306,7 +9320,8 @@ is unchanged.
 Thermonuclear Device 20 Uranium. They cost nothing here. The game speed scales
 the bill as it does a unit's: at Online the Orbital Laser took 15 on the turn it
 began (47 to 32, 24 to 9, 15 to 0), and 15 in stock is enough. No logged game built
-a nuclear device; those two rest on the same column. A project that is set aside
+a nuclear device; those two rest on the same column, and were listed with as little as 5
+Uranium in stock for the first (its price on Online) and 12 for the second (10). A project that is set aside
 and taken up again is not charged twice, and the next one of a repeatable project
 pays again.
 
@@ -12159,9 +12174,12 @@ Two more things the previews say were right: a shot at a ship keeps the 17 with 
 upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
 
 The row of the 30 names no side, and a Robot has it under a city's fire too ("What a unit
-brings under a city's fire"). 🟡 By the letter it would have it in melee as well. The text
-says "ranged attacks" and no log shows it; ours has it for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
-read", below).
+brings under a city's fire"). It has it in melee as well, whatever the text's "ranged
+attacks" says (2026-12-27): of the 6,994 blows with a Robot on either side in 255 logged games,
+22 were melee blows of ours with the cannon at a city or an Encampment, in 12 games, with both
+strengths in the forecast. All 22 name the 30, and the damage the Robot takes back fits it in
+all of them and without it in none. Ours had it for shots alone.
+`MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody read", below).
 
 **Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
 promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
@@ -12488,12 +12506,21 @@ conquered city brings neither (Mikisiw-Wacîhk, `civvis-20261102T142440Z`, turn 
 Route is its Market's). Gathering Storm deletes the base game's rows, which gave a unit in
 every such city.
 
-**From the rows and the text alone,** as no logged game shows them:
+**From the rows and the text alone,** as no logged game shows it: which land unit is "the
+strongest", where more than one class would do.
 
-- the Faith, Science and Culture for a levied unit's kill;
-- the ship of Victoria's Royal Navy Dockyard;
-- "the strongest" unit, where more than one class would do. We take the highest Combat or
-  Ranged Strength among the units whose technology or civic is in.
+**What a levied unit's kill pays the Varangian (2026-12-27).** Half the Strength of the
+unit killed, in Faith, Science and Culture each, at the speed of the game and cut to a whole
+number. In 14 logged games of his two levied units killed one between two looks of the same
+turn: a Musketman (55) paid 13 Faith and 13 Science on Online, a Hwacha (45) 11 Culture.
+CIVVIS pays the same.
+
+**Victoria's Royal Navy Dockyard brings one ship, the strongest she knows (2026-12-27).** In 3
+logged games of hers the 9 she built each had a new ship standing on them the same turn. The
+44 that other English leaders built had none. It is the ship with the highest Combat or Ranged Strength
+among those whose technology is in, whatever it needs: a Submarine (75) before an Ironclad
+(70) with no Oil in stock, and a Missile Cruiser (90) before a Destroyer
+(85). CIVVIS picks the same one in all 9.
 
 **Harald's raids were on both Haralds.** Raiding with melee ships, and Science
 and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
@@ -13066,10 +13093,14 @@ the city went on siphoning their own Gold.
   158 stood in our capital in the next one. Of the other 12, three stood in a city that was
   not our first, four were still there for the rest of that turn, and five were off the map, on
   their way somewhere else.
-- **An Alliance is signed** (`92546c`): each ally's Spies leave the other's cities. 🟡 Read
-  and in the shipped text, not counted in the logs.
-- **A Spy on its way there** turns back at its owner's next turn, also if the city's owner
-  has become an ally (`96ecc0`). 🟡 Read, not seen.
+- **An Alliance is signed** (`92546c`): each ally's Spies leave the other's cities. In
+  656 logged games 181 Spies of ours stood in such a city when we signed: in the next row
+  178 stood in a city of ours, two were gone and one was still there.
+- **A Spy on its way there** turns back at its owner's next turn when the city has another
+  owner by then, or is gone (`96ecc0`). 🟡 Read, not seen. An Alliance does not stop it. The
+  function does ask about one, but of the city's owner with the city's owner, which is never
+  so. In 34 of the 656 games 37 Spies of ours arrived in the city of a new ally, all of them within
+  the 3 turns a trip takes. CIVVIS sent those home as well.
 
 ## Spies the unit list leaves out (2026-12-25)
 
@@ -14527,8 +14558,10 @@ fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali
 entered a Golden Age: the engine has both rules, but one logged turn does not say
 that it happened.
 
-**Open.** The game's table names no district for the Nuclear and Thermonuclear Device
-either; no logged menu holds one, so they keep the Industrial Zone here.
+**The Nuclear and the Thermonuclear Device need no district either (2026-12-27).** The
+game's table names none. 23 logged games list the first and 5 the second, on those turns in
+every city whose list we saw. 1,547 of the 2,758 listings of the first and 240 of the 499 of
+the second were in a city without a working Industrial Zone. CIVVIS asked for the zone.
 
 The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and

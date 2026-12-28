@@ -166,12 +166,17 @@ fn the_siege_cannon_is_fully_effective_against_a_city() {
     let base = |game: &Game| game.city_pair_bases(robot, city).unwrap().1;
     let share = |game: &Game| game.ranged_wall_share(&game.units[&robot]);
     let shot = game.ranged_city_strengths(robot, city).unwrap().0;
+    let melee = |game: &Game| game.city_pair_bases(robot, city).unwrap().0;
+    let blow = |game: &Game| game.city_melee_exchange_strengths(robot, city).unwrap().0;
+    assert_eq!((melee(&game), blow(&game)), (130.0, 130.0));
     assert_eq!(base(&game), 120.0 - 17.0);
     assert_eq!(shot, 120.0 - 17.0);
     assert_eq!(share(&game), 0.5);
     game.players[1]
         .techs
         .insert(crate::name!("advanced_power_cells"));
+    // `GDR_SIEGE_LASER_RANGE_STR` asks only that the opponent is a district.
+    assert_eq!((melee(&game), blow(&game)), (160.0, 160.0));
     assert_eq!(base(&game), 120.0 + 30.0);
     assert_eq!(game.ranged_city_strengths(robot, city).unwrap().0, 150.0);
     assert_eq!(share(&game), 1.0);
