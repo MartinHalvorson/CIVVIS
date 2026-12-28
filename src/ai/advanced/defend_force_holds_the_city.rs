@@ -660,7 +660,7 @@ impl AdvancedAi {
     /// adjacent true ranged defender (and a siege/recon occupant swaps with a
     /// stronger adjacent melee garrison), and an empty centre takes the nearest
     /// true ranged defender in reach, else the strongest melee, else a fallback
-    /// siege/recon unit.
+    /// siege/recon unit. `threats` is given under planning rules only.
     fn hold_the_centre(
         g: &mut Game,
         pid: usize,
@@ -668,8 +668,18 @@ impl AdvancedAi {
         at: Pos,
         candidates: &[u32],
         posts: &mut Vec<(u32, HoldPost)>,
-        planning_rules: bool,
+        threats: Option<&[Threat]>,
     ) {
+        let planning_rules = threats.is_some();
+        // A swap puts the occupant on the other's tile, often the very approach
+        // that one was blocking. A soldier of the line may stand there; a siege
+        // engine or a scout only where it is likely to live.
+        let may_step_out = |g: &Game, holder: u32, tile: Pos| {
+            ring_rank(g, holder).is_some()
+                || threats.is_none_or(|threats| {
+                    post_death_chance(g, holder, tile, threats) < OUTCLASSED_RING_DEATH_LIMIT
+                })
+        };
         let post = |at_tile: Pos, role: HoldRole| HoldPost {
             city: cid,
             at: at_tile,
@@ -699,7 +709,9 @@ impl AdvancedAi {
                     .filter(|uid| {
                         let pos = g.units[uid].pos;
                         match occupant {
-                            Some(_) => occupant_ours.is_some() && g.wdist(pos, at) == 1,
+                            Some(_) => occupant_ours.is_some_and(|holder| {
+                                g.wdist(pos, at) == 1 && may_step_out(g, holder, pos)
+                            }),
                             None => can_reach(g, *uid, at),
                         }
                     })
@@ -769,6 +781,7 @@ impl AdvancedAi {
                                     && ring_rank(g, *uid).is_some()
                                     && g.wdist(g.units[uid].pos, at) == 1
                                     && g.unit_strength(&g.units[uid], true) > holder_strength + 5.0
+                                    && may_step_out(g, holder, g.units[uid].pos)
                             })
                             .max_by_key(|uid| {
                                 let unit = &g.units[uid];
@@ -920,7 +933,7 @@ impl AdvancedAi {
             at,
             &candidates,
             &mut posts,
-            self.plays_planning_rules(),
+            self.plays_planning_rules().then_some(&threats[..]),
         );
         let mut posted: BTreeSet<u32> = posts.iter().map(|(uid, _)| *uid).collect();
 
@@ -2202,7 +2215,7 @@ impl AdvancedAi {
             at,
             &candidates,
             &mut posts,
-            self.plays_planning_rules(),
+            self.plays_planning_rules().then_some(&threats[..]),
         );
         let mut posted: BTreeSet<u32> = posts.iter().map(|(uid, _)| *uid).collect();
 
@@ -2222,8 +2235,13 @@ impl AdvancedAi {
         let strongest = |uid: &u32| -> f64 {
             g.units.get(uid).map_or(0.0, |unit| {
                 let spec = &g.rules.units[unit.kind];
-                g.unit_strength(unit, true)
-                    .max(spec.ranged_attack_strength())
+                // Our guns less the 17 that theirs lose against units.
+                let blow = if spec.siege && self.plays_planning_rules() {
+                    Self::land_siege_field_power(spec)
+                } else {
+                    spec.ranged_attack_strength()
+                };
+                g.unit_strength(unit, true).max(blow)
             })
         };
         let ours = candidates.iter().map(strongest).fold(0.0, f64::max);
