@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import cpl_events, cpl_governors, cpl_records
+from . import cpl_events, cpl_faith, cpl_governors, cpl_records
 
 # Resolved Gathering Storm GameplayDB.EmergencyAlliances. The same log
 # also contains scored competitions that are allowed in the Premier League.
@@ -81,6 +81,7 @@ class Review:
         self.transfers = cpl_events.Transfers()
         self.suzerainty = cpl_events.Suzerainty()
         self.court = cpl_governors.Court()
+        self.devotion = cpl_faith.Devotion()
 
     def rows(self, filename, columns):
         file = self.path / filename
@@ -126,6 +127,9 @@ class Review:
                     self.flags.append(f"turn {turn} seat {slot} founded a second pantheon")
                 pantheons.add(slot)
             if action == "Found Religion":
+                if any(player == slot for player, _ in self.devotion.founded):
+                    self.flags.append(f"turn {turn} seat {slot} founded a second religion")
+                self.devotion.founded[slot, key] = turn
                 self.counts["religions"] += 1
                 previous = religions.setdefault(key, slot)
             else:
@@ -154,11 +158,19 @@ class Review:
                         continue
                     self.counts["deal_items"] += 1
                     kind = item[3].upper()
-                    if kind in ("CITY", "CITIES"):
-                        self.flags.append(f"turn {turn} city trade between seats {item[1]} and {item[2]}")
-                    if turn < 20 and ("RELIC" in line.upper() or "GREATWORK" in kind.replace(" ", "")):
+                    # The first type may be a localized name such as
+                    # LOC_CITY_NAME_... Ceded. Read the value type too.
+                    value = re.search(r", value type ([^,]*),", line)
+                    labels = {kind, value[1].upper() if value else ""}
+                    if labels & {"CITY", "CITIES", "DEAL_ITEM_CITIES"} or kind.startswith("LOC_CITY_NAME_"):
+                        reason = "check city cession" if kind.endswith(" CEDED") else "city trade"
+                        self.flags.append(f"turn {turn} {reason} between seats {item[1]} and {item[2]}")
+                    if labels & {"CAPTIVE", "CAPTIVES", "SPY", "SPIES", "DEAL_ITEM_CAPTIVE",
+                                 "UNIT_SPY", "LOC_UNIT_SPY_NAME"}:
+                        self.flags.append(f"turn {turn} spy transfer between seats {item[1]} and {item[2]}")
+                    if turn < 20 and ("RELIC" in line.upper() or "GREATWORK" in line.upper().replace(" ", "")):
                         self.flags.append(f"turn {turn} check early relic trade from seat {item[1]}")
-                    if kind == "GOLD" and re.search(r"duration [1-9]\d*", line):
+                    if labels & {"GOLD", "YIELD_GOLD"} and re.search(r"duration [1-9]\d*", line):
                         self.counts["gold_per_turn_items"] += 1
         if not self.counts["deal_items"]:
             self.incomplete.add(path.name)
@@ -172,6 +184,9 @@ class Review:
         funds = set()
         with path.open(encoding="utf-8-sig", errors="replace") as source:
             for line in source:
+                if line.startswith("CPLFAITH "):
+                    self.devotion.read(line.split(), self)
+                    continue
                 if line.startswith(("CPLCOURT ", "CPLGOV ")):
                     self.court.read(line.split(), self)
                     continue
@@ -237,6 +252,7 @@ class Review:
         self.witnesses(last, capitals)
         self.transfers.check(self, last)
         self.court.check(self, last, observed)
+        self.devotion.check(self, last, observed)
         cpl_events.governors(self, capitals)
         if any(self.court.moves.values()):
             self.incomplete.add("unmatched governor assignment")
@@ -325,7 +341,9 @@ class Review:
             "captures": self.captures,
             "review": sorted(set(self.flags)),
             "incomplete": sorted(self.incomplete),
-            "unverified": ["intra-turn corrections and dead teammate income", "religion icons", "unlogged and same-turn actions", "human procedure"],
+            "unverified": ["intra-turn corrections and dead teammate income",
+                           *([] if self.devotion.checked else ["religion icons"]),
+                           "unlogged and same-turn actions", "human procedure"],
         }
 
 
