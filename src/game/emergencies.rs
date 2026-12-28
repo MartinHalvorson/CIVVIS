@@ -48,6 +48,9 @@ pub struct EmergencyMarks {
     /// there: it would claim a city and scores the host does not name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) host_strength: BTreeMap<usize, i64>,
+    /// On a live board, its cities the host's running war Emergencies are about.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) host_cities: BTreeSet<Pos>,
     /// Loyalty pressure each Citizen of its cities lost to failed Nuclear
     /// Emergencies.
     #[serde(default, skip_serializing_if = "is_unset_loss")]
