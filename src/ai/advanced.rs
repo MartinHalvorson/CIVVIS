@@ -15775,11 +15775,18 @@ impl AdvancedAi {
         let gold_reserve = 150.0 + 50.0 * city_count;
         let science_seat = strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science);
+        let culture_seat = strategy == GrandStrategy::Culture
+            || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        let science_founded_overflow = self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && g.players[pid].religion.is_some()
+            && g.players[pid].faith >= 1_500.0;
         let idle_faith = self.idle_faith_patronage
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
                 || (self.active_victory_target(g) == Some(VictoryTarget::Science)
-                    && !g.victory_conditions.religious));
+                    && !g.victory_conditions.religious)
+                || science_founded_overflow);
         let age_deadline = self.age_closing_deadline(g, pid);
         let faith_reserve = match strategy {
             GrandStrategy::Religion => 250.0,
@@ -15787,6 +15794,10 @@ impl AdvancedAi {
                 700.0
             }
             _ => 100.0,
+        } + if science_founded_overflow && g.victory_conditions.religious {
+            500.0
+        } else {
+            0.0
         };
         let faith_reserve = faith_reserve
             // See `advanced/culture_band_bank.rs` (and
@@ -15852,7 +15863,27 @@ impl AdvancedAi {
             {
                 continue;
             }
-            if !g.can_activate_current_great_person(pid, kind) {
+            // On the live host, recruiting a Space Race Great Scientist or
+            // Engineer (Carl Sagan, Stephanie Kwolek, Wernher von Braun,
+            // Sergei Korolev) spawns a physical unit that waits until our
+            // queued/placed Spaceport finishes; do not let the native
+            // standing-Spaceport activation check block patronizing them once
+            // we are already building a Spaceport or hold Rocketry.
+            let live_space_gp_pre_pad = self.plays_planning_rules()
+                && science_seat
+                && g.players[pid].live_great_person_offers.is_some()
+                && matches!(kind, "scientist" | "engineer")
+                && (person
+                    .effects
+                    .get("space_race_production")
+                    .is_some_and(|v| *v > 0.0)
+                    || person
+                        .effects
+                        .get("space_race_production_pct")
+                        .is_some_and(|v| *v > 0.0))
+                && (Self::science_spaceport_commitments(g, pid) > 0
+                    || g.players[pid].techs.contains(&crate::name!("rocketry")));
+            if !live_space_gp_pre_pad && !g.can_activate_current_great_person(pid, kind) {
                 continue;
             }
             // ★★★★ A CLASS THE HOST HAS RUN OUT OF CANNOT BE BOUGHT. Run
@@ -15975,6 +16006,17 @@ impl AdvancedAi {
                         "writer" | "artist" | "musician" | "general" | "admiral"
                     )
                     && !live_science_affinity.is_some_and(|affinity| affinity >= 1.0)
+                {
+                    continue;
+                }
+                // On a Culture seat, never spend Faith on off-lane Generals or
+                // Admirals; keep Faith for National Parks, Rock Bands, and
+                // Cultural Great People.
+                if self.plays_planning_rules()
+                    && culture_seat
+                    && currency == "faith"
+                    && !closes_age
+                    && matches!(kind, "general" | "admiral")
                 {
                     continue;
                 }
