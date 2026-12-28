@@ -137,6 +137,12 @@ def play_hosted(steps: list[list[str]]) -> None:
         listed = subprocess.run([str(ROOT / RATER), *step, "--list"], cwd=ROOT,
                                 capture_output=True, text=True, check=True).stdout
         stretches += [shlex.split(line) for line in listed.splitlines()]
+    # Nothing is logged between the lists, so a rung that a later step wants
+    # more tables of is listed twice from the same seed: the longer one is both.
+    longest: dict[tuple, list[str]] = {}
+    for args in sorted(stretches, key=hosted_games.games_of):
+        longest[tuple(args[:args.index("--games")])] = args
+    stretches = [args for args in stretches if longest[tuple(args[:args.index("--games")])] is args]
     todo = batches(stretches, hosted_games.MOST_SECONDS_A_RUNNER)
     for number, batch in enumerate(todo, 1):
         print(f"== batch {number}/{len(todo)}", datetime.datetime.now().strftime("%H:%M:%S"),
