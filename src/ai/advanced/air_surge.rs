@@ -977,6 +977,23 @@ impl AdvancedAi {
         status
     }
 
+    /// Non-military victory lanes that protect their own research and
+    /// production races at peace instead of launching an elective bomber war.
+    /// Live Series 3 Game 8 p3 (Diplomacy) and p5 (Religion) both appointed
+    /// 12-tech elective surges at turn 105 while at peace and offering
+    /// friendship, stalling Diplomacy/Religion research and standing-Archer
+    /// Machinery upgrades for 20+ turns.
+    fn air_surge_peaceful_race(&self, g: &Game) -> bool {
+        matches!(
+            self.active_victory_target(g),
+            Some(VictoryTarget::Science | VictoryTarget::Culture)
+        ) || (self.plays_planning_rules()
+            && matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Religion | VictoryTarget::Diplomacy)
+            ))
+    }
+
     /// Whether the empire may open a surge at all this turn.
     ///
     /// One appointment, no second front, no surge while the homeland is
@@ -998,15 +1015,11 @@ impl AdvancedAi {
             return false;
         }
         let fronts = Self::air_surge_fronts(g, pid);
-        // An explicit Science or Culture race has a fixed lane to protect. At
+        // An explicit non-military victory race has a fixed lane to protect. At
         // peace the air package would divert research into Advanced Flight
         // and spend production on an elective war; retain the capability for
         // the defensive one-front counter below.
-        if matches!(
-            self.active_victory_target(g),
-            Some(VictoryTarget::Science | VictoryTarget::Culture)
-        ) && fronts.is_empty()
-        {
+        if self.air_surge_peaceful_race(g) && fronts.is_empty() {
             return false;
         }
         let reserve = g.standard_duration(AIR_SURGE_ENDGAME_RESERVE);
@@ -1583,10 +1596,7 @@ impl AdvancedAi {
             } else if !at_war
                 && !fought
                 && self.air_surge_denial_rival(g, pid) != Some(plan.target_player)
-                && matches!(
-                    self.active_victory_target(g),
-                    Some(VictoryTarget::Science | VictoryTarget::Culture)
-                )
+                && self.air_surge_peaceful_race(g)
                 && self.conquest_surge_appointed != Some(plan.appointed_turn)
             {
                 // `air_surge_open` starts none for such a seat at peace, so one
