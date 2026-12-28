@@ -245,12 +245,24 @@ off by default. A change of local player closes the panel.
 
 ### Your Elo
 
-Open **Reports → Global → CIVVIS AI fix → Your Elo** in a local game.
-For an Ancient Era start, the first estimate appears on turn 20 at Online
-speed or turn 40 at Standard speed. Reopen the report as you play. It shows
-your score, Science and Culture alongside the typical Prince and Deity
-opponent at the same stage. It highlights your strongest measure relative
-to those benchmarks. You can check before meeting anyone.
+**Pause before saving or quitting** to see your estimated Elo below the
+game icons. You can stop there without recording a win or a loss. In a
+local game with an Ancient Era start, the first reading depends on speed.
+
+| Speed | Online | Quick | Standard | Epic | Marathon |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First turn with Early Elo | 10 | 14 | 20 | 30 | 60 |
+| First turn with Est. Elo | 20 | 27 | 40 | 60 | 120 |
+
+**Early Elo** uses a small sample. Both readings measure how fast your
+empire is developing. Early leads often reverse.
+
+For a breakdown, open **Reports → Global → CIVVIS AI fix → Your Elo**.
+The CIVVIS button may show the engine status, such as **CIVVIS active**.
+It compares your score, Science and Culture with Prince and Deity AI at
+the same stage and highlights your strongest measure. You can check before
+meeting anyone. Reopening either screen recalculates the estimate, including
+after loading a save.
 
 This is a rough estimate for **one game**. A religious rush can win with a
 small economy. A large empire can lead on score and still lose. At the end
@@ -1016,7 +1028,9 @@ measurements. Neither needs a connection or the desktop engine.
   benchmarks every turn, scaling time by the game speed cost multiplier.
   Past Online turn 180 the report labels the projection and extends the
   trend from turns 150–180. Display the estimate to the nearest ten.
-* **Result.** Use [CIVVIS multiplayer Elo](ELO.md) strengths
+* **Result.** Only a finished game uses this adjustment. The opening
+  estimate before Online turn 20 never enters the result calculation.
+  Use [CIVVIS multiplayer Elo](ELO.md) strengths
   `10^((Elo - 1000) / 400)`. The other side's strength is the sum over
   the original opponents, including those eliminated. Use each seat's
   applied bonus level or its ordinary difficulty, with Prince and Deity
@@ -1041,7 +1055,20 @@ For the pace table take the last 30 Prince and last 30 Deity games in
 ledger order. Every ten turns from 20 to 180, use the first `state` on
 that turn and take the median of each measure across its recorded rivals
 with all three measures available. Round each median to one decimal.
-Early samples are small because the recorder saw only rivals it had met.
+The recorder saw only rivals it had met. For the two earlier checkpoints
+use all 64 Prince games and the last 200 Deity games from the same set.
+At turn 10 only 6 Prince and 23 Deity rivals were visible. At turn 15
+there were 19 and 68 respectively.
+
+We checked the opening readings on the King, Emperor and Immortal games
+in the same set, weighting each game with a visible rival equally. The
+mean absolute error against AI difficulty was 227 Elo at turn 10
+(23 games), 205 at turn 15 (59) and 175 at turn 20 (85). These numbers
+measure how well the estimate recognizes AI pace. It is a poor predictor
+of victory. Across the 175 games, comparing the CIVVIS seat in each win
+with that seat in each loss at the same difficulty, the winning run had
+higher pace in 37% of pairs at turn 10, 46% at turn 15 and 51% at turn 20
+(2,043 pairs, giving ties half credit).
 
 In a separate check on the first ten games at each of King, Emperor and
 Immortal, the built report rated 1,250 rival observations. Mean absolute
