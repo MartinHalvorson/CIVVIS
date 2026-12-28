@@ -635,6 +635,13 @@ impl AdvancedAi {
                 "industrialist",
                 "vertical_integration",
             ],
+            "liang" if g.base_ruleset.uses_bbg() => &[
+                "agriculture",
+                "reinforced_materials",
+                "zoning_commissioner",
+                "water_works",
+                "parks_and_recreation",
+            ],
             "liang" => &[
                 "infrastructure",
                 "zoning_commissioner",

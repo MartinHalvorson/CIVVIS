@@ -87,7 +87,7 @@ impl<'g> CityHousing<'g> {
     fn in_districts(&self) -> f64 {
         let (game, city) = (self.game, self.city);
         let governed = [crate::name!("neighborhood"), crate::name!("aqueduct")];
-        let mut housing = 0.0;
+        let mut housing = game.housing_boom(city, crate::name!("district_housing"));
         for it in self.districts.working() {
             housing += game.district_housing(it.name, it.pos);
             housing += game.theresian_housing(city, it.family);

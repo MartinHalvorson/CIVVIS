@@ -1,12 +1,58 @@
 {
+  "aethelflaed": {
+    "gifts": {
+      "keeps": null,
+      "unit": "trebuchet",
+      "unit_site": "capital"
+    },
+    "retires": {
+      "alone": true,
+      "district": null
+    }
+  },
+  "boudica": {
+    "gifts": {
+      "errand": null,
+      "unit": "military_engineer",
+      "unit_site": "capital"
+    },
+    "retires": {
+      "alone": true
+    }
+  },
   "dandara": {
-    "charges": 1
+    "charges": 1,
+    "gifts": {
+      "unit": null,
+      "unit_class": "support",
+      "unit_promoted": null,
+      "unit_site": "nearest_city"
+    }
+  },
+  "douglas_macarthur": {
+    "effects": {
+      "oil_per_turn": null,
+      "uranium_per_turn": 2
+    }
   },
   "dwight_eisenhower": {
     "gifts": {
       "every_city": {
         "military_unit_production_pct": 15
       }
+    }
+  },
+  "ferdinand_magellan": {
+    "effects": {
+      "gold": null,
+      "naval_combat_strength": 3,
+      "plot_luxury": null
+    }
+  },
+  "francis_drake": {
+    "effects": {
+      "naval_raider_production_pct": 25,
+      "naval_ranged_production_pct": 25
     }
   },
   "ibn_fadlan": {
@@ -26,6 +72,16 @@
   "jamsetji_tata": {
     "effects": {
       "campus_tourism": 50
+    }
+  },
+  "joan_of_arc": {
+    "effects": {
+      "land_unit_formation": 2,
+      "relics": null
+    },
+    "retires": {
+      "single": true,
+      "with": "land"
     }
   },
   "john_spilsbury": {
@@ -53,12 +109,64 @@
   "mimar_sinan": {
     "charges": 2
   },
+  "napoleon_bonaparte": {
+    "effects": {
+      "land_unit_formation": null
+    },
+    "gifts": {
+      "unit": "observation_balloon"
+    },
+    "retires": {
+      "alone": true,
+      "single": null,
+      "with": null
+    }
+  },
   "raja_todar_mal": {
     "cost": 120,
     "effects": {
       "domestic_route_gold_per_specialty_pct": 100
     },
     "era": 2
+  },
+  "rajendra_chola": {
+    "effects": {
+      "gold": 300,
+      "naval_combat_strength": null,
+      "plot_luxury": 1
+    }
+  },
+  "rani_lakshmibai": {
+    "effects": {
+      "oil_per_turn": 1
+    },
+    "gifts": {
+      "unit": "helicopter"
+    }
+  },
+  "simon_bolivar": {
+    "effects": {
+      "oil_per_turn": 2
+    },
+    "gifts": {
+      "keeps": null,
+      "unit": "tank",
+      "unit_promoted": true
+    },
+    "retires": {
+      "alone": true,
+      "district": null
+    }
+  },
+  "sudirman": {
+    "effects": {
+      "aluminum_per_turn": 2
+    },
+    "gifts": {
+      "keeps": null,
+      "unit": "fighter",
+      "unit_promoted": true
+    }
   },
   "tupac_amaru": {
     "gifts": {
