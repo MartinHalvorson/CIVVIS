@@ -11899,6 +11899,79 @@ fn military_engineer_does_not_spend_a_charge_repairing_finished_work() {
 }
 
 #[test]
+fn league_railroads_draw_only_iron_and_the_engineer_reserves_only_iron() {
+    use crate::setup::BaseRuleset;
+    let iron = crate::name!("iron");
+    let coal = crate::name!("coal");
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, _, center, _) = engineer_construction_site();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let engineer = g.spawn_test_unit("military_engineer", 0, center);
+        let charges = g.units[&engineer].charges;
+        let emits = g.players[0].co2_emissions;
+        let league = base.uses_bbg();
+        g.players[0]
+            .strategic_resources
+            .insert(iron, RAILROAD_RESOURCE_RESERVE + 1.);
+        let steam = crate::name!("steam_power");
+        let science = crate::name!("scientific_theory");
+        g.players[0].strategic_resources.insert(coal, 1.);
+        g.map.tiles.get_mut(&center).unwrap().road = 0;
+        g.players[0]
+            .techs
+            .insert(if league { steam } else { science });
+        assert!(!g.can_build_railroad(0, engineer), "wrong unlock");
+        assert!(g.can_build_road(0, engineer));
+        g.players[0]
+            .techs
+            .remove(&if league { steam } else { science });
+        g.players[0]
+            .techs
+            .insert(if league { science } else { steam });
+        assert!(g.can_build_railroad(0, engineer));
+        assert!(!g.can_build_road(0, engineer));
+        g.players[0].strategic_resources.insert(coal, 0.);
+        assert_eq!(g.can_build_railroad(0, engineer), league);
+        let mut ai = BasicAi::new();
+        let _ = ai.military_engineer_step(&mut g, 0, engineer);
+        assert_eq!(g.map.tiles[&center].road == 5, league);
+        assert_eq!(g.players[0].co2_emissions, emits);
+        assert_eq!(g.strategic_stockpile(0, coal), 0.);
+        if !league {
+            assert_eq!(
+                g.strategic_stockpile(0, iron),
+                RAILROAD_RESOURCE_RESERVE + 1.
+            );
+            continue;
+        }
+        assert_eq!(g.units[&engineer].charges, charges);
+        assert_eq!(g.units[&engineer].moves_left, 0.);
+        assert_eq!(g.strategic_stockpile(0, iron), RAILROAD_RESOURCE_RESERVE);
+        g.units.get_mut(&engineer).unwrap().moves_left = 2.;
+        assert!(!g.can_build_railroad(0, engineer), "already connected");
+        g.map.tiles.get_mut(&center).unwrap().road = 1;
+        g.players[0].strategic_resources.insert(coal, 8.);
+        assert!(g.can_build_railroad(0, engineer));
+        let _ = ai.military_engineer_step(&mut g, 0, engineer);
+        assert_ne!(g.map.tiles[&center].road, 5, "Iron reserve still applies");
+        g.units.get_mut(&engineer).unwrap().moves_left = 2.;
+        g.players[0].strategic_resources.insert(iron, 0.);
+        assert!(!g.can_build_railroad(0, engineer));
+        g.players[0].strategic_resources.insert(iron, 1.);
+        g.apply(0, &Action::BuildRailroad { unit: engineer })
+            .unwrap();
+        assert_eq!(g.strategic_stockpile(0, iron), 0.);
+        assert_eq!(g.strategic_stockpile(0, coal), 8.);
+        assert_eq!(g.players[0].co2_emissions, emits);
+    }
+}
+
+#[test]
 fn idle_military_engineer_starts_a_stockpile_safe_railroad() {
     let mut game = Game::new_full(1, 20, 14, 36_002, 80, 0, false);
     let settler = game

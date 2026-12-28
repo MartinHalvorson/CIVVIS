@@ -112,6 +112,7 @@ pub(super) const EVIDENCE_KINDS: &[&str] = &[
     "artifact_extraction_pending",
     "improved",
     "improvement_replacement_started",
+    "queue_follow_up_unlanded",
     "repair_result",
     // Diplomacy. The mod refused a `deal_refused` as it applied the order, or its session
     // failed; see `hotseat_deals::verify`.
@@ -132,6 +133,7 @@ pub(super) const EVIDENCE_KINDS: &[&str] = &[
 #[derive(Default)]
 pub(super) struct ReceiptNeeds {
     pub(super) repairs: bool,
+    pub(super) improvements: bool,
     pub(super) levies: bool,
     pub(super) detours: bool,
     pub(super) pillages: bool,
@@ -179,6 +181,7 @@ pub(super) fn ledger_evidence_and_states(
         // Most turns have no repair request. Do not search the growing log
         // for another event kind unless this settlement can use it.
         if (*kind == "repair_result" && !needs.repairs)
+            || (*kind == "queue_follow_up_unlanded" && !needs.improvements)
             || (*kind == "levy" && !needs.levies)
             || (matches!(*kind, "move_capped" | "escort_cap_synced") && !needs.detours)
         {

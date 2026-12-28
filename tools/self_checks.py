@@ -40,6 +40,8 @@ from __future__ import annotations
 import argparse
 import datetime
 import functools
+import itertools
+import json
 import os
 import random
 import re
@@ -66,7 +68,8 @@ BASE_TIMEOUT = 1200
 #: The rule checker's names for the options `shape` draws; it has none for the others.
 CHECKER_OPTIONS = {"--seed": "--start-seed", "--leader-pool": "--leaders"} | {option: option for option in [
     "--players", "--city-states", "--map", "--speed", "--difficulty", "--start-era", "--ruleset", "--world-age",
-    "--start-position", "--shape", "--game-modes", "--victories"]}
+    "--start-position", "--shape", "--game-modes", "--victories", "--poles", "--cheat-levels",
+    "--civs"]}
 A_BROKEN_RULE = re.compile(r"^VIOLATION x\d+ +(.*)$", re.MULTILINE)
 #: What plays each kind of game, and what a batch of it is called.
 PLAYERS = {"games": ("gene_screen", "games"), "shapes": ("civvis", "games of every kind"),
@@ -106,6 +109,12 @@ def offered(option: str, usage: Path = ROOT / "src/main.rs") -> list[str]:
     return [choice for choice in re.split(r"[|,]", found[1]) if choice not in NOT_DRAWN]
 
 
+@functools.cache
+def league_leaders(roster: Path = ROOT / "crates/civvis-rules/src/premier/expanded.json") -> list[str]:
+    """The leaders only the league has, who sit down at `cpl_practice` and only when named."""
+    return [row["host"] for row in json.loads(roster.read_text(encoding="utf-8"))]
+
+
 def shape(seed: int) -> list[str]:
     """The kind of game `seed` is, as options of `civvis simulate`."""
     draw = random.Random(seed)
@@ -126,6 +135,16 @@ def shape(seed: int) -> list[str]:
             options += [option, ",".join(sorted(draw.sample(some, draw.randint(1, len(some)))))]
     if players >= 4 and draw.random() < 0.2:
         options += ["--teams", ",".join(str(seat % 2) for seat in range(players))]
+    for option, chance in [("--poles", 0.25), ("--turn-structure", 0.2)]:
+        if draw.random() < chance:
+            options += [option, draw.choice(offered(option))]
+    if draw.random() < 0.2:  # every seat's own place on the scale of cheating, or none
+        options += ["--cheat-levels", ",".join(draw.choice("-0123456") for _ in range(players))]
+    chosen = dict(zip(options[::2], options[1::2]))
+    if (chosen.get("--ruleset"), chosen.get("--leader-pool", "civ6")) == ("cpl_practice", "civ6") \
+            and chosen["--map"] != "true_start_earth":  # they have no place on it
+        named = league_leaders()
+        options += ["--civs", ",".join(draw.sample(named, draw.randint(1, min(players, len(named)))))]
     return options
 
 
@@ -135,6 +154,12 @@ def checker(seed: int) -> list[str]:
     return [word for option, value in zip(drawn[::2], drawn[1::2])
             if option in CHECKER_OPTIONS and value != "random"
             for word in (CHECKER_OPTIONS[option], value)]
+
+
+def wanted_games(seed: int, games: int, league: int) -> list[int]:
+    """The first `games` of the night, then only those with a league leader until `league` games had one."""
+    seated = (game for game in itertools.count() if "--civs" in shape(seed + game))
+    return [*range(games), *(game for game in itertools.islice(seated, league) if game >= games)]
 
 
 def with_checks(env: Mapping[str, str], names: Sequence[str]) -> dict[str, str]:
@@ -197,6 +222,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     which.add_argument("--games", type=int, default=40, help="how many Deity games (default: %(default)s)")
     which.add_argument("--shapes", type=int, metavar="GAMES", help="this many games of every kind instead")
     which.add_argument("--rules", type=int, metavar="GAMES", help="this many of those for the rule checker")
+    parser.add_argument("--league", type=int, metavar="GAMES", default=0,
+                        help="with --shapes or --rules: go on until this many had one of the league's own leaders")
     parser.add_argument("--game", type=int, help="only this one of them, counted from 0")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--only", nargs="+", metavar="NAME", help="only these self-checks (default: every one)")
@@ -216,7 +243,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     seed = tonight(datetime.date.today()) if args.seed is None else args.seed
     games = getattr(args, kind)
-    wanted = range(games) if args.game is None else [args.game]
+    wanted = wanted_games(seed, games, args.league if kind != "games" else 0) if args.game is None else [args.game]
     if not wanted or not names:
         print("nothing to check", file=sys.stderr)
         return 2

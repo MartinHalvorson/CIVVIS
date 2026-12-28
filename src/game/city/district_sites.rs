@@ -1306,7 +1306,11 @@ impl Game {
                     .is_gt()
             }
 
+            let keep_farms = self.league_protects_farms(city.owner, dname);
             let mut consider_fresh = |pos: Pos, idx: usize| -> bool {
+                if keep_farms && tiles_slice[idx].improvement == Some(crate::name!("farm")) {
+                    return false;
+                }
                 if uniform_yields {
                     if best1.is_none() {
                         best1 = Some((0.0, pos));
@@ -1561,6 +1565,11 @@ impl Game {
 
     pub fn district_sites(&self, cid: u32, dname: impl AsName) -> Vec<Pos> {
         let dname = dname.as_name();
+        let keep_farms = self.base_ruleset.uses_bbg()
+            && self
+                .cities
+                .get(&cid)
+                .is_some_and(|city| self.league_protects_farms(city.owner, dname));
         // A positive answer from the host is stronger than our reconstructed
         // placement model. These coordinates are kept only for the short refusal
         // window and only when their tile is on the mirrored board; if the export
@@ -1571,12 +1580,19 @@ impl Game {
                 .get(&cid)
                 .and_then(|by_district| by_district.get(&dname))
             {
-                let sites: Vec<Pos> = sites
+                let mut sites: Vec<Pos> = sites
                     .iter()
                     .copied()
                     .filter(|position| self.map.tiles.contains_key(position))
                     .collect();
                 if !sites.is_empty() {
+                    // The host offers placements by the game rules. A league
+                    // ban can exclude every one without authorizing a fallback.
+                    if keep_farms {
+                        sites.retain(|pos| {
+                            self.map.tiles[pos].improvement != Some(crate::name!("farm"))
+                        });
+                    }
                     return sites;
                 }
             }
@@ -1641,6 +1657,9 @@ impl Game {
                 if foundation.district == dname {
                     out.push(pos);
                 }
+                continue;
+            }
+            if keep_farms && t.improvement == Some(crate::name!("farm")) {
                 continue;
             }
             if pos == city.pos {
@@ -2112,7 +2131,8 @@ impl Game {
             && spec
                 .unique_to
                 .as_deref()
-                .is_none_or(|civilization| self.owns_civ_unique(pid, civilization))
+                .is_none_or(|civilization| self.owns_civ_unique(pid, civilization)
+                    && self.structure_owner_eligible(pid, civilization))
             // ★ By the name in hand: this interned the district's text
             // again, taking the registry lock, for every district in the
             // ruleset, and the discount below asks it of every district.
@@ -2121,7 +2141,8 @@ impl Game {
                     && candidate
                         .unique_to
                         .as_deref()
-                        .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                        .is_some_and(|owner| self.owns_civ_unique(pid, owner)
+                            && self.structure_owner_eligible(pid, owner))
             })
     }
 
@@ -2146,9 +2167,14 @@ impl Game {
     ) -> f64 {
         let names = DistrictSiteNames::get();
         let spec = &self.rules.districts[district];
-        // The Thanh is discounted like any other, though it is no specialty district and
-        // stays out of the average.
-        if district != names.thanh && (!spec.specialty || district == names.preserve) {
+        // The Thanh and Pochteca Enclave are eligible for the discount
+        // even though neither counts in the specialty district average.
+        let league = self.base_ruleset.uses_bbg();
+        let enclave = district == crate::name!("pochteca_enclave");
+        if district != names.thanh
+            && !enclave
+            && (!spec.specialty || (district == names.preserve && !league))
+        {
             return 0.0;
         }
         let family = self.district_family(district);
@@ -2159,7 +2185,14 @@ impl Game {
         if !underbuilt {
             0.0
         } else if family == names.government_plaza || family == names.diplomatic_quarter {
-            0.25
+            // The Pochteca Enclave keeps its own 25% despite replacing the Quarter.
+            if league && !enclave {
+                0.20
+            } else {
+                0.25
+            }
+        } else if league {
+            0.35
         } else {
             0.40
         }
@@ -2171,7 +2204,10 @@ impl Game {
         let player_civ = self.players[pid].civ.as_str();
         let mut uses_civ6_cache: Option<bool> = None;
         let mut owns_civ = |civ: &str| -> bool {
-            civ == player_civ && *uses_civ6_cache.get_or_insert_with(|| self.uses_civ6_content(pid))
+            civ == player_civ
+                && *uses_civ6_cache.get_or_insert_with(|| {
+                    self.uses_civ6_content(pid) && self.structure_owner_eligible(pid, civ)
+                })
         };
         let mut replaced_by_civ: Vec<Name> = Vec::new();
         for cand_spec in self.rules.districts.values() {

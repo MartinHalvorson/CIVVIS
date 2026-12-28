@@ -102,10 +102,65 @@ fn only_the_original_league_capital_gets_a_city_modifier() {
     let ordinary = payouts(&game);
     assert_eq!(team, [ordinary[0] + 1.0, ordinary[1]]);
     assert_eq!(game.modeled_tile_yields(a), worked);
+    game.base_ruleset = BaseRuleset::CplPractice;
+    assert_eq!(payouts(&game), team);
     game.turn_structure = TurnStructure::Simultaneous;
     game.players[0].team = None;
     assert_eq!(payouts(&game), ordinary);
     game.players[0].team = Some(0);
     game.base_ruleset = BaseRuleset::Civ6;
     assert_eq!(payouts(&game), ordinary);
+}
+
+#[test]
+fn the_city_state_palace_receives_the_grant_before_the_production_penalty() {
+    let mut game = table();
+    let seat = game.players.len();
+    game.players.push(Player::new(seat, "Buenos Aires", true));
+    let site = (12, 12);
+    let other = (22, 12);
+    for pos in [site, other] {
+        let mut ground = tile("grassland", false, None);
+        ground.pos = pos;
+        *game.map.tiles.get_mut(&pos).unwrap() = ground;
+    }
+    let home = game.place_city(seat, site, None);
+    let second = game.place_city(seat, other, None);
+    assert!(game.city_has_palace(&game.cities[&home]));
+    assert!(!game.cities[&home].is_capital);
+    assert!(!game.league_team_seat(seat));
+    let before =
+        |g: &Game| [home, second].map(|id| g.city_yields_before_districts(id, None).production);
+    let income = |g: &Game| g.city_yields_model(home).production;
+    game.turn_structure = TurnStructure::Sequential;
+    let base = before(&game);
+    let stock = income(&game);
+    game.turn_structure = TurnStructure::Simultaneous;
+    let league = [base[0] + 1.0, base[1]];
+    assert_eq!(before(&game), league);
+    assert_eq!(income(&game), stock + 0.5);
+
+    game.base_ruleset = BaseRuleset::CplPractice;
+    game.turn_structure = TurnStructure::Sequential;
+    assert_eq!(before(&game), league);
+    game.players[seat].is_barbarian = true;
+    assert_eq!(before(&game), base);
+    game.players[seat].is_barbarian = false;
+    for pid in 0..seat {
+        game.players[pid].team = None;
+    }
+    assert_eq!(before(&game), base);
+}
+
+#[test]
+fn a_city_state_on_a_rich_resource_keeps_its_actual_center_yield() {
+    let mut game = table();
+    let pid = game.players.len();
+    game.players.push(Player::new(pid, "Muscat", true));
+    let pos = (12, 12);
+    *game.map.tiles.get_mut(&pos).unwrap() = tile("plains", false, Some("copper"));
+    let cid = game.place_city(pid, pos, None);
+    let ordinary = game.city_yields_before_districts(cid, None);
+    game.turn_structure = TurnStructure::Sequential;
+    assert_eq!(game.city_yields_before_districts(cid, None), ordinary);
 }

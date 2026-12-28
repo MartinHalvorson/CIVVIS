@@ -13,6 +13,8 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import cpl_events, cpl_faith, cpl_governors, cpl_records
+
 # Resolved Gathering Storm GameplayDB.EmergencyAlliances. The same log
 # also contains scored competitions that are allowed in the Premier League.
 MISSIONS = {
@@ -68,6 +70,17 @@ def full_housing(observed, slot, report):
     return float(row[2]) >= 5 and float(row[3]) >= 6
 
 
+def restricted_terms(kind, value):
+    """Firaxis can put the city or captive's localized name in either field."""
+    kind = kind.upper()
+    labels = {kind, value.upper()}
+    if labels & {"CITY", "CITIES", "DEAL_ITEM_CITIES"} or kind.startswith("LOC_CITY_NAME_"):
+        yield "check city cession" if kind.endswith(" CEDED") else "city trade"
+    if labels & {"CAPTIVE", "CAPTIVES", "SPY", "SPIES", "DEAL_ITEM_CAPTIVE",
+                 "UNIT_SPY", "LOC_UNIT_SPY_NAME"}:
+        yield "spy transfer"
+
+
 class Review:
     def __init__(self, directory: Path):
         self.path = directory
@@ -76,6 +89,10 @@ class Review:
         self.incomplete = set()
         self.captures = []
         self.holds = {}
+        self.transfers = cpl_events.Transfers()
+        self.suzerainty = cpl_events.Suzerainty()
+        self.court = cpl_governors.Court()
+        self.devotion = cpl_faith.Devotion()
 
     def rows(self, filename, columns):
         file = self.path / filename
@@ -121,6 +138,9 @@ class Review:
                     self.flags.append(f"turn {turn} seat {slot} founded a second pantheon")
                 pantheons.add(slot)
             if action == "Found Religion":
+                if any(player == slot for player, _ in self.devotion.founded):
+                    self.flags.append(f"turn {turn} seat {slot} founded a second religion")
+                self.devotion.founded[slot, key] = turn
                 self.counts["religions"] += 1
                 previous = religions.setdefault(key, slot)
             else:
@@ -149,11 +169,15 @@ class Review:
                         continue
                     self.counts["deal_items"] += 1
                     kind = item[3].upper()
-                    if kind in ("CITY", "CITIES"):
-                        self.flags.append(f"turn {turn} city trade between seats {item[1]} and {item[2]}")
-                    if turn < 20 and ("RELIC" in line.upper() or "GREATWORK" in kind.replace(" ", "")):
+                    # The first type may be a localized name such as
+                    # LOC_CITY_NAME_... Ceded. Read the value type too.
+                    value = re.search(r", value type ([^,]*),", line)
+                    labels = {kind, value[1].upper() if value else ""}
+                    for reason in restricted_terms(kind, value[1] if value else ""):
+                        self.flags.append(f"turn {turn} {reason} between seats {item[1]} and {item[2]}")
+                    if turn < 20 and ("RELIC" in line.upper() or "GREATWORK" in line.upper().replace(" ", "")):
                         self.flags.append(f"turn {turn} check early relic trade from seat {item[1]}")
-                    if kind == "GOLD" and re.search(r"duration [1-9]\d*", line):
+                    if labels & {"GOLD", "YIELD_GOLD"} and re.search(r"duration [1-9]\d*", line):
                         self.counts["gold_per_turn_items"] += 1
         if not self.counts["deal_items"]:
             self.incomplete.add(path.name)
@@ -167,6 +191,18 @@ class Review:
         funds = set()
         with path.open(encoding="utf-8-sig", errors="replace") as source:
             for line in source:
+                if line.startswith("CPLFAITH "):
+                    self.devotion.read(line.split(), self)
+                    continue
+                if line.startswith(("CPLCOURT ", "CPLGOV ")):
+                    self.court.read(line.split(), self)
+                    continue
+                if line.startswith(("CPLLEAD ", "CPLSHIFT ")):
+                    self.suzerainty.read(line.split(), self)
+                    continue
+                if line.startswith(("CPLWATCH ", "CPLCITY ")):
+                    self.transfers.read(line.split(), self)
+                    continue
                 if not line.startswith(("CPLHOLD ", "CPLNET ", "CPLFUNDS ")):
                     continue
                 parts = line.split()
@@ -200,6 +236,11 @@ class Review:
         if last > 251:
             raise ValueError("invalid turn count")
         expected = set(range(2, last + 1))
+        leads = self.suzerainty.turns
+        if self.transfers.watch or leads or self.court.enabled:
+            if set(leads) != expected or any(set(row) != set(capitals.values()) for row in leads.values()):
+                self.incomplete.add("suzerainty coverage")
+            self.counts["suzerainty_snapshots"] = len(leads)
         if expected - funds:
             self.incomplete.add("missing gold checks")
         if expected - self.holds.keys():
@@ -216,6 +257,13 @@ class Review:
                 name = "BANDAR_BRUNEI" if match[1] == "JAKARTA" else match[1]
                 capitals["LOC_CITY_NAME_" + name] = "CIVILIZATION_" + match[1]
         self.witnesses(last, capitals)
+        self.transfers.check(self, last)
+        self.court.check(self, last, observed)
+        self.devotion.check(self, last, observed)
+        cpl_events.governors(self, capitals)
+        if any(self.court.moves.values()):
+            self.incomplete.add("unmatched governor assignment")
+        cpl_events.routes(self, capitals)
         if len(capitals) != 12:
             self.incomplete.add("city-state roster")
             return
@@ -223,6 +271,14 @@ class Review:
         for turn, row in self.rows("City_BuildQueue.csv", ["Game Turn", "City", "Production Added"]):
             if row[1] in capitals:
                 production[row[1]].append(turn)
+        if (not (self.path / "Cultural_Identity.csv").exists()
+                and self.transfers.quiet(last, self.holds)):
+            if self.transfers.events:
+                self.counts["verified_major_removals"] = len(self.transfers.events)
+                self.counts["verified_turns_without_city_state_transfers"] = last - 1
+            else:
+                self.counts["verified_turns_without_transfers"] = last - 1
+            return
         changes = []
         for turn, row in self.rows("Cultural_Identity.csv", ["Turn", "EventType", "CityName", "Owner"]):
             if row[2] not in capitals:
@@ -272,6 +328,7 @@ class Review:
                 self.flags.append(f"turn {item['turn']} confirm the disposition of {item['city']}")
 
     def run(self, game=None):
+        recheck = game is None
         if game is None:
             game = json.loads((self.path / "match.json").read_text())
         observed = game["observed"]
@@ -280,6 +337,14 @@ class Review:
         self.missions()
         self.faith()
         self.trades()
+        requested = game.get("requested", {})
+        if requested.get("ImmediateGold") and self.counts["gold_per_turn_items"]:
+            self.flags.append("recurring gold exchanged under the immediate-only policy")
+        if recheck and ("ImmediateGold" in requested or "turn_saves" in game):
+            try:
+                self.incomplete.update(cpl_records.verify(self.path, game))
+            except (OSError, ValueError, KeyError, TypeError):
+                self.incomplete.add("invalid turn archive")
         self.cities(observed, game.get("last_turn"))
         return {
             "scope": "selected private practice logs",
@@ -287,7 +352,9 @@ class Review:
             "captures": self.captures,
             "review": sorted(set(self.flags)),
             "incomplete": sorted(self.incomplete),
-            "unverified": ["intra-turn corrections and dead teammate income", "religion icons", "unlogged and same-turn actions", "human procedure"],
+            "unverified": ["intra-turn corrections and dead teammate income",
+                           *([] if self.devotion.checked else ["religion icons"]),
+                           "unlogged and same-turn actions", "human procedure"],
         }
 
 

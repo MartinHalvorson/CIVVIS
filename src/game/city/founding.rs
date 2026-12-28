@@ -69,6 +69,7 @@ impl City {
             siphoned: Default::default(),
             tourist_districts: Vec::new(),
             district_prices: Vec::new(),
+            phantom_city: None,
             repaid_buildings: BTreeSet::new(),
         }
     }
@@ -77,6 +78,7 @@ impl City {
 impl Game {
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
         let (cid, for_the_crown) = self.raise_city(pid, pos, name);
+        self.gothic_migration(pid, cid, pos);
         self.compare_district_families_for_a_new_city(pid);
         if for_the_crown {
             self.grant_strongest(pid, pos, |class| class == "melee");

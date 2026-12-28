@@ -279,9 +279,13 @@ const ALSO_CALLED: [(&str, &str); 9] = [
     ("LEADER_VICTORIA", "Victoria (Age of Empire)"),
 ];
 
-/// The leader with this host type.
+/// A host can also name an Expanded leader. The regular game's picker and
+/// free-text lookup keep the stock catalog.
 pub fn of_type(host: &str) -> Option<&'static Leader> {
-    LEADERS.iter().find(|leader| leader.host == host)
+    LEADERS
+        .iter()
+        .find(|leader| leader.host == host)
+        .or_else(|| crate::premier::expanded::entry(host).map(|row| &row.leader))
 }
 
 /// The leader somebody asked for, by name (`Ramses II`) or by host type, with or
@@ -320,7 +324,7 @@ pub fn capital_of(host: &str) -> Option<&'static str> {
         "LEADER_SEJONG" => "Hanseong",
         "LEADER_TOKUGAWA" => "Edo",
         "LEADER_WU_ZETIAN" => "Shendu",
-        _ => return None,
+        _ => crate::premier::expanded::entry(host)?.capital,
     })
 }
 

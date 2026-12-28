@@ -4,7 +4,8 @@
 //! - **Julius Caesar**, `TRAIT_LEADER_CAESAR`: 300 Gold for a city conquered
 //!   for the first time and for a Barbarian camp, 500 with Metal Casting and
 //!   700 with Steel; +5 Combat Strength against Barbarians and no limit on the
-//!   experience they give.
+//!   experience they give. BBG retains only the experience exemption and
+//!   replaces the other traits with the ones in `caesar`.
 //! - **Harald Hardrada of the Varangian Guard**, `TRAIT_LEADER_HARALD_ALT`: a
 //!   levy 75% cheaper, 2 Gold off every unit's upkeep, Faith, Science and
 //!   Culture for what a levied unit kills, each half of its Combat Strength,
@@ -19,6 +20,8 @@
 //! was measured and what follows the rows alone.
 
 use super::*;
+
+mod caesar;
 
 /// `HARALD_MAINTENANCE_DISCOUNT`.
 const VARANGIAN_UPKEEP_DISCOUNT: f64 = 2.0;
@@ -55,6 +58,9 @@ impl Game {
     /// 1 from each of the Varangian Harald's Stave Churches
     /// (`STAVE_CHURCH_INFLUENCEPOINTS`).
     pub(super) fn leader_influence(&self, pid: usize) -> f64 {
+        if let Some(points) = self.crownlands_influence(pid) {
+            return points;
+        }
         if !self.led_by_the_varangian(pid) {
             return 0.0;
         }
@@ -75,7 +81,7 @@ impl Game {
     /// adds 200 only until Steel adds 400 in its place:
     /// `PLAYER_HAS_METAL_CASTING_REQUIREMENTS` also wants a player without it.
     pub(super) fn caesar_spoils(&self, pid: usize) -> f64 {
-        if !self.led_by_caesar(pid) {
+        if self.base_ruleset.uses_bbg() || !self.led_by_caesar(pid) {
             return 0.0;
         }
         let techs = &self.players[pid].techs;
@@ -103,7 +109,7 @@ impl Game {
     }
 
     pub(super) fn caesar_strength_against_barbarians(&self, pid: usize) -> f64 {
-        if self.led_by_caesar(pid) {
+        if !self.base_ruleset.uses_bbg() && self.led_by_caesar(pid) {
             CAESAR_AGAINST_BARBARIANS
         } else {
             0.0

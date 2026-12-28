@@ -130,6 +130,15 @@ impl AdvancedAi {
         {
             return None;
         }
+        // A founded Religion-target seat whose cities are not actively
+        // threatened keeps its Faith for Apostles and Missionaries rather than
+        // diverting its Plaza city into Warlord's Throne / Grand Master's Chapel.
+        if self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && g.players[pid].religion.is_some()
+            && plan.threatened_city.is_none()
+        {
+            return None;
+        }
         let chapel = crate::name!("grand_masters_chapel");
         let plaza_building = |item: &Item| {
             matches!(item, Item::Building { building }

@@ -55,7 +55,7 @@
 //! instead of competing.
 
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
-use crate::game::{expected_damage, Game};
+use crate::game::Game;
 use crate::name::Name;
 use crate::rules::UnitSpec;
 use std::collections::BTreeSet;
@@ -562,7 +562,8 @@ impl AdvancedAi {
                     } else {
                         BREACH_GUNS
                     };
-                    guns * BREACH_TURNS * expected_damage(spec.bombard_strength, city_strength)
+                    guns * BREACH_TURNS
+                        * g.expected_city_damage(spec.bombard_strength, city_strength)
                         + f64::EPSILON
                         >= wall_pool
                 }

@@ -37,6 +37,7 @@ SETTINGS_ENV = "CIVVIS_SOLO_SETTINGS"
 #: The agent, once for every seat: Civ VI drops a script much above 1 MB, and eleven
 #: whole copies would make every subscriber's download eleven times the size.
 BODY = "CivvisSoloBody"
+ADAPTER = "CivvisSoloAdapter"
 MOD_NAME = "CivvisSinglePlayer"
 MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
 MANIFEST = f"{MOD_NAME}.modinfo"
@@ -227,6 +228,9 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
     settings = _embedded_settings() if embedded else None
     context = (install.MOD_SOURCE / f"{install.SOLO_MARK}.xml").read_text(encoding="utf-8")
     live, adapter = _source(f"{install.SOLO_LIVE}.lua"), _source(f"{install.SOLO_SEAT}.lua")
+    if embedded:
+        # Only this item can play the selected tactics without the app.
+        live += "CivvisSoloBeat.hasPlanner = true;\n"
     files = {f"{install.SOLO_NOTIFICATIONS}.lua": _source(f"{install.SOLO_NOTIFICATIONS}.lua"),
              f"{install.SOLO_TURNS}.lua": _source(f"{install.SOLO_TURNS}.lua"),
              f"{install.SOLO_TURNS}.sql": (install.MOD_SOURCE / f"{install.SOLO_TURNS}.sql").read_text(encoding="utf-8"),
@@ -234,6 +238,10 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
                                           + _source(f"{install.SOLO_MARK}.lua")),
              f"{install.SOLO_MARK}.xml": context,
              f"{BODY}.lua": body()}
+    if embedded:
+        # Each active UI context runs the same adapter with its own globals.
+        # A vacant seat never reads it. Leave the companion's files intact.
+        files[f"{ADAPTER}.lua"] = adapter
     for seat in SEATS:
         name = install.SOLO_AGENT.format(seat=seat)
         script = workshop.loader(seat, SETTINGS) + live
@@ -248,7 +256,7 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
             script += ("local function loadSeat(planner)\n"
                        f"if not CivvisSoloSeated({seat}) then return; end\n"
                        f"if planner then CivvisControlConfig = {install.lua_value(config)}; end\n"
-                       + adapter
+                       + f'include("{ADAPTER}");\n'
                        + f"if planner then CivvisSolo.channel = planner.connect({seat}, CivvisControlConfig, CivvisSolo.congress);\n"
                        + 'elseif CivvisControlConfig.SoloNamed == true and CivvisControlConfig.VictoryLane == "civvis" then\n'
                        + "    CivvisSolo.readNamedLane = true;\nend\n"
@@ -283,12 +291,13 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
     return files
 
 
-def actions() -> str:
+def actions(*, embedded: bool = False) -> str:
     """The modinfo's in-game actions for `payload`."""
     names = [install.SOLO_MARK] + [install.SOLO_AGENT.format(seat=seat) for seat in SEATS]
     contexts = "".join(f"      <File>{name}.xml</File>\n" for name in names)
+    adapter = f'      <File>{ADAPTER}.lua</File>\n' if embedded else ""
     return (f'    <ImportFiles id="CivvisSoloBody">\n      <File>{BODY}.lua</File>\n'
-            f'      <File>{install.SOLO_NOTIFICATIONS}.lua</File>\n    </ImportFiles>\n'
+            f'{adapter}      <File>{install.SOLO_NOTIFICATIONS}.lua</File>\n    </ImportFiles>\n'
             f'    <UpdateDatabase id="CivvisSoloRest">\n      <Properties><LoadOrder>950</LoadOrder></Properties>\n'
             f'      <File>{install.SOLO_TURNS}.sql</File>\n    </UpdateDatabase>\n'
             f'    <AddGameplayScripts id="CivvisSoloTurns">\n      <File>{install.SOLO_TURNS}.lua</File>\n'

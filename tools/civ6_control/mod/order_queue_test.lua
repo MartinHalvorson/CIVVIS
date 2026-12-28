@@ -746,11 +746,12 @@ do
 	host.arrive(partner); tick(); tick()
 	check("host decides the landed merge", asks, 1)
 	check("denied merge sends nothing", #host.commands, 0)
-	for _, case in ipairs({"handoff", "later", "ended", "lost", "changed", "drift", "wrong tile", "timeout", "tail"}) do
+	for _, case in ipairs({"handoff", "later", "ended", "lost", "replaced", "changed", "drift", "wrong tile", "timeout", "tail"}) do
 		start(case == "tail" and case or "embedded")
 		mode = case
 		if case ~= "timeout" and case ~= "tail" then host.arrive(partner) end
 		if case == "lost" then host.units[partner].gone = true end
+		if case == "replaced" then host.units[partner].id = partner + 65536 end
 		if case == "changed" then host.units[partner].kind = "UNIT_SCOUT" end
 		if case == "drift" then host.units[actor].y = 12 end
 		if case == "wrong tile" then host.units[partner].y = 13 end
@@ -1946,6 +1947,50 @@ queue.drain(player, PID, 7)
 check("gone unit's follow-up refused", queue.pendingCount(), 0)
 check("gone unit named", (lastEvent("orders_queue") or ""):find("unit_gone:12", 1, true) ~= nil, true)
 
+-- A removed Missionary and a later Settler shared the same unit slot on
+-- a v12 turn-180 save. The manager can return the Settler for the old ID.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	local old, fresh = 1638413, 10878989
+	local lookup = UnitManager.GetUnit
+	UnitManager.GetUnit = function(pid, id)
+		if id == old and not host.units[old] then return lookup(pid, fresh) end
+		return lookup(pid, id)
+	end
+	withRivalTurn(config, function(mode)
+		reset()
+		host.units[fresh] = { id = fresh, kind = "UNIT_SETTLER", x = 47, y = 31, moves = 2 }
+		applyOrders(player, PID, 7, { row(old, "MOVE_TO", 46, 31) })
+		check(mode .. " only the ordinary idle Settler hold remains", ops(fresh), "UNITOPERATION_SKIP_TURN")
+		check(mode .. " the stale move has no queue", queue.pendingCount(), 0)
+
+		reset()
+		host.units[fresh] = { id = fresh, kind = "UNIT_SETTLER", x = 47, y = 31, moves = 2 }
+		applyOrders(player, PID, 7, { row(fresh, "MOVE_TO", 46, 31) })
+		check(mode .. " the current Settler still moves", ops(fresh), "UNITOPERATION_MOVE_TO")
+
+		-- A unit of the very same type on the expected tile cannot
+		-- inherit a queued order either.
+		reset()
+		host.units[old] = { id = old, kind = "UNIT_WARRIOR", x = 5, y = 5, moves = 2 }
+		applyOrders(player, PID, 7, { row(old, "MOVE_TO", 6, 5), row(old, "FORTIFY") })
+		check(mode .. " the original can start", ops(old), "UNITOPERATION_MOVE_TO")
+		host.units[old] = nil
+		host.units[fresh] = { id = fresh, kind = "UNIT_WARRIOR", x = 6, y = 5, moves = 1 }
+		for _ = 1, 8 do queue.drain(player, PID, 7) end
+		check(mode .. " replacement receives no tail", ops(fresh), "")
+		check(mode .. " queue closes on replacement", queue.pendingCount(), 0)
+		check(mode .. " refusal names the former unit",
+			(lastEvent("orders_queue") or ""):find("unit_gone:" .. old, 1, true) ~= nil, true)
+	end)
+	UnitManager.GetUnit = lookup
+	reset()
+end
+
 -- 5. A settler's refused found is retried behind its walk and lands.
 reset()
 host.units[13] = { id = 13, kind = "UNIT_SETTLER", x = 3, y = 3, moves = 2 }
@@ -3138,6 +3183,67 @@ do
 	for _ = 1, 6 do tickAt(0.08) end
 	check("frozen clock: no grace beyond six callbacks", queue.pending[BEHIND], nil)
 	check("frozen clock: no speculative move", ops(BEHIND), "")
+
+	-- A single render frame can run the queue repeatedly. Reproduce the
+	-- t143 Apostle column with a fixed UI clock and an accepted walk.
+	do
+		local config
+		for i = 1, 60 do
+			local name, value = debug.getupvalue(applyOrders, i)
+			if name == "cfg" then config = value; break end
+		end
+		local oldTurn = Game.GetCurrentGameTurn
+		withRivalTurn(config, function(mode)
+			local function start(archer)
+				Game.GetCurrentGameTurn = function() return 7 end
+				column(archer and "UNIT_ARCHER" or "UNIT_GURU")
+				if not archer then host.units[AHEAD].kind = "UNIT_APOSTLE" end
+				pulse = 50
+				applyOrders(player, PID, 7, archer and {follow(), row(BEHIND, "RANGE_ATTACK", 7, 5), lead()}
+					or {lead(), follow()})
+				for _ = 1, 5 do tickAt(0) end
+			end
+			start()
+			tickAt(0)
+			check(mode .. " burst: sixth poll keeps the blocked walk", queue.pending[BEHIND] ~= nil, true)
+			check(mode .. " burst: no movement through the Apostle", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			tickAt(0)
+			check(mode .. " burst: walk as soon as the Apostle leaves", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			check(mode .. " burst: record the extension",
+				(lastEvent("queue_move_departure_released") or ""):find('"grace":true', 1, true) ~= nil, true)
+
+			start(true)
+			for _ = 6, 9 do tickAt(0) end
+			check(mode .. " burst: neither move nor shot through an occupant", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			tickAt(0.04)
+			check(mode .. " burst: only the move after clearance", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			host.arrive(BEHIND)
+			tickAt(0.06)
+			check(mode .. " burst: fire from the new tile once", ops(BEHIND), "UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+
+			start()
+			for _ = 6, 18 do tickAt(0) end
+			check(mode .. " burst: absolute cap", queue.pending[BEHIND], nil)
+			check(mode .. " burst: no move after timeout", ops(BEHIND), "")
+
+			for _, case in ipairs({"ended", "turn", "wrong id", "lost watch", "same plot", "backwards", "elapsed"}) do
+				start()
+				local oldSent = UI.HasSentTurnComplete
+				if case == "ended" then UI.HasSentTurnComplete = function() return true end
+				elseif case == "turn" then Game.GetCurrentGameTurn = function() return 8 end
+				elseif case == "wrong id" then host.units[AHEAD].id = AHEAD + 65536
+				elseif case == "lost watch" then queue.pending[AHEAD].expect = nil
+				elseif case == "same plot" then queue.pending[AHEAD].expect = {x = 5, y = 5} end
+				tickAt(case == "backwards" and -1 or case == "elapsed" and 1.76 or 0)
+				check(mode .. " " .. case .. ": no extension", queue.pending[BEHIND], nil)
+				check(mode .. " " .. case .. ": no speculative move", ops(BEHIND), "")
+				UI.HasSentTurnComplete = oldSent
+			end
+		end)
+		Game.GetCurrentGameTurn = oldTurn
+	end
 
 	-- A high-frequency callback burst cannot outrun the hard total cap.
 	column()

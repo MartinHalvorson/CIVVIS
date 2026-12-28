@@ -98,8 +98,9 @@ pub(super) const MEDINA_QUARTER_SPARES: [&str; 11] = [
 /// `medina-spares-the-lane-multipliers`: core victory-lane Economic yield
 /// multipliers and Amenity/Housing cards that Medina Quarter must never evict
 /// (and that may reclaim an Economic slot from Medina Quarter).
-pub(super) const MEDINA_QUARTER_LANE_SPARES: [&str; 13] = [
+pub(super) const MEDINA_QUARTER_LANE_SPARES: [&str; 14] = [
     "natural_philosophy",
+    "empirical_method",
     "rationalism",
     "scripture",
     "simultaneum",
@@ -115,19 +116,39 @@ pub(super) const MEDINA_QUARTER_LANE_SPARES: [&str; 13] = [
 ];
 
 impl AdvancedAi {
-    /// Our cities with three working specialty districts and limited housing
-    /// without the card's own +2.
+    /// Our cities with qualifying specialty districts (3 in stock GS, 2 in BBG
+    /// where `housing_per_specialty_district` gives +1 per specialty district)
+    /// and limited housing without the card's own bonus.
     pub(super) fn medina_quarter_qualifying_cities(g: &Game, pid: usize) -> usize {
         let held = g.players[pid]
             .policies
             .contains(&crate::name!("medina_quarter"));
-        let own = if held { MEDINA_QUARTER_HOUSING } else { 0.0 };
+        let per_district = g
+            .rules
+            .policies
+            .get("medina_quarter")
+            .and_then(|spec| spec.effects.get("housing_per_specialty_district"))
+            .copied()
+            .unwrap_or(0.0);
+        let min_districts = if per_district > 0.0 { 2 } else { 3 };
         g.player_city_ids(pid)
             .iter()
             .filter(|cid| {
                 let city = &g.cities[*cid];
-                g.city_has_active_specialty_districts(city, 3)
-                    && g.city_housing(city) - own - (city.pop as f64) < MEDINA_QUARTER_HEADROOM
+                if !g.city_has_active_specialty_districts(city, min_districts) {
+                    return false;
+                }
+                let own = if !held {
+                    0.0
+                } else if per_district > 0.0 {
+                    let count = (1..=city.districts.len())
+                        .take_while(|&n| g.city_has_active_specialty_districts(city, n))
+                        .count();
+                    per_district * count as f64
+                } else {
+                    MEDINA_QUARTER_HOUSING
+                };
+                g.city_housing(city) - own - (city.pop as f64) < MEDINA_QUARTER_HEADROOM
             })
             .count()
     }

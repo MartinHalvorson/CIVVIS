@@ -70,8 +70,10 @@ With `--overlap-publication`, once the batch reaches its boundary, the daemon:
    `publishing/<batch>/logs/publication.log`) with the scheduler's own
    commands: `run --stop-after-publish --jobs 1 --state-dir publishing/<batch>`
    analyses it (about 9 minutes at 10,000 games, on one core, beside the
-   new games) and publishes it; a frozen one gets `publish --state-dir
-   publishing/<batch>`. Neither plays a game.
+   new games) and publishes it. A frozen batch or a publication retry gets
+   `publish --no-speculative-build --state-dir publishing/<batch>`.
+   Neither child plays games or builds a successor. The parent prepares
+   the binary for the next batch in its own state directory.
    Only the head of the queue publishes; the next handed-off batch waits
    for that merge, so two publications never regenerate the table at once.
 

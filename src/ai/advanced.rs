@@ -15374,10 +15374,10 @@ impl AdvancedAi {
                 "chiefdom",
             ],
             GrandStrategy::Conquest if faith_mobilization => &[
-                "theocracy",
                 "corporate_libertarianism",
                 "fascism",
                 "communism",
+                "theocracy",
                 "monarchy",
                 "merchant_republic",
                 "oligarchy",
@@ -15410,10 +15410,10 @@ impl AdvancedAi {
                 "chiefdom",
             ],
             GrandStrategy::Recovery if faith_mobilization => &[
-                "theocracy",
                 "digital_democracy",
                 "democracy",
                 "communism",
+                "theocracy",
                 "merchant_republic",
                 "monarchy",
                 "classical_republic",
@@ -15475,8 +15475,15 @@ impl AdvancedAi {
         let culture_match = Self::culture_government_match(g, pid, objective)
             .filter(|government| unlocked(government));
 
+        let has_faith_army_or_religion = g.players[pid].religion.is_some()
+            || g.player_city_ids(pid).into_iter().any(|cid| {
+                g.cities[&cid]
+                    .buildings
+                    .contains(&crate::name!("grand_masters_chapel"))
+            });
         let faith_mobilization =
             matches!(strategy, GrandStrategy::Conquest | GrandStrategy::Recovery)
+                && has_faith_army_or_religion
                 && g.players[pid].faith >= 600.0
                 && unlocked("theocracy");
         let priorities = Self::government_priorities(objective, faith_mobilization);
@@ -15956,6 +15963,19 @@ impl AdvancedAi {
                 }
                 let closes_age =
                     age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
+                // A founded Religion-target seat must keep its Faith for
+                // Apostles and Missionaries instead of dumping its Faith bank
+                // on an off-lane Great Artist or Merchant when a distant war
+                // temporarily puts the empire on a Recovery plan.
+                if currency == "faith"
+                    && !closes_age
+                    && kind != "prophet"
+                    && g.victory_conditions.religious
+                    && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+                    && g.players[pid].religion.is_some()
+                {
+                    continue;
+                }
                 // Version two relaxes the ordinary gate only for a purchase
                 // whose actual result covers the era shortfall in time.
                 // Idle Faith and version one's original arm keep their rules.
@@ -17043,7 +17063,7 @@ impl AdvancedAi {
                         unit.owner == pid
                             && unit.kind == "rock_band"
                             && g.map.tiles.keys().any(|position| {
-                                g.rock_concert_ai_value(pid, unit.id, *position).is_some()
+                                g.rock_concert_has_venue(pid, unit.id, *position)
                                     && g.route_distance(unit.id, *position, 0).is_some()
                             })
                     });
@@ -18583,6 +18603,16 @@ impl AdvancedAi {
 
     /// Run the strategic production governor.
     fn advanced_production(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.produce_through(g, pid, plan, None);
+    }
+
+    fn produce_through(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        forecast: Option<u32>,
+    ) {
         let mut counts = self.counts(g, pid);
         let preempt_margin = self.production_review_margin(g);
         let city_ids = g.player_city_ids(pid);
@@ -18617,7 +18647,22 @@ impl AdvancedAi {
         } else {
             None
         };
+        let mut previous = None;
         for cid in city_ids {
+            // Later cities only write their own queues. Check at the next
+            // iteration so every way of retaining or filling a queue counts.
+            // Keep the full board for district placement and laser projects.
+            if let Some(target) = forecast {
+                if previous == Some(target)
+                    && matches!(
+                        g.cities[&target].queue.first(),
+                        Some(Item::Unit { .. } | Item::Formation { .. } | Item::Building { .. })
+                    )
+                {
+                    break;
+                }
+                previous = Some(cid);
+            }
             // Every governor compares against the empire without this queue:
             // a Settler cannot fill its own demand and thereby veto itself.
             // Refresh even for an idle city, so a previous city's retained
@@ -19855,7 +19900,12 @@ impl AdvancedAi {
             return Some(monument);
         }
         if after_end_turn {
-            preview.forecast_production(&mut board, pid, &plan);
+            // The defensive writers can reconsider this queue after seeing
+            // all the others. Only a private hint without them can stop early.
+            let target = (!claims_and_writers && breach_defender.is_none()).then_some(city);
+            self.with_forecast_sites(&mut preview, |governor| {
+                governor.forecast_production(&mut board, pid, &plan, target);
+            });
         } else {
             preview.advanced_production(&mut board, pid, &plan);
         }
@@ -19968,13 +20018,42 @@ impl AdvancedAi {
         }
     }
 
-    fn forecast_production(&mut self, board: &mut Game, pid: usize, plan: &StrategicPlan) {
+    /// A finished seat can lend its static settlement scores to the governor
+    /// on a private forecast. Expire both handoffs so the next reader checks
+    /// the terrain, exploration, cities and economic inputs on its own board.
+    /// Neither the old combat view nor any speculative queues cross over.
+    fn with_forecast_sites(&self, preview: &mut Self, forecast: impl FnOnce(&mut Self)) {
+        if !self.battlefront_observation
+            || self.battlefront_frame.is_some()
+            || self.settlement_atlas.borrow().production_preview
+        {
+            return forecast(preview);
+        }
+
+        let mut sites = self.settlement_atlas.take();
+        sites.expire();
+        sites.production_preview = true;
+        let previous = preview.settlement_atlas.replace(sites);
+        forecast(preview);
+        let mut sites = preview.settlement_atlas.replace(previous);
+        sites.expire();
+        sites.production_preview = false;
+        self.settlement_atlas.replace(sites);
+    }
+
+    fn forecast_production(
+        &mut self,
+        board: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        target: Option<u32>,
+    ) {
         // This clone starts with no retained city values. Its finishing
         // queue is already cleared. As on the main turn, every Produce
         // invalidates our cities before the next one is priced.
         board.keep_rival_yields(true);
         board.keep_own_yields(true);
-        self.advanced_production(board, pid, plan);
+        self.produce_through(board, pid, plan, target);
         // Later writers can edit a queue directly on this throwaway board.
         board.keep_own_yields(false);
         board.keep_rival_yields(false);
@@ -20637,9 +20716,9 @@ impl AdvancedAi {
                     })
                 };
         }
-        let can_embark = g.has_ability(pid, "mana") || g.tree_effect(pid, "land_unit_embark") > 0.0;
-        let can_cross_ocean =
-            g.has_ability(pid, "mana") || g.tree_effect(pid, "ocean_navigation") > 0.0;
+        let can_embark = g.settler_can_embark(pid);
+        let can_cross_ocean = (g.has_ability(pid, "mana") && !g.kupe_opens_on_land(pid))
+            || g.tree_effect(pid, "ocean_navigation") > 0.0;
         let ocean = crate::name!("ocean");
         let n_players = g.players.len();
         let mut owner_blocks_border = [false; 64];
@@ -20828,7 +20907,7 @@ impl AdvancedAi {
             })
         };
         choose_from(self.settle_sites(g, pid, origin, 11)).or_else(|| {
-            (g.has_ability(pid, "mana") || g.tree_effect(pid, "land_unit_embark") > 0.0)
+            g.settler_can_embark(pid)
                 .then(|| choose_from(self.settle_sites(g, pid, origin, g.map.width + g.map.height)))
                 .flatten()
         })
@@ -22269,7 +22348,7 @@ impl AdvancedAi {
                 && !water
                 && spec.is_melee_capable()
                 && !g.is_embarked(unit)
-                && crate::game::expected_damage(attacker, defender) >= f64::from(guard.hp)
+                && g.expected_damage(attacker, defender) >= f64::from(guard.hp)
             {
                 return true;
             }
@@ -24949,6 +25028,44 @@ mod native_settlement_pressure_forecast_tests {
                 .settle_site_frontier_loyalty_verdict(&game, 0, site)
                 .is_some());
         }
+    }
+
+    #[test]
+    fn faith_mobilization_never_blocks_tier3_govs_or_fires_without_chapel_or_religion() {
+        let mut game = Game::new_full(2, 24, 16, 79_099, 200, 0, false);
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &crate::game::Action::FoundCity { unit: settler })
+            .unwrap();
+        game.players[0].civics.extend([
+            crate::name!("divine_right"),
+            crate::name!("reformed_church"),
+        ]);
+        game.players[0].government = Some("monarchy".to_string());
+        game.players[0]
+            .past_governments
+            .insert("monarchy".to_string());
+        game.players[0].faith = 1_500.0;
+
+        // Without a religion or Grand Master's Chapel, stray Faith must not
+        // push a Conquest seat from Monarchy into Theocracy.
+        game.open_government(0);
+        super::AdvancedAi::new().strategic_government(&mut game, 0, super::GrandStrategy::Conquest);
+        assert_eq!(game.players[0].government.as_deref(), Some("monarchy"));
+
+        // Even with Grand Master's Chapel and abundant Faith, an 8-slot
+        // Tier-3 government outranks 6-slot Theocracy.
+        let home = game.player_city_ids(0)[0];
+        game.raise_test_chapel(home);
+        game.players[0]
+            .civics
+            .insert(crate::name!("totalitarianism"));
+        game.open_government(0);
+        super::AdvancedAi::new().strategic_government(&mut game, 0, super::GrandStrategy::Conquest);
+        assert_eq!(game.players[0].government.as_deref(), Some("fascism"));
     }
 }
 

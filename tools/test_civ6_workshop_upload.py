@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -165,15 +166,71 @@ class UploadTest(unittest.TestCase):
         self.assertFalse(up.receipt(new).exists())
         self.assertEqual(self.steam.sent, [])
 
+    def write_trial(self, new):
+        hashes = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in new["files"].items()}
+        digest = hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        def game(enabled):
+            return dict(tested=dict(package_sha256=digest), seats=[1], reported_applied=2,
+                        handoffs=dict(seats=[1], restored=1, yields=enabled))
+        data = dict(game(True), resume=game(False))
+        path = self.stage / "handoffs.json"
+        path.write_text(json.dumps(data))
+        return path, data
+
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
+    def test_only_live_handoffs_of_this_package_can_ship(self):
+        new = self.candidate()
+        self.with_browser(new)
+        self.refused("handoffs.json", up.upload, self.steam, new, live_copy=self.copy)
+        path, data = self.write_trial(new)
+        for changed in [None, {}, dict(data, tested={}), dict(data, resume=None),
+                        dict(data, seats=[2]), dict(data, resume=dict(data, resume=None)),
+                        dict(data, handoffs=dict(seats=[1], restored=0, yields=True))]:
+            path.write_text(json.dumps(changed))
+            self.refused("handoff", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertFalse(up.receipt(new).exists())
+        self.assertEqual(self.steam.sent, [])
+
+    def test_a_missing_panel_or_failed_handoff_cannot_ship(self) -> None:
+        new = self.candidate()
+        self.with_browser(new)
+        manifest = new["files"][rivals.MANIFEST].replace("<File>NotificationPanel_Civvis.lua</File>", "", 1)
+        with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
+            self.refused("registration", up.check_handoffs, new)
+        for outcome in [FileNotFoundError(), subprocess.TimeoutExpired("lua5.1", 30),
+                        subprocess.CalledProcessError(1, "lua5.1", stderr=b"leak"), SimpleNamespace(stdout=b"")]:
+            with mock.patch.object(up.subprocess, "run", side_effect=[outcome]) as run:
+                self.refused("handoff", up.upload, self.steam, new, live_copy=self.copy)
+                self.assertEqual(run.call_args.args[0][2:], ["--handoff", self.stage / "content"])
+        self.assertEqual(self.steam.sent, [])
+        self.assertFalse(up.receipt(new).exists())
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_packaged_layer_regression_is_detected(self) -> None:
+        new = self.candidate()
+        self.with_browser(new)
+        up.check_handoffs(new)
+        name = "CivvisSoloMark.lua"
+        body = new["files"][name].replace("Yield_Icons", "Wrong_Layer")
+        self.assertNotEqual(body, new["files"][name])
+        (self.stage / "content" / name).write_bytes(body.encode())
+        new["files"][name] = body
+        self.refused("handoff test failed", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertEqual(self.steam.sent, [])
+        self.assertFalse(up.receipt(new).exists())
+
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
     def test_a_tested_build_goes_up_once(self) -> None:
         new = self.candidate(rivals.build_id(self.build))
         self.with_browser(new)
+        path, _ = self.write_trial(new)
         result = up.upload(self.steam, new, live_copy=self.copy)
         self.assertEqual(self.steam.sent, [f"Version {self.number}. Better."])
         self.assertTrue(result["live"]["size_is_new"] and result["live"]["text_is_new"])
         kept = json.loads(up.receipt(new).read_text())
         self.assertEqual((kept["replaces"], kept["version"]), (rivals.build_id(self.old), self.number))
         self.assertIn("finished", kept)
+        self.assertEqual(kept["handoffs_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(kept["parity"], new["parity"])
 
         (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
@@ -181,9 +238,11 @@ class UploadTest(unittest.TestCase):
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(len(self.steam.sent), 1)
 
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
     def test_a_session_that_ends_without_an_answer_still_counts_as_sent(self) -> None:
         new = self.candidate()
         self.with_browser(new)
+        self.write_trial(new)
         with mock.patch.object(self.steam, "update", side_effect=up.Refused("no answer")):
             self.refused("no answer", up.upload, self.steam, new, live_copy=self.copy)
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)

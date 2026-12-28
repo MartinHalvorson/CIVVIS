@@ -277,11 +277,19 @@ impl Game {
     }
 
     pub(super) fn city_governor_active(&self, pid: usize, cid: u32) -> bool {
-        self.players[pid].governors.contains(&cid)
-            && self.players[pid]
-                .governor_roster
-                .values()
-                .any(|state| state.city == Some(cid) && self.turn >= state.disabled_until)
+        self.active_city_governor(pid, cid).is_some()
+    }
+
+    /// An assignment takes effect for loyalty immediately, even while the
+    /// governor is still moving. A governor disabled by a spy does not count.
+    pub(super) fn active_city_governor(&self, pid: usize, cid: u32) -> Option<Name> {
+        let player = &self.players[pid];
+        if !player.governors.contains(&cid) {
+            return None;
+        }
+        player.governor_roster.iter().find_map(|(&name, state)| {
+            (state.city == Some(cid) && self.turn >= state.disabled_until).then_some(name)
+        })
     }
 
     /// Non-stacking regional building yields and Amenities reaching a city.
@@ -661,7 +669,12 @@ impl Game {
         let holdings = self.holdings(pid);
         let mut kinds = holdings.luxuries();
         if self.grants_city_state_unique_bonus(pid, "Zanzibar") {
-            kinds.extend([names.cinnamon, names.cloves]);
+            kinds.insert(names.cinnamon);
+            if !self.base_ruleset.uses_bbg()
+                || self.players[pid].techs.contains(&crate::name!("banking"))
+            {
+                kinds.insert(names.cloves);
+            }
         }
         if self.grants_city_state_unique_bonus(pid, "Buenos Aires") {
             kinds.extend(holdings.bonus_resources());

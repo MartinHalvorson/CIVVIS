@@ -967,10 +967,10 @@ fn teams_and_climate_are_settings_of_the_world() {
     assert!(EMBEDDED_INDEX.contains("id=\"game-mod-settings\""));
     assert!(EMBEDDED_INDEX.contains("id=\"game-mod-summary\""));
     // The box and the ruleset select are one setting, stock unless asked for,
-    // and the league's button asks for it.
+    // and the league button selects the practice version with Expanded.
     assert!(EMBEDDED_INDEX.contains("<input type=\"checkbox\" id=\"bbgmod\"><span>"));
     assert!(EMBEDDED_INDEX.contains("event.target.checked ? \"bbg\" : \"civ6\""));
-    assert!(EMBEDDED_INDEX.contains("  baseruleset: \"bbg\",\n"));
+    assert!(EMBEDDED_INDEX.contains("  baseruleset: \"cpl_practice\",\n"));
     // A new world's costs are drawn from its own rules.
     assert!(EMBEDDED_INDEX.contains("if (next.base_ruleset !== state?.base_ruleset) await adoptWorldRules(next);\n    render(next);"));
     assert!(EMBEDDED_INDEX.contains("teamRuleFromArray(st.teams)"));
@@ -1090,11 +1090,19 @@ fn the_league_button_asks_for_the_leagues_own_lobby() {
         );
     }
     let maps = after(EMBEDDED_APP_SETUP_JS, "const LEAGUE_MAPS = [", "];");
-    for map in maps.split(", ").map(|map| map.trim_matches('"')) {
-        let shipped = crate::civ6::MAPS
-            .iter()
-            .any(|spec| spec.civvis == Some(map));
-        assert!(shipped && MapScript::from_id(map).is_some(), "{map}");
+    let ordered: Vec<_> = maps.split(", ").map(|map| map.trim_matches('"')).collect();
+    assert_eq!(ordered, crate::setup::PREMIER_MAPS);
+    for map in ordered {
+        // The three custom maps are from BBM. The other six also ship with Civ VI.
+        if !matches!(map, "rich_highlands" | "rich_riverlands" | "east_west") {
+            assert!(
+                crate::civ6::MAPS
+                    .iter()
+                    .any(|spec| spec.civvis == Some(map)),
+                "{map}"
+            );
+        }
+        assert!(MapScript::from_id(map).is_some(), "{map}");
         assert!(
             EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
             "{map}"

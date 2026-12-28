@@ -1201,8 +1201,8 @@ impl AdvancedAi {
             };
             // As for founding for shelter, use an upper estimate for a
             // visible attack. A unit capable of either gets one blow, not two.
-            pressure += (crate::ai::COMBAT_ROLL_MAX
-                * crate::game::expected_damage(melee_power.max(volley), defense))
+            pressure += (g.combat_roll_max()
+                * g.expected_city_damage(melee_power.max(volley), defense))
             .min(100.0);
         }
         if !taker_at_the_gate || (walled && !siege_in_range) || pressure < f64::from(city.hp) {

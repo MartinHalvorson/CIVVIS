@@ -28,6 +28,13 @@ end
 local function record(...)
     if options.record then orders[#orders+1] = table.concat({"turn", turn, "rival", tostring(playing), ...}, " ") end
 end
+-- A peer may choose the same strategy today but store a different one for
+-- the next turn. Include the target and value type, even on a repeated write.
+local function saving(scope, id, key, value)
+    if not options.peerCheck then return end
+    local text = type(value) == "number" and string.format("%.17g", value) or tostring(value)
+    record("property", scope, tostring(id), #key, key, type(value), text)
+end
 local function count(what, which)
     counts[what] = (counts[what] or 0) + 1
     record(what, tostring(which))
@@ -218,6 +225,7 @@ Unit.HasMovedIntoZOC = constant(false)
 function Unit:GetProperty(key) if self.kept[key] ~= nil then return self.kept[key] end end
 function Unit:SetProperty(key, value)
     assert(playing == self.owner and (type(value) == "string" or type(value) == "number"), "a unit's property of the wrong kind: " .. key)
+    saving("unit", self.id, key, value)
     self.kept[key] = value
 end
 local wild, envoys = {}, {[9] = {}, [10] = {}}
@@ -383,6 +391,7 @@ local function newPlayer(id, seat)
     end
     function me:SetProperty(key, value)
         assert((seat or playing == id) and (type(value) == "string" or type(value) == "number"), "a property of the wrong kind: " .. key)
+        saving("player", id, key, value)
         self.kept[key] = value
         if key:find("Memory") then self.memory = value end
     end
@@ -894,8 +903,11 @@ local game = setmetatable({
                 or key == "GAME_MODE" and gameModes[options.table]
                 or options.modes[key] or 0
         end},
-    Game = {GetCurrentGameTurn = function() return turn end, GetLocalPlayer = constant(0),
-        SetProperty = function(_, k, v) gameProperties[k] = v end,
+    Game = {GetCurrentGameTurn = function() return turn end, GetLocalPlayer = constant(options.peer and -1 or 0),
+        SetProperty = function(_, k, v)
+            saving("game", 0, k, v)
+            gameProperties[k] = v
+        end,
         GetProperty = function(_, k) return gameProperties[k] end, IsAllowStrategicCommands = constant(true),
         IsVictoryEnabled = function(name)
             assert(type(name) == "string", "a victory by its name")
@@ -1107,6 +1119,19 @@ local function start(scripts)
     for _, name in ipairs({"CivvisRivalsActive", "CivvisElsewhere", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
         local context, before = setmetatable({}, {__index = game}), {}
+        -- Change only the mod's traversal. The stand-in must deal the same
+        -- board to both Lua states, including when loading a saved game.
+        if options.peer then
+            context.pairs = function(t)
+                local keys = {}
+                for k in pairs(t) do keys[#keys+1] = k end
+                local i = #keys+1
+                return function()
+                    i = i-1
+                    if i > 0 then return keys[i], t[keys[i]] end
+                end, t, nil
+            end
+        end
         for key, value in pairs(shared) do before[key] = value end
         if name == "CivvisReport" then
             context.Events = uiEvents

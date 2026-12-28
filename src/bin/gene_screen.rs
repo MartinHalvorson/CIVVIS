@@ -162,7 +162,7 @@ mod room;
 mod seat_fit;
 #[path = "gene_screen/settler_fates.rs"]
 mod settler_fates;
-#[path = "gene_screen/sha256.rs"]
+#[path = "../sha256.rs"]
 mod sha256;
 #[path = "gene_screen/starting_land.rs"]
 mod starting_land;
@@ -203,6 +203,17 @@ static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new()
 /// chairs and field seats keep every one. Without the flag nothing changes.
 static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
+/// `--seat-genes TAG,...`: genes the measured seats play over their genome, and
+/// the rival chairs do not. `--live-genome` cannot ask that: a `random` chair
+/// plays the measured seats' own list, so both sides get what it adds.
+static SEAT_GENES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+fn give_genes(tags: &[String], ai: &mut AdvancedAi) {
+    for gene in tags.iter().filter_map(|tag| civvis::ai::gene(tag)) {
+        (gene.enable)(ai);
+    }
+}
+
 /// ⭐ `--no-host-join` (2026-12-15): the probe escape from the live host's
 /// World Congress join (`Game::congress_host_joiners`). Without the flag the
 /// measured seats of a game with rival chairs join as [`host_joiners`] says;
@@ -227,6 +238,14 @@ static MEASURED_PACTS_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 /// probe that stands for a table below Deity. Without the flag it is
 /// [`SCREEN_BARBARIAN_DIFFICULTY`]. See [`barbarian_rung`].
 static BARBARIAN_RUNG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// `--base-ruleset ID`: play under another base ruleset (e.g. `bbg` for CPL
+/// Better Balanced Game probes). Defaults to `BaseRuleset::Civ6`.
+static BASE_RULESET: std::sync::OnceLock<civvis::setup::BaseRuleset> = std::sync::OnceLock::new();
+
+/// `--no-barbarians`: disable barbarians (`GameOptions::barbarians = false`),
+/// matching CPL FFA (`GAME_NO_BARBARIANS`).
+static NO_BARBARIANS: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
 /// The seats whose World Congress ballots move onto the side the other cast
 /// votes carry, as the live host moves ours: the measured seats of a table
@@ -353,7 +372,14 @@ fn barbarian_rung() -> &'static str {
 }
 
 fn tournament_options(options: GameOptions) -> GameOptions {
-    with_barbarians(options, barbarian_rung())
+    let mut options = with_barbarians(options, barbarian_rung());
+    if let Some(&ruleset) = BASE_RULESET.get() {
+        options.base_ruleset = ruleset;
+    }
+    if NO_BARBARIANS.get().is_some() {
+        options.barbarians = false;
+    }
+    options
 }
 
 fn with_barbarians(mut options: GameOptions, rung: &str) -> GameOptions {
@@ -2897,6 +2923,10 @@ struct Header {
     /// Absent and unwritten in every ordinary screen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     deployment_genome: bool,
+    /// What `--seat-genes` gave the measured seats over that genome: the rows'
+    /// `genome` does not say it. See [`SEAT_GENES`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    seat_genes: Vec<String>,
     /// ⭐ The gene FAMILIES: every versioned gene with its versions, in
     /// version order, base first (`war-economy`, `war-economy-2`, …). A seat
     /// plays at most one version of a family, so the screen can say whether
@@ -8831,6 +8861,7 @@ mod tests {
             p_on: 0.5,
             p_default_on: 0.75,
             deployment_genome: false,
+            seat_genes: Vec::new(),
             families: Vec::new(),
             build: Build::default(),
             batch: Batch::default(),

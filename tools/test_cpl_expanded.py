@@ -20,10 +20,10 @@ def read(folder: Path, name: str) -> dict:
 def resolved_resources(db: sqlite3.Connection) -> dict:
     """Only the six additional luxury items. No graphics, text or private game state."""
     result = {}
-    for key, frequency, amenities in db.execute("""
-            SELECT ResourceType, Frequency, Happiness FROM Resources
+    for key, frequency, sea, beside_land, amenities in db.execute("""
+            SELECT ResourceType, Frequency, SeaFrequency, AdjacentToLand, Happiness FROM Resources
             WHERE (ResourceType GLOB 'RESOURCE_P0K_*' OR ResourceType='RESOURCE_CVS_POMEGRANATES')
-                AND ResourceClassType='RESOURCECLASS_LUXURY' AND SeaFrequency=0
+                AND ResourceClassType='RESOURCECLASS_LUXURY'
         """):
         if amenities != 4:
             raise ValueError(f"{key} does not use the four-amenity luxury rule")
@@ -37,13 +37,20 @@ def resolved_resources(db: sqlite3.Connection) -> dict:
         hills = [name.removesuffix("_hills") for name in ground if name.endswith("_hills")]
         features = [name.removeprefix("FEATURE_").lower() for name, in records(
             "SELECT FeatureType FROM Resource_ValidFeatures")]
-        (improvement,), = records("SELECT ImprovementType FROM Improvement_ValidResources")
+        jobs = [job for job, in records("SELECT ImprovementType FROM Improvement_ValidResources")]
+        if key == "RESOURCE_P0K_PENGUINS":
+            if jobs != ["IMPROVEMENT_CAMP", "IMPROVEMENT_FISHING_BOATS"] or (sea, beside_land) != (1, 1):
+                raise ValueError("expected both land and coastal Penguins")
+        elif len(jobs) != 1 or sea or beside_land:
+            raise ValueError(f"unexpected placement for {key}")
         row = {
             "class": "luxury", "frequency": frequency, "terrain": flat,
-            "improvement": improvement.removeprefix("IMPROVEMENT_").lower(),
+            "improvement": jobs[0].removeprefix("IMPROVEMENT_").lower(),
             "yields": {kind.removeprefix("YIELD_").lower(): value for kind, value in records(
                 "SELECT YieldType, YieldChange FROM Resource_YieldChanges")},
         }
+        if sea:
+            row["sea_frequency"] = sea
         if hills != flat:
             row["hill_terrain"] = hills
         if features:
@@ -56,17 +63,20 @@ def resolved_resources(db: sqlite3.Connection) -> dict:
 class Expanded(unittest.TestCase):
     def test_only_the_six_expanded_luxuries_and_their_improvements_are_added(self):
         added = read(MOD, "resources")
+        self.assertEqual(added["p0k_papyrus"]["yields"], {"science": 1, "production": 1})
         self.assertEqual(set(added), {"p0k_plums", "p0k_penguins", "p0k_maple", "p0k_papyrus", "p0k_opal",
                                       "cvs_pomegranates"})
         self.assertTrue(set(added).isdisjoint(read(ROOT / "data", "resources")))
         self.assertTrue(set(added).isdisjoint(read(ROOT / "mods/better-balanced-game", "resources")))
         base = read(ROOT / "data", "improvements")
         bbg = read(ROOT / "mods/better-balanced-game", "improvements")
-        associations = read(MOD, "improvements")
-        self.assertEqual(set(associations), {spec["improvement"] for spec in added.values()})
+        associations = {key: row for key, row in read(MOD, "improvements").items() if "resources" in row}
+        self.assertEqual(set(associations), {spec["improvement"] for spec in added.values()} | {"fishing_boats"})
         for name, spec in associations.items():
             existing = bbg.get(name, {}).get("resources", base[name]["resources"])
             extra = sorted(key for key, row in added.items() if row["improvement"] == name)
+            if name == "fishing_boats":
+                extra.append("p0k_penguins")
             self.assertEqual(spec, {"resources": existing + extra})
 
     @unittest.skipUnless(DATABASE, "needs a CPL lab game's DebugGameplay.sqlite")

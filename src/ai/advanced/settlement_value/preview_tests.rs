@@ -1,5 +1,5 @@
 //! The throwaway live queue forecast ranks the same sites as an uncached
-//! query. Its atlas belongs only to that forecast, even after EndTurn.
+//! query. Other queries stay uncached after EndTurn.
 use super::*;
 
 fn board() -> Game {
@@ -59,4 +59,59 @@ fn frozen_seat_keeps_its_uncached_view_of_rival_cities() {
     let preview = seat.clone_for_production_preview();
     assert_eq!(ranking(&preview, &g), ranking(&seat, &g));
     assert!(preview.settlement_atlas.borrow().turn.is_none());
+}
+
+#[test]
+fn queue_previews_recheck_only_static_sites_and_return_them_inactive() {
+    let mut g = board();
+    let seat = AdvancedAi::new();
+    let first = ranking(&seat, &g);
+    let forecast = |board: &Game, expected: &[(Pos, u64)]| {
+        let mut preview = seat.clone_for_production_preview();
+        seat.with_forecast_sites(&mut preview, |reader| {
+            assert!(reader.battlefront_frame.is_none());
+            assert!(reader.settlement_atlas_active());
+            assert_eq!(ranking(reader, board), expected);
+        });
+        assert!(!seat.settlement_atlas_active());
+        assert!(seat.settlement_atlas.borrow().turn.is_none());
+        assert!(preview.settlement_atlas.borrow().turn.is_none());
+    };
+
+    forecast(&g, &first);
+    assert!(!seat.settlement_atlas.borrow().values.is_empty());
+    // The ordinary clone gets no sites. The next private forecast can
+    // actually use the first one's scores. Recompute every reuse to check.
+    assert!(seat.clone().settlement_atlas.borrow().values.is_empty());
+    let original = SETTLEMENT_ATLAS_TEST.replace(SettlementAtlasTest {
+        audit: true,
+        ..Default::default()
+    });
+    forecast(&g, &first);
+    let checked = SETTLEMENT_ATLAS_TEST.replace(original);
+    assert!(checked.audited > 0);
+
+    for &(pos, _) in first.iter().take(5) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.hills = !tile.hills;
+        tile.feature = None;
+        tile.terrain = crate::name!("grassland");
+    }
+    g.players[0].gold += 500.0;
+    g.players[0].explored.insert((19, 10));
+    let changed = ranking(&seat, &g);
+    assert_ne!(changed, first);
+    forecast(&g, &changed);
+}
+
+#[test]
+fn a_frozen_forecast_never_borrows_an_observing_seats_sites() {
+    let g = board();
+    let seat = AdvancedAi::legacy();
+    let mut preview = seat.clone_for_production_preview();
+    seat.with_forecast_sites(&mut preview, |reader| {
+        assert!(!reader.settlement_atlas_active());
+        assert_eq!(ranking(reader, &g), ranking(&seat, &g));
+    });
+    assert!(seat.settlement_atlas.borrow().values.is_empty());
 }

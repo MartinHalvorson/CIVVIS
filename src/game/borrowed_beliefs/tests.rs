@@ -139,3 +139,88 @@ fn a_soldier_is_asked_when_made_and_when_the_belief_comes() {
     g.relocate(soldier, g.nbrs(EGYPT)[0]);
     assert_eq!(bonus(&g, soldier), 10.0);
 }
+
+#[test]
+fn league_mvemba_is_paid_for_the_entire_city_only_while_it_follows_a_faith() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        for leader in [None, Some("LEADER_MVEMBA"), Some("LEADER_NZINGA_MBANDE")] {
+            let (mut g, [kongo, ..]) = board(leader);
+            g.base_ruleset = rules;
+            g.rules = crate::rules::Rules::base(rules);
+            let c = g.cities.get_mut(&kongo).unwrap();
+            c.buildings.clear();
+            c.districts.clear();
+            c.pop = 5;
+            c.atheist_pressure = 4_000.0;
+            g.board_written();
+            let expected = if rules.uses_bbg() && leader != Some("LEADER_NZINGA_MBANDE") {
+                // This bare city lacks amenities. City percentages apply to the grant.
+                5.0 * g.amenity_yield_mult(&g.cities[&kongo])
+            } else {
+                0.0
+            };
+            let bare = g.city_yields(kongo);
+            for faith in ["Taoism", "Hinduism"] {
+                follow(&mut g, kongo, faith);
+                g.cities
+                    .get_mut(&kongo)
+                    .unwrap()
+                    .pressure
+                    .insert(faith.into(), 6_000.0);
+                assert_eq!(g.religious_followers_in_city(&g.cities[&kongo], faith), 3.0);
+                g.board_written();
+                let income = g.city_yields(kongo);
+                assert!(
+                    (income.gold - bare.gold - expected).abs() < 1e-8,
+                    "{rules:?} {leader:?} {faith} {bare:?} -> {income:?}, expected +{expected}"
+                );
+                assert!((income.culture - bare.culture - 0.2 * expected).abs() < 1e-8);
+                g.cities
+                    .get_mut(&kongo)
+                    .unwrap()
+                    .pressure
+                    .insert(faith.into(), 1_000.0);
+                g.board_written();
+                assert_eq!(g.city_yields(kongo), bare);
+            }
+        }
+    }
+}
+
+#[test]
+fn league_mvemba_no_longer_shares_founder_enhancer_or_combat_beliefs() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        for belief in ["pilgrimage", "holy_order", "just_war"] {
+            let (mut g, [kongo, egypt, _]) = board(None);
+            g.base_ruleset = rules;
+            g.rules = crate::rules::Rules::base(rules);
+            follow(&mut g, kongo, "Taoism");
+            let before = g.spawn_unit("warrior", 0, g.nbrs(KONGO)[0]);
+            evangelize(&mut g, 1, egypt, belief);
+            let after = g.spawn_unit("warrior", 0, g.nbrs(KONGO)[1]);
+            assert!(g.players[0].borrowed_beliefs.is_empty());
+            assert!(g.units[&before].shared_beliefs.is_empty());
+            assert!(g.units[&after].shared_beliefs.is_empty());
+
+            // Older league saves may still contain copies from an earlier turn.
+            g.players[0].borrowed_beliefs.push(Name::new(belief));
+            g.units
+                .get_mut(&before)
+                .unwrap()
+                .shared_beliefs
+                .push(Name::new(belief));
+            assert_eq!(g.religion_that_pays(0), None);
+            assert_eq!(g.religion_fought_for(&g.units[&before]), None);
+            assert_eq!(
+                g.own_religion_effect(0, crate::name!("religious_unit_faith_discount_pct")),
+                0.0
+            );
+        }
+    }
+}

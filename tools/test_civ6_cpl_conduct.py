@@ -28,6 +28,8 @@ class ReviewTests(unittest.TestCase):
                    "5, 3, Found Religion, RELIGION_A\n5, 0, Found Pantheon, BELIEF_A\n")
         self.write("DiplomacyDeals.log", "Turn 5, Enacting Deal id 3 for player 1 and 0\n"
                    ", Enacting Deal Item ID 2, from player 1, to player 0, type Gold, duration 30\n")
+        self.write("Governors.csv", "Turn, EventType, GovernorName, Owner, City\n")
+        self.write("Game_TradeManager.csv", "Turn, Event, Origin City, Destination City\n")
         self.observe({})
 
     def observe(self, changes):
@@ -46,6 +48,17 @@ class ReviewTests(unittest.TestCase):
 
     def report(self):
         return conduct.Review(self.path).run()
+
+    def test_rechecking_an_archived_game_preserves_the_restrictions(self):
+        self.game["requested"] = {"ImmediateGold": True}
+        self.write("match.json", json.dumps(self.game))
+        self.assertIn("recurring gold exchanged under the immediate-only policy", self.report()["review"])
+        self.assertIn("invalid turn archive", self.report()["incomplete"])
+        self.assertEqual(conduct.summarize(self.path, self.game)["review"], self.report()["review"])
+        self.game["requested"]["ImmediateGold"] = False
+        self.write("match.json", json.dumps(self.game))
+        self.assertEqual(self.report()["review"], [])
+        self.assertIn("invalid turn archive", self.report()["incomplete"])
 
     def test_clean_observations_coexist_with_scored_congress_and_lawful_gold(self):
         result = self.report()
@@ -123,6 +136,26 @@ class ReviewTests(unittest.TestCase):
             for kind in ("Great Work", "Cities"):
                 self.add("DiplomacyDeals.log", f", Enacting Deal Item ID 3, from player 2, to player 5, type {kind}, x")
         self.assertEqual(len(self.report()["review"]), 3)
+
+    def test_capture_terms_and_spies_can_have_localized_names(self):
+        self.add("DiplomacyDeals.log", "Turn 109, Enacting Deal id 1148 for player 4 and 6")
+        for kind, value in (("Peace", ""), ("LOC_CITY_NAME_SHEN_DU Ceded", "CITY"),
+                            ("LOC_TEST", "CAPTIVE"), ("UNIT_SPY", ""), ("Gold", "YIELD_GOLD")):
+            self.add("DiplomacyDeals.log", ", Enacting Deal Item ID 4, from player 4, to player 6, "
+                     f"type {kind}, subType 1 (), value type {value}, amount 0, duration 0")
+        flags = self.report()["review"]
+        self.assertEqual(flags, ["turn 109 check city cession between seats 4 and 6",
+                                 "turn 109 spy transfer between seats 4 and 6"])
+
+    def test_second_religion_by_same_seat_and_removed_icons_require_review(self):
+        self.add("Game_Religion.csv", "4, 1, Found Religion, RELIGION_A")
+        self.add("Game_Religion.csv", "5, 1, Found Religion, RELIGION_B")
+        self.observed["religion_icons"] = "1"
+        self.write("match.json", json.dumps(self.game))
+        report = self.report()
+        self.assertIn("religion coverage", report["incomplete"])
+        self.assertIn("religion icons", report["unverified"])
+        self.assertIn("turn 5 seat 1 founded a second religion", report["review"])
 
     def test_wrong_lobby_blocks_audit(self):
         self.observed["team.1"] = "0"

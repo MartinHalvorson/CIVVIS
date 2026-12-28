@@ -211,7 +211,7 @@ use std::sync::Arc;
 use super::close_as_a_body::{BODY_PACE_SLACK, CONTACT_RANGE};
 use super::last_orders::OrderStep;
 use super::{AdvancedAi, AppliedAttack, ForceGroup, ForcePosture, ForceRole, StrategicPlan};
-use crate::game::{effective_strength, expected_damage, Action, Game};
+use crate::game::{effective_strength, Action, Game};
 use crate::think;
 use crate::Pos;
 
@@ -1028,10 +1028,10 @@ pub(super) enum BlowPair {
 
 impl BlowPair {
     /// The blow at the centre of its roll: what the field reads.
-    pub(super) fn expected(self) -> f64 {
+    pub(super) fn expected(self, g: &Game) -> f64 {
         match self {
             BlowPair::Hazard(damage) => damage,
-            BlowPair::Strike { att, def } => expected_damage(att, def),
+            BlowPair::Strike { att, def } => g.expected_damage(att, def),
         }
     }
 }
@@ -1595,7 +1595,7 @@ impl DangerField {
             Arc::new(
                 scratch
                     .iter()
-                    .map(|(source, pair)| (*source, pair.expected()))
+                    .map(|(source, pair)| (*source, pair.expected(&self.probe)))
                     .collect(),
             )
         };
@@ -1858,7 +1858,7 @@ impl DangerField {
             .iter()
             .map(|(source, blow)| {
                 if source.is_some() {
-                    upper_roll_damage(*blow)
+                    upper_roll_damage(&self.probe, *blow)
                 } else {
                     *blow
                 }
@@ -1871,7 +1871,7 @@ impl DangerField {
         let alive = blows
             .iter()
             .filter(|(source, _)| source.is_none_or(|id| !dead.contains(&id)))
-            .map(|(source, blow)| (*source, upper_roll_damage(*blow)));
+            .map(|(source, blow)| (*source, upper_roll_damage(&self.probe, *blow)));
         if self.shares.is_empty() {
             return alive.map(|(_, blow)| blow).sum();
         }
@@ -1992,17 +1992,17 @@ struct Candidate {
 impl Candidate {
     /// The damage this blow deals against a defender at `def`: the host's
     /// reading when it has one, the centre roll otherwise.
-    fn damage_on(&self, def: f64) -> f64 {
+    fn damage_on(&self, g: &Game, def: f64) -> f64 {
         self.host.map_or_else(
-            || expected_damage(self.att, def),
+            || g.expected_damage(self.att, def),
             |(to_defender, _)| to_defender,
         )
     }
 
     /// The damage a melee blow takes back from a defender at `def`.
-    fn return_on(&self, def: f64) -> f64 {
+    fn return_on(&self, g: &Game, def: f64) -> f64 {
         self.host.map_or_else(
-            || expected_damage(def, self.att),
+            || g.expected_damage(def, self.att),
             |(_, to_attacker)| to_attacker,
         )
     }
@@ -2136,7 +2136,7 @@ impl BeamState {
         }
         let remaining = (f64::from(target.hp) - self.dealt[candidate.target]).max(1.0);
         let def = effective_strength(candidate.def_base, remaining.round() as i32);
-        let damage = candidate.damage_on(def);
+        let damage = candidate.damage_on(&field.probe, def);
         let dealt = self.dealt[candidate.target] + damage;
         let kill = dealt >= f64::from(target.hp) * KILL_MARGIN;
         let gain = if kill {
@@ -2157,9 +2157,9 @@ impl BeamState {
         let mut returned = 0.0;
         let mut dies = false;
         if !candidate.ranged {
-            returned = candidate.return_on(def);
+            returned = candidate.return_on(&field.probe, def);
             if survival_after_sequence {
-                returned = upper_roll_damage(returned);
+                returned = upper_roll_damage(&field.probe, returned);
             }
             if returned >= f64::from(shooter.hp) {
                 // The host's word that the attacker dies is a veto, whatever
@@ -2436,13 +2436,13 @@ fn doomed_shooters(
             let back = if candidate.ranged {
                 0.0
             } else {
-                upper_roll_damage(candidate.return_on(def))
+                upper_roll_damage(&field.probe, candidate.return_on(&field.probe, def))
             };
             let hp = f64::from(shooter.hp) - back;
             if hp <= 0.0 {
                 continue;
             }
-            let kill = candidate.damage_on(def) >= f64::from(target.hp) * KILL_MARGIN;
+            let kill = candidate.damage_on(&field.probe, def) >= f64::from(target.hp) * KILL_MARGIN;
             let end = if kill && !candidate.ranged {
                 target.pos
             } else {
@@ -2464,8 +2464,8 @@ fn doomed_shooters(
     doomed
 }
 
-fn upper_roll_damage(mean: f64) -> f64 {
-    (mean * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0)
+fn upper_roll_damage(g: &Game, mean: f64) -> f64 {
+    (mean * g.combat_roll_max()).ceil().min(100.0)
 }
 
 pub(super) fn melee_health_floor(g: &Game, pid: usize, action: &Action) -> Option<(u32, i32)> {
@@ -2482,7 +2482,7 @@ pub(super) fn melee_health_floor(g: &Game, pid: usize, action: &Action) -> Optio
                 && g.rules.units[defender.kind].class == "military")
                 .then(|| g.melee_exchange_strengths(*unit, *enemy))
                 .flatten()
-                .map(|(att, def)| upper_roll_damage(expected_damage(def, att)) as i32)
+                .map(|(att, def)| upper_roll_damage(g, g.expected_damage(def, att)) as i32)
         })
         .max()
         .map(|damage| (*unit, attacker.hp - damage))
@@ -2949,6 +2949,7 @@ impl AdvancedAi {
     /// them), that the host has not priced yet.
     fn wanted_previews_of(
         &self,
+        g: &Game,
         shooters: &[Shooter],
         targets: &[Target],
         candidates: &[Candidate],
@@ -2963,7 +2964,8 @@ impl AdvancedAi {
             })
             .map(|candidate| {
                 let target = &targets[candidate.target];
-                let damage = candidate.damage_on(effective_strength(candidate.def_base, target.hp));
+                let damage =
+                    candidate.damage_on(g, effective_strength(candidate.def_base, target.hp));
                 (
                     damage,
                     shooters[candidate.shooter].uid,
@@ -3009,7 +3011,7 @@ impl AdvancedAi {
             BTreeSet::new()
         };
         armed.retain(|uid| !doomed.contains(uid));
-        let wanted = self.wanted_previews_of(&shooters, &targets, &candidates);
+        let wanted = self.wanted_previews_of(g, &shooters, &targets, &candidates);
         // Rotation runs after the selected blows have been applied. A veto
         // must therefore reach the search itself, before a profitable trade
         // can spend a unit whose every strike was judged unsurvivable.
@@ -3035,7 +3037,7 @@ impl AdvancedAi {
             let target = &targets[candidate.target];
             let remaining = (f64::from(target.hp) - dealt[candidate.target]).max(1.0);
             let def = effective_strength(candidate.def_base, remaining.round() as i32);
-            let expected = candidate.damage_on(def);
+            let expected = candidate.damage_on(g, def);
             dealt[candidate.target] += expected;
             blows.push(Blow {
                 unit: shooters[candidate.shooter].uid,
@@ -3402,8 +3404,8 @@ impl AdvancedAi {
                     .drain(..)
                     .map(|candidate| {
                         let danger = field.danger(candidate.from, uid);
-                        let damage =
-                            candidate.damage_on(effective_strength(candidate.def_base, target.hp));
+                        let damage = candidate
+                            .damage_on(g, effective_strength(candidate.def_base, target.hp));
                         let cover = -(g.tile_defense_bonus(candidate.from) * 10.0).round() as i64;
                         (
                             candidate.from != unit.pos,
@@ -3471,10 +3473,10 @@ impl AdvancedAi {
         let mut heaviest = vec![0.0_f64; shooters.len()];
         for candidate in &candidates {
             if target_order.contains(&candidate.target) {
-                let dmg = candidate.damage_on(effective_strength(
-                    candidate.def_base,
-                    targets[candidate.target].hp,
-                ));
+                let dmg = candidate.damage_on(
+                    g,
+                    effective_strength(candidate.def_base, targets[candidate.target].hp),
+                );
                 if dmg > heaviest[candidate.shooter] {
                     heaviest[candidate.shooter] = dmg;
                 }
@@ -3695,7 +3697,7 @@ impl AdvancedAi {
                 && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
                 && g.units.get(&blow.defender).is_some_and(|enemy| {
                     Some(enemy.owner) == g.barb_pid
-                        && blow.expected * crate::ai::COMBAT_ROLL_MAX < f64::from(enemy.hp)
+                        && blow.expected * g.combat_roll_max() < f64::from(enemy.hp)
                 })
                 && blows.iter().filter(|b| b.target == blow.target).count() == 1
                 && self.charting_ship_sails_past_the_skirmish(g, pid, blow.unit)
@@ -4062,7 +4064,8 @@ impl AdvancedAi {
             // and sallies before Invest).
             let siege_holds = self.active_siege_member(g, pid, uid)
                 || (self.staging_siege_member(g, pid, uid) && (!self.shared_danger || spec.siege));
-            let lethal_shared = self.shared_danger && upper_roll_damage(here) >= f64::from(unit.hp);
+            let lethal_shared =
+                self.shared_danger && upper_roll_damage(g, here) >= f64::from(unit.hp);
             if !wounded && !lethal_shared && siege_holds {
                 continue;
             }

@@ -129,12 +129,35 @@ pub(super) fn set_process_switches(args: &[String]) {
         }
         let _ = BARBARIAN_RUNG.set(rung);
     }
+    if present(args, "--no-barbarians") {
+        let _ = NO_BARBARIANS.set(());
+    }
+    if let Some(id) = text(args, "--base-ruleset") {
+        let ruleset = civvis::setup::BaseRuleset::from_id(&id).unwrap_or_else(|| {
+            refuse(format!(
+                "unknown --base-ruleset {id:?}; use civ6|bbg|rise_and_fall|standard|cpl_practice"
+            ))
+        });
+        let _ = BASE_RULESET.set(ruleset);
+    }
     // See `VIEW_YIELDS`. The audit wins when both are given: it is the one
     // that can fail.
     if present(args, "--audit-kept-yields") {
         let _ = VIEW_YIELDS.set(ViewYields::Audited);
     } else if present(args, "--no-kept-yields") {
         let _ = VIEW_YIELDS.set(ViewYields::Derived);
+    }
+    // See `SEAT_GENES`.
+    if let Some(tags) = text(args, "--seat-genes") {
+        let tags: Vec<String> = tags.split(',').map(str::to_string).collect();
+        if let Some(tag) = tags.iter().find(|tag| civvis::ai::gene(tag).is_none()) {
+            refuse(format!("--seat-genes: no gene is called {tag:?}"));
+        }
+        if !present(args, "--deployment-genome") {
+            // A row's `genome` is what the ledger reads, and it would not say it.
+            refuse("--seat-genes goes with --deployment-genome: a screen draws its genes");
+        }
+        let _ = SEAT_GENES.set(tags);
     }
     // See `HOST_ONLY_KEEP`.
     if let Some(p) = text(args, "--host-only-p") {

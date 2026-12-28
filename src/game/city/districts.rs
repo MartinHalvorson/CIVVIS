@@ -28,7 +28,10 @@ impl Game {
             .filter(|(district, position)| {
                 self.district_is_active(city, district, **position) && {
                     let family = self.district_family(**district);
-                    family != preserve && family != aqueduct && family != canal && family != dam
+                    (family != preserve || self.base_ruleset.uses_bbg())
+                        && family != aqueduct
+                        && family != canal
+                        && family != dam
                 }
             })
             .count()
@@ -43,14 +46,7 @@ impl Game {
     ) -> f64 {
         let city = &self.cities[&cid];
         let mut strength = self.militia_or_garrison_strength(city, pos);
-        if wall_hp > 0 && !city.buildings.is_empty() {
-            strength += 3.0
-                * city
-                    .buildings
-                    .iter()
-                    .filter(|building| self.rules.is_wall(**building))
-                    .count() as f64;
-        }
+        strength += self.standing_wall_strength(city, wall_hp);
         strength += 2.0 * self.city_defense_district_count(city) as f64;
         strength += self.tile_defense_bonus(pos);
         if self.city_has_palace(city) {
@@ -590,7 +586,29 @@ impl Game {
             None => nan_madol() && by_the_sea(look()),
         };
         if pays && !city.sunk_land.is_inland_to_nan_madol(plot.pos) {
-            ys.culture += 2.0;
+            // BBG excludes specific families, including their replacements.
+            // This differs from checking whether the district costs population.
+            if !self.base_ruleset.uses_bbg() {
+                ys.culture += 2.0;
+            } else if !matches!(
+                self.rules.district_family_of(dname).as_str(),
+                "aqueduct"
+                    | "canal"
+                    | "city_center"
+                    | "dam"
+                    | "neighborhood"
+                    | "spaceport"
+                    | "wonder"
+            ) {
+                ys.culture += if self.players[city.owner]
+                    .civics
+                    .contains(&crate::name!("exploration"))
+                {
+                    2.0
+                } else {
+                    1.0
+                };
+            }
         }
         ys
     }

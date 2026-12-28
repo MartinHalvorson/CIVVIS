@@ -218,6 +218,13 @@ class RivalsBuild(unittest.TestCase):
                   AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
             """)), [("CivvisLiveRules", "CIVVIS competition tactics", "bool", 1)])
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_LAST_SEEN' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+                  AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+            """)), [("CivvisLastSeen", "CIVVIS last sightings", "bool", 0)])
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters

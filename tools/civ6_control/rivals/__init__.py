@@ -227,7 +227,7 @@ def files(pages: dict[str, str] | None = None) -> dict[str, str]:
     # Only stamp the subscriber build. Benchmark identities depend on content alone.
     payload = {**own_ai(version_date() if pages is not None else ""), **extra, **seats}
     listed = "".join(f"    <File>{name}</File>\n" for name in (*extra, *seats))
-    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions()
+    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions(embedded=pages is not None)
     if pages is not None:
         if "CivvisPlanner.lua" not in pages or payload.keys() & pages.keys():
             raise ValueError("missing or conflicting Workshop planner")
@@ -252,7 +252,9 @@ def files(pages: dict[str, str] | None = None) -> dict[str, str]:
 #: Every name the item puts where another mod could see it: database rows,
 #: game events, saved properties, `ExposedMembers` keys and file names. The
 #: setup values stay shared, so one lineup setting reaches both builds.
-_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b|SHOW_STRATEGIES\b)"), "CIVTRY_"),
+#: The private league host owns the read-only CPL_UNASSISTED parameter.
+#: It writes one marker for everyone, independent of the rival build.
+_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b|SHOW_STRATEGIES\b|CPL_UNASSISTED\b)"), "CIVTRY_"),
                 # A trial has no engine seats. Keep the app's seat data private.
                 (re.compile(r"\bCivvisSoloSeats\b"), "CivvisTrialEngineSeats"),
                 (re.compile(r"\bCivvisSoloPlans\b"), "CivvisTrialEnginePlans"),

@@ -321,7 +321,12 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     {
         match mirrored_city_state_name(game, minor) {
             Some(name) => game.players[seat].civ = name,
-            None if !minor.civ.is_empty() => unmapped.push(minor.civ.clone()),
+            // Another mod's city-state keeps the host's name too: the roster's default
+            // would lend it a type and a Suzerain bonus that are not its own.
+            None if !minor.civ.is_empty() => {
+                unmapped.push(minor.civ.clone());
+                game.players[seat].civ = minor.civ.clone();
+            }
             None => {}
         }
     }
