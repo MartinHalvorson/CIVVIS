@@ -2502,6 +2502,10 @@ pub const GENES: &[Gene] = &[
     // retired as forgotten three times. No Builder of ours stood on a
     // mountain in 984 Builder-turns after the unlock over two games. The rule
     // is the engine's since #9831, so this gene decides nothing any more.
+    // `planted-woods-feed-late-production`: multi-charge Builders plant Woods
+    // on barren flat tiles in Spaceport/Industrial/core cities once late
+    // Lumber Mills scale. See `advanced/planted_woods_feed_late_production.rs`.
+    Gene { tag: "planted-woods-feed-late-production", field: "planted_woods_feed_late_production", kind: Kind::OptIn, enable: AdvancedAi::enable_planted_woods_feed_late_production, disable: AdvancedAi::disable_planted_woods_feed_late_production },
     Gene { tag: "builders-route-around-mountains", field: "builders_route_around_mountains", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_route_around_mountains, disable: AdvancedAi::disable_builders_route_around_mountains },
     // Over the 15 strong Immortal games of 10-12/13 the decisive siege opened
     // 7-44 turns after its target had Urban Defenses (400 walls) in 8 of 13,

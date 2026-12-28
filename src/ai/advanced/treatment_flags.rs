@@ -1132,6 +1132,9 @@ impl AdvancedAi {
         /// `advanced/settler_claims_ask_the_site_gate.rs`.
         settler_claims_ask_the_site_gate => enable_settler_claims_ask_the_site_gate, disable_settler_claims_ask_the_site_gate;
         /// Opt-in gene `safe-capital-yields-the-falling-city`; see
+        /// Opt-in gene `planted-woods-feed-late-production`; see
+        /// `advanced/planted_woods_feed_late_production.rs`.
+        planted_woods_feed_late_production => enable_planted_woods_feed_late_production, disable_planted_woods_feed_late_production;
         /// `advanced/safe_capital_yields_the_falling_city.rs`.
         safe_capital_yields_the_falling_city => enable_safe_capital_yields_the_falling_city, disable_safe_capital_yields_the_falling_city;
         /// Opt-in gene `settler-card-needs-a-settler`: Colonization and

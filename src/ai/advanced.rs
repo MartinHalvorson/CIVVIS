@@ -7940,6 +7940,11 @@ pub struct AdvancedAi {
     /// `one_war::rival_front_production`.
     parity_reads_the_front: bool,
 
+    /// `planted-woods-feed-late-production`: plant Woods on barren flat tiles
+    /// around Spaceport, Industrial, and core cities for late Lumber Mills.
+    /// See `advanced/planted_woods_feed_late_production.rs`. Off by default.
+    planted_woods_feed_late_production: bool,
+
     /// `prey-war-is-kept`: a Domination seat keeps, and fights, the war
     /// on a major at or under `prey_declaration::PREY_DECLARE_RATIO` of
     /// our power. See `advanced/prey_war_is_kept.rs`. Off by default.
@@ -10100,6 +10105,9 @@ mod civilian_coordination;
 /// into it, stack with a summoned guard when they must. Opt-in gene
 /// `civilian-out-of-reach`. See `advanced/civilian_safety.rs`.
 mod civilian_safety;
+/// `planted-woods-feed-late-production`: see
+/// `advanced/planted_woods_feed_late_production.rs`.
+mod planted_woods_feed_late_production;
 /// Coastal city-site scoring genes: a Harbor-eligible coast baseline and a
 /// resource-aware version. See `advanced/coastal_sites.rs`.
 mod coastal_sites;

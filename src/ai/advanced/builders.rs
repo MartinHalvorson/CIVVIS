@@ -947,6 +947,11 @@ impl AdvancedAi {
         if let Some(acted) = self.production_first_builder_step(g, pid, uid) {
             return acted;
         }
+        // `planted-woods-feed-late-production`: plant Woods on barren flat
+        // tiles for high-Production late Lumber Mills. `None` with the gene off.
+        if let Some(acted) = self.planted_woods_builder_step(g, pid, uid) {
+            return acted;
+        }
         let mut here = self.worthwhile_improvements(g, pid, current, strategy);
         let here_shortfall =
             if here.len() > 1 || (!here.is_empty() && self.journal().is_recording()) {
