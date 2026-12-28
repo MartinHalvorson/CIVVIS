@@ -53,6 +53,8 @@ def check_opening(folder: Path, stack: dict, database: dict) -> dict:
     # seeds from the fixture name, and the lobby from the current rules.
     expected = match.setup(folder.parent.parent.name, draft["map"], stack["presets"]["premier"], draft)
     expected.update(CaptureGrid=True, ImmediateGold=True)
+    if "rhai_balance" in database:
+        expected["RhaiBalance"] = match.cpl_rhai.PROFILE
     if json.dumps(expected, sort_keys=True) != json.dumps(record["requested"], sort_keys=True):
         raise ValueError("recorded lobby or fixture seeds differ from Premier immediate-gold practice")
     actual = record["observed"]
@@ -145,6 +147,7 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> 
     if any(cpl_records.digest(path) != hashes[key] for key, path in files.items()):
         raise ValueError("evidence changed during the checks")
     return dict(scope="private Premier rules and starts", maps=maps, untested_maps=missing,
+                rhai_balance=rules.get("rhai_balance", "legacy"),
                 boards=boards, mods=stack["mods"], rhai=rival(), hashes=hashes, python=cases,
                 python_modules=modules, lua=lua, skipped=0)
 

@@ -3482,8 +3482,14 @@ impl Game {
                 && self.tree_effect(unit.owner, "gdr_air_defense") > 0.0
                 && self.unit_modifier_grants_promotion(unit, "gdr_aa_defense")
             {
-                self.tree_effect(unit.owner, "gdr_anti_air_strength")
-                    .max(40.0)
+                // The promotion can also be attached without researching Advanced AI.
+                // Read its amount once from the selected ruleset in either case.
+                self.rules
+                    .techs
+                    .get("advanced_ai")
+                    .and_then(|tech| tech.effects.get("gdr_anti_air_strength"))
+                    .copied()
+                    .unwrap_or(40.0)
             } else {
                 0.0
             }

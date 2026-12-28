@@ -537,6 +537,9 @@ impl Game {
         // The imported Premier layout already has its verified river edges.
         // Balance only a generated map, before any unit can see it.
         premier::coast::balance(self, options, starts);
+        if options.premier_minor_spacing() && options.start_position == StartPosition::Balanced {
+            mapgen::balance_premier_resources(&mut self.map, &self.rules, starts, self.seed);
+        }
         self.deploy_majors(options, starts);
     }
 
