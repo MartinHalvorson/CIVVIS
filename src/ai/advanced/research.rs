@@ -975,7 +975,11 @@ impl AdvancedAi {
         let mut value = self.boost_research_value(g, pid, tech, true);
         let wartime_recovery = self.plays_planning_rules()
             && strategy == GrandStrategy::Recovery
-            && g.at_war_with_a_major(pid);
+            && g.players[pid].met.iter().any(|&other| {
+                g.players
+                    .get(other)
+                    .is_some_and(|rival| rival.alive && rival.is_major() && g.is_at_war(pid, other))
+            });
         for (name, unit) in &g.rules.units {
             if unit.tech.as_deref() == Some(tech)
                 && unit
@@ -1139,25 +1143,24 @@ impl AdvancedAi {
         // shooter, and every node on the way, while the empire lacks it.
         // Zero with the gene off.
         value += self.early_archers_research_value(g, pid, tech);
-        if !wartime_recovery {
-            if let Some(goal) = BasicAi::water_research_goal(g, pid) {
-                if self.tech_leads_to(g, tech, goal)
-                    && !self.native_duel_navigation_is_optional(g, pid, goal)
-                {
-                    // Embarkation and ocean access change which parts of the map
-                    // are strategically reachable, so their prerequisites must
-                    // compete with ordinary yield unlocks rather than wait for a
-                    // naval unit to happen to win a generic score comparison.
-                    value += match goal {
-                        "sailing" => 190.0,
-                        "shipbuilding" => 230.0,
-                        "celestial_navigation" => 150.0,
-                        "cartography" => 210.0,
-                        "square_rigging" | "steam_power" | "refining" | "electricity"
-                        | "combined_arms" | "lasers" | "telecommunications" => 185.0,
-                        _ => 0.0,
-                    };
-                }
+        if let Some(goal) = BasicAi::water_research_goal(g, pid) {
+            if (!wartime_recovery || goal == "sailing")
+                && self.tech_leads_to(g, tech, goal)
+                && !self.native_duel_navigation_is_optional(g, pid, goal)
+            {
+                // Embarkation and ocean access change which parts of the map
+                // are strategically reachable, so their prerequisites must
+                // compete with ordinary yield unlocks rather than wait for a
+                // naval unit to happen to win a generic score comparison.
+                value += match goal {
+                    "sailing" => 190.0,
+                    "shipbuilding" => 230.0,
+                    "celestial_navigation" => 150.0,
+                    "cartography" => 210.0,
+                    "square_rigging" | "steam_power" | "refining" | "electricity"
+                    | "combined_arms" | "lasers" | "telecommunications" => 185.0,
+                    _ => 0.0,
+                };
             }
         }
         if (strategy == GrandStrategy::Science && self.phase_specialization_active(g))

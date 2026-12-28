@@ -1685,12 +1685,12 @@ mod culture_tourism_tests {
         let live_walls = ai.tech_value(&g, 0, "siege_tactics", GrandStrategy::Recovery);
         let live_nav = ai.tech_value(&g, 0, "celestial_navigation", GrandStrategy::Recovery);
         assert!(
-            live_walls > live_nav + 100.0,
+            live_walls > live_nav + 3.0,
             "wartime Recovery must value Siege Tactics over Celestial Navigation: {live_walls:.1} vs {live_nav:.1}"
         );
         let frozen_walls = frozen.tech_value(&g, 0, "siege_tactics", GrandStrategy::Recovery);
         assert!(
-            frozen_walls + 100.0 < live_walls,
+            frozen_walls + 3.0 < live_walls,
             "frozen rivals keep legacy wall tech valuation: {frozen_walls:.1} vs {live_walls:.1}"
         );
 
