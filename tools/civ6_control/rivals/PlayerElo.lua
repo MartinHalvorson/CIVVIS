@@ -1,9 +1,11 @@
--- One local player's performance in this game. No turn hooks, saved properties
--- or rival observations. See docs/CIV6_WORKSHOP.md for the reference games.
+-- One local player's performance in this game. Calculated on demand without
+-- storing a history. See docs/CIV6_WORKSHOP.md for the reference games.
 if not localGame then return end
 
 -- Online turn, median Firaxis score / Science / Culture at Prince, then Deity.
 local benchmarks = {
+    {10, 16, 3.2, 2.4, 31, 5.5, 5.9},
+    {15, 23, 3.8, 4.2, 50, 8.0, 9.8},
     {20, 32, 4.3, 4.5, 70, 10.1, 11.4},
     {30, 50, 5.4, 5.3, 138.5, 17.9, 20.1},
     {40, 86.5, 8.3, 6.7, 196, 46.8, 40},
@@ -22,6 +24,9 @@ local benchmarks = {
     {170, 639, 112.1, 114.4, 1101.5, 307.7, 460},
     {180, 691, 125.8, 136, 1172.5, 345.3, 520.6},
 }
+-- Few rivals have met the recorder before turn 20. Show their opening
+-- pace while playing, but keep the original threshold for a final result.
+local resultAge = 20
 local ladder = {[4]=1000, [5]=1386, [6]=1662, [7]=1866, [8]=1944}
 local function referenceAt(age)
     -- Beyond the sample, extend the last 30 turns' trend.
@@ -143,34 +148,43 @@ function elo.page(id, winner, defeated)
     local turn = Game.GetCurrentGameTurn()
     local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local factor = (speed and speed.CostMultiplier or 100) / 50
-    local age = (turn - GameConfiguration.GetStartTurn() + 1) / factor
+    local start = GameConfiguration.GetStartTurn()
+    local age = (turn - start + 1) / factor
+    winner = winner or (Game.GetWinningTeam and Game.GetWinningTeam())
+    local finished = defeated or (winner and winner >= 0) or not player:IsAlive()
     local era = GameConfiguration.GetStartEra and GameInfo.Eras[GameConfiguration.GetStartEra()]
     local score = read(player, "GetScore")
     local science = read(read(player, "GetTechs"), "GetScienceYield")
     local culture = read(read(player, "GetCulture"), "GetCultureYield")
     local page = {"Your Elo", "Turn " .. turn .. "    /    Provisional    /    This game only", elo=true}
     local estimate
-    if (not era or era.EraType == "ERA_ANCIENT") and score and score >= 0 and science and culture then
+    if (not finished or age >= resultAge) and (not era or era.EraType == "ERA_ANCIENT")
+        and score and score >= 0 and science and culture then
         page.you = {score, math.max(0, science), math.max(0, culture)}
         page.prince, page.deity = referenceAt(math.max(age, benchmarks[1][1]))
         if age >= benchmarks[1][1] then
             local summary
             estimate, summary = pace(page)
-            page[1] = "Your Elo    " .. rounded(estimate)
-            page[3] = comparison(rounded(estimate)) .. " " .. summary
+            page.rating = rounded(estimate)
+            page.early = age < resultAge
+            page[1] = "Your Elo    " .. page.rating
+            if page.early then
+                page[2] = "Turn " .. turn .. "    /    Early estimate    /    Small sample"
+            end
+            page[3] = comparison(page.rating) .. " " .. summary
         else
-            local first = GameConfiguration.GetStartTurn() + math.ceil(benchmarks[1][1] * factor) - 1
+            local first = start + math.ceil(benchmarks[1][1] * factor) - 1
             page[2] = "First estimate on turn " .. first
-            page[3] = "Early check before turn " .. first .. ": compare your empire with Prince and Deity AI benchmarks below. Reopen this report as you play."
+            page[3] = "The benchmarks below are for turn " .. first .. ". Check here or pause on that turn to see your Elo."
         end
-        page.tip = "Rough single-game Elo estimate (Prince = 1000, Deity = 1944) comparing your Score, Science, and Culture equally against Firaxis AI benchmarks at your game speed."
+        page.tip = "This estimates your empire's pace in one game. It compares Score, Science and Culture to Firaxis AI at your speed."
+            .. "[NEWLINE]Early leads often reverse. This number does not predict who will win."
             .. "[NEWLINE]Finishing a solo game against AI opponents also factors in your win or loss."
             .. "[NEWLINE]Can swing by hundreds of points early or on specialized strategies. Stays offline and is never uploaded."
-        page.caption = (age > benchmarks[#benchmarks][1] and "Projected pace" or "60 Firaxis games")
+        page.caption = (age < resultAge and "Opening pace" or age > benchmarks[#benchmarks][1] and "Projected pace" or "60 Firaxis games")
             .. "    /    Prince 1000    /    Deity 1944"
     end
-    winner = winner or (Game.GetWinningTeam and Game.GetWinningTeam())
-    if defeated or (winner and winner >= 0) or not player:IsAlive() then
+    if finished then
         local won = winner and winner >= 0 and winner == side(player)
         local rating, count, scale = finish(player, estimate, won)
         if rating then
@@ -189,6 +203,45 @@ function elo.page(id, winner, defeated)
         if page.final then finals[id] = page end
     end
     if page.you or page.final then return page end
+end
+
+-- InGameTopOptionsMenu.lua raises this when the player pauses, including
+-- before saving or quitting. The space between the game icons and version
+-- is present in all three rulesets. Re-read the position on every opening.
+do
+    local function hidePauseElo()
+        Controls.PauseElo:SetHide(true)
+    end
+    local pauseAttached = false
+    LuaEvents.InGameTopOptionsMenu_Show.Add(function()
+        hidePauseElo()
+        if GameConfiguration.IsAnyMultiplayer() then
+            -- Hot Seat can open this same menu between players.
+            local cover = ContextPtr:LookUpControl("/InGame/PlayerChange")
+            if not cover or not cover:IsHidden() then return end
+        end
+        local page = elo.page(person())
+        if not page or page.final then return end
+        local label = Controls.PauseElo
+        if not pauseAttached then
+            local details = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/GameDetails")
+            if not details then return end
+            label:ChangeParent(details)
+            pauseAttached = true
+        end
+        local text, tip = page[2], page[3]
+        if page.rating then
+            text = (page.early and "Early Elo    " or "Est. Elo    ") .. page.rating
+            tip = page[2] .. "[NEWLINE]" .. page[3]
+                .. "[NEWLINE]Empire pace only. Early leads often reverse."
+                .. "[NEWLINE]Stopping here counts as neither a win nor a loss."
+        end
+        label:SetText(text)
+        label:SetToolTipString(tip .. "[NEWLINE]Reports / Global / CIVVIS / Your Elo")
+        label:SetHide(false)
+    end)
+    Events.LocalPlayerChanged.Add(hidePauseElo)
+    Events.LocalPlayerTurnEnd.Add(hidePauseElo)
 end
 
 function elo.draw(page)
