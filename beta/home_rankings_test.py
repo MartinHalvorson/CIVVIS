@@ -809,6 +809,8 @@ class HomeRankings(unittest.TestCase):
         for page in (TOURNAMENTS, CHARTS):
             self.assertNotIn("res-bench-par", page)
             self.assertNotIn("Expected win rate", page)
+            self.assertIn('<p class="res-scale-key">', page)
+            self.assertIn("Par (16.7% in 6P · 50% in 2P)", page)
         self.assertEqual(ours.count("<table"), 4)
         for page in (TOURNAMENTS, CHARTS):
             self.assertIn(".res-bench-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }", page)
