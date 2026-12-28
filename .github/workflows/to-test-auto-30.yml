@@ -299,7 +299,7 @@ jobs:
           keys = {run: f"{run}/{attempt}" for run, attempt in runs.items()}
           known = {key: saved[key] for key in keys.values() if type(saved.get(key)) is bool}
           todo = [run for run, key in keys.items() if key not in known]
-          # A cold cache can exceed the runner's hourly API limit. Leave
+          # A cold cache can exceed the hourly API limit. Leave
           # headroom for the rest of the gate. Resume on the next tick.
           todo = todo[:max(0, remaining - 10)]
           with ThreadPoolExecutor(max_workers=8) as pool:

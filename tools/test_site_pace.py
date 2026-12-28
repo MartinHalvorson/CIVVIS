@@ -5,6 +5,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import textwrap
 import unittest
@@ -157,6 +159,12 @@ class Month(unittest.TestCase):
         self.remaining = 5000
         self.assertEqual(self.count(), 0)
         self.assertEqual(self.read, [2])
+
+    @unittest.skipUnless(shutil.which("bash"), "needs the gate shell")
+    def test_the_full_gate_parses_including_both_embedded_scripts(self):
+        gate = WORKFLOW.split("Is a scheduled deploy worth it?", 1)[1].split("\n  publish:\n", 1)[0]
+        script = textwrap.dedent(gate.split("        run: |\n", 1)[1])
+        subprocess.run(["bash", "-n"], input=script, text=True, check=True)
 
     def test_only_the_scheduled_gate_uses_these_records(self):
         gate = WORKFLOW.split("\n  gate:\n", 1)[1].split("\n  publish:", 1)[0]
