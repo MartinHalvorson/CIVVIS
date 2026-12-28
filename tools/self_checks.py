@@ -6,6 +6,7 @@
     python3 tools/self_checks.py --bin target/ci/gene_screen --jobs 8
     python3 tools/self_checks.py --shapes 200        # games of every kind instead
     python3 tools/self_checks.py --rules 200         # those kinds, and no rule is broken
+    gh workflow run self-checks-again-manual-only.yml -f again='--rules 1 --seed 954520939'  # on GitHub
 
 The engine keeps what is costly to work out: a city's yields, what a unit can
 reach, what a seat remembers. Each such store has a switch, `CIVVIS_<NAME>_AUDIT`,
