@@ -49,9 +49,9 @@
 //!   `"war":200` attacks: it declares on whom it has met at twice the odds of
 //!   Civ VI's own AI and then fights to conquer (`rival_war_pace`). With
 //!   `"war":560,"army":true` it does so as live RHAI v5 rivals do, with an army
-//!   as large as theirs, which few seats of ours have stood up to. The same
-//!   file works across runner slices via `tools/hosted_games.py play --program
-//!   clock_export`. Keep it alongside the results, which name the seat keys.
+//!   as large as theirs. The same file works across runner slices via
+//!   `tools/hosted_games.py play --program clock_export`. Keep it alongside the
+//!   results, which name the seat keys.
 use civvis::ai::player::{parse_targets, target_for, TRAINING_TARGETS};
 use civvis::ai::{AdvancedAi, Ai, BasicAi};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
