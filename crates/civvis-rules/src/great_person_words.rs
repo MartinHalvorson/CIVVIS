@@ -7,7 +7,7 @@
 use crate::pedia::{number, title};
 use crate::rules::{
     CityKeepsakes, GreatPersonBoostTargets, GreatPersonErrand, GreatPersonGifts, GreatPersonSpec,
-    ERA_NAMES,
+    GreatPersonUnitSite, ERA_NAMES,
 };
 
 mod places;
@@ -162,6 +162,8 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
             format!("That unit earns {amount}% more experience from then on")
         }
         "coal_per_turn" => format!("+{amount} Coal a turn"),
+        "aluminum_per_turn" => format!("+{amount} Aluminum a turn"),
+        "uranium_per_turn" => format!("+{amount} Uranium a turn"),
         "destination_foreign_trade_gold" => {
             format!(
                 "One of your cities gets +{amount} Gold from each foreign Trade Route that comes to it, and the city that sent it gets +{amount} Gold too"
@@ -344,13 +346,18 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
                 0.0 => String::new(),
                 more => format!(" with {} more Movement", number(more)),
             };
+            let site = match gifts.unit_site {
+                Some(GreatPersonUnitSite::Capital) => " in your capital",
+                Some(GreatPersonUnitSite::NearestCity) => " in your nearest city",
+                None => "",
+            };
             if let Some(unit) = &gifts.unit {
-                said.push(format!("A free {}{trained}{faster}", title(unit)));
+                said.push(format!("A free {}{trained}{faster}{site}", title(unit)));
             }
             if let Some(class) = &gifts.unit_class {
                 let class = title(class).to_lowercase();
                 said.push(format!(
-                    "A free unit{trained}{faster}, the newest {class} one you can train"
+                    "A free unit{trained}{faster}{site}, the newest {class} one you can train"
                 ));
             }
         }

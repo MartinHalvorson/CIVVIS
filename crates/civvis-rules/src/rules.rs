@@ -1251,6 +1251,15 @@ pub struct GreatPersonBoostTargets {
     pub inspirations: usize,
 }
 
+/// Where a retired commander's free unit is mustered when the modifier
+/// names a city instead of using the commander's tile.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GreatPersonUnitSite {
+    Capital,
+    NearestCity,
+}
+
 /// What a Great Person hands over that an amount alone cannot name.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1261,6 +1270,9 @@ pub struct GreatPersonGifts {
     pub unit: Option<Name>,
     /// The newest unit of a promotion class the owner can train.
     pub unit_class: Option<String>,
+    /// Without a named site a commander gives the unit where they retire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit_site: Option<GreatPersonUnitSite>,
     /// Whether that unit has its first promotion earned.
     pub unit_promoted: bool,
     /// Movement that unit has beyond others of its kind.
