@@ -23,6 +23,9 @@
     }
   },
   "techs": {
+    "advanced_ai": {
+      "gdr_anti_air_strength": 20
+    },
     "ballistics": {
       "lumber_mill_production": 1
     },

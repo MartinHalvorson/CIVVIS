@@ -2,12 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use civvis::{hex::axial_to_offset, mirror::StateSnapshot, Pos};
+use civvis::{game::Game, hex::axial_to_offset, mirror::StateSnapshot, Pos};
 
 use super::Order;
 
 #[derive(Default)]
-pub(super) struct BoundSites(BTreeMap<(i64, (i32, i32)), BTreeSet<String>>);
+pub(super) struct BoundSites {
+    plots: BTreeMap<(i64, (i32, i32)), BTreeSet<String>>,
+    spreads: BTreeMap<i64, Vec<(i32, i32)>>,
+}
 
 impl BoundSites {
     pub(super) fn bind(&mut self, order: &mut Order, site: Pos) {
@@ -34,17 +37,41 @@ impl BoundSites {
         }
         let target = axial_to_offset(site.0, site.1);
         order.pos = Some(target);
-        self.0
+        self.plots
             .entry((actor, target))
             .or_default()
             .insert(verb.to_string());
+    }
+
+    /// A spread names no city in the host order. On turns 133 and 134
+    /// a unit meant for Thăng Long lost a charge at Quy Nhơn each time
+    /// its walk was held. Other walks stop early but still reach the
+    /// right city. Keep every such landing, including the center.
+    pub(super) fn bind_spread(&mut self, actor: i64, intended: Pos, game: &Game) {
+        let city = |at| {
+            game.city_at(at).or_else(|| {
+                let mut nearby = game.nbrs(at).into_iter().filter_map(|p| game.city_at(p));
+                let first = nearby.next()?;
+                nearby.next().is_none().then_some(first)
+            })
+        };
+        let Some(target) = city(intended) else {
+            return;
+        };
+        let center = game.cities[&target].pos;
+        let sites = std::iter::once(center)
+            .chain(game.nbrs(center))
+            .filter(|&pos| city(pos) == Some(target))
+            .map(|(x, y)| axial_to_offset(x, y))
+            .collect();
+        self.spreads.insert(actor, sites);
     }
 
     /// Run after the last path rewrite. If its walk was coalesced, held, cut
     /// short, or removed, the operation cannot quietly fall back to the plot
     /// the unit still occupies. Keep walks that really lead to work.
     pub(super) fn defer_unreached(&self, orders: &mut Vec<Order>, state: &StateSnapshot) -> usize {
-        if self.0.is_empty() {
+        if self.plots.is_empty() && self.spreads.is_empty() {
             return 0;
         }
         let mut expected: BTreeMap<_, _> = state
@@ -57,6 +84,12 @@ impl BoundSites {
             if order.kind != "unit" {
                 return true;
             }
+            if let (Some(actor), Some("SPREAD_RELIGION")) = (order.subject, order.verb.as_deref()) {
+                return self
+                    .spreads
+                    .get(&actor)
+                    .is_none_or(|sites| expected.get(&actor).is_some_and(|p| sites.contains(p)));
+            }
             let (Some(actor), Some(pos), Some(verb)) = (order.subject, order.pos, &order.verb)
             else {
                 return true;
@@ -67,7 +100,7 @@ impl BoundSites {
             }
             expected.get(&actor) == Some(&pos)
                 || !self
-                    .0
+                    .plots
                     .get(&(actor, pos))
                     .is_some_and(|verbs| verbs.contains(verb.as_str()))
         });
