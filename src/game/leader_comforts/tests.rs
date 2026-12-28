@@ -49,6 +49,38 @@ fn tile(game: &mut Game, at: Pos) -> &mut Tile {
 }
 
 #[test]
+fn league_australian_city_centers_gain_amenities_at_two_and_four_appeal() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, id) = board("Australia");
+        game.base_ruleset = base;
+        game.rules = crate::rules::Rules::base(base);
+        for appeal in 1..=5 {
+            let at = beside(&game, appeal - 1);
+            tile(&mut game, at).feature = Some(crate::name!("forest"));
+            assert_eq!(game.tile_appeal(HOME), appeal as i32);
+            assert_eq!(edge(&game, id), (0.0, 0));
+            game.players[0].civics.insert(crate::name!("early_empire"));
+            let expected = if base.uses_bbg() {
+                (appeal / 2) as i64
+            } else {
+                0
+            };
+            assert_eq!(edge(&game, id), (0.0, expected));
+            assert_eq!(
+                game.leader_amenities_once_founded(0, (9, 5), false),
+                (!base.uses_bbg()).then_some(0.0)
+            );
+            game.players[0].civics.remove(&crate::name!("early_empire"));
+        }
+    }
+}
+
+#[test]
 fn rome_has_nothing_of_its_own() {
     let (game, id) = board("Rome");
     assert_eq!(edge(&game, id), (0.0, 0));

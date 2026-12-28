@@ -378,6 +378,58 @@ fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     assert!(on_hills.science > flat_ground.science && on_hills.culture > flat_ground.culture);
 }
 
+#[test]
+fn league_gitarja_unlocks_each_shore_at_sailing_and_doubles_only_districts() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, capital, inland) = two_cities("Indonesia", 6);
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let faith = |g: &Game, id| flat(g, LeaderYields::Gitarja, id).faith;
+        let center = g.cities[&capital].pos;
+        let lake = g.nbrs(center)[0];
+        g.map.tiles.get_mut(&lake).unwrap().terrain = crate::name!("lake");
+        let home = g.cities[&inland].pos;
+        let campus = build(&mut g, inland, "campus", 0);
+        let coast = g
+            .nbrs(campus)
+            .into_iter()
+            .find(|&pos| g.wdist(pos, home) == 2)
+            .unwrap();
+        g.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+        assert_eq!((faith(&g, capital), faith(&g, inland)), (0.0, 0.0));
+        g.players[0].techs.insert(crate::name!("sailing"));
+        assert_eq!((faith(&g, capital), faith(&g, inland)), (2.0, 1.0));
+        g.players[0].techs.insert(crate::name!("shipbuilding"));
+        assert_eq!((faith(&g, capital), faith(&g, inland)), (2.0, 2.0));
+        g.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+        assert_eq!(faith(&g, inland), 0.0);
+        g.map.tiles.get_mut(&campus).unwrap().pillaged = false;
+        g.cities
+            .get_mut(&inland)
+            .unwrap()
+            .sunk_land
+            .inland
+            .push(sunk_land::InlandDistrict {
+                pos: campus,
+                nan_madol: false,
+            });
+        assert_eq!(faith(&g, inland), 0.0);
+        let shore: Vec<_> = g
+            .nbrs(center)
+            .into_iter()
+            .enumerate()
+            .filter(|&(_, pos)| g.wdist(pos, lake) == 1)
+            .collect();
+        build(&mut g, capital, "aqueduct", shore[0].0);
+        assert_eq!(faith(&g, capital), 2.0);
+        build(&mut g, capital, "government_plaza", shore[1].0);
+        assert_eq!(faith(&g, capital), 4.0);
+        led_by(&mut g, "LEADER_TRAJAN");
+        assert_eq!(g.leader_yields(0, LeaderYields::Gitarja), None);
+    }
+}
+
 /// civvis-t12-20261222T200205Z: "+2 from City Center" in Majapahit, Tuban and
 /// Jambi, and nothing in the cities off the shore.
 #[test]
