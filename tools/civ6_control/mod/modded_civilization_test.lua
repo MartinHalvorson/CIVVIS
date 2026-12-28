@@ -30,14 +30,18 @@ local TABLES = {
 		{ CivilizationType = "CIVILIZATION_FOO", TraitType = "TRAIT_FOO_LIBRARY" },
 		{ CivilizationType = "CIVILIZATION_BAR", TraitType = "TRAIT_BAR_CAMPUS" },
 		{ CivilizationType = "CIVILIZATION_RUSSIA", TraitType = "TRAIT_LAVRA" },
+		{ CivilizationType = "CIVILIZATION_EGYPT", TraitType = "TRAIT_CIVILIZATION_UNIT_EGYPTIAN_CHARIOT_ARCHER" },
 	},
 	LeaderTraits = {
 		{ LeaderType = "LEADER_FOO", TraitType = "TRAIT_LEADER_FOO" },
 		{ LeaderType = "LEADER_PETER_GREAT", TraitType = "TRAIT_LEADER_PETER" },
+		{ LeaderType = "LEADER_CLEOPATRA", TraitType = "TRAIT_LEADER_CLEOPATRA" },
 	},
 	UnitReplaces = {
 		{ CivUniqueUnitType = GUARD, ReplacesUnitType = "UNIT_SWORDSMAN" },
 		{ CivUniqueUnitType = DIGGER, ReplacesUnitType = "UNIT_BUILDER" },
+		-- Under Standard Rules and Rise and Fall; Gathering Storm deletes this row.
+		{ CivUniqueUnitType = "UNIT_EGYPTIAN_CHARIOT_ARCHER", ReplacesUnitType = "UNIT_HEAVY_CHARIOT" },
 	},
 	DistrictReplaces = {
 		{ CivUniqueDistrictType = CAMPUS, ReplacesDistrictType = "DISTRICT_CAMPUS" },
@@ -52,7 +56,8 @@ local TABLES = {
 	},
 }
 local ROWS = {
-	Units = { [GUARD] = { TraitType = "TRAIT_LEADER_FOO" }, [DIGGER] = { TraitType = "TRAIT_LEADER_FOO" } },
+	Units = { [GUARD] = { TraitType = "TRAIT_LEADER_FOO" }, [DIGGER] = { TraitType = "TRAIT_LEADER_FOO" },
+		UNIT_EGYPTIAN_CHARIOT_ARCHER = { TraitType = "TRAIT_CIVILIZATION_UNIT_EGYPTIAN_CHARIOT_ARCHER" } },
 	Districts = { [CAMPUS] = { TraitType = "TRAIT_FOO_CAMPUS" }, [THEIRS] = { TraitType = "TRAIT_BAR_CAMPUS" },
 		DISTRICT_LAVRA = { TraitType = "TRAIT_LAVRA" } },
 	Buildings = { [SHELVES] = { TraitType = "TRAIT_FOO_LIBRARY" }, [ANYBODYS] = {} },
@@ -122,6 +127,15 @@ check("Russia keeps its Lavra", K.ownKinds, nil)
 check("on the board", told("state", { a = "DISTRICT_LAVRA" }), '{"a":"DISTRICT_LAVRA"}')
 channel = { { seq = 0, kind = "produce", subject = 7, verb = "DISTRICT_LAVRA" } }
 check("and in its orders", CivvisFetchOrders(12, 0)[1].verb, "DISTRICT_LAVRA")
+
+-- Egypt's archers replace the Heavy Chariot without Gathering Storm. The planner knows
+-- them by name, as soldiers who shoot. A Heavy Chariot does not.
+seat.civ, seat.leader = "CIVILIZATION_EGYPT", "LEADER_CLEOPATRA"
+CivvisSurvey()
+check("Egypt keeps its Chariot Archers", told("state", { a = "UNIT_EGYPTIAN_CHARIOT_ARCHER" }),
+	'{"a":"UNIT_EGYPTIAN_CHARIOT_ARCHER"}')
+channel = { { seq = 0, kind = "produce", subject = 7, verb = "UNIT_EGYPTIAN_CHARIOT_ARCHER" } }
+check("and orders them", CivvisFetchOrders(12, 0)[1].verb, "UNIT_EGYPTIAN_CHARIOT_ARCHER")
 
 -- A civilization of a mod, also where the survey itself is switched off.
 seat.civ, seat.leader = "CIVILIZATION_FOO", "LEADER_FOO"
