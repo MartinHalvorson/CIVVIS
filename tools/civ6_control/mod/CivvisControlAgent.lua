@@ -1999,6 +1999,39 @@ local function survey()
 		-- database while printing "Gathering Storm" at the top of its report.
 		ruleset = typeName(GameInfo.Rulesets,
 			try(function() return GameConfiguration.GetRuleSet(); end)) or "?",
+		-- Better Balanced Game (BBG) runs under RULESET_EXPANSION_2 while changing
+		-- governor trees, dedications, policies and yields. Detect the public mod id
+		-- (`BetterBalancedGame.modinfo`) or its signature promotion row so the live
+		-- mirror loads the BBG rules overlay instead of stock Gathering Storm.
+		bbg = try(function()
+			local active = Modding ~= nil and Modding.IsModActive ~= nil
+				and Modding.IsModActive("cb84075d-5007-4207-b662-c35a5f7be260") == true;
+			local row = GameInfo ~= nil and GameInfo.GovernorPromotions ~= nil
+				and GameInfo.GovernorPromotions["BBG_AGRICULTURE_PROMOTION"] ~= nil;
+			return (active or row) or nil;
+		end, nil),
+		-- Public lobby settings (`SetupParameters.xml`, MPH league presets): nil
+		-- when standard so non-league logs stay unchanged.
+		no_barbarians = try(function()
+			local set = GameConfiguration.GetValue("GAME_NO_BARBARIANS");
+			return (set == true or set == 1) or nil;
+		end, nil),
+		no_trading_gold = try(function()
+			local set = GameConfiguration.GetValue("NO_TRADING_GOLD");
+			return (set == true or set == 1) or nil;
+		end, nil),
+		no_trading_strategics = try(function()
+			local set = GameConfiguration.GetValue("NO_TRADING_STRATEGICS");
+			return (set == true or set == 1) or nil;
+		end, nil),
+		no_trading_favor = try(function()
+			local set = GameConfiguration.GetValue("NO_TRADING_FAVOR");
+			return (set == true or set == 1) or nil;
+		end, nil),
+		no_military_alliance = try(function()
+			local set = GameConfiguration.GetValue("ALLIANCE_MILITARY");
+			return (set == false or set == 0) or nil;
+		end, nil),
 		map = try(function() return MapConfiguration.GetScript(); end, "?"),
 		-- Inland Sea, Tilted Axis and the maps of Europe, East Asia and the Mediterranean
 		-- end in the east and in the west. Every other one joins up, and says nothing.
