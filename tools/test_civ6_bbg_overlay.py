@@ -691,6 +691,44 @@ class WrittenOurWay(unittest.TestCase):
         tables["BeliefModifiers"].pop(("a", grant))
         self.assertFalse(overlay.leader_beliefs_match(tables))
 
+    def test_recon_grants_must_follow_the_correct_promotions(self):
+        sentry, spyglass = "PROMOTION_SENTRY", "PROMOTION_SPYGLASS"
+        sight, moves = "SPYGLASS_BONUS_SIGHT", "BBG_PROMOTION_ENDURANCE"
+        woods = "SENTRY_SEE_THROUGH_FEATURES"
+        tables = {
+            "UnitPromotions": {(p,): {"PromotionClass": "PROMOTION_CLASS_RECON"}
+                               for p in (sentry, spyglass)},
+            "UnitPromotionModifiers": {
+                (p, m): {"UnitPromotionType": p, "ModifierId": m} for p, m in (
+                    (sentry, woods), (sentry, sight), (spyglass, moves),
+                )
+            },
+            "Modifiers": {
+                (woods,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_SEE_THROUGH_FEATURES"},
+                (sight,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_SIGHT"},
+                (moves,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_MOVEMENT"},
+            },
+            "ModifierArguments": {
+                (woods, "CanSee"): {"Value": "true"},
+                (sight, "Amount"): {"Value": "1"}, (moves, "Amount"): {"Value": "2"},
+            },
+            "RequirementSetRequirements": {},
+        }
+        self.assertTrue(overlay.recon_promotions_match(tables))
+        tables["ModifierArguments"][woods, "CanSee"]["Value"] = "0"
+        self.assertFalse(overlay.recon_promotions_match(tables))
+        tables["ModifierArguments"][woods, "CanSee"]["Value"] = "1"
+        self.assertTrue(overlay.recon_promotions_match(tables))
+        extra = tables["UnitPromotionModifiers"]
+        extra[spyglass, sight] = {"UnitPromotionType": spyglass, "ModifierId": sight}
+        self.assertFalse(overlay.recon_promotions_match(tables))
+        del extra[spyglass, sight]
+        tables["ModifierArguments"][moves, "Amount"]["Value"] = "1"
+        self.assertFalse(overlay.recon_promotions_match(tables))
+        tables["ModifierArguments"][moves, "Amount"]["Value"] = "2"
+        tables["UnitPromotions"][sentry,]["PromotionClass"] = "PROMOTION_CLASS_MELEE"
+        self.assertFalse(overlay.recon_promotions_match(tables))
+
     def test_the_city_purchase_replaces_the_direct_grant_only_for_followers(self):
         grant, child = "ALLOW_WARRIOR_MONKS", overlay.MONKS_CITY
         tables = {
