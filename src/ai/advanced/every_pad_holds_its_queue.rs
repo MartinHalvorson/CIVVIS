@@ -168,8 +168,18 @@ impl AdvancedAi {
             }
             let attacked = city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY;
+            let under_fire_or_defending = self.plays_planning_rules()
+                && displaced.as_ref().is_some_and(|head| match head {
+                    Item::Project { project } if project == "repair_outer_defenses" => true,
+                    Item::Building { building } if g.rules.is_wall(*building) => true,
+                    _ => {
+                        Self::active_queue_is_defensive(g, head)
+                            && self.city_under_fire_for_the_hold(g, pid, cid)
+                    }
+                });
             if plan.threatened_city == Some(cid)
                 || attacked
+                || under_fire_or_defending
                 || Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid))
             {
                 continue;
