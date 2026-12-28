@@ -59,7 +59,7 @@ const WORDS: &[(&str, &str)] = &[
 
 /// What the engine gives one unit and no other. The lines with a figure the
 /// rules hold are in [`own_words`].
-fn engine_words(id: &str) -> &'static [&'static str] {
+fn engine_words(id: &str, spec: &UnitSpec) -> &'static [&'static str] {
     match id {
         "settler" => &[
             "Founds a new city, and is used up",
@@ -185,6 +185,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         "huszar" => &["+3 Combat Strength for each alliance you have"],
         "jong" => &["+5 Combat Strength while it escorts another unit"],
         "khevsureti" => &["+7 Combat Strength when the fight is on Hills"],
+        "malon_raider" if spec.replaces.as_deref() == Some("courser") => &["+1 Movement when it starts its turn off Hills"],
         "malon_raider" => &["+5 Combat Strength when the fight is within 4 tiles of your land or an ally's"],
         "mountie" => &[
             "+5 Combat Strength within 2 tiles of a National Park, and 5 more if the park is yours",
@@ -386,7 +387,7 @@ fn robot_words(rules: &Rules) -> Vec<String> {
 
 /// Everything a unit does, one sentence each: its own first.
 fn does(rules: &Rules, id: &str, spec: &UnitSpec) -> Vec<String> {
-    let mut lines: Vec<String> = engine_words(id)
+    let mut lines: Vec<String> = engine_words(id, spec)
         .iter()
         .map(|line| line.to_string())
         .collect();
@@ -608,6 +609,24 @@ mod tests {
                     .any(|(own, _)| *own == *key || format!("{id}/{own}") == *key)
             });
             assert!(used, "no unit has {key}");
+        }
+    }
+
+    #[test]
+    fn the_league_raider_page_drops_stock_pillaging_and_combat() {
+        use crate::setup::BaseRuleset;
+        for base in [
+            BaseRuleset::Civ6,
+            BaseRuleset::Bbg,
+            BaseRuleset::CplPractice,
+        ] {
+            let rules = Rules::base(base);
+            let lines = does(&rules, "malon_raider", &rules.units["malon_raider"]);
+            let shows = |words: &str| lines.iter().any(|line| line.contains(words));
+            assert_eq!(shows("Pillages for 1"), !base.uses_bbg());
+            assert_eq!(shows("+5 Combat Strength"), !base.uses_bbg());
+            assert_eq!(shows("+1 Movement when it starts"), base.uses_bbg());
+            assert_eq!(shows("Starts with a free promotion"), base.uses_bbg());
         }
     }
 

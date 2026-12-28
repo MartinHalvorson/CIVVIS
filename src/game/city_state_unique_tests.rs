@@ -3,6 +3,8 @@ use crate::ai::{AdvancedAi, BasicAi, GrandStrategy};
 use crate::name::Name;
 use crate::setup::GameSpeed;
 
+mod league_buildings;
+
 pub(super) fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) {
     let mut game = Game::new_full(players, 28, 18, seed, 300, 0, false);
     let mut cities = Vec::new();
@@ -3018,3 +3020,5 @@ fn two_half_prices_for_a_levy_leave_a_quarter() {
     home.buildings.push(crate::name!("foreign_ministry"));
     assert_eq!(game.levy_cost(0, minor), Some(31.0));
 }
+
+mod league;

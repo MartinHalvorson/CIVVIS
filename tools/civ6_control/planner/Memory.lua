@@ -172,7 +172,8 @@ do
 
     function M.copy(m,d,s,n)
         if d+n>m.limit or s+n>m.limit then trap() end
-        if d%4+s%4+n%4==0 then
+        local alignment = d%4+s%4
+        if alignment+n%4==0 then
             -- Read a whole word before storing it, even for overlapping slices.
             local i, k = d/4, (s-d)/4
             n = n/4
@@ -189,27 +190,33 @@ do
                 if n%4096<4 then M.step(m,1024) end
             end
             for i=n-1,0,-1 do store8(m,d+i,load8(m,s+i)) end
+        elseif alignment==0 then
+            -- A forward move starting on word boundaries has one partial
+            -- word left. Copy its low bytes together, keeping the high bytes.
+            local rest, k = n%4, (s-d)/4
+            local last = (d+n-rest)/4
+            for j=d/4,last-1 do m[j]=m[j+k] end
+            local high, u = shift[rest], m[last]
+            m[last] = u-u%high+m[last+k]%high
         else
             local i=0
-            if d%4+s%4==0 then
-                i = n-n%4
-                local k = (s-d)/4
-                for j=d/4,(d+i)/4-1 do m[j]=m[j+k] end
-            else
-                -- Keep each yield after the same 4096 bytes, even when the
-                -- destination needs a short prefix to reach a word boundary.
-                while i+4096<=n do
-                    forward(m,d+i,s+i,4096)
-                    i=i+4096
-                    M.step(m,1024)
-                end
-                if i+32<=n then return forward(m,d+i,s+i,n-i) end
-                while i+4<=n do
-                    store32(m,d+i,load32(m,s+i))
-                    i=i+4
-                end
+            -- Keep each yield after the same 4096 bytes, even when the
+            -- destination needs a short prefix to reach a word boundary.
+            while i+4096<=n do
+                forward(m,d+i,s+i,4096)
+                i=i+4096
+                M.step(m,1024)
             end
-            for j=i,n-1 do store8(m,d+j,load8(m,s+j)) end
+            if i+16<=n then return forward(m,d+i,s+i,n-i) end
+            while i+4<=n do
+                store32(m,d+i,load32(m,s+i))
+                i=i+4
+            end
+            if i+2<=n then
+                store16(m,d+i,load16(m,s+i))
+                i=i+2
+            end
+            if i<n then store8(m,d+i,load8(m,s+i)) end
         end
     end
 
