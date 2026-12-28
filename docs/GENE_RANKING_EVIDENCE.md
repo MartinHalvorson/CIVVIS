@@ -150,7 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `ecstatic-hubs-claim-regional-amenities` | off (unmeasured) |  | 1 \| 1 |
+| `ecstatic-hubs-claim-regional-amenities` | off (unmeasured) | Opt-in gene `ecstatic-hubs-claim-regional-amenities`. | 1 \| 1 |
 
 ## Removed from the code
 

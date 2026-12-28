@@ -5450,6 +5450,8 @@ pub struct AdvancedAi {
     /// victory researches Seasteads and adopts Global Warming Mitigation first.
     /// See `advanced/diplo_match_point_research.rs`. Off by default.
     diplo_match_point_beelines: bool,
+    /// `ecstatic-hubs-claim-regional-amenities`: see `advanced/ecstatic_hubs_claim_regional_amenities.rs`. Off by default.
+    ecstatic_hubs_claim_regional_amenities: bool,
     /// `diplo-seat-wonder-claim`: a seat assigned the Diplomatic lane keeps
     /// one Diplomatic Victory Point wonder in production in its strongest
     /// city. See `advanced/diplo_wonder_claim.rs`. Off by default.
@@ -11887,6 +11889,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            ecstatic_hubs_claim_regional_amenities: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,

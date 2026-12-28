@@ -359,7 +359,9 @@ mod tests {
 
     #[test]
     fn off_by_default_in_both_controllers() {
-        opt_in_off_in_both_controllers("ecstatic-hubs-claim-regional-amenities");
+        opt_in_off_in_both_controllers("ecstatic-hubs-claim-regional-amenities", |ai| {
+            ai.ecstatic_hubs_claim_regional_amenities
+        });
     }
 
     #[test]
@@ -400,7 +402,7 @@ mod tests {
             desired_cities: 4,
             assessed_turn: g.turn,
         };
-        let mut ai = AdvancedAi::new(0);
+        let mut ai = AdvancedAi::new();
         ai.enable_ecstatic_hubs_claim_regional_amenities();
         ai.claim_ecstatic_regional_hub(&mut g, 0, &plan);
         assert!(matches!(

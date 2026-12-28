@@ -2438,6 +2438,8 @@ impl AdvancedAi {
         culture_seat_monuments => enable_culture_seat_monuments, disable_culture_seat_monuments;
         /// `diplo-match-point-beelines-the-points`.
         diplo_match_point_beelines => enable_diplo_match_point_beelines_the_points, disable_diplo_match_point_beelines_the_points;
+        /// Opt-in gene `ecstatic-hubs-claim-regional-amenities`.
+        ecstatic_hubs_claim_regional_amenities => enable_ecstatic_hubs_claim_regional_amenities, disable_ecstatic_hubs_claim_regional_amenities;
         /// `inquisition-answers-a-rival-majority`.
         inquisition_answers_a_rival_majority => enable_inquisition_answers_a_rival_majority, disable_inquisition_answers_a_rival_majority;
         /// Opt-in gene `hidden-border-yields-to-our-pressure`; see
