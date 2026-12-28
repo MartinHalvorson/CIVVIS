@@ -7,5 +7,4 @@
 # 2026-12-11 19:25Z civvis-3c: Lv 8 with Diplomatic off, where a Science win (a video) is possible; also narrows MoonshotMaven / Lv 8 no-diplo.
 # civvis-61 12-12: #7025+#7027 (statue + WC join) read, Firaxis Deity Diplo-on
 # 2026-12-27 operator ok: Canada games against rhai-5; leftover rhai-5 lines are removed when the batch ends
-diplomatic c6 DIFFICULTY_DEITY rhai-5
 diplomatic c6 DIFFICULTY_DEITY
