@@ -3041,17 +3041,22 @@ impl BasicAi {
         keep_land_dry: bool,
     ) -> bool {
         let current = g.units[&uid].pos;
-        let domain = g.rules.units[g.units[&uid].kind]
-            .domain
-            .as_deref()
-            .unwrap_or("land");
-        let avoid_embark = keep_land_dry && domain != "sea" && !g.is_embarked(&g.units[&uid]);
-        let wet_step =
-            |pos: Pos| avoid_embark && g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile));
+        let avoid_embark = keep_land_dry
+            && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
+            && !g.is_embarked(&g.units[&uid]);
+        let wet_step = |game: &Game, pos: Pos| {
+            avoid_embark
+                && game
+                    .map
+                    .get(pos)
+                    .is_some_and(|tile| game.rules.is_water(tile))
+        };
         let previous = self.patrol_targets.get(&uid).copied();
         if let Some(target) = previous {
             if target != current && self.patrol_tile(g, pid, uid, target) {
-                let next = g.route_step(uid, target, 0).filter(|pos| !wet_step(*pos));
+                let next = g
+                    .route_step(uid, target, 0)
+                    .filter(|pos| !wet_step(g, *pos));
                 if next.is_some_and(|next| self.waits_for_tomorrow(g, uid, next)) {
                     return true;
                 }
@@ -3069,6 +3074,10 @@ impl BasicAi {
             self.patrol_targets.remove(&uid);
         }
 
+        let domain = g.rules.units[g.units[&uid].kind]
+            .domain
+            .as_deref()
+            .unwrap_or("land");
         let posts = self.patrol_posts_for(g, pid, uid, domain, false);
         if posts.is_empty() {
             return false;
@@ -3097,7 +3106,7 @@ impl BasicAi {
             else {
                 continue;
             };
-            if wet_step(next) {
+            if wet_step(g, next) {
                 continue;
             }
             if self.waits_for_tomorrow(g, uid, next) {
