@@ -4770,6 +4770,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // Opt-in `production-first-crews-repair-and-synergize`: execute 0-charge
+    // pillage repairs first and price IZ adjacency, Feudalism Farm Triangles,
+    // and tight-Housing improvements in `production-first` Builder runs. See
+    // `advanced/production_first_crews_repair_and_synergize.rs`.
+    Gene { tag: "production-first-crews-repair-and-synergize", field: "production_first_crews_repair_and_synergize", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first_crews_repair_and_synergize, disable: AdvancedAi::disable_production_first_crews_repair_and_synergize },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
@@ -5083,6 +5088,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // Siege guns fight walls. Exclude them from the basic field defender
+    // and emergency purchase menus. The planning seat already separates
+    // these roles in production_value.
+    Gene { tag: "siege-never-displaces-field-defenders", field: "siege_never_displaces_field_defenders", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_never_displaces_field_defenders, disable: AdvancedAi::disable_siege_never_displaces_field_defenders },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.

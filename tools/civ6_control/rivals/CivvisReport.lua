@@ -293,6 +293,14 @@ end
 -- Report the controller's own acknowledgements. A loaded script alone
 -- cannot confirm the game has received orders. Show only the operating
 -- mode and a safe failure message, never a seat, plan, map or order.
+local function tacticsTip()
+    local mode = ExposedMembers.CivvisRivalsTactics
+    if type(mode) ~= "table" or type(mode.competition) ~= "boolean" then return "" end
+    local rules = mode.competition and "CIVVIS competition tactics are on."
+        or "CIVVIS competition tactics are off. Rivals use their named strategies."
+    return "[NEWLINE]" .. rules .. (mode.quick and " The Faster CIVVIS turns option is on." or "")
+end
+
 local function engineStatus()
     local state = ExposedMembers and ExposedMembers.CivvisRivalsEngine
     if not state or GameConfiguration.IsAnyMultiplayer() then return end
@@ -301,12 +309,12 @@ local function engineStatus()
         if state == "missed turn" then
             return "CIVVIS partial", "A CIVVIS opponent's turn went by without the built-in engine."
                 .. " Civ VI and the AI fix priorities are there for it until the engine comes back."
-                .. " It will retry automatically on a later turn. Other opponents keep their engine."
+                .. " It will retry automatically on a later turn. Other opponents keep their engine." .. tacticsTip()
         end
         if state == "ready" then
-            return "CIVVIS ready", "The built-in engine is ready for a CIVVIS opponent's first turn."
+            return "CIVVIS ready", "The built-in engine is ready for a CIVVIS opponent's first turn." .. tacticsTip()
         end
-        return "CIVVIS active", "The built-in engine has sent orders for a CIVVIS opponent in this game."
+        return "CIVVIS active", "The built-in engine has sent orders for a CIVVIS opponent in this game." .. tacticsTip()
     end
     local reasons = {
         unavailable = "The built-in engine could not load.",
@@ -321,14 +329,11 @@ local function engineStatus()
         .. " Reload your save to retry. If this continues, let Steam finish updating and restart Civ VI."
 end
 
-local function connection()
-    local badge = Controls.Connection
-    local status = ExposedMembers and ExposedMembers.CivvisRivalsStatus
-    local ok, mode, answered, failed
-    if status then ok, mode, answered, failed = pcall(status) end
-    mode = mode or lineup
-    local label = lineups[mode] or lineups.mixed
-    local prefix = label .. "   /   "
+local appTip = "The desktop app plays your CIVVIS rivals. It updates separately and can use different tactics."
+    .. " Closing it during play leaves moves to Civ VI."
+    .. "[NEWLINE]To use the built-in engine, save your game, close the app and reload with CIVVIS AI fix enabled."
+
+local function controlledSeats()
     -- An app-controlled seat can be marked human during its turn. Its roster
     -- survives closing the app, but the list left to AI fix does not.
     local seats = ExposedMembers and ExposedMembers.CivvisSoloSeats
@@ -341,6 +346,18 @@ local function connection()
         if solo and seats[id] == true and id ~= Game.GetLocalPlayer() and inLineup(player)
             and not string.find(rest, "," .. id .. ",", 1, true) then app = true end
     end
+    return computer, app
+end
+
+local function connection()
+    local badge = Controls.Connection
+    local status = ExposedMembers and ExposedMembers.CivvisRivalsStatus
+    local ok, mode, answered, failed
+    if status then ok, mode, answered, failed = pcall(status) end
+    mode = mode or lineup
+    local label = lineups[mode] or lineups.mixed
+    local prefix = label .. "   /   "
+    local computer, app = controlledSeats()
     local engine, tip = engineStatus()
     if engine and (computer or app) then
         badge:SetText(engine)
@@ -349,7 +366,7 @@ local function connection()
     end
     if not computer and app then
         badge:SetText(label .. " / CIVVIS app")
-        badge:SetToolTipString("The app plays your CIVVIS rivals. If you close it, AI fix chooses their strategies and Civ VI makes their moves.")
+        badge:SetToolTipString(appTip)
         return
     elseif not computer and mode == "split" then
         badge:SetText("No CIVVIS opponents")
@@ -504,6 +521,10 @@ local function attach()
     -- Refresh every time the Reports list opens, including after a
     -- previously healthy engine handed the game back to Civ VI.
     local engine, tip = engineStatus()
+    if not engine and ExposedMembers and type(ExposedMembers.CivvisAiFixRest) == "string" then
+        local computer, app = controlledSeats()
+        if app and not computer then engine, tip = "CIVVIS app", appTip end
+    end
     Controls.RivalsButton:SetText(engine or "CIVVIS AI fix")
     Controls.RivalsButton:SetToolTipString(tip or "")
     if not Controls.RivalsButton:IsHidden() then return end

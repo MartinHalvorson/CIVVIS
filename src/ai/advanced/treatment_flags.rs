@@ -80,6 +80,8 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Keep siege guns out of basic defensive purchases and training.
+        base.siege_never_displaces_field_defenders => enable_siege_never_displaces_field_defenders, disable_siege_never_displaces_field_defenders;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
@@ -790,6 +792,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in `production-first-crews-repair-and-synergize`.
+        /// See `advanced/production_first_crews_repair_and_synergize.rs`.
+        production_first_crews_repair_and_synergize => enable_production_first_crews_repair_and_synergize, disable_production_first_crews_repair_and_synergize;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

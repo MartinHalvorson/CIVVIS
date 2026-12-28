@@ -151,6 +151,8 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `every-lane-beelines-match-point-dvp` | off (unmeasured) | Opt-in gene `every-lane-beelines-match-point-dvp`: any planning seat at Diplomatic match point climbs toward Seasteads and Global Warming Mitigation unless its Exoplanet ship is already flying. | 1 \| 1 |
+| `production-first-crews-repair-and-synergize` | off (unmeasured) | Opt-in `production-first-crews-repair-and-synergize`. | 1 \| 1 |
+| `siege-never-displaces-field-defenders` | off (unmeasured) | Keep siege guns out of basic defensive purchases and training. | 1 \| 1 |
 
 ## Removed from the code
 
