@@ -431,7 +431,15 @@ impl Game {
         };
         let bonus = ability + Self::montilla_strength(u);
         if self.base_ruleset.uses_bbg() {
-            bonus - self.early_district_penalty(u)
+            // BBG_ARTILLERY_DEFENSIBLE_DISTRICTS grants every CLASS_SIEGE
+            // unit +5. The sole requirement, OPPONENT_IS_DISTRICT, works
+            // in both directions, just like the Shells promotion.
+            let siege = if self.rules.units[u.kind].promotion_class == "siege" {
+                5.0
+            } else {
+                0.0
+            };
+            bonus + siege - self.early_district_penalty(u)
         } else {
             bonus
         }
