@@ -46,12 +46,16 @@ fn the_unit_catalog_matches_the_per_unit_replacement_walk_for_every_civilization
     );
 }
 
-/// `nuclear-goal-needs-a-launcher`: on a seat that cannot launch a device the
-/// goal is gone, and with it the value of every nuclear project.
+/// A city without an Industrial Zone can build the projects. A worthwhile
+/// target must still be within reach of a delivery platform.
 #[test]
-fn a_nuclear_goal_needs_a_platform_that_reaches_the_target() {
+fn live_nuclear_planning_needs_range_but_no_industrial_zone() {
     let (mut game, launch_city, _, _, _) = nuclear_war_fixture();
-    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!game.cities[&launch_city]
+        .districts
+        .contains_key(crate::name!("industrial_zone")));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_live_bridge();
     assert!(ai
         .nuclear_war_goal(&game, 0, GrandStrategy::Conquest, Some(1))
         .is_some());
@@ -62,6 +66,44 @@ fn a_nuclear_goal_needs_a_platform_that_reaches_the_target() {
             .is_none(),
         "a device nothing can deliver is not worth planning"
     );
+}
+
+#[test]
+fn every_deployed_strategy_can_consider_nuclear_projects() {
+    use crate::strategies::{planner_named, Chassis, ROSTER};
+
+    let (game, _, _, spaceport_city, _) = nuclear_war_fixture();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(spaceport_city),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+    for row in ROSTER
+        .iter()
+        .filter(|row| row.chassis == Chassis::Deployment)
+    {
+        let (ai, _) = planner_named(row.id).unwrap();
+        assert!(
+            ai.nuclear_project_value(&game, 0, "manhattan_project", &plan) > 0.0,
+            "{} should value a reachable Spaceport during conquest",
+            row.id
+        );
+        for project in [
+            "manhattan_project",
+            "operation_ivy",
+            "build_nuclear_device",
+            "build_thermonuclear_device",
+        ] {
+            assert!(
+                !ai.base.nuclear_project_barred(project),
+                "{}: {project}",
+                row.id
+            );
+        }
+    }
 }
 
 #[test]

@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evidence_floor  # noqa: E402
 import genes  # noqa: E402
+import lane_force  # noqa: E402
 
 # Both of the tools this file used to test are one module now; the old names
 # stay as aliases so every test reads as it did.
@@ -830,8 +831,8 @@ class TheOperatorHolds(unittest.TestCase):
                          "sorted, unique")
         # 68 at the cut; six were released on 2026-12-03 and one on 2026-12-24
         # (see the list), and a hold goes with its strategy when that leaves
-        # the code.
-        self.assertEqual(len(expected_holds), 43)
+        # the code. One additional hold retires the old no-launch workaround.
+        self.assertEqual(len(expected_holds), 44)
         self.assertEqual(rules["operator_default_off"], sorted(expected_holds))
         screenable = set(gene_ledger.screenable_tags())
         genome = set(rules["deployment_genome"])
@@ -841,6 +842,14 @@ class TheOperatorHolds(unittest.TestCase):
             self.assertNotIn(tag, rules["operator_default_on"], tag)
         self.assertEqual(rules["deployment_policy"],
                          gene_ledger.RETAINED_DEPLOYMENT_POLICY)
+
+    def test_live_overrides_keep_the_old_no_launch_workaround_off(self):
+        tag = "nuclear-goal-needs-a-launcher"
+        self.assertIn(tag, gene_ledger.OPERATOR_DEFAULT_OFF)
+        deploy = gene_ledger.ROOT / "deploy"
+        for path in (deploy / "live-force-on.txt", deploy / "hotseat-force-on.txt",
+                     *lane_force.LANE_FORCE_DIR.glob("*.txt")):
+            self.assertNotIn(tag, lane_force.parse(path.read_text(encoding="utf-8")), path.name)
 
 
 class RetainedReportingDefaults(unittest.TestCase):

@@ -31,6 +31,10 @@ For an authorized change, summarize the specific request on a single
 
 ## Current objective
 
+- Keep actions allowed by the applicable [CPL rules](docs/COMPETITIVE.md)
+  available to deployed players. Strategy can favor other moves on a given
+  board. Keep experiments that exclude an entire legal option out of the
+  default lineup and its live overrides.
 - Run `python3 tools/live_status.py` first. It prints where the live seat
   stands against Civilization VI from the live ledger; no document here
   carries those numbers, so read them there and nowhere else.
