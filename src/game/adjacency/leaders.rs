@@ -35,6 +35,10 @@ impl LeaderAdjacency {
     #[inline]
     pub(super) fn leader_bonus(game: &Game, pid: usize) -> bool {
         match game.players[pid].civ.as_str() {
+            "Kongo" => {
+                game.base_ruleset.uses_bbg()
+                    && game.leader_yields(pid, LeaderYields::Nzinga).is_some()
+            }
             "Poland" => game.led_by_default(pid, "Poland", "LEADER_JADWIGA"),
             "Japan" => {
                 !game.base_ruleset.uses_bbg() || game.led_by_default(pid, "Japan", "LEADER_HOJO")
@@ -78,6 +82,11 @@ impl LeaderAdjacency {
             })
         };
         match (civ, family) {
+            ("Kongo", CommercialHub | AdjacencyFamily::TheaterSquare)
+                if Self::leader_bonus(game, pid) =>
+            {
+                more(Kinds::MBANZA, 2.0)
+            }
             // Meiji Restoration: a whole point for each district beside it.
             // BBG moves the two Gold rules to Hojo. Tokugawa keeps the
             // ordinary half point for each unpillaged district.
