@@ -106,7 +106,12 @@ Both games remove difficulty bonuses for every major and disable aid and
 emergency missions. The first also runs the CIVVIS trial on the second team.
 The control requires a recorded empty list of rival AI mods. Check
 `inputs.database.base_ai` before comparing games. Keep stock and RHAI
-results separate. Without `--stock` the pinned, bonus-free RHAI build
+results separate. A verified cache alone cannot prove that a game loaded
+BBG Expanded. Check the in-game mod list and all six luxury definitions.
+If the game lacks Julius Caesar, that dependency can leave Expanded inactive
+even when every file is present. Discard the run.
+
+Without `--stock` the pinned, bonus-free RHAI build
 is still required.
 
 Give each start a new name. It determines both game seeds and, by default,

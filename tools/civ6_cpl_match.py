@@ -382,8 +382,14 @@ def database(path: Path, *, immediate_gold: bool = False, stock: bool = False) -
             raise ValueError("wrong BBG city yield thresholds")
         extras = column("SELECT ResourceType FROM Resources WHERE ResourceType GLOB 'RESOURCE_P0K_*'"
                         " OR ResourceType='RESOURCE_CVS_POMEGRANATES'")
-        if len(extras) != 6:
-            raise ValueError("missing BBG Expanded resource definitions")
+        # BBG Expanded 2.1, CIVITASResources/Core/p0k_Resources.sql:8-14.
+        # Figs are commented out. An unrelated sixth luxury is not a match.
+        if extras != {"RESOURCE_CVS_POMEGRANATES", "RESOURCE_P0K_PENGUINS", "RESOURCE_P0K_MAPLE",
+                      "RESOURCE_P0K_PAPYRUS", "RESOURCE_P0K_OPAL", "RESOURCE_P0K_PLUMS"}:
+            if "LEADER_JULIUS_CAESAR" not in column("SELECT LeaderType FROM CivilizationLeaders"):
+                raise ValueError("BBG Expanded resources missing. Its required Julius Caesar DLC is absent "
+                                 "from this game, even if the launcher found the files.")
+            raise ValueError("wrong BBG Expanded resource definitions")
         return dict(victories=cpl_victory.check(db),
                     gold_policy=cpl_records.gold_policy(db, immediate_gold),
                     congress=cpl_conduct.check_missions(db, rival_fair.NEVER),
@@ -543,7 +549,8 @@ def run(game: Match) -> dict:
     result = audit(game.out, game.setup, game.control, game.build, ending, game.until)
     result["inputs"] = getattr(game, "receipt", None)
     if not (result["inputs"] or {}).get("database"):
-        result["errors"].append("unverified gameplay database")
+        why = (result["inputs"] or {}).get("database_error")
+        result["errors"].append("unverified gameplay database" + (f" ({why})" if why else ""))
         result["outcome"] = None
     result["conduct"] = cpl_conduct.summarize(game.out, result)
     saves = game.root / lab.DOCUMENTS / "Saves/Single/auto"

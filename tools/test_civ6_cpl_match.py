@@ -268,7 +268,9 @@ class MatchChecks(unittest.TestCase):
                 db.execute("INSERT INTO StartBiasTerrains VALUES (?,'TERRAIN_COAST',1)", (name,))
         wonders = [f"FEATURE_{i}" for i in range(51)] + PRESET["Game"]["EXCLUDE_NATURAL_WONDERS"]
         db.executemany("INSERT INTO Features VALUES (?,1)", [(name,) for name in wonders])
-        db.executemany("INSERT INTO Resources VALUES (?)", [(f"RESOURCE_P0K_{i}",) for i in range(6)])
+        resources = Path(__file__).resolve().parents[1] / "mods/cpl-practice/resources.json"
+        db.executemany("INSERT INTO Resources VALUES (?)",
+                       [("RESOURCE_" + key.upper(),) for key in json.loads(resources.read_text())])
         db.execute("INSERT INTO Modifiers VALUES (?,?)", (match.rival_fair.bonuses("rhai-5")[0], "CIVVIS_NOBODY"))
         install(db)
         db.commit()
@@ -288,6 +290,14 @@ class MatchChecks(unittest.TestCase):
             self.assertEqual((receipt["base_ai"], receipt["rhai_disabled"]), ("stock", 0))
             with self.assertRaises(ValueError):
                 match.database(stock)
+            baseline.execute("UPDATE Resources SET ResourceType='RESOURCE_P0K_FIGS' WHERE ResourceType='RESOURCE_P0K_OPAL'")
+            baseline.commit()
+            with self.assertRaisesRegex(ValueError, "BBG Expanded resource"):
+                match.database(stock, stock=True)
+            baseline.execute("DELETE FROM CivilizationLeaders WHERE LeaderType='LEADER_JULIUS_CAESAR'")
+            baseline.commit()
+            with self.assertRaisesRegex(ValueError, "Julius Caesar"):
+                match.database(stock, stock=True)
             baseline.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV',?)", (match.STOCK[0],))
             baseline.commit()
             with self.assertRaisesRegex(ValueError, "stock difficulty"):
