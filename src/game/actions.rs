@@ -6037,19 +6037,19 @@ impl Game {
     }
 
     pub(super) fn great_work_receive_value(&self, pid: usize, kind: &str) -> f64 {
+        if !matches!(
+            kind,
+            "writing" | "art" | "religious_art" | "artifact" | "music" | "relic"
+        ) {
+            return 0.0;
+        }
         let tourism = self.great_work_tourism(pid, kind);
-        let (culture, faith) = match kind {
-            "writing" => (self.rules.parameters.great_work_of_writing, 0.0),
-            "art" | "religious_art" | "artifact" => (3.0, 0.0),
-            "music" => (4.0, 0.0),
-            "relic" => (0.0, 4.0),
-            _ => return 0.0,
-        };
+        let rate = self.rules.parameters.great_work(kind);
         // Permanent culture assets are valued over a substantial share of a
         // Standard-speed game. Player-specific Tourism modifiers (notably
         // Printing) make mutually useful transfers possible without assigning
         // every civilization the same fixed price.
-        60.0 + 32.0 * tourism + 18.0 * culture + 12.0 * faith
+        60.0 + 32.0 * tourism + 18.0 * rate.culture + 12.0 * rate.faith
     }
 
     pub(super) fn great_work_give_cost(&self, pid: usize, kind: &str) -> f64 {

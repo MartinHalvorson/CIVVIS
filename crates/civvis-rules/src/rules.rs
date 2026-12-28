@@ -16,7 +16,7 @@ mod future_technology;
 mod parameters;
 pub mod space_race;
 pub use abilities::Abilities;
-pub use parameters::{HappinessBand, Parameters};
+pub use parameters::{GreatWorkRate, GreatWorkRates, HappinessBand, Parameters};
 mod world_congress;
 pub use world_congress::{Resolution, ResolutionSide};
 
@@ -4503,8 +4503,16 @@ macro_rules! overlay_files {
 }
 
 /// Supported BBG Expanded and BBM features, applied after the BBG overlay.
-pub const CPL_PRACTICE_FILES: [(&str, &str); 3] =
-    overlay_files!("cpl-practice", "resources", "improvements", "features");
+pub const CPL_PRACTICE_FILES: [(&str, &str); 7] = overlay_files!(
+    "cpl-practice",
+    "resources",
+    "improvements",
+    "features",
+    "parameters",
+    "civics",
+    "tree_effects",
+    "modifiers",
+);
 
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///

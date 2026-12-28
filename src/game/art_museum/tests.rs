@@ -342,7 +342,7 @@ fn the_empires_museums_pay_for_the_theme_and_the_hosts_housing_stands() {
         }
     }
     game.grant_great_work(0, "art", 3, "Boris Orlovsky");
-    game.turn += ART_LOCK_TURNS;
+    game.turn += game.rules.parameters.great_work_art_lock_time;
     let themed = |game: &Game| -> usize {
         game.housed_great_work_pieces_uncached(0)
             .iter()
