@@ -681,6 +681,7 @@ impl Game {
                 passenger.fortify_turns = 0;
             });
             self.relocate(peer, to);
+            self.note_escorted_zone_entry(peer);
             let escort_speed = self.unit_shares_escort_movement(&self.units[&uid]);
             let peer_cost = if escort_speed {
                 cost

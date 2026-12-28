@@ -272,6 +272,7 @@ impl Game {
             fortify_turns: 0,
             acted: false,
             zoc_stopped: false,
+            escorted_zoc: false,
             host_embarked: None,
             started_turn_in_zoc: false,
             air_patrol: false,

@@ -1234,6 +1234,7 @@ impl Game {
         });
         for &peer in &linked {
             self.relocate(peer, pos);
+            self.note_escorted_zone_entry(peer);
             let peer_max = self.unit_max_moves(peer);
             self.units.get_mut(&peer).unwrap().moves_left =
                 self.units[&peer].moves_left.min(peer_max);
