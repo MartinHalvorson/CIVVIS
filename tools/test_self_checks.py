@@ -191,10 +191,48 @@ class SelfChecks(unittest.TestCase):
         # Enough already: nothing is added.
         self.assertEqual(self_checks.wanted_games(20261229000, 200, 1), list(range(200)))
 
-    def test_github_plays_again_what_a_night_names(self) -> None:
+    def scripts_of_the_replay(self) -> list[str]:
+        """The shell of the workflow's named steps, in their order."""
         workflow = (self_checks.ROOT / ".github/workflows/self-checks-again-manual-only.yml").read_text(encoding="utf-8")
-        build, play = (textwrap.dedent(part.split("        run: |\n")[1])
-                       for part in workflow.split("      - name: ")[1:])
+        return [textwrap.dedent(part.split("        run: |\n")[1].split("\n      - ")[0])
+                for part in workflow.split("      - name: ")[1:]]
+
+    def test_github_puts_one_merge_alone_on_an_older_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            origin, clone = Path(folder) / "origin", Path(folder) / "clone"
+            who = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "PATH": "/usr/bin:/bin"}
+            for role in ("AUTHOR", "COMMITTER"):
+                who |= {f"GIT_{role}_NAME": "test", f"GIT_{role}_EMAIL": "test@users.noreply.github.com"}
+
+            def git(at: Path, *words: str) -> str:
+                return subprocess.run(["git", "-C", str(at), *words], env=who, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            origin.mkdir()
+            git(origin, "init", "-q")
+            git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+            commits = []
+            for changed in ({"src/a": "old\n", "src/b": "old\n"}, {"src/a": "other\n"},
+                            {"src/b": "fix\n", "docs/c": "told\n"}):
+                for name, text in changed.items():
+                    (origin / name).parent.mkdir(exist_ok=True)
+                    (origin / name).write_text(text, encoding="utf-8")
+                git(origin, "add", ".")
+                git(origin, "commit", "-qm", "one")
+                commits.append(git(origin, "rev-parse", "HEAD"))
+            clone.mkdir()
+            git(clone, "init", "-q")
+            git(clone, "remote", "add", "origin", origin.as_uri())
+            git(clone, "fetch", "-q", "--depth=1", "origin", commits[0])
+            git(clone, "checkout", "-q", "FETCH_HEAD")
+            subprocess.run(["bash", "-eo", "pipefail", "-c", self.scripts_of_the_replay()[0]], cwd=clone, check=True,
+                           env=who | {"MERGES": commits[2]}, capture_output=True)
+            self.assertEqual([(clone / name).read_text(encoding="utf-8") for name in ("src/a", "src/b")],
+                             ["old\n", "fix\n"])
+            self.assertFalse((clone / "docs/c").exists())
+
+    def test_github_plays_again_what_a_night_names(self) -> None:
+        _, build, play = self.scripts_of_the_replay()
         lines = [self_checks.again(70, 3, 1, self_checks.switches(), kind) for kind in self_checks.PLAYERS]
         asked = "; ".join(line.removeprefix("python3 tools/self_checks.py ") for line in lines)
         with tempfile.TemporaryDirectory() as folder:
