@@ -5642,6 +5642,10 @@ pub const GENES: &[Gene] = &[
     // hunts and pursues condemned spreaders at peace across every lane (+25
     // Favor per kill). See `advanced/world_religion_condemns_2.rs`.
     Gene { tag: "world-religion-condemns-the-faith-2", field: "world_religion_condemns_the_faith_2", kind: Kind::OptIn, enable: AdvancedAi::enable_world_religion_condemns_the_faith_2, disable: AdvancedAi::disable_world_religion_condemns_the_faith_2 },
+    // `worlds-fair-claims-gpp-projects`: claims one fast district GPP project
+    // during an active EMERGENCY_WORLDS_FAIR competition (+1 DVP, +100 GPP all
+    // classes, 2 Inspirations). See `advanced/worlds_fair_claims_gpp_projects.rs`.
+    Gene { tag: "worlds-fair-claims-gpp-projects", field: "worlds_fair_claims_gpp_projects", kind: Kind::OptIn, enable: AdvancedAi::enable_worlds_fair_claims_gpp_projects, disable: AdvancedAi::disable_worlds_fair_claims_gpp_projects },
     // At Amboise on turn 36 of single-20261225T194809Z, three Warriors
     // stood two tiles out. Only the Archer five out counted toward the
     // attack. Count a ready soldier without widening the march's goals.

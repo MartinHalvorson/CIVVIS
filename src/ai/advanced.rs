@@ -9361,6 +9361,11 @@ pub struct AdvancedAi {
     /// active peacetime heretic hunting across all lanes. See
     /// `advanced/world_religion_condemns_2.rs`. Opt-in.
     world_religion_condemns_the_faith_2: bool,
+    /// Opt-in gene `worlds-fair-claims-gpp-projects`: claims one fast district
+    /// Great Person Point project during an active `EMERGENCY_WORLDS_FAIR`
+    /// competition when trailing and catchup is feasible. See
+    /// `advanced/worlds_fair_claims_gpp_projects.rs`. Off by default.
+    worlds_fair_claims_gpp_projects: bool,
     /// `wanted-deposit-outruns-the-near-job`: the work that opens a
     /// strategic deposit the army lacks keeps the untreated travel price on
     /// a Domination seat or at war with a major. See
@@ -11094,6 +11099,9 @@ mod worked_backlog_claim;
 mod world_religion_condemns;
 /// `world-religion-condemns-the-faith-2`: see `advanced/world_religion_condemns_2.rs`.
 mod world_religion_condemns_2;
+/// `worlds-fair-claims-gpp-projects`: see
+/// `advanced/worlds_fair_claims_gpp_projects.rs`.
+mod worlds_fair_claims_gpp_projects;
 
 /// Archery before Masonry, the capital's Slingers upgraded from held Gold,
 /// a second shooter trained or bought ahead of the next Settler, and the best

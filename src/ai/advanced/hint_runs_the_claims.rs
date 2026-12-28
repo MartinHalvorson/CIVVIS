@@ -251,6 +251,11 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
         self.claim_duel_bargain_wonder(g, pid, plan);
+        // `worlds-fair-claims-gpp-projects`: one fast district GPP project
+        // during EMERGENCY_WORLDS_FAIR when trailing and catchup is feasible.
+        // Exact no-op while the gene is off. See
+        // `advanced/worlds_fair_claims_gpp_projects.rs`.
+        self.claim_worlds_fair_gpp_project(g, pid, plan);
         // `prophet-builds-its-site`: the Holy Site a Prophet founds on
         // goes first. Exact no-op while the gene is off.
         self.reserve_prophet_site(g, pid, plan);
