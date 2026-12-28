@@ -6,15 +6,16 @@ use super::http::{
 use super::router::painted_frame;
 use super::{
     automatic_successor_seed, chronicle_world_events, final_countdown_ms, held_frame,
-    new_game_params, nine_tenths_of, publishes_player_turn_frames, query_value, save_path,
-    seat_delay_ms, simultaneous_jobs_for, spectator_frame, spectator_step_completes_frame,
-    staged_next_game_params, strategy_roster, tile_mark, valid_between_game_countdown_ms,
-    ChronicleSnapshot, ChronicleState, FrameDelivery, Params, Session, Shared, SpectatorFrame,
-    BETWEEN_GAME_COUNTDOWN_OPTIONS_MS, DEFAULT_BETWEEN_GAME_COUNTDOWN_MS,
-    EMBEDDED_APP_FRONTDOOR_JS, EMBEDDED_APP_JS, EMBEDDED_APP_MOMENTS_JS, EMBEDDED_APP_SETUP_JS,
-    EMBEDDED_CIV6_UNIT_FLAGS, EMBEDDED_CIV6_UNIT_FLAG_PLATES, EMBEDDED_CIV6_YIELD_ICONS,
-    EMBEDDED_HIDDEN_MAP_MONSTERS, EMBEDDED_INDEX, EMBEDDED_INDEX_HTML,
-    MAX_EXACT_JAVASCRIPT_INTEGER, SAVE_DIR, STATE_LONG_POLL, VIEWER_ACTIVE,
+    new_game_params, nine_tenths_of, prune_autosaves, publishes_player_turn_frames, query_value,
+    save_path, seat_delay_ms, simultaneous_jobs_for, spectator_frame,
+    spectator_step_completes_frame, staged_next_game_params, strategy_roster, tile_mark,
+    valid_between_game_countdown_ms, ChronicleSnapshot, ChronicleState, FrameDelivery, Params,
+    Session, Shared, SpectatorFrame, BETWEEN_GAME_COUNTDOWN_OPTIONS_MS,
+    DEFAULT_BETWEEN_GAME_COUNTDOWN_MS, EMBEDDED_APP_FRONTDOOR_JS, EMBEDDED_APP_JS,
+    EMBEDDED_APP_MOMENTS_JS, EMBEDDED_APP_SETUP_JS, EMBEDDED_CIV6_UNIT_FLAGS,
+    EMBEDDED_CIV6_UNIT_FLAG_PLATES, EMBEDDED_CIV6_YIELD_ICONS, EMBEDDED_HIDDEN_MAP_MONSTERS,
+    EMBEDDED_INDEX, EMBEDDED_INDEX_HTML, MAX_EXACT_JAVASCRIPT_INTEGER, SAVE_DIR, STATE_LONG_POLL,
+    VIEWER_ACTIVE,
 };
 use crate::game::{Action, Game, LeaderPool, PlayOnMode, VictoryConditions, CIV6_LEADER_POOL};
 use crate::server::{
