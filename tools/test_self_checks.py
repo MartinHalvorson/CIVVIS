@@ -142,12 +142,42 @@ class SelfChecks(unittest.TestCase):
             options = self_checks.shape(seed)
             for option, value in zip(options[::2], options[1::2]):
                 drawn.setdefault(option, set()).update(value.split(","))
-        for option in ["--map", "--start-era", "--ruleset", "--difficulty", "--game-modes", "--victories"]:
+        for option in ["--map", "--start-era", "--ruleset", "--difficulty", "--game-modes", "--victories",
+                       "--poles", "--turn-structure"]:
             self.assertEqual(drawn[option], set(self_checks.offered(option)), option)
+        self.assertEqual(drawn["--cheat-levels"], set("-0123456"))
         self.assertIn("mirror_planet", drawn["--map"])
         self.assertFalse(self_checks.NOT_DRAWN & set().union(*drawn.values()))
         with self.assertRaises(ValueError):
             self_checks.offered("--no-such-option")
+
+    def test_the_leagues_own_leaders_are_named_where_they_can_sit_down(self) -> None:
+        # Nobody draws them at random: until 2026-12-28 no nightly game had one.
+        named: set[str] = set()
+        for seed in range(1500):
+            options = self_checks.shape(seed)
+            chosen = dict(zip(options[::2], options[1::2]))
+            civs = chosen.get("--civs", "").split(",") if "--civs" in chosen else []
+            welcome = chosen.get("--ruleset") == "cpl_practice" and chosen["--map"] != "true_start_earth" \
+                and chosen.get("--leader-pool", "civ6") == "civ6"
+            self.assertEqual(bool(civs), welcome, options)
+            self.assertLessEqual(len(civs), int(chosen["--players"]))
+            self.assertEqual(len(civs), len(set(civs)))
+            named.update(civs)
+        self.assertEqual(named, set(self_checks.league_leaders()))
+        self.assertEqual(len(named), 12)
+
+    def test_a_night_goes_on_until_enough_games_had_a_league_leader(self) -> None:
+        def seated(games: list[int]) -> int:
+            return sum("--civs" in self_checks.shape(20261229000 + game) for game in games)
+        self.assertEqual(self_checks.wanted_games(20261229000, 50, 0), list(range(50)))
+        games = self_checks.wanted_games(20261229000, 50, 12)
+        self.assertEqual(games[:50], list(range(50)))
+        self.assertEqual(seated(games), 12)
+        self.assertEqual(seated(games[50:]), len(games) - 50)
+        self.assertEqual(sorted(set(games)), games)
+        # Enough already: nothing is added.
+        self.assertEqual(self_checks.wanted_games(20261229000, 200, 1), list(range(200)))
 
     def test_nothing_checked_is_no_pass(self) -> None:
         self.assertEqual(self.run_it("--only", "NO_SUCH")[0], 2)

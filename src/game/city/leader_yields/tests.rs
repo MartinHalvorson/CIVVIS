@@ -159,7 +159,7 @@ fn league_mbande_only_rewards_cities_with_a_mbanza() {
         g.map.tiles.get_mut(&away).unwrap().continent = Some(2);
         led_by(&mut g, "LEADER_NZINGA_MBANDE");
         let row = LeaderYields::Nzinga;
-        assert!(!g.pays_for_its_distance(0, away));
+        assert!(!g.may_lose_food(0, away));
         assert_eq!(percent(&g, row, second), all_six(0.0));
         assert_eq!(percent(&g, row, capital), all_six(0.0));
         build(&mut g, second, "neighborhood", 0);

@@ -372,6 +372,24 @@ pub(crate) const CONQUEST_GOLDEN_DEDICATIONS: [&str; 12] = [
     "exodus_of_the_evangelists",
 ];
 
+/// Under BBG 7.5.1, `COMMEMORATION_RELIGIOUS` (`exodus_of_the_evangelists`) is
+/// replaced by Drums of War (+15% military Production, +2 Horses/Iron/Niter,
+/// Culture on kills), and Hic Sunt Dracones buffs all newly settled cities.
+pub(crate) const BBG_CONQUEST_GOLDEN_DEDICATIONS: [&str; 12] = [
+    "to_arms",
+    "exodus_of_the_evangelists",
+    "sky_and_stars",
+    "hic_sunt_dracones",
+    "monumentality",
+    "heartbeat_of_steam",
+    "free_inquiry",
+    "pen_brush_and_voice",
+    "reform_the_coinage",
+    "automaton_warfare",
+    "bodyguard_of_lies",
+    "wish_you_were_here",
+];
+
 /// Total Production per turn that Golden Age `heartbeat_of_steam` adds across
 /// `pid`'s active Campuses (`COMMEMORATION_INUDSTRIAL_GA_CAMPUS_MODIFIER`:
 /// Campus Science adjacency also provides Production; mirrors
@@ -413,11 +431,16 @@ pub(crate) fn choose_conquest_dedications(
         choose_dedications(g, pid, fallback);
         return Vec::new();
     }
+    let order = if g.base_ruleset.uses_bbg() {
+        &BBG_CONQUEST_GOLDEN_DEDICATIONS
+    } else {
+        &CONQUEST_GOLDEN_DEDICATIONS
+    };
     let place = |name: &Name| {
-        CONQUEST_GOLDEN_DEDICATIONS
+        order
             .iter()
             .position(|preferred| *preferred == name.as_str())
-            .unwrap_or(CONQUEST_GOLDEN_DEDICATIONS.len())
+            .unwrap_or(order.len())
     };
     let mut chosen = Vec::new();
     loop {

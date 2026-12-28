@@ -39,6 +39,7 @@ impl AdvancedAi {
     /// or the Great Prophet race is still open to it.
     pub(super) fn evangelist_seat(&self, g: &Game, pid: usize) -> bool {
         self.religious_seat_dedicates_to_the_evangelists
+            && !g.base_ruleset.uses_bbg()
             && pid < g.players.len()
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && (g.players[pid].religion.is_some() || self.prophet_race_open_for(g, pid))
