@@ -678,3 +678,4 @@ civvis-t12-20261228T214031Z -> science c6ndr DIFFICULTY_PRINCE rhai-5-fair
 civvis-t12-20261228T220749Z -> science c6ndr DIFFICULTY_PRINCE rhai-fair
 civvis-t12-20261228T220852Z -> civvis c6 DIFFICULTY_PRINCE rhai-5-fair
 civvis-t12-20261228T221024Z -> civvis c6 DIFFICULTY_PRINCE rhai-fair
+civvis-t12-20261228T231750Z -> science c6ndr DIFFICULTY_PRINCE rhai-5-fair
