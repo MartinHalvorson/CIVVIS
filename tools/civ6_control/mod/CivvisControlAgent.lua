@@ -14582,10 +14582,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 					name = tostring(crisis.NameText or ""),
 					target = tonumber(crisis.TargetID) or -1,
 					target_city = tostring(crisis.TargetCityName or ""),
-					-- As the city's own row spells it, so the board can find it.
-					target_city_name = try(function()
-						return Locale.Lookup(crisis.TargetCityName);
-					end, nil),
 					turns_left = tonumber(crisis.TurnsLeft) or -1,
 					begun = crisis.HasBegun == true,
 					success = crisis.bSuccess == true,
@@ -14593,6 +14589,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 					ours = { member = member, target = tonumber(crisis.TargetID) == pid,
 					         score = ourScore, tier = ourTier },
 					goals = goals, score_sources = sources,
+					-- `target_city` as the city's own row spells it, so the board can find it.
+					target_city_name = try(function() return Locale.Lookup(crisis.TargetCityName); end, nil),
 				};
 			end
 			return out;
