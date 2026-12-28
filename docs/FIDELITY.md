@@ -5086,7 +5086,12 @@ before and the turn after our seat gained or lost the city-state.
   about the route changed too.
 - 🟡 A Great Person has no place on the map in a simulated game, so the largest city
   stands in for where Vatican City's pressure starts.
-- 🟡 Fez is read from its row, its text and the library alone.
+- **Fez**, right as it was: 20 Science for each Citizen, 10 on Online (2026-12-27). In 75
+  logged games in which it was ours and we had Missionaries or Apostles, one city alone took
+  another religion between two looks of the same turn, with no technology finished, 306 times.
+  Of the 146 that had not been seen with that religion before, 108 paid 10 a Citizen, 36
+  nothing and 2 another sum; of the 160 that had, 154 paid nothing. Without Fez, 362 of 364
+  paid nothing.
 
 ## Which religion is a player's (2026-12-26)
 
@@ -13072,8 +13077,11 @@ the city went on siphoning their own Gold.
 - **An Alliance is signed** (`92546c`): each ally's Spies leave the other's cities. In
   656 logged games 181 Spies of ours stood in such a city when we signed: in the next row
   178 stood in a city of ours, two were gone and one was still there.
-- **A Spy on its way there** turns back at its owner's next turn, also if the city's owner
-  has become an ally (`96ecc0`). 🟡 Read, not seen.
+- **A Spy on its way there** turns back at its owner's next turn when the city has another
+  owner by then, or is gone (`96ecc0`). 🟡 Read, not seen. An Alliance does not stop it. The
+  function does ask about one, but of the city's owner with the city's owner, which is never
+  so. In 34 of the 656 games 37 Spies of ours arrived in the city of a new ally, all of them within
+  the 3 turns a trip takes. CIVVIS sent those home as well.
 
 ## Spies the unit list leaves out (2026-12-25)
 
