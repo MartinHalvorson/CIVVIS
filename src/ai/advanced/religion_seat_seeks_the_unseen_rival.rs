@@ -161,7 +161,7 @@ impl AdvancedAi {
             .or_else(|| g.players[pid].holy_city.and_then(|cid| g.cities.get(&cid)))
             .map(|city| city.pos);
         let seeking = self.rival_seekers.borrow();
-        let mut corps: Vec<(bool, bool, i32, std::cmp::Reverse<i32>, u32)> = g
+        let mut corps: Vec<(bool, bool, std::cmp::Reverse<i32>, u32)> = g
             .units
             .values()
             .filter(|unit| unit.owner == pid && self.may_seek(g, pid, unit.id, religion))
@@ -169,7 +169,6 @@ impl AdvancedAi {
                 (
                     !seeking.contains_key(&unit.id),
                     unit.kind == "apostle",
-                    unit.charges,
                     std::cmp::Reverse(home.map_or(0, |home| g.wdist(home, unit.pos))),
                     unit.id,
                 )
@@ -184,7 +183,7 @@ impl AdvancedAi {
         corps
             .into_iter()
             .take(seekers)
-            .map(|(_, _, _, _, id)| id)
+            .map(|(_, _, _, id)| id)
             .collect()
     }
 
