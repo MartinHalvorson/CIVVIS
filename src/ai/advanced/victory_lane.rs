@@ -241,7 +241,37 @@ impl AdvancedAi {
     /// Monumentality Builders/Settlers/Traders, or Spies (live
     /// `rhai5-ffa-20261227T061532Z-p3`, 6 turns at up to 2,755 Faith) — are not
     /// soldiers either and must not hold back Culture Faith purchases.
-    fn recovery_faith_is_spare(g: &Game, pid: usize) -> bool {
+    fn recovery_faith_is_spare(&self, g: &Game, pid: usize) -> bool {
+        if !self.observed_player && g.host_purchasable.is_empty() && self.plays_planning_rules() {
+            if self.faith_buys_a_soldier(g, pid) {
+                return false;
+            }
+            let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
+            let has_park_sites = !g.national_park_sites(pid).is_empty();
+            let mut culture_offer: Option<f64> = None;
+            for city in g.player_city_ids(pid) {
+                if has_rock_bands {
+                    if let Some(price) = g.unit_purchase_cost(pid, city, "rock_band", "faith") {
+                        culture_offer = Some(culture_offer.map_or(price, |other| other.max(price)));
+                    }
+                }
+                if has_park_sites {
+                    if let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith") {
+                        culture_offer = Some(culture_offer.map_or(price, |other| other.max(price)));
+                    }
+                }
+            }
+            let religious_offer = g.players[pid].religion.is_some();
+            return culture_offer.is_some_and(|price| {
+                g.players[pid].faith
+                    >= price
+                        + if religious_offer {
+                            RECOVERY_RELIGIOUS_FAITH
+                        } else {
+                            0.0
+                        }
+            });
+        }
         let mut culture_offer: Option<f64> = None;
         let mut religious_offer = false;
         for city in g.player_city_ids(pid) {
@@ -276,11 +306,12 @@ impl AdvancedAi {
         // culture race from every major's city yields; one memo shares them.
         let _memo = g.query_memo();
         let culture_focus = self.victory_focus(g, pid).strategy == GrandStrategy::Culture;
-        // Recovery keeps its reserve unless complete host menus confirm that
-        // the named Culture seat has Faith its defence has no use for.
+        // Recovery keeps its reserve unless complete host menus (or a native
+        // simulation board with no Faith-purchasable soldiers) confirm that the
+        // named Culture seat has Faith its defence has no use for.
         let named_culture = self.active_victory_target(g) == Some(VictoryTarget::Culture);
         (plan.strategy != GrandStrategy::Recovery
-            || named_culture && Self::recovery_faith_is_spare(g, pid))
+            || named_culture && self.recovery_faith_is_spare(g, pid))
             && (named_culture || self.adaptive_culture_lane_spends(g, pid, plan, culture_focus))
     }
 
