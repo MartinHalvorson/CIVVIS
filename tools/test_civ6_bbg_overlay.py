@@ -350,6 +350,46 @@ class WrittenOurWay(unittest.TestCase):
             }},
         })
 
+    def test_the_league_raider_replaces_the_courser_and_only_keeps_the_new_grants(self):
+        unit, ability = "UNIT_MAPUCHE_MALON_RAIDER", "ABILITY_MAPUCHE_MALON_RAIDER"
+        promotion, movement = "BBG_MALON_RAIDER_FREE_PROMOTION", "BBG_MALON_MOV_FLAT_TERRAIN"
+        tables = {
+            "TypeTags": {(key, "CLASS_MAPUCHE_MALON_RAIDER"): {} for key in (unit, ability)},
+            "UnitAbilityModifiers": {(ability, key): {} for key in (movement, promotion)},
+            "Modifiers": {
+                (movement,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_MOVEMENT",
+                              "SubjectRequirementSetId": "flat"},
+                (promotion,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_GRANT_EXPERIENCE"},
+            },
+            "ModifierArguments": {
+                (movement, "Amount"): {"Value": "1"}, (promotion, "Amount"): {"Value": "-1"},
+            },
+            "Requirements": {("hills",): {"RequirementType": "REQUIREMENT_PLOT_IS_HILLS", "Inverse": "1"}},
+            "RequirementSetRequirements": {
+                ("flat", "hills"): {"RequirementSetId": "flat", "RequirementId": "hills"},
+            },
+            "RequirementArguments": {}, "RequirementSets": {},
+        }
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "units.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.execute("CREATE TABLE UnitReplaces (CivUniqueUnitType, ReplacesUnitType)")
+                db.execute("CREATE TABLE UnitAbilities (UnitAbilityType, Inactive)")
+                db.execute("INSERT INTO UnitAbilities VALUES (?, 0)", (ability,))
+                db.commit()
+                self.assertFalse(overlay.malon_raider_matches(tables, path))
+                db.execute("INSERT INTO UnitReplaces VALUES (?, 'UNIT_COURSER')", (unit,))
+                db.commit()
+            finally:
+                db.close()
+            self.assertTrue(overlay.malon_raider_matches(tables, path))
+            tables["UnitAbilityModifiers"][ability, "MALON_RAIDER_LESS_MOVEMENT_PILLAGE"] = {}
+            self.assertFalse(overlay.malon_raider_matches(tables, path))
+            del tables["UnitAbilityModifiers"][ability, "MALON_RAIDER_LESS_MOVEMENT_PILLAGE"]
+            tables["Requirements"]["hills",]["Inverse"] = "0"
+            self.assertFalse(overlay.malon_raider_matches(tables, path))
+
     def test_marshes_and_both_wonders_have_to_pay_both_yields(self):
         features = ("FEATURE_MARSH", "FEATURE_PANTANAL", "FEATURE_UBSUNUR_HOLLOW")
         tables = {
@@ -406,6 +446,40 @@ class WrittenOurWay(unittest.TestCase):
         del tables["TraitModifiers"][trait, gold]
         tables["RequirementArguments"]["HUMANISM", "CivicType"]["Value"] = "CIVIC_DRAMA_POETRY"
         self.assertFalse(overlay.tokugawa_routes_match(tables))
+
+    def test_lautaro_needs_the_kill_amounts_and_the_attached_encampment_bonus(self):
+        trait = "TRAIT_LEADER_LAUTARO_ABILITY"
+        kill = "TRAIT_DIMINISH_LOYALTY_IN_ENEMY_CITY"
+        giver = "BBG_LAUTARO_ENCAMPMENT_APPEAL_GIVER"
+        appeal = "BBG_LAUTARO_ENCAMPMENT_APPEAL_MODIFIER"
+        tables = {
+            "TraitModifiers": {(trait, name): {} for name in (kill, giver)},
+            "Modifiers": {
+                (kill,): {"ModifierType": "MODIFIER_PLAYER_ADJUST_POST_COMBAT_LOYALTY"},
+                (giver,): {"ModifierType": "MODIFIER_PLAYER_CITIES_ATTACH_MODIFIER"},
+                (appeal,): {"ModifierType": "MODIFIER_SINGLE_CITY_ADJUST_CITY_APPEAL",
+                            "SubjectRequirementSetId": "city"},
+            },
+            "ModifierArguments": {
+                (kill, "Amount"): {"Value": "-15"}, (kill, "AdditionalGoldenAge"): {"Value": "-15"},
+                (kill, "AffectLocal"): {"Value": "false"}, (giver, "ModifierId"): {"Value": appeal},
+                (appeal, "Amount"): {"Value": "1"},
+            },
+            "RequirementSets": {},
+            "RequirementSetRequirements": {
+                ("city", "fort"): {"RequirementSetId": "city", "RequirementId": "fort"},
+            },
+            "Requirements": {("fort",): {"RequirementType": "REQUIREMENT_CITY_HAS_DISTRICT"}},
+            "RequirementArguments": {("fort", "DistrictType"): {"Value": "DISTRICT_ENCAMPMENT"}},
+        }
+        self.assertTrue(overlay.lautaro_matches(tables))
+        for key in ((kill, "Amount"), (kill, "AdditionalGoldenAge"), (giver, "ModifierId")):
+            arg = tables["ModifierArguments"][key]
+            before, arg["Value"] = arg["Value"], "-20"
+            self.assertFalse(overlay.lautaro_matches(tables))
+            arg["Value"] = before
+        tables["RequirementArguments"]["fort", "DistrictType"]["Value"] = "DISTRICT_CAMPUS"
+        self.assertFalse(overlay.lautaro_matches(tables))
 
     def test_leader_religion_grants_have_matching_recipients_and_amounts(self):
         price = "HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER"
