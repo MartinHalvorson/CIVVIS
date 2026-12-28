@@ -219,7 +219,6 @@ impl Game {
             LeaderCombat::Hojo
                 if (self.reaches(Reach::OlderTrait, u) || self.league_reaches_a_monk(u))
                     && self.rules.units[u.kind].domain.as_deref() != Some("air")
-                    && !(ground == u.pos && self.is_embarked(u))
                     && self.on_the_coast(ground, tile) =>
             {
                 self.rules.abilities.hojo_tokimune_combat_bonus
