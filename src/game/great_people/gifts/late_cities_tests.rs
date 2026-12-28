@@ -1,6 +1,7 @@
 //! What Hypatia, Newton, Einstein, Leonardo and Watt give every building of a
 //! kind reaches the cities held when they are used and those founded later.
-//! A city taken later never gets it, nor one lost and taken back.
+//! A city taken later never gets it, nor one lost and taken back, nor one founded
+//! after the district they acted in was pillaged.
 use super::*;
 
 const NEWTON: &str = "great_person:university_science";
@@ -127,4 +128,48 @@ fn what_a_city_missed_survives_a_save() {
     let saved = crate::protocol::save_value(&game).unwrap();
     let back = crate::protocol::game_from_save(saved).unwrap();
     assert_eq!(back.cities[&late].keepsakes.missed, missed);
+}
+
+/// In the logged games 37 cities were founded after the Campus where Hypatia or Newton was
+/// used had been pillaged. None ever had the Science the other later cities have.
+#[test]
+fn a_pillaged_district_ends_the_gift_for_cities_founded_later() {
+    for (person, counter, district) in [
+        ("isaac_newton", NEWTON, "campus"),
+        ("james_watt", WATT, "industrial_zone"),
+    ] {
+        let (mut game, home, _) = board();
+        equip(&mut game, home);
+        let kind = game.rules.great_people[person].kind.clone();
+        let earlier: Vec<String> = (game.rules.great_people.iter())
+            .filter(|(other, spec)| spec.kind == kind && other.as_str() != person)
+            .map(|(other, _)| other.to_string())
+            .collect();
+        game.retired_great_people.extend(earlier);
+        let cost = game.gp_cost(0, &kind);
+        game.players[0].gpp.insert(kind, cost);
+        super::tests::retire(&mut game, person);
+        let at = *(game.cities[&home].districts)
+            .get(Name::new(district))
+            .unwrap();
+        assert_eq!(game.players[0].lasting_gifts.len(), 1, "{person}");
+        assert_eq!(game.players[0].lasting_gifts[0].at, at, "{person}");
+        game.begin_turn(0);
+        let before = found(&mut game, 0);
+
+        game.map.tiles.get_mut(&at).unwrap().pillaged = true;
+        game.begin_turn(0);
+        let during = found(&mut game, 0);
+        game.map.tiles.get_mut(&at).unwrap().pillaged = false;
+        game.begin_turn(0);
+        let after = found(&mut game, 0);
+
+        for city in [home, before] {
+            let gets = paid(&game, city, counter);
+            assert!(gets > 1.0, "{person} {city} {gets}");
+        }
+        for city in [during, after] {
+            assert_eq!(paid(&game, city, counter), 0.0, "{person}");
+        }
+    }
 }

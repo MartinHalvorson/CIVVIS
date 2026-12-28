@@ -362,6 +362,19 @@ pub struct LedgerCombat {
 /// HP and the plot it stood on when the combat opened (`None` when unreadable).
 type CombatSide = (i64, String, Option<f64>, Option<(i32, i32)>);
 
+/// The damage one side took. The ledger's own total takes off whatever it healed in the
+/// same moment: a Swordsman hit for 16 who then rested reads 6.
+fn blows_on(value: &serde_json::Value, side: &str) -> Option<f64> {
+    let hurt = value.get(side)?;
+    let who = format!("{}:{}", hurt.get("player")?, hurt.get("id")?);
+    let blows: Vec<f64> = (value.get("damage_events")?.as_array()?.iter())
+        .filter(|event| event.get("who").and_then(|name| name.as_str()) == Some(who.as_str()))
+        .filter_map(|event| event.get("delta")?.as_f64())
+        .filter(|delta| *delta > 0.0)
+        .collect();
+    (!blows.is_empty()).then(|| blows.iter().sum())
+}
+
 /// Parse a `combat` event. Only unit-versus-unit fights with a known defender
 /// damage are priced; district fights (walls, garrisons) are not modelled here.
 pub fn parse_combat(value: &serde_json::Value) -> Option<LedgerCombat> {
@@ -404,7 +417,8 @@ pub fn parse_combat(value: &serde_json::Value) -> Option<LedgerCombat> {
         turn: value.get("turn")?.as_u64()? as u32,
         attacker,
         defender,
-        damage_to_defender: value.get("damage_to_defender").and_then(|d| d.as_f64()),
+        damage_to_defender: blows_on(value, "defender")
+            .or_else(|| value.get("damage_to_defender").and_then(|d| d.as_f64())),
         defender_hp,
         attacker_kind,
         defender_kind,
@@ -486,13 +500,14 @@ fn was_ranged_strike(game: &Game, combat: &LedgerCombat, attacker: &Unit, defend
     if combat.ranged_verb {
         return true;
     }
+    // An Archer, a siege gun and an aircraft have no other blow, however near they stand.
+    let spec = &game.rules.units[attacker.kind];
+    if spec.domain.as_deref() == Some("air") || !spec.is_melee_capable() {
+        return true;
+    }
     // A siege gun and a bomber have a Bombard Strength and no Ranged one.
     if game.unit_ranged_attack_strength(attacker) <= 0.0 {
         return false;
-    }
-    // An Archer has no other blow, however near it stands.
-    if !game.rules.units[attacker.kind].is_melee_capable() {
-        return true;
     }
     let (from, to) = match (combat.attacker_pos, combat.defender_pos) {
         (Some(a), Some(d)) => (
@@ -1106,6 +1121,13 @@ mod tests {
             (40, 65536, 131072)
         );
         assert_eq!(combat.damage_to_defender, Some(37.0));
+        let mut rested = event.clone();
+        rested["damage_to_defender"] = 6.into();
+        rested["damage_events"] = serde_json::json!([
+            {"delta": 16, "who": "3:131072"}, {"delta": -10, "who": "3:131072"},
+            {"delta": 9, "who": "0:65536"}]);
+        let rested = parse_combat(&rested).unwrap();
+        assert_eq!(rested.damage_to_defender, Some(16.0));
         assert_eq!(combat.defender_hp, Some(100.0));
         assert_eq!(
             combat.attacker_pos,
@@ -1295,6 +1317,21 @@ mod tests {
             pairs[0].sim, bare,
             "the hill under the defender is a term the bare formula never carried"
         );
+    }
+
+    #[test]
+    fn a_siege_gun_and_an_aircraft_shoot_from_the_next_tile_too() {
+        for kind in ["UNIT_CATAPULT", "UNIT_BOMBER", "UNIT_FIGHTER"] {
+            let mirror = fight(kind, (3, 3), (4, 3));
+            let game = &mirror.game;
+            let (uid, did) = (mirror.uid_of[&65536], mirror.foreign_uid_of[&131072]);
+            let (att, def) = game
+                .ranged_strike_strengths(uid, did, game.units[&did].pos)
+                .expect("both units are on the board");
+            let pairs = combat_pairs(&[ledger(20.0)], &mirror);
+            let shot = expected_damage(att, def).min(f64::from(game.units[&did].hp));
+            assert_eq!(pairs[0].sim, shot, "{kind}");
+        }
     }
 
     #[test]

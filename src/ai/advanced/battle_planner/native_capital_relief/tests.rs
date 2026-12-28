@@ -80,18 +80,22 @@ fn a_paced_native_defender_takes_a_safe_stage_instead_of_its_old_slot() {
 
 #[test]
 fn an_unassigned_or_unthreatened_capital_does_not_bypass_pace() {
-    let (fixture, ai, capital, _, enemy) = scenario();
+    let (fixture, base_ai, capital, _, enemy) = scenario();
     let center = fixture.cities[&capital].pos;
-    assert_eq!(ai.native_capital_relief_anchor(&fixture, 0, 25), None);
+    assert_eq!(base_ai.native_capital_relief_anchor(&fixture, 0, 25), None);
     for case in ["fresh city", "unseen", "standard speed", "no major contact"] {
         let mut g = fixture.clone();
+        let mut ai = base_ai.clone();
         match case {
             "fresh city" => g.cities.get_mut(&capital).unwrap().hp = CITY_MAX_HP,
             "unseen" => {
                 let at = g.units[&enemy].pos;
                 Arc::make_mut(&mut g.host_observed).remove(&at);
             }
-            "standard speed" => g.game_speed = crate::setup::GameSpeed::Standard,
+            "standard speed" => {
+                g.game_speed = crate::setup::GameSpeed::Standard;
+                ai.set_rival_rules_frozen();
+            }
             "no major contact" => g.remove_unit(enemy),
             _ => unreachable!(),
         }
@@ -189,4 +193,28 @@ fn a_reachable_but_exposed_stage_is_not_taken() {
         &g, &mut field, knight, center, ordinary, &reserved,
     )
     .is_none());
+}
+
+#[test]
+fn planning_rules_relieves_threatened_capital_on_any_map_speed_and_rival() {
+    let (mut g, ai, capital, _, enemy) = scenario();
+    let center = g.cities[&capital].pos;
+    g.difficulty = "emperor".into();
+    g.map_script = crate::setup::MapScript::Continents;
+    g.game_speed = crate::setup::GameSpeed::Standard;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    let rival = g.players.len();
+    let mut extra = g.players[1].clone();
+    extra.id = rival;
+    g.players.push(extra);
+    g.at_war.clear();
+    g.at_war.insert((0, rival));
+    g.at_war.insert((rival, 0));
+    g.players[0].met.insert(rival);
+    g.units.get_mut(&enemy).unwrap().owner = rival;
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.native_capital_relief_anchor(&g, 0, 22), None);
+    assert_eq!(ai.native_capital_relief_anchor(&g, 0, 22), Some(center));
 }

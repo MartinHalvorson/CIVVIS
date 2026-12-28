@@ -28,6 +28,7 @@ use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use roads::{RoadGround, Roads};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -1929,6 +1930,36 @@ impl Game {
             });
             connected
         }
+    }
+
+    /// Whether `from` and `to` lie on the same dry landmass (connected by
+    /// passable land tiles without embarking onto water). Uses the cached
+    /// dry-land [`Self::routing_zones`] table in O(1) after the first lookup.
+    pub(crate) fn same_dry_landmass(&self, from: Pos, to: Pos) -> bool {
+        let zones = self.routing_zones(TraversalClass {
+            sea: false,
+            embark: false,
+            ocean: false,
+        });
+        let Some(a) = self
+            .map
+            .tiles
+            .index_of(from)
+            .map(|i| zones[i])
+            .filter(|&z| z != 0)
+        else {
+            return false;
+        };
+        let Some(b) = self
+            .map
+            .tiles
+            .index_of(to)
+            .map(|i| zones[i])
+            .filter(|&z| z != 0)
+        else {
+            return false;
+        };
+        a == b
     }
 
     /// First step toward the nearest reachable member of `goals`. This is

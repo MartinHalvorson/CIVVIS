@@ -8,6 +8,7 @@ none of them is visible from any single machine:
   decision; one closed silently is indistinguishable from an accident. On
   2026-08-05 two of them (#1250, #1252) triggered a full cross-machine
   forensic sweep that a one-line closing comment would have made unnecessary.
+  A claim closed with no file in it held no work, so it is not one of these.
 - **Idle task branches.** A branch whose last real commit is more than a day
   old, and which no PR settled, is work only one disk plus GitHub remembers —
   and nothing routinely asks whether it was meant to land.
@@ -156,22 +157,30 @@ def commentless_closes(now: datetime.datetime) -> list[str]:
     pull requests and looking for them there covered a week in August and half
     a day in December: on 2026-12-24 it found none, and four had been closed
     the day before.
+
+    The search only says where to look: its index went on answering "no
+    comments" for an hour after 20 of them had one (2026-12-28). So each one
+    found is asked how many it has now.
+
+    A claim that never got a file is left out: closing it lost nothing. One
+    session closed three such claims within three hours on 2026-12-28, each
+    with its measurement in the description.
     """
     since = now - datetime.timedelta(days=CLOSE_WINDOW_DAYS)
     query = (f"repo:{REPOSITORY} is:pr is:closed is:unmerged comments:0 "
              f"closed:>={since.isoformat(timespec='seconds')}Z")
     found = graphql(f"{{ search(query: {json.dumps(query)}, type: ISSUE, first: 100) "
                     "{ issueCount nodes { ... on PullRequest "
-                    "{ number title closedAt headRefName } } } }")["search"]
+                    "{ number title closedAt headRefName changedFiles comments { totalCount } } } } }")["search"]
     rows = [
         f"- [#{pull['number']}]({github_url('pull', str(pull['number']))}) "
         f"{pull['headRefName']} closed "
         f"{pull['closedAt'][:16]} with no stated reason — "
         f"{pull['title'][:80]}"
-        for pull in found["nodes"]
+        for pull in found["nodes"] if pull["changedFiles"] and not pull["comments"]["totalCount"]
     ]
-    if found["issueCount"] > len(rows):
-        rows.append(f"\n_{found['issueCount'] - len(rows)} more are not listed._")
+    if found["issueCount"] > len(found["nodes"]):
+        rows.append(f"\n_{found['issueCount'] - len(found['nodes'])} more are not listed._")
     return rows
 
 

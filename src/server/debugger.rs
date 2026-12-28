@@ -192,7 +192,8 @@ impl Layer {
             | Action::LevyMilitary { .. }
             | Action::AssignSpy { .. }
             | Action::SpyMission { .. }
-            | Action::PromoteSpy { .. } => Layer::Diplomacy,
+            | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. } => Layer::Diplomacy,
             // Everything else is done by something standing on the map.
             _ => Layer::Units,
         })

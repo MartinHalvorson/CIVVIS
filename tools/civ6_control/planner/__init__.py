@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .emit import Output
 from .lower import I32, LIMIT, closing, lower, real
-from .templates import share_bodies
+from .templates import share_bodies, share_jumps
 from .wasm import Module
 
 HERE = Path(__file__).resolve().parent
@@ -210,7 +210,7 @@ def _functions(m: Module):
     # Rust emits many identical helpers. A body refers to functions by
     # absolute index and receives the seat's memory as its first argument.
     # Share its Lua closure while retaining every index for indirect calls.
-    definitions = {}
+    definitions, tables = {}, {}
     for i, body in enumerate(m.code):
         if i in own and own[i] not in WRAPPED:
             yield f"F[{i}]=D.X.{own[i]}\n"
@@ -224,7 +224,7 @@ def _functions(m: Module):
         try:
             # Only rewrite emitted code. The initialized heap can contain
             # arbitrary strings, including exact copies of helper calls.
-            for chunk in Output(lower(m, i)).chunks():
+            for chunk in share_jumps(Output(lower(m, i)).chunks(), tables):
                 yield _shorten(chunk)
         except Exception as exc:
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc

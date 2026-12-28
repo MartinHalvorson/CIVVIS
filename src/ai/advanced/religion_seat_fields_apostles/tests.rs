@@ -937,6 +937,178 @@ fn source_recovery_does_not_freeze_behind_a_threatened_foundation() {
 }
 
 #[test]
+fn apostles_lead_past_two_once_a_temple_stands_against_rival_religions() {
+    let (mut g, mut ai, home) = founder(7, VictoryTarget::Religion);
+    ai.enable_religion_seat_fields_apostles();
+    build_temple(&mut g, home, "temple");
+
+    assert!(
+        ai.religion_seat_leads_with_apostles(&g, 0, true, 2, 0, 5),
+        "with a Temple and a rival religion, keep building Apostles up to cap"
+    );
+    assert!(ai.religion_seat_leads_with_apostles(&g, 0, true, 4, 1, 5));
+    assert!(
+        !ai.religion_seat_leads_with_apostles(&g, 0, true, 5, 1, 5),
+        "respect the Apostle cap"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.religion_seat_leads_with_apostles(&g, 0, true, 2, 1, 5),
+        "frozen rivals keep alternating after two Apostles"
+    );
+
+    let mut uncontested = g.clone();
+    uncontested.players[1].religion = None;
+    assert!(
+        !ai.religion_seat_leads_with_apostles(&uncontested, 0, true, 2, 1, 5),
+        "without rival religions, Missionaries stay cheaper per charge after two Apostles"
+    );
+}
+
+#[test]
+fn recovery_war_yields_religion_faith_queue_claims_and_reservation() {
+    let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
+    let second = g.found_city_for(0, (6, 15), None);
+    let third = g.found_city_for(0, (14, 18), None);
+    for cid in [home, second, third] {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pop = 4;
+        city.queue.clear();
+    }
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    g.players[0].faith = 0.0;
+    ai.skip_opening_book();
+    ai.enable_religion_seat_builds_holy_sites();
+
+    let recovery = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let shrine = Item::Building {
+        building: crate::name!("shrine"),
+    };
+    assert!(
+        !ai.religion_seat_faith_building_reserved(&g, 0, home, &recovery, &shrine),
+        "Recovery wars release Shrine/Temple production locks"
+    );
+    ai.claim_religion_seat_faith_economy(&mut g, 0, &recovery);
+    assert!(
+        g.cities[&home].queue.is_empty()
+            && g.cities[&second].queue.is_empty()
+            && g.cities[&third].queue.is_empty(),
+        "Recovery wars do not displace production queues with Shrines, Temples, or new Holy Sites"
+    );
+
+    // Zero-production Faith buys still fire during Recovery when affordable.
+    g.players[0].faith = 5_000.0;
+    if g.building_faith_purchase_cost(0, home, "shrine").is_some() {
+        ai.claim_religion_seat_faith_economy(&mut g, 0, &recovery);
+        assert!(g.cities[&home].buildings.iter().any(|b| b == "shrine"));
+    }
+
+    // Frozen rivals keep pre-change behavior.
+    let mut frozen_g = g.clone();
+    frozen_g.players[0].faith = 0.0;
+    frozen_g
+        .cities
+        .get_mut(&home)
+        .unwrap()
+        .buildings
+        .retain(|b| b != "shrine");
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(frozen.religion_seat_faith_building_reserved(&frozen_g, 0, home, &recovery, &shrine));
+}
+
+#[test]
+fn religion_strategy_prices_campus_and_iz_backbone_after_two_holy_sites() {
+    let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
+    let second = g.found_city_for(0, (6, 15), None);
+    let third = g.found_city_for(0, (14, 18), None);
+    for cid in [home, second, third] {
+        g.cities.get_mut(&cid).unwrap().pop = 7;
+    }
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    ai.skip_opening_book();
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let campus = g
+        .producible_items(0, third)
+        .into_iter()
+        .find(|item| {
+            matches!(item, Item::District { district, .. } if g.district_family(*district) == "campus")
+        })
+        .expect("campus producible");
+    let iz = g
+        .producible_items(0, third)
+        .into_iter()
+        .find(|item| {
+            matches!(item, Item::District { district, .. } if g.district_family(*district) == "industrial_zone")
+        })
+        .expect("industrial zone producible");
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+
+    // With only one Holy Site standing, neither backbone bonus fires yet.
+    let counts = ai.counts(&g, 0);
+    assert!(
+        (ai.production_value(&g, 0, third, &campus, &plan, &counts)
+            - frozen.production_value(&g, 0, third, &campus, &plan, &counts))
+        .abs()
+            < 1e-6
+    );
+    assert!(
+        (ai.production_value(&g, 0, third, &iz, &plan, &counts)
+            - frozen.production_value(&g, 0, third, &iz, &plan, &counts))
+        .abs()
+            < 1e-6
+    );
+
+    // Once two Holy Sites stand, Campus (+140 raw) and uncapped IZ (+130 raw)
+    // lift above frozen rivals after production-time division.
+    install_test_district(&mut g, second, "holy_site");
+    let counts = ai.counts(&g, 0);
+    let campus_lift = ai.production_value(&g, 0, third, &campus, &plan, &counts)
+        - frozen.production_value(&g, 0, third, &campus, &plan, &counts);
+    let iz_lift = ai.production_value(&g, 0, third, &iz, &plan, &counts)
+        - frozen.production_value(&g, 0, third, &iz, &plan, &counts);
+    assert!(
+        campus_lift > 1.0,
+        "expected positive Campus lift after two Holy Sites, got {campus_lift}"
+    );
+    assert!(
+        iz_lift > 1.0,
+        "expected positive IZ lift after two Holy Sites, got {iz_lift}"
+    );
+
+    // Once half the empire holds Industrial Zones, the IZ backbone bonus stops asking.
+    install_test_district(&mut g, home, "industrial_zone");
+    install_test_district(&mut g, second, "industrial_zone");
+    let counts = ai.counts(&g, 0);
+    let capped_iz_lift = ai.production_value(&g, 0, third, &iz, &plan, &counts)
+        - frozen.production_value(&g, 0, third, &iz, &plan, &counts);
+    assert!(
+        capped_iz_lift.abs() < 1e-6,
+        "expected 0 IZ lift once core_capped, got {capped_iz_lift}"
+    );
+}
+
+#[test]
 fn every_gene_is_opt_in() {
     opt_in_off_in_both_controllers("religion-seat-builds-holy-sites", |ai| {
         ai.religion_seat_builds_holy_sites

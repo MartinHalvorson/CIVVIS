@@ -49,10 +49,12 @@
 //! ([`AdvancedAi::play_industry_first`]). The gene is in the default genome, and
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
-//! until the opening closes and names its victory then. With two to four
+//! until the opening closes and names its victory then: on turn 120 Online, or on
+//! turn 75 above Prince among several rivals. With two, three, four or six
 //! civilizations it may name one at turn 75 and play for it beside the industry:
-//! the one that decides a duel, Diplomacy among three or four with every victory
-//! open, or Culture among four at Prince ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
+//! the one that decides a duel, Diplomacy among three, four or six with every
+//! victory open, or Culture among four at Prince
+//! ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
 //! industry to the end of the game.
 //!
 //! What it measured, and what was tried and dropped, is in
@@ -68,6 +70,7 @@ mod returns;
 mod tests;
 
 /// The share of a game's clock the opening lasts: turn 120 of an Online game.
+/// ProdMaxxer's may be shorter ([`AdvancedAi::production_first_share`]).
 const OPENING_SHARE: f64 = 0.48;
 /// The share of the clock, turn 50 of an Online game, during which Science and
 /// Culture count at [`EARLY_LEARNING`] rather than [`returns::LEARNING`].
@@ -141,10 +144,30 @@ impl AdvancedAi {
             && !self.plays_industry_first
     }
 
+    /// The share of the clock this seat's opening lasts. Above Prince a race is
+    /// over sooner: at Immortal half the Science victories came by turn 127, where
+    /// ProdMaxxer turned to Science on turn 120. Among several rivals there its
+    /// opening closes on turn 75, unless it plays for another victory beside it
+    /// ([`Self::industry_feeds`]). From King to Deity it won 175 of 1,200 games so
+    /// and 96 on the same maps at turn 120. With Science named on turn 75 and the
+    /// citizens still on Production it won 143 (`docs/PRODUCTION_FIRST.md`).
+    fn production_first_share(&self, g: &Game, pid: usize) -> f64 {
+        let sooner = self.plays_industry_first
+            && !Self::on_level_terms(g)
+            && !self.plays_as_a_live_seat(g, pid)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && self.industry_feeds(g, pid).is_none();
+        if sooner {
+            BESIDE_SHARE
+        } else {
+            OPENING_SHARE
+        }
+    }
+
     /// Whether the opening is still being played.
-    pub(super) fn production_first_open(&self, g: &Game) -> bool {
+    pub(super) fn production_first_open(&self, g: &Game, pid: usize) -> bool {
         self.production_first_elapsed(g)
-            .is_some_and(|gone| gone < OPENING_SHARE)
+            .is_some_and(|gone| gone < self.production_first_share(g, pid))
     }
 
     /// What the queue claim counts a point of Science or Culture at, or `None`
@@ -154,7 +177,7 @@ impl AdvancedAi {
     fn production_first_learning(&self, g: &Game, pid: usize) -> Option<f64> {
         match self.production_first_elapsed(g)? {
             gone if gone < EARLY_SHARE => Some(EARLY_LEARNING),
-            gone if gone < OPENING_SHARE => Some(returns::LEARNING),
+            gone if gone < self.production_first_share(g, pid) => Some(returns::LEARNING),
             _ => (self.victory_target == Some(VictoryTarget::Science)
                 || self.industry_outlives_the_opening(g, pid))
             .then_some(LATE_LEARNING),
@@ -171,7 +194,7 @@ impl AdvancedAi {
         let mut lean = crate::game::CityDirective::default();
         lean.emphasis.production = CITIZENS_LEAN;
         let want: std::collections::BTreeMap<_, _> =
-            if self.production_first_open(g) || self.industry_outlives_the_opening(g, pid) {
+            if self.production_first_open(g, pid) || self.industry_outlives_the_opening(g, pid) {
                 g.player_city_ids(pid)
                     .into_iter()
                     .map(|cid| (cid, lean))
@@ -189,7 +212,7 @@ impl AdvancedAi {
     /// ordinary order stands.
     pub(super) fn production_first_tech_goal(&self, g: &Game, pid: usize) -> Option<Name> {
         let techs = &g.players[pid].techs;
-        if !self.production_first_open(g) || !techs.contains(&crate::name!("construction")) {
+        if !self.production_first_open(g, pid) || !techs.contains(&crate::name!("construction")) {
             return None;
         }
         RESEARCH
@@ -244,6 +267,8 @@ impl AdvancedAi {
     ///   57 of 300 against 32. On level terms Domination and Science seats leave for Diplomacy too
     ///   ([`Self::a_race_given_up_goes_to_diplomacy`]), and there it won no more
     ///   than Culture.
+    /// - six on level terms: at Prince 50 of 300 against 18 for Science. Culture won
+    ///   31 where Diplomacy won 50, on 299 of those maps. Five were not measured.
     ///
     /// Prince was measured, the levels below it were not.
     fn industry_feeds_the_congress(&self, g: &Game, pid: usize) -> bool {
@@ -255,6 +280,7 @@ impl AdvancedAi {
             && match Self::rivals_without_teams(g, pid) {
                 Some(2) => true,
                 Some(3) => !Self::on_level_terms(g),
+                Some(5) => Self::on_level_terms(g),
                 _ => false,
             }
     }
@@ -290,7 +316,7 @@ impl AdvancedAi {
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game, pid: usize) {
         let named = self.industry_feeds(g, pid);
         if !self.grows_industry_first()
-            || (self.production_first_open(g) && named.is_none())
+            || (self.production_first_open(g, pid) && named.is_none())
             || self.base.minor
             || self.base.barb
             || (self.victory_target.is_some() && !self.chose_its_lane)
@@ -324,7 +350,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.production_first_open(g) {
+        if !self.production_first_open(g, pid) {
             return;
         }
         let builder = Item::Unit {

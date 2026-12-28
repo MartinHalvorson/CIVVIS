@@ -81,7 +81,7 @@ impl AdvancedAi {
                 }
             }
         }
-        let ranked = self.builder_jobs_ranked(g, pid, uid, strategy, &HashSet::new());
+        let ranked = self.builder_jobs_ranked(g, pid, uid, strategy, &FastSet::default());
         Some(serde_json::json!({
             "schema": 1, "turn": g.turn, "builder": uid,
             "strategy": strategy.as_str(), "charges": unit.charges,

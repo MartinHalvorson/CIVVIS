@@ -62,6 +62,10 @@
 //! Beside a person the other computer seats leave Religion to the one dealt it,
 //! and it stays (`one_faith_at_the_table.rs`).
 //!
+//! Beside **named players** that run one of these races the free seats share out
+//! the rest, and in a person's chair one plays for Diplomacy
+//! (`reads_the_line_up.rs`).
+//!
 //! The **Workshop's rivals** are told who else of theirs is at the table. Those
 //! without an assigned victory leave Religion to one that plays for it, and it
 //! is the only one to found a religion (`a_race_each.rs`).
@@ -142,6 +146,7 @@ impl AdvancedAi {
         if !us.alive || us.is_minor || us.is_barbarian {
             return;
         }
+        let mut from_the_line_up = false;
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
             Some(_) if dealt.is_some() => dealt,
             None => Self::team_opening(g, pid),
@@ -160,7 +165,11 @@ impl AdvancedAi {
             Some(majors) if majors > 1 && Self::only_conquest_wins(g, pid) => {
                 Some(VictoryTarget::Domination)
             }
-            Some(majors) if majors > 2 => Self::split_opening(g, pid, majors),
+            Some(majors) if majors > 2 => {
+                let read = self.opening_from_the_line_up(g, pid, majors);
+                from_the_line_up = matches!(read, Some(VictoryTarget::Religion));
+                read.or_else(|| Self::split_opening(g, pid, majors))
+            }
             Some(2) if Self::congress_decides_a_duel(g, pid) => Some(VictoryTarget::Diplomacy),
             Some(2) if Self::may_found(g, pid, 2) => Some(VictoryTarget::Religion),
             Some(2)
@@ -178,7 +187,8 @@ impl AdvancedAi {
             "Opening on {}", target.as_str();
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
-        self.chose_its_lane = true;
+        // It plays the race a named player would have, and stays in it as one does.
+        self.chose_its_lane = !from_the_line_up;
         self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
     }
 
@@ -306,25 +316,7 @@ impl AdvancedAi {
             .skip(pid + 1)
             .filter(|p| p.is_major() && !g.is_human_seat(p.id))
             .count();
-        // Last seat first. A game that starts with its World Congress open is
-        // decided there, so a third seat keeps an opponent from having the
-        // Congress to itself. A lone computer seat among people takes the race
-        // its table is most often won by. The bigger the bonus and the smaller the
-        // table, the sooner Culture ends it: before the Congress can, among three
-        // from Emperor (order 5) up and among four from Immortal (6) up.
-        let scarce: &[VictoryTarget] = if g.world_era >= MEDIEVAL {
-            &[Diplomacy, Religion, Diplomacy]
-        } else if majors <= CRUSADE_MAJORS
-            && rules.culture
-            && g.difficulty_spec().order >= majors + 2
-        {
-            &[Religion]
-        } else if majors <= CRUSADE_MAJORS {
-            &[Religion, Diplomacy]
-        } else {
-            &[Diplomacy, Religion]
-        };
-        let taken = scarce
+        let taken = Self::scarce_races(g, majors)
             .iter()
             .copied()
             .filter(|lane| rules.is_enabled(lane.as_str()))
@@ -341,6 +333,29 @@ impl AdvancedAi {
         } else {
             Self::opening_beside_religion(g, majors)
                 .or_else(|| Self::may_found(g, pid, majors).then_some(Religion))
+        }
+    }
+
+    /// The races that pay one seat, for the last computer seat first. A game that
+    /// starts with its World Congress open is decided there, so a third seat keeps
+    /// an opponent from having the Congress to itself. A lone computer seat among
+    /// people takes the race its table is most often won by. The bigger the bonus
+    /// and the smaller the table, the sooner Culture ends it: before the Congress
+    /// can, among three from Emperor (order 5) up and among four from Immortal (6)
+    /// up.
+    pub(super) fn scarce_races(g: &Game, majors: usize) -> &'static [VictoryTarget] {
+        use VictoryTarget::{Diplomacy, Religion};
+        if g.world_era >= MEDIEVAL {
+            &[Diplomacy, Religion, Diplomacy]
+        } else if majors <= CRUSADE_MAJORS
+            && g.victory_conditions.culture
+            && g.difficulty_spec().order >= majors + 2
+        {
+            &[Religion]
+        } else if majors <= CRUSADE_MAJORS {
+            &[Religion, Diplomacy]
+        } else {
+            &[Diplomacy, Religion]
         }
     }
 
@@ -390,7 +405,7 @@ impl AdvancedAi {
     }
 
     /// Whether this seat can enter the Prophet race.
-    fn may_found(g: &Game, pid: usize, majors: usize) -> bool {
+    pub(super) fn may_found(g: &Game, pid: usize, majors: usize) -> bool {
         let us = &g.players[pid];
         if !g.victory_conditions.religious {
             return false;

@@ -94,7 +94,13 @@ fn a_new_improvement_assignment_does_not_pin_a_safe_retreat() {
     let (mut game, mut ai, builder, preferred, _) = ranged_pressure_jobs();
     assert_safe_retreat_fixture(&game, &ai, builder, preferred);
     assert_eq!(
-        ai.builder_jobs_ranked(&game, 0, builder, GrandStrategy::Expansion, &HashSet::new())[0],
+        ai.builder_jobs_ranked(
+            &game,
+            0,
+            builder,
+            GrandStrategy::Expansion,
+            &FastSet::default()
+        )[0],
         preferred
     );
     assert!(ai.advanced_builder_step(&mut game, 0, builder, GrandStrategy::Expansion));

@@ -8,150 +8,154 @@
   "ratings": {
     "civ6:deity": {
       "bound": "",
-      "elo": 2088.9,
-      "games": 180,
-      "margin95": 137.0,
-      "sd": 69.9,
-      "wins": 170
+      "elo": 2065.1,
+      "games": 224,
+      "margin95": 118.0,
+      "sd": 60.4,
+      "wins": 212
     },
     "civ6:emperor": {
       "bound": "",
-      "elo": 1730.3,
-      "games": 180,
-      "margin95": 104.0,
-      "sd": 52.9,
-      "wins": 130
+      "elo": 1690.3,
+      "games": 224,
+      "margin95": 87.0,
+      "sd": 44.2,
+      "wins": 158
     },
     "civ6:immortal": {
       "bound": "",
-      "elo": 1851.8,
-      "games": 180,
-      "margin95": 101.0,
-      "sd": 51.5,
-      "wins": 148
+      "elo": 1811.8,
+      "games": 224,
+      "margin95": 97.0,
+      "sd": 49.3,
+      "wins": 182
     },
     "civ6:prince": {
       "bound": "",
       "elo": 1000.0,
-      "games": 340,
+      "games": 423,
       "margin95": 0.0,
       "sd": 0.0,
-      "wins": 39
+      "wins": 54
     },
     "forward": {
       "bound": "",
-      "elo": 1743.5,
-      "games": 340,
-      "margin95": 88.0,
-      "sd": 45.1,
-      "wins": 240
+      "elo": 1675.5,
+      "games": 434,
+      "margin95": 83.0,
+      "sd": 42.2,
+      "wins": 285
     },
     "foundry": {
       "bound": "",
-      "elo": 1247.5,
-      "games": 340,
-      "margin95": 80.0,
-      "sd": 40.9,
-      "wins": 90
+      "elo": 1555.8,
+      "games": 112,
+      "margin95": 108.0,
+      "sd": 55.2,
+      "wins": 53
     },
     "holy": {
       "bound": "",
-      "elo": 1743.4,
-      "games": 340,
-      "margin95": 86.0,
-      "sd": 43.8,
-      "wins": 236
+      "elo": 1688.6,
+      "games": 419,
+      "margin95": 84.0,
+      "sd": 43.1,
+      "wins": 277
     },
     "jack": {
       "bound": "",
-      "elo": 1747.7,
-      "games": 352,
-      "margin95": 91.0,
-      "sd": 46.6,
-      "wins": 252
+      "elo": 1690.0,
+      "games": 441,
+      "margin95": 84.0,
+      "sd": 43.0,
+      "wins": 302
     },
     "moonshot": {
       "bound": "",
-      "elo": 1349.6,
-      "games": 340,
-      "margin95": 97.0,
-      "sd": 49.6,
-      "wins": 120
+      "elo": 1430.2,
+      "games": 428,
+      "margin95": 80.0,
+      "sd": 40.7,
+      "wins": 169
     },
     "oldguard": {
       "bound": "",
-      "elo": 675.1,
-      "games": 339,
-      "margin95": 137.0,
-      "sd": 70.1,
-      "wins": 6
+      "elo": 714.8,
+      "games": 424,
+      "margin95": 112.0,
+      "sd": 57.3,
+      "wins": 11
     },
     "siege": {
       "bound": "",
-      "elo": 1733.4,
-      "games": 345,
-      "margin95": 89.0,
-      "sd": 45.6,
-      "wins": 235
+      "elo": 1670.4,
+      "games": 425,
+      "margin95": 83.0,
+      "sd": 42.3,
+      "wins": 271
     },
     "stock": {
       "bound": "",
       "elo": 1000.0,
-      "games": 340,
+      "games": 423,
       "margin95": 0.0,
       "sd": 0.0,
-      "wins": 39
+      "wins": 54
     },
     "swing": {
       "bound": "",
-      "elo": 1520.4,
-      "games": 350,
-      "margin95": 80.0,
-      "sd": 40.9,
-      "wins": 173
+      "elo": 1507.2,
+      "games": 438,
+      "margin95": 71.0,
+      "sd": 36.3,
+      "wins": 206
     },
     "tourist": {
       "bound": "",
-      "elo": 1758.4,
-      "games": 347,
-      "margin95": 96.0,
-      "sd": 49.0,
-      "wins": 247
+      "elo": 1706.5,
+      "games": 433,
+      "margin95": 82.0,
+      "sd": 42.0,
+      "wins": 292
     },
     "wheels": {
       "bound": "",
-      "elo": 1162.2,
-      "games": 347,
-      "margin95": 97.0,
-      "sd": 49.7,
-      "wins": 74
+      "elo": 1072.8,
+      "games": 431,
+      "margin95": 86.0,
+      "sd": 43.7,
+      "wins": 68
     }
   },
   "reference": "stock",
   "runs": [
     {
       "run": "2026-12-25-2f0e59a",
-      "tables": 720
+      "tables": 607
     },
     {
       "run": "2026-12-25-1a55947",
-      "tables": 720
+      "tables": 603
     },
     {
       "run": "2026-12-26-b7b4472",
+      "tables": 610
+    },
+    {
+      "run": "2026-12-27-2663b94",
       "tables": 720
     }
   ],
   "setup": "pangaea2-no-religion",
   "speed": "online",
-  "tables": 2160,
+  "tables": 2540,
   "turns": 250,
   "victories": {
-    "culture": 1707,
-    "diplomatic": 243,
-    "domination": 38,
-    "science": 157,
-    "score": 15
+    "culture": 2184,
+    "diplomatic": 207,
+    "domination": 49,
+    "science": 81,
+    "score": 19
   },
   "victory_conditions": [
     "science",

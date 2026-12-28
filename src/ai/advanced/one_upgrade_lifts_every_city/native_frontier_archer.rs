@@ -13,19 +13,21 @@ impl AdvancedAi {
     /// upgrade while the treasury can carry the new defender.
     pub(super) fn upgrade_native_frontier_slinger(&self, g: &mut Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
+        let general = self.plays_planning_rules();
         if pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != GameSpeed::Online
-            || g.map_script != MapScript::Pangaea
-            || crate::mirror::modeled_major_player_count(g) != 3
+            || (!general
+                && (g.difficulty != "deity"
+                    || g.game_speed != GameSpeed::Online
+                    || g.map_script != MapScript::Pangaea
+                    || crate::mirror::modeled_major_player_count(g) != 3
+                    || !v.domination
+                    || !v.score
+                    || v.science
+                    || v.culture
+                    || v.religious
+                    || v.diplomatic))
             || g.turn > g.standard_duration(60)
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.religious
-            || v.diplomatic
         {
             return false;
         }

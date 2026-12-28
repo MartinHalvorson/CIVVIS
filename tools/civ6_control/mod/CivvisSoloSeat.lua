@@ -521,12 +521,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisFrames.wakeHeld = true;
 	end);
 	function CivvisSolo.fought(fight)
+		local turn = CivvisSolo.counted(fight.turn);
 		local first, struck = nil, nil;
 		for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
-			-- A shot at a garrison, or a late receipt from this unit's
-			-- last turn, does not settle a blow against a city center.
-			if shot.player == fight.player and shot.unit == fight.unit
-					and (shot.city_blow_at == nil or (shot.turn == CivvisSolo.counted(fight.turn) and shot.city_owner == fight.victim
+			-- A late fight must not release this turn's shot. A field
+			-- volley names one defender, a city blow one district.
+			local group = shot.group;
+			if shot.player == fight.player and shot.unit == fight.unit and shot.turn == turn
+					and (not group or (group.owner == fight.victim and group.id == fight.target))
+					and (shot.city_blow_at == nil or (shot.city_owner == fight.victim
 						and shot.city_district ~= nil and shot.city_district == fight.district))
 					and (first == nil or ticket < first) then
 				first, struck = ticket, shot;

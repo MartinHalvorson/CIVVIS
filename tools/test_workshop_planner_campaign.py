@@ -31,6 +31,15 @@ class Campaign(unittest.TestCase):
         self.assertFalse(track["seat_moved"])
         self.assertEqual((track["seat"], track["frames"], track["replans"]), (3, 3, 1))
 
+    def test_conquest_records_final_scores_at_frame_zero_after_a_replan(self):
+        path = self.root / "finished.jsonl.gz"
+        terminal = b'{"kind":"state","run":"one","turn":1,"frame":0,"terminal_snapshot":true}\n'
+        recording = SEAT + FIRST + ACTION + NEXT + terminal + b'{"kind":"victory","turn":1}\n'
+        path.write_bytes(gzip.compress(recording))
+        track = campaign.prepare(path, self.copy, False)
+        self.assertEqual(self.copy.read_bytes(), recording)
+        self.assertEqual((track["first"], track["last"], track["frames"], track["replans"]), (1, 1, 2, 1))
+
     def test_only_setup_may_move_across_the_opening(self):
         path = self.root / "events.jsonl.gz"
         opening = FIRST + ACTION + SEAT + NEXT + SECOND

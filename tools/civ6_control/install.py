@@ -103,8 +103,8 @@ def lua_value(value) -> str:
 # 2ddcd5889: the installed agent (source + settings prelude) reached 1,050,464
 # bytes, and G86 reached turn 1 with every other context loaded and not one
 # agent line: the decider never got a board. The same agent at 1,046,538
-# bytes (G85) loaded; 1,049,809 was never played. The ceiling therefore lies
-# in (1,046,538, 1,049,809] and is presumably 1 MiB. The installer refuses
+# bytes (G85) loaded. 1,049,809 was never played. The exact cutoff between
+# the passing and failing sizes is unknown. The installer refuses
 # anything above the largest size known to load, and the installed copy
 # drops blank lines, comment-only lines and indentation. In December the
 # agent had only 390 bytes left before the test limit. Indentation alone
@@ -163,12 +163,12 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
     return code if "\r" in code else _join_lua_lines(code)
 
 
-# No local variable of the installed agent has a longer name. The next letter less is
-# worth another 16 KB, and the one after that 22 KB.
-AGENT_NAME_LETTERS = 6
-# What the trial tools look up in the shipped script or name in what they add to it
-# (tools/workshop_dispatch.py).
-AGENT_NAMES_KEPT = frozenset({"applyOrders", "awaiting"})
+# Three letters instead of six saved 71,545 bytes on the agent at b99dd89655.
+# tools/civ6_control/lua_names.py looks up a short name from an error message.
+AGENT_NAME_LETTERS = 3
+# Keep the dispatcher's signature and the locals used by the private trial
+# recorder (tools/workshop_dispatch.py). Its trace is inserted after packing.
+AGENT_NAMES_KEPT = frozenset({"applyOrders", "player", "pid", "turn", "rows", "awaiting", "cfg"})
 
 
 @functools.lru_cache(maxsize=1)

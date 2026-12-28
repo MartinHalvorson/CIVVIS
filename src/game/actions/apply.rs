@@ -431,6 +431,7 @@ impl Game {
                 target,
             } => self.do_spy_mission(pid, *spy, mission, *target),
             Action::PromoteSpy { spy, promotion } => self.do_promote_spy(pid, *spy, promotion),
+            Action::SpyEscape { spy, by } => self.do_spy_escape(pid, *spy, *by),
             Action::ChooseDedication { dedication } => self.do_choose_dedication(pid, dedication),
             Action::Fortify { unit } => self.do_fortify(pid, *unit),
             Action::UpgradeUnit { unit } => self.do_upgrade_unit(pid, *unit),
@@ -566,7 +567,8 @@ impl Game {
             self.sync_war_log();
         }
         if !discarded_close {
-            self.defer_or_refresh_visibility(pid, ends_the_turn);
+            // Of a live plan's close only what its own side sees is read.
+            self.defer_or_refresh_visibility(pid, ends_the_turn && !self.close_unread);
         }
         if let Some(position) = before.work_site {
             self.log.record_work_site(position);

@@ -430,19 +430,7 @@ impl Game {
             let people: Vec<&GreatPersonSpec> = names
                 .filter_map(|name| self.rules.great_people.get(name.as_str()))
                 .collect();
-            let given = |effect: &str| -> i16 {
-                let amounts = people
-                    .iter()
-                    .filter_map(|person| person.effects.get(effect));
-                amounts.sum::<f64>().round() as i16
-            };
-            let missed = GreatPersonBuildingYields {
-                library_science: given("libraries_science"),
-                university_science: given("universities_science"),
-                research_lab_science: given("research_labs_science"),
-                workshop_culture: given("workshops_culture"),
-                factory_production: given("factories_production"),
-            };
+            let missed = super::lasting::given_to_buildings(&people);
             if self.cities[&city].keepsakes.missed != missed {
                 self.cities.get_mut(&city).unwrap().keepsakes.missed = missed;
             }

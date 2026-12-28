@@ -155,11 +155,12 @@ function uncovered(spans, size) {
 
 // -------------------------------------------------------------------- make
 
-const HASH_BITS = 24;
+const HASH_BITS = 22;
+const STRIDE = 4;
+const NEARBY = 8;
 const ANCHOR = 8;
-// A match found by its first eight bytes somewhere other than where the last
-// stretch left off is taken only if it runs this long: shorter, and the step
-// costs more than the bytes it saves.
+// For a distant match found through the index, the seek costs more
+// than the bytes it saves unless the stretch runs this long.
 const SEEK_WORTH = 12;
 // A stretch goes on through bytes that differ while most of what follows
 // still agrees: an engine's code after an inserted function is the same code
@@ -179,20 +180,22 @@ function anchored(a, i, b, j) {
 }
 
 // Reused across sequential `make()` calls so publishing multiple engine deltas
-// does not re-allocate 128 MB of zeroed Int32Arrays per delta.
+// does not re-allocate 32 MB of zeroed Int32Arrays per delta.
 let hashFirst = null;
 let hashLast = null;
 
 /// What turns `old` into `neu`. The same two files always give the same bytes.
 export function make(old, neu) {
-  // Where each eight bytes of the old file first and last begin.
+  // Index every fourth start. A match can begin on any byte in the new
+  // file. Once an indexed part is found, the walk back over pending bytes
+  // below recovers its unindexed beginning.
   if (!hashFirst) {
     hashFirst = new Int32Array(1 << HASH_BITS);
     hashLast = new Int32Array(1 << HASH_BITS);
   }
   const first = hashFirst.fill(-1);
   const last = hashLast.fill(-1);
-  for (let at = old.length - ANCHOR; at >= 0; at--) {
+  for (let at = old.length - ANCHOR; at >= 0; at -= STRIDE) {
     const hash = hashAt(old, at);
     first[hash] = at;
     if (last[hash] < 0) last[hash] = at;
@@ -228,9 +231,25 @@ export function make(old, neu) {
   while (at < end) {
     let match = -1;
     if (at + ANCHOR <= end) {
+      // A changed instruction can add or remove a few bytes and leave
+      // the next stretch intact. Look near the expected position first.
       if (expected >= 0 && expected + ANCHOR <= old.length && anchored(neu, at, old, expected)) {
         match = expected;
       } else {
+        const next = neu[at];
+        for (let shift = 1; shift <= NEARBY; shift++) {
+          const left = expected - shift, right = expected + shift;
+          if (left >= 0 && left + ANCHOR <= old.length && old[left] === next && anchored(neu, at, old, left)) {
+            match = left;
+            break;
+          }
+          if (right + ANCHOR <= old.length && old[right] === next && anchored(neu, at, old, right)) {
+            match = right;
+            break;
+          }
+        }
+      }
+      if (match < 0) {
         const hash = hashAt(neu, at);
         const a = first[hash], b = last[hash];
         // Of the two, the one nearer to where the last stretch left off.

@@ -66,6 +66,16 @@ class ShortNamesTest(unittest.TestCase):
                          ("local abc, ab2, ab3, uni, unN, en2 = 1 return abc, en2, ab2",
                           {"ab2": "abcd", "ab3": "abcde", "uni": "unitName", "unN": "unitNumber", "en2": "endless"}))
 
+    def test_many_names_with_one_prefix_still_start_with_a_letter(self) -> None:
+        # The controller already has dozens of s-prefixed names competing
+        # for the same numeric suffixes. A variable cannot be called 100.
+        source = "\n".join(f"do local selectedValue{i} = 1 end" for i in range(160))
+        code, names = short_names(source, 3)
+        self.assertEqual(len(names), 160)
+        for name in names:
+            self.assertRegex(name, r"^[A-Za-z_]\w{2}$")
+        self.assertEqual(short_names(code, 3), (code, {}))
+
     def test_what_cannot_be_read_is_named(self) -> None:
         for broken, problem in (("local = 1", "line 1: a name expected, found '='"),
                                 ("f(\n1", "line 2: '\\)' expected, found ''"),

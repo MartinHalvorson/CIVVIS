@@ -601,7 +601,8 @@ fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
 /// The agents at one table: the plan's for the majors, the game's own script
 /// for the city-states and the Barbarians.
 fn seated(options: &Options, plan: &Plan, game: &Game) -> Vec<Box<dyn Ai + Send>> {
-    game.players
+    let mut fleet: Vec<Box<dyn Ai + Send>> = game
+        .players
         .iter()
         .map(|player| -> Box<dyn Ai + Send> {
             if !player.is_major() {
@@ -610,7 +611,10 @@ fn seated(options: &Options, plan: &Plan, game: &Game) -> Vec<Box<dyn Ai + Send>
                 agent_for(options, &plan.seats[player.id])
             }
         })
-        .collect()
+        .collect();
+    let rows: Vec<_> = plan.seats.iter().map(|key| strategies::find(key)).collect();
+    strategies::announce(&rows, &mut fleet);
+    fleet
 }
 
 fn play(options: &Options, plan: &Plan) -> Value {

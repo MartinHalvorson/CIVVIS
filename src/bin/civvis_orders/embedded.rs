@@ -200,7 +200,7 @@ impl Worker {
             .session
             .embedded_turn(stamp, worker.first.seat, compact)?;
         worker.session.compact_journal(stamp.0);
-        civvis::ai::forget_settling_boards();
+        civvis::ai::workshop_boards::forget();
         worker.last = Some(stamp);
         Ok(answer)
     }

@@ -320,7 +320,7 @@ class GitHubIsAskedAboutTheRowsAndNotAboutItsHistory(unittest.TestCase):
 
     def test_silent_closes_are_what_is_searched_for(self):
         row = {"number": 8745, "title": "Recorded History", "closedAt": "2026-12-23T10:51:26Z",
-               "headRefName": "agent/a/history"}
+               "headRefName": "agent/a/history", "changedFiles": 2, "comments": {"totalCount": 0}}
         questions, patched = self.asked(
             lambda query: {"data": {"search": {"issueCount": 103, "nodes": [row]}}})
         with patched:
@@ -330,6 +330,37 @@ class GitHubIsAskedAboutTheRowsAndNotAboutItsHistory(unittest.TestCase):
             self.assertIn(term, questions[0])
         self.assertIn("agent/a/history closed 2026-12-23T10:51 with no stated reason", rows[0])
         self.assertIn("102 more are not listed", rows[-1])
+        self.assertIn("comments { totalCount }", questions[0])
+
+    def test_a_close_that_was_explained_since_the_search_index_was_made_is_no_row(self):
+        """GitHub's index still said "no comments" of 20 closes an hour after
+        each had been given its reason."""
+        def node(number, comments):
+            return {"number": number, "title": "T", "closedAt": "2026-12-23T10:51:26Z",
+                    "headRefName": f"agent/a/b{number}", "changedFiles": 1,
+                    "comments": {"totalCount": comments}}
+
+        _, patched = self.asked(
+            lambda query: {"data": {"search": {"issueCount": 2, "nodes": [node(1, 1), node(2, 0)]}}})
+        with patched:
+            rows = report.commentless_closes(self.NOW)
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("agent/a/b2", rows[0])
+
+    def test_a_claim_closed_with_no_file_in_it_is_no_row(self):
+        """#11564, #11624 and #11648: measured, dropped, and nothing pushed."""
+        def node(number, files):
+            return {"number": number, "title": "T", "closedAt": "2026-12-23T10:51:26Z",
+                    "headRefName": f"agent/a/b{number}", "changedFiles": files,
+                    "comments": {"totalCount": 0}}
+
+        questions, patched = self.asked(
+            lambda query: {"data": {"search": {"issueCount": 2, "nodes": [node(1, 0), node(2, 1)]}}})
+        with patched:
+            rows = report.commentless_closes(self.NOW)
+        self.assertIn("changedFiles", questions[0])
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("agent/a/b2", rows[0])
 
     def test_an_answer_with_errors_is_not_an_empty_answer(self):
         _, patched = self.asked(lambda query: {"data": None, "errors": [{"message": "no access"}]})

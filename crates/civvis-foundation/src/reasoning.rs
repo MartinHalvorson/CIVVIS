@@ -49,11 +49,11 @@
 //! median of 27 thoughts a turn and a worst turn of 70, about 270 bytes each.
 //! That is the few kilobytes per turn the `/state` delta was designed around.
 
-use std::collections::{HashSet, VecDeque};
-use std::hash::{BuildHasher, BuildHasherDefault};
+use std::collections::VecDeque;
+use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex};
 
-use crate::fast_map::FastHasher;
+use crate::fast_map::FastSet;
 use crate::Pos;
 
 /// How deep in the decision hierarchy a thought sits. The observer filters on
@@ -215,7 +215,7 @@ struct Log {
     truncated: bool,
     /// The hash of every thought of this turn. Only ever asked whether it
     /// holds one: its order is nobody's to read.
-    said: HashSet<u64, BuildHasherDefault<FastHasher>>,
+    said: FastSet<u64>,
     ceiling: Level,
     thoughts: VecDeque<Thought>,
 }
@@ -246,7 +246,7 @@ impl Default for Log {
             truncated_turns: 0,
             spent_this_turn: 0,
             truncated: false,
-            said: HashSet::default(),
+            said: FastSet::default(),
             ceiling: Level::Detail,
             thoughts: VecDeque::new(),
         }

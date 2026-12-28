@@ -113,8 +113,9 @@ struct StandingDistricts {
 /// The families of the districts at work in the city.
 struct WorkingDistricts {
     all: NameList<16>,
-    /// Without those an enemy that can fight stands on.
-    unoccupied: NameList<16>,
+    /// Without those held by an enemy that can fight, and without a kind whose first in
+    /// the city lies on flooded ground.
+    to_build_in: NameList<16>,
 }
 
 /// One city being asked what it may build. What several items ask of the city is
@@ -133,7 +134,6 @@ pub(in crate::game) struct Menu<'a> {
     /// Whether a paused order holds strategic resources already.
     has_commitments: bool,
     /// Whether Traders in training elsewhere take up Trade Routes.
-    traders_in_training: TradersInTraining,
     host: HostGate<'a>,
     /// The player's civilization, if it is one with content of its own.
     civ: Option<Name>,
@@ -196,7 +196,6 @@ impl<'a> Menu<'a> {
             minor_or_barb,
             city_owned: city.owner == pid,
             has_commitments: !city.strategic_resource_commitments.is_empty(),
-            traders_in_training: TradersInTraining::Count,
             host: HostGate {
                 blocked: game.blocked_production.get(&cid).filter(|s| !s.is_empty()),
                 offered: game.host_buildable.get(&cid),
@@ -211,13 +210,6 @@ impl<'a> Menu<'a> {
             formations: OnceCell::new(),
             site_scan: OnceCell::new(),
         }
-    }
-
-    /// The same city asked what it could sell. A Trader that another city is
-    /// still training does not stand in the way of a bought one.
-    pub(in crate::game) fn for_sale(mut self) -> Self {
-        self.traders_in_training = TradersInTraining::Ignore;
-        self
     }
 
     /// Whether the city may build `item` now, in the place it names.
@@ -390,7 +382,7 @@ impl<'a> Menu<'a> {
     /// Whether the city has a place to train the unit (`Game::training_places`).
     #[inline]
     fn has_a_place_for(&self, unit: &Unit) -> bool {
-        if self.city.center_pillaged {
+        if self.city.center_pillaged || unit.row.is_aircraft {
             return self.game.has_training_place(self.city, unit.name);
         }
         !unit.row.is_ship
@@ -592,9 +584,10 @@ impl<'a> Menu<'a> {
     }
 
     /// Whether the city may train a formation it is ready for. `alone` is whether it
-    /// lists the unit on its own.
+    /// lists the unit on its own. Work paid into a unit that has gone out of date keeps
+    /// no order open: 0 of 5,221 logged menus of 306 games.
     fn may_train_formation(&self, unit: &Unit, alone: bool, item: &Item) -> bool {
-        self.is_committed(item)
+        (self.is_committed(item) && !self.is_obsolete(unit))
             || (alone
                 && unit
                     .spec
@@ -648,17 +641,27 @@ impl<'a> Menu<'a> {
         let game = self.game;
         let mut working = WorkingDistricts {
             all: NameList::new(),
-            unoccupied: NameList::new(),
+            to_build_in: NameList::new(),
         };
+        // An order puts its building in the city's first Neighborhood, and that one's
+        // ground decides for the others too (`docs/FIDELITY.md`).
+        let mut homes = NameList::<16>::new();
+        let mut flooded = NameList::<16>::new();
         for (district, positions) in &self.city.districts.0 {
             let family = self.rules.district_family_of(*district);
             for &pos in positions {
+                if !homes.contains(family) {
+                    homes.push(family);
+                    if game.map.tiles[&pos].flooded {
+                        flooded.push(family);
+                    }
+                }
                 if !game.district_is_active(self.city, *district, pos) {
                     continue;
                 }
                 working.all.push(family);
-                if !game.enemy_holds(self.pid, pos) {
-                    working.unoccupied.push(family);
+                if !flooded.contains(family) && !game.enemy_holds(self.pid, pos) {
+                    working.to_build_in.push(family);
                 }
             }
         }
@@ -704,12 +707,13 @@ impl<'a> Menu<'a> {
             && self.has_the_ground_for(building)
     }
 
-    /// Whether the city has a district of the `family` to build in, out of enemy hands.
+    /// Whether the city has a district of the `family` to build in, out of enemy hands
+    /// and not on flooded ground. On that a City Center takes no Flood Barrier either.
     fn has_whole_district(&self, family: Name) -> bool {
         if family == crate::name!("city_center") {
-            !self.city.center_pillaged
+            !self.city.center_pillaged && !self.game.map.tiles[&self.city.pos].flooded
         } else {
-            self.working().unoccupied.contains(family)
+            self.working().to_build_in.contains(family)
         }
     }
 
@@ -738,16 +742,19 @@ impl<'a> Menu<'a> {
                 return false;
             }
         }
+        // One that is begun goes on when the sea has taken the last of the lowland.
+        let has_begun =
+            || game.item_invested_production(cid, &Item::Building { building: name }) > 0.0;
         (spec.worship_belief.is_none() || game.worship_house_is_open(cid, city, name))
             && (!effect(crate::name!("protect_coastal_lowlands"))
-                || !game.coastal_lowland_tiles(city).is_empty())
+                || !game.coastal_lowland_tiles(city).is_empty()
+                || has_begun())
             && (!effect(crate::name!("requires_river_city"))
                 || game.map.tiles[&city.pos].has_river())
     }
 
     fn has_trader_slot(&self) -> bool {
-        self.game
-            .has_trader_slot(self.pid, self.cid, self.traders_in_training)
+        self.game.has_trader_slot(self.pid, self.cid)
     }
 
     /// Whether one of this player's own buildings stands in the place of this one.
@@ -898,9 +905,11 @@ impl<'a> Menu<'a> {
             && game.project_resource_ready(pid, self.cid, name)
             // A pillaged Factory or plant will do: the host lists them all the same.
             && row.buildings.iter().all(|&needed| self.built().contains(needed))
-            && row
-                .makes_plant
-                .is_none_or(|target| self.power_plant().is_some_and(|plant| plant != target))
+            // The plant the Global Energy Treaty bans is not made by conversion either.
+            && row.makes_plant.is_none_or(|target| {
+                self.power_plant().is_some_and(|plant| plant != target)
+                    && !game.congress_forbids_building(target)
+            })
     }
 
     fn has_working_district(&self, family: Name) -> bool {
