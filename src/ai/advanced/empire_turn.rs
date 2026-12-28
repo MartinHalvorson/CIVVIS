@@ -1164,6 +1164,9 @@ impl AdvancedAi {
         // queue. Exact no-op while the gene is off. See
         // `advanced/commercial_hub_claims_a_peace_queue.rs`.
         self.claim_peace_queue_for_the_commercial_hub(g, pid, plan);
+        // `jebel-and-apadana-fuel-faith-and-envoys`: bounded peaceful claims
+        // for Apadana and Jebel Barkal. Exact no-op when off.
+        self.claim_jebel_or_apadana(g, pid, plan);
         // `score-seat-raises-wonders`: a Score seat's wonder lanes take the
         // capital's (and later a second city's) routine queue, and its
         // standing races are resolved. No new race while the war holds the

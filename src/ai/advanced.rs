@@ -10087,6 +10087,9 @@ mod hidden_border_reach;
 mod idle_sea_scout_within_reach;
 /// `immortal-skips-the-prophet-race`: see `advanced/immortal_prophet_race.rs`.
 mod immortal_prophet_race;
+/// `jebel-and-apadana-fuel-faith-and-envoys`: see
+/// `advanced/jebel_and_apadana_fuel_faith_and_envoys.rs`.
+mod jebel_and_apadana_fuel_faith_and_envoys;
 /// `trade-quotes-pay-the-lump`: see `advanced/trade_quotes_lump.rs`.
 mod trade_quotes_lump;
 

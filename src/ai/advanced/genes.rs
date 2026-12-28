@@ -4799,6 +4799,10 @@ pub const GENES: &[Gene] = &[
     // held backlog Builder at its city's head. Opt-in; see
     // `advanced/plaza_waits_for_the_backlog_builder.rs`.
     Gene { tag: "plaza-waits-for-the-backlog-builder", field: "plaza_waits_for_the_backlog_builder", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_waits_for_the_backlog_builder, disable: AdvancedAi::disable_plaza_waits_for_the_backlog_builder },
+    // `jebel-and-apadana-fuel-faith-and-envoys`: bounded peaceful claims for
+    // Apadana (+2 Envoys/wonder) and Jebel Barkal (+4 regional Faith, +6 Iron).
+    // See `advanced/jebel_and_apadana_fuel_faith_and_envoys.rs`.
+    Gene { tag: "jebel-and-apadana-fuel-faith-and-envoys", field: "jebel_and_apadana_fuel_faith_and_envoys", kind: Kind::OptIn, enable: AdvancedAi::enable_jebel_and_apadana_fuel_faith_and_envoys, disable: AdvancedAi::disable_jebel_and_apadana_fuel_faith_and_envoys },
     // `praetorium-holds-until-loyal`: live T11/T12 Lv 8 2026-12-05/06 took
     // Praetorium out of the deck 21 times while a governed city stood at or
     // below 75 Loyalty, because the card's own +2 read the city as safe; 9 of
