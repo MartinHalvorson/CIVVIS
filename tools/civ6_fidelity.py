@@ -182,6 +182,7 @@ TABLE_KEYS = {
     "RandomEvent_Yields": ("RandomEventType", "YieldType", "FeatureType"),
     "RandomEvent_PillagedImprovements": ("RandomEventType", "ImprovementType"),
     "Building_YieldChanges": ("BuildingType", "YieldType"),
+    "Building_YieldsPerEra": ("BuildingType", "YieldType"),
     "Building_GreatPersonPoints": ("BuildingType", "GreatPersonClassType"),
     "Building_GreatWorks": ("BuildingType", "GreatWorkSlotType"),
     "Building_ValidTerrains": ("BuildingType", "TerrainType"),

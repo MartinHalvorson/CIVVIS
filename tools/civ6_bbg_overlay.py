@@ -177,8 +177,9 @@ NOTES = {
     "beliefs/worship/cathedral":
         "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work",
     "beliefs/worship/dar_e_mehr":
-        "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era "
-        "since it was built or last repaired",
+        "Unlocks the Dar-e Mehr, which gives +3 Faith and +3 Culture",
+    "beliefs/worship/pagoda":
+        "Unlocks the Pagoda, which gives +3 Faith and +1 Influence Point a turn",
     "beliefs/worship/gurdwara":
         "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing",
     "beliefs/worship/meeting_house":
@@ -1549,6 +1550,21 @@ def treasure_fleet_matches(tables: dict) -> bool:
     return True
 
 
+def district_routes_match(db) -> bool:
+    """League Preserve and Aerodrome income belongs to the sending city."""
+    rows = db.execute("""
+        SELECT DistrictType, YieldType, YieldChangeAsOrigin,
+               YieldChangeAsDomesticDestination, YieldChangeAsInternationalDestination
+        FROM District_TradeRouteYields
+        WHERE DistrictType IN ('DISTRICT_AERODROME', 'DISTRICT_PRESERVE')
+    """)
+    return set(map(tuple, rows)) == {
+        ("DISTRICT_AERODROME", "YIELD_PRODUCTION", 0, 1, 1),
+        ("DISTRICT_PRESERVE", "YIELD_FAITH", 0, 0, 1),
+        ("DISTRICT_PRESERVE", "YIELD_FOOD", 0, 1, 0),
+    }
+
+
 def tokugawa_routes_match(tables: dict) -> bool:
     """Only Education and Humanism are attached. Chemistry and Radio are unused."""
     active = {
@@ -2271,6 +2287,9 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Spain has different naval formation civics or trade bonuses")
     if not tokugawa_routes_match(modded.tables):
         problems.append("Tokugawa has different domestic trade modifiers")
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not district_routes_match(db):
+            problems.append("League Preserve or Aerodrome trade yields differ")
     if not japanese_gold_matches(modded.tables, modded_path):
         problems.append("Japan has different Gold adjacency")
     if not lautaro_matches(modded.tables):
@@ -2313,8 +2332,9 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     preachers.apply(modded.tables, ours.file("buildings"), ours.file("wonders"))
-    written: dict[str, int] = {"Religious buildings": 7}
+    written: dict[str, int] = {"Religious buildings": 10}
     districts = ours.file("districts")
+    written["Stave Church"] = 2
     if district_economy_matches(modded.tables, districts):
         districts["observatory"]["housing"] = 1
         districts["entertainment_complex"]["amenity"] = 2
