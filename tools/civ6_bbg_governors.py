@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 
+import civ6_bbg_liang as liang
 import civ6_bbg_moksha as moksha
 import civ6_bbg_reyna as reyna
 
@@ -38,6 +39,14 @@ TREES = {
                  ("RESEARCHER", "researcher"), ("SPACE_INITIATIVE", "space_initiative")),
         "BBG_GOVERNOR_PROMOTION_EDUCATOR_CAMPUS_BUILDING_YIELDS": "campus_buildings",
         "BBG_GOVERNOR_PROMOTION_EDUCATOR_TRADE": "domestic_trade",
+    }),
+    "liang": ("GOVERNOR_THE_BUILDER", {
+        **titles("", ("BUILDER_GUILDMASTER", None),
+                 ("REINFORCED_INFRASTRUCTURE", "reinforced_materials"),
+                 ("PARKS_RECREATION", "parks_and_recreation"),
+                 ("ZONING_COMMISSIONER", "zoning_commissioner"),
+                 ("WATER_WORKS", "water_works")),
+        "BBG_AGRICULTURE_PROMOTION": "agriculture",
     }),
 }
 
@@ -70,6 +79,10 @@ EFFECTS = {
     effect("CITY_ADJUST_ALLOWED_INCOMING_REGIONAL_STACKING", YieldType="YIELD_PRODUCTION"):
         "regional_industry_all",
     effect("CITY_INCREASE_GREAT_PERSON_POINT_BONUS"): "great_people_pct",
+    effect("CITY_DISTRICTS_ADJUST_DISTRICT_HOUSING"): "district_housing",
+    effect("CITY_DISTRICTS_ADJUST_DISTRICT_AMENITY"): "district_amenity",
+    effect("CITY_ADJUST_ALLOWED_IMPROVEMENT", ImprovementType="IMPROVEMENT_CITY_PARK"): "city_park",
+    effect("GOVERNOR_ADJUST_PREVENET_STRUCTURAL_DAMAGE", Prevent="1"): "disaster_immunity",
     effect("SINGLE_CITY_ADJUST_CITY_YIELD_MODIFIER", YieldType="YIELD_SCIENCE"): "science_pct",
     effect("SINGLE_CITY_ADJUST_CITY_YIELD_PER_POPULATION", YieldType="YIELD_SCIENCE"): "science_per_pop",
     effect("SINGLE_CITY_ADJUST_SPACE_RACE_PROJECTS_PRODUCTION"): "space_project_production_pct",
@@ -96,6 +109,7 @@ def effects(db, title, *, expanded):
     merchant = reyna.expected(db, title) if title in TREES["reyna"][1] else None
     cardinal = {}
     result, plants = {}, {}
+    plots = {}
     for modifier, kind, owner, subject in db.execute("""
             SELECT m.ModifierId, ModifierType, OwnerRequirementSetId, SubjectRequirementSetId
             FROM GovernorPromotionModifiers AS a JOIN Modifiers AS m USING (ModifierId)
@@ -111,6 +125,8 @@ def effects(db, title, *, expanded):
         # The reconstructed stock database can retain XML booleans.
         args = {key: {"true": "1", "false": "0"}.get(str(val), str(val))
                 for key, val in args.items()}
+        if not owner and liang.collect(db, title, kind, subject, args, plots):
+            continue
         if not owner and moksha.collect(db, title, kind, subject, args, cardinal):
             continue
         if merchant is not None:
@@ -120,7 +136,10 @@ def effects(db, title, *, expanded):
         key = kind, tuple(sorted(args.items()))
         if owner or subject or key not in EFFECTS and key not in PLANTS:
             raise ValueError(f"{title}: unsupported {modifier} {key} {owner} {subject}")
-        switch = EFFECTS.get(key) in {"settler_no_population", "regional_industry_all", "faith_purchase_districts"}
+        switch = EFFECTS.get(key) in {
+            "settler_no_population", "regional_industry_all", "faith_purchase_districts",
+            "city_park", "disaster_immunity",
+        }
         if switch != (raw is None):
             raise ValueError(f"{title}: unexpected or missing Amount for {modifier}")
         amount = 1 if switch else int(raw)
@@ -140,6 +159,7 @@ def effects(db, title, *, expanded):
         if plants.keys() != PLANTS or len(set(plants.values())) != 1:
             raise ValueError(f"{title}: power plants differ")
         result["power_plant_production"] = next(iter(plants.values()))
+    result.update(liang.combine(title, plots))
     if not result:
         raise ValueError(f"{title}: missing modifiers")
     return result
@@ -171,6 +191,12 @@ def project(db, *, expanded=False):
             needed = {pre for pre, in db.execute("""
                 SELECT PrereqGovernorPromotion FROM GovernorPromotionPrereqs
                 WHERE GovernorPromotionType = ?""", (key,))}
+            # The cache has no deletion cascades. BBG deletes Aquaculture
+            # itself, and the resolved game removes this old edge as well.
+            if not expanded and key == "GOVERNOR_PROMOTION_WATER_WORKS":
+                if not db.execute("""SELECT 1 FROM GovernorPromotions
+                        WHERE GovernorPromotionType='GOVERNOR_PROMOTION_AQUACULTURE'""").fetchone():
+                    needed.discard("GOVERNOR_PROMOTION_AQUACULTURE")
             item = {"tier": level, "effects": awards}
             # Grants still includes an obsolete reference to a title
             # transferred to Moksha. A direct path from the base title

@@ -95,6 +95,13 @@ impl LeaderYields {
 }
 
 impl Game {
+    /// Hwarang is Seondeok's. BBG has six separate Science grants, each
+    /// requiring one more title of an established Governor.
+    #[inline]
+    pub(in crate::game) fn league_seondeok(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg() && self.led_by_default(pid, "Korea", "LEADER_SEONDEOK")
+    }
+
     /// `row` if the leader `pid` plays is the one it belongs to.
     pub(in crate::game) fn leader_yields(
         &self,
@@ -160,7 +167,7 @@ impl Game {
             Some(LeaderYields::Maya) => self
                 .maya_capital(pid)
                 .is_some_and(|capital| self.wdist(capital.pos, at) > MAYA_NEAR),
-            Some(LeaderYields::Nzinga) => {
+            Some(LeaderYields::Nzinga) if !self.base_ruleset.uses_bbg() => {
                 self.home_continent(pid).is_some() && self.on_foreign_continent(pid, at)
             }
             _ => false,
@@ -194,6 +201,13 @@ impl Game {
                     all_six(pct, percent);
                 }
             }
+            LeaderYields::Nzinga if self.base_ruleset.uses_bbg() => {
+                // BBG_CITY_HAS_MBANZA pays once per city, even with two.
+                if !city.districts.positions(crate::name!("mbanza")).is_empty() {
+                    pct.gold += 15.0;
+                    pct.culture += 15.0;
+                }
+            }
             LeaderYields::Nzinga => {
                 if self.home_continent(city.owner).is_some() {
                     let abroad = self.on_foreign_continent(city.owner, city.pos);
@@ -208,6 +222,19 @@ impl Game {
                 };
                 pct.production += percent;
                 pct.culture += percent;
+            }
+            LeaderYields::Seondeok if self.base_ruleset.uses_bbg() => {
+                // BBG_CITY_FOUNDED_AND_NO_GOV_REQSET checks assignment.
+                // The established Governor's bonus applies to buildings
+                // alone, alongside the Rationalism multiplier.
+                if city.owner == city.original_owner
+                    && self.players[city.owner]
+                        .civics
+                        .contains(&crate::name!("feudalism"))
+                    && !self.city_governor_active(city.owner, city.id)
+                {
+                    all_six(pct, -10.0);
+                }
             }
             LeaderYields::Seondeok => {
                 let percent = 3.0 * self.city_governor_titles(city) as f64;
