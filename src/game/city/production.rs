@@ -18,13 +18,6 @@ use crate::shared_sort::SharedSort;
 /// `Districts.Cost` of `DISTRICT_CITY_CENTER`, before the game speed.
 const CITY_CENTER_REPAIR: f64 = 54.0;
 
-/// Whether the Traders that other cities are training use up Trade Routes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TradersInTraining {
-    Count,
-    Ignore,
-}
-
 mod menu;
 pub(in crate::game) use menu::Menu;
 mod standing_wonders;
@@ -998,11 +991,11 @@ impl Game {
     }
 
     /// Whether one more Trader would have a Trade Route to run: the Traders an
-    /// empire has, on a route or waiting for one, stay below its Trade Route
-    /// capacity. To train one, those its other cities are training count too. A
+    /// empire has, on a route or waiting for one, and those its other cities are
+    /// training stay below its Trade Route capacity. To buy one asks the same. A
     /// live board keeps a routed Trader on the map as well, so there the game's
     /// own menu answers.
-    fn has_trader_slot(&self, pid: usize, cid: u32, queued: TradersInTraining) -> bool {
+    fn has_trader_slot(&self, pid: usize, cid: u32) -> bool {
         if self.host_buildable.contains_key(&cid) {
             return true;
         }
@@ -1013,8 +1006,8 @@ impl Game {
             .filter(|unit| self.units[unit].kind == trader)
             .count();
         let room = self.trade_capacity(pid) - self.active_routes(pid) - waiting as i64;
-        if room <= 0 || queued == TradersInTraining::Ignore {
-            return room > 0;
+        if room <= 0 {
+            return false;
         }
         let training = self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter()

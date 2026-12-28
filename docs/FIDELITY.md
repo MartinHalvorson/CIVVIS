@@ -14513,7 +14513,8 @@ them both ways round.
 | Trader, with a free Trade Route | 25,208 of 25,239 | listed |
 | Trader, with none (Traders on a route or waiting count) | 52 of 130,378 | listed |
 | Trader, with the last route left to one another city trains | 22 of 5,567 | listed |
-| Trader for sale, with the last route left to one in training | 264 of 272 | sold |
+| Trader for sale, with the last route left to one another city trains | 8 of 46,625 | sold |
+| Trader for sale in the city that trains the last one itself | 770 of 776 | sold |
 | Battering Ram after Civil Engineering | 0 of 63,144 | listed |
 | Siege Tower after Civil Engineering | 0 of 59,469 | listed |
 | Repair of a building in a pillaged district | 5 of about 41,700 | listed |
