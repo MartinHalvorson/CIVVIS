@@ -5083,11 +5083,16 @@ impl Game {
                 }
             }
         };
-        for &belief in beliefs {
+        let wait = self.beliefs_wait(city);
+        for &belief in beliefs.iter().filter(|_| !wait) {
             add(majority.unwrap_or_default(), belief);
         }
         if dharma {
             self.each_minority_follower_belief(city, |religion, belief, _| add(religion, belief));
+        }
+        if wait && need_districts && !self.holy_site_beliefs_wait(city) {
+            let rows = (beliefs.iter()).filter_map(|&belief| tables.belief_city_yield(belief));
+            work_ethic += rows.map(|row| row[4]).sum::<f64>();
         }
         let pays = |building: &Yields| *building != Yields::default();
         if need_buildings && (choral_music != 0.0 || pays(&shrine) || pays(&temple)) {

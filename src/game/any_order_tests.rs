@@ -150,6 +150,39 @@ fn an_improvement_nobody_knows_is_refused() {
     }
 }
 
+/// Fallout is asked about before the item is, and what it stops depends on the
+/// item: a project was looked up there before anybody knew there was one.
+#[test]
+fn an_item_nobody_knows_is_refused_in_a_contaminated_city() {
+    let mut game = Game::new_full(2, 24, 16, 90_732, 120, 0, false);
+    let settler = *(game.player_unit_ids(0).iter())
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let city = game.player_city_ids(0)[0];
+    let pos = game.cities[&city].pos;
+    for contaminated in [false, true] {
+        if contaminated {
+            game.detonate(&[pos], game.turn + 10, None);
+        }
+        assert_eq!(game.city_has_fallout(&game.cities[&city]), contaminated);
+        for item in [
+            json!({"unit": "nonsense"}),
+            json!({"unit": "nonsense", "formation": 1}),
+            json!({"building": "nonsense"}),
+            json!({"district": "nonsense", "pos": pos}),
+            json!({"wonder": "nonsense", "pos": pos}),
+            json!({"repair": "nonsense", "pos": pos}),
+            json!({"project": "nonsense"}),
+            json!({"product": "nonsense"}),
+        ] {
+            let order = json!({"type": "produce", "city": city, "item": item});
+            let order: Action = serde_json::from_value(order).unwrap();
+            assert!(game.apply(0, &order).is_err(), "{order:?}");
+        }
+    }
+}
+
 /// Civ denounces leaders: a city-state has no such talk, and the list of
 /// legal orders never offered it.
 #[test]

@@ -35,18 +35,18 @@ impl AdvancedAi {
         pid: usize,
     ) -> Option<(u32, CapitalCrossbowThreat)> {
         let v = &g.victory_conditions;
+        let duel_profile = g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.diplomatic
+            && !v.religious
+            && crate::mirror::modeled_major_player_count(g) == 2;
+        let general = self.plays_planning_rules();
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.diplomatic
-            || v.religious
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || g.are_friends(pid, 1)
-            || g.are_allied(pid, 1)
+            || (!general && !duel_profile)
         {
             return None;
         }
@@ -55,66 +55,99 @@ impl AdvancedAi {
         if c.hp <= 0 {
             return None;
         }
-        let mut takers = 0;
-        let mut close_taker = false;
-        let mut close_taker_strength: f64 = 0.0;
-        let mut siege = false;
-        let mut close_ranged = false;
-        for unit in g.units.values().filter(|u| {
-            u.owner == 1 && u.hp >= 45 && g.host_observed.contains(&u.pos) && !g.is_embarked(u)
-        }) {
-            let dist = g.wdist_capped(c.pos, unit.pos, CAPITAL_WATCH_RANGE);
-            if dist > CAPITAL_WATCH_RANGE {
-                continue;
-            }
-            let spec = &g.rules.units[unit.kind];
-            if spec.class != "military"
-                || spec.promotion_class == "recon"
-                || !matches!(spec.domain.as_deref(), None | Some("land"))
-            {
-                continue;
-            }
-            if spec.siege {
-                siege |=
-                    dist <= CAPITAL_SIEGE_RANGE && spec.bombard_strength >= CAPITAL_SIEGE_STRENGTH;
-            } else if spec.strength >= CAPITAL_SIEGE_STRENGTH && spec.is_melee_capable() {
-                takers += 1;
-                if dist <= CAPITAL_TAKER_RANGE {
-                    close_taker = true;
-                    close_taker_strength = close_taker_strength.max(spec.strength);
-                }
-            } else if dist <= CAPITAL_TAKER_RANGE
-                && spec.ranged_attack_strength() >= CAPITAL_SIEGE_STRENGTH
-            {
-                close_ranged = true;
-            }
-        }
-        let dangerous_siege = siege && close_taker;
         let own_power = g.military_power(pid).max(1.0);
-        let rival_power = g.military_power(1);
-        if (close_ranged || siege)
-            && close_taker_strength > g.city_strength(cid)
-            && c.wall_hp > 0
-            && rival_power >= own_power
-            && !g.is_at_war(pid, 1)
-            && g.difficulty == "deity"
-            && g.map_script == crate::setup::MapScript::Pangaea
-            && g.players[1]
-                .observed_diplomatic_state
-                .get(&pid)
-                .is_some_and(|s| matches!(s.as_str(), "UNFRIENDLY" | "DENOUNCED"))
-            && !Self::native_capital_has_ready_crossbow(g, pid, cid)
-        {
-            return Some((cid, CapitalCrossbowThreat::FieldArmy));
-        }
-        if rival_power < CAPITAL_HOSTILE_POWER_RATIO * own_power {
-            return None;
-        }
-        if dangerous_siege {
-            Some((cid, CapitalCrossbowThreat::Siege))
+        let rivals: Vec<usize> = if general {
+            g.players
+                .iter()
+                .filter(|other| {
+                    other.id != pid
+                        && other.alive
+                        && other.is_major()
+                        && !g.are_friends(pid, other.id)
+                        && !g.are_allied(pid, other.id)
+                })
+                .map(|other| other.id)
+                .collect()
+        } else if !g.are_friends(pid, 1) && !g.are_allied(pid, 1) {
+            vec![1]
         } else {
-            (takers >= 2).then_some((cid, CapitalCrossbowThreat::HoldBill))
+            Vec::new()
+        };
+        let mut best: Option<CapitalCrossbowThreat> = None;
+        let rank = |threat: CapitalCrossbowThreat| match threat {
+            CapitalCrossbowThreat::HoldBill => 1u8,
+            CapitalCrossbowThreat::Siege => 2,
+            CapitalCrossbowThreat::FieldArmy => 3,
+        };
+        for rival in rivals {
+            let mut takers = 0;
+            let mut close_taker = false;
+            let mut close_taker_strength: f64 = 0.0;
+            let mut siege = false;
+            let mut close_ranged = false;
+            for unit in g.units.values().filter(|u| {
+                u.owner == rival
+                    && u.hp >= 45
+                    && g.host_observed.contains(&u.pos)
+                    && !g.is_embarked(u)
+            }) {
+                let dist = g.wdist_capped(c.pos, unit.pos, CAPITAL_WATCH_RANGE);
+                if dist > CAPITAL_WATCH_RANGE {
+                    continue;
+                }
+                let spec = &g.rules.units[unit.kind];
+                if spec.class != "military"
+                    || spec.promotion_class == "recon"
+                    || !matches!(spec.domain.as_deref(), None | Some("land"))
+                {
+                    continue;
+                }
+                if spec.siege {
+                    siege |= dist <= CAPITAL_SIEGE_RANGE
+                        && spec.bombard_strength >= CAPITAL_SIEGE_STRENGTH;
+                } else if spec.strength >= CAPITAL_SIEGE_STRENGTH && spec.is_melee_capable() {
+                    takers += 1;
+                    if dist <= CAPITAL_TAKER_RANGE {
+                        close_taker = true;
+                        close_taker_strength = close_taker_strength.max(spec.strength);
+                    }
+                } else if dist <= CAPITAL_TAKER_RANGE
+                    && spec.ranged_attack_strength() >= CAPITAL_SIEGE_STRENGTH
+                {
+                    close_ranged = true;
+                }
+            }
+            let dangerous_siege = siege && close_taker;
+            let rival_power = g.military_power(rival);
+            let field_army_ok = general
+                || (g.difficulty == "deity" && g.map_script == crate::setup::MapScript::Pangaea);
+            let threat = if (close_ranged || siege)
+                && close_taker_strength > g.city_strength(cid)
+                && c.wall_hp > 0
+                && rival_power >= own_power
+                && !g.is_at_war(pid, rival)
+                && field_army_ok
+                && g.players[rival]
+                    .observed_diplomatic_state
+                    .get(&pid)
+                    .is_some_and(|s| matches!(s.as_str(), "UNFRIENDLY" | "DENOUNCED"))
+                && !Self::native_capital_has_ready_crossbow(g, pid, cid)
+            {
+                Some(CapitalCrossbowThreat::FieldArmy)
+            } else if rival_power < CAPITAL_HOSTILE_POWER_RATIO * own_power {
+                None
+            } else if dangerous_siege {
+                Some(CapitalCrossbowThreat::Siege)
+            } else {
+                (takers >= 2).then_some(CapitalCrossbowThreat::HoldBill)
+            };
+            if let Some(candidate) = threat {
+                if best.is_none_or(|prev| rank(candidate) > rank(prev)) {
+                    best = Some(candidate);
+                }
+            }
         }
+        best.map(|threat| (cid, threat))
     }
 
     fn native_capital_has_ready_crossbow(g: &Game, pid: usize, cid: u32) -> bool {
@@ -188,9 +221,15 @@ impl AdvancedAi {
                 / Self::war_science_per_turn(g, pid))
             .ceil()
             .max(1.0);
-            if turns > NATIVE_DUEL_RANGED_RESEARCH_TURNS
-                || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
-            {
+            let max_turns = if self.plays_planning_rules() {
+                g.game_speed
+                    .scale(NATIVE_DUEL_RANGED_RESEARCH_TURNS * 2.0)
+                    .ceil()
+                    .max(NATIVE_DUEL_RANGED_RESEARCH_TURNS)
+            } else {
+                NATIVE_DUEL_RANGED_RESEARCH_TURNS
+            };
+            if turns > max_turns || turns >= f64::from(g.max_turns.saturating_sub(g.turn)) {
                 return None;
             }
         }

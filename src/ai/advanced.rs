@@ -1373,8 +1373,8 @@ impl AdvancedAi {
 
 /// Movement bookkeeping before a disposable observed frame is planned.
 pub(crate) struct ObservedMovementMemory {
-    paths: std::collections::HashMap<u32, (u32, Vec<Pos>)>,
-    watches: std::collections::HashMap<u32, (u32, Pos, Pos)>,
+    paths: crate::fast_map::FastMap<u32, (u32, Vec<Pos>)>,
+    watches: crate::fast_map::FastMap<u32, (u32, Pos, Pos)>,
 }
 
 struct UnitIntent {
@@ -2111,6 +2111,9 @@ type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
 /// restarts it answers exactly as it always did.
 #[derive(Default)]
 struct SettlementAtlas {
+    /// Only the private controller forecasting a live queue after EndTurn.
+    /// Ordinary clones start with the default, including this flag.
+    production_preview: bool,
     turn: Option<u32>,
     map_epoch: u64,
     /// Changes each time the atlas accepts a new view. A scan borrowing
@@ -2159,7 +2162,7 @@ impl SettlementAtlas {
 
 /// The cities a settlement value can read, as `(id, position, owner)` in id
 /// order: every city but a rival's on ground `pid` has not explored. Only a
-/// fog-honest seat keeps an atlas (it lives inside a battlefront frame), and
+/// fog-honest seat keeps an atlas (in a turn or a queue preview), and
 /// its values read no other (`settlement_reads_city`), so a rival city coming
 /// into view restarts the values around it as a new city would.
 fn atlas_cities(g: &Game, pid: usize) -> impl Iterator<Item = (u32, Pos, usize)> + '_ {
@@ -3964,7 +3967,7 @@ pub struct AdvancedAi {
     /// `advanced/air_surge_holds_its_queue.rs`. Stays `None` while the gene
     /// is off.
     air_surge_held_head: Option<(Pos, Item)>,
-    /// One scoring batch's `air_surge_status`, derived on first use and
+    /// The production counts and Aluminum budget for one scoring batch. Filled on first use and
     /// cleared when the batch's `AirSurgeStatusFrame` drops. `None` outside
     /// a batch, where every call derives fresh exactly as before; `Some(None)`
     /// inside a batch that has not asked yet. The status is a function of
@@ -3973,7 +3976,7 @@ pub struct AdvancedAi {
     /// `&Game` under `&self`, so the first answer is every answer. Before
     /// this, every candidate item re-counted the empire's queues, units and
     /// Aluminum — 5% of a ladder game's CPU in the 2026-09-26 profile.
-    air_surge_status_frame: RefCell<Option<Option<AirSurgeStatus>>>,
+    air_surge_status_frame: RefCell<Option<Option<air_surge::AirSurgeProduction>>>,
     /// What the surge did this game.
     air_surge_census: AirSurgeCensus,
     /// No surge is appointed before this turn. Set whenever one stands down;
@@ -10494,6 +10497,8 @@ mod marginal_usefulness;
 mod production_arms;
 mod production_commitment;
 mod production_compounding;
+#[cfg(test)]
+mod production_hint_yields;
 
 /// `opening-warrior-recon-2` gives the Settler's escorting Warrior the first
 /// move before the capital is founded. One opt-in gene; see
@@ -17063,23 +17068,34 @@ impl AdvancedAi {
             .count();
         if active_naturalists == 0
             && !g.national_park_sites(pid).is_empty()
-            && faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid)
             // See `advanced/culture_band_bank.rs`.
             && !self.culture_band_bank_holds_naturalists(g, pid)
         {
-            for city in g.player_city_ids(pid) {
-                if g.apply(
-                    pid,
-                    &Action::Buy {
-                        city,
-                        unit: crate::name!("naturalist"),
-                        formation: 0,
-                        currency: "faith".to_string(),
-                    },
-                )
-                .is_ok()
-                {
-                    return;
+            let use_engine_price = self.engine_faith_price && self.plays_planning_rules();
+            if use_engine_price || faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid) {
+                for city in g.player_city_ids(pid) {
+                    if use_engine_price {
+                        let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith")
+                        else {
+                            continue;
+                        };
+                        if faith_budget + f64::EPSILON < price {
+                            continue;
+                        }
+                    }
+                    if g.apply(
+                        pid,
+                        &Action::Buy {
+                            city,
+                            unit: crate::name!("naturalist"),
+                            formation: 0,
+                            currency: "faith".to_string(),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        return;
+                    }
                 }
             }
         }
@@ -19705,6 +19721,15 @@ impl AdvancedAi {
         self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
+    fn clone_for_production_preview(&self) -> Self {
+        let mut preview = self.clone();
+        // EndTurn has cleared the frame. Rank settlement sites in batches
+        // on this private board just as during the turn, without restoring
+        // any combat observations. The frozen seat reads different cities.
+        preview.settlement_atlas.get_mut().production_preview = self.battlefront_observation;
+        preview
+    }
+
     fn preview_production_on_seat(
         &self,
         g: &Game,
@@ -19715,7 +19740,7 @@ impl AdvancedAi {
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
-        let mut preview = self.clone();
+        let mut preview = self.clone_for_production_preview();
         let mut board = if after_end_turn {
             let mut board = g.clone_for_live_orders();
             board.current = pid;
@@ -19797,7 +19822,11 @@ impl AdvancedAi {
         {
             return Some(monument);
         }
-        preview.advanced_production(&mut board, pid, &plan);
+        if after_end_turn {
+            preview.forecast_production(&mut board, pid, &plan);
+        } else {
+            preview.advanced_production(&mut board, pid, &plan);
+        }
         // `hint-runs-the-claims`: the defensive writers that follow the
         // governors on the main path, in the same order, so the hint is never
         // "claims without the Walls". See `advanced/hint_runs_the_claims.rs`.
@@ -19905,6 +19934,18 @@ impl AdvancedAi {
             Item::Project { project } => crate::reasoning::plain(project.as_str()),
             Item::Product { product } => crate::reasoning::plain(product.as_str()),
         }
+    }
+
+    fn forecast_production(&mut self, board: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // This clone starts with no retained city values. Its finishing
+        // queue is already cleared. As on the main turn, every Produce
+        // invalidates our cities before the next one is priced.
+        board.keep_rival_yields(true);
+        board.keep_own_yields(true);
+        self.advanced_production(board, pid, plan);
+        // Later writers can edit a queue directly on this throwaway board.
+        board.keep_own_yields(false);
+        board.keep_rival_yields(false);
     }
 
     /// Score the production shortlist under one memo scope, retaining item
@@ -21361,8 +21402,38 @@ impl AdvancedAi {
                 {
                     return -2_000.0;
                 }
-                let effective_power = spec.strength.max(spec.ranged_attack_strength())
-                    + if *formation >= 2 { 17.0 } else { 10.0 };
+                let land_unit = !naval && spec.domain.as_deref() != Some("air");
+                if self.plays_planning_rules() && land_unit {
+                    let combat_alert = threatened
+                        || barbarian_defense_gap > 0
+                        || barbarian_threat
+                        || g.at_war_with_a_major(pid);
+                    if spec.promotion_class == "recon"
+                        && spec.unique_to.is_none()
+                        && self.generic_recon_blocked_in_production(g, pid, cid, plan, combat_alert)
+                    {
+                        return -2_000.0;
+                    }
+                    if spec.siege
+                        && (barbarian_defense_gap > 0
+                            || Self::land_siege_production_vetoed(
+                                plan,
+                                counts,
+                                city_count,
+                                threatened,
+                                offensive_conquest,
+                                self.a_siege_goes_on(g, pid),
+                            ))
+                    {
+                        return -2_000.0;
+                    }
+                }
+                let base_power = if self.plays_planning_rules() && land_unit && spec.siege {
+                    Self::land_siege_field_power(spec)
+                } else {
+                    spec.strength.max(spec.ranged_attack_strength())
+                };
+                let effective_power = base_power + if *formation >= 2 { 17.0 } else { 10.0 };
                 effective_power
                     * if current < desired || threatened {
                         4.25
@@ -21432,35 +21503,68 @@ impl AdvancedAi {
                     if unit == "scout" && counts.scouts >= 1 {
                         return -2_000.0;
                     }
-                    // Live Game 7 (`rhai5-ffa-20261227T211101Z`, seat 3, T78):
-                    // while losing a major war to Vietnam (power 80 vs 512)
-                    // with Konya falling and enemy troops at Istanbul's gates,
-                    // `scout` collected combat premiums (`role_gap`, `force_gap`,
-                    // `threatened`, `outmatched_war_unit_premium`) at half an
-                    // Archer's cost, causing Istanbul to switch into a
-                    // 10-strength Scout (`worth 60` vs Archer `54`). Never score
-                    // a 10-strength Scout as a combat defender during major war,
-                    // city threat, or barbarian defense; peaceful exploration
-                    // remains unchanged. Guarded on `self.plays_planning_rules()`.
-                    if self.plays_planning_rules()
-                        && unit == "scout"
-                        && (threatened
+                    let land_unit = !naval && !aircraft;
+                    // Live Series 3 (`rhai5-ffa-20261227T211101Z` and peers):
+                    // 1) Non-unique land recon units (`scout`, `skirmisher`,
+                    //    `ranger`, `spec_ops`) collected frontline combat
+                    //    premiums during major wars and Recovery.
+                    // 2) Offensive land siege engines (`catapult`, `trebuchet`,
+                    //    `bombard`, `artillery`, `rocket_artillery`) collected
+                    //    Recovery/outmatched-war/threatened premiums and
+                    //    hard-vetoed true ranged field defenders (`archer`,
+                    //    `crossbowman`, `field_cannon`, `machine_gun`) in
+                    //    `best_role_power` because `ranged_attack_strength()`
+                    //    includes `bombard_strength` without its -17 vs-unit
+                    //    penalty.
+                    // Guarded on `self.plays_planning_rules()`.
+                    if self.plays_planning_rules() && land_unit {
+                        let combat_alert = threatened
                             || barbarian_defense_gap > 0
                             || barbarian_threat
-                            || g.at_war_with_a_major(pid))
-                    {
-                        return -2_000.0;
+                            || g.at_war_with_a_major(pid);
+                        if spec.promotion_class == "recon"
+                            && spec.unique_to.is_none()
+                            && self.generic_recon_blocked_in_production(
+                                g,
+                                pid,
+                                cid,
+                                plan,
+                                combat_alert,
+                            )
+                        {
+                            return -2_000.0;
+                        }
+                        if spec.siege
+                            && !missing_siege
+                            && (barbarian_defense_gap > 0
+                                || Self::land_siege_production_vetoed(
+                                    plan,
+                                    counts,
+                                    city_count,
+                                    threatened,
+                                    offensive_conquest,
+                                    self.a_siege_goes_on(g, pid),
+                                ))
+                        {
+                            return -2_000.0;
+                        }
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
                     let can_train = g.can_train(pid, cid);
+                    let partition_land_roles = self.plays_planning_rules() && land_unit;
                     let (best_role_power, best_role_ratio) = g
                         .rules
                         .units
                         .iter()
                         .filter(|(name, candidate)| {
+                            let same_role = if partition_land_roles {
+                                Self::land_unit_role_matches(spec, candidate)
+                            } else {
+                                candidate.has_ranged_attack() == spec.has_ranged_attack()
+                            };
                             candidate.class == "military"
                                 && candidate.domain == spec.domain
-                                && candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                && same_role
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
                                 && can_train(**name)
@@ -21482,6 +21586,11 @@ impl AdvancedAi {
                     if unit != "scout" && power + 5.0 < best_role_power {
                         return -2_000.0;
                     }
+                    let combat_power = if partition_land_roles && spec.siege && !missing_siege {
+                        Self::land_siege_field_power(spec)
+                    } else {
+                        power
+                    };
                     // Strength per production, ranked against the best ratio
                     // among the units this city could train into the same
                     // role, and a credit for the civilization's own unique
@@ -21513,6 +21622,7 @@ impl AdvancedAi {
                     } else {
                         force_gap
                     };
+                    let siege_not_field_defender = partition_land_roles && spec.siege;
                     let role_gap = if force_gap <= 0.0 {
                         0.0
                     } else if naval {
@@ -21538,23 +21648,23 @@ impl AdvancedAi {
                             }
                             _ => 0.0,
                         }
-                    } else if aircraft {
+                    } else if aircraft || siege_not_field_defender {
                         0.0
                     } else if spec.has_ranged_attack() {
                         (counts.melee > counts.ranged) as i32 as f64 * 55.0
                     } else {
                         (counts.ranged >= counts.melee) as i32 as f64 * 55.0
                     };
-                    power * if force_gap > 0.0 { 4.0 } else { 0.65 }
+                    combat_power * if force_gap > 0.0 { 4.0 } else { 0.65 }
                         + role_gap
                         + force_gap * 58.0
                         + if threatened { 210.0 } else { 0.0 }
-                        + if !naval && !aircraft && barbarian_defense_gap > 0 {
+                        + if land_unit && !siege_not_field_defender && barbarian_defense_gap > 0 {
                             700.0 + barbarian_defense_gap as f64 * 260.0
                         } else {
                             0.0
                         }
-                        + if !naval && !aircraft && barbarian_threat {
+                        + if land_unit && !siege_not_field_defender && barbarian_threat {
                             180.0 + barbarian_pressure as f64 * 55.0
                         } else {
                             0.0
@@ -21583,7 +21693,7 @@ impl AdvancedAi {
                             g,
                             pid,
                             plan,
-                            !naval && !aircraft,
+                            land_unit && !siege_not_field_defender,
                             force_gap,
                         )
                         + if missing_siege {
@@ -21603,10 +21713,19 @@ impl AdvancedAi {
                     return -10_000.0;
                 }
                 let great_work_vetoed = !spec.great_work_slots.is_empty();
+                let homeless_works = if self.plays_planning_rules() {
+                    Self::homeless_great_work_needs(g, pid)
+                } else {
+                    [0; 3]
+                };
+                let (homeless_matching_slots, homeless_prereq) =
+                    Self::homeless_great_work_building_match(g, *building, spec, homeless_works);
                 if self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Culture)
                     && great_work_vetoed
                     && !self.lane_lost
+                    && homeless_matching_slots == 0
+                    && !homeless_prereq
                     && !self.culture_floor_lifts_veto(g, pid, spec)
                     && !(spec.yields.culture > 0.0
                         && self.culture_race_production_bonus(g, pid, item, plan.strategy, turns)
@@ -21614,6 +21733,15 @@ impl AdvancedAi {
                 {
                     return -10_000.0;
                 }
+                let homeless_great_work_bonus = if plan.threatened_city == Some(cid) {
+                    0.0
+                } else if homeless_matching_slots > 0 {
+                    360.0 + (homeless_matching_slots.saturating_sub(1).min(2) as f64) * 240.0
+                } else if homeless_prereq {
+                    320.0
+                } else {
+                    0.0
+                };
                 let housing_need = (city.pop as f64 + 1.0 - g.city_housing(city)).max(0.0);
                 let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
                 let great_work_slots = spec.great_work_slots.values().sum::<i32>().max(0) as f64;
@@ -21871,6 +21999,7 @@ impl AdvancedAi {
                         } else {
                             25.0
                         }
+                    + homeless_great_work_bonus
                     + cultural_gpp
                         * if plan.strategy == GrandStrategy::Culture {
                             140.0
@@ -21901,8 +22030,8 @@ impl AdvancedAi {
                     } else {
                         0.0
                     }
-                    + if spec.is_wall() && threatened {
-                        320.0
+                    + if spec.is_wall() {
+                        self.wartime_wall_value(g, pid, cid, plan, threatened)
                     } else {
                         0.0
                     }

@@ -133,7 +133,6 @@ pub(in crate::game) struct Menu<'a> {
     /// Whether a paused order holds strategic resources already.
     has_commitments: bool,
     /// Whether Traders in training elsewhere take up Trade Routes.
-    traders_in_training: TradersInTraining,
     host: HostGate<'a>,
     /// The player's civilization, if it is one with content of its own.
     civ: Option<Name>,
@@ -196,7 +195,6 @@ impl<'a> Menu<'a> {
             minor_or_barb,
             city_owned: city.owner == pid,
             has_commitments: !city.strategic_resource_commitments.is_empty(),
-            traders_in_training: TradersInTraining::Count,
             host: HostGate {
                 blocked: game.blocked_production.get(&cid).filter(|s| !s.is_empty()),
                 offered: game.host_buildable.get(&cid),
@@ -211,13 +209,6 @@ impl<'a> Menu<'a> {
             formations: OnceCell::new(),
             site_scan: OnceCell::new(),
         }
-    }
-
-    /// The same city asked what it could sell. A Trader that another city is
-    /// still training does not stand in the way of a bought one.
-    pub(in crate::game) fn for_sale(mut self) -> Self {
-        self.traders_in_training = TradersInTraining::Ignore;
-        self
     }
 
     /// Whether the city may build `item` now, in the place it names.
@@ -266,12 +257,9 @@ impl<'a> Menu<'a> {
                 is_open_here()
                     && game.can_produce_repair(self.pid, self.cid, self.city, item, repair, pos)
             }
-            Item::Project { project } => {
-                is_open_here()
-                    && tables
-                        .project(rules, project)
-                        .is_some_and(|project| self.may_run(&project))
-            }
+            Item::Project { project } => tables
+                .project(rules, project)
+                .is_some_and(|project| is_open_here() && self.may_run(&project)),
             Item::Product { product } => is_open_here() && self.may_make(product),
             Item::District { district, pos } => {
                 self.is_free_ground(pos)
@@ -749,8 +737,7 @@ impl<'a> Menu<'a> {
     }
 
     fn has_trader_slot(&self) -> bool {
-        self.game
-            .has_trader_slot(self.pid, self.cid, self.traders_in_training)
+        self.game.has_trader_slot(self.pid, self.cid)
     }
 
     /// Whether one of this player's own buildings stands in the place of this one.

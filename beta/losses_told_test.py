@@ -30,8 +30,8 @@ let TMAP = new Map();
 const key = pos => pos.join(","), titleCase = text => String(text).split("_").map(w => w[0].toUpperCase() + w.slice(1)).join(" ");
 const whexDist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]), debuggerView = () => watching;
 const log = [], addEvent = (icon, text, turn, st, important, value, tone, category) => log.push([category, text]), drawEvents = () => {};
-const showNextMoment = () => {};
-""" + cut("const LOSS_KINDS", "const momentQueue") + """
+const showNextMoment = () => {}; let leaveNews = null;
+""" + cut("const LOSS_KINDS", "const momentQueue") + cut("function dropOldNews", "function showNextMoment") + """
 const momentQueue = [], out = [];
 const base = () => ({seed: 7, turn: 40, me: {religion: "Zoroastrianism", routes: [{origin: 1, dest: 9, ends: 60}, {origin: 1, dest: 2, ends: 41}]},
   cities: [{id: 1, owner: 0, name: "Susa", pos: [5, 5], pop: 6, hp: 200, religion: "Zoroastrianism", loyalty: 60, loyalty_per_turn: -4.5, wall_hp: 100, wall_max: 100,
@@ -99,6 +99,32 @@ class LossesAreTold(unittest.TestCase):
                                            "Susa was attacked · Susa may break away · Farm pillaged at Susa · and 1 more"]])
         self.assertEqual(turn["log"][-1], ["War", "Man At Arms lost near Susa"])
         self.assertEqual(len(turn["log"]), 5)
+
+    def test_gold_running_out_is_told_before_it_costs_units_and_then_as_the_cause(self):
+        # A late start's army costs more than its first city earns: 275 Gold at -27 a turn was
+        # gone by turn 11, and a unit a turn was then "lost" with no enemy near it.
+        turns = self.play("""
+            const me = (gold, gold_per_turn) => ({routes: [], gold, gold_per_turn});
+            const run = (...purses) => purses.map((purse, i) => { const st = {...base(), turn: 40 + i, me: me(...purse), units: base().units.slice(purse[2] || 0)};
+              turnAdvancePending = i > 0; const told = draw(st, i > 0).map(one => `${one.label}: ${one.detail}`); turnAdvancePending = false; return told; }).slice(1);
+            out.push(run([180, -27], [153, -27], [126, -27], [99, -27], [72, -27]));   // once, five turns ahead
+            out.push(run([20, -27], [0, -27], [0, -27, 1], [0, -4, 1]));
+            out.push(run([20, 5], [25, 5]), run([0, 6], [6, 6]));
+            draw({...base(), me: me(0, -12)}, false); turnAdvancePending = true; const two = base(); two.turn = 41; two.me = me(0, -12);
+            two.units = []; base().units; seatLeft.units.push({id: 14, type: "ranger", pos: [30, 5]}); out.push(draw(two, true).map(one => one.label));""")
+        self.assertEqual(turns[0], [[], ["Gold runs out in 5 turns: You lose 27 a turn. With none, units disband"], [], []])
+        self.assertEqual(turns[1], [["Out of Gold: Your cities lose Amenities, and at 10 Gold short a unit disbands each turn"],
+                                    ["Man At Arms disbanded: no Gold: You were 27 Gold short"], []])
+        self.assertEqual(turns[2:4], [[[]], [[]]])
+        self.assertEqual(turns[4], ["Man At Arms lost near Susa", "Ranger lost near Pasargadae", "One of them was disbanded: no Gold"])
+
+    def test_the_last_turns_news_leaves_when_the_next_turn_opens(self):
+        # Turns ended quickly: "Gold runs out in 5 turns" still stood there two turns after it had.
+        (left, waiting) = self.play("""draw(base(), false); let gone = 0;
+            leaveNews = () => { gone++; }; momentQueue.push({since: true, name: "Archer lost"}, {name: "City founded"});
+            draw({...base(), turn: 41}, false); const kept = gone;     // an order given in the turn takes nothing down
+            draw({...base(), turn: 41}, true); out.push([kept, gone], momentQueue.map(moment => moment.name));""")
+        self.assertEqual((left, waiting), ([0, 1], ["City founded"]))
 
     def test_only_the_players_own_end_turn_is_answered(self):
         self.assertEqual(self.play("""

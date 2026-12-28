@@ -73,7 +73,7 @@ local function reset()
         opTargets = {}, cityOps = {},
         policies = {}, policySlots = {}, policyUnlocked = {},
         policyObsolete = {}, policyAvailable = {}, policyChanges = {},
-        dramatic = false,
+        dramatic = false, clans = true,
     }
     events = {}
 end
@@ -91,11 +91,14 @@ end
 local function makeCity(spec)
     local queue = {
         GetCurrentProductionTypeHash = function() return spec.now or 0 end,
-        GetTurnsLeft = function() return spec.turnsLeft or 5 end,
+        GetTurnsLeft = function(_, kind)
+            if kind ~= nil then return spec.projectTurns or 3 end
+            return spec.turnsLeft or 5
+        end,
         CanProduce = function(_, hash) return spec.canProduce and spec.canProduce[hash] == true end,
     }
     return {
-        id = spec.id, x = spec.x, y = spec.y, damage = spec.damage or 0,
+        id = spec.id, x = spec.x, y = spec.y, damage = spec.damage or 0, walls = spec.walls or 100,
         GetID = function(self) return self.id end,
         GetX = function(self) return self.x end,
         GetY = function(self) return self.y end,
@@ -166,6 +169,7 @@ local function buildEnv()
             attempt = function(fn) return (pcall(fn)) end,
             guard = function(fn) return pcall(fn) end,
             heroName = function(kind) return kind:match("^UNIT_HERO_(.+)$") end,
+            heroes = { next = {} },
         },
         CivvisPolicy = {
             waiting = nil,
@@ -199,6 +203,7 @@ local function buildEnv()
         end,
         cmdHash = function(name)
             if name == "UNITCOMMAND_SPREAD_DISSENT" then return 601 end
+            if name == "UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE" and world.clans then return 602 end
             return nil
         end,
         operate = function(unit, hash, params)
@@ -213,6 +218,11 @@ local function buildEnv()
             world.cmds[#world.cmds + 1] = { unit = unit.id, hash = hash }
             return true
         end,
+        cityDefence = function(x, y)
+            for _, c in ipairs(world.cities) do
+                if c.x == x and c.y == y then return 30, c.damage, 200, 0, c.walls end
+            end
+        end,
         buildParams = function(row) return { project = row.Hash } end,
         YieldTypes = { FOOD = 0, PRODUCTION = 1, GOLD = 2, SCIENCE = 3, CULTURE = 4, FAITH = 5 },
         UnitOperationTypes = { PARAM_IMPROVEMENT_TYPE = "imp", PARAM_X = "x", PARAM_Y = "y" },
@@ -225,9 +235,11 @@ local function buildEnv()
         },
         MapLayers = { ANY = 0 },
         GameConfiguration = {
+            GetGameSpeedType = function() return 1 end,
             GetValue = function(k) if k == "GAMEMODE_DRAMATICAGES" then return world.dramatic end end,
         },
         GameInfo = {
+            GameSpeeds = { [1] = { CostMultiplier = 100 } },
             Improvements = {
                 IMPROVEMENT_BARBARIAN_CAMP = { Index = 1, Hash = 11 },
                 IMPROVEMENT_VAMPIRE_CASTLE = { Index = 2, Hash = 12 },
@@ -241,8 +253,11 @@ local function buildEnv()
                 UNIT_SOOTHSAYER = { Index = 2 },
             },
             Projects = {
-                PROJECT_CONVERT_ZOMBIES_SCIENCE = { Index = 1, Hash = 901 },
-                PROJECT_CONVERT_ZOMBIES_RELIGIOUS = { Index = 2, Hash = 902 },
+                PROJECT_CONVERT_ZOMBIES_SCIENCE = { Index = 1, Hash = 901, ProjectType = "PROJECT_CONVERT_ZOMBIES_SCIENCE" },
+                PROJECT_CONVERT_ZOMBIES_RELIGIOUS = { Index = 2, Hash = 902, ProjectType = "PROJECT_CONVERT_ZOMBIES_RELIGIOUS" },
+                [901] = { ProjectType = "PROJECT_CONVERT_ZOMBIES_SCIENCE" },
+                [902] = { ProjectType = "PROJECT_CONVERT_ZOMBIES_RELIGIOUS" },
+                [903] = { ProjectType = "PROJECT_CARNIVAL" },
             },
             Types = {
                 PROJECT_CONVERT_ZOMBIES_SCIENCE = { Hash = 901 },
@@ -392,6 +407,21 @@ world.wars = {}
 world.gold = 250
 check("bribes nearby clan when undefended", K.treatWithClans(me, PID, 63), "bribe")
 
+-- Without the mode the same camp is left alone, and nobody looks for camps.
+world.clans = false
+local looked, asked, sent = 0, 0, #world.playerOps
+local plotAt, canStart = env.Map.GetPlotByIndex, env.UI.CanStartPlayerOperation
+env.Map.GetPlotByIndex = function(...) looked = looked + 1; return plotAt(...) end
+env.UI.CanStartPlayerOperation = function(...) asked = asked + 1; return canStart(...) end
+check("no treaty in a game without the mode", K.treatWithClans(me, PID, 64), nil)
+check("no walk over the map without the mode", looked, 0)
+check("the host is not asked without the mode", asked, 0)
+check("nothing is sent without the mode", #world.playerOps, sent)
+world.clans = true
+check("the same camp is treated with in the mode", K.treatWithClans(me, PID, 65), "bribe")
+check("which walks over the map", looked > 0 and asked > 0, true)
+env.Map.GetPlotByIndex, env.UI.CanStartPlayerOperation = plotAt, canStart
+
 -- 2. Secret Societies units: Vampire Castle & Cultist Spread Dissent
 reset()
 addPlot(10, 10, { owner = PID })
@@ -403,6 +433,7 @@ local cult = makeUnit({ id = 11, kind = "UNIT_CULTIST", x = 12, y = 12 })
 world.units[PID] = { vamp, cult }
 check("vampire builds castle on 18-yield tile and cultist spreads dissent", K.leadSocietyUnits(me, PID, 70), 2)
 check("vampire castle op sent with IMPROVEMENT_VAMPIRE_CASTLE hash", world.ops[1].params.imp, 12)
+check("and with the plot, as Civ VI's panel sends it", world.ops[1].params.x .. "," .. world.ops[1].params.y, "10,10")
 check("cultist dissent command sent", world.cmds[1].hash, 601)
 
 -- Vampire refuses adjacent hostile combat unit
@@ -446,6 +477,7 @@ check("zombies trigger science project + builder barricade + engineer barricade"
 check("city picks science zombie conversion project first", world.cityOps[1].params.project, 901)
 check("builder builds ancient barricade", world.ops[1].params.imp, 13)
 check("engineer builds modern barricade", world.ops[2].params.imp, 15)
+check("each on their own plot", world.ops[1].params.x .. "," .. world.ops[1].params.y .. " " .. world.ops[2].params.x .. "," .. world.ops[2].params.y, "7,5 8,5")
 
 -- Fallback to religious project and traps when science/barricades unavailable
 reset()
@@ -458,6 +490,37 @@ world.canOp["20:500:13"] = false
 check("damaged city falls back to religious project and builder falls back to trap", K.defendZombies(me, PID, 82), 2)
 check("religious project chosen", world.cityOps[1].params.project, 902)
 check("ancient trap chosen", world.ops[1].params.imp, 14)
+
+-- The project puts off what the city is at, so it is for a city that is soon done
+-- with it. What was put off is kept: the planner's order waits behind the project
+-- (`heldProject`), or the two would swap places every turn.
+local function besieged(spec)
+    reset()
+    K.heroes.next = {}
+    spec.id, spec.x, spec.y, spec.canProduce = 1, 5, 5, { [901] = true }
+    world.cities = { makeCity(spec) }
+    addPlot(6, 5, { visible = true })
+    addPlot(6, 6, { visible = true })
+    world.units[63] = {
+        makeUnit({ id = 50, kind = "UNIT_MODE_ZOMBIE", owner = 63, x = 6, y = 5, combat = 30 }),
+        makeUnit({ id = 51, kind = "UNIT_MODE_ZOMBIE", owner = 63, x = 6, y = 6, combat = 30 }),
+    }
+    K.defendZombies(me, PID, 83)
+    return #world.cityOps
+end
+check("a build is put off for a short project", besieged({ now = 77, projectTurns = 5 }), 1)
+check("and remembered", K.heroes.next[1], 77)
+check("an idle city has nothing to come back to", besieged({ projectTurns = 5 }) .. tostring(K.heroes.next[1]), "1nil")
+check("not for a long one", besieged({ now = 77, projectTurns = 6 }), 0)
+check("nor for one that never ends", besieged({ now = 77, projectTurns = -1 }), 0)
+check("not on the last turn of a build", besieged({ now = 77, turnsLeft = 1 }), 0)
+check("a city without walls builds what the planner orders", besieged({ now = 77, walls = 0 }), 0)
+env.GameInfo.GameSpeeds[1].CostMultiplier = 300
+check("a longer game gives it more turns", besieged({ now = 77, projectTurns = 15 }), 1)
+env.GameInfo.GameSpeeds[1].CostMultiplier = 100
+check("both projects hold the planner's order", tostring(K.zombieProject(901)) .. " " .. tostring(K.zombieProject(902)),
+    "PROJECT_CONVERT_ZOMBIES_SCIENCE PROJECT_CONVERT_ZOMBIES_RELIGIOUS")
+check("no other project does", tostring(K.zombieProject(903)) .. tostring(K.zombieProject(0)) .. tostring(K.zombieProject(nil)), "nilnilnil")
 
 -- 4. Apocalypse: Soothsayer disaster on war enemy only & Appease the Gods sacrifice
 reset()

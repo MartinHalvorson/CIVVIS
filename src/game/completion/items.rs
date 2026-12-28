@@ -261,6 +261,10 @@ impl Game {
         self.note_district_completed_moments(pid, &district, pos);
         let family = self.district_family(district);
         self.quest_is_met(pid, "zone_district_type", family.as_str());
+        if family == crate::name!("holy_site") {
+            let kept = &mut self.cities.get_mut(&cid).unwrap().keepsakes;
+            kept.holy_site_came_later = i16::from(kept.came_following.is_some());
+        }
         self.launch_from_dockyard(pid, &district, pos);
         if self.district_has_defenses(district) {
             let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
@@ -411,6 +415,8 @@ impl Game {
             // `Game::terrestrial_laser_stations_in`.
             if project == "terrestrial_laser_station" {
                 bump(&mut self.players[pid], &terrestrial_laser_key(cid));
+            } else if project == "lagrange_laser_station" {
+                bump(&mut self.players[pid], &lagrange_laser_key(cid));
             }
         } else {
             let player = &mut self.players[pid];
@@ -425,8 +431,12 @@ impl Game {
             }
             self.note_project_founded_moment(pid, &project);
         }
-        for (kind, points) in self.project_completion_gpp_awards(pid, &project) {
-            *self.players[pid].gpp.entry(kind).or_insert(0.0) += points;
+        let awards = self.project_completion_gpp_awards(pid, &project);
+        self.score_great_person_point_competition(pid, awards.values().sum());
+        for (kind, points) in awards {
+            let player = &mut self.players[pid];
+            *player.gpp.entry(kind.clone()).or_insert(0.0) += points;
+            *player.project_points.entry(kind).or_insert(0.0) += points;
         }
         for (name, amount) in &spec.effects {
             let key = format!("project_effect:{name}");

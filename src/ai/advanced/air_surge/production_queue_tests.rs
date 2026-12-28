@@ -753,3 +753,62 @@ fn air_surge_skips_damaged_second_front_city_for_safe_bomber_city() {
         "frozen rival chair stays bit-identical"
     );
 }
+
+#[test]
+fn scoring_counts_queued_bombers_but_only_campaigns_need_target_range() {
+    let (mut g, mut ai, _, first, second) = fixture();
+    let bomber = Item::Unit {
+        unit: name!("bomber"),
+    };
+    let goal = ai.air_wing_bomber_goal(&g, 0);
+    assert!(goal >= AIR_SURGE_LAUNCH_BOMBERS);
+    let score = |g: &Game, ai: &AdvancedAi| {
+        let _frame = ai.open_air_surge_status_frame();
+        ai.air_surge_city_production_value(g, 0, first, &bomber, 2.0)
+    };
+    let expected = |missing: usize| {
+        Some(AIR_SURGE_BOMBER_VALUE + AIR_SURGE_SCARCITY_STEP * missing as f64 - 16.0)
+    };
+    for (objective, in_range) in [(g.cities[&second].pos, true), ((26, 12), false)] {
+        ai.air_surge_plan.as_mut().unwrap().objective_pos = objective;
+        let plan = ai.air_surge_plan.as_ref().unwrap();
+        assert_eq!(ai.air_surge_status(&g, 0, plan).wing_in_range, in_range);
+        assert_eq!(score(&g, &ai), expected(goal));
+    }
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .queue
+        .push(bomber.clone());
+    assert_eq!(score(&g, &ai), expected(goal - 1));
+}
+
+#[test]
+fn unrelated_production_does_not_count_the_air_wing() {
+    let (g, ai, _, first, _) = fixture();
+    let bomber = Item::Unit {
+        unit: name!("bomber"),
+    };
+    let expected = ai.air_surge_city_production_value(&g, 0, first, &bomber, 2.0);
+    assert!(expected.is_some());
+    let _frame = ai.open_air_surge_status_frame();
+    for item in [
+        Item::Building {
+            building: name!("monument"),
+        },
+        Item::Project {
+            project: name!("campus_research_grants"),
+        },
+    ] {
+        assert_eq!(
+            ai.air_surge_city_production_value(&g, 0, first, &item, 2.0),
+            None
+        );
+    }
+    assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(None)));
+    assert_eq!(
+        ai.air_surge_city_production_value(&g, 0, first, &bomber, 2.0),
+        expected
+    );
+    assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(Some(_))));
+}

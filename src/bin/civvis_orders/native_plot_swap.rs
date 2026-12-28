@@ -103,6 +103,7 @@ pub(super) fn choose(
         || state.frame != 0
         || state.cities.len() < 2
         || snapshot.width <= 6
+        || orders.iter().any(|o| o.kind == "swap_plot")
     {
         return None;
     }

@@ -169,7 +169,8 @@ impl Layer {
             | Action::ReassignGovernor { .. }
             | Action::PromoteGovernor { .. }
             | Action::RecruitGreatPerson { .. }
-            | Action::PatronizeGreatPerson { .. } => Layer::Empire,
+            | Action::PatronizeGreatPerson { .. }
+            | Action::PassGreatPerson { .. } => Layer::Empire,
             Action::DeclareWar { .. }
             | Action::DeclareWarWithCasusBelli { .. }
             | Action::MakePeace { .. }
@@ -191,7 +192,8 @@ impl Layer {
             | Action::LevyMilitary { .. }
             | Action::AssignSpy { .. }
             | Action::SpyMission { .. }
-            | Action::PromoteSpy { .. } => Layer::Diplomacy,
+            | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. } => Layer::Diplomacy,
             // Everything else is done by something standing on the map.
             _ => Layer::Units,
         })

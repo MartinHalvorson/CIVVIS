@@ -17,9 +17,11 @@ use crate::small_list::SmallList;
 mod errands;
 pub(super) mod gifts;
 mod great_library;
+pub(super) mod lasting;
 #[cfg(test)]
 mod market_price_tests;
 mod pantheon_points;
+mod passing;
 #[cfg(test)]
 mod point_percent_tests;
 #[cfg(test)]
@@ -505,6 +507,8 @@ fn gp_kind_index(rules: &crate::rules::Rules) -> &GpKindIndex {
 enum GpActivationBlocker<'a> {
     Live(&'a str),
     LeaderNeverAttracts,
+    PassedOn,
+    HeldForAnother,
     NeedsCampus(&'static str),
     NeedsIndustrialZone(&'static str),
     NeedsSpaceport,
@@ -531,6 +535,10 @@ impl GpActivationBlocker<'_> {
             Self::Live(blocker) => blocker.to_string(),
             Self::LeaderNeverAttracts => {
                 "this leader never attracts a Great Person of this class".into()
+            }
+            Self::PassedOn => "you have passed on this Great Person".into(),
+            Self::HeldForAnother => {
+                "another civilization has the first claim on this Great Person".into()
             }
             Self::NeedsCampus(role) => format!("this Great {role} requires an active Campus"),
             Self::NeedsIndustrialZone(role) => {
@@ -1114,7 +1122,17 @@ impl Game {
                 total += points.max(0.0);
             }
         }
-        total
+        total + self.unused_project_points(pid)
+    }
+
+    /// The same of the points finished projects brought last turn: part of that turn's
+    /// rate in the game, so they turn into Faith on the next.
+    fn unused_project_points(&self, pid: usize) -> f64 {
+        let brought = self.players[pid].project_points.iter();
+        brought
+            .filter(|(kind, _)| !self.great_person_class_earnable(pid, kind))
+            .map(|(_, points)| points)
+            .sum()
     }
 
     /// Great Person points this empire earns per turn, by class, after every
@@ -1644,27 +1662,13 @@ impl Game {
             *self.players[pid].gpp.entry(t).or_insert(0.0) += amt;
         }
         self.score_great_person_point_competition(pid, generated);
-        let due: Vec<String> = self.players[pid]
-            .gpp
-            .iter()
-            .filter(|(t, _)| self.great_person_class_offered_now(pid, t))
-            .filter(|(t, _)| self.great_person_class_earnable(pid, t))
-            .filter(|(t, pts)| **pts >= self.gp_cost(pid, t))
-            .map(|(t, _)| t.clone())
-            .collect();
-        for t in due {
-            // A ready Great Merchant may be retired either for their named
-            // effect or to found a Corporation. Preserve that player choice
-            // instead of auto-activating the Merchant at turn start.
-            if t == "merchant" && self.has_foundable_corporation(pid) {
-                continue;
-            }
-            if self.current_great_person(&t).is_some_and(|(_, person)| {
-                person.effects.contains_key("wonder_production") && !self.has_queued_wonder(pid)
-            }) {
-                continue;
-            }
-            let _ = self.claim_great_person(pid, &t, None);
+        if !anarchy {
+            self.players[pid].faith += self.unused_project_points(pid);
+        }
+        self.players[pid].project_points.clear();
+        // A person at the board is asked first (`great_people/passing.rs`).
+        if !self.is_human_seat(pid) {
+            self.recruit_the_great_people_due(pid);
         }
     }
 
@@ -1765,6 +1769,14 @@ impl Game {
         }
         if self.leader_never_attracts(pid, kind) {
             return Err(GpActivationBlocker::LeaderNeverAttracts);
+        }
+        if let Some(id) = gp_id {
+            if self.passed_on(pid, id.as_str()) {
+                return Err(GpActivationBlocker::PassedOn);
+            }
+            if self.held_for_another(pid, id.as_str()) {
+                return Err(GpActivationBlocker::HeldForAnother);
+            }
         }
         if self.takes_the_field(pid, kind) {
             // Where they retire is for later.
@@ -1945,6 +1957,12 @@ impl Game {
             .current_great_person(kind)
             .map(|(id, spec)| (id.to_string(), spec.clone()))
             .ok_or_else(|| "no Great Person of that type is currently available".to_string())?;
+        if self.passed_on(pid, &id) {
+            return Err(GpActivationBlocker::PassedOn.into_message());
+        }
+        if self.held_for_another(pid, &id) {
+            return Err(GpActivationBlocker::HeldForAnother.into_message());
+        }
         self.validate_great_person_activation(pid, kind, &spec)?;
         let points = self.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
         let cost = self.gp_cost(pid, kind);
@@ -2216,6 +2234,7 @@ impl Game {
                     .or_insert(0) += amount.round() as i64;
             }
         }
+        self.keep_the_place_of(pid, spec);
         self.promote_for_a_great_person(pid, spec, false, at);
         for (effect, domain) in [
             ("land_unit_formation", "land"),

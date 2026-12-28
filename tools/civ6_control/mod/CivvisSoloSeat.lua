@@ -281,6 +281,31 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisSolo.say(to, "DECLARE_FRIEND");
 		return true, "friendship_asked";
 	end
+	function CivvisSolo.isAllianceDeal(items)
+		local alliance = DealAgreementTypes and DealAgreementTypes.ALLIANCE;
+		if alliance == nil or type(items) ~= "table" then return false; end
+		for _, term in ipairs(items) do
+			if term.kind == DealItemTypes.AGREEMENTS and term.sub == alliance then return true; end
+		end
+		return false;
+	end
+	-- Polite escalating backoff (15 / 30 / 45 turns) for Alliance proposals to the
+	-- person, mirroring `befriend`. Resets once an alliance is actually enacted.
+	function CivvisSolo.allyReady(to)
+		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+		local allied = ExposedMembers.CivvisSoloAllied or {};
+		local last = allied[CivvisSolo.seat];
+		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
+			return false;
+		end
+		for _, ask in ipairs((ExposedMembers.CivvisSoloAsks or {})[CivvisSolo.seat] or {}) do
+			if ask.kind == "MAKE_DEAL" and ask.to == to and ask.turn == turn
+					and CivvisSolo.isAllianceDeal(ask.items) then
+				return false;
+			end
+		end
+		return true;
+	end
 	DiplomacyManager = CivvisSolo.over(DiplomacyManager, {
 		RequestSession = function(from, to, kind, ...)
 			if from ~= CivvisSolo.seat or not CivvisSolo.open() then
@@ -455,6 +480,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			CivvisSolo.congress(ok and lane and GameConfiguration.GetValue("CIVVIS_LIVE_RULES"));
 		end
 		CivvisSolo.played = true;
+		-- Once the person accepts an alliance, clear any prior refusal backoff so
+		-- renewal after the alliance expires starts fresh.
+		pcall(function()
+			local allied = ExposedMembers.CivvisSoloAllied;
+			if type(allied) == "table" and allied[CivvisSolo.seat] ~= nil
+					and (tonumber(Players[CivvisSolo.seat]:GetDiplomacy():GetAllianceType(CivvisSolo.person())) or -1) >= 0 then
+				allied[CivvisSolo.seat] = nil;
+			end
+		end);
 		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end
 	end);
@@ -487,12 +521,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisFrames.wakeHeld = true;
 	end);
 	function CivvisSolo.fought(fight)
+		local turn = CivvisSolo.counted(fight.turn);
 		local first, struck = nil, nil;
 		for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
-			-- A shot at a garrison, or a late receipt from this unit's
-			-- last turn, does not settle a blow against a city center.
-			if shot.player == fight.player and shot.unit == fight.unit
-					and (shot.city_blow_at == nil or (shot.turn == CivvisSolo.counted(fight.turn) and shot.city_owner == fight.victim
+			-- A late fight must not release this turn's shot. A field
+			-- volley names one defender, a city blow one district.
+			local group = shot.group;
+			if shot.player == fight.player and shot.unit == fight.unit and shot.turn == turn
+					and (not group or (group.owner == fight.victim and group.id == fight.target))
+					and (shot.city_blow_at == nil or (shot.city_owner == fight.victim
 						and shot.city_district ~= nil and shot.city_district == fight.district))
 					and (first == nil or ticket < first) then
 				first, struck = ticket, shot;

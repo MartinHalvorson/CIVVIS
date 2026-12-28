@@ -450,6 +450,13 @@ impl AdvancedAi {
     /// buys Missionaries of an adopted non-threat majority faith, which the
     /// engine now assigns from the purchase city (stock rule).
     pub(super) fn religious_defense(&mut self, g: &mut Game, pid: usize, threat: &str) {
+        // See `culture_bank_holds_counterweight` (`advanced/culture_band_bank.rs`).
+        // Check before the founder branch too, or a Culture seat that founded a
+        // religion drains its Rock Band Faith on Missionaries and Inquisitors
+        // even when `threat` is short of match point.
+        if self.culture_bank_holds_counterweight(g, pid, threat) {
+            return;
+        }
         // See `counterweight_faithless` (`counterweight-defends-the-diplomat`):
         // a Diplomatic founder whose faith holds none of our cities defends
         // with the counterweight.
@@ -463,10 +470,6 @@ impl AdvancedAi {
         // See `counterweight_cap` (`counterweight-spends-the-bank`).
         let cap = self.counterweight_cap(g, pid, threat, shipped);
         if defenders >= cap {
-            return;
-        }
-        // See `culture_bank_holds_counterweight` (`advanced/culture_band_bank.rs`).
-        if self.culture_bank_holds_counterweight(g, pid, threat) {
             return;
         }
         for cid in g.player_city_ids(pid) {
@@ -806,14 +809,25 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) {
+        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let park_reserve = if !g.national_park_sites(pid).is_empty() {
+            g.naturalist_purchase_cost(pid)
+        } else {
+            0.0
+        };
         let reserve = match strategy {
             GrandStrategy::Religion => 180.0,
-            GrandStrategy::Culture if !g.national_park_sites(pid).is_empty() => {
-                g.naturalist_purchase_cost(pid)
+            GrandStrategy::Culture if self.plays_planning_rules() && has_cold_war => {
+                let band_floor = g
+                    .player_city_ids(pid)
+                    .into_iter()
+                    .filter_map(|cid| g.unit_purchase_cost(pid, cid, "rock_band", "faith"))
+                    .reduce(f64::min)
+                    .unwrap_or(0.0);
+                700.0_f64.max(park_reserve).max(band_floor)
             }
-            GrandStrategy::Culture if g.players[pid].civics.contains(&crate::name!("cold_war")) => {
-                700.0
-            }
+            GrandStrategy::Culture if !g.national_park_sites(pid).is_empty() => park_reserve,
+            GrandStrategy::Culture if has_cold_war => 700.0,
             _ => 80.0,
         };
         let reserve = reserve

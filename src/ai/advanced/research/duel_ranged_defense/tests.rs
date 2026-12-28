@@ -133,12 +133,16 @@ fn nubias_pitati_line_prompts_research_at_its_own_upgrade_price() {
 
 #[test]
 fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
-    let (g, ai, _, _, _, _) = native_peacetime_column();
+    let (g, base_ai, _, _, _, _) = native_peacetime_column();
     for variant in 0..7 {
         let mut g = g.clone();
+        let mut ai = base_ai.clone();
         match variant {
             0 => g.host_observed = Arc::default(),
-            1 => g.victory_conditions.science = true,
+            1 => {
+                g.victory_conditions.science = true;
+                ai.set_rival_rules_frozen();
+            }
             2 => g.players[0].gold = 20.0,
             3 => {
                 Arc::make_mut(&mut g.host_research_quotes)
@@ -173,6 +177,19 @@ fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
             "variant {variant}"
         );
     }
+}
+
+#[test]
+fn live_planning_seat_prompts_archer_upgrade_on_general_speeds_and_rules() {
+    let (mut g, mut ai, _, _, _, _) = native_peacetime_column();
+    g.game_speed = crate::setup::GameSpeed::Quick;
+    g.players[0].gold = 250.0;
+    g.victory_conditions = VictoryConditions::default();
+    ai.victory_target = Some(VictoryTarget::Science);
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), Some(tech()));
+
+    ai.set_rival_rules_frozen();
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
 }
 
 #[test]

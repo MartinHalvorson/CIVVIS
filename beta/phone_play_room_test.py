@@ -79,6 +79,39 @@ class RoomToPlay(unittest.TestCase):
         self.assertIn(".civtop-timeline::after { content: \"\"; position: absolute; inset: -9px -3px; }", PAGE)
         self.assertIn("html.dbg-folded #humanfooter { display: none !important; }", DEBUGGER)
 
+    def test_the_gold_leads_and_no_yield_is_cut_short(self):
+        """On a phone and on a tablet alike."""
+        self.assertRegex(PAGE, r"@container map-stage \(max-width: 760px\) \{\n    body\.civ6-frame \.civtop-gold \{ order: -1; \}")
+        narrow = PAGE[PAGE.index("  @media (max-width: 1180px) {\n    body.civ6-frame .civtop-resources"):]
+        self.assertRegex(narrow[:900], r"\.civtop-left \{ flex: 1; flex-wrap: wrap;[^}]* height: 23px;")
+
+    def test_a_phone_on_its_side_has_room_for_a_screen(self):
+        short = PAGE[PAGE.index("  @media (max-height: 480px) {"):]
+        short = short[:short.index("\n  }\n")]
+        self.assertRegex(short, r"\.empire-tabs \{[^}]*flex-wrap: nowrap; overflow-x: auto;")
+        self.assertIn("body.civ6-frame.city-open #actionpanel { visibility: hidden; }", short)
+        self.assertIn(".city-build { bottom: var(--panel-edge); }", short)
+
+    def test_the_charts_of_a_finished_game_have_room(self):
+        rules = PAGE[PAGE.index("  /* A phone has no room for the charts under all the rest."):]
+        rules = rules[:rules.index("\n  }\n")]
+        self.assertIn("@media (max-width: 640px), (max-height: 480px) {", rules)
+        self.assertRegex(rules, r"#winner:has\(\.game-stats\) \{[^}]*overflow-y: auto;")
+        self.assertIn("#winner .game-stats-plot { flex: none; height: 130px;", rules)
+        self.assertIn("> .winner-playon:not(#finale-charts) { display: none; }", rules)
+
+    def test_a_unit_that_waits_is_named_in_whole_words(self):
+        # At 1280 wide the list read "Crossbo wman": "100 health · 2 moves left" could not give way.
+        rule = lambda name: PAGE[(at := PAGE.index(f"\n  {name} {{") + 1):PAGE.index("\n  }", at)]
+        self.assertIn("grid-template-columns: 22px minmax(min-content, 1fr) auto;", rule(".action-option"))
+        self.assertIn("overflow-wrap: break-word;", rule(".action-option-name"))
+        self.assertNotIn("nowrap", rule(".action-option-note"))
+        self.assertIn("unitHasHealth(unit) && unit.hp < 100 ?", APP)
+
+    def test_an_offer_out_of_reach_does_not_hold_the_turn(self):
+        blockers = cut(APP, "function turnBlockers() {", '"Answer proposal"')
+        self.assertIn('const replies = legal("accept_deal");\n  if (replies.length)', blockers)
+
     def test_a_hint_speaks_of_a_tap_and_is_the_way_out(self):
         done = subprocess.run(["node", "-"], input=cut(APP, "function wordsForATap(", "\n}\n") + """
             console.log(JSON.stringify(["MOVE TO — click where this unit should go (Esc to cancel)", "Scout — 3 tiles (Esc clears)",

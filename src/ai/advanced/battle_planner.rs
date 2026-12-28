@@ -278,6 +278,9 @@ const DANGER_FREE_HP: i32 = 30;
 const DANGER_COST_PER_HP: f64 = 0.05;
 /// `battle-planner-2`: members one plan places; the rest keep today's step.
 const MAX_PLANNED_UNITS: usize = 20;
+/// The most steps of its route a unit takes in one turn: more than any land
+/// unit's Movement, so its Movement is what ends the walk.
+const MAX_ROUTE_STEPS: usize = 12;
 /// `battle-planner-2`: a river between a front slot and the enemy it faces,
 /// on `tile_defense_bonus`'s scale, where a hill is three.
 const RIVER_SLOT_BONUS: f64 = 5.0;
@@ -5697,26 +5700,44 @@ impl AdvancedAi {
             .filter(|tile| *tile == slot || !reserved.contains(tile))
             .collect();
         let roll = self.slots_survive_the_roll;
-        let mut keyed: Vec<(bool, bool, i32, Pos)> = free
+        let here_removed = roll && field.upper_danger(unit.pos, uid) >= hp;
+        let here_lethal = field.danger(unit.pos, uid) >= hp;
+        let mut stay_dry = self.plays_planning_rules()
+            && !g.is_embarked(unit)
+            && g.rules.units[unit.kind].domain.as_deref() != Some("sea")
+            && g.same_dry_landmass(unit.pos, slot);
+        if stay_dry && !here_removed && !here_lethal && !free.contains(&slot) {
+            // Water lies between and a road goes round it: the unit takes the
+            // road (`walks_the_route`), which may first lead away from the slot.
+            if super::siege_train::dry_march_step(g, uid, slot, 0).is_some() {
+                return (unit.pos, false);
+            }
+            // The same land, but closed borders or a very long way round. It
+            // swims: kept dry, it stood on the shore every turn.
+            stay_dry = g
+                .route_step(uid, slot, 0)
+                .is_none_or(|step| g.map.get(step).is_none_or(|tile| !g.rules.is_water(tile)));
+        }
+        let mut keyed: Vec<(bool, bool, bool, i32, Pos)> = free
             .iter()
             .map(|tile| {
                 let removed = roll && field.upper_danger(*tile, uid) >= hp;
                 let lethal = field.danger(*tile, uid) >= hp;
-                (removed, lethal, g.wdist(*tile, slot), *tile)
+                let embarks = stay_dry && g.map.get(*tile).is_some_and(|t| g.rules.is_water(t));
+                (removed, lethal, embarks, g.wdist(*tile, slot), *tile)
             })
             .collect();
         keyed.sort_unstable();
-        let here_removed = roll && field.upper_danger(unit.pos, uid) >= hp;
-        let here_lethal = field.danger(unit.pos, uid) >= hp;
-        let unbounded = keyed.first().map(|(_, _, _, tile)| *tile);
+        let unbounded = keyed.first().map(|(_, _, _, _, tile)| *tile);
         let bounded = keyed
             .iter()
-            .find(|(removed, lethal, _, tile)| {
+            .find(|(removed, lethal, embarks, _, tile)| {
                 pace_floor.is_none_or(|floor| g.wdist(*tile, target) >= floor)
                     && (!*removed || here_removed)
                     && (!*lethal || here_lethal)
+                    && (!*embarks || here_removed || here_lethal)
             })
-            .map(|(_, _, _, tile)| *tile);
+            .map(|(_, _, _, _, tile)| *tile);
         match bounded {
             Some(tile) => (tile, unbounded != Some(tile)),
             None => (unit.pos, unbounded.is_some_and(|tile| tile != unit.pos)),
@@ -5775,6 +5796,60 @@ impl AdvancedAi {
                 });
                 plan.target);
         }
+    }
+
+    /// Walk a unit that no nearer hex is open to along the route to its slot:
+    /// round a mountain and, where a road of a sensible length goes round it
+    /// (`siege_train::march_step`), round the water, as far as its Movement
+    /// goes. A frozen rival takes the one step it always took, by the ordinary
+    /// route. `true` when the unit moved.
+    fn walks_the_route(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        field: &mut DangerField,
+        plan: &PositionPlan,
+        placement: &Placement,
+        reserved: &BTreeSet<Pos>,
+    ) -> bool {
+        let (uid, slot) = (placement.unit, placement.tile);
+        let floor = plan.pace_floor.map(|(floor, _)| floor);
+        let road = self.plays_planning_rules();
+        let mut moved = false;
+        for _ in 0..if road { MAX_ROUTE_STEPS } else { 1 } {
+            let Some(unit) = g.units.get(&uid) else {
+                break;
+            };
+            if unit.pos == slot || unit.moves_left <= 0.0 {
+                break;
+            }
+            let swims =
+                g.is_embarked(unit) || g.rules.units[unit.kind].domain.as_deref() == Some("sea");
+            let hp = f64::from(unit.hp);
+            let next = if road {
+                super::siege_train::march_step(g, uid, slot, 0)
+            } else {
+                g.route_step(uid, slot, 0)
+            };
+            let Some(step) = next else {
+                break;
+            };
+            let dry_ok = swims || g.map.get(step).is_some_and(|tile| !g.rules.is_water(tile));
+            let safe = field.danger(step, uid) < hp
+                && (!self.slots_survive_the_roll || field.upper_danger(step, uid) < hp);
+            let paced_ok = floor.is_none_or(|floor| g.wdist(step, plan.target) >= floor);
+            if !(dry_ok
+                && safe
+                && paced_ok
+                && (step == slot || !reserved.contains(&step))
+                && g.can_move(uid, step)
+                && self.base.tactical_apply_move(g, pid, uid, step))
+            {
+                break;
+            }
+            moved = true;
+        }
+        moved
     }
 
     /// Play one force's plan: front to rear, each unit walking to its end
@@ -5857,31 +5932,14 @@ impl AdvancedAi {
                 // If an obstacle blocks straight-line hex progress toward the
                 // slot (not held by the approach pace floor), follow the
                 // engine's safe route around it rather than freezing in place.
-                if !held && unit.pos != placement.tile {
-                    if let Some(step) = g.route_step(uid, placement.tile, 0) {
-                        let dry_ok = g.is_embarked(&unit)
-                            || g.rules.units[unit.kind].domain.as_deref() == Some("sea")
-                            || g.map.get(step).is_some_and(|tile| !g.rules.is_water(tile));
-                        let hp = f64::from(unit.hp);
-                        let safe = field.danger(step, uid) < hp
-                            && (!self.slots_survive_the_roll || field.upper_danger(step, uid) < hp);
-                        let paced_ok = floor.is_none_or(|f| g.wdist(step, plan.target) >= f);
-                        if dry_ok
-                            && safe
-                            && paced_ok
-                            && (step == placement.tile || !reserved.contains(&step))
-                            && g.can_move(uid, step)
-                            && self.base.tactical_apply_move(g, pid, uid, step)
-                        {
-                            reserved.insert(step);
-                            self.battle_planner_ordered.insert(uid);
-                            if heal && heals {
-                                self.battle_planner_recovering.insert(uid);
-                            }
-                            placed += 1;
-                            continue;
-                        }
+                if !held && self.walks_the_route(g, pid, field, plan, placement, &reserved) {
+                    reserved.extend(g.units.get(&uid).map(|unit| unit.pos));
+                    self.battle_planner_ordered.insert(uid);
+                    if heal && heals {
+                        self.battle_planner_recovering.insert(uid);
                     }
+                    placed += 1;
+                    continue;
                 }
                 // Nothing nearer the slot is open this turn: hold here.
                 self.base.fortify_or_stop(g, pid, uid);

@@ -52,6 +52,7 @@ use civvis::ai::Ai;
 use civvis::ai::UnwantedPerson;
 use civvis::game::Action;
 use civvis::mirror;
+use civvis_foundation::fast_map::FastMap;
 use decision::*;
 use host_ledgers::*;
 use host_log::*;
@@ -1011,20 +1012,19 @@ fn friendly_held_on_board<'a>(
     mirror_state: &'a civvis::mirror::LiveMirror,
 ) -> impl Fn(i64, (i32, i32), usize) -> bool + 'a {
     let game = &mirror_state.game;
-    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+    let mirror_of: FastMap<i64, u32> = mirror_state
         .civ6_of
         .iter()
         .map(|(mirror, civ6)| (*civ6, *mirror))
         .collect();
-    let mut standing: std::collections::HashMap<(i32, i32), Vec<u32>> =
-        std::collections::HashMap::new();
+    let mut standing: FastMap<(i32, i32), Vec<u32>> = FastMap::default();
     for (uid, unit) in game.units.iter().filter(|(_, unit)| unit.owner == 0) {
         standing
             .entry(civvis::hex::axial_to_offset(unit.pos.0, unit.pos.1))
             .or_default()
             .push(*uid);
     }
-    let mut leaves_at: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
+    let mut leaves_at: FastMap<i64, usize> = FastMap::default();
     for (index, order) in orders.iter().enumerate() {
         if let (true, Some(subject)) = (moves_its_unit(order), order.subject) {
             leaves_at.entry(subject).or_insert(index);
@@ -4929,7 +4929,10 @@ fn spends_unit_action(verb: &str) -> bool {
             | "MOVE_JUMP"
             | "PLUNDER_TRADE_ROUTE"
             | "BUILD_RAILROAD"
-    )
+            | "BUILD_ROAD"
+            | "PILLAGE_ROUTE"
+            | "REPAIR_ROUTE"
+    ) || verb.starts_with("REMOVE_IMPROVEMENT:")
 }
 
 /// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked
@@ -4954,7 +4957,7 @@ fn defer_same_frame_stacked_ranged_attacks(
     {
         return 0;
     }
-    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+    let mirror_of: FastMap<i64, u32> = mirror_state
         .civ6_of
         .iter()
         .map(|(&mirror, &civ6)| (civ6, mirror))
@@ -5081,14 +5084,13 @@ fn resolve_same_frame_move_collisions(
     mirror_state: &civvis::mirror::LiveMirror,
     state: &civvis::mirror::StateSnapshot,
 ) -> usize {
-    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+    let mirror_of: FastMap<i64, u32> = mirror_state
         .civ6_of
         .iter()
         .map(|(&mirror, &civ6)| (civ6, mirror))
         .collect();
     // Final order index for each unit's last MOVE_TO / CAPTURE / SWAP.
-    let mut last_move_index: std::collections::HashMap<i64, usize> =
-        std::collections::HashMap::new();
+    let mut last_move_index: FastMap<i64, usize> = FastMap::default();
     for (index, order) in orders.iter().enumerate() {
         if let (true, Some(unit)) = (moves_its_unit(order), order.subject) {
             last_move_index.insert(unit, index);

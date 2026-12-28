@@ -3272,6 +3272,7 @@ const CITY_KEYS: &[&str] = &[
     "name",
     "captured_from",
     "original_owner",
+    "occupied_from",
     "buildings",
     "pillaged_buildings",
     "religion",
@@ -3669,6 +3670,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "name",
         "target",
         "target_city",
+        "target_city_name",
         "turns_left",
         "begun",
         "success",
@@ -4119,15 +4121,13 @@ fn apply_host_research(
     player.boosted_techs = state
         .boosted_techs
         .iter()
-        .filter_map(|id| civvis_node_name(&game.rules.techs, id, "TECH_"))
-        .map(|name| crate::name::Name::new(&name))
+        .filter_map(|id| civvis_node(&game.rules.techs, id, "TECH_"))
         .filter(|name| !player.techs.contains(name))
         .collect();
     player.boosted_civics = state
         .boosted_civics
         .iter()
-        .filter_map(|id| civvis_node_name(&game.rules.civics, id, "CIVIC_"))
-        .map(|name| crate::name::Name::new(&name))
+        .filter_map(|id| civvis_node(&game.rules.civics, id, "CIVIC_"))
         .filter(|name| !player.civics.contains(name))
         .collect();
     game.recall_resource_builds(0);
@@ -4172,8 +4172,61 @@ fn apply_host_research(
 fn civvis_node_name<T>(
     table: &crate::specmap::SpecMap<T>,
     civ6: &str,
-    prefix: &str,
+    prefix: &'static str,
 ) -> Option<String> {
+    civvis_node(table, civ6, prefix).map(|name| name.to_string())
+}
+
+/// [`civvis_node_name`], as the name itself.
+///
+/// The host spells the same few hundred names on every board, and
+/// [`spelled_node`] works through all of its rules for each. So the answers
+/// stay, each in the one slot its question has: a later question of that slot
+/// takes it over.
+fn civvis_node<T>(
+    table: &crate::specmap::SpecMap<T>,
+    civ6: &str,
+    prefix: &'static str,
+) -> Option<Name> {
+    use crate::specmap::{hash_bytes, same_bytes};
+
+    const SLOTS: usize = 4_096;
+    struct Answer {
+        names: u64,
+        prefix: &'static str,
+        civ6: Box<str>,
+        node: Option<Name>,
+    }
+    thread_local! {
+        static ANSWERS: std::cell::RefCell<Vec<Option<Answer>>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let names = table.names_id();
+    ANSWERS.with_borrow_mut(|answers| {
+        if answers.is_empty() {
+            answers.resize_with(SLOTS, || None);
+        }
+        let slot = &mut answers[hash_bytes(names, civ6.as_bytes()) as usize % SLOTS];
+        if let Some(answer) = slot.as_ref().filter(|answer| {
+            answer.names == names
+                && same_bytes(answer.civ6.as_bytes(), civ6.as_bytes())
+                && answer.prefix == prefix
+        }) {
+            return answer.node;
+        }
+        let node = spelled_node(table, civ6, prefix).map(|name| Name::new(&name));
+        *slot = Some(Answer {
+            names,
+            prefix,
+            civ6: civ6.into(),
+            node,
+        });
+        node
+    })
+}
+
+/// What [`civvis_node_name`] says, worked out from the names in `table`.
+fn spelled_node<T>(table: &crate::specmap::SpecMap<T>, civ6: &str, prefix: &str) -> Option<String> {
     let base = civ6
         .strip_prefix(prefix)
         .unwrap_or(civ6)
@@ -5141,7 +5194,7 @@ fn blocked_names_from<T>(
     refused: &BTreeMap<i64, BTreeSet<String>>,
     city_ids: &BTreeMap<u32, i64>,
     table: &crate::specmap::SpecMap<T>,
-    prefix: &str,
+    prefix: &'static str,
 ) -> BTreeMap<u32, BTreeSet<Name>> {
     let mut out = BTreeMap::new();
     for (cid, civ6_id) in city_ids {
@@ -5150,8 +5203,7 @@ fn blocked_names_from<T>(
         };
         let translated: BTreeSet<Name> = names
             .iter()
-            .filter_map(|civ6| civvis_node_name(table, civ6, prefix))
-            .map(|name| Name::new(&name))
+            .filter_map(|civ6| civvis_node(table, civ6, prefix))
             .collect();
         if !translated.is_empty() {
             out.insert(*cid, translated);
@@ -5168,7 +5220,7 @@ fn host_sites_from<T>(
     offered: &BTreeMap<i64, BTreeMap<String, BTreeSet<crate::Pos>>>,
     city_ids: &BTreeMap<u32, i64>,
     table: &crate::specmap::SpecMap<T>,
-    prefix: &str,
+    prefix: &'static str,
 ) -> BTreeMap<u32, BTreeMap<Name, BTreeSet<crate::Pos>>> {
     let mut out = BTreeMap::new();
     for (cid, civ6_id) in city_ids {
@@ -5178,7 +5230,7 @@ fn host_sites_from<T>(
         let translated: BTreeMap<Name, BTreeSet<crate::Pos>> = by_name
             .iter()
             .filter_map(|(civ6, sites)| {
-                civvis_node_name(table, civ6, prefix).map(|name| (Name::new(&name), sites.clone()))
+                civvis_node(table, civ6, prefix).map(|name| (name, sites.clone()))
             })
             .filter(|(_, sites)| !sites.is_empty())
             .collect();
@@ -8677,9 +8729,9 @@ pub fn rebuild_from_state(
     // ⚠ Names that do not exist in the CIVVIS ruleset are counted, not ignored —
     // a silently dropped tech is a capability CIVVIS will not use and nobody sees.
     for civ6 in &state.techs {
-        match civvis_node_name(&game.rules.techs, civ6, "TECH_") {
+        match civvis_node(&game.rules.techs, civ6, "TECH_") {
             Some(name) => {
-                game.players[0].techs.insert(crate::name::Name::new(&name));
+                game.players[0].techs.insert(name);
             }
             None => {
                 if !unmapped.contains(civ6) {
@@ -8694,11 +8746,9 @@ pub fn rebuild_from_state(
         game.players[0].science_projects = projects;
     }
     for civ6 in &state.policies {
-        match civvis_node_name(&game.rules.policies, civ6, "POLICY_") {
+        match civvis_node(&game.rules.policies, civ6, "POLICY_") {
             Some(name) => {
-                game.players[0]
-                    .policies
-                    .insert(crate::name::Name::new(&name));
+                game.players[0].policies.insert(name);
             }
             None => {
                 if !unmapped.contains(civ6) {
@@ -8765,9 +8815,9 @@ pub fn rebuild_from_state(
         }
     }
     for civ6 in &state.civics {
-        match civvis_node_name(&game.rules.civics, civ6, "CIVIC_") {
+        match civvis_node(&game.rules.civics, civ6, "CIVIC_") {
             Some(name) => {
-                game.players[0].civics.insert(crate::name::Name::new(&name));
+                game.players[0].civics.insert(name);
             }
             None => {
                 if !unmapped.contains(civ6) {
