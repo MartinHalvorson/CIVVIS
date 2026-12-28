@@ -2325,10 +2325,10 @@ Every command and flag:
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
     "usage: civvis <simulate|scrimmage|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
-              [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --inspect-starts --require-clear-start] \
+              [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --inspect-starts --require-clear-start --duel-no-religious-victory LIMIT] \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
-              [--map land_only|lakes|inland_sea|seven_seas|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|continents_islands|small_continents|primordial|tilted_axis|highlands|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
+              [--map land_only|lakes|inland_sea|seven_seas|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|continents_islands|small_continents|primordial|tilted_axis|highlands|rich_highlands|rich_riverlands|east_west|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
               [--shape flat|planet|tetrahedron|mobius|portals] [--poles poles|randomized] \
               [--start-position balanced|standard|legendary] [--world-age new|standard|old] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
@@ -2763,6 +2763,9 @@ mod tests {
         // An explicit choice still wins, under either accepted spelling.
         for (asked, chosen) in [
             ("pangaea", MapScript::Pangaea),
+            ("rich_highlands", MapScript::RichHighlands),
+            ("rich_riverlands", MapScript::RichRiverlands),
+            ("east_west", MapScript::EastWest),
             ("tennis_ball", MapScript::TeninsBall),
             ("tenins_ball", MapScript::TeninsBall),
             ("tactics_planet", MapScript::TacticsPlanet),

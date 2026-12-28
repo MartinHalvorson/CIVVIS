@@ -27,16 +27,41 @@ target/release/civvis scrimmage \
 The default is a single pair on Lakes with seed 0. More pairs take consecutive
 seeds. One planning worker is the default. Extra workers plan seats during the
 same turn. They cannot change the commit order. The command rejects unknown
-agents or options, uneven sides, bonus overrides, mods and shortened games.
+agents or options, uneven sides, bonus overrides, mods and arbitrary turn limits.
 
 Use `--inspect-starts` with the same arguments to print the initial deal
 without playing. Pick the seed range before comparing agents. Keep every
 result, including a split pair, a draw or a flagged map. Check the exit
 status and the number of records before pooling runs.
 
+## Compare duel deadlines
+
+The Royal Rumble and PPL Duel presets in Multiplayer Helper 1.8.0 use
+[150 and 137 turns respectively](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml).
+Both [disable Religious victory](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config_BBG.xml).
+Religion itself remains available. The presets also differ on other settings.
+Use the following comparison to study the two switches in isolation.
+
+```sh
+run_civvis_duel() {
+  target/release/civvis scrimmage --side-a siege --side-b jack --map lakes --seed 20261228 "$@"
+}
+run_civvis_duel
+run_civvis_duel --duel-no-religious-victory 250
+run_civvis_duel --duel-no-religious-victory 150
+run_civvis_duel --duel-no-religious-victory 137
+```
+
+Compare the first two runs for the effect of removing one victory path.
+Compare the last three for the effect of a shorter game. Each plays to a
+victory or the score deadline. Group results by `format` and `max_turns`.
+The option selects `duel_no_religious_victory` and accepts only those
+three limits. It cannot change a team match. Check the resolved
+`lobby.victories` and starting positions with `--inspect-starts` first.
+
 ## What gets checked
 
-Both formats use Ancient starts, Online speed with the full 250-turn cap,
+By default both formats use Ancient starts, Online speed with the full 250-turn cap,
 Balanced starts, New world age, no barbarians,
 disaster intensity zero, no optional game modes and all six victory paths.
 One victory suffices. The mercy rule is off. Duels use BBG. Four per side
@@ -92,8 +117,8 @@ rings must be complete. The housing test includes Mayab and coastal
 Australia. Starts at sea or later moves can require separate review.
 
 The [same conservative test as the private host](CPL_REMAP.md) looks for
-three additional sites on Lakes, Pangaea, Seven Seas and Highlands, and
-two on the other supported maps. Each route uses land only and leaves
+three additional sites on Lakes, both Pangaea variants, Seven Seas, Rich
+Highlands and Rich Riverlands. It looks for two on the other three maps. Each route uses land only and leaves
 movement to settle by turn seven. All sites for a player must be mutually
 compatible with each other and the starting cities. This does not allocate
 land among rivals. A failed search calls for review. The test omits
@@ -106,11 +131,15 @@ The practice pool has 54 entries before the three exclusions. Compare
 `lobby.excluded_natural_wonders` with `starts.natural_wonders` to check a
 deal. Duels and ordinary games keep their own wonder pools.
 
-Choose `lakes`, `pangaea`, `seven_seas`, `continents_islands`, `primordial`,
-`tilted_axis` or `highlands`. These are [simulator maps](COMPETITIVE.md#the-leagues-maps).
-Highlands stands in for Rich Highlands. Rich Riverlands and Pangaea Ultima
-East-West are absent. The command does not run the lobby draft, weekly bans
-or the [external game mods](CPL_MATCHES.md).
+Four per side uses the [nine Premier maps](CPL_MAPS.md). Choose `lakes`,
+`pangaea`, `rich_highlands`, `continents_islands`, `east_west`, `primordial`,
+`rich_riverlands`, `seven_seas` or `tilted_axis`. Ordinary `highlands` remains
+available for duels. On East-West the first two players of each team start
+in the rear. The draw excludes Mali and restricts coastal starts to the
+rear. The review checks the actual leaders and the starting columns.
+
+The command does not run the lobby draft, weekly bans or the
+[external game mods](CPL_MATCHES.md).
 
 Count independent **maps** when assessing results. Two wins on the same
 map are one sweep. Pairing controls seat advantage but cannot establish

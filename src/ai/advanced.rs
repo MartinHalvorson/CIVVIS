@@ -17043,7 +17043,7 @@ impl AdvancedAi {
                         unit.owner == pid
                             && unit.kind == "rock_band"
                             && g.map.tiles.keys().any(|position| {
-                                g.rock_concert_ai_value(pid, unit.id, *position).is_some()
+                                g.rock_concert_has_venue(pid, unit.id, *position)
                                     && g.route_distance(unit.id, *position, 0).is_some()
                             })
                     });
@@ -18583,6 +18583,16 @@ impl AdvancedAi {
 
     /// Run the strategic production governor.
     fn advanced_production(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.produce_through(g, pid, plan, None);
+    }
+
+    fn produce_through(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        forecast: Option<u32>,
+    ) {
         let mut counts = self.counts(g, pid);
         let preempt_margin = self.production_review_margin(g);
         let city_ids = g.player_city_ids(pid);
@@ -18617,7 +18627,22 @@ impl AdvancedAi {
         } else {
             None
         };
+        let mut previous = None;
         for cid in city_ids {
+            // Later cities only write their own queues. Check at the next
+            // iteration so every way of retaining or filling a queue counts.
+            // Keep the full board for district placement and laser projects.
+            if let Some(target) = forecast {
+                if previous == Some(target)
+                    && matches!(
+                        g.cities[&target].queue.first(),
+                        Some(Item::Unit { .. } | Item::Formation { .. } | Item::Building { .. })
+                    )
+                {
+                    break;
+                }
+                previous = Some(cid);
+            }
             // Every governor compares against the empire without this queue:
             // a Settler cannot fill its own demand and thereby veto itself.
             // Refresh even for an idle city, so a previous city's retained
@@ -19855,7 +19880,10 @@ impl AdvancedAi {
             return Some(monument);
         }
         if after_end_turn {
-            preview.forecast_production(&mut board, pid, &plan);
+            // The defensive writers can reconsider this queue after seeing
+            // all the others. Only a private hint without them can stop early.
+            let target = (!claims_and_writers && breach_defender.is_none()).then_some(city);
+            preview.forecast_production(&mut board, pid, &plan, target);
         } else {
             preview.advanced_production(&mut board, pid, &plan);
         }
@@ -19968,13 +19996,19 @@ impl AdvancedAi {
         }
     }
 
-    fn forecast_production(&mut self, board: &mut Game, pid: usize, plan: &StrategicPlan) {
+    fn forecast_production(
+        &mut self,
+        board: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        target: Option<u32>,
+    ) {
         // This clone starts with no retained city values. Its finishing
         // queue is already cleared. As on the main turn, every Produce
         // invalidates our cities before the next one is priced.
         board.keep_rival_yields(true);
         board.keep_own_yields(true);
-        self.advanced_production(board, pid, plan);
+        self.produce_through(board, pid, plan, target);
         // Later writers can edit a queue directly on this throwaway board.
         board.keep_own_yields(false);
         board.keep_rival_yields(false);

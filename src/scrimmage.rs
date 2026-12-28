@@ -17,18 +17,7 @@ mod starts;
 #[cfg(test)]
 mod tests;
 
-// Premier League Season 6, Game Setup. Keep 51 of the 54 natural wonders.
-const EXCLUDED: &[&str] = &["bermuda_triangle", "matterhorn", "namib_sand_sea"];
-const SEATS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
-const MAPS: [&str; 7] = [
-    "lakes",
-    "pangaea",
-    "seven_seas",
-    "continents_islands",
-    "primordial",
-    "tilted_axis",
-    "highlands",
-];
+use civvis::setup::{PREMIER_EXCLUSIONS as EXCLUDED, PREMIER_MAPS as MAPS, PREMIER_TEAMS as SEATS};
 
 type Roster = Vec<&'static PlayerStrategy>;
 
@@ -40,6 +29,8 @@ struct Match {
     map: MapScript,
     inspect: bool,
     require_clear_start: bool,
+    /// Only the duel study can override the Online limit. It also disables Religious victory.
+    no_religious_duel: Option<u32>,
 }
 
 fn roster(names: &str) -> Result<Roster, String> {
@@ -54,6 +45,7 @@ impl Match {
         let mut sides = [vec![], vec![]];
         let (mut seed, mut pairs, mut jobs) = (0_u64, 1_u64, 1_usize);
         let mut map = "lakes";
+        let mut no_religious_duel = None;
         let mut seen = BTreeSet::new();
         let mut words = args.iter().map(String::as_str);
         while let Some(key) = words.next() {
@@ -69,8 +61,18 @@ impl Match {
             match key {
                 "--side-a" => sides[0] = roster(value)?,
                 "--side-b" => sides[1] = roster(value)?,
-                "--map" if MAPS.contains(&value) => map = value,
+                "--map" if MAPS.contains(&value) || value == "highlands" => map = value,
                 "--map" => return Err(format!("choose a practice map from {}", MAPS.join(", "))),
+                "--duel-no-religious-victory" => {
+                    no_religious_duel = Some(match value {
+                        "137" => 137,
+                        "150" => 150,
+                        "250" => 250,
+                        _ => {
+                            return Err("use 137, 150 or 250 turns without Religious victory".into())
+                        }
+                    });
+                }
                 "--seed" => seed = value.parse().map_err(|_| "invalid seed")?,
                 "--pairs" => pairs = value.parse().map_err(|_| "invalid pair count")?,
                 "--jobs" => jobs = value.parse().map_err(|_| "invalid job count")?,
@@ -82,6 +84,14 @@ impl Match {
         }
         if seen.contains("--require-clear-start") && sides[0].len() != 4 {
             return Err("Premier opening checks require four players per side".into());
+        }
+        if map == "highlands" && sides[0].len() == 4 {
+            return Err(
+                "ordinary Highlands is outside the Premier pool, use --map rich_highlands".into(),
+            );
+        }
+        if no_religious_duel.is_some() && sides[0].len() != 1 {
+            return Err("--duel-no-religious-victory requires one agent per side".into());
         }
         if pairs == 0 || seed.checked_add(pairs - 1).is_none() || jobs == 0 {
             return Err(
@@ -96,6 +106,7 @@ impl Match {
             map: MapScript::from_id(map).ok_or("unavailable practice map")?,
             inspect: seen.contains("--inspect-starts"),
             require_clear_start: seen.contains("--require-clear-start"),
+            no_religious_duel,
         })
     }
 
@@ -111,11 +122,24 @@ impl Match {
         }
     }
 
+    fn turn_limit(&self) -> u32 {
+        self.no_religious_duel
+            .unwrap_or_else(|| GameSpeed::Online.turn_limit())
+    }
+
+    fn victories(&self) -> VictoryConditions {
+        VictoryConditions {
+            religious: self.no_religious_duel.is_none(),
+            ..VictoryConditions::default()
+        }
+    }
+
     fn options(&self, seed: u64) -> GameOptions {
         let n = self.sides[0].len() * 2;
         let size = MapSize::for_players(n);
         GameOptions {
             base_ruleset: self.profile(),
+            victory_conditions: self.victories(),
             turn_structure: TurnStructure::Simultaneous,
             speed: GameSpeed::Online.id().to_string(),
             map_script: self.map,
@@ -138,7 +162,7 @@ impl Match {
                 size.width,
                 size.height,
                 seed,
-                GameSpeed::Online.turn_limit(),
+                self.turn_limit(),
                 size.default_city_states,
             )
         }
@@ -220,14 +244,15 @@ impl Match {
             || game.leader_pool != LeaderPool::Civ6
             || game.mercy_rule.is_some()
             || game.required_victory_types != 1
-            || game.victory_conditions != VictoryConditions::default()
+            || game.victory_conditions != self.victories()
             || game.base_ruleset != self.profile()
             || game.turn_structure != TurnStructure::Simultaneous
             || game.game_speed != GameSpeed::Online
-            || game.max_turns != GameSpeed::Online.turn_limit()
+            || game.max_turns != self.turn_limit()
             || game.map_script != self.map
             || MapTopology::of_world(&game.map) != MapTopology::Flat
-            || (game.map.width, game.map.height) != (size.width, size.height)
+            || (game.map.width, game.map.height)
+                != self.map.grid_dimensions(size.width, size.height)
             || game.difficulty != "prince"
             || majors.iter().enumerate().any(|(seat, p)| {
                 p.id != seat
@@ -243,8 +268,15 @@ impl Match {
                 "unexpected lobby or difficulty grant on seed {seed}"
             ));
         }
+        let format = if self.teams() {
+            "pl6_4v4_practice"
+        } else if self.no_religious_duel.is_some() {
+            "duel_no_religious_victory"
+        } else {
+            "duel_practice"
+        };
         let mut report = json!({
-            "format": if self.teams() {"pl6_4v4_practice"} else {"duel_practice"},
+            "format": format,
             "seed":seed, "map":game.map_script.id(), "ruleset":game.base_ruleset.id(),
             "speed":game.game_speed.id(), "max_turns":game.max_turns, "turn_structure":game.turn_structure.id(),
             "lobby":{

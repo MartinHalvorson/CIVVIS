@@ -25,7 +25,7 @@ the actual mods and checks the draft in Firaxis Civ VI. The largest remaining di
 | CIVVIS game | What it runs | Difference from Premier League 4v4 |
 |---|---|---|
 | [Standard AI self-play](../src/bin/gene_screen.rs) | Six independent players on Small Continents, nine city-states, Online speed, all six victories, Deity barbarians | A fixed FFA benchmark. Changing its rules would break comparisons with past results. |
-| [8P League 4v4](../web/assets/app_setup.js) in the simulator | Two teams of four, no difficulty bonuses, CPL practice rules and a random flat map from seven choices | Watched games use simultaneous planning. A human plays sequentially. CPL drafts its map and uses a competitive timer. |
+| [8P League 4v4](../web/assets/app_setup.js) in the simulator | Two teams of four, no difficulty bonuses, CPL practice rules and a random flat map from nine choices | Watched games use simultaneous planning. A human plays sequentially. CPL drafts its map and uses a competitive timer. |
 | [Paired scrimmage](CPL_SCRIMMAGE.md) | The same starts with the agents swapped between games | Simulator planning and fixed resolution order. Keep both games together. |
 | [Private Firaxis lab](CIV6_LAB.md#private-cpl-practice-against-rhai) | The mod pack, nine draftable maps and bonus-free RHAI. Four seats add the CIVVIS controller in one game. All eight use RHAI alone in the control. | The private host skips Expanded art actions, runs AI turns serially in observed games and has no human timer. Its [conduct checks](CPL_CONDUCT.md) cover selected restrictions. |
 | [Simultaneous BBG teams](#trying-the-settings) | Each AI plans before seeing opponents move. The engine applies orders in seat order. | Enables several [competitive AI restrictions](#match-rules-and-fair-play). It cannot reproduce a live race to move first. |
@@ -94,8 +94,8 @@ and standard poles. The ordinary two-team option still groups teammates together
 | Turns | Simultaneous, competitive smart timer, turn synchronization off | [Simultaneous planning](../src/simultaneous.rs) with seat-order execution when watched. Human seats use sequential turns. No competitive clock. |
 | End conditions | All victories except Territorial, BBG requirements | Preset enables Science, Culture, Religion, Diplomacy, Domination and Score. Any one wins. Matching the list does not verify every threshold. |
 | Optional rules | No game modes, no barbarians, tribal villages on, disaster level 0 | Same choices from a fresh league preset. Level 0 on stock rules still permits disasters. |
-| Starts | Balanced, New world age, standard team placement unless East-West drafted | Preset sets Balanced and New. The preset lacks BBM placement and its East-West option. |
-| Terrain | Standard resources, strategics, wonder density, temperature, rainfall and sea level. Default wrap, no extra hills | Comparable stock settings. No BBM generation pass. |
+| Starts | Balanced, New world age, standard team placement unless East-West drafted | Preset sets Balanced and New. East-West also enforces team bands on eligible boards and restricts the automatic leader draw. |
+| Terrain | Standard resources, strategics, wonder density, temperature, rainfall and sea level. Default wrap, no extra hills | The simulator uses [its own generation](CPL_MAPS.md) with selected BBM settings. |
 | BBM options | Classic ridges, at most eight floodplain tiles per cluster, split mountain clumps only, no luxury floor, five or more attempts | No equivalent set of generator controls. |
 | Natural wonders | Custom pool of 51, excluding Bermuda Triangle, Matterhorn and Namib Sand Sea | The full preset applies all three exclusions to the 54-entry practice pool. |
 | Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. CPL practice teams and simultaneous BBG teams get [Balanced yields](../src/game/city/league_capital.rs) in original capitals only. |
@@ -113,9 +113,10 @@ between players on Pangaea, 15 on Lakes.
 
 ### The league's maps
 
-The Season 6 regular season pool has nine maps. The preset offers six of
-those map types and substitutes ordinary Highlands for Rich Highlands.
-All seven use CIVVIS map generation. Two maps have no counterpart.
+The preset and paired scrimmages offer all [nine Season 6 maps](CPL_MAPS.md).
+The private Firaxis host runs the actual BBM scripts. The simulator uses
+its own placement, river and yield algorithms. Compare the resulting
+boards separately.
 
 | Map | CIVVIS |
 |---|---|
@@ -125,9 +126,9 @@ All seven use CIVVIS map generation. Two maps have no counterpart.
 | Continents & Islands | `--map continents_islands`, by the game's script |
 | Primordial | `--map primordial`, by the game's script |
 | Tilted Axis | `--map tilted_axis`, by the game's script; flat only |
-| Rich Highlands | `--map highlands`, the game's own Highlands by its script. BBM's variant is the same land with more luxuries, on land and at sea |
-| Rich Riverlands | BBM's own: a smaller Rich Highlands with more fresh water; not ported |
-| Pangaea Ultima East-West | BBM's own; not ported |
+| Rich Highlands | `--map rich_highlands` uses Highlands relief and the richer land and sea distribution |
+| Rich Riverlands | `--map rich_riverlands` uses a 74 × 46 Standard grid with denser rivers |
+| Pangaea Ultima East-West | `--map east_west` separates the front and rear starts of each team and excludes Mali from the 4v4 draw |
 
 ### How start position and world age affect the map
 
@@ -152,9 +153,9 @@ The latter two change the map.
   | bonus resources within three plots | 4.6 | 3.5 |
   | best-worst spread of site quality in one world | 33% | 30% |
 
-  The name promises more than the script does. It evens out strategic resources
-  and the worst neighbours, not yields. League games add a mod for the rest
-  (BBM), which is not ported.
+  Balanced starts improve access to strategic resources and reduce the
+  spread in starting quality. Full BBM yield balancing remains a difference
+  between the simulator and the private Firaxis game.
 - **World Age: New.** `--world-age new|standard|old`, and "World age" under
   Advanced Settings on the setup page, hand the map scripts the number the game's
   own setting does ([FIDELITY.md](FIDELITY.md#world-age-2026-12-25)). Standard is
@@ -217,7 +218,7 @@ The [driver](../src/simultaneous.rs) counts stale orders it drops. Keep these
 results separate from sequential games.
 
 In a separate comparison on December 25, 2026, the stock computer players
-finished 84 games across the seven maps (12 each). Science won 74,
+finished 84 games across the seven maps then available (12 each). Science won 74,
 Diplomacy 9 and Religion 1. Median finishing turns ranged from 205 to 216
 by map. With the default settings in place of the
 league's (Standard starts and World Age, disasters at 2, Barbarians), 24 of the
@@ -367,7 +368,7 @@ The rulebook's *Map Pool, Bans, Draft*, *Technical remap*, *Remaps* and
 |---|---|
 | Teams alternate map bans until one remains. After round one the two most played maps and eight most played leaders sit out the next round. The leader draft goes through 10 bans, 4 picks, 6 bans and 4 picks. | The [private Firaxis runner](CIV6_LAB.md#private-cpl-practice-against-rhai) checks [drafts](CPL_DRAFT.md), including round history when provided, then verifies the map and all eight assignments. The website preset uses automatic selection. |
 | Each team gets a remap token. The host calls a vote on turn 10 if tokens remain. Technical requests must precede that vote and come by turn 10. An approved technical remap costs no token. | The [private verifier](CPL_REMAP.md) tracks tokens and rulings. The AI fixture declines discretionary remaps on both sides. No human votes or staff rulings are inferred. |
-| Technical grounds include two starts at most nine tiles apart, a city-state within six tiles, inadequate housing or insufficient expansion room. Highlands, Lakes, Pangaea, Riverlands and Seven Seas require space for four cities including the capital. Other maps require three. Test seven turns of travel and access before Shipbuilding. | The private Firaxis observer checks opening distances, housing, continents, map edges and a conservative set of reachable sites. Early population losses require review. The simulator uses a separate placement algorithm. |
+| Technical grounds include two starts at most nine tiles apart, a city-state within six tiles, inadequate housing or insufficient expansion room. Highlands, Lakes, both Pangaea variants, Riverlands and Seven Seas require space for four cities including the capital. Other maps require three. Test seven turns of travel and access before Shipbuilding. | The private Firaxis observer checks opening distances, housing, continents, map edges and a conservative set of reachable sites. Early population losses require review. [Paired scrimmages](CPL_SCRIMMAGE.md) check the generated board before playing when `--require-clear-start` is set. |
 | A player may keep one conquered city-state in the match. Losing it does not restore the allowance. Further captures must be razed. Liberating a dead civilization is forbidden. | The [team AI](../src/game/city_capture/league.rs) tracks this allowance and avoids another capture after using it. It restricts liberation to living owners after enemy occupation. Avoidance is more conservative than capture followed by razing. |
 | City trades and [spy trades](https://cpl.gg/rules/exploits/) are banned throughout. Relic trades are banned before turn 20. Gold per turn is allowed under solvency restrictions. | [AI trade checks](../src/game/city_capture/league/cash_tests.rs) exclude cities, captured spies and early relics from trades and peace terms. They exclude gold per turn entirely because future solvency cannot be guaranteed. |
 | No aid or emergency missions. Aircraft cannot exploit priority targeting to destroy anti-air support without taking damage. | [AI tests](../src/game/city_capture/league/tests.rs) cover special sessions and a stricter ban on targeting anti-air support directly. Ordinary attacks on the escort remain possible. |
@@ -388,8 +389,8 @@ For the next alignment review, compare the following in order.
    installed mod versions alongside the game. Check the [BBG exceptions](#better-balanced-game),
    BBG Expanded content, capital yields and victory requirements.
 2. **Map fairness.** Compare BBM placement, yields, wonder exclusions and
-   technical remap cases on the same maps. Include the two missing scripts
-   and the Rich Highlands variant.
+   technical remap cases on all nine maps. Check rear and front placement
+   on East-West and river density on Rich Riverlands.
 3. **Match procedure.** Test seat order, bans, simultaneous actions, timer,
    allowed and prohibited moves, remaps and result reporting separately.
    Preserve the event's draft, seeds and turn saves to reproduce disputes.

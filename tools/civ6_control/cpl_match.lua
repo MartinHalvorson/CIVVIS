@@ -94,6 +94,10 @@ local function snapshot()
         return width .. "x" .. height .. "/" .. checksum
     end)
     note("wonders", function() return placed end)
+    note("grid", function()
+        recordCplGrid(function(line) Automation.Log(line .. "\n") end)
+        return "v1"
+    end)
     note("unassisted", function() return GameInfo.GlobalParameters.CIVVIS_CPL_UNASSISTED.Value end)
     note("stock_modifiers", function()
         local count = 0
@@ -106,7 +110,11 @@ local function snapshot()
         end
         return count
     end)
-    note("rhai_fair", function() return GameInfo.GlobalParameters[config.marker].Value end)
+    note("rhai_fair", function()
+        local mark = GameInfo.GlobalParameters[config.marker]
+        if mark == nil then return 0 end
+        return mark.Value
+    end)
     note("territorial", function() return Game.IsVictoryEnabled("VICTORY_TRADITIONAL_DOMINATION") end)
     note("phase", function() return GameConfiguration.GetValue("TURN_PHASE_TYPE") end)
     note("simultaneous", function() return DB.MakeHash("TURNPHASE_SIMULTANEOUS") end)
@@ -121,6 +129,13 @@ local function snapshot()
             starts[#starts + 1] = civ .. "@" .. plot:GetX() .. ":" .. plot:GetY()
         end
         return starts
+    end)
+    note("minor_seats", function()
+        local entries = {}
+        for id in pairs(minorStarts()) do
+            entries[#entries + 1] = id .. ":" .. PlayerConfigurations[id]:GetCivilizationTypeName()
+        end
+        return entries
     end)
     CplConduct.watch(minorStarts(), config.count, function(line) Automation.Log(line .. "\n") end)
     local occupied = {}

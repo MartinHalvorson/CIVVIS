@@ -10049,6 +10049,98 @@ CivvisHotseatSpreaderRefused = function(pid, city, verb)
 	return faiths[majority] ~= true;
 end;
 
+-- ★★★★ WHERE A TRADER COULD GO AND WHAT EACH ROUTE WOULD PAY, priced
+-- by the host. `trade_routes[].yields` has carried the host's figure
+-- for ACTIVE routes; the choice of the NEXT route was priced by the
+-- model alone, which cannot see a destination's districts in fog
+-- (Ostia -> Stockholm read "+1 Science", run civvis-20260816T233226Z
+-- t177+). The shipped chooser's own legality and yield calls
+-- (Base/Assets/UI/Choosers/TradeRouteChooser.lua:227 `CanStartRoute`,
+-- :864 `CalculateOriginYieldFromPotentialRoute`) over every city of
+-- every player from each of our cities, only while a route slot is
+-- open (`GetOutgoingRouteCapacity` above the active count, the gate
+-- under which a Trader can start one at all), the 12 richest per
+-- origin so the record stays bounded. Yields are summed the way the
+-- active-route export sums them (route + path + modifiers under the
+-- international multiplier). nil when nothing can be started.
+function CivvisK.routeOptions(player, pid, cities, tradeRoutes)
+	local trade = player:GetTrade();
+	if trade == nil then return nil; end
+	local capacity = trade:GetOutgoingRouteCapacity() or 0;
+	if capacity <= #tradeRoutes then return nil; end
+	local manager = Game.GetTradeManager();
+	if manager == nil then return nil; end
+	local names = { food = "FOOD", production = "PRODUCTION", gold = "GOLD", science = "SCIENCE", culture = "CULTURE", faith = "FAITH" };
+	local out = {};
+	for _, origin in player:GetCities():Members() do
+		local originID = origin:GetID();
+		local options = {};
+		-- The shortlist can omit a real route, including when a yield read
+		-- fails. Only explicit denials throughout the survey prove an empty menu.
+		local denied, complete = false, true;
+		for _, other in ipairs(Game.GetPlayers() or {}) do
+			local otherId = try(function() return other:GetID(); end, -1);
+			local ok = CivvisK.attempt(function()
+				for _, city in other:GetCities():Members() do
+					local cityID = city:GetID();
+					local pair = otherId ~= pid or cityID ~= originID;
+					local offered = pair and manager:CanStartRoute(pid, originID, otherId, cityID);
+					if pair then
+						if offered ~= false then
+							complete = false;
+						elseif not denied then
+							-- With no account of this seat's sight, only count domestic cities.
+							denied = otherId == pid or try(function()
+								return PlayersVisibility[pid]:IsRevealed(city:GetX(), city:GetY()) == true;
+							end, false);
+						end
+					end
+					if offered then
+						local fromRoute = manager:CalculateOriginYieldsFromPotentialRoute(pid, originID, otherId, cityID);
+						if type(fromRoute) == "table" then
+							local fromPath = manager:CalculateOriginYieldsFromPath(pid, originID, otherId, cityID);
+							local fromModifiers = manager:CalculateOriginYieldsFromModifiers(pid, originID, otherId, cityID);
+							local yields, total = {}, 0;
+							for key, tag in pairs(names) do
+								local index = YieldTypes[tag];
+								if index ~= nil then
+									local sum = (fromRoute[index + 1] or 0)
+										+ ((type(fromPath) == "table" and fromPath[index + 1]) or 0)
+										+ ((type(fromModifiers) == "table" and fromModifiers[index + 1]) or 0);
+									local mult = otherId ~= pid and trade:GetInternationalYieldModifier(index) or 1;
+									if type(mult) ~= "number" or mult <= 0 then mult = 1; end
+									yields[key] = sum * mult;
+									total = total + yields[key];
+								end
+							end
+							options[#options + 1] = {
+								origin = originID,
+								origin_x = origin:GetX(), origin_y = origin:GetY(),
+								dest = cityID, dest_player = otherId,
+								dest_x = city:GetX(), dest_y = city:GetY(),
+								yields = yields, total = total,
+							};
+						end
+					end
+				end
+			end);
+			if not ok or otherId < 0 then complete = false; end
+		end
+		if denied and complete then
+			for _, row in ipairs(cities) do
+				if row.id == originID then row.no_trade_route = true; break; end
+			end
+		end
+		table.sort(options, function(a, b) return a.total > b.total; end);
+		for i = 1, math.min(12, #options) do
+			options[i].total = nil;
+			out[#out + 1] = options[i];
+		end
+	end
+	if #out == 0 then return nil; end
+	return out;
+end
+
 -- UnitPanel.lua:2151-2155 and EspionageOverview.lua:644-647 use the
 -- purchase city even when a running Spy stands on its target district.
 -- Only our own Spy crosses; no foreign agent or unobserved city is sampled.
@@ -14179,76 +14271,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			for _ in pairs(out) do return out; end
 			return nil;
 		end, nil),
-		-- ★★★★ WHERE A TRADER COULD GO AND WHAT EACH ROUTE WOULD PAY, priced
-		-- by the host. `trade_routes[].yields` has carried the host's figure
-		-- for ACTIVE routes; the choice of the NEXT route was priced by the
-		-- model alone, which cannot see a destination's districts in fog
-		-- (Ostia -> Stockholm read "+1 Science", run civvis-20260816T233226Z
-		-- t177+). The shipped chooser's own legality and yield calls
-		-- (Base/Assets/UI/Choosers/TradeRouteChooser.lua:227 `CanStartRoute`,
-		-- :864 `CalculateOriginYieldFromPotentialRoute`) over every city of
-		-- every player from each of our cities, only while a route slot is
-		-- open (`GetOutgoingRouteCapacity` above the active count, the gate
-		-- under which a Trader can start one at all), the 12 richest per
-		-- origin so the record stays bounded. Yields are summed the way the
-		-- active-route export sums them (route + path + modifiers under the
-		-- international multiplier). nil when nothing can be started.
 		route_options = try(function()
-			local trade = player:GetTrade();
-			if trade == nil then return nil; end
-			local capacity = trade:GetOutgoingRouteCapacity() or 0;
-			if capacity <= #tradeRoutes then return nil; end
-			local manager = Game.GetTradeManager();
-			if manager == nil then return nil; end
-			local names = { food = "FOOD", production = "PRODUCTION", gold = "GOLD", science = "SCIENCE", culture = "CULTURE", faith = "FAITH" };
-			local out = {};
-			for _, origin in player:GetCities():Members() do
-				local originID = origin:GetID();
-				local options = {};
-				for _, other in ipairs(Game.GetPlayers() or {}) do
-					local otherId = try(function() return other:GetID(); end, -1);
-					CivvisK.guard(function()
-						for _, city in other:GetCities():Members() do
-							local cityID = city:GetID();
-							if not (otherId == pid and cityID == originID)
-								and manager:CanStartRoute(pid, originID, otherId, cityID) then
-								local fromRoute = manager:CalculateOriginYieldsFromPotentialRoute(pid, originID, otherId, cityID);
-								if type(fromRoute) == "table" then
-									local fromPath = manager:CalculateOriginYieldsFromPath(pid, originID, otherId, cityID);
-									local fromModifiers = manager:CalculateOriginYieldsFromModifiers(pid, originID, otherId, cityID);
-									local yields, total = {}, 0;
-									for key, tag in pairs(names) do
-										local index = YieldTypes[tag];
-										if index ~= nil then
-											local sum = (fromRoute[index + 1] or 0)
-												+ ((type(fromPath) == "table" and fromPath[index + 1]) or 0)
-												+ ((type(fromModifiers) == "table" and fromModifiers[index + 1]) or 0);
-											local mult = otherId ~= pid and trade:GetInternationalYieldModifier(index) or 1;
-											if type(mult) ~= "number" or mult <= 0 then mult = 1; end
-											yields[key] = sum * mult;
-											total = total + yields[key];
-										end
-									end
-									options[#options + 1] = {
-										origin = originID,
-										origin_x = origin:GetX(), origin_y = origin:GetY(),
-										dest = cityID, dest_player = otherId,
-										dest_x = city:GetX(), dest_y = city:GetY(),
-										yields = yields, total = total,
-									};
-								end
-							end
-						end
-					end);
-				end
-				table.sort(options, function(a, b) return a.total > b.total; end);
-				for i = 1, math.min(12, #options) do
-					options[i].total = nil;
-					out[#out + 1] = options[i];
-				end
-			end
-			if #out == 0 then return nil; end
-			return out;
+			return CivvisK.routeOptions(player, pid, cities, tradeRoutes);
 		end, nil),
 		-- Great Person POINTS, not the Great People already earned. The planner
 		-- prices every district project against the live race -- how close we
@@ -22135,7 +22159,7 @@ CivvisTrade.visit = function(pid, subject, statement, turn)
 	return ok;
 end;
 
-local function applyOrder(player, pid, row, turn, cappedApproach)
+local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 	-- Build and submit a major-civilization peace proposal without opening a
 	-- diplomacy session.  A session displays `DiplomacyDealView`, whose only safe
 	-- automatic exit is refusal; it therefore cannot carry an outbound peace offer
@@ -25737,12 +25761,19 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			elseif verb == "MOVE_TO" and cfg.CapMovesToReach ~= false then
 				local capped, why = CivvisBoard.capToTurn(unit, x, y);
 				if capped == false then
-					if why == "no_path" and x == requestedX and y == requestedY
-							and CivvisBoard.transferForActivation(pid, unit, x, y, subject, turn) then
-						return true, "gp_transfer_requested";
+					local sent, approach;
+					if why == "no_path" and x == requestedX and y == requestedY then
+						sent, approach = CivvisBoard.transferForActivation(pid, unit, x, y, subject, turn, row, frameRows);
 					end
-					CivvisBoard.stats.no_reach = CivvisBoard.stats.no_reach + 1;
-					return false, "move_" .. tostring(why);
+					if sent then return true, "gp_transfer_requested"; end
+					if not approach then
+						CivvisBoard.stats.no_reach = CivvisBoard.stats.no_reach + 1;
+						return false, "move_" .. tostring(why);
+					end
+					row._civvis_move_want, row._civvis_admiral_ship = { x, y }, approach.ship;
+					x, y = approach.x, approach.y;
+					row.x, row.y = x, y;
+					emit("gp_transfer_approach", { turn = turn, unit = subject, x = x, y = y, want = row._civvis_move_want });
 				elseif capped ~= nil then
 					CivvisBoard.stats.capped = CivvisBoard.stats.capped + 1;
 					emit("move_capped", { turn = turn, unit = subject,
@@ -26926,9 +26957,9 @@ end
 -- A request can enqueue asynchronous work, so these are issue-time readings,
 -- never an assertion that movement/combat has settled.
 CivvisTransitions = { sequence = 0, apply = applyOrder };
-applyOrder = function(player, pid, row, turn, cappedApproach)
+applyOrder = function(player, pid, row, turn, cappedApproach, frameRows)
 	if cfg.ActionTransitions ~= true then
-		return CivvisTransitions.apply(player, pid, row, turn, cappedApproach);
+		return CivvisTransitions.apply(player, pid, row, turn, cappedApproach, frameRows);
 	end
 	CivvisTransitions.sequence = CivvisTransitions.sequence + 1;
 	local sequence = CivvisTransitions.sequence;
@@ -26937,7 +26968,7 @@ applyOrder = function(player, pid, row, turn, cappedApproach)
 		order = { kind = row.kind, subject = row.subject, verb = row.verb, x = row.x, y = row.y } });
 	local before = CivvisK.attempt(function() exportState(player, pid, turn, frame, "action_transition_before"); end);
 	local safe, accepted, why = pcall(function()
-		return CivvisTransitions.apply(player, pid, row, turn, cappedApproach);
+		return CivvisTransitions.apply(player, pid, row, turn, cappedApproach, frameRows);
 	end);
 	local after = CivvisK.attempt(function() exportState(player, pid, turn, frame, "action_transition_after"); end);
 	emit("action_transition_end", { sequence = sequence, turn = turn, frame = frame,
@@ -33289,6 +33320,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							end
 							local ok, why = false, "throw";
 							local safe, res1, res2 = pcall(function()
+								if row == entry.admiral then return CivvisBoard.boardAdmiral(pid, unit, row, turn); end
 								return applyOrder(player, pid, row, turn, entry.expect ~= nil and entry.expect.capped == true);
 							end);
 							if safe then ok, why = res1, res2;
@@ -33861,12 +33893,136 @@ CivvisBoard.garrisonFortifyDenied = function(unit, row, activity, moves, full, t
 	return nil;
 end;
 
+CivvisBoard.admiralShip = function(pid, unit, x, y, row, rows)
+	local vision = PlayersVisibility[pid];
+	if vision:IsVisible(x, y) ~= true or Map.GetPlot(x, y):IsWater() ~= true then return nil; end
+	local ship;
+	for _, other in Players[pid]:GetUnits():Members() do
+		if other:GetX() == x and other:GetY() == y and CivvisBoard.unitDomain(other) == "DOMAIN_SEA"
+				and CivvisBoard.isCombatEscort(other) then
+			ship = other:GetID();
+			break;
+		end
+	end
+	if not ship then return nil; end
+	local function involved(id)
+		return tonumber(id) == ship or tonumber(id) == unit:GetID();
+	end
+	local sail;
+	for i, order in ipairs(rows) do
+		if order ~= row and order.kind == "unit" then
+			if involved(order.subject) then
+				if row.verb ~= "ACTIVATE_GREAT_PERSON" or tonumber(order.subject) ~= ship
+						or order.verb ~= "MOVE_TO" or sail then return nil; end
+				sail = i;
+			end
+			if (order.verb == "FORM_CORPS" or order.verb == "FORM_ARMY" or order.verb == "ENTER_FORMATION")
+					and tonumber(order.x) == pid and involved(order.y) then return nil; end
+		end
+	end
+	return { sail = sail, ship = ship };
+end;
+
+-- At (39,25) the Caravel and Santa Cruz shared the activation plot.
+-- Civ VI accepted Activate, but by execution time the Caravel had sailed
+-- and the Admiral still had the charge. Submit the existing activation
+-- before the ship's single move. Neither unit can have a dependent order.
+CivvisBoard.admiralFirst = function(pid, row, rows)
+	return try(function()
+		local unit = liveUnit(pid, tonumber(row.subject));
+		if not unit or unitTypeName(unit) ~= "UNIT_GREAT_ADMIRAL" or unit:GetFormationUnitCount() ~= 1 then return nil; end
+		local x, y = unit:GetX(), unit:GetY();
+		local pair = CivvisBoard.admiralShip(pid, unit, x, y, row, rows);
+		if not pair or not pair.sail then return nil; end
+		local gp = greatPersonOf(unit);
+		if not gp or gp:GetActionCharges() <= 0 then return nil; end
+		for _, index in ipairs(gp:GetActivationHighlightPlots()) do
+			if index == Map.GetPlotIndex(x, y)
+					and UnitManager.CanStartCommand(unit, CMD.UNITCOMMAND_ACTIVATE_GREAT_PERSON, false, true) == true then
+				return pair.sail;
+			end
+		end
+	end, nil);
+end;
+
+-- The same Admiral has no transfer menu while in its Harbor. A city
+-- center one step away can open it. Walk only the exact step the host
+-- quotes, and only for a ship beside another city of ours. Recheck the
+-- ship, activation plot and transfer menu on arrival.
+CivvisBoard.admiralDeparture = function(pid, unit, x, y, vision, ship)
+	local sx, sy = unit:GetX(), unit:GetY();
+	local from = Map.GetPlot(sx, sy);
+	if from:GetOwner() ~= pid or from:IsWater() ~= true or vision:IsVisible(sx, sy) ~= true then return nil; end
+	local district = GameInfo.Districts[from:GetDistrictType()].DistrictType;
+	if district ~= "DISTRICT_HARBOR" and district ~= "DISTRICT_COTHON"
+			and district ~= "DISTRICT_ROYAL_NAVY_DOCKYARD" then return nil; end
+	local function neighboringCity(px, py)
+		for direction = 0, 5 do
+			local plot = Map.GetAdjacentPlot(px, py, direction);
+			if plot and vision:IsVisible(plot:GetX(), plot:GetY()) == true
+					and plot:GetOwner() == pid and plot:IsCity() == true then return plot; end
+		end
+	end
+	local city = neighboringCity(sx, sy);
+	local remote = neighboringCity(x, y);
+	if not city or not remote then return nil; end
+	local route = { from:GetIndex(), city:GetIndex() };
+	if remote:GetIndex() == route[2] or not CivvisQueue.pathLandsThisTurn(unit, city:GetX(), city:GetY(), route) then
+		return nil;
+	end
+	return { x = city:GetX(), y = city:GetY(), ship = ship };
+end;
+
+-- Santa Cruz spent turns 151-204 in Braga's harbor (civvis-t12-20261225T100353Z).
+-- A highlighted ship offshore can be unreachable by sea even when Transfer
+-- to Another City offers the port beside it. Stay on the original target:
+-- no arbitrary coastal city or change to the ship's orders.
+CivvisBoard.admiralPort = function(pid, unit, x, y, row, rows, plots)
+	if not rows or not row or not CivvisFrames.activeRival(pid)
+			or Map.GetPlotDistance(unit:GetX(), unit:GetY(), x, y) <= 1 then return nil; end
+	local pair = CivvisBoard.admiralShip(pid, unit, x, y, row, rows);
+	if not pair then return nil; end
+	local vision = PlayersVisibility[pid];
+	if plots == nil then
+		if cfg.OrderQueue == false then return nil; end
+		return CivvisBoard.admiralDeparture(pid, unit, x, y, vision, pair.ship);
+	end
+	local best;
+	for _, index in ipairs(plots) do
+		local city = Map.GetPlotByIndex(index);
+		if city and city:GetOwner() == pid and city:IsCity() == true
+				and vision:IsVisible(city:GetX(), city:GetY()) == true
+				and Map.GetPlotDistance(city:GetX(), city:GetY(), x, y) == 1
+				and (not best or index < best.index) then
+			best = { index = index, x = city:GetX(), y = city:GetY() };
+		end
+	end
+	return best;
+end;
+
+-- This is still the requested trip to the ship. Only the drain can take
+-- this leg, after observing arrival at the local city. Do not chase a
+-- different unit or re-use an earlier menu. A refused transfer ends it.
+CivvisBoard.boardAdmiral = function(pid, unit, row, turn)
+	local ship = liveUnit(pid, row.ship);
+	local refusal = "admiral_transfer_changed";
+	if row.pid ~= pid or row.turn ~= turn or row.frame ~= CivvisFrames.current
+			or not CivvisFrames.activeRival(pid) or not ship or ship:GetX() ~= row.x or ship:GetY() ~= row.y
+			or unitTypeName(unit) ~= "UNIT_GREAT_ADMIRAL" then return false, refusal; end
+	local _, why = CivvisBoard.capToTurn(unit, row.x, row.y);
+	if why ~= "no_path" then return false, refusal; end
+	if not CivvisBoard.transferForActivation(pid, unit, row.x, row.y, row.subject, turn, row, { row }) then
+		return false, refusal;
+	end
+	return true, "gp_transfer_requested";
+end;
+
 -- Himerios at (53,24) could not sail to his activation plot in Hariharalaya
 -- (single-20261225T012721Z-p2 t73). Try the player's Transfer to Another
--- City only for the exact requested highlight. WorldInput.lua:2697-2733
+-- City first for the exact requested highlight. WorldInput.lua:2697-2733
 -- opens the list with GetOperationTargets and checks the chosen plot again
 -- with CanStartOperation. The original move watch still checks arrival.
-CivvisBoard.transferForActivation = function(pid, unit, x, y, id, turn)
+CivvisBoard.transferForActivation = function(pid, unit, x, y, id, turn, row, rows)
 	local op = OP.UNITOPERATION_TELEPORT_TO_CITY;
 	if not op or cfg.GreatPeopleUse == false or not UnitManager.GetOperationTargets
 			or not UnitOperationResults then return false; end
@@ -33878,22 +34034,36 @@ CivvisBoard.transferForActivation = function(pid, unit, x, y, id, turn)
 				or gp:GetActionCharges() <= 0 then return false; end
 		local target = Map.GetPlotIndex(x, y);
 		if not target then return false; end
-		local function includes(plots)
+		local function includes(plots, index)
 			if type(plots) ~= "table" then return false; end
 			for _, plot in ipairs(plots) do
-				if plot == target then return true; end
+				if plot == index then return true; end
 			end
 			return false;
 		end
-		if not includes(gp:GetActivationHighlightPlots()) then return false; end
+		local highlights = gp:GetActivationHighlightPlots();
+		if not includes(highlights, target) then return false; end
 		local menu = UnitManager.GetOperationTargets(unit, op);
-		return menu and includes(menu[UnitOperationResults.PLOTS]) and Map.GetPlot(x, y):GetOwner() == pid;
+		local plots = menu and menu[UnitOperationResults.PLOTS];
+		if type(menu) ~= "table" or (plots ~= nil and type(plots) ~= "table") then return false; end
+		if includes(plots, target) then
+			return Map.GetPlot(x, y):GetOwner() == pid and { x = x, y = y };
+		end
+		if kind == "UNIT_GREAT_ADMIRAL" and not includes(highlights, Map.GetPlotIndex(unit:GetX(), unit:GetY())) then
+			return CivvisBoard.admiralPort(pid, unit, x, y, row, rows, plots);
+		end
 	end, false);
 	if not offered then return false; end
+	if offered.ship then return false, offered; end
 	local params = {};
-	params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = x, y;
+	params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = offered.x, offered.y;
 	if not operate(unit, op, params) then return false; end
-	emit("gp_transfer_requested", { turn = turn, unit = id, x = x, y = y });
+	local want;
+	if offered.x ~= x or offered.y ~= y then
+		want = { x, y };
+		row._civvis_move_want, row.x, row.y = want, offered.x, offered.y;
+	end
+	emit("gp_transfer_requested", { turn = turn, unit = id, x = offered.x, y = offered.y, want = want });
 	return true;
 end;
 
@@ -36992,7 +37162,15 @@ local function applyOrders(player, pid, turn, rows)
 	CivvisBoard.holdVisibleBarbarianCombatCaptureLegs(pid, turn, rows);
 	CivvisBoard.holdVisibleBuilderCaptureLegs(pid, turn, rows);
 	CivvisBoard.holdActiveFireCivilianLegs(pid, turn, rows);
-	for _, row in ipairs(rows) do
+	for i, row in ipairs(rows) do
+		if row.kind == "unit" and row.verb == "ACTIVATE_GREAT_PERSON"
+				and cfg.GreatPeopleUse ~= false and CivvisFrames.activeRival(pid) then
+			local sail = CivvisBoard.admiralFirst(pid, row, rows);
+			if sail and sail < i then
+				table.insert(rows, sail, table.remove(rows, i));
+				emit("gp_before_sailing", { turn = turn, unit = tonumber(row.subject), ship = tonumber(rows[sail + 1].subject) });
+			end
+		end
 		row._civvis_survival_guard = survival and row.kind == "unit"
 			and (row.verb == "ATTACK" or row.verb == "RANGE_ATTACK");
 	end
@@ -37099,7 +37277,7 @@ local function applyOrders(player, pid, turn, rows)
 		-- (`pcall` outside the roster loop) hid seven separate bugs in this file.
 		local ok, why = false, "throw";
 		local safe, res1, res2 = pcall(function()
-			return applyOrder(player, pid, row, turn);
+			return applyOrder(player, pid, row, turn, nil, rows);
 		end);
 		if safe then ok, why = res1, res2;
 		else CivvisK.orderThrew(res1, row, turn, "order"); end
@@ -37387,7 +37565,7 @@ local function applyOrders(player, pid, turn, rows)
 				if isUnit then
 					if not ok then CivvisQueue.noteRefused(pid, row, turn, why); end
 					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil,
-						transfer = ok and why == "gp_transfer_requested",
+						transfer = ok and (why == "gp_transfer_requested" or row._civvis_admiral_ship ~= nil),
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
 					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE"
@@ -37403,6 +37581,14 @@ local function applyOrders(player, pid, turn, rows)
 							y = tonumber(try(function() return watched:GetY(); end, -1)),
 						} or nil;
 						CivvisQueue.watch(subject, firstRun[subject].expect, origin, row.verb);
+						if row._civvis_admiral_ship then
+							local want = row._civvis_move_want;
+							local transfer = { kind = "unit", verb = "MOVE_TO", subject = subject,
+								x = want[1], y = want[2], ship = row._civvis_admiral_ship,
+								pid = pid, frame = CivvisFrames.current, turn = turn };
+							CivvisQueue.push(subject, transfer, firstRun[subject].expect);
+							CivvisQueue.pending[subject].admiral = transfer;
+						end
 					end
 				end
 			end
