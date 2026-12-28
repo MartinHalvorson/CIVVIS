@@ -48,6 +48,9 @@ class ExpandedUnits(unittest.TestCase):
         uri = Path(DATABASE).resolve().as_uri() + "?mode=ro&immutable=1"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             self.assertEqual(units.project(db), OVERLAY)
+            retreats = {unit for unit, in db.execute(
+                "SELECT UnitType FROM Units WHERE CanRetreatWhenCaptured=1")}
+            self.assertEqual(retreats.intersection(units.owners(db)), {"UNIT_GREAT_DIPLOMAT"})
             # Check the combat effects by walking from the unit through the
             # active TypeTags. A dormant modifier alone is not evidence.
             for host, modifier, amount in (

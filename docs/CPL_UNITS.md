@@ -12,7 +12,7 @@ purchase and upgrade rules. Their stats and requirements come from the
 | Teotihuacan | Ehuatl Wearer | Swordsman | Political Philosophy | 3 sight, no Iron requirement |
 | Thule | Dogsled Hunter | Scout | Start | One Hunter's House charge |
 | Austria | Grenzer | Ranger | Rifling | +5 within three tiles of friendly territory |
-| Austria | Great Diplomat | — | Special grant | Civilian, ignores terrain costs, unavailable for training |
+| Austria | Great Diplomat | — | Special grant | Civilian, ignores terrain costs, retreats on capture, unavailable for training |
 | Theodoric | Militōnd | Swordsman | Iron Working, 10 Iron | Starts promotable, +5 in melee when the defender occupies a district |
 | Goths | Gadrauht | Pikeman | Military Tactics | Starts promotable, 50% of a kill's strength as Culture |
 | Swahili | Jahazi | — | Sailing | Two Fishing Boat charges, +1 movement for embarked units within two tiles |

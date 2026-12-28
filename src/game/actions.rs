@@ -1053,6 +1053,7 @@ impl Game {
                 | "naturalist"
                 | "great_general"
                 | "great_admiral"
+                | "great_diplomat"
                 | "comandante_general"
         )
     }

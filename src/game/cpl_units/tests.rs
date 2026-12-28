@@ -245,6 +245,7 @@ fn grenzer_reaches_three_from_friendly_ground_and_diplomats_are_never_trained() 
     assert!(!g.can_train(0, home)(crate::name!("great_diplomat")));
     let diplomat = &g.rules.units["great_diplomat"];
     assert!(diplomat.ignores_terrain_movement_cost && !diplomat.earns_xp);
+    assert!(Game::unit_retreats_when_captured("great_diplomat"));
     g.players[0].techs.insert(crate::name!("rifling"));
     assert_eq!(
         g.unit_upgrade_target(0, crate::name!("skirmisher")),
