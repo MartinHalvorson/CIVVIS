@@ -271,3 +271,64 @@ fn a_holding_or_slow_city_keeps_pingala_home_with_the_rate_gene() {
     assert!(!ai.base.reassign_governor_for_loyalty(&mut g, 0));
     assert_eq!(g.players[0].governor_roster["pingala"].city, Some(capital));
 }
+
+fn bbg_board(seed: u64) -> Game {
+    let mut options = crate::game::GameOptions::new(1, 18, 10, seed, 120, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut game = Game::new_with(options);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    game.players[0]
+        .civics
+        .insert(crate::name!("state_workforce"));
+    game.players[0].civics.insert(crate::name!("early_empire"));
+    game
+}
+
+#[test]
+fn bbg_culture_seat_opens_moksha_connoisseur_and_keeps_moksha_home() {
+    let mut game = bbg_board(9_201);
+    let opening = plan(&game, GrandStrategy::Expansion);
+    let mut ai = seat(VictoryTarget::Culture, true);
+    ai.enable_culture_keeps_pingala_home();
+    ai.strategic_governors(&mut game, 0, &opening);
+    assert_eq!(roster(&game), ["moksha"]);
+    let moksha = &game.players[0].governor_roster["moksha"];
+    assert!(
+        moksha.promotions.contains("connoisseur") && !moksha.promotions.contains("citadel_of_god"),
+        "BBG Culture Moksha should take Connoisseur first: {:?}",
+        moksha.promotions
+    );
+    assert_eq!(
+        ai.culture_pingala_stays_home(&game).map(|(gov, _)| gov),
+        Some("moksha")
+    );
+    assert_eq!(
+        ai.pingala_title_strategy(&game, GrandStrategy::Recovery, "moksha"),
+        GrandStrategy::Culture
+    );
+}
+
+#[test]
+fn bbg_science_seat_still_opens_pingala_researcher() {
+    let mut game = bbg_board(9_202);
+    let opening = plan(&game, GrandStrategy::Expansion);
+    let ai = first_titles_seat(VictoryTarget::Science);
+    ai.strategic_governors(&mut game, 0, &opening);
+    assert_eq!(roster(&game), ["pingala"]);
+    let pingala = &game.players[0].governor_roster["pingala"];
+    assert!(
+        pingala.promotions.contains("researcher"),
+        "BBG Science Pingala should take Researcher first: {:?}",
+        pingala.promotions
+    );
+    assert_eq!(
+        ai.culture_pingala_stays_home(&game).map(|(gov, _)| gov),
+        Some("pingala")
+    );
+}

@@ -49,6 +49,36 @@ fn untreated_native_bridge_has_no_extra_production_contract() {
 }
 
 #[test]
+fn first_pad_selection_applies_only_to_the_current_board() {
+    let mut g = board();
+    let mut ai = AdvancedAi::new();
+    ai.enable_first_pad_in_the_forge();
+    let cities = g.player_city_ids(0);
+    let all = cities
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>();
+    let producers = ai.native_first_pad_allowed_cities(&g, 0).unwrap();
+    assert!(!producers.is_empty() && producers.len() < all.len());
+
+    for unlocked in [false, true] {
+        if unlocked {
+            g.players[0].techs.insert(crate::name!("rocketry"));
+        } else {
+            g.players[0].techs.remove(&crate::name!("rocketry"));
+        }
+        let allowed = ai.native_first_pad_allowed_cities(&g, 0).unwrap();
+        assert_eq!(&allowed, if unlocked { &producers } else { &all });
+        for &city in &cities {
+            assert_eq!(
+                allowed.contains(&city),
+                ai.base.first_pad_city_allowed(&g, 0, city)
+            );
+        }
+    }
+}
+
+#[test]
 fn a_discarded_planned_pad_cannot_relax_the_observed_producer_floor() {
     let observed = board();
     let mut ai = AdvancedAi::new();

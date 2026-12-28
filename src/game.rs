@@ -7244,6 +7244,14 @@ impl HousingSources {
     }
 }
 
+/// Premier League Season 6. Only a settlement founded in negative
+/// loyalty can start the founding team's allowance on rebellion.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum PhantomCity {
+    AwaitingRebellion,
+    Rebelled,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct City {
     pub id: u32,
@@ -7308,6 +7316,8 @@ pub struct City {
     pub wonders: BTreeMap<Name, Pos>,
     pub owned_tiles: Vec<Pos>,
     pub queue: Vec<Item>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_city: Option<PhantomCity>,
     pub original_owner: usize,
     pub is_capital: bool,
     #[serde(default)]
@@ -17069,6 +17079,7 @@ impl Game {
         // its actions so the next observation sees the latest total and peak.
         self.sync_war_log();
         self.recall_routes_to_enemies();
+        self.recall_governors_from_enemies();
         let ending = self.current;
         self.spies_on_the_run_leave_on_foot(ending);
         self.welcome_the_cities_that_asked(ending);
@@ -17231,6 +17242,7 @@ impl Game {
             // alter a live total at the beginning of the next seat's turn.
             self.sync_war_log();
             self.recall_routes_to_enemies();
+            self.recall_governors_from_enemies();
         }
     }
 

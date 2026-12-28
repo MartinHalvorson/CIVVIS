@@ -862,12 +862,12 @@
     .tour-bench tr > :nth-last-child(n + 3):not(:nth-child(-n + 2)) { display: none; }
   }
   .tour-bench { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  .tour-bench th, .tour-bench td { padding: 3px 8px 3px 0; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  .tour-bench th, .tour-bench td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
   .tour-bench thead th { border-top: 0; color: var(--faint); font-size: 11.5px; font-weight: 500; }
   .tour-bench tbody th { color: var(--text); font-weight: 600; }
   .tour-bench td { color: var(--muted); }
   .tour-bench td.is-low-n { color: var(--faint); opacity: 0.78; }
-  .tour-bench th.is-gap, .tour-bench td.is-gap { padding-left: 8px; border-left: 1px dashed color-mix(in srgb, var(--border-strong) 75%, transparent); }
+  .tour-bench th.is-gap, .tour-bench td.is-gap { padding-left: 6px; border-left: 1px dashed color-mix(in srgb, var(--border-strong) 75%, transparent); }
   .tour-bench td.is-all b { color: #fff; font-weight: 700; }
 
   /* Wins by player (operator 2026-12-06, T13: "lets track the total wins
@@ -1200,13 +1200,13 @@
         </p>
         <input type="search" class="sp-search" data-sp-search placeholder="Filter by name or rule" aria-label="Filter self-play tournaments">
         <span class="sp-count" data-sp-count></span>
-        <p class="sp-legend" data-victories><span title="A third of a batch since 2026-12-12, all of it before">Won by, with every victory allowed:</span></p>
+        <p class="sp-legend" data-victories><span title="A third of a batch since Dec 12, 2026, all of it before">Won by, with every victory allowed:</span></p>
       </div>
       <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
         <table class="sp-table sp-list" data-tournaments>
           <thead><tr>
             <th scope="col" title="UTC. A tournament of August that did not record it: the day it was reported">Began</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Rules</th>
-            <th scope="col" class="is-num">On by default</th><th scope="col">Rules changed</th><th scope="col" title="Of the games that allow every victory: a third of a batch since 2026-12-12, all of it before">Won by</th><th scope="col">Setup</th><th scope="col" class="is-num">Wall time</th>
+            <th scope="col" class="is-num">On by default</th><th scope="col">Rules changed</th><th scope="col" title="Of the games that allow every victory: a third of a batch since Dec 12, 2026, all of it before">Won by</th><th scope="col">Setup</th><th scope="col" class="is-num">Wall time</th>
           </tr></thead>
           <tbody></tbody>
         </table>
@@ -1231,8 +1231,8 @@
           A self-play tournament is one batch of simulator games, with one report. Each rule of the AI has a switch, and each player has some switched on and others off.
           In the reports a rule is a &#8220;gene&#8221;, and the set a player has on is its &#8220;genome&#8221;.
           Most tournaments test every rule at once; those marked &#8220;few rules&#8221; test only a few.
-          Until 2026-08-23 each game was played twice on the same map, the second time with every tested rule switched the other way (&#8220;played twice&#8221;).
-          Since 2026-12-12 a third of a batch allows every victory, a third has Diplomatic off, and a third has Religious off too; &#8220;Won by&#8221; counts the first third.
+          Until August 23, 2026 each game was played twice on the same map, the second time with every tested rule switched the other way (&#8220;played twice&#8221;).
+          Since December 12, 2026 a third of a batch allows every victory, a third has Diplomatic off, and a third has Religious off too; &#8220;Won by&#8221; counts the first third.
           A rule counts as on by default in a batch when more than half its players were meant to have it on.
           &#8220;Rules changed&#8221; is against the tournament of every rule before it: turned on, turned off, or moved to another version.
           Each version of a rule counts as a rule.

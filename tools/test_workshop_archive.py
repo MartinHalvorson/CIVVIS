@@ -42,6 +42,18 @@ for request in sys.stdin:
 
 
 class ArchiveParity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The contents are immutable bytes. Each corruption case gets a fresh directory.
+        files = {file.relative_to(gate.pack.REPO).as_posix(): file.read_bytes().replace(b"\r\n", b"\n")
+                 for file in [*gate.pack.deploy_files(), *gate.pack.lane_files()]}
+        controller = [*gate.pack.mod_files(), gate.pack.WORKSHOP_LOADER, gate.pack.RIVALS_WORKSHOP,
+                      *(gate.pack.RIVALS_WORKSHOP.with_name(name) for name in gate.pack.RIVALS_BONUSES)]
+        files.update({file.relative_to(gate.pack.TOOLS).as_posix(): file.read_bytes().replace(b"\r\n", b"\n")
+                      for file in controller})
+        cls.mac_files = files
+        cls.windows_files = {name: body.replace(b"\n", b"\r\n") for name, body in files.items()}
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -51,6 +63,8 @@ class ArchiveParity(unittest.TestCase):
         self.enterContext(redirect_stdout(io.StringIO()))
         self.reference = dict(revision=REVISION, worker="linux", agents={"jack": {"settings": 2}},
                               experimental={"civvis": {"genome": "x"}})
+
+    def required_archives(self):
         for asset in gate.REQUIRED_ARCHIVE_ASSETS:
             self.bundle(asset, self.reference)
 
@@ -60,14 +74,7 @@ class ArchiveParity(unittest.TestCase):
         worker, manifest = archive.members(asset)
         binary = asset.encode()
         sha = archive.digest(binary)
-        files = {file.relative_to(gate.pack.REPO).as_posix(): file.read_bytes().replace(b"\r\n", b"\n")
-                 for file in [*gate.pack.deploy_files(), *gate.pack.lane_files()]}
-        controller = [*gate.pack.mod_files(), gate.pack.WORKSHOP_LOADER, gate.pack.RIVALS_WORKSHOP,
-                      *(gate.pack.RIVALS_WORKSHOP.with_name(name) for name in gate.pack.RIVALS_BONUSES)]
-        files.update({file.relative_to(gate.pack.TOOLS).as_posix(): file.read_bytes().replace(b"\r\n", b"\n")
-                      for file in controller})
-        if asset != gate.MACOS_ASSET:
-            files = {name: body.replace(b"\n", b"\r\n") for name, body in files.items()}
+        files = (self.mac_files if asset == gate.MACOS_ASSET else self.windows_files).copy()
         if change:
             change(files)
         lists = {"deploy": {}, "lanes": {}, "mod": {}}
@@ -110,6 +117,7 @@ class ArchiveParity(unittest.TestCase):
         self.assertEqual({*told["workshop:foundry"].values(), *told["jack"].values()}, {None})
 
     def test_downloads_must_supply_the_replayed_profiles_to_the_frozen_app(self):
+        self.required_archives()
         # Keep the same worker and receipts. Even a fresh manifest and ZIP
         # checksum do not prove the frozen app loads the checkout's inputs.
         lane = "deploy/lane-force-on/domination.txt"
@@ -139,6 +147,7 @@ class ArchiveParity(unittest.TestCase):
                 archive.compare(self.folder, REVISION, self.reference)
 
     def test_archive_must_install_the_controller_for_the_replayed_worker(self):
+        self.required_archives()
         seat = "civ6_control/mod/CivvisSoloSeat.lua"
         loader = "civ6_control/workshop_loader.lua"
         for asset in gate.KNOWN_ARCHIVE_ASSETS:
@@ -249,10 +258,14 @@ class ArchiveParity(unittest.TestCase):
             archive.compare(self.folder, REVISION, reference)
 
     def test_all_downloads_including_optional_must_have_the_right_worker_and_receipt(self):
-        approved = archive.compare(self.folder, REVISION, self.reference)
-        self.assertTrue(approved)
-        path = self.bundle(gate.WINDOWS_ARM64_ASSET, self.reference)
-        self.assertNotEqual(archive.compare(self.folder, REVISION, self.reference), approved)
+        self.required_archives()
+        with patch.object(archive, "controller_inputs", wraps=archive.controller_inputs) as read:
+            approved = archive.compare(self.folder, REVISION, self.reference)
+            self.assertTrue(approved)
+            read.assert_called_once_with()
+            path = self.bundle(gate.WINDOWS_ARM64_ASSET, self.reference)
+            self.assertNotEqual(archive.compare(self.folder, REVISION, self.reference), approved)
+            self.assertEqual(read.call_count, 2)
         with self.assertRaisesRegex(ValueError, "stale reference"):
             archive.compare(self.folder, REVISION, dict(self.reference, revision="old"))
         receipt = path.with_suffix(".json")
@@ -272,6 +285,7 @@ class ArchiveParity(unittest.TestCase):
 
     @unittest.skipUnless(all(shutil.which(tool) for tool in ("bash", "jq", "sha256sum")), "Linux release tools")
     def test_publish_preflight_exercises_existing_assets_and_approved_checksum_before_any_write(self):
+        self.required_archives()
         workflow = FLOW.read_text()
         release = workflow.split("- name: Put the archives on the release", 1)[1]
         script = textwrap.dedent(release.split("run: |\n", 1)[1]).split("\n{\n", 1)[0]

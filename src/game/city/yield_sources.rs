@@ -110,6 +110,12 @@ impl Game {
             }
             let district = districts.first(row.seat);
             let mut yields = row.own;
+            if self.base_ruleset.uses_bbg()
+                && self.building_is_family(*building, crate::name!("shrine"))
+            {
+                yields.science +=
+                    self.empire_wonder_effect(city.owner, crate::name!("empire_shrine_science"));
+            }
             // BBG adds two building yield rows per Harbor tier. The
             // separate two Power per active building stays in power.rs.
             if self.base_ruleset.uses_bbg()

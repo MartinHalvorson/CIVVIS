@@ -328,6 +328,70 @@ class TrialTests(unittest.TestCase):
         for order in (b"unit\t12\tFOUND_CITY", b"produce\t7\tUNIT_SCOUT"):
             w.check_board(1, [first, (second, b"2\t0\t1\n" + order + b"\t\t\n")], report)
 
+    def test_handoff_profiles_enable_a_silent_mixer_and_keep_distinct_volumes(self):
+        app = self.root / "AppOptions.txt"
+        user = self.root / "UserOptions.txt"
+        sound = self.root / "SoundOpts.txt"
+        app.write_text("EnableAudio 0\n")
+        user.write_text("ShowMapYields 0\n")
+        sound.write_text("Master Volume 99\nMusic Volume 99\nMute Focus 1\nSFX Volume 99\n"
+                         "Speech Volume 99\nAmbience Volume 99\n")
+        for fresh in (True, False):
+            w.handoff_options(self.root, fresh)
+            self.assertEqual(user.read_text(), f"ShowMapYields {int(fresh)}\n")
+            self.assertEqual(app.read_text(), "EnableAudio 1\n")
+            self.assertEqual(sound.read_text(), "Master Volume 0\nMusic Volume 0\nMute Focus 1\nSFX Volume 73\n"
+                                              "Speech Volume 61\nAmbience Volume 42\n")
+        sound.write_text(sound.read_text().replace("Master Volume", "unknown"))
+        with self.assertRaisesRegex(RuntimeError, "sound options"):
+            w.handoff_options(self.root, True)
+
+    def test_preview_commands_cover_the_switch_without_changing_saved_settings(self):
+        log = self.root / "Automation.log"
+        away = "CIVVISLAB handoff 1 true 0 0 false false 73 42 61\n"
+        home = "CIVVISLAB handoff 0 true nil 1 true false 73 42 61\n"
+
+        def commands(mute):
+            return "".join(f"CIVVISLAB mixer Sound {bus} Volume {0 if mute else level} 0 0 nil\n"
+                           for bus, level in w.SOUND.items())
+
+        start, finish = commands(True), commands(False)
+        good = start + away + finish + home
+        log.write_text(good)
+        self.assertEqual(w.handoff_report(log, [1], True, trace=True)["quiet_switches"], 1)
+        for bad in (away + home, away + start + finish + home, start + finish + away + home,
+                    start + away + home + finish, good.replace("SFX Volume 0", "SFX Volume 73"),
+                    good.replace("Speech Volume 61", "Speech Volume 0"),
+                    good.replace("Ambience Volume 0 0", "Ambience Volume 0 1"),
+                    good.replace("0 nil", "1 nil"), good.replace("nil\n", "false\n"),
+                    good.replace("73 42 61", "0 0 0"), good + start):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                log.write_text(bad)
+                w.handoff_report(log, [1], True, trace=True)
+
+    def test_handoffs_cover_each_rival_and_restore_the_original_ui(self):
+        self.write_controller_manifest()
+        target = self.root / "Agent.lua"
+        target.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        w.gate_human(self.root, 4, handoffs=True)
+        self.assertIn(w.HANDOFF_OBSERVER, target.read_text(encoding="utf-8"))
+        log = self.root / "Automation.log"
+        away = "CIVVISLAB handoff 1 true 0 0 false false 73 42 61\n"
+        home = "CIVVISLAB handoff 0 true nil 0.3 true false 73 42 61\n"
+        good = away + away.replace("1 true", "2 true") + home
+        for enabled in (True, False):
+            log.write_text(good if enabled else good.replace("true", "false"))
+            self.assertEqual(w.handoff_report(log, [1, 2], enabled),
+                             dict(seats=[1, 2], restored=1, yields=enabled))
+        for bad in ("", "CIVVISLAB handoff error\n", away + home, good + away,
+                    good.replace("true 0 0", "true 0 0.1"), good.replace("false false", "true false"),
+                    good.replace("false false", "false true"), good.replace("true 0 0", "true nil 0"),
+                    good.replace("73 42 61", "100 100 100"), good.replace("73", "0"),
+                    good.replace("true nil", "false nil"), good.replace("0.3 true", "0.3 false")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                log.write_text(bad)
+                w.handoff_report(log, [1, 2], True)
+
     def test_simulated_human_stops_after_the_requested_round_in_a_later_era(self):
         self.write_controller_manifest()
         target = self.root / "Agent.lua"

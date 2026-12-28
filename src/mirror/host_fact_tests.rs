@@ -2228,20 +2228,27 @@ fn an_unreadable_formation_tier_never_flattens_a_corps_to_standard() {
 
 #[test]
 fn every_civvis_governor_and_promotion_round_trips_through_firaxis_ids() {
-    let rules = crate::rules::Rules::embedded();
-    let older = crate::rules::Rules::base(crate::setup::BaseRuleset::RiseAndFall);
-    for (governor, spec) in rules.governors.iter().chain(older.governors.iter()) {
-        let host = civ6_governor_name(governor)
-            .unwrap_or_else(|| panic!("{governor} needs a Firaxis Governor type"));
-        assert_eq!(civvis_governor_name(host), Some(governor.as_str()));
-        for promotion in spec.promotions.keys() {
-            let host = civ6_governor_promotion(promotion)
-                .unwrap_or_else(|| panic!("{governor}.{promotion} needs a Firaxis promotion type"));
-            assert_eq!(
-                civvis_governor_promotion(host),
-                Some(promotion.as_str()),
-                "{governor}.{promotion} must round-trip"
-            );
+    for ruleset in [
+        crate::setup::BaseRuleset::Civ6,
+        crate::setup::BaseRuleset::RiseAndFall,
+        crate::setup::BaseRuleset::Bbg,
+    ] {
+        let rules = crate::rules::Rules::base(ruleset);
+        for (governor, spec) in rules.governors.iter() {
+            let host = civ6_governor_name(governor)
+                .unwrap_or_else(|| panic!("{ruleset:?}: {governor} needs a Firaxis Governor type"));
+            assert_eq!(civvis_governor_name(host), Some(governor.as_str()));
+            for promotion in spec.promotions.keys() {
+                let host =
+                    civ6_governor_promotion_for_ruleset(ruleset, promotion).unwrap_or_else(|| {
+                        panic!("{ruleset:?}: {governor}.{promotion} needs a host promotion type")
+                    });
+                assert_eq!(
+                    civvis_governor_promotion(host),
+                    Some(promotion.as_str()),
+                    "{ruleset:?}: {governor}.{promotion} must round-trip through {host}"
+                );
+            }
         }
     }
 }

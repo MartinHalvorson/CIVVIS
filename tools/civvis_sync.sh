@@ -76,6 +76,17 @@ run_is_live_in() {
     | grep -q -- "$dir"
 }
 
+# The spectator supervisor fetches and resets its own source tree before
+# building. Moving it underneath Cargo makes the supervisor discard the
+# result. Match the launchd runner, the keeper's relative invocation and
+# the --prepare-once child, never a shell or a command mentioning the file.
+spectator_is_running() {
+  ps -axww -o command= 2>/dev/null | awk -v script="$HOME/civvis-spectator-src/tools/spectator_supervisor.py" '
+    sub(/^[[:space:]]*([^ ]*\/)?[Pp]ython[0-9.]*([[:space:]]+-[BIuEsS]+)*[[:space:]]+/, "") &&
+      ($0 == script || index($0, script " ") == 1 || /^tools\/spectator_supervisor\.py( |$)/) { found=1 }
+    END { exit !found }'
+}
+
 say "--- checking ---"
 
 # The run ledger first, without its run logs, through its own remote: the fetch
@@ -111,7 +122,7 @@ follow_main() {
 
     behind=$(git -C $wt rev-list --count HEAD..$tip 2>/dev/null)
     ahead=$(git -C $wt rev-list --count $tip..HEAD 2>/dev/null)
-    dirty=$(git -C $wt status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+    dirty=$(git -C $wt --no-optional-locks status --porcelain 2>/dev/null | wc -l | tr -d ' ')
 
     if [[ $ahead != 0 ]]; then
       say "$name is $ahead COMMIT(S) AHEAD of origin/main -- not fast-forwarding, a person must look"
@@ -127,6 +138,11 @@ follow_main() {
     fi
     if run_is_live_in $wt; then
       say "$name is $behind behind but a live Civ 6 run is executing from it -- left alone"
+      continue
+    fi
+
+    if [[ $wt == $HOME/civvis-spectator-src ]] && spectator_is_running; then
+      say "$name is $behind behind and the spectator supervisor is managing its source -- left alone"
       continue
     fi
 
