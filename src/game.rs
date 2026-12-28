@@ -16490,6 +16490,9 @@ impl Game {
             };
             self.apply_growth_pressure(cid);
             self.note_city_size_moment(pid, pop);
+            if matches!(pop, 13 | 18) && self.base_ruleset.uses_bbg() {
+                self.note_yongle_growth(pid, cid, pop);
+            }
         }
     }
 

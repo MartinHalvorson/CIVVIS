@@ -35,6 +35,7 @@ impl LeaderAdjacency {
     #[inline]
     pub(super) fn leader_bonus(game: &Game, pid: usize) -> bool {
         match game.players[pid].civ.as_str() {
+            "England" => game.league_age_of_steam(pid),
             "Kongo" => {
                 game.base_ruleset.uses_bbg()
                     && game.leader_yields(pid, LeaderYields::Nzinga).is_some()
@@ -82,6 +83,9 @@ impl LeaderAdjacency {
             })
         };
         match (civ, family) {
+            ("England", AdjacencyFamily::IndustrialZone) if Self::leader_bonus(game, pid) => {
+                more(Kinds::DOCKYARD, 1.0)
+            }
             ("Kongo", CommercialHub | AdjacencyFamily::TheaterSquare)
                 if Self::leader_bonus(game, pid) =>
             {
