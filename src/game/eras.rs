@@ -21,6 +21,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod premier_tests;
+
 impl Game {
     /// Civilization VI's Advanced Start: a game set to open past the first age
     /// begins with the earlier ages already behind it.
@@ -552,9 +555,16 @@ impl Game {
         }
         let era = self.opening_era();
         let speed = self.game_speed;
+        // On turn one in Premier practice, every city-state has the same
+        // opening treasury as a major. No such grant to Free Cities.
+        let minor_gold = self.base_ruleset == BaseRuleset::CplPractice
+            && self.start_era == 0
+            && speed == GameSpeed::Online;
         for player in self.players.iter_mut() {
-            if player.is_major() {
+            if player.is_major() || (minor_gold && player.is_city_state()) {
                 player.gold += f64::from(speed.scale_whole(era.gold));
+            }
+            if player.is_major() {
                 player.faith += f64::from(speed.scale_whole(era.faith));
                 player.dvp += era.victory_points;
             }
