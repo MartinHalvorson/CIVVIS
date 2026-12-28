@@ -151,3 +151,41 @@ fn planning_defender_holds_against_economic_repair_but_yields_to_center_or_encam
         "frozen rival chair preserves pre-fix repair displacement"
     );
 }
+
+#[test]
+fn active_frontier_and_border_wall_claims_hold_against_civilian_displacement() {
+    let (mut g, capital) = board();
+    let frontier = g.found_city_for(0, (16, 10), None);
+    g.record_contact(0, 1);
+    g.players[0].techs.insert(crate::name!("masonry"));
+    for dx in 0..4 {
+        g.spawn_test_unit("swordsman", 1, (19 + dx, 10));
+    }
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_frontier_walls_before_the_surprise();
+    ai.remember_frontier_watch_sightings(&g, 0);
+    assert!(
+        ai.frontier_walls_threat(&g, 0, frontier).is_some(),
+        "fixture: stronger peaceful rival spotted near frontier city"
+    );
+    assert!(
+        ai.defence_holds_under_fire(&g, 0, frontier, &walls(), &amphitheater()),
+        "active frontier-walls claim holds Walls against civilian builds at peace"
+    );
+    assert!(
+        !ai.defence_holds_under_fire(&g, 0, frontier, &walls(), &archer()),
+        "defensive unit may still replace Walls if needed"
+    );
+    assert!(
+        !ai.defence_holds_under_fire(&g, 0, capital, &walls(), &amphitheater()),
+        "unthreatened capital without frontier claim is not held"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.defence_holds_under_fire(&g, 0, frontier, &walls(), &amphitheater()),
+        "frozen rival chair preserves legacy displacement"
+    );
+}
