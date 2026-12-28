@@ -95,6 +95,7 @@ fn ordinary_games_and_old_saves_keep_diplomacy_open() {
     check_deal(&game, 0, false);
     let saved = crate::protocol::save_value(&game).unwrap();
     assert!(saved["game"].get("no_duel_pacts").is_none());
+    assert!(saved["game"].get("duel_trades").is_none());
     let resumed = Session::from_save(limited, crate::protocol::saved_from(saved).unwrap());
     assert!(!resumed.params.no_duel_pacts);
     assert!(resumed.state().get("duel_pacts").is_none());
@@ -122,5 +123,38 @@ fn a_team_another_ruleset_or_an_ordinary_new_request_cannot_inherit_the_rule() {
         let p = new_game_params(&limited, &change);
         assert!(!p.no_duel_pacts, "{change}");
         assert!(simulation_settings(&p).get("duel_pacts").is_none());
+    }
+}
+
+#[test]
+fn duel_trades_follow_the_save_and_both_player_views() {
+    for name in ["royal-rumble", "ppl"] {
+        let mut options = request(false);
+        options["duel_trades"] = json!(name);
+        let base = stock_opening_params(20_300_101);
+        let p = new_game_params(&base, &options);
+        assert_eq!(simulation_settings(&p)["duel_trades"], name);
+        let live = Session::new(p);
+        assert_eq!(live.state()["duel_trades"], name);
+        let saved = crate::protocol::save_value(&live.game).unwrap();
+        assert_eq!(saved["game"]["duel_trades"], name);
+        let restored = Session::from_save(base, crate::protocol::saved_from(saved).unwrap());
+        assert_eq!(restored.state()["duel_trades"], name);
+        for seat in 0..2 {
+            let view = restored.game.player_decision_view(seat);
+            assert_eq!(json!(view.duel_trades), name);
+        }
+        for other in [
+            json!({}),
+            json!({"duel_trades":false}),
+            json!({"duel_trades":"league"}),
+            json!({"duel_trades":name,"base_ruleset":"cpl_practice"}),
+            json!({"duel_trades":name,"teams":[0,1]}),
+            json!({"duel_trades":name,"num_players":4}),
+        ] {
+            let p = new_game_params(&restored.params, &other);
+            assert!(p.duel_trades.is_none(), "{other}");
+            assert!(simulation_settings(&p).get("duel_trades").is_none());
+        }
     }
 }
