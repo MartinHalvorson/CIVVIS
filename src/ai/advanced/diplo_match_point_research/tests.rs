@@ -418,3 +418,23 @@ fn every_lane_beelines_match_point_dvp_is_opt_in_and_opens_non_diplomatic_lanes(
     legacy.enable_every_lane_beelines_match_point_dvp();
     assert_eq!(legacy.diplo_match_point_tech(&g, 0), None);
 }
+
+#[test]
+fn the_extra_match_point_does_not_require_or_replace_the_original_rule() {
+    let mut g = Game::new(2, 24, 16, 72, 200, 0);
+    g.players[0].dvp = DIPLO_MATCH_POINT_DVP;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_every_lane_beelines_match_point_dvp();
+    assert_eq!(ai.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    assert_eq!(ai.diplo_match_point_tech(&g, 0), None);
+
+    // Launch suppresses the extension only. Preserve an existing one-point win.
+    g.players[0].dvp = 19;
+    ai.enable_diplo_match_point_beelines_the_points();
+    assert_eq!(ai.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    ai.lane_lost = true;
+    assert_eq!(ai.diplo_match_point_tech(&g, 0), None);
+}

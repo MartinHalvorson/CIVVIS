@@ -18,7 +18,9 @@
 //! of the plan's own lane arms and behind the wartime, barbarian, endgame and
 //! science-race goals.
 //!
-//! Off, below the bar, or for a seat not assigned Diplomacy, nothing changes.
+//! The separate, opt-in `every-lane-beelines-match-point-dvp` extends the
+//! same thresholds to planning seats on any lane, including one they have
+//! lost. It leaves the existing research priorities alone after launch.
 
 use super::*;
 
@@ -48,36 +50,23 @@ impl AdvancedAi {
     }
 
     fn diplo_match_point(&self, g: &Game, pid: usize) -> bool {
-        if !g.victory_conditions.diplomatic {
+        let any_lane = self.every_lane_beelines_match_point_dvp && self.plays_planning_rules();
+        let original = self.diplo_match_point_beelines && !self.lane_lost;
+        if !g.victory_conditions.diplomatic || !(original || any_lane) {
             return false;
         }
         let dvp = g.players[pid].dvp;
         let banked = self.diplo_finisher_banked_points(g, pid);
-        // `every-lane-beelines-match-point-dvp`: any planning seat (any
-        // assigned lane, including a lost lane) at match point climbs toward
-        // Seasteads and Global Warming Mitigation unless its Exoplanet
-        // Expedition is already flying. Exact no-op while off.
-        if self.every_lane_beelines_match_point_dvp && self.plays_planning_rules() {
-            let launched_exoplanet = g.players[pid]
+        let extend = any_lane
+            && !g.players[pid]
                 .science_projects
                 .contains("exoplanet_expedition");
-            if !launched_exoplanet {
-                if dvp + banked >= DIPLO_MATCH_POINT_DVP {
-                    return true;
-                }
-                if dvp >= DIPLO_POST_STATUE_MATCH_POINT_DVP && !Self::statue_still_open(g) {
-                    return true;
-                }
-            }
+        if extend || (original && self.victory_target == Some(VictoryTarget::Diplomacy)) {
+            return dvp + banked >= DIPLO_MATCH_POINT_DVP
+                || (dvp >= DIPLO_POST_STATUE_MATCH_POINT_DVP && !Self::statue_still_open(g));
         }
-        if !self.diplo_match_point_beelines || self.lane_lost {
+        if !original {
             return false;
-        }
-        if self.victory_target == Some(VictoryTarget::Diplomacy) {
-            if dvp + banked >= DIPLO_MATCH_POINT_DVP {
-                return true;
-            }
-            return dvp >= DIPLO_POST_STATUE_MATCH_POINT_DVP && !Self::statue_still_open(g);
         }
         // Any non-Diplomatic seat within unblockable tech/civic tree reach of
         // 20/20 (including a banked finisher Statue) takes Seasteads and/or
