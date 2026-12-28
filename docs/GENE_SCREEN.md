@@ -4114,6 +4114,9 @@ seat and never in a live game (every option defaults to `None`):
   laser stations too.) Alone this is weak: at
   200% the finish moved t181 → t179, because the rival pours its production
   in. It only bites once the floor gates the start.
+  Against a RHAI chair (`--rival-mod`) with `--rival-live-yields` PCT is the middle
+  price: since 2026-12-27 each rival is dealt its own for each project
+  (`src/game/rival_space_prices.rs`).
 
 `--trace` also writes **`project_turns`** on every row: the first turn each
 major landed each space project. The table below is read from it

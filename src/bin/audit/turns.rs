@@ -420,9 +420,9 @@ fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mu
             );
         }
     }
-    // A deal, a village and a refund may fill a stockpile past its cap, and the
-    // player's next income cuts it. That of the player whose turn begins has run. An
-    // Encampment lost right after it lowers the cap under what is held.
+    // Deals, villages and refunds can overfill a stockpile until the next
+    // income. A victory can end play before that income runs (20261228041).
+    // A lost Encampment can also lower the cap just after income.
     let next = &g.players[g.current];
     if next.is_major() {
         let (stock, cap) = &before.stockpiles[next.id];
@@ -430,7 +430,7 @@ fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mu
         for (resource, held) in &next.strategic_resources {
             let had = stock.get(resource);
             let had = had.copied().unwrap_or(0.0);
-            if *held < -1e-6 || held.min(had) > cap + 1e-6 {
+            if *held < -1e-6 || (!g.is_finished() && held.min(had) > cap + 1e-6) {
                 reported.violation(
                     found,
                     "strategic stockpile out of range",
@@ -891,6 +891,24 @@ mod tests {
             g.current = 1;
             assert_eq!(violations(&g, &before).contains(&fault), wrong);
         }
+    }
+
+    #[test]
+    fn victory_before_the_next_income_leaves_an_overfull_stockpile_alone() {
+        let (mut g, _) = board();
+        let iron = civvis::name!("iron");
+        let fault = "strategic stockpile out of range".to_string();
+        let excess = g.strategic_stockpile_capacity(0) + 10.0;
+        g.players[0].strategic_resources.insert(iron, excess);
+        let before = Before::read(&g, 0);
+
+        // The last religious conversion ends the game during the player's turn.
+        g.winner = Some(0);
+        g.victory_type = Some("religious".into());
+        assert!(!violations(&g, &before).contains(&fault));
+
+        g.players[0].strategic_resources.insert(iron, -1.0);
+        assert!(violations(&g, &before).contains(&fault));
     }
 
     #[test]
