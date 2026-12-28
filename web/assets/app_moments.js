@@ -1072,6 +1072,25 @@ function spyMissionRow(offer) {
     `<span>${terms ? `<b>${terms}.</b> ` : ""}${SPY_MISSIONS[offer.mission] || ""}</span></div>`;
 }
 
+// The ways out of a city for a Spy that was seen, with the turns home (the shipped
+// `Districts.TravelTime`), and one of them as a button.
+const SPY_WAYS_OUT = {
+  aerodrome: ["By plane from the Aerodrome", 1],
+  harbor: ["By boat from the Harbor", 2],
+  commercial_hub: ["By car from the Commercial Hub", 3],
+  city_center: ["On foot from the City Center", 4],
+};
+function spyWay(by) {
+  const [words, turns] = SPY_WAYS_OUT[by] || [titleCase(by), 4];
+  return [words, `${turns} turn${turns === 1 ? "" : "s"} home`];
+}
+function spyWayOut(offer) {
+  const [words, home] = spyWay(offer.by);
+  return `<div class="spy-mission">${empireAct(offer, words, "primary")}` +
+    `<span><b>${home}.</b> ${offer.by === "city_center"
+      ? "The safest way: the police watch it least." : "The police watch a quicker way more often."}</span></div>`;
+}
+
 // The Civilopedia's prices are Standard speed's, and most games here run faster.
 function pediaSpeedNote(entry) {
   const percent = gameSpeedPercent();

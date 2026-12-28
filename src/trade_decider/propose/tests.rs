@@ -477,6 +477,54 @@ fn passage_is_not_asked_of_a_seat_whose_borders_are_not_closed_yet() {
 }
 
 #[test]
+fn passage_is_not_offered_before_we_unlock_early_empire() {
+    let mut state = board(OTTOMAN_T32);
+    state.civics = vec!["CIVIC_CODE_OF_LAWS".into(), "CIVIC_FOREIGN_TRADE".into()];
+    let before = Position::from_board(&state, Some(VictoryTarget::Culture));
+    assert_eq!(before.enforces_borders, Some(false));
+    let mut partner = seen(OTTOMAN_T32, 3);
+    partner.enforces_borders = Some(true);
+    partner.open_borders_granted = Some(false);
+
+    let all_before = candidates(&before, &partner, &History::default());
+    assert!(
+        !all_before
+            .iter()
+            .any(|terms| terms.give.contains(&passage())),
+        "must not offer our own Open Borders before CIVIC_EARLY_EMPIRE: {all_before:?}"
+    );
+    assert!(
+        all_before
+            .iter()
+            .any(|terms| terms.get == vec![passage()] && !terms.give.is_empty()),
+        "buying their Open Borders for Gold remains available before Early Empire: {all_before:?}"
+    );
+    assert!(
+        EngineOffer::GrantPassage(20)
+            .terms(&before, &partner)
+            .is_none(),
+        "must not sell our own Open Borders before CIVIC_EARLY_EMPIRE"
+    );
+
+    state.civics.push("CIVIC_EARLY_EMPIRE".into());
+    let after = Position::from_board(&state, Some(VictoryTarget::Culture));
+    assert_eq!(after.enforces_borders, Some(true));
+    let all_after = candidates(&after, &partner, &History::default());
+    assert!(
+        all_after
+            .iter()
+            .any(|terms| terms.give == vec![passage()] && terms.get == vec![passage()]),
+        "mutual Open Borders swap opens once CIVIC_EARLY_EMPIRE is complete: {all_after:?}"
+    );
+    assert!(
+        EngineOffer::GrantPassage(20)
+            .terms(&after, &partner)
+            .is_some(),
+        "selling our Open Borders opens once CIVIC_EARLY_EMPIRE is complete"
+    );
+}
+
+#[test]
 fn a_refused_passage_is_asked_again_for_more_gold() {
     let seat = ottoman_culture();
     let partner = seen(OTTOMAN_T32, 3);
