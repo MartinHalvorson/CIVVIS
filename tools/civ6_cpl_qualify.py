@@ -21,14 +21,15 @@ import unittest
 import civ6_cpl_balance as balance_audit
 import civ6_cpl_match as match
 import civ6_cpl_series as series
-from civ6_control import cpl, cpl_board, cpl_draft, cpl_endowment, cpl_provenance, cpl_records, cpl_rules
+from civ6_control import cpl, cpl_board, cpl_draft, cpl_endowment, cpl_provenance, cpl_records, cpl_rules, cpl_worked
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 TESTS = ("test_civ6_cpl*.py", "test_cpl*.py", "test_bbg_combat_classes.py")
 REQUIRED = {"test_civ6_cpl_match", "test_civ6_cpl_victory", "test_cpl_replay", "test_cpl_transcripts",
-            "test_bbg_combat_classes", "test_civ6_cpl_rules", "test_civ6_cpl_rhai", "test_civ6_cpl_endowment"}
-LUA = {"cpl_board_test.lua", "cpl_conduct_test.lua", "cpl_remap_test.lua"}
+            "test_bbg_combat_classes", "test_civ6_cpl_rules", "test_civ6_cpl_rhai", "test_civ6_cpl_endowment",
+            "test_civ6_cpl_worked"}
+LUA = {"cpl_board_test.lua", "cpl_conduct_test.lua", "cpl_remap_test.lua", "cpl_worked_test.lua"}
 
 
 def rival() -> dict:
@@ -111,7 +112,7 @@ def check_opening(folder: Path, stack: dict, database: dict, plan: dict | None =
     opening = cpl_board.archive(folder, record, verify=True)
     return dict(map=draft["map"], opening=opening["sha256"], tiles=opening["tiles"],
                 settings=len(actual), host=inputs["host"], runner=inputs.get("runner"),
-                format=opening["format"])
+                format=opening["format"], income_sample=actual.get("income_sample"))
 
 
 def inspect_start(cli: Path, folder: Path, rules_id: str) -> dict:
@@ -177,7 +178,7 @@ def compare_controls(stock: Path, database: Path, *, immediate=True, domestic=Fa
 
 def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool,
             stock: Path | None = None, *, gold: str | None = None, domestic=False,
-            plan: dict | None = None) -> dict:
+            plan: dict | None = None, worked_yields=False) -> dict:
     immediate, domestic = practices(plan, gold, domestic)
     if not openings:
         raise ValueError("at least one private opening is required")
@@ -202,6 +203,10 @@ def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool,
         start = inspect_start(cli, folder, rules_id)
         grid = json.loads((folder / cpl_board.FILE).read_text())
         board["endowment"] = cpl_endowment.compare(folder, grid, start["opening_balances"])
+        if board["income_sample"] not in (None, "v1"):
+            raise ValueError("unsupported opening income sample")
+        if worked_yields or board["income_sample"] == "v1":
+            board["worked_yields"] = cpl_worked.compare(folder, grid, start["opening_city_yields"])
     balance = cpl_rules.check_balance(match.lab.assets(), cpl.cache() / "BetterBalancedGame")
     os.environ.update(CIVVIS_CPL_DATABASE=str(database), CIVVIS_CPL_VICTORY_DATABASE=str(database),
                       CIVVIS_CPL_CLI=str(cli), CIVVIS_CPL_OPENING=str(openings[0] / cpl_board.FILE))
@@ -233,6 +238,8 @@ def main():
     parser.add_argument("--gold-policy", choices=("monitored", "immediate"),
                         help="standalone payment rules (default immediate)")
     parser.add_argument("--domestic-amani", action="store_true", help="standalone domestic Amani practice")
+    parser.add_argument("--worked-yields", action="store_true",
+                        help="require matching turn-two yields on the actual worker tiles")
     parser.add_argument("--series", type=Path, help="derive policies and check openings against this fixture plan")
     parser.add_argument("--expect", help="original series fingerprint, required with --series")
     args = parser.parse_args()
@@ -245,7 +252,7 @@ def main():
         os.chdir(ROOT)
         stock = args.stock_database.resolve(strict=True) if args.stock_database else None
         return qualify(db, cli, openings, args.all_maps, stock, gold=args.gold_policy,
-                       domestic=args.domestic_amani, plan=plan)
+                       domestic=args.domestic_amani, plan=plan, worked_yields=args.worked_yields)
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError,
             sqlite3.Error, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
