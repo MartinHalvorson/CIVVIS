@@ -42,8 +42,16 @@ impl<'a> Earned<'a> {
     /// An absent source has no line. One neighbour can be worth a fraction,
     /// which the line shows though it pays nothing.
     #[inline]
-    pub(super) fn rows(&mut self, rows: &[AdjacencyRow], around: &Surroundings) {
+    pub(super) fn rows(
+        &mut self,
+        rows: &[AdjacencyRow],
+        around: &Surroundings,
+        exclude_river: bool,
+    ) {
         for row in rows {
+            if exclude_river && row.kind == Kinds::RIVER {
+                continue;
+            }
             let count = around.count(row.kind);
             if count > 0 {
                 let raw = row.each.times(count as f64);
@@ -283,7 +291,10 @@ impl Game {
         around: &Surroundings,
         earned: &mut Earned,
     ) {
-        earned.rows(&district.rows, around);
+        let exclude_river = payee
+            .pid()
+            .is_some_and(|pid| LeaderAdjacency::excludes_river_gold(self, pid, district.family));
+        earned.rows(&district.rows, around, exclude_river);
         let (Some(family), Some(pid)) = (district.family, payee.pid()) else {
             return;
         };
@@ -330,7 +341,7 @@ impl Game {
         if let Some(pantheon) = &player.pantheon {
             let tables = AdjacencyTables::get(&self.rules);
             if let Some(rows) = tables.pantheons.get(pantheon.as_str()) {
-                earned.rows(rows, around);
+                earned.rows(rows, around, false);
             }
         }
         let forests = around.count(Kinds::FOREST);

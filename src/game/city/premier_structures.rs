@@ -3,6 +3,8 @@
 use super::*;
 use crate::world::Tile;
 
+const TRISONG: &str = "LEADER_SUK_TRISONG_DETSEN";
+
 impl Game {
     /// Called after comparing the player's civilization. The Premier roster
     /// also requires a drafted, matching host leader. This excludes notably
@@ -27,6 +29,101 @@ impl Game {
         } else {
             self.structure_owner_eligible(pid, civ)
         }
+    }
+
+    /// BBG's "non-cavalry" requirement names five promotion classes. In
+    /// particular it excludes support units and Warrior Monks.
+    #[inline]
+    pub(in crate::game) fn hlaiw_unit(&self, unit: &Unit) -> bool {
+        self.base_ruleset == BaseRuleset::CplPractice
+            && self.players[unit.owner].civ == "Goths"
+            && self.expanded_leader_is(unit.owner, "LEADER_MER_THEODORIC")
+            && matches!(
+                self.rules.units[unit.kind].promotion_class.as_str(),
+                "melee" | "ranged" | "anti_cavalry" | "recon" | "siege"
+            )
+    }
+
+    /// The owner of the modifier is the Hlaiw on its Holy Site. Two
+    /// overlapping sites still grant one point (SubjectStackLimit = 1).
+    pub(in crate::game) fn near_hlaiw(&self, pid: usize, pos: Pos) -> bool {
+        self.cities.with_ids_for_owner(pid, |ids| {
+            ids.iter().any(|id| {
+                let city = &self.cities[id];
+                let hlaiw = crate::name!("hlaiw");
+                city.buildings.contains(&hlaiw)
+                    && !city.pillaged_buildings.contains(&hlaiw)
+                    && self
+                        .city_active_district_family_position(city, crate::name!("holy_site"))
+                        .is_some_and(|site| self.wdist(site, pos) <= 6)
+            })
+        })
+    }
+
+    #[inline]
+    pub(in crate::game) fn dzong_defense(&self, unit: &Unit) -> f64 {
+        if self.base_ruleset == BaseRuleset::CplPractice
+            && self.players[unit.owner].civ == "Tibet"
+            && self.expanded_leader_is(unit.owner, TRISONG)
+            && self
+                .map
+                .tiles
+                .get(&unit.pos)
+                .and_then(Tile::working_district)
+                == Some(crate::name!("dzong"))
+            && self.is_friendly_ground(unit.owner, unit.pos)
+        {
+            5.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Capture of Chang'an checks all three requirements in the training
+    /// city. An ordinary Holy Site cannot take the Dzong's place.
+    pub(in crate::game) fn trains_at_dzong(&self, city: &City) -> bool {
+        self.expanded_leader_is(city.owner, TRISONG)
+            && self.city_has_active_district_family(city, crate::name!("encampment"))
+            && city
+                .districts
+                .iter()
+                .any(|(&d, &p)| d == crate::name!("dzong") && self.district_is_active(city, d, p))
+            && city.buildings.iter().any(|b| {
+                !city.pillaged_buildings.contains(b)
+                    && self
+                        .rules
+                        .buildings
+                        .get_interned(*b)
+                        .is_some_and(|spec| spec.worship_belief.is_some())
+            })
+    }
+
+    /// The twelve Dharma Kings purchase modifiers test the purchasing
+    /// district's six neighbors. Mountain yields have a different radius.
+    pub(in crate::game) fn tibetan_faith_purchase(&self, city: &City, family: Name) -> bool {
+        self.expanded_leader_is(city.owner, TRISONG)
+            && matches!(
+                family.as_str(),
+                "aerodrome"
+                    | "campus"
+                    | "commercial_hub"
+                    | "diplomatic_quarter"
+                    | "encampment"
+                    | "entertainment_complex"
+                    | "harbor"
+                    | "holy_site"
+                    | "industrial_zone"
+                    | "preserve"
+                    | "theater_square"
+                    | "water_park"
+            )
+            && self
+                .city_active_district_family_position(city, family)
+                .is_some_and(|district| {
+                    self.nbrs(district)
+                        .into_iter()
+                        .any(|p| self.map.tiles[&p].terrain == crate::name!("mountain"))
+                })
     }
 
     pub(super) fn conuco_yields(&self, pid: usize, pos: Pos, tile: &Tile, yields: &mut Yields) {

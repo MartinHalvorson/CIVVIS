@@ -410,6 +410,14 @@ NOTES = {
         ("brings 2 Envoys", "brings an Envoy"),
     ],
     "civs/Japan": [
+        (
+            "A district has +1 adjacency for each district beside it, twice the usual.",
+            "Each adjacent district gives +1 adjacency. Under Tokugawa, Commercial Hubs and "
+            "Harbors get +1 for every two instead. Rivers give no Gold to Japan's Commercial "
+            "Hubs. Tokugawa's domestic Trade Routes gain +0.5 Science and +0.5 Culture per "
+            "specialty district at the destination, rising to +1 Science at Education and "
+            "+1 Culture at Humanism.",
+        ),
         ("+5 Combat Strength", "+3 Combat Strength"),
     ],
     "civs/Khmer": [
@@ -438,6 +446,11 @@ NOTES = {
         (
             "+10 Combat Strength against Free Cities and civilizations",
             "+3 Combat Strength against civilizations",
+        ),
+        (
+            "takes 20 Loyalty from the city, or 40 if its owner is in such an age.",
+            "takes 15 Loyalty from the city, or 30 if its owner is in such an age. "
+            "A city with an active Encampment gets +1 Appeal.",
         ),
     ],
     "civs/Maya": [
@@ -1114,6 +1127,82 @@ def envoy_faith_matches(tables: dict) -> bool:
             })
 
 
+def tokugawa_routes_match(tables: dict) -> bool:
+    """Only Education and Humanism are attached. Chemistry and Radio are unused."""
+    active = {
+        name for trait, name in tables["TraitModifiers"]
+        if trait == "TRAIT_LEADER_TOKUGAWA" and "DOMESTIC" in name
+    }
+    for resource, unlock, kind, argument, prefix in (
+        ("SCIENCE", "EDUCATION", "TECHNOLOGY", "TechnologyType", "TECH"),
+        ("CULTURE", "HUMANISM", "CIVIC", "CivicType", "CIVIC"),
+    ):
+        base = f"TOKUGAWA_POSITIVE_DOMESTIC_{resource}_DISTRICTS"
+        bonus = f"BBG_{base}_{unlock}"
+        requirement = (f"REQUIREMENT_PLAYER_HAS_{kind}", "0", ((argument, f"{prefix}_{unlock}"),), None)
+        for name, when in ((base, None), (bonus, (None, (requirement,)))):
+            if name not in active or ability_values.circumstances(tables, name, set()) != {
+                "type": "MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_YIELD_PER_SPECIALTY_DISTRICT_FOR_DOMESTIC",
+                "once": ("0", "0"), "for whom": when, "to what": None,
+                "arguments": [("Amount", "0.5"), ("YieldType", "YIELD_" + resource)],
+            }:
+                return False
+            active.remove(name)
+    return not active
+
+
+def japanese_gold_matches(tables: dict, path: Path) -> bool:
+    """Check the individual exceptions before the audit selects the common adjacency."""
+    japan, hojo = "TRAIT_CIVILIZATION_ADJACENT_DISTRICTS", "TRAIT_LEADER_DIVINE_WIND"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        exclusions = set(connection.execute(
+            "SELECT TraitType, YieldChangeId FROM ExcludedAdjacencies "
+            "WHERE YieldChangeId IN ('River_Gold', 'District_Gold') AND TraitType IN (?, ?, ?)",
+            (japan, hojo, "TRAIT_LEADER_TOKUGAWA"),
+        ))
+    finally:
+        connection.close()
+    if exclusions != {(japan, "River_Gold"), (hojo, "District_Gold")}:
+        return False
+    for district in ("COMMERCIAL_HUB", "HARBOR"):
+        name = "TRAIT_ADJACENT_DISTRICTS_" + district.replace("_", "") + "_ADJACENCYGOLD"
+        owners = {trait for trait, grant in tables["TraitModifiers"] if grant == name}
+        row = ability_values.circumstances(tables, name, set())
+        if owners != {hojo} or row != {
+            "type": "MODIFIER_PLAYER_CITIES_DISTRICT_ADJACENCY", "once": ("0", "0"),
+            "for whom": None, "to what": None,
+            "arguments": [("Amount", "1"), ("Description", "LOC_DISTRICT_DISTRICT_1_GOLD"),
+                          ("DistrictType", "DISTRICT_" + district), ("YieldType", "YIELD_GOLD")],
+        }:
+            return False
+    return True
+
+
+def lautaro_matches(tables: dict) -> bool:
+    """Swift Hawk takes less Loyalty in the league and adds citywide Appeal."""
+    trait = "TRAIT_LEADER_LAUTARO_ABILITY"
+    kill = "TRAIT_DIMINISH_LOYALTY_IN_ENEMY_CITY"
+    giver = "BBG_LAUTARO_ENCAMPMENT_APPEAL_GIVER"
+    appeal = "BBG_LAUTARO_ENCAMPMENT_APPEAL_MODIFIER"
+    if {name for owner, name in tables["TraitModifiers"] if owner == trait} != {kill, giver}:
+        return False
+    always = {"once": ("0", "0"), "for whom": None, "to what": None}
+    # The compiled DB uses 0 for the boolean that the source XML calls false.
+    local = tables["ModifierArguments"].get((kill, "AffectLocal"), {}).get("Value")
+    requirement = ("REQUIREMENT_CITY_HAS_DISTRICT", "0", (("DistrictType", "DISTRICT_ENCAMPMENT"),), None)
+    return local in {"0", "false"} and ability_values.circumstances(tables, kill, set()) == {
+        **always, "type": "MODIFIER_PLAYER_ADJUST_POST_COMBAT_LOYALTY",
+        "arguments": [("AdditionalGoldenAge", "-15"), ("AffectLocal", local), ("Amount", "-15")],
+    } and ability_values.circumstances(tables, giver, set()) == {
+        **always, "type": "MODIFIER_PLAYER_CITIES_ATTACH_MODIFIER",
+        "arguments": [("ModifierId", appeal)],
+    } and ability_values.circumstances(tables, appeal, set()) == {
+        **always, "type": "MODIFIER_SINGLE_CITY_ADJUST_CITY_APPEAL",
+        "to what": (None, (requirement,)), "arguments": [("Amount", "1")],
+    }
+
+
 def leader_beliefs_match(tables: dict) -> bool:
     """Check the two leader bonuses which cannot be given to every buyer or convert."""
     traits = tables["TraitModifiers"]
@@ -1199,6 +1288,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     stock = fidelity.load_cache_database(stock_path)
     modded = fidelity.load_cache_database(modded_path)
     ours, problems = Ours(), []
+    if not tokugawa_routes_match(modded.tables):
+        problems.append("Tokugawa has different domestic trade modifiers")
+    if not japanese_gold_matches(modded.tables, modded_path):
+        problems.append("Japan has different Gold adjacency")
+    if not lautaro_matches(modded.tables):
+        problems.append("Lautaro has different Loyalty or Appeal modifiers")
     if not envoy_faith_matches(modded.tables):
         problems.append("Tamar has different envoy income")
     if not leader_beliefs_match(modded.tables):

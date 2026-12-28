@@ -11251,7 +11251,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			food = isOwn and -1 or nil, production = isOwn and -1 or nil,
 			wonder_count = -1,
 			suzerain_count = suzerainCounts ~= nil and (suzerainCounts[subjectId] or 0) or -1,
-			nuclear_devices = -1, thermonuclear_devices = -1,
+			nuclear_devices = isOwn and -1 or nil, thermonuclear_devices = isOwn and -1 or nil,
 			unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,
 		};
 		local totals = try(function()
@@ -11294,19 +11294,23 @@ local function exportState(player, pid, turn, frame, eventKind)
 			end
 			stats.wonder_count = totals.wonder_count;
 		end
-		local weapons = try(function() return subject:GetWMDs(); end, nil);
-		local nuclear = try(function()
-			local definition = GameInfo.WMDs["WMD_NUCLEAR_DEVICE"];
-			return weapons ~= nil and definition ~= nil
-				and weapons:GetWeaponCount(definition.Index) or nil;
-		end, nil);
-		local thermonuclear = try(function()
-			local definition = GameInfo.WMDs["WMD_THERMONUCLEAR_DEVICE"];
-			return weapons ~= nil and definition ~= nil
-				and weapons:GetWeaponCount(definition.Index) or nil;
-		end, nil);
-		if type(nuclear) == "number" then stats.nuclear_devices = nuclear; end
-		if type(thermonuclear) == "number" then stats.thermonuclear_devices = thermonuclear; end
+		-- TopPanel.OnWMDUpdate and CityBanner.UpdateWMDBanner show the
+		-- owner's inventory. Never query another player's stockpile.
+		if isOwn then
+			local weapons = try(function() return subject:GetWMDs(); end, nil);
+			local nuclear = try(function()
+				local definition = GameInfo.WMDs["WMD_NUCLEAR_DEVICE"];
+				return weapons ~= nil and definition ~= nil
+					and weapons:GetWeaponCount(definition.Index) or nil;
+			end, nil);
+			local thermonuclear = try(function()
+				local definition = GameInfo.WMDs["WMD_THERMONUCLEAR_DEVICE"];
+				return weapons ~= nil and definition ~= nil
+					and weapons:GetWeaponCount(definition.Index) or nil;
+			end, nil);
+			if type(nuclear) == "number" then stats.nuclear_devices = nuclear; end
+			if type(thermonuclear) == "number" then stats.thermonuclear_devices = thermonuclear; end
+		end
 		-- Total and military unit counts are exported only for the local seat.
 		-- Walking a rival's whole `GetUnits():Members()` roster would disclose
 		-- hidden unit counts through fog; rival combat strength already crosses
@@ -35751,22 +35755,39 @@ CivvisBoard.spreaderEscape = function(pid, turn, rows, row, unit, threats, threa
 			end
 		end
 		if not ship or not CivvisBoard.reachesThisTurn(unit, x, y) or CivvisBoard.ownCityShelters(pid, x, y) then return; end
-		for _, other in ipairs(rows) do
-			if other ~= row and other.kind == "unit" then
-				if tonumber(other.subject) == id then return; end
-				if other.verb == "MOVE_TO" and tonumber(other.x) == x and tonumber(other.y) == y then return; end
+		-- Turn 186: two fleeing Apostles and an ordinary walk all
+		-- picked (36,18) while it was still empty. The rows include both
+		-- earlier retreats and later planned moves. Only a religious
+		-- unit competes for this slot, so a Trader or soldier can stay.
+		local religious, taken = {}, {};
+		for _, guard in Players[pid]:GetUnits():Members() do
+			local peer = guard:GetID();
+			if peer ~= id then
+				if CivvisBoard.isCombatEscort(guard) then
+					if (guard:GetX() == fromX and guard:GetY() == fromY)
+							or (guard:GetX() == x and guard:GetY() == y) then return; end
+				elseif CivvisQueue.moveSlot(GameInfo.Units[guard:GetUnitType()]) == "religious" then
+					religious[peer] = true;
+					taken[guard:GetX() .. "," .. guard:GetY()] = true;
+				end
 			end
 		end
-		for _, guard in Players[pid]:GetUnits():Members() do
-			if guard:GetID() ~= id and CivvisBoard.isCombatEscort(guard)
-					and ((guard:GetX() == fromX and guard:GetY() == fromY)
-						or (guard:GetX() == x and guard:GetY() == y)) then return; end
+		for _, other in ipairs(rows) do
+			if other ~= row and other.kind == "unit" then
+				local peer = tonumber(other.subject);
+				if peer == id then return; end
+				if other.verb == "MOVE_TO" then
+					local tx, ty = tonumber(other.x), tonumber(other.y);
+					if tx == x and ty == y then return; end
+					if religious[peer] and tx and ty then taken[tx .. "," .. ty] = true; end
+				end
+			end
 		end
 		-- The host can list a tile beyond sight before a clear landing.
 		-- Discard it before ranking, so it cannot crowd out the shore.
 		local hostile = CivvisBoard.hostilePlots(pid);
 		local function landing(lx, ly)
-			return sight:IsVisible(lx, ly) == true
+			return not taken[lx .. "," .. ly] and sight:IsVisible(lx, ly) == true
 				and CivvisBoard.closedToShips(lx, ly)
 				and not hostile[lx .. "," .. ly] and CivvisBoard.hostileAdjacent(hostile, lx, ly) == 0;
 		end
