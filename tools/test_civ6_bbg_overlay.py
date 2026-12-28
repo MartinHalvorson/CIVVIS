@@ -26,6 +26,17 @@ MANIFEST = """<?xml version="1.0"?>
 
 
 class TheModsOwnSteps(unittest.TestCase):
+    def test_named_adjacencies_reach_the_actual_feature_or_improvement(self):
+        ours = overlay.Ours()
+        for host, key in [("FEATURE_RORAIMA", "mount_roraima"), ("FEATURE_EVEREST", "mount_everest"),
+                          ("FEATURE_OASIS", "oasis"), ("IMPROVEMENT_PYRAMID", "nubian_pyramid")]:
+            column = "AdjacentFeature" if host.startswith("FEATURE") else "AdjacentImprovement"
+            source = overlay.fidelity.adjacency_source({column: host})
+            self.assertEqual(source, key)
+            self.assertTrue(ours.write("Adjacency", "campus", f"{source}_science", 1))
+            self.assertEqual(ours.file("districts")["campus"]["adjacency"][key], {"science": 1})
+        self.assertTrue(ours.write("Adjacency", "campus", "matterhorn_science", 1))
+
     def test_run_in_load_order_without_the_optional_ones(self):
         with tempfile.TemporaryDirectory() as folder:
             mod = Path(folder)
@@ -597,7 +608,7 @@ class WrittenOurWay(unittest.TestCase):
 
     def test_what_the_engine_cannot_say_is_refused(self):
         ours = overlay.Ours()
-        self.assertFalse(ours.write("Adjacency", "campus", "matterhorn_science", 1))
+        self.assertFalse(ours.write("Adjacency", "campus", "unknown_feature_science", 1))
         self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?unknown"))
         self.assertFalse(ours.models("Units", "unit_not_in_the_catalogue"))
         self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))

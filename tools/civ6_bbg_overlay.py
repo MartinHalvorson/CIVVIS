@@ -67,7 +67,6 @@ OPTIONAL_CRITERIA = frozenset(
 
 # A change CIVVIS has no field for, by table, entry and field (None is any).
 UNKNOWN_BOOST = "the engine has no such trigger"
-NO_NEIGHBOUR = "a district does not count this neighbour"
 DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
 NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
     # The Standard Rules generator also uses these exclusions. Its separate
@@ -907,7 +906,8 @@ class Ours:
     def _adjacency(self, name: str, field: str, value) -> bool:
         entry = self.file("districts")[name]
         source, _, yield_name = field.rpartition("_")
-        if source not in ADJACENCY_KINDS and source not in self.file("districts"):
+        if (source not in ADJACENCY_KINDS and source not in self.file("districts")
+                and not self.file("features").get(source, {}).get("natural_wonder")):
             return False
         sources = entry.setdefault("adjacency", {})
         kept = {**sources.get(source, {}), yield_name: value or 0}
@@ -1038,22 +1038,13 @@ FILES = {
     "Promotions": "promotions",
 }
 
-# What a district can be next to, besides another district
+# What a district can be next to, besides another district or named Natural Wonder
 # (``Kinds::of_key``).
 ADJACENCY_KINDS = frozenset(
     """self river mountain forest rainforest natural_wonder reef
     great_barrier_reef geothermal_fissure pamukkale district city_center wonder
     coast_resource strategic_resource luxury_resource resource mine quarry
-    lumber_mill plantation farm""".split()
-)
-
-
-# Neighbours the mod's rules name and the engine has no count for: the Nubian
-# Pyramid, an oasis, and single Natural Wonders.
-UNCOUNTED_NEIGHBOURS = frozenset(
-    """nubian_pyramid oasis eyjafjallajokull kilimanjaro matterhorn
-    mount_everest roraima torres_del_paine vesuvius yosemite
-    zhangye_danxia""".split()
+    lumber_mill plantation farm nubian_pyramid oasis""".split()
 )
 
 # Tables whose rows are fields of a technology or civic: one that appears or
@@ -1106,8 +1097,6 @@ def rewrite_notes(ours: Ours, changed: set[str]) -> list[str]:
 
 
 def reason(table: str, entry: str, field: str) -> str | None:
-    if table == "Adjacency" and field.rpartition("_")[0] in UNCOUNTED_NEIGHBOURS:
-        return NO_NEIGHBOUR
     for key in ((table, entry, field), (table, entry, None), (table, None, None)):
         if key in NOT_CARRIED:
             return NOT_CARRIED[key]
