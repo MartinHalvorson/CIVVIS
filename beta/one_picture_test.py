@@ -150,6 +150,25 @@ class OnePictureTest(unittest.TestCase):
           console.log(JSON.stringify([sel.id, unitOrders.size, did.filter(d => d.startsWith("map"))]));""")
         self.assertEqual(out, [1, 0, ["map:1:plain:4"]])
 
+    def test_a_reload_gives_back_the_orders_of_the_turn_it_left(self):
+        out = run("""const kept = new Map();
+          globalThis.localStorage = {getItem: key => kept.get(key) ?? null, setItem: (key, text) => { kept.set(key, text); }};
+          const units = () => [unit(1, 0), unit(2, 8), unit(3, 9)];
+          const reload = (seed, turn) => { keepUnitOrders(); state = null; sel = null; unitOrders.clear(); did.length = 0;
+            render(world(units(), {seed, turn})); return [sel.id, [...unitOrders].map(([id, held]) => id + held.order)]; };
+          state = world(units()); sel = null;
+          unitOrders.set(1, {order: "sleep", hp: 100, turn: 3}); unitOrders.set(2, {order: "skip", turn: 5});
+          const fresh = reload(2, 1), back = reload(1, 5), picture = did.filter(d => d.startsWith("map"));
+          const earlier = reload(1, 4);
+          keepUnitOrders(); const none = reload(1, 5);
+          console.log(JSON.stringify([fresh, back, picture, earlier, none]));""")
+        fresh, back, picture, earlier, none = out
+        self.assertEqual(fresh, [1, []])                        # the world a reload opens on
+        self.assertEqual(back, [3, ["1sleep", "2skip"]])        # the game continued: only 3 waits
+        self.assertEqual(picture, ["map:3:plain:9"])            # and that in one picture
+        self.assertEqual(earlier, [1, []])                      # an earlier turn of it takes none
+        self.assertEqual(none, [1, []])                         # nor do orders come back once dropped
+
     def test_a_finished_game_a_watched_one_and_a_seat_on_loan_choose_nobody(self):
         out = run(f"""const over = await play(world([unit(1, 0), unit(2, 9)]), world([unit(1, 1, {{moves_left: 0}}), unit(2, 9)], {{winner: 0}}), {self.MOVE});
           sel = null; loopTurn = 1; SPEC = true; did.length = 0; const watched = handTurnOn(false); SPEC = false;

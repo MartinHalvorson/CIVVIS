@@ -1,4 +1,4 @@
-"""Compile repeated Lua bodies once, with a closure for each set of constants."""
+"""Share branch tables and compile repeated Lua bodies once per template."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -14,6 +14,29 @@ _NUMBER = re.compile(r"\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b")
 # The emitter never uses K followed by a digit. Skip strings and comments
 # altogether. In particular, no part of a data segment is program text.
 _UNSAFE = re.compile(r"""["'#]|--|\[\[|\bK\d+\b""")
+_JUMP = re.compile(r"J\[\d+\]\[\d+\]")
+
+
+def share_jumps(chunks: Iterable[str], tables: dict[str, str]) -> Iterable[str]:
+    """Give identical branch tables one slot across all the generated functions."""
+    # Each function declares its private keys before its code. Keep the first
+    # declaration of each row at that point, even across page boundaries.
+    slots = {}
+    for code in chunks:
+        if code.startswith("J["):
+            key, row = code.split("=", 1)
+            if not _JUMP.fullmatch(key):
+                # Discard the outer table. An inner row can also be empty.
+                assert row == "{}\n"
+                continue
+            if row not in tables:
+                tables[row] = f"J[{len(tables) + 1}]"
+                yield f"{tables[row]}={row}"
+            slots[key] = tables[row]
+        elif slots and "J[" in code:
+            yield _JUMP.sub(lambda match: slots[match[0]], code)
+        else:
+            yield code
 
 
 def _share(parts: list[str], group: list[int], limit: int) -> None:

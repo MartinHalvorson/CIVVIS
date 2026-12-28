@@ -84,7 +84,8 @@ function fdDifficultyNote(id) {
   const sci = rules.ai_yield_pct?.science || 0;
   const combat = rules.ai_combat_strength || 0;
   const head = Object.values(rules.ai_bonus_units || {}).reduce((sum, n) => sum + n, 0);
-  if (edge > 0) return `Forgiving. Your units fight at +${edge} strength.`;
+  // The level is what the rules hand each side; how well a rival plays is who it is.
+  if (edge > 0) return `Your units fight at +${edge} strength. The rivals get no help, and play as well as at any other level.`;
   if (!prod && !sci && !combat && !head) return "An even match: nobody gets a head start.";
   const parts = [];
   if (prod) parts.push(`+${prod}% production & gold`);
@@ -92,6 +93,18 @@ function fdDifficultyNote(id) {
   if (combat) parts.push(`+${combat} combat strength`);
   if (head) parts.push(`${head} extra starting unit${head === 1 ? "" : "s"}`);
   return `Rivals get ${parts.join(", ")}.`;
+}
+// A rival of ours plays its best at Settler too, and one of them wins by turn 150 or
+// so. The agent made for a first game was in Advanced setup, where nobody starting
+// one looks.
+const FD_FIRST_RIVALS = "wheels";
+function fdRivalsNote(name, difficulty) {
+  const roster = Array.isArray(RULES?.strategies) ? RULES.strategies : [];
+  const row = roster.find(entry => entry.name === name), first = roster.find(entry => entry.name === FD_FIRST_RIVALS);
+  if (row) return FD_ESCAPE(row.blurb || "");
+  const hard = (RULES?.difficulties?.[difficulty]?.order ?? 0) > (RULES?.difficulties?.prince?.order ?? 3);
+  return "Each rival goes for a victory of its own and plays as well as it can." + (first && !hard
+    ? `<div>For a first game, pick <button type="button" class="fd-link" id="fd-first-rivals">${FD_ESCAPE(first.username || first.name)}</button></div>` : "");
 }
 function fdSelectOptions(id) {
   return [...(fdElement(id)?.options || [])]
@@ -160,6 +173,7 @@ function fdRenderDossier() {
     (ability.name ? `<p class="fd-ability"><b>${FD_ESCAPE(ability.name)}</b> ${FD_ESCAPE(ability.text)}</p>`
       : (ability.text ? `<p class="fd-ability">${FD_ESCAPE(ability.text)}</p>` : "")) + `</div>`;
 }
+const FD_MIRRORS = [["fd-rivals", "rivalstrategy"], ["fd-map", "maptype"], ["fd-size", "np"], ["fd-speed", "gamespeed"]];
 function fdRenderOptions() {
   const difficulty = fdElement("fd-difficulty");
   if (difficulty) {
@@ -171,11 +185,12 @@ function fdRenderOptions() {
     const chosen = options.find(option => option.selected);
     fdElement("fd-difficulty-note").textContent = chosen ? fdDifficultyNote(chosen.value) : "";
   }
-  for (const [mirror, source] of [["fd-map", "maptype"], ["fd-size", "np"], ["fd-speed", "gamespeed"]]) {
+  for (const [mirror, source] of FD_MIRRORS) {
     const select = fdElement(mirror);
     if (!select) continue;
     select.innerHTML = fdMirrorMarkup(source);
   }
+  fdElement("fd-rivals-note").innerHTML = fdRivalsNote(fdElement("rivalstrategy").value, fdElement("difficulty").value);
 }
 function fdRenderCreate() {
   // The engine can still be arriving: the page paints before the module loads,
@@ -336,7 +351,13 @@ function fdWire() {
     fdSet("difficulty", step.dataset.value);
     fdRenderOptions();
   });
-  for (const [mirror, source] of [["fd-map", "maptype"], ["fd-size", "np"], ["fd-speed", "gamespeed"]])
+  fdElement("fd-rivals-note").addEventListener("click", event => {
+    if (event.target.id !== "fd-first-rivals") return;
+    fdSet("rivalstrategy", FD_FIRST_RIVALS);
+    fdRenderOptions();
+    fdElement("fd-rivals").focus();
+  });
+  for (const [mirror, source] of FD_MIRRORS)
     fdElement(mirror).addEventListener("change", event => {
       fdSet(source, event.target.value);
       fdRenderOptions();

@@ -48,6 +48,9 @@ pub struct EmergencyMarks {
     /// there: it would claim a city and scores the host does not name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) host_strength: BTreeMap<usize, i64>,
+    /// On a live board, its cities the host's running war Emergencies are about.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) host_cities: BTreeSet<Pos>,
     /// Loyalty pressure each Citizen of its cities lost to failed Nuclear
     /// Emergencies.
     #[serde(default, skip_serializing_if = "is_unset_loss")]
@@ -329,6 +332,7 @@ impl Game {
     /// when its faith is another one (`0x32db3c`), whatever moved it: a Missionary, a
     /// fight between Apostles, a neighbor's cities.
     pub(super) fn cities_turned(&mut self, before: &[(u32, Option<String>)]) {
+        self.wake_beliefs();
         self.award_conversion_era_score(before);
         self.answer_for_turned_holy_cities(before);
     }
