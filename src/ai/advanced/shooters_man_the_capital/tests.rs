@@ -773,3 +773,89 @@ fn an_exposed_capital_keeps_the_whole_watch() {
         .hp -= 1;
     assert_eq!(post(&damaged), None);
 }
+
+#[test]
+fn distant_enemy_garrison_engine_does_not_recall_active_siege_shooters() {
+    // 1. An enemy Catapult defending its own city 7 tiles from our capital
+    // does not trigger a capital recall for planning seats, while frozen
+    // rivals retain legacy behavior.
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let enemy_city_pos = east(home, &g, 7);
+    g.found_city_for(1, enemy_city_pos, None);
+    spawn(&mut g, "catapult", 1, enemy_city_pos);
+    let ai = gene_on();
+    assert_eq!(
+        ai.shooters_man_reading(&g, 0),
+        None,
+        "enemy engine garrisoned in its own city 7 tiles out is defending that city"
+    );
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.shooters_man_reading(&g, 0).is_some(),
+        "frozen rival chair preserves legacy garrison-engine reading"
+    );
+
+    // 2. A lone enemy Catapult in open ground 7 tiles from an undamaged
+    // capital calls non-siege home shooters without yanking an active siege
+    // member off its assault, until the engine closes within 5 tiles.
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let enemy_city_pos = east(home, &g, 11);
+    let enemy_city = g.found_city_for(1, enemy_city_pos, None);
+    let distant_gun = spawn_east(&mut g, "catapult", 1, home, 7);
+    let home_archer = spawn_west(&mut g, "archer", 0, home, 2);
+    let siege_archer = spawn_east(&mut g, "crossbowman", 0, home, 8);
+    let mut ai = gene_on();
+    ai.retarget(VictoryTarget::Domination);
+    ai.enable_siege_train();
+    ai.force_groups.push(ForceGroup {
+        id: 1,
+        domain: ForceDomain::Land,
+        units: vec![siege_archer],
+        anchor: g.units[&siege_archer].pos,
+        objective: g.cities[&enemy_city].pos,
+        focus_target: None,
+        posture: ForcePosture::Engage,
+        readiness: 1.0,
+        local_strength_ratio: 2.0,
+    });
+    ai.sieges.insert(
+        enemy_city,
+        super::super::siege_train::Siege {
+            stage: super::super::siege_train::SiegeStage::Invest,
+            entered: g.turn,
+            assessed: g.turn,
+            taker: None,
+            posts: BTreeMap::new(),
+            short_since: None,
+        },
+    );
+    assert!(ai.active_siege_member(&g, 0, siege_archer));
+
+    let reading = ai
+        .shooters_man_reading(&g, 0)
+        .expect("open-field engine 7 tiles out is still watched");
+    let called = ai.shooters_man_called(&g, 0, &reading);
+    assert!(
+        called.contains(&home_archer),
+        "free home shooter still answers"
+    );
+    assert!(
+        !called.contains(&siege_archer),
+        "distant unsupported gun 7 tiles out must not yank active siege shooter off its siege"
+    );
+
+    // Once the engine closes to 5 tiles, the active siege shooter IS recalled.
+    g.relocate(distant_gun, east(home, &g, 5));
+    let reading = ai
+        .shooters_man_reading(&g, 0)
+        .expect("closing engine 5 tiles out is watched");
+    let called = ai.shooters_man_called(&g, 0, &reading);
+    assert!(
+        called.contains(&siege_archer),
+        "closing engine within 5 tiles must recall active siege shooter"
+    );
+    let _ = enemy_city;
+}
