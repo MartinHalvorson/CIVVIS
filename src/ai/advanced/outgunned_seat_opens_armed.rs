@@ -51,6 +51,11 @@ use crate::think;
 /// opening. Deity gives 4, Immortal 3; the rule was measured at Deity alone.
 pub(crate) const OUTGUNNED_BY: f64 = 4.0;
 
+/// Under No Barbarians (`g.barb_pid.is_none()`), zero barbarian alarms trigger
+/// early ranged units, so Immortal (`+3` difficulty Combat Strength) also needs
+/// the opening Archer screen to avoid sitting on a single Warrior at turn 40.
+pub(crate) const OUTGUNNED_NO_BARBS_BY: f64 = 3.0;
+
 /// Land shooters the opening holds.
 pub(crate) const OPENING_ARCHERS: usize = 4;
 
@@ -63,9 +68,10 @@ pub(crate) const ARCHER_MAX_BUILD_STANDARD: u32 = 15;
 
 impl AdvancedAi {
     /// Whether the gene is on and a living major rival fights with at least
-    /// [`OUTGUNNED_BY`] more strength from the difficulty than we do. What a test
-    /// table adds for a rival's mod does not count: live, the difficulty is all we read.
-    fn outgunned_by_the_difficulty(&self, g: &Game, pid: usize) -> bool {
+    /// `threshold` more Combat Strength from the difficulty than we do. What a
+    /// test table adds for a rival's mod does not count: live, the difficulty
+    /// is all we read.
+    fn outgunned_by_at_least(&self, g: &Game, pid: usize, threshold: f64) -> bool {
         self.outgunned_seat_opens_armed && {
             let added = g.difficulty_spec().ai_strength_not_the_rungs;
             let ours = g.handicap_combat_strength(pid) + added;
@@ -73,13 +79,49 @@ impl AdvancedAi {
                 rival.id != pid
                     && rival.alive
                     && rival.is_major()
-                    && g.handicap_combat_strength(rival.id) - ours >= OUTGUNNED_BY
+                    && g.handicap_combat_strength(rival.id) - ours >= threshold
             })
         }
     }
 
+    /// Whether the gene is on and a living major rival fights with at least
+    /// [`OUTGUNNED_BY`] more strength from the difficulty than we do.
+    fn outgunned_by_the_difficulty(&self, g: &Game, pid: usize) -> bool {
+        self.outgunned_by_at_least(g, pid, OUTGUNNED_BY)
+    }
+
+    /// Whether the opening Archer screen should arm: at Deity (`>= 4` CS) as
+    /// before, or at Immortal+ (`>= 3` CS) when Barbarians are disabled and we
+    /// have already met a non-friendly major rival holding at least twice our
+    /// public military power (so peaceful No-Barbarians openings do not sit on
+    /// a single Warrior while a stronger Immortal neighbor marches in).
+    fn outgunned_for_opening_archers(&self, g: &Game, pid: usize) -> bool {
+        if self.outgunned_by_the_difficulty(g, pid) {
+            return true;
+        }
+        if !self.plays_planning_rules()
+            || g.barb_pid.is_some()
+            || !self.outgunned_by_at_least(g, pid, OUTGUNNED_NO_BARBS_BY)
+        {
+            return false;
+        }
+        let ours = g.military_power(pid).max(1.0);
+        g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && rival.is_major()
+                && g.has_met(pid, rival.id)
+                && !g.are_friends(pid, rival.id)
+                && !g.are_allied(pid, rival.id)
+                && g.military_power(rival.id) >= 2.0 * ours
+        })
+    }
+
     /// The government `strategic_government` should pursue given `choice`:
-    /// Oligarchy in place of a Classical Republic we do not run yet.
+    /// Oligarchy in place of a Classical Republic we do not run yet, provided
+    /// Oligarchy actually grants flat melee Combat Strength under the active
+    /// ruleset (in BBG 7.5.1, `melee_combat_strength` is removed and replaced
+    /// with `+1` per promotion, so Classical Republic keeps its place).
     pub(super) fn armed_government_choice(
         &self,
         g: &Game,
@@ -93,9 +135,13 @@ impl AdvancedAi {
             return choice;
         }
         let unlocked = g.rules.governments.get("oligarchy").is_some_and(|spec| {
-            spec.civic
-                .as_ref()
-                .is_none_or(|civic| g.players[pid].civics.contains(civic))
+            let grants_flat_melee =
+                !self.plays_planning_rules() || spec.effects.melee_combat_strength > 0.0;
+            grants_flat_melee
+                && spec
+                    .civic
+                    .as_ref()
+                    .is_none_or(|civic| g.players[pid].civics.contains(civic))
         });
         if !unlocked {
             return choice;
@@ -201,7 +247,7 @@ impl AdvancedAi {
     pub(super) fn claim_opening_archer(&self, g: &mut Game, pid: usize) {
         let window = g.standard_duration(ARCHERS_FROM_STANDARD)
             ..=g.standard_duration(ARCHERS_UNTIL_STANDARD);
-        if !window.contains(&g.turn) || !self.outgunned_by_the_difficulty(g, pid) {
+        if !window.contains(&g.turn) || !self.outgunned_for_opening_archers(g, pid) {
             return;
         }
         let archer = crate::name!("archer");
@@ -265,3 +311,118 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod no_barbarians_and_bbg_tests {
+    use super::*;
+    use crate::game::{Game, GameOptions};
+    use crate::setup::BaseRuleset;
+
+    fn founded_game(difficulty: &str, barbarians: bool, base_ruleset: BaseRuleset) -> Game {
+        let mut options = GameOptions::new(2, 24, 16, 41_046, 250, 0);
+        options.difficulty = difficulty.to_string();
+        options.barbarians = barbarians;
+        options.base_ruleset = base_ruleset;
+        options.speed = "online".to_string();
+        let mut g = Game::new_with(options);
+        g.human_seats.insert(0);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        for unit in g.player_unit_ids(0) {
+            g.remove_unit(unit);
+        }
+        g.players[0].government = Some("chiefdom".to_string());
+        g.players[0].techs.insert(crate::name!("archery"));
+        g.players[0].civics.insert(crate::name!("code_of_laws"));
+        g.players[0]
+            .civics
+            .insert(crate::name!("political_philosophy"));
+        g.turn = 30;
+        g
+    }
+
+    fn meet_stronger_rival(g: &mut Game) {
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        let rival_pos = g
+            .player_unit_ids(1)
+            .into_iter()
+            .next()
+            .map(|uid| g.units[&uid].pos)
+            .unwrap();
+        for pos in g.nbrs(rival_pos).into_iter().take(4) {
+            if !g.rules.is_water(&g.map.tiles[&pos]) {
+                g.spawn_test_unit("swordsman", 1, pos);
+            }
+        }
+    }
+
+    #[test]
+    fn immortal_no_barbarians_arms_opening_archers_against_met_stronger_rival() {
+        let mut ai = AdvancedAi::new();
+        ai.victory_planning = true;
+        ai.enable_outgunned_seat_opens_armed();
+
+        let mut with_barbs = founded_game("immortal", true, BaseRuleset::Bbg);
+        meet_stronger_rival(&mut with_barbs);
+        ai.claim_opening_archer(&mut with_barbs, 0);
+        let city = with_barbs.player_city_ids(0)[0];
+        assert_ne!(
+            with_barbs.cities[&city].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "with Barbarians enabled, Immortal stays on its stock gate"
+        );
+
+        let mut unmet_no_barbs = founded_game("immortal", false, BaseRuleset::Bbg);
+        ai.claim_opening_archer(&mut unmet_no_barbs, 0);
+        let city = unmet_no_barbs.player_city_ids(0)[0];
+        assert_ne!(
+            unmet_no_barbs.cities[&city].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "without meeting a stronger rival, Immortal No-Barbarians keeps its opening queue"
+        );
+
+        let mut no_barbs = founded_game("immortal", false, BaseRuleset::Bbg);
+        meet_stronger_rival(&mut no_barbs);
+        ai.claim_opening_archer(&mut no_barbs, 0);
+        let city = no_barbs.player_city_ids(0)[0];
+        assert_eq!(
+            no_barbs.cities[&city].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "with Barbarians disabled and a met 2x Immortal rival, arm the opening Archer screen"
+        );
+    }
+
+    #[test]
+    fn bbg_oligarchy_without_flat_melee_cs_does_not_replace_classical_republic() {
+        let mut ai = AdvancedAi::new();
+        ai.victory_planning = true;
+        ai.enable_outgunned_seat_opens_armed();
+
+        let stock_deity = founded_game("deity", true, BaseRuleset::Civ6);
+        assert_eq!(
+            ai.armed_government_choice(&stock_deity, 0, Some("classical_republic".to_string()))
+                .as_deref(),
+            Some("oligarchy"),
+            "stock Deity Oligarchy still overrides Classical Republic (+4 melee CS)"
+        );
+
+        let bbg_deity = founded_game("deity", false, BaseRuleset::Bbg);
+        assert_eq!(
+            ai.armed_government_choice(&bbg_deity, 0, Some("classical_republic".to_string()))
+                .as_deref(),
+            Some("classical_republic"),
+            "BBG Oligarchy lacks flat melee CS and must not displace Classical Republic"
+        );
+    }
+}
