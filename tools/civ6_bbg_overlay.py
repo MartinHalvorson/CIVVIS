@@ -1289,6 +1289,32 @@ def monks_purchase_matches(tables: dict) -> bool:
     }
 
 
+def district_economy_matches(tables: dict, catalogue: dict) -> bool:
+    """Compare the discounts on the actual district types, including their exceptions."""
+    rows = tables["Districts"]
+    expanded = {"DISTRICT_SUK_DZONG": "dzong", "DISTRICT_LIME_TEO_TOLLAN": "pochteca_enclave",
+                "DISTRICT_CVS_TAINO_UI": "taino_batey"}
+    discounts = {
+        expanded.get(name, fidelity.slug(name, "DISTRICT_")): fidelity.number(row["CostProgressionParam1"])
+        for (name,), row in rows.items()
+        if row["CostProgressionModel"] == "COST_PROGRESSION_NUM_UNDER_AVG_PLUS_TECH"
+    }
+    expected = {name: 35 for name, spec in catalogue.items() if spec.get("specialty", True)}
+    expected.update(government_plaza=20, diplomatic_quarter=20, thanh=35)
+    if "pochteca_enclave" in catalogue:
+        expected["pochteca_enclave"] = 25
+    checks = (
+        ("PRESERVE", "CityStrengthModifier", "2"),
+        ("OBSERVATORY", "Housing", "1"),
+        ("BATH", "Entertainment", "0"),
+        ("ENTERTAINMENT_COMPLEX", "Entertainment", "2"),
+        ("CANAL", "PrereqTech", "TECH_BUTTRESS"),
+    )
+    return discounts == expected and all(
+        rows.get(("DISTRICT_" + kind,), {}).get(field) == value for kind, field, value in checks
+    )
+
+
 def mana_matches(tables: dict) -> bool:
     """The league land opening, plus the plot rules shared by both BBG profiles."""
     attached = tables["TraitModifiers"]
@@ -2152,6 +2178,15 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
+    districts = ours.file("districts")
+    if district_economy_matches(modded.tables, districts):
+        districts["observatory"]["housing"] = 1
+        districts["entertainment_complex"]["amenity"] = 2
+        del districts["bath"]["amenity"]
+        districts["canal"]["tech"] = "buttress"
+        written["District housing, amenities and technology"] = 4
+    else:
+        problems.append("District discounts, Preserve defense, housing, amenities or Canal unlock differ")
     if plantation_and_railroad_match(modded.tables, modded_path):
         ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
         ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1
