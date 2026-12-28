@@ -54,7 +54,14 @@ same conquest. The reviewer counts signals separately from captures and
 uses the identity log to distinguish captures and other transfers.
 
 `Governors.csv` shows assignments. A governor can go straight to a new
-city without a separate departure row. Amani's five-turn restriction
+city without a separate departure row. Two leaders can play the same
+civilization. The host pairs each assignment with a player number, includes
+that number in suzerainty changes and records Amani's city, establishment
+and influence at each turn boundary. The reviewer checks those players
+against the draft. Missing callbacks, unmatched records and older games
+with ambiguous Amani or Victor assignments need review.
+
+Amani's five-turn restriction
 depends on the player losing suzerainty as a consequence of a voluntary
 move. The observer records within-turn changes from governor and influence
 events as well as turn-start readings. A loss or insufficient evidence
