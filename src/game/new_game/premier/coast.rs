@@ -109,7 +109,7 @@ fn alternative(game: &Game, sites: &[Pos], seat: usize) -> Option<Pos> {
 /// A river divides two land plots. Exactly one end must reach water.
 /// Try the six banks in BBM order, beginning with the southwest bank.
 /// A missing neighbor, an island or a spit can still require a remap.
-fn river_bank(game: &Game, site: Pos) -> Option<Pos> {
+pub(super) fn river_bank(game: &Game, site: Pos) -> Option<Pos> {
     let map = &game.map;
     let index = map.tiles.index_of(site)?;
     if game.rules.is_water(&map.tiles[&site])
