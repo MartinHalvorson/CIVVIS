@@ -740,7 +740,7 @@ pub(crate) use movement::MovementTables;
 mod new_game;
 /// Pathfinding: unit routes, route steps, movement relaxation, reach and
 /// flow fields. See `game/pathfinding.rs`.
-pub(crate) mod pathfinding;
+pub mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
@@ -1595,6 +1595,23 @@ fn wolin_great_person_class(spec: &crate::rules::UnitSpec) -> Option<&'static st
 fn pair(a: usize, b: usize) -> (usize, usize) {
     (a.min(b), a.max(b))
 }
+
+/// The turn of `Game::gift_far_city`. Experiment only.
+pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Turn on which the measured seat is shown the whole map. Experiment only.
+pub static MAP_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Experiment only: this much Diplomatic Favor for each measured seat on this turn.
+pub static FAVOR_GIFT: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+/// Experiment only: the turn on which the measured seat meets everybody, with no map.
+pub static CONTACT_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Experiment only: what each tile of the walk takes from an explorer's goal, in quarters of a tile uncovered.
+pub static SCOUT_WALK: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+/// Experiment only: how many land scouts the measured seat wants up to turn 25, before the second city or after it.
+pub static FIRST_EYES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+/// The gift stands on charted ground of our own land within 10 tiles of our cities.
+pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+/// Experiment only: from this turn, one free city for a measured seat that is down to this many cities.
+pub static RESERVE_CITY: std::sync::OnceLock<(u32, usize)> = std::sync::OnceLock::new();
 
 /// The largest number below one half. Added before the fraction is cut off, it
 /// rounds as [`f64::round`] does; a half itself would take 0.49999999999999994 to 1.
@@ -12931,6 +12948,207 @@ impl Game {
     /// (`Game::handicap_exempt`). Read by every handicap the rung applies to
     /// a major, so one set covers yields, strength, XP, start units, era
     /// boosts and the below-Prince human bonuses alike.
+    /// Experiment only (`gene_screen --gift-far-city T`): on turn T a measured
+    /// seat gets one free city, as far from every rival major as free ground
+    /// within 25 tiles of its own cities goes.
+    /// Experiment only (`CROSSING=1`): what an overseas colony of this seat could reach now.
+    fn note_crossings(&mut self, pid: usize) {
+        if crate::ai::FAR_REFUGE.get().is_none() || !self.is_handicap_exempt(pid) || !self.players[pid].alive {
+            return;
+        }
+        let ours: Vec<(Pos, usize)> = self.player_city_ids(pid).iter().map(|c| (self.cities[c].pos, self.cities[c].original_owner)).collect();
+        let least = |from: &[Pos], at: Pos| from.iter().map(|&p| self.wdist(p, at)).min().unwrap_or(99);
+        let majors: Vec<Pos> = self.cities.values().filter(|c| c.owner != pid && !self.players[c.owner].is_minor).map(|c| c.pos).collect();
+        // The real board, not the seat's: free ground 10 tiles from every rival city and 11 from ours.
+        let settlers: Vec<(u32, Pos)> = self.units.values().filter(|u| u.owner == pid && u.kind == "settler").map(|u| (u.id, u.pos)).collect();
+        if self.turn % 5 == 0 && self.turn >= 60 && self.planning_role == PlanningRole::Off && !ours.is_empty() && std::env::var_os("REFUGE").is_some() {
+            let homes: Vec<Pos> = ours.iter().map(|(at, _)| *at).collect();
+            let ground: Vec<Pos> = self.map.tiles.iter().filter(|(at, tile)| {
+                tile.owner_city.is_none() && self.terrain_allows_founding(tile) && least(&homes, **at) >= 11 && least(&majors, **at) >= 10 && !self.within_city_range(**at)
+            }).map(|(at, _)| *at).collect();
+            let charted: Vec<Pos> = ground.iter().copied().filter(|at| self.players[pid].explored.contains(at)).collect();
+            let near = |from: Pos, of: &[Pos]| of.iter().map(|at| (self.wdist(from, *at), *at)).min();
+            let each: Vec<String> = settlers.iter().map(|(id, at)| format!("{id} {at:?} any {:?} charted {:?}", near(*at, &ground), near(*at, &charted))).collect();
+            let home = homes.iter().filter_map(|at| near(*at, &ground)).min();
+            eprintln!("REFUGE truth {} turn {} cities {} ground {} charted {} from-home {home:?} settlers {each:?}", self.players[pid].civ, self.turn, ours.len(), ground.len(), charted.len());
+        }
+        let mut facts: Vec<(String, i64)> = Vec::new();
+        if self.turn >= 45 && !self.players[pid].counters.contains_key("refuge:turn") {
+            let far = ours.iter().find(|(at, founder)| {
+                let others: Vec<Pos> = ours.iter().map(|(other, _)| *other).filter(|other| other != at).collect();
+                *founder == pid && !others.is_empty() && least(&others, *at) >= 11
+            });
+            if let Some((at, _)) = far {
+                let others: Vec<Pos> = ours.iter().map(|(other, _)| *other).filter(|other| other != at).collect();
+                facts.push(("refuge:turn".into(), i64::from(self.turn)));
+                facts.push(("refuge:home".into(), i64::from(least(&others, *at))));
+                facts.push(("refuge:rival".into(), i64::from(least(&majors, *at))));
+            }
+        }
+        if [60, 80, 100, 120].contains(&self.turn) && !ours.is_empty() {
+            let homes: Vec<Pos> = ours.iter().map(|(at, _)| *at).collect();
+            let every: Vec<Pos> = self.cities.values().map(|c| c.pos).collect();
+            let ocean = self.players[pid].techs.contains(&Name::new("cartography"));
+            let mut dist: std::collections::BTreeMap<Pos, i64> = homes.iter().map(|&p| (p, 0)).collect();
+            let mut queue: std::collections::VecDeque<Pos> = homes.iter().copied().collect();
+            while let Some(at) = queue.pop_front() {
+                let d = dist[&at] + 1;
+                for next in self.nbrs(at) {
+                    let Some(t) = self.map.get(next) else { continue };
+                    let deep = self.rules.is_water(t) && t.terrain == "ocean" && !ocean;
+                    if deep || dist.contains_key(&next) || !self.rules.is_passable(t) || self.city_at(next).is_some() || !self.players[pid].explored.contains(&next) {
+                        continue;
+                    }
+                    dist.insert(next, d);
+                    queue.push_back(next);
+                }
+            }
+            let near = dist.iter().filter(|(at, _)| {
+                self.map.get(**at).is_some_and(|t| t.owner_city.is_none() && self.terrain_allows_founding(t)) && least(&homes, **at) >= 11 && least(&majors, **at) >= 8 && least(&every, **at) >= 4
+            });
+            facts.push((format!("shore:{}", self.turn), near.map(|(_, d)| *d).min().unwrap_or(-1)));
+            facts.push((format!("ships:{}", self.turn), self.units.values().filter(|u| u.owner == pid && self.rules.units[u.kind].domain.as_deref() == Some("sea")).count() as i64));
+        }
+        for (key, value) in facts {
+            self.players[pid].counters.insert(key, value);
+        }
+    }
+
+    pub(crate) fn gift_far_city(&mut self, pid: usize) {
+        self.note_crossings(pid);
+        if let Some(&(turn, favor)) = FAVOR_GIFT.get() {
+            if self.turn == turn && self.is_handicap_exempt(pid) && self.players[pid].alive {
+                self.players[pid].diplomatic_favor += f64::from(favor);
+            }
+        }
+        if MAP_GIFT.get() == Some(&self.turn) && self.is_handicap_exempt(pid) {
+            self.show_the_world(pid);
+        }
+        if CONTACT_GIFT.get() == Some(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive {
+            for other in 0..self.players.len() {
+                let there = &self.players[other];
+                if other != pid && there.alive && !there.is_barbarian && !there.is_free_city && !self.has_met(pid, other) {
+                    self.record_contact_in_sight(pid, other, |_| None);
+                }
+            }
+        }
+        if self.turn <= 60 && self.is_handicap_exempt(pid) && self.players[pid].alive && std::env::var_os("SCOUTS").is_some() {
+            let eyes: Vec<String> = self.player_unit_ids(pid).iter().map(|u| &self.units[u])
+                .filter(|u| self.rules.units[u.kind].promotion_class == "recon")
+                .map(|u| {
+                    let fresh = self.map.tiles.keys().filter(|p| self.wdist(u.pos, **p) <= 8 && !self.players[pid].explored.contains(*p)).count();
+                    let foes = self.units.values().filter(|v| v.owner != pid && self.wdist(v.pos, u.pos) <= 3 && self.players[v.owner].is_barbarian).count();
+                    format!("{{\"id\":{},\"kind\":\"{}\",\"pos\":[{},{}],\"hp\":{},\"fresh8\":{},\"foes3\":{},\"fort\":{}}}", u.id, u.kind, u.pos.0, u.pos.1, u.hp, fresh, foes, u.fortify_turns)
+                }).collect();
+            eprintln!("SCOUTS {{\"seed\":{},\"turn\":{},\"seen\":{},\"cities\":{},\"eyes\":[{}]}}", self.seed, self.turn, self.players[pid].explored.len(), self.player_city_ids(pid).len(), eyes.join(","));
+        }
+        if [5, 10, 15, 20, 30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive && std::env::var_os("EYES").is_some() {
+            let home = self.player_city_ids(pid).first().map(|c| self.cities[c].pos);
+            let mut land: HashSet<Pos> = HashSet::new();
+            let mut queue: Vec<Pos> = home.into_iter().collect();
+            while let Some(at) = queue.pop() {
+                if land.insert(at) {
+                    for next in self.map.neighbors(at) {
+                        if self.map.get(next).is_some_and(|t| !self.rules.is_water(t) && self.rules.is_passable(t)) && !land.contains(&next) { queue.push(next); }
+                    }
+                }
+            }
+            let charted = self.players[pid].explored.len() as f64 / self.map.tiles.len() as f64;
+            let land_charted = land.iter().filter(|p| self.players[pid].explored.contains(*p)).count() as f64 / land.len().max(1) as f64;
+            let recon: Vec<(String, bool, bool)> = self.player_unit_ids(pid).iter().map(|u| &self.units[u]).filter(|u| self.rules.units[u.kind].promotion_class == "recon").map(|u| (u.kind.to_string(), self.is_embarked(u), land.contains(&u.pos))).collect();
+            let ships = self.player_unit_ids(pid).iter().filter(|u| self.rules.units[self.units[*u].kind].domain.as_deref() == Some("sea")).count();
+            let mut who = [[0u32; 2]; 4];
+            for p in &self.players {
+                if p.id == pid || p.is_barbarian || p.is_free_city || !p.alive { continue; }
+                let Some(seat) = self.player_city_ids(p.id).first().map(|c| self.cities[c].pos) else { continue; };
+                let i = usize::from(p.is_minor) * 2 + usize::from(!land.contains(&seat));
+                who[i][0] += 1; who[i][1] += u32::from(self.has_met(pid, p.id));
+            }
+            eprintln!("EYES {{\"seed\":{},\"turn\":{},\"charted\":{:.3},\"land_charted\":{:.3},\"land\":{},\"recon\":{},\"afloat\":{},\"ships\":{},\"who\":{:?}}}", self.seed, self.turn, charted, land_charted, land.len(), recon.len(), recon.iter().filter(|r| r.1).count(), ships, who);
+        }
+        if [30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive {
+            let met = |minor: bool| self.players.iter().filter(|p| p.id != pid && p.alive && p.is_minor == minor && !p.is_barbarian && !p.is_free_city && self.has_met(pid, p.id)).count() as i64;
+            let facts = [("majors", met(false)), ("minors", met(true)), ("tiles", self.players[pid].explored.len() as i64)];
+            for (who, count) in facts {
+                self.players[pid].counters.insert(format!("met:{who}:{}", self.turn), count);
+            }
+        }
+        let reserve = RESERVE_CITY.get().is_some_and(|&(turn, cities)| {
+            self.turn >= turn
+                && self.player_city_ids(pid).len() <= cities
+                && !self.players[pid].counters.contains_key("gift:home")
+        });
+        if (FAR_CITY_GIFT.get() != Some(&self.turn) && !reserve)
+            || !self.is_handicap_exempt(pid)
+            || !self.players[pid].alive
+        {
+            return;
+        }
+        let ours: Vec<Pos> = self.player_city_ids(pid).iter().map(|c| self.cities[c].pos).collect();
+        let every: Vec<Pos> = self.cities.values().map(|c| c.pos).collect();
+        let majors: Vec<Pos> = self
+            .cities
+            .values()
+            .filter(|c| c.owner != pid && !self.players[c.owner].is_minor)
+            .map(|c| c.pos)
+            .collect();
+        if ours.is_empty() || majors.is_empty() {
+            return;
+        }
+        let least = |from: &[Pos], at: Pos| from.iter().map(|&p| self.wdist(p, at)).min().unwrap_or(99);
+        let tiles: Vec<Pos> = self
+            .map
+            .tiles
+            .iter()
+            .filter(|(_, tile)| tile.owner_city.is_none() && self.terrain_allows_founding(tile))
+            .map(|(&pos, _)| pos)
+            .collect();
+        // The land our cities stand on, by feet alone.
+        let mut same_land: std::collections::BTreeSet<Pos> = ours.iter().copied().collect();
+        let mut queue: Vec<Pos> = ours.clone();
+        while let Some(at) = queue.pop() {
+            for next in self.nbrs(at) {
+                let foot = self.map.get(next).is_some_and(|t| !self.rules.is_water(t) && self.rules.is_passable(t));
+                if foot && same_land.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        let best = tiles
+            .into_iter()
+            .filter(|&at| least(&every, at) >= 4)
+            .map(|at| {
+                let (home, rival) = (least(&ours, at), least(&majors, at));
+                let (fresh, coast) = self.city_site_water(pid, at);
+                ((rival.min(18), -home, i32::from(fresh) * 2 + i32::from(coast)), at, home, rival)
+            })
+            .filter(|(_, at, home, _)| {
+                if reserve {
+                    *home <= 12 && self.players[pid].explored.contains(at)
+                } else if FAR_CITY_NEAR.get().is_some() {
+                    *home <= 10 && self.players[pid].explored.contains(at) && same_land.contains(at)
+                } else {
+                    *home <= 25
+                }
+            })
+            .max_by_key(|(key, at, _, _)| (*key, std::cmp::Reverse(*at)));
+        if let Some((_, at, home, rival)) = best {
+            let facts = [
+                ("gift:home", i64::from(home)),
+                ("gift:rival", i64::from(rival)),
+                ("gift:same-land", i64::from(same_land.contains(&at))),
+                ("gift:charted", i64::from(self.players[pid].explored.contains(&at))),
+                ("gift:turn", i64::from(self.turn)),
+            ];
+            self.found_city_for(pid, at, None);
+            for (key, value) in facts {
+                *self.players[pid].counters.entry(key.into()).or_insert(0) = value;
+            }
+        } else if !reserve {
+            *self.players[pid].counters.entry("gift:home".into()).or_insert(0) = -1;
+        }
+    }
+
     pub fn is_handicap_exempt(&self, pid: usize) -> bool {
         self.handicap_exempt.contains(&pid)
     }

@@ -30,7 +30,7 @@ impl Game {
     /// Record a contact `observer`'s sight has just made, and what the first
     /// meeting shows if one of the two is a person. `place` finds the tile they
     /// meet on.
-    pub(super) fn record_contact_in_sight(
+    pub(in crate::game) fn record_contact_in_sight(
         &mut self,
         observer: usize,
         other: usize,

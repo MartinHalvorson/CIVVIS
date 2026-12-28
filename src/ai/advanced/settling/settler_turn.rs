@@ -16,8 +16,23 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> bool {
+        let before = g.units[&uid].pos;
+        let acted = self.advanced_settler_step_traced(g, pid, uid);
+        if super::super::far_refuge::notes() && super::super::far_refuge::FAR_REFUGE.get().is_some() && g.is_handicap_exempt(pid) && g.turn >= 55 {
+            let unit = g.units.get(&uid);
+            eprintln!("REFUGE step {} turn {} unit {uid} from {before:?} at {:?} moves {:?} target {:?} linked {:?} acted {acted} water {} city {}", g.players[pid].civ, g.turn,
+                unit.map(|u| u.pos), unit.map(|u| u.moves_left), self.settler_targets.get(&uid), unit.and_then(|u| u.linked_to).map(|o| g.units.get(&o).map(|u| u.kind)),
+                g.map.get(before).is_some_and(|t| g.rules.is_water(t)), g.city_at(before).is_some());
+        }
+        acted
+    }
+
+    fn advanced_settler_step_traced(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let current = g.units[&uid].pos;
         self.refresh_settler_memory(g, pid, uid, current);
+        if let Some(acted) = self.far_refuge_step(g, pid, uid) {
+            return acted;
+        }
         if let Some(acted) = self.settler_founds_close_to_home_step(g, pid, uid) {
             return acted;
         }
@@ -35,6 +50,9 @@ impl AdvancedAi {
             return self.settler_without_a_site(g, pid, uid, current);
         };
         let detour = self.detour_settler_around_visible_threat(g, pid, uid, target);
+        if super::super::far_refuge::notes() && detour.is_some() && self.is_far_refuge_settler(uid) {
+            eprintln!("REFUGE detour {} turn {} unit {uid}", g.players[pid].civ, g.turn);
+        }
         let target = detour.unwrap_or(target);
         if current == target && g.can_found_city(uid) {
             return self.settler_arrives(g, pid, uid, current, &visible);
@@ -435,6 +453,9 @@ impl AdvancedAi {
             self.settler_site_objection(g, pid, uid, current, site, avoid, visible)
         });
         if let Some((site, why)) = named.zip(objection) {
+            if self.is_far_refuge_settler(uid) {
+                eprintln!("REFUGE objection {} turn {} unit {uid} left {} :: {why}", g.players[pid].civ, g.turn, g.wdist(current, site));
+            }
             if why == COLONY_LOST_ITS_PERMISSION || why == LENS_REFUSES_THE_MARCH {
                 // Its worth alone must not bring the site back at once.
                 self.retire_settler_site(g, uid, site);
@@ -697,6 +718,9 @@ impl AdvancedAi {
         uid: u32,
         current: Pos,
     ) -> Option<String> {
+        if self.far_refuge_target == Some((uid, current)) {
+            return None;
+        }
         if self.air_resource_colony_refused(g, pid, current) {
             return Some("the resource colony no longer has its required supply need, friendly city-states, defense and Loyalty".to_string());
         }
@@ -716,13 +740,21 @@ impl AdvancedAi {
     ///
     /// The worth of the site is read first, because the city changes the land that it is
     /// read from. The journal claims a city only after the game has founded it.
-    fn settler_founds_here(&mut self, g: &mut Game, pid: usize, uid: u32, current: Pos) -> bool {
+    pub(in crate::ai::advanced) fn settler_founds_here(&mut self, g: &mut Game, pid: usize, uid: u32, current: Pos) -> bool {
         let capital = !g.cities.values().any(|city| city.owner == pid);
         self.settler_targets.remove(&uid);
         let worth = self.settle_value(g, pid, current);
         let yielded = self.hidden_border_yield_before_founding(g, pid, current);
         let fogged = self.fog_yield_before_founding(g, pid, current);
         let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
+        if founded && self.far_refuge_target == Some((uid, current)) {
+            let rival = Self::far_refuge_rival_distance(g, pid, current);
+            let home = g.player_city_ids(pid).iter().map(|city| g.wdist(g.cities[city].pos, current)).filter(|far| *far > 0).min().unwrap_or(0);
+            for (key, value) in [("refuge:turn", g.turn as i32), ("refuge:home", home), ("refuge:rival", rival)] {
+                *g.players[pid].counters.entry(key.into()).or_insert(0) = i64::from(value);
+            }
+            eprintln!("REFUGE founded {} turn {} home {home} rival {rival}", g.players[pid].civ, g.turn);
+        }
         if founded {
             self.note_hidden_border_founding(current, yielded);
             self.note_fog_founding(current, fogged);

@@ -67,7 +67,7 @@ pub(super) const WAR_SHELTER_RADIUS: i32 = 6;
 impl AdvancedAi {
     /// The nearest visible soldier of a living major at war with `pid`
     /// within [`WAR_SHELTER_RADIUS`] of a Settler at `at`: `(owner, distance)`.
-    fn war_shelter_threat(g: &Game, pid: usize, at: Pos) -> Option<(usize, i32)> {
+    pub(super) fn war_shelter_threat(g: &Game, pid: usize, at: Pos) -> Option<(usize, i32)> {
         g.units
             .values()
             .filter(|unit| {

@@ -1024,6 +1024,8 @@ impl AdvancedAi {
             // peacetime army floor, while existing defense and stability
             // reservations keep their queues.
             self.reserve_air_resource_colony(g, pid, plan);
+            self.far_refuge_sets_the_search(g, pid);
+            self.claim_far_refuge(g, pid, plan);
             // Force readiness uses the remaining queues; the ordinary
             // settlement handoff can then spend a separate project queue
             // only while the empire is short of its city plan.

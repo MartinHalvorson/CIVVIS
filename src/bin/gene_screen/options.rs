@@ -110,6 +110,41 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--no-host-join") {
         let _ = HOST_JOIN_OFF.set(());
     }
+    // Experiment only: see `Game::gift_far_city`.
+    if present(args, "--gift-far-city") {
+        let _ = civvis::game::FAR_CITY_GIFT.set(number(args, "--gift-far-city", 110) as u32);
+    }
+    if let Some(at) = args.iter().position(|a| a == "--gift-reserve-city") {
+        let (turn, cities) = args[at + 1].split_once(',').unwrap();
+        let _ = civvis::game::RESERVE_CITY.set((turn.parse().unwrap(), cities.parse().unwrap()));
+    }
+    if let Some(at) = args.iter().position(|a| a == "--gift-favor") {
+        let (turn, favor) = args[at + 1].split_once(',').unwrap();
+        let _ = civvis::game::FAVOR_GIFT.set((turn.parse().unwrap(), favor.parse().unwrap()));
+    }
+    if present(args, "--gift-map") {
+        let _ = civvis::game::MAP_GIFT.set(number(args, "--gift-map", 45) as u32);
+    }
+    if present(args, "--scout-walk") {
+        let _ = civvis::game::SCOUT_WALK.set(number(args, "--scout-walk", 8) as i32);
+    }
+    if present(args, "--first-eyes") {
+        let _ = civvis::game::FIRST_EYES.set(number(args, "--first-eyes", 2) as usize);
+    }
+    if present(args, "--gift-contact") {
+        let _ = civvis::game::CONTACT_GIFT.set(number(args, "--gift-contact", 45) as u32);
+    }
+    if present(args, "--gift-near") {
+        let _ = civvis::game::FAR_CITY_NEAR.set(());
+    }
+    // Experiment only: see `far_refuge`.
+    if let Some(at) = args.iter().position(|a| a == "--far-refuge") {
+        let numbers: Vec<i32> = args[at + 1].split(',').map(|n| n.parse().unwrap()).collect();
+        let _ = civvis::ai::FAR_REFUGE.set(numbers.try_into().unwrap());
+    }
+    if present(args, "--far-scout") {
+        let _ = civvis::ai::FAR_SCOUT.set(number(args, "--far-scout", 1) as i32);
+    }
     // See `ASSIGNED_LANES_STAY`.
     if present(args, "--assigned-lanes-stay") {
         let _ = ASSIGNED_LANES_STAY.set(());
