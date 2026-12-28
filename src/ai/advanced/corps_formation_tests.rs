@@ -117,3 +117,58 @@ fn strategic_resource_shortage_compresses_oil_units_down_to_relief_reserve() {
     );
     assert!(!g.units.contains_key(&tank_a) || !g.units.contains_key(&tank_b));
 }
+
+/// Two Tanks two tiles apart would march together: not when one of them guards
+/// a Settler, and not with an enemy soldier close to either.
+#[test]
+fn a_settlers_guard_and_engaged_twins_do_not_march_off_to_merge() {
+    let rear = offset_to_axial(24, 18);
+    let front = offset_to_axial(26, 18);
+    for case in ["free", "guard", "engaged", "adjacent guard"] {
+        let mut g = wide_empire_board(4);
+        for x in [3, 6, 9, 12, 15, 18] {
+            g.spawn_test_unit("infantry", 0, offset_to_axial(x, 16));
+        }
+        let start = if case == "adjacent guard" {
+            offset_to_axial(25, 18)
+        } else {
+            rear
+        };
+        let rear_tank = g.spawn_test_unit("tank", 0, start);
+        let front_tank = g.spawn_test_unit("tank", 0, front);
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        if case.ends_with("guard") {
+            let settler = g.spawn_test_unit("settler", 0, start);
+            ai.settler_guards.insert(settler, rear_tank);
+        }
+        if case == "engaged" {
+            g.spawn_test_unit("infantry", 1, offset_to_axial(28, 18));
+        }
+        g.board_written();
+        ai.advanced_formations(&mut g, 0);
+        assert_eq!(!g.units.contains_key(&rear_tank), case == "free", "{case}");
+        if case != "free" {
+            assert_eq!(g.units[&rear_tank].pos, start, "{case}");
+            assert_eq!(g.units[&front_tank].formation, 0, "{case}");
+        }
+    }
+}
+
+/// Iron is paid when a Swordsman is made: an empty stock is no reason to merge
+/// a small army down to three bodies.
+#[test]
+fn units_that_burn_no_fuel_keep_the_ordinary_reserve() {
+    let mut g = wide_empire_board(6);
+    for x in [3, 6, 9] {
+        g.spawn_test_unit("infantry", 0, offset_to_axial(x, 16));
+    }
+    let first = g.spawn_test_unit("swordsman", 0, offset_to_axial(20, 18));
+    let second = g.spawn_test_unit("swordsman", 0, offset_to_axial(21, 18));
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), 0.0);
+    g.board_written();
+    assert!(g.can_combine_units(0, first, second).is_some());
+    AdvancedAi::targeting(VictoryTarget::Culture).advanced_formations(&mut g, 0);
+    assert!(g.units.contains_key(&first) && g.units.contains_key(&second));
+}
