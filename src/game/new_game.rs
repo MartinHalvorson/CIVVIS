@@ -419,6 +419,7 @@ impl GameOptions {
             decided: None,
             victory_conditions: self.victory_conditions,
             no_duel_pacts: false,
+            duel_trades: None,
             mercy_rule: self.mercy_rule,
             mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: Vec::new(),

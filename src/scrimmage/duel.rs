@@ -127,6 +127,35 @@ mod tests {
     const DUEL: &str = "--side-a siege --side-b jack --duel-no-religious-victory 137";
 
     #[test]
+    fn duel_trades_are_explicit_and_leave_the_map_unchanged() {
+        for line in [
+            "--side-a siege,jack,holy,moonshot --side-b foundry,tourist,swing,forward --duel-trades ppl",
+            "--side-a siege --side-b jack --duel-trades all",
+            "--side-a siege --side-b jack --duel-trades ppl --duel-trades royal-rumble",
+            "--side-a siege --side-b jack --duel-trades",
+        ] {
+            assert!(parse(line).is_err(),"{line}");
+        }
+        let inspect = format!("{DUEL} --inspect-starts");
+        let plain = parse(&inspect).unwrap().pair(33).unwrap();
+        assert!(plain["lobby"].get("duel_trades").is_none());
+        for name in ["royal-rumble", "ppl"] {
+            let mut selected = parse(&format!("{inspect} --duel-trades {name}"))
+                .unwrap()
+                .pair(33)
+                .unwrap();
+            assert_eq!(
+                selected["lobby"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("duel_trades"),
+                Some(json!(name))
+            );
+            assert_eq!(selected, plain);
+        }
+    }
+
+    #[test]
     fn the_pact_rule_is_explicit_and_duel_only() {
         for line in [
             "--side-a siege,jack,holy,moonshot --side-b foundry,tourist,swing,forward --duel-pacts off",

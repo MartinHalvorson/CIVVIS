@@ -5721,6 +5721,7 @@ fn current() -> Params {
         max_turns: 500,
         victory_conditions: VictoryConditions::default(),
         no_duel_pacts: false,
+        duel_trades: None,
         num_city_states: 1,
         spectate: false,
         difficulty: crate::game::default_difficulty(),
