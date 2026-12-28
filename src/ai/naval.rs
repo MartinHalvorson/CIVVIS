@@ -456,7 +456,7 @@ impl BasicAi {
     /// mirrors the sea portion of `Game::traversal_class`: a Galley penned
     /// behind deep water before Cartography has not found an open route.
     pub(super) fn naval_recon_can_cross_ocean(g: &Game, pid: usize) -> bool {
-        g.has_ability(pid, "mana")
+        (g.has_ability(pid, "mana") && !g.kupe_opens_on_land(pid))
             || g.tree_effect(pid, "ocean_navigation") > 0.0
             || (g.has_ability(pid, "knarr")
                 && g.players[pid].techs.contains(&crate::name!("shipbuilding")))

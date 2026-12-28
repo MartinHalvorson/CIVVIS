@@ -28,6 +28,37 @@ fn center(g: &Game) -> (f64, f64) {
     (paid.food, paid.production)
 }
 
+#[test]
+fn league_plantations_add_production_only_off_hills_and_while_intact() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, _) = city_on("grassland");
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let pos = g.nbrs(CENTER)[0];
+        let mut plot = g.map.tiles[&pos];
+        plot.resource = Some(crate::name!("citrus"));
+        for hills in [true, false] {
+            plot.hills = hills;
+            plot.improvement = None;
+            plot.pillaged = false;
+            let pay = |tile: &crate::world::Tile| g.modeled_tile_yields_uncached(tile).production;
+            let bare = pay(&plot);
+            plot.improvement = Some(crate::name!("plantation"));
+            assert_eq!(
+                pay(&plot) - bare,
+                if base.uses_bbg() && !hills { 1. } else { 0. }
+            );
+            plot.pillaged = true;
+            assert_eq!(pay(&plot), bare);
+        }
+    }
+}
+
 /// Live: a Desert City Center had 4 Food, 2 Production and 2 Gold once its city had Petra,
 /// and 3 Food beside Yosemite. The least of 2 and 1 is the ground's own.
 #[test]

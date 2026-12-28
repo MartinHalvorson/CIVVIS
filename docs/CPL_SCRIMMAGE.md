@@ -66,6 +66,54 @@ The option selects `duel_no_religious_victory` and accepts only those
 three limits. It cannot change a team match. Check the resolved
 `lobby.victories` and starting positions with `--inspect-starts` first.
 
+### Count distinct opponents
+
+For a comparison between different agents, add `--require-distinct-duel`
+to both the inspection and the game. It refuses self-play, including
+aliases. Without this option intentional mirror games still work.
+
+```sh
+run_civvis_duel --duel-no-religious-victory 137 --require-distinct-duel --inspect-starts
+```
+
+The first roster name for each opening policy appears in
+`lobby.duel_agents` in side A, side B order. Group by this pair and the
+game settings when combining runs. The names requested for the actual
+seats stay in `games[].agents`. The check compares the deployed switches,
+controller, industry opening and available victory target. It does not
+predict how different policies will play on a particular map.
+
+For example, Forward uses the same expansion rule as Jack. Holy starts
+with a distinct objective only when Religious victory is enabled. With
+it off, both Holy and Forward play as Jack. Matching Tourist against each
+of those three names would repeat one comparison.
+
+### Isolate friendship
+
+[PPL Duel](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml#L439-L471) disables
+[declarations of friendship](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/sql/mph_diplomacy_no_fs.sql).
+A friendship prevents a declaration of war. In this engine it is also
+a prerequisite for an alliance. Use the same opponents, map, seed and
+deadline in both runs.
+
+```sh
+run_civvis_duel --duel-no-religious-victory 137 --duel-pacts on
+run_civvis_duel --duel-no-religious-victory 137 --duel-pacts off
+```
+
+With `off`, both seats are barred from signing friendships or alliances.
+They can still trade, declare war and make peace. The switch does not
+force war or reproduce all the preset's diplomacy and resource settings.
+It applies to duels only and can also be used without a deadline change.
+
+An explicit switch records `lobby.duel_pacts` and `games[].relations`.
+The referee counts turns observed before planning, how many were in
+contact, under a pact (including alliances), allied or at war, and the
+first turn observed at war (`null` if none). A change that begins and ends
+between samples can go uncounted. A forbidden pact seen at a sample or
+at game end invalidates the pair. Neither agent receives the counts.
+Omitting the switch preserves the regular rules and output.
+
 ## What gets checked
 
 By default both formats use Ancient starts, Online speed with the full 250-turn cap,

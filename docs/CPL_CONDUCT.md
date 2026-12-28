@@ -47,11 +47,18 @@ written. The observer sends the turn's city-state holdings, treasury
 coverage and suzerainty in one write. Missing turns still require review.
 
 Firaxis creates `Cultural_Identity.csv` on demand. Its absence is consistent
-with zero transfers only when all three city callbacks were registered on
-every observed turn, none fired and the twelve original city-state owners
-remained distinct and stable. A removal and a transfer can describe the
-same conquest. The reviewer counts signals separately from captures and
-uses the identity log to distinguish captures and other transfers.
+with no city-state transfers when all three callbacks were active, the
+twelve original owners remained distinct and stable and no transfer or
+liberation fired. A removal by itself can also mean a major lost a city.
+For each such removal the observer checks all twelve original plots during
+the callback. The reviewer requires twelve independent owners matching
+both the preceding and following snapshots, with exact event counts. A
+missing snapshot, a removal during the last turn or an earlier archive
+with a removal but no callback readings still needs the identity log.
+
+A removal and a transfer can describe the same conquest. The reviewer
+counts signals separately from captures and uses the identity log to
+distinguish captures and other transfers.
 
 The religion screen looks up the atlas texture and coordinates for a
 religion type. The observer compares that tile across all founders,
@@ -65,6 +72,27 @@ In `DiplomacyDeals.log`, Firaxis can put a city name in the item label
 and `CITY` in the value type. When a peace deal says `Ceded`, check the
 preceding conquest and resulting owner to distinguish recognition of a
 capture from an additional transfer.
+
+Use this command to cross-check disputed deals and short-lived routes.
+It preserves every review flag and its exit status stays nonzero while a
+flag or incomplete evidence remains.
+
+```sh
+python3 tools/civ6_cpl_diplomacy.py "$MATCH"
+```
+
+For a city or captive, the report groups enacted items by deal, including
+payment in the opposite direction. It looks for the exact terms in the
+proposal and acceptance in `DiplomacySummary.csv`. For a peace cession
+it also shows the last recorded capture under that name, any same-turn
+ownership changes and whether both sides made peace. A name alone cannot
+establish uninterrupted ownership.
+
+For a trader reset, compare the two endpoints with the city-state seats
+before and after the route. `DiplomacyManager.csv` lists war requests
+during that turn. `DiplomacySummary.csv` can also show a city-state joining
+its suzerain's war. A request on the same turn may involve a different war.
+These records establish neither the trader's purpose nor a player's intent.
 
 `Governors.csv` shows assignments. A governor can go straight to a new
 city without a separate departure row. Two leaders can play the same

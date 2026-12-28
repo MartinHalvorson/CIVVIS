@@ -1,0 +1,49 @@
+{
+  "fire_is_born": {
+    "name": "Fire Is Born",
+    "title": "The Emissary",
+    "unique_to": "Teotihuacan",
+    "establish_turns": 3,
+    "effects": {
+      "loyalty": 8,
+      "city_state_envoys": 2,
+      "city_unit_defense": 5
+    },
+    "promotions": {
+      "waka_outpost": {
+        "tier": 1,
+        "effects": {
+          "trade_route_envoys": 1,
+          "nearby_commercial_district_production_pct": 25
+        }
+      },
+      "peten_expedition": {
+        "tier": 1,
+        "effects": {
+          "garrison_strength": 5
+        }
+      },
+      "fall_of_jaguar_paw": {
+        "tier": 2,
+        "requires": ["waka_outpost"],
+        "effects": {
+          "nearby_commercial_building_production_pct": 25
+        }
+      },
+      "assault_on_uaxactun": {
+        "tier": 2,
+        "requires": ["peten_expedition"],
+        "effects": {
+          "nearby_levied_unit_strength": 5
+        }
+      },
+      "overseer_of_kings": {
+        "tier": 3,
+        "requires": ["fall_of_jaguar_paw", "assault_on_uaxactun"],
+        "effects": {
+          "suzerain_favor_per_city_state": 2
+        }
+      }
+    }
+  }
+}

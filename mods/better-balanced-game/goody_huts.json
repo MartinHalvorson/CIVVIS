@@ -13,6 +13,12 @@
     "meteor_grant_goodies": {
       "min_turn": 30,
       "weight": 99
+    },
+    "meteor_grant_two_tech_boosts": {
+      "reward": {
+        "tech_boosts": 2
+      },
+      "weight": 1
     }
   },
   "science": {

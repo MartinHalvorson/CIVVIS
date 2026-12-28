@@ -699,8 +699,21 @@ impl Game {
         match kind {
             "builder" => self.tree_effect(owner, crate::name!("builder_embark")) > 0.0,
             "trader" => self.tree_effect(owner, crate::name!("trader_embark")) > 0.0,
+            "settler"
+                if self.kupe_opens_on_land(owner)
+                    && self.players[owner].techs.contains(&crate::name!("sailing")) =>
+            {
+                true
+            }
             _ => self.tree_effect(owner, crate::name!("land_unit_embark")) > 0.0,
         }
+    }
+
+    /// The future Settler's route uses the same early embarkation as a
+    /// Settler on the map. Sailing alone grants no Ocean access.
+    pub(crate) fn settler_can_embark(&self, owner: usize) -> bool {
+        (self.has_ability(owner, "mana") && !self.kupe_opens_on_land(owner))
+            || self.embarkation_from_research(owner, "settler")
     }
 
     /// Expansion1_Leaders.xml: TRAIT_COMBAT_BONUS_FOR_CAVALRY grants

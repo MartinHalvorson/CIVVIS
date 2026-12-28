@@ -26,6 +26,9 @@
     "ballistics": {
       "lumber_mill_production": 1
     },
+    "castles": {
+      "great_wall_culture_adjacency": 1
+    },
     "cybernetics": {
       "lumber_mill_production": null
     },
@@ -40,6 +43,9 @@
     },
     "rocketry": {
       "quarry_production": 2
+    },
+    "scientific_theory": {
+      "railroad_iron_only": 1
     },
     "steel": {
       "lumber_mill_production": null

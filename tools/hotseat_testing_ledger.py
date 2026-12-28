@@ -26,8 +26,9 @@ What is recorded:
   self-play should represent the previous potential speed/ability of
   self-play games within firaxis. say like 6 firaxis ais competing in a
   hotseat game or whatever"). Its line has no CIVVIS seat and carries how
-  long the game took (`firaxis_self_play_row`). Nothing rates a player from
-  this file, so a game that is not ours can be counted here.
+  long the game took (`firaxis_self_play_row`). These games count toward
+  play time. Only verified free-for-alls with both CIVVIS and computer
+  opponents can enter the leaderboard from this file (`beta/elo_page.py`).
 
 For a free-for-all, the record keeps the independent team IDs the seats
 reported. Compare the requested rivals (`rival_mods`), the game reading

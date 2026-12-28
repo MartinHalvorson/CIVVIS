@@ -189,6 +189,7 @@ local function unitObject(u)
 		GetID = function() return u.id end,
 		GetX = function() return u.x end,
 		GetY = function() return u.y end,
+		GetBuildCharges = function() return u.charges end,
 		GetMovesRemaining = function() return u.moves end,
 		GetMaxMoves = function() return u.max_moves end,
 		GetExperience = function() return { GetLevel = function() return u.level end } end,
@@ -452,6 +453,105 @@ do
 	trial("next leg", false, function(u, s, rows) rows[2] = row(150, "MOVE_TO", 5, 7) end)
 	trial("military", false, function(u) u.kind = "UNIT_WARRIOR" end)
 	frames.activeRival, UnitManager.GetReachableMovement = original, reachable
+end
+
+-- A real fishing order from (48,30) to (48,27) went ashore on (47,29).
+-- The separate path to (49,28) stayed at sea via (48,29).
+do
+	local frames = rawget(_G, "CivvisFrames")
+	local active, atIndex, adjacent = frames.activeRival, Map.GetPlotByIndex, Map.GetAdjacentPlot
+	local info, arg = rawget(GameInfo, "Improvements"), UnitOperationTypes.PARAM_IMPROVEMENT_TYPE
+	UnitOperationTypes.PARAM_IMPROVEMENT_TYPE = "work"
+	rawset(GameInfo, "Improvements", { IMPROVEMENT_FISHING_BOATS = { Hash = 9 } })
+	Map.GetPlotByIndex = function(id) return terrainPlots[id] or atIndex(id) end
+	-- On the real odd row, (49,28) is adjacent to (48,27).
+	Map.GetAdjacentPlot = function(x, y, direction)
+		if x == 48 and y == 27 and direction == DirectionTypes.DIRECTION_SOUTHWEST then return atIndex(2849) end
+		return adjacent(x, y, direction)
+	end
+	local id, fish = 10289187, "IMPROVE:IMPROVEMENT_FISHING_BOATS"
+	local function setup()
+		reset()
+		frames.activeRival = function(p) return p == PID end
+		local u = { id = id, kind = "UNIT_BUILDER", x = 48, y = 30, moves = 7, embarked = true, charges = 1 }
+		host.units[id] = u
+		for _, idx in ipairs({3048, 2947, 2948, 2848, 2849, 2748}) do
+			local plot = atIndex(idx)
+			plot.IsWater = function() return idx ~= 2947 end
+			plot.GetOwner = function() return PID end
+			plot.IsImpassable = function() return false end
+			plot.GetImprovementType = function() return -1 end
+			terrainPlots[idx] = plot
+		end
+		host.paths[id..":2748"] = {plots={3048,2947,2848,2748}, turns={0,1,1,1}}
+		host.paths[id..":2848"] = {plots={3048,2947,2848}, turns={0,1,1}}
+		host.paths[id..":2849"] = {plots={3048,2948,2849}, turns={0,1,1}}
+		return { row(id, "MOVE_TO", 48, 27), row(id, fish, 48, 27) }, u
+	end
+	local first = "UNITOPERATION_MOVE_TO@49,28"
+	local sent = first..";UNITOPERATION_MOVE_TO@48,27"
+	local function land()
+		host.arrive(id)
+		for i = 1, 5 do queue.drain(player, PID, 7) end
+	end
+	local rows = setup()
+	applyOrders(player, PID, 7, rows)
+	check("fishing boats stay embarked", ops(id), first)
+	check("water route keeps work tile", rows[2].y, 27)
+	check("water approach named", lastEvent("fishing_approach") ~= nil, true)
+	host.paths[id..":2748"] = {plots={2849,2748},turns={0,1}}
+	land()
+	check("last sea step after arriving", ops(id), sent)
+	land()
+	check("build only on the actual resource", ops(id), sent..";UNITOPERATION_BUILD_IMPROVEMENT@48,27")
+	rows = setup()
+	applyOrders(player, PID, 7, rows)
+	host.paths[id..":2748"] = {plots={2849,2748},turns={0,2}}
+	land()
+	check("no work after changed path", ops(id), first)
+	local function regular(name, change)
+		local acts, u = setup()
+		change(acts, u)
+		applyOrders(player, PID, 7, acts)
+		check(name, ops(id), "UNITOPERATION_MOVE_TO@48,27")
+	end
+	regular("leave control seats alone", function() frames.activeRival = active end)
+	regular("normal water route", function() host.paths[id..":2748"].plots[2] = 2948 end)
+	regular("no Fishing Boats order", function(list) list[2] = nil end)
+	regular("another improvement", function(list) list[2].verb = "IMPROVE:IMPROVEMENT_MINE" end)
+	regular("other work tile", function(list) list[2].x = 47 end)
+	regular("other worker", function(list) list[2].subject = 18 end)
+	regular("not embarked", function(_,u) u.embarked = false end)
+	regular("escorted", function(_,u) u.formation_count = 2 end)
+	regular("no charges", function(_,u) u.charges = 0 end)
+	regular("no spare move", function(_,u) u.moves = 3 end)
+	regular("fogged early step", function() host.hidden["48:29"] = true end)
+	regular("unowned last step", function() terrainPlots[2748].GetOwner = function() return -1 end end)
+	regular("occupied approach", function() host.units[1] = {id=1,x=49,y=28,moves=1,kind="UNIT_BUILDER"} end)
+	regular("reserved approach", function(list) list[3] = row(1,"MOVE_TO",49,28) end)
+	regular("second path also lands", function() host.paths[id..":2849"].plots[2] = 2947 end)
+	regular("later path", function() host.paths[id..":2849"].turns[3] = 2 end)
+	regular("missing path", function() host.paths[id..":2849"] = nil end)
+	regular("missing water data", function() terrainPlots[2948].IsWater = nil end)
+	check("missing water data is a normal fallback", lastEvent("agent_error"), nil)
+	regular("unseen first shore", function() host.hidden["47:29"] = true end)
+	regular("unseen destination", function() host.hidden["48:27"] = true end)
+	regular("impassable approach", function() terrainPlots[2849].IsImpassable = function() return true end end)
+	regular("impassable route", function() terrainPlots[2948].IsImpassable = function() return true end end)
+	regular("unclaimed route", function() terrainPlots[2948].GetOwner = function() return 3 end end)
+	regular("missing direct plots", function() host.paths[id..":2748"].plots = nil end)
+	regular("missing approach plots", function() host.paths[id..":2849"].plots = nil end)
+	regular("no charge readback", function(_,u) u.charges = nil end)
+	regular("occupied sea step", function() host.units[1] = {id=1,x=48,y=29,moves=1,kind="UNIT_BUILDER"} end)
+	regular("reserved sea step", function(list) list[3] = row(1,"MOVE_TO",48,29) end)
+	local danger = board.hostilePlots
+	for _, key in ipairs({"48,29","49,28","48,27","49,29"}) do
+		regular("threat along route "..key, function() board.hostilePlots = function() return { [key] = true } end end)
+	end
+	board.hostilePlots = danger
+	frames.activeRival, Map.GetPlotByIndex, Map.GetAdjacentPlot = active, atIndex, adjacent
+	UnitOperationTypes.PARAM_IMPROVEMENT_TYPE = arg
+	rawset(GameInfo, "Improvements", info)
 end
 
 -- Turn 186. Two Apostles fled different galleys toward a third

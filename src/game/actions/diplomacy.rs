@@ -1778,6 +1778,8 @@ impl Game {
             + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
+            + self.emissary_favor(pid)
+            + self.amani_plaza_bonus(pid, crate::name!("favor_per_plaza_tier"))
             + alliance_favor
             + buildings
             + self.foreign_mission_favor(pid)
@@ -1820,6 +1822,9 @@ impl Game {
 
     /// Whether the game's setup lets the two sign a friendship or an alliance.
     pub(in crate::game) fn pacts_open(&self, pid: usize, other: usize) -> bool {
+        if self.no_duel_pacts && matches!((pid, other), (0, 1) | (1, 0)) {
+            return false;
+        }
         let barred = |seat| self.seats_without_pacts.contains(&seat);
         !(barred(pid) && barred(other))
     }
