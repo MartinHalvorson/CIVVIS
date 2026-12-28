@@ -227,3 +227,68 @@ fn a_temple_in_a_city_never_seen_ends_the_loan() {
     ai.diplomat_founds_first(&view, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
 }
+
+/// A Workshop rival at `turn` of an Online game at Deity, told its table.
+fn at_the_table(g: &Game, table: &str) -> AdvancedAi {
+    let me = table.split(',').find(|seat| seat.contains(":me")).unwrap();
+    let (mut ai, _) = crate::strategies::planner_named(me.trim_end_matches(":me")).unwrap();
+    crate::strategies::sit_at(&mut ai, table).unwrap();
+    ai.choose_early_victory(g, 0);
+    ai.diplomat_founds_first(g, 0);
+    ai
+}
+
+/// Beside HolyRoller, SwingVote plays for Diplomacy from the first turn on and
+/// leaves it the Great Prophets.
+#[test]
+fn a_rival_of_ours_that_plays_for_religion_is_the_only_founder() {
+    const SWING: &str = "swing+diplomat-founds-for-the-mahabodhi:me";
+    let mut g = board();
+    g.host_observed = std::sync::Arc::new([(0, 0)].into());
+    for turn in [1, 40, LOAN_LAST_TURN + 1] {
+        g.turn = turn;
+        for table in ["tourist,holy,jack", "holy", "tourist,jack"] {
+            // The last table deals Religion to JackOfAllTrades.
+            let ai = at_the_table(&g, &format!("{table},{SWING}"));
+            assert_eq!(
+                ai.victory_target,
+                Some(VictoryTarget::Diplomacy),
+                "{table}, turn {turn}"
+            );
+            assert!(ai.leaves_the_prophets(&g, 0), "{table}, turn {turn}");
+            assert!(!ai.diplomat_founding, "{table}, turn {turn}");
+        }
+        // Where none of them plays for Religion the rule is as it was.
+        for table in ["tourist,siege", "moonshot", "tourist,jack:no-prophet"] {
+            let ai = at_the_table(&g, &format!("{table},{SWING}"));
+            let founds = turn <= LOAN_LAST_TURN;
+            assert_eq!(ai.diplomat_founding, founds, "{table}, turn {turn}");
+            assert!(!ai.leaves_the_prophets(&g, 0), "{table}, turn {turn}");
+        }
+    }
+}
+
+/// A seat that founds already gives the Religion target back once it hears of
+/// one that plays for it.
+#[test]
+fn a_loan_ends_when_the_table_has_a_crusader() {
+    let mut g = board();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_founds_for_the_mahabodhi();
+    ai.diplomat_founds_first(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Religion));
+
+    g.turn = 30;
+    ai.table_has_one_faith = true;
+    ai.diplomat_founds_first(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+    ai.diplomat_founds_first(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+
+    // A seat of another lane keeps it.
+    let mut other = AdvancedAi::targeting(VictoryTarget::Science);
+    other.enable_diplomat_founds_for_the_mahabodhi();
+    other.table_has_one_faith = true;
+    other.diplomat_founds_first(&g, 0);
+    assert_eq!(other.victory_target, Some(VictoryTarget::Science));
+}
