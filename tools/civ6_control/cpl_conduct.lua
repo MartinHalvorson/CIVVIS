@@ -57,7 +57,7 @@ local function suzerain(id)
     if not minor:IsAlive() then return "gone" end
     local owner = minor:GetInfluence():GetSuzerain()
     if owner == -1 then return "none" end
-    return PlayerConfigurations[owner]:GetCivilizationTypeName()
+    return PlayerConfigurations[owner]:GetCivilizationTypeName() .. ":" .. tostring(owner)
 end
 
 function CplConduct.watch(starts, count, emit)
@@ -99,6 +99,44 @@ function CplConduct.watch(starts, count, emit)
             if snapshot then snapshot[#snapshot + 1] = minor.name .. "=" .. current end
         end
     end
+    -- The stock governor panel uses (city owner, city ID, player, governor
+    -- index). Governors.csv supplies only a civilization for the player.
+    -- A draft can give the same civilization to two different leaders.
+    local governorHooks, assignments = 0, 0
+    local function assignment(kind, cityOwner, cityID, owner, index)
+        local info = GameInfo.Governors[index]
+        local city = CityManager.GetCity(cityOwner, cityID)
+        local actor = PlayerConfigurations[owner]:GetCivilizationTypeName() .. ":" .. tostring(owner)
+        local target = city and city:GetName():gsub("%s", "_") or "unknown"
+        return table.concat({"CPLGOV", Game.GetCurrentGameTurn(), kind, actor, info.Name,
+            cityOwner, cityID, target}, " ")
+    end
+    local function observeGovernor(event, kind)
+        if not event or not event.Add then return end
+        event.Add(function(...)
+            assignments = assignments + 1
+            local ok, line = pcall(assignment, kind, ...)
+            emit(ok and line or "CPLGOV " .. Game.GetCurrentGameTurn() .. " unknown")
+            survey(nil)
+        end)
+        governorHooks = governorHooks + 1
+    end
+    observeGovernor(Events.GovernorAssigned, "assigned")
+    observeGovernor(Events.GovernorEjected, "ejected")
+    -- Amani's destination, establishment and influence at the turn boundary
+    -- are independent of callback order within the preceding turn.
+    local function amani(slot)
+        local player = Players[slot]
+        if not player:IsAlive() then return "gone" end
+        local info = GameInfo.Governors["GOVERNOR_THE_AMBASSADOR"]
+        local governor = player:GetGovernors():GetGovernor(info.Hash)
+        if not governor then return "none" end
+        local city = governor:GetAssignedCity()
+        if not city then return "unassigned" end
+        local owner = city:GetOwner()
+        local tokens = owner >= count and Players[owner]:GetInfluence():GetTokensReceived(slot) or 0
+        return table.concat({owner, city:GetID(), governor:IsEstablished() and 1 or 0, tokens}, ":")
+    end
     local function track(event)
         if not event or not event.Add then return end
         event.Add(function() survey(nil) end)
@@ -106,7 +144,7 @@ function CplConduct.watch(starts, count, emit)
     end
     track(Events.InfluenceChanged)
     track(Events.InfluenceGiven)
-    track(Events.GovernorAssigned)
+    if Events.GovernorAssigned and Events.GovernorAssigned.Add then hooks = hooks + 1 end
     track(Events.GovernorChanged)
     local function review()
         local turn = Game.GetCurrentGameTurn()
@@ -115,6 +153,13 @@ function CplConduct.watch(starts, count, emit)
         -- Keep all readings from this turn in the same write.
         local batch = {"CPLWATCH " .. turn .. " " .. observers .. " " .. changes}
         local function note(line) batch[#batch + 1] = line end
+        local seats = {}
+        for slot = 0, count - 1 do
+            local ok, state = pcall(amani, slot)
+            seats[#seats + 1] = PlayerConfigurations[slot]:GetCivilizationTypeName()
+                .. ":" .. slot .. "=" .. (ok and state or "unknown")
+        end
+        note("CPLCOURT " .. turn .. " " .. governorHooks .. " " .. assignments .. " " .. table.concat(seats, ","))
         local envoys = {}
         survey(envoys)
         table.sort(envoys)
