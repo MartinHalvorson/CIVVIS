@@ -12,7 +12,7 @@ pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use crate::idmap::IdMap;
@@ -827,6 +827,11 @@ mod victory;
 /// `game/visibility.rs`.
 mod visibility;
 pub(crate) use visibility::UnitVisionTable;
+/// The number the sight caches' keys and stamps are mixed into. See
+/// `game/vision_key.rs`.
+mod vision_key;
+pub(crate) use vision_key::vision_avalanche;
+use vision_key::{vision_key, vision_key_iter, VisionKey};
 /// Vision memo: the stamps and frames that let vision be reused. See
 /// `game/vision_memo.rs`.
 mod vision_memo;
@@ -2253,100 +2258,6 @@ impl HeightField {
         HeightField::grow(cache, tiles);
         Some(cache)
     }
-}
-
-/// Mix a few numbers into one, for cache keys that must change whenever any
-/// of their parts does.
-#[inline]
-fn vision_key(parts: &[u64]) -> u64 {
-    vision_key_iter(parts.iter().copied())
-}
-
-#[inline]
-fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
-    let mut key = VisionKey::new();
-    for part in parts {
-        key = key.with(part);
-    }
-    key.done()
-}
-
-/// A [`vision_key`] whose parts come one at a time.
-#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-#[derive(Clone, Copy)]
-struct VisionKey(u64);
-
-#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-impl VisionKey {
-    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-
-    #[inline]
-    fn new() -> Self {
-        Self(Self::SEED)
-    }
-
-    #[inline]
-    fn with(self, part: u64) -> Self {
-        let key = (self.0 ^ part).wrapping_mul(Self::SEED);
-        Self(key ^ (key >> 29))
-    }
-
-    #[inline]
-    fn done(self) -> u64 {
-        vision_avalanche(self.0)
-    }
-}
-
-/// See `civvis_foundation::residues`.
-#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-#[derive(Clone, Copy)]
-struct VisionKey(civvis_foundation::residues::Stamp);
-
-#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-impl VisionKey {
-    #[inline]
-    fn new() -> Self {
-        Self(civvis_foundation::residues::Stamp::from(1))
-    }
-
-    #[inline]
-    fn with(self, part: u64) -> Self {
-        Self(self.0.with(part))
-    }
-
-    #[inline]
-    fn done(self) -> u64 {
-        self.0.spread()
-    }
-}
-
-/// Spread every input bit over the whole word (MurmurHash3's `fmix64`).
-///
-/// Sight stamps are commutative wrapping sums of per-item keys (tiles,
-/// cities, units), so an item may move without re-hashing the rest. A sum
-/// is only as strong as its addends: one multiply after the last part
-/// leaves a one-bit change (a unit stepping one tile along x, a hill, a
-/// pillage) as a fixed difference of ±2^k·SEED, and two items stepping
-/// the opposite way cancel about once in a million. Twelve-player Pangaea
-/// hit it on turn 160: two Cuirassiers stepped apart and the seat was
-/// handed the sight frame of where they had stood.
-#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-#[inline]
-pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
-    key ^= key >> 33;
-    key = key.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    key ^= key >> 33;
-    key = key.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    key ^ (key >> 33)
-}
-
-/// Its cubes do the same for a sum; see `civvis_foundation::residues`.
-#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-#[inline]
-pub(crate) fn vision_avalanche(key: u64) -> u64 {
-    civvis_foundation::residues::Stamp::from(0)
-        .with(key)
-        .spread()
 }
 
 /// The immutable entries of a [`VisionCache`].
@@ -3799,7 +3710,7 @@ impl AttackReachFromFlood {
 #[derive(Default)]
 struct AttackReachCache {
     key: Option<(u32, u64)>,
-    reaches: HashMap<u32, Arc<AttackReachFromFlood>>,
+    reaches: crate::fast_map::FastMap<u32, Arc<AttackReachFromFlood>>,
     #[cfg(test)]
     computations: u64,
 }

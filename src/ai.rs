@@ -19,7 +19,7 @@ use crate::think;
 use crate::Pos;
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// A bounded first-step initiative bonus breaks positional and formation ties
 /// in favor of doing something useful with the turn. Four points can overcome
@@ -503,11 +503,10 @@ mod weights;
 mod slinger_first;
 pub use advanced::commitments::{CommitmentCensus, CommitmentLedger};
 pub use advanced::fight_model::host_enemy;
-#[cfg(feature = "embedded-orders")]
-pub use advanced::forget_settling_boards;
 pub use advanced::victory_portfolio::{
     DevelopmentPhase, PortfolioReport, PortfolioTrace, VictoryEstimate,
 };
+pub use advanced::workshop_boards;
 pub use advanced::{
     deployment_treatments, gene, gene_ledger, gene_ledger_rows, host_only_tags, ledger_default_on,
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
@@ -2274,15 +2273,15 @@ pub struct BasicAi {
     pub(crate) band_plays_the_stage_at_hand: bool,
     /// `band-stall-bars-no-host`: by [`BasicAi::band_memory_key`], the turn a
     /// band was last walked nowhere and the civilization it was walking to.
-    band_stall_strikes: RefCell<HashMap<i64, (u32, String)>>,
+    band_stall_strikes: RefCell<FastMap<i64, (u32, String)>>,
     /// `band-plays-what-it-can-reach`: each band's trip this turn, keyed by
     /// [`BasicAi::band_memory_key`]: the turn, the tile it stood on when it
     /// first moved that turn, and the venue it set out for.
-    band_trips: RefCell<HashMap<i64, (u32, Pos, Pos)>>,
+    band_trips: RefCell<FastMap<i64, (u32, Pos, Pos)>>,
     /// `band-plays-what-it-can-reach`: hosts, by civilization, whose venues
     /// our bands skip until the turn given, because the host refused a trip
     /// toward one of them.
-    band_refused_hosts: RefCell<HashMap<String, u32>>,
+    band_refused_hosts: RefCell<FastMap<String, u32>>,
     /// The advanced live envoy planner has already chosen whether a held envoy
     /// has a productive destination this turn.  Its ancillary baseline pass
     /// must not replace that deliberate bank with a blind "highest count"
@@ -2489,11 +2488,11 @@ pub struct BasicAi {
     /// Frontier posts are identical for military units in the same movement
     /// domain. Reuse the scan for the rest of this player's turn instead of
     /// walking the whole map once per idle unit.
-    patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
+    patrol_posts: std::sync::Arc<FastMap<String, Vec<Pos>>>,
     /// Parallel unit snapshots can be primed before they are cloned. Keep
     /// those primed scans separate by full traversal class so a Scout that can
     /// embark does not change the post list used by a land-only unit.
-    patrol_posts_by_class: std::sync::Arc<HashMap<(String, TraversalClass), Vec<Pos>>>,
+    patrol_posts_by_class: std::sync::Arc<FastMap<(String, TraversalClass), Vec<Pos>>>,
     /// Colonies, especially overseas ones, need a fixed destination. Re-scoring
     /// only a short local radius each step strands settlers on shorelines and
     /// can make them reverse course after embarking.
@@ -2608,7 +2607,7 @@ pub struct BasicAi {
     explore_dead: RefCell<FastMap<u32, FastMap<Pos, u32>>>,
     /// Per natural-wonder tile an explorer has been sent at, how the sweep of
     /// its pocket is going. Keyed by ground, so a rebuilt board keeps it.
-    wonder_ring_watch: RefCell<HashMap<Pos, WonderRingWatch>>,
+    wonder_ring_watch: RefCell<FastMap<Pos, WonderRingWatch>>,
     /// Hold an exploration goal until it is reached, revealed, written off or
     /// `EXPLORE_COMMIT_TURNS` old; choose it from twice the fog lookahead,
     /// farthest from home among the most revealing; keep out of the ground
@@ -3027,13 +3026,13 @@ pub struct BasicAi {
     /// turn where one visible hostile's blow would destroy it, with that
     /// blow. Written by the advanced controller each frame; empty with the
     /// gene off. See `advanced/guns_stay_out_of_reach.rs`.
-    gun_lethal_tiles: HashMap<u32, HashMap<Pos, f64>>,
+    gun_lethal_tiles: FastMap<u32, FastMap<Pos, f64>>,
     /// `guns-stay-out-of-reach-2`: per land military unit that is not a
     /// siege gun, the tiles it can reach this turn where a visible hostile's
     /// one blow would destroy it, with each such blow by its source. A
     /// source no longer on the board stops counting. Empty with the gene
     /// off. See `advanced/guns_stay_out_of_reach.rs`.
-    unit_lethal_blows: HashMap<u32, HashMap<Pos, Vec<(u32, f64)>>>,
+    unit_lethal_blows: FastMap<u32, FastMap<Pos, Vec<(u32, f64)>>>,
     /// Discount motionless Settlers from the expansion gate's in-flight test.
     /// The Civilization VI bridge turns this on; native tournament games leave
     /// it off so their recorded ladders and the frozen `advanced_v1` rating
@@ -3267,7 +3266,7 @@ pub(crate) struct BasicUnitPlanState {
     memory: Option<UnitMemory>,
     last_path_step: Option<(u32, Vec<Pos>)>,
     waited: Option<(u32, Pos)>,
-    patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
+    patrol_posts: std::sync::Arc<FastMap<String, Vec<Pos>>>,
 }
 
 impl Default for BasicAi {
@@ -4212,9 +4211,9 @@ impl BasicAi {
             band_plays_at_level_three: false,
             band_stall_bars_no_host: false,
             band_plays_the_stage_at_hand: false,
-            band_stall_strikes: RefCell::new(HashMap::new()),
-            band_trips: RefCell::new(HashMap::new()),
-            band_refused_hosts: RefCell::new(HashMap::new()),
+            band_stall_strikes: RefCell::new(FastMap::default()),
+            band_trips: RefCell::new(FastMap::default()),
+            band_refused_hosts: RefCell::new(FastMap::default()),
             bank_envoys: false,
             live_religious_purchase_guard: false,
             recon_replacement: false,
@@ -4259,7 +4258,7 @@ impl BasicAi {
             charted_fog_goal: false,
             explore_last: RefCell::default(),
             explore_dead: RefCell::default(),
-            wonder_ring_watch: RefCell::new(HashMap::new()),
+            wonder_ring_watch: RefCell::new(FastMap::default()),
             explore_commit: false,
             wonder_ring_recon: false,
             opening_defense_preempts: 0,
@@ -4315,8 +4314,8 @@ impl BasicAi {
             host_move_feedback_active: false,
             move_refusal_congested: RefCell::default(),
             frame_own_tiles: FastMap::default(),
-            gun_lethal_tiles: HashMap::new(),
-            unit_lethal_blows: HashMap::new(),
+            gun_lethal_tiles: FastMap::default(),
+            unit_lethal_blows: FastMap::default(),
             settler_strand_discount: false,
             settler_backlog_brake: false,
             delegated_wanderer_hold: false,
@@ -6780,7 +6779,7 @@ impl BasicAi {
 
     /// The Wonders this city can start that no city is building.
     fn available_wonders(g: &Game, pid: usize, cid: u32) -> Vec<Item> {
-        let queued: HashSet<Name> = g
+        let queued: FastSet<Name> = g
             .cities
             .values()
             .filter_map(|city| match city.queue.first() {
@@ -7960,7 +7959,7 @@ impl BasicAi {
     ) -> bool {
         let key = Self::band_memory_key(g, uid);
         self.judge_band_trip(g, key, here);
-        let refused: HashSet<String> = self
+        let refused: FastSet<String> = self
             .band_refused_hosts
             .borrow()
             .iter()

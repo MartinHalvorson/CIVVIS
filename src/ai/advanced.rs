@@ -8,6 +8,7 @@ use super::{
     Weights, BUILDER_ROUTE_ATTEMPTS,
 };
 use crate::belief::{BeliefState, CitySighting};
+use crate::fast_map::FastSet;
 use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
 use crate::name::Name;
 use crate::name_set::NameSet;
@@ -20,7 +21,7 @@ use crate::think;
 use crate::world::TileBits;
 use crate::Pos;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 mod a_race_each;
 pub use a_race_each::TableSeat;
@@ -9746,13 +9747,6 @@ mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;
-/// Free what the settling sites of the last board were priced with. For a
-/// caller whose next board is a new one, as in the Workshop mod.
-#[cfg(feature = "embedded-orders")]
-pub fn forget_settling_boards() {
-    settling::forget_boards();
-    settlement_value::forget_boards();
-}
 /// The war's tactical layer: force groups, their objectives and moves, war
 /// staging and the air arm. See `advanced/tactics.rs`.
 mod tactics;
@@ -9783,6 +9777,8 @@ mod watched_capital_keeps_its_defender_gold;
 /// `watched-capital-trains-its-defender`: see
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
+/// What only the Workshop mod's planner asks. See `advanced/workshop_boards.rs`.
+pub mod workshop_boards;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;
@@ -15588,7 +15584,7 @@ impl AdvancedAi {
         // 120: the 3-5 band round St. Petersburg held 20 free stands outside
         // Russia, every one behind Russia's closed borders, and the staging
         // step found a route to none of them for any of 37 units.
-        let mut reached: HashSet<Pos> = HashSet::new();
+        let mut reached: FastSet<Pos> = FastSet::default();
         let mut queue: VecDeque<Pos> = g
             .player_city_ids(pid)
             .into_iter()
@@ -23418,7 +23414,7 @@ impl AdvancedAi {
             } else {
                 None
             };
-            let mut used = HashSet::new();
+            let mut used = FastSet::default();
             let mut combined = 0;
             for (_, unit, with) in pairs {
                 if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {

@@ -18,12 +18,7 @@ use crate::small_list::SmallList;
 // The search tests membership for every tile it visits. The goals are
 // our own map coordinates. The router chooses between equally near tiles
 // by its frontier and movement order, never by the set's iteration order.
-// Use the same table as exploration in the translated planner, where
-// each full-width bit operation costs a series of Lua instructions.
-#[cfg(any(test, feature = "embedded-orders"))]
 use crate::fast_map::FastSet as MarchGoals;
-#[cfg(not(any(test, feature = "embedded-orders")))]
-use std::collections::HashSet as MarchGoals;
 
 impl AdvancedAi {
     /// Redirect an otherwise idle field unit to the active conquest front.

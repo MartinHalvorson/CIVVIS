@@ -350,7 +350,8 @@ class TheTurn(Folder):
                 mock.patch.object(hosted, "start", begin), mock.patch.object(hosted.time, "sleep", wait), \
                 mock.patch.object(hosted, "START_LOCK", self.root / "lock"), \
                 mock.patch.object(hosted, "commit_to_play", lambda asked, program: "HEAD"), \
-                mock.patch.object(hosted, "finish"), mock.patch.object(hosted, "say"):
+                mock.patch.object(hosted, "finish"), mock.patch.object(hosted, "say"), \
+                mock.patch.object(hosted, "a_lull", lambda: False):
             arms = [threading.Thread(target=hosted.play_all, args=([self.arm(name, 3)],)) for name in "abc"]
             for arm in arms:
                 arm.start()
@@ -358,16 +359,18 @@ class TheTurn(Folder):
                 arm.join(30)
         self.assertEqual(most, [hosted.BATCHES] * 3)
 
-    def waited(self, least, *looks):
+    def waited(self, least, *looks, lulls=()):
         """How often a batch that needs `least` waited, when each look at
-        GitHub finds the batches of `looks`: what they need, None if unsaid."""
-        looks, slept = iter(looks), []
+        GitHub finds the batches of `looks`: what they need, None if unsaid.
+        `lulls` says what each count of the jobs finds, and nothing after it."""
+        looks, slept, lulls = iter(looks), [], iter(lulls)
         titles = lambda needs: ["games abc-1" + (f"-needs{n}" if n else "") for n in needs]
         with mock.patch.object(hosted, "api", lambda *_: {"workflow_runs": [
                 {"status": "queued", "display_title": title} for title in titles(next(looks))]
                 + [{"status": "completed", "display_title": "games old-needs10"}]}), \
                 mock.patch.object(hosted.time, "sleep", slept.append), \
                 mock.patch.object(hosted.time, "monotonic", lambda: sum(slept)), \
+                mock.patch.object(hosted, "a_lull", lambda: next(lulls, False)), \
                 mock.patch.object(hosted, "say"):
             hosted.my_turn(least)
         return len(slept)
@@ -385,9 +388,40 @@ class TheTurn(Folder):
         self.assertEqual(self.waited(4, *[[2]] * (longest + 9)), longest + 1)
         self.assertEqual(self.waited(4, *[[1, 1, 1]] * (longest + 9), [1, 1]), longest + 9, "but for a place it does")
 
+    def test_a_batch_beyond_the_third_goes_when_runners_are_to_spare(self):
+        three = [1, 1, 1]
+        self.assertEqual(self.waited(1, three, lulls=[True]), 0)
+        self.assertEqual(self.waited(4, [4], lulls=[True]), 0, "and so does one that needs many")
+        every = hosted.LOOKS_A_COUNT
+        self.assertEqual(self.waited(1, *[three] * (2 * every + 1), lulls=[False, False, True]), 2 * every,
+                         "the jobs are counted at every third look")
+        full = [1] * hosted.BATCHES_IN_A_LULL
+        self.assertEqual(self.waited(1, full, full, [1], lulls=[True] * 9), 2, "but not without end")
+
+    def test_a_lull_is_a_batch_of_runners_free_beyond_the_gates(self):
+        def lull(runs, jobs_a_run, asked):
+            def api(path):
+                asked.append(path)
+                if "/jobs" in path:
+                    return {"jobs": [{"status": "in_progress"}] * jobs_a_run + [{"status": "completed"}]}
+                now = hosted.dt.datetime.now(hosted.dt.timezone.utc).isoformat()
+                return {"workflow_runs": [{"id": n, "created_at": now} for n in range(runs)]
+                        if "in_progress" in path else []}
+            with mock.patch.object(hosted, "api", api):
+                return hosted.a_lull()
+        asked = []
+        self.assertTrue(lull(4, 5, asked), "20 of the forty: ten for the gate and ten to spare")
+        self.assertEqual(len(asked), 2 + 4)
+        self.assertFalse(lull(3, 7, []))
+        asked = []
+        self.assertFalse(lull(21, 1, asked))
+        self.assertEqual(len(asked), 2, "so many runs are too many jobs, whatever each has")
+        with mock.patch.object(hosted, "api", side_effect=hosted.Refused("no answer")):
+            self.assertFalse(hosted.a_lull())
+
     def test_in_the_workflow_a_batch_waits_for_those_before_it(self):
-        def waited(least, *looks):
-            looks, slept = iter(looks), []
+        def waited(least, *looks, lulls=()):
+            looks, slept, lulls = iter(looks), [], iter(lulls)
             with mock.patch.object(hosted, "api", lambda *_: {"workflow_runs": [
                     {"id": 8, "status": "in_progress", "display_title": "games me-needs9"},
                     {"id": 9, "status": "queued", "display_title": "games later-needs10"},
@@ -395,11 +429,13 @@ class TheTurn(Folder):
                     {"id": 7, "status": "in_progress", "display_title": f"games abc-1-needs{next(looks)}"}]}), \
                     mock.patch.object(hosted.time, "sleep", slept.append), \
                     mock.patch.object(hosted.time, "monotonic", lambda: sum(slept)), \
+                    mock.patch.object(hosted, "a_lull", lambda: next(lulls, False)), \
                     mock.patch.object(hosted, "say"):
                 hosted.wait_behind(8, least)
             return len(slept)
         self.assertEqual(waited(2, 3), 0, "neither itself, nor a later one, nor one that is over counts")
         self.assertEqual(waited(4, 10, 10, 1), 2)
+        self.assertEqual(waited(4, 10, lulls=[True]), 0, "there is room for both")
         longest = hosted.LONGEST_WAIT_THERE // 60
         self.assertEqual(waited(4, *[10] * (longest + 9)), longest, "and not for good")
 
