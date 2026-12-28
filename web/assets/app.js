@@ -854,7 +854,7 @@ let mapSearchCache = {state:null, rules:null, query:"", exclude:"", civ:"", matc
 let mapSearchSites = {viewer:"", asked:"", list:[]};
 // Map verb buttons arm their next click rather than acting on the spot. The
 // flag lives with the other map modes because `modeline()` reads it early.
-let interfaceMode = null;
+let interfaceMode = null, interfaceModeFor = "";
 const INTERFACE_MODE_NOTE = {
   move_to: "MOVE TO — click where this unit should go (Esc to cancel)",
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
@@ -31826,6 +31826,7 @@ function unitPlaque(u, {linked, escortName}) {
 }
 function drawUbar() {
   syncSettlerLens();
+  dropStaleInterfaceMode();
   dropStaleForecast();
   // The unit panel and the city panel are one corner. Every way of selecting
   // a unit ends here, so this is where a city gives the corner up.
@@ -38599,7 +38600,14 @@ function setInterfaceMode(mode) {
   // would arm a mode that the next click could only cancel.
   if (mode && !sel) return;
   interfaceMode = interfaceMode === mode ? null : mode;
+  interfaceModeFor = interfaceMode ? `${sel.id}|${state.turn}` : "";
   modeline(); draw();
+}
+// A verb is armed for the unit it was pressed for, on that turn. Left standing, it
+// sent whichever unit was picked next to the tile the player pressed to pick another.
+function dropStaleInterfaceMode() {
+  if (!interfaceMode || (sel && interfaceModeFor === `${sel.id}|${state?.turn}`)) return;
+  interfaceMode = null; modeline();
 }
 function clearInterfaceMode() {
   if (interfaceMode === null) return false;
@@ -38609,6 +38617,7 @@ function clearInterfaceMode() {
 // The click that an armed mode was waiting for. Returns true when it consumed
 // the click, so the ordinary select-and-move path never sees it.
 function applyInterfaceMode(pos) {
+  dropStaleInterfaceMode();
   if (!interfaceMode || !sel || SPEC) return false;
   const mode = interfaceMode;
   const k = key(pos);

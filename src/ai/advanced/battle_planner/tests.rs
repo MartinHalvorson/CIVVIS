@@ -2867,3 +2867,95 @@ fn position_end_tile_keeps_land_units_dry_around_same_landmass_water_and_allows_
         "genuine overseas crossings must still embark onto the strait: chose {crossing_end:?}"
     );
 }
+
+/// One warrior at (10, 6) sent to a slot at (14, 6), with coast in column 11 on
+/// the rows given, and the tile it stands on after each of eight turns.
+fn marches_past_water(rows: std::ops::RangeInclusive<i32>, frozen: bool) -> (Game, Vec<Pos>) {
+    let (start, slot) = (at(10, 6), at(14, 6));
+    let mut g = open_field();
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    // Column 0 is water too: no way round the back of a map that wraps.
+    let wet = (0..g.map.height)
+        .map(|row| at(0, row))
+        .chain(rows.map(|row| at(11, row)))
+        .collect::<Vec<_>>();
+    for pos in wet {
+        g.map.tiles.get_mut(&pos).expect("on the map").terrain = crate::name!("coast");
+    }
+    let unit = g.spawn_unit("warrior", 0, start);
+    assert!(g.same_dry_landmass(start, slot), "a road there exists");
+    let place = Placement {
+        unit,
+        tile: slot,
+        role: Some(SlotRole::Front),
+        depth: 1,
+    };
+    let plan = PositionPlan {
+        group: unit,
+        target: slot,
+        contacts: 0,
+        slots: vec![Slot {
+            role: SlotRole::Front,
+            tile: slot,
+            depth: 1,
+        }],
+        placements: vec![place],
+        pace_floor: None,
+    };
+    let mut ai = version_three();
+    if frozen {
+        ai.set_rival_rules_frozen();
+    }
+    let mut stood = vec![start];
+    for _ in 0..8 {
+        ai.battle_planner_ordered.clear();
+        g.units.get_mut(&unit).expect("unit").moves_left = 2.0;
+        let mut field = DangerField::new(&g, 0);
+        ai.apply_position_plan(&mut g, 0, &mut field, &plan);
+        stood.push(g.units[&unit].pos);
+    }
+    (g, stood)
+}
+
+/// Coast on three rows: the road round it is a few steps longer than the swim.
+/// The unit takes it to the end, though its first steps lead no nearer the slot.
+#[test]
+fn a_march_goes_round_a_bay_and_never_steps_back() {
+    let (g, stood) = marches_past_water(5..=7, false);
+    assert!(
+        stood
+            .iter()
+            .all(|pos| g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))),
+        "by land all the way: {stood:?}"
+    );
+    let arrived = stood.iter().position(|pos| *pos == at(14, 6));
+    let way = &stood[..=arrived.expect("it arrives")];
+    let tiles: BTreeSet<Pos> = way.iter().copied().collect();
+    assert_eq!(tiles.len(), way.len(), "no tile twice: {way:?}");
+}
+
+/// Coast on every row but the last: the same landmass, and a road of fourteen
+/// steps where the swim is four. Kept dry, the unit never left the shore.
+#[test]
+fn a_march_crosses_water_that_only_a_very_long_road_goes_round() {
+    let (g, stood) = marches_past_water(0..=12, false);
+    assert!(
+        stood
+            .iter()
+            .any(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile))),
+        "it swims: {stood:?}"
+    );
+    assert_eq!(stood.last(), Some(&at(14, 6)), "and arrives: {stood:?}");
+}
+
+/// The rivals' chairs swim both, as they did before either rule.
+#[test]
+fn a_frozen_rival_still_swims_the_bay() {
+    let (g, stood) = marches_past_water(5..=7, true);
+    assert!(
+        stood
+            .iter()
+            .any(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile))),
+        "{stood:?}"
+    );
+}
