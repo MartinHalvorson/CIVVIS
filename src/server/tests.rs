@@ -16060,7 +16060,7 @@ fn a_city_keeps_a_queue_the_page_reissues() {
     assert!(resume.contains("action.type === \"produce\""));
     assert!(resume.contains("if (!order) continue;"));
     // A new world never inherits another's list.
-    assert!(EMBEDDED_APP_JS.contains("unitOrders.clear(); cityQueues.clear();"));
+    assert!(EMBEDDED_APP_JS.contains("  if (newWorld) {\n    cityQueues.clear(); noticeLog = [];"));
     assert!(EMBEDDED_APP_JS.contains("held.seed !== state.seed"));
 
     // The yields on the city panel are their own focus, when the server says
