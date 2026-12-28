@@ -215,7 +215,7 @@ impl AdvancedAi {
         let Some(goal) = edge else {
             return false;
         };
-        let goals: HashSet<Pos> = [goal].into_iter().collect();
+        let goals: FastSet<Pos> = [goal].into_iter().collect();
         let Some(next) = g
             .route_step_to_any(uid, &goals)
             .filter(|next| g.can_move(uid, *next))
@@ -249,7 +249,7 @@ impl AdvancedAi {
                 .any(|next| g.map.get(*next).is_none_or(|tile| g.rules.is_unknown(tile)))
         };
         // 1. Land: any known plot the Settler could stand on, however far.
-        let land: HashSet<Pos> = g
+        let land: FastSet<Pos> = g
             .map
             .tiles
             .iter()
@@ -299,7 +299,7 @@ impl AdvancedAi {
             })
             .min_by_key(|pos| (g.wdist(*pos, current), *pos));
         if let Some(goal) = coast {
-            let goals: HashSet<Pos> = [goal].into_iter().collect();
+            let goals: FastSet<Pos> = [goal].into_iter().collect();
             if let Some(next) = g
                 .route_step_to_any(uid, &goals)
                 .filter(|next| g.can_move(uid, *next))
@@ -392,7 +392,7 @@ impl AdvancedAi {
                 ahead(g, turned).map(|goal| (choice + 1, turned, goal))
             })?
         };
-        let goals: HashSet<Pos> = [goal].into_iter().collect();
+        let goals: FastSet<Pos> = [goal].into_iter().collect();
         let next = g
             .route_step_to_any(uid, &goals)
             .filter(|next| g.can_move(uid, *next))?;
@@ -576,7 +576,7 @@ impl AdvancedAi {
         let Some(to) = g.units.get(&settler).map(|unit| unit.pos) else {
             return;
         };
-        let goals: HashSet<Pos> = [to].into_iter().collect();
+        let goals: FastSet<Pos> = [to].into_iter().collect();
         let mut stepped = 0;
         while let Some(unit) = g.units.get(&escort) {
             if unit.pos == to || unit.moves_left <= 0.0 || stepped >= 8 {

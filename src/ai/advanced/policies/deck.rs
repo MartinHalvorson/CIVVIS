@@ -58,7 +58,7 @@ pub(super) struct Deck {
     pub(super) cards: Vec<&'static str>,
     /// The wanted cards that keep their seats against ordinary ones. A Republican Legacy
     /// wanted only for a spare seat is not among them.
-    pub(super) protected: HashSet<&'static str>,
+    pub(super) protected: FastSet<&'static str>,
     /// Cards that would yield nothing today: the first to give up a seat.
     pub(super) without_yield: BTreeSet<String>,
     /// Rationalism is wanted, but no city would gain from it yet.

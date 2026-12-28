@@ -46,10 +46,10 @@
 //! cost sat in the march to the defence, which this version releases.
 use super::battle_planner::{DangerField, STRUCTURE_SOURCE};
 use super::{AdvancedAi, ForceRole};
+use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use crate::Pos;
-use std::collections::HashMap;
 
 impl AdvancedAi {
     /// Our land siege guns with movement left, each with the tiles it can
@@ -121,7 +121,7 @@ impl AdvancedAi {
             let hp = f64::from(unit.hp);
             let mut tiles = vec![unit.pos];
             tiles.extend(g.reachable(uid));
-            let lethal: HashMap<Pos, f64> = tiles
+            let lethal: FastMap<Pos, f64> = tiles
                 .into_iter()
                 .filter_map(|tile| {
                     let blow = field
@@ -150,7 +150,7 @@ impl AdvancedAi {
             let hp = f64::from(unit.hp);
             let mut tiles = vec![unit.pos];
             tiles.extend(g.reachable(uid));
-            let mut lethal: HashMap<Pos, Vec<(u32, f64)>> = HashMap::new();
+            let mut lethal: FastMap<Pos, Vec<(u32, f64)>> = FastMap::default();
             for tile in tiles {
                 if !field.reaches_tile(tile) {
                     continue;

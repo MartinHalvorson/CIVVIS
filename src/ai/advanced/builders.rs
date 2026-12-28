@@ -601,7 +601,7 @@ impl AdvancedAi {
             let order = g.improve_order(uid, improvement, site);
             return g.apply(pid, &order).ok().map(|_| true);
         }
-        let mut fallback: HashSet<Pos> = HashSet::new();
+        let mut fallback: FastSet<Pos> = FastSet::default();
         for &(_, position) in &candidates {
             if g.worked_from_beside(position) {
                 fallback.extend(g.nbrs(position));
@@ -1098,7 +1098,7 @@ impl AdvancedAi {
                 "Breathtaking coastal ground produces far more Tourism and Gold as a Seaside Resort than as a resourceless Farm"; current);
             return true;
         }
-        let mut reserved: HashSet<Pos> = self
+        let mut reserved: FastSet<Pos> = self
             .builder_targets
             .iter()
             .filter(|(other, _)| **other != uid && g.units.contains_key(other))
@@ -1428,7 +1428,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         strategy: GrandStrategy,
-        reserved: &HashSet<Pos>,
+        reserved: &FastSet<Pos>,
     ) -> Vec<Pos> {
         let current = g.units[&uid].pos;
         // `builder-prices-travel-in-turns`; untreated while the gene is off.

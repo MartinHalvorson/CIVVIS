@@ -100,7 +100,7 @@ class TheTwoCopiesAreOneRule(unittest.TestCase):
         """
         self.assertEqual(
             hashlib.sha256(rule_text().encode()).hexdigest(),
-            "a971a6f42b80a8c121cae1768e278b4cd60e7d201ce31ab03943085706070482")
+            "da0b483043787f0c851fcf9776a91474bb30f92a6f88fd3d5269d589ee63b7f5")
 
     def test_the_files_the_rule_reads_are_the_rust_tests_files(self):
         for path, shipping in (

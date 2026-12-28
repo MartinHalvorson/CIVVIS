@@ -268,7 +268,7 @@ impl AdvancedAi {
         } else {
             None
         };
-        let mut used = HashSet::new();
+        let mut used = FastSet::default();
         for (_, relief, first, second) in pairs {
             let reserve = if relief {
                 relief_reserve
