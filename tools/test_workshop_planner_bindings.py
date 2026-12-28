@@ -33,6 +33,33 @@ class Bindings(unittest.TestCase):
         for text in ("a=1\nb=c\n", "a=b[1]\n", "x=1 -- ]\ny=2\n", "x=[[a)\nb]]\n", ""):
             self.assertEqual(planner._compact(text), text)
 
+    def test_short_trap_keeps_the_call_and_its_memory_write(self):
+        module = bench.Builder()
+        write = module.add((I32, I32), 0, [], get(0) + get(1) + access(0x36, 2))
+        decide = module.add((I32,), I32, [],
+                            bench.i32(DATA) + bench.i32(124) + b"\x10" + bench.leb(write) + b"\x00")
+        pages = planner.render(module.finish(decide))
+        self.assertIn(f"h({write},m,2^16,124)", pages["CivvisPlanner0000.lua"])
+        with tempfile.TemporaryDirectory() as folder:
+            for name, body in pages.items():
+                (Path(folder) / name).write_text(body)
+            subprocess.run(["lua5.1", "-e", """
+                function include(name) dofile(name..".lua") end
+                include("CivvisPlanner")
+                local seat = CivvisPlanner.new(0)
+                local ok, message = pcall(seat.decide, seat, "")
+                assert(not ok and message:find("planner trapped"))
+                assert(seat.memory[65536 / 4] == 124)
+            """], cwd=folder, check=True)
+
+    def test_short_trap_only_joins_adjacent_statements(self):
+        self.assertEqual(planner._compact("F[K7](m,v,2)\nh()\n"), "h(K7,m,v,2)\n")
+        self.assertEqual(planner._compact("F[0](m)\nh()\n"), "h(0,m)\n")
+        for call in ("x=F[1](m)", "F[1](m,v)g()", "F[1](m,v)\na=1", "return F[1](m)"):
+            self.assertIn("h()", planner._compact(call + "\nh()\n"))
+        text = "a=[[x\nF[1](m,v)\nh()\n]]\n"
+        self.assertEqual(planner._compact(text), text)
+
     def test_only_whole_register_names_are_shortened(self):
         keep = "v100,v80,v62,s70,s91,q88,t62,w0,xv1,v0x,w11x,at10,M.unknown(m)"
         self.assertEqual(planner._shorten(keep), keep)
