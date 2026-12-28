@@ -447,6 +447,11 @@ NOTES = {
             "+10 Combat Strength against Free Cities and civilizations",
             "+3 Combat Strength against civilizations",
         ),
+        (
+            "takes 20 Loyalty from the city, or 40 if its owner is in such an age.",
+            "takes 15 Loyalty from the city, or 30 if its owner is in such an age. "
+            "A city with an active Encampment gets +1 Appeal.",
+        ),
     ],
     "civs/Maya": [
         ("start with a Builder and make 10%", "make 5%"),
@@ -1174,6 +1179,30 @@ def japanese_gold_matches(tables: dict, path: Path) -> bool:
     return True
 
 
+def lautaro_matches(tables: dict) -> bool:
+    """Swift Hawk takes less Loyalty in the league and adds citywide Appeal."""
+    trait = "TRAIT_LEADER_LAUTARO_ABILITY"
+    kill = "TRAIT_DIMINISH_LOYALTY_IN_ENEMY_CITY"
+    giver = "BBG_LAUTARO_ENCAMPMENT_APPEAL_GIVER"
+    appeal = "BBG_LAUTARO_ENCAMPMENT_APPEAL_MODIFIER"
+    if {name for owner, name in tables["TraitModifiers"] if owner == trait} != {kill, giver}:
+        return False
+    always = {"once": ("0", "0"), "for whom": None, "to what": None}
+    # The compiled DB uses 0 for the boolean that the source XML calls false.
+    local = tables["ModifierArguments"].get((kill, "AffectLocal"), {}).get("Value")
+    requirement = ("REQUIREMENT_CITY_HAS_DISTRICT", "0", (("DistrictType", "DISTRICT_ENCAMPMENT"),), None)
+    return local in {"0", "false"} and ability_values.circumstances(tables, kill, set()) == {
+        **always, "type": "MODIFIER_PLAYER_ADJUST_POST_COMBAT_LOYALTY",
+        "arguments": [("AdditionalGoldenAge", "-15"), ("AffectLocal", local), ("Amount", "-15")],
+    } and ability_values.circumstances(tables, giver, set()) == {
+        **always, "type": "MODIFIER_PLAYER_CITIES_ATTACH_MODIFIER",
+        "arguments": [("ModifierId", appeal)],
+    } and ability_values.circumstances(tables, appeal, set()) == {
+        **always, "type": "MODIFIER_SINGLE_CITY_ADJUST_CITY_APPEAL",
+        "to what": (None, (requirement,)), "arguments": [("Amount", "1")],
+    }
+
+
 def leader_beliefs_match(tables: dict) -> bool:
     """Check the two leader bonuses which cannot be given to every buyer or convert."""
     traits = tables["TraitModifiers"]
@@ -1263,6 +1292,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Tokugawa has different domestic trade modifiers")
     if not japanese_gold_matches(modded.tables, modded_path):
         problems.append("Japan has different Gold adjacency")
+    if not lautaro_matches(modded.tables):
+        problems.append("Lautaro has different Loyalty or Appeal modifiers")
     if not envoy_faith_matches(modded.tables):
         problems.append("Tamar has different envoy income")
     if not leader_beliefs_match(modded.tables):
