@@ -5692,6 +5692,7 @@ impl Game {
         if let Some(row) = leader {
             self.add_leader_yields(row, city, &mut ys);
         }
+        self.expanded_city_yields(city, &mut ys);
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
@@ -5809,6 +5810,7 @@ impl Game {
         if let Some(row) = leader {
             self.add_leader_yield_pct(row, city, &mut pct);
         }
+        self.expanded_city_percentages(city, &mut pct);
         // Dark Age cards buy their strength with an empire-wide penalty.
         if has_policy_effects {
             if let Some(fp) = fast_policies {

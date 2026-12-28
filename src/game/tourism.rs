@@ -1522,6 +1522,7 @@ impl Game {
     fn great_work_slots_uncached(&self, pid: usize) -> Vec<(u32, String)> {
         let names = TourismNames::get();
         let mut slots = Vec::new();
+        let arena_writing = self.arena_writing_slots(pid);
         let market_writing = if self.observed_leader_types.is_empty() {
             0
         } else {
@@ -1564,6 +1565,12 @@ impl Game {
                                     (*count).max(0) as usize,
                                 ));
                             }
+                        }
+                        if arena_writing > 0 && city.buildings.contains(&crate::name!("arena")) {
+                            slots.extend(std::iter::repeat_n(
+                                (city.id, "writing".to_owned()),
+                                arena_writing,
+                            ));
                         }
                         if market_writing > 0 && city.buildings.contains(&names.market) {
                             slots.extend(std::iter::repeat_n(
