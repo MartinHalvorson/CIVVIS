@@ -109,3 +109,47 @@ fn an_emergency_we_joined_weakens_its_target() {
         [(0.0, -2.0), (-2.0, 0.0), NONE, NONE]
     );
 }
+
+/// `EMERGENCY_PREVENT_FREE_CITY_BUFF`: live Deity civvis-20261102T101533Z held Indrapura
+/// at 33 Loyalty a turn while the others fought to free it, and at 13 from the turn the
+/// Emergency was over.
+#[test]
+fn the_city_an_emergency_is_about_gains_its_loyalty() {
+    let with = |turn: u32, kind: &str, city: Option<&str>, turns_left: i64| {
+        let town = |id: i64, name: &str, x: i32| serde_json::json!({"id": id, "name": name, "x": x, "y": 6, "pop": 5, "loyalty": 60.0});
+        let row = serde_json::json!({"type": kind, "target": 0, "members": [3],
+            "turns_left": turns_left, "begun": true, "target_city_name": city});
+        let state = serde_json::json!({"turn": turn, "emergencies": [row],
+            "cities": [town(1, "Mutal", 2), town(2, "Indrapura", 7)]});
+        state_from_json(&state.to_string()).unwrap()
+    };
+    let named = Some("Indrapura");
+    let calm = with(90, "EMERGENCY_MILITARY", None, 18);
+    let mut mirror = LiveMirror::new(&ground(90), &calm, 4, 0, 250, 0);
+    let read = |mirror: &LiveMirror| {
+        ["Mutal", "Indrapura"].map(|name| {
+            let city = mirror.game.cities.values().find(|city| city.name == name);
+            mirror.game.city_loyalty_per_turn(city.unwrap())
+        })
+    };
+    let [home, taken] = read(&mirror);
+    for (turn, kind, city, turns_left, held) in [
+        (91, "EMERGENCY_MILITARY", named, 18, 20.0),
+        (92, "EMERGENCY_CAPTURE_CITY_STATE", named, 0, 20.0),
+        (93, "EMERGENCY_MILITARY", named, -2, 0.0),
+        (94, "EMERGENCY_NUCLEAR", named, 3, 20.0),
+        (95, "EMERGENCY_RELIGIOUS", named, 3, 0.0),
+        (96, "EMERGENCY_MILITARY", Some("Kyoto"), 3, 0.0),
+    ] {
+        mirror.sync(&ground(turn), &with(turn, kind, city, turns_left), 0);
+        let [now_home, now_taken] = read(&mirror);
+        assert!(
+            (now_home - home).abs() < 1e-9,
+            "{turn} {kind}: {home} {now_home}"
+        );
+        assert!(
+            (now_taken - taken - held).abs() < 1e-9,
+            "{turn} {kind}: {taken} {now_taken}"
+        );
+    }
+}

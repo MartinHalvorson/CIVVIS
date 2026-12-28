@@ -362,6 +362,19 @@ pub struct LedgerCombat {
 /// HP and the plot it stood on when the combat opened (`None` when unreadable).
 type CombatSide = (i64, String, Option<f64>, Option<(i32, i32)>);
 
+/// The damage one side took. The ledger's own total takes off whatever it healed in the
+/// same moment: a Swordsman hit for 16 who then rested reads 6.
+fn blows_on(value: &serde_json::Value, side: &str) -> Option<f64> {
+    let hurt = value.get(side)?;
+    let who = format!("{}:{}", hurt.get("player")?, hurt.get("id")?);
+    let blows: Vec<f64> = (value.get("damage_events")?.as_array()?.iter())
+        .filter(|event| event.get("who").and_then(|name| name.as_str()) == Some(who.as_str()))
+        .filter_map(|event| event.get("delta")?.as_f64())
+        .filter(|delta| *delta > 0.0)
+        .collect();
+    (!blows.is_empty()).then(|| blows.iter().sum())
+}
+
 /// Parse a `combat` event. Only unit-versus-unit fights with a known defender
 /// damage are priced; district fights (walls, garrisons) are not modelled here.
 pub fn parse_combat(value: &serde_json::Value) -> Option<LedgerCombat> {
@@ -404,7 +417,8 @@ pub fn parse_combat(value: &serde_json::Value) -> Option<LedgerCombat> {
         turn: value.get("turn")?.as_u64()? as u32,
         attacker,
         defender,
-        damage_to_defender: value.get("damage_to_defender").and_then(|d| d.as_f64()),
+        damage_to_defender: blows_on(value, "defender")
+            .or_else(|| value.get("damage_to_defender").and_then(|d| d.as_f64())),
         defender_hp,
         attacker_kind,
         defender_kind,
@@ -1106,6 +1120,13 @@ mod tests {
             (40, 65536, 131072)
         );
         assert_eq!(combat.damage_to_defender, Some(37.0));
+        let mut rested = event.clone();
+        rested["damage_to_defender"] = 6.into();
+        rested["damage_events"] = serde_json::json!([
+            {"delta": 16, "who": "3:131072"}, {"delta": -10, "who": "3:131072"},
+            {"delta": 9, "who": "0:65536"}]);
+        let rested = parse_combat(&rested).unwrap();
+        assert_eq!(rested.damage_to_defender, Some(16.0));
         assert_eq!(combat.defender_hp, Some(100.0));
         assert_eq!(
             combat.attacker_pos,
