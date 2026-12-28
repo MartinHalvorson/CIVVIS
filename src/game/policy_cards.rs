@@ -237,6 +237,9 @@ impl Game {
             None => Default::default(),
         };
         let any = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+        if any > 0 && self.caesar_wildcard(pid) {
+            slots.wildcard += 1;
+        }
         if any > 0 && self.has_ability(pid, "platos_republic") {
             slots.wildcard += 1; // Greece: Plato's Republic
         }
