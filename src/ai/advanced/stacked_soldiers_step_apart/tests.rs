@@ -272,6 +272,7 @@ fn the_usual_keeper_rule_still_applies_without_a_confirmed_major_assault_on_this
         "non-capital",
     ] {
         let mut g = fixture.clone();
+        let mut ai = gene_on();
         match control {
             "peace" => g.at_war.clear(),
             "one raider" => g.remove_unit(attackers[0]),
@@ -279,14 +280,16 @@ fn the_usual_keeper_rule_still_applies_without_a_confirmed_major_assault_on_this
                 let pos = g.units[&attackers[0]].pos;
                 Arc::make_mut(&mut g.host_observed).remove(&pos);
             }
-            "standard speed" => g.game_speed = crate::setup::GameSpeed::Standard,
+            "standard speed" => {
+                ai.set_rival_rules_frozen();
+                g.game_speed = crate::setup::GameSpeed::Standard;
+            }
             "non-capital" => {
                 let cid = g.city_at(home).unwrap();
                 g.cities.get_mut(&cid).unwrap().is_capital = false;
             }
             _ => unreachable!(),
         }
-        let mut ai = gene_on();
         assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 1, "{control}");
         assert_eq!(g.units[&warrior].pos, home, "{control}");
         assert_eq!(g.units[&tower].pos, home, "{control}");
