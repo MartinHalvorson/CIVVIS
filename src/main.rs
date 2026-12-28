@@ -2128,6 +2128,7 @@ fn play_command(args: Vec<String>) {
             game_speed,
             max_turns: play_options.max_turns,
             victory_conditions: victory_conditions(&args),
+            no_duel_pacts: false,
             // The engine's stock setup leaves mercy off. The lobby
             // can still opt into any listed threshold after launch.
             mercy_rule: play_options.mercy_rule,
