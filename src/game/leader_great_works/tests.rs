@@ -104,6 +104,43 @@ fn three_kinds_of_great_people_come_faster_to_kongo() {
     assert_eq!(points("Kongo"), (3.0, 2.0));
 }
 
+#[test]
+fn league_nkisi_pays_more_faith_and_merchant_points_move_to_mbande() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, city) = capital("Kongo");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        g.grant_great_work(0, "art", 0, "donatello");
+        let works = BTreeMap::from([
+            ("relic".to_string(), 1),
+            ("artifact".to_string(), 1),
+            ("art".to_string(), 1),
+        ]);
+        for leader in [None, Some("LEADER_MVEMBA"), Some("LEADER_NZINGA_MBANDE")] {
+            if let Some(name) = leader {
+                Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
+                    .insert(0, name.to_string());
+            }
+            close(
+                g.leader_great_work_yields(0, city, &works),
+                [6., 6., 12., 0., 0., 6.],
+            );
+            for kind in ["writer", "artist", "musician"] {
+                assert_eq!(g.leader_great_person_pct(0, kind), 50.);
+            }
+            assert_eq!(
+                g.leader_great_person_pct(0, "merchant"),
+                if leader == Some("LEADER_NZINGA_MBANDE") {
+                    50.
+                } else {
+                    0.
+                }
+            );
+        }
+    }
+}
+
 /// The logged Polish game, 11 readings: Chiefdom one Economic and one
 /// Wildcard slot, Monarchy and Theocracy one Military slot fewer and one
 /// Wildcard more than the government's own.
