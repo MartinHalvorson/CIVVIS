@@ -17087,9 +17087,9 @@ impl Game {
                 break;
             }
         }
-        let nxt = match nxt {
-            Some(x) if x != self.current => x,
-            _ => return,
+        // The last player alive, playing on past its victory, follows itself.
+        let Some(nxt) = nxt else {
+            return;
         };
         let wrapped = nxt <= self.current;
         // This is a player-turn boundary, not a world-turn boundary. Ground
