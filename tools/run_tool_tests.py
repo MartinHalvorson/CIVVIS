@@ -191,12 +191,11 @@ sys.exit(0 if result.wasSuccessful() else 1)
 
 def run_one(name: str, *others: str, tools: Path = TOOLS, timeout: float = 480.0) -> Result:
     """Run a file or batch in one child, with one verdict and one timeout."""
+    command = [sys.executable, "-m", "unittest", "discover",
+               "-s", tools.name, "-p", name]
     if others:
         command = [sys.executable, "-c", BATCH_DISCOVERY, tools.name, name, *others]
         name = ", ".join((name, *others))
-    else:
-        command = [sys.executable, "-m", "unittest", "discover",
-                   "-s", tools.name, "-p", name]
     started = time.monotonic()
     try:
         finished = subprocess.run(
