@@ -200,6 +200,30 @@ class ARunThatNeverEndsIsStrandedWork(unittest.TestCase):
         self.assertIn("Workflow runs that never ended", body)
         self.assertIn("- a stuck run", body)
 
+    def test_a_record_older_than_any_run_can_be_asks_for_nothing(self):
+        """GitHub ends a run after 35 days, and refuses to cancel these records.
+
+        Six from July to September kept the issue open in December, with a
+        remedy (`gh run cancel`) that GitHub answered with an error.
+        """
+        ancient = self.run_row(id=30107494667, run_started_at="2026-07-10T15:58:08Z")
+        with mock.patch.object(report, "commentless_closes", lambda now: []), \
+             mock.patch.object(report, "idle_branches", lambda now: []), \
+             mock.patch.object(report, "rescue_refs", lambda: []):
+            with self.payloads([ancient]):
+                body, actionable = report.compose(self.NOW)
+            self.assertFalse(actionable)
+            self.assertIn("1 older record(s) still say queued", body)
+            self.assertNotIn("30107494667", body)
+            self.assertNotIn("gh run cancel", body)
+            # Beside a run that can still be ended, the note is only a note.
+            with self.payloads([ancient, self.run_row()]):
+                body, actionable = report.compose(self.NOW)
+        self.assertTrue(actionable)
+        self.assertIn("31116714949", body)
+        self.assertIn("1 older record(s) still say queued", body)
+        self.assertIn("gh run cancel", body)
+
     def test_a_quoted_commit_subject_is_published_without_the_name_in_it(self):
         """A row quotes a branch tip's subject, and an old subject can spell a
         machine ID that was built from a person's name. The issue is public."""

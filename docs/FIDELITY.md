@@ -12881,26 +12881,54 @@ captured or killed a Spy without an escape first.
 
 **The escape.** A second roll must reach `ESPIONAGE_ESCAPE_BASE_CHANCE` (10), less one
 for each level gained and four for Ace Driver, and four more when the police wait at the
-way out the Spy took (`ae5ae0` in the shipped library). They pick one finished exit of
-the city, each as often as 5 less its `Districts.TravelTime`: City Center 1, Commercial
-Hub 2, Harbor 3, Aerodrome 4 (`ae7d54`). So they always wait where there is only a City
-Center. The two rolls just short of the needed one are captured and the rest killed. A
-Counterspy changes nothing: the game passes none.
+way out the Spy took (`ae5ae0` in the shipped library). The two rolls just short of the
+needed one are captured and the rest killed. A Counterspy changes nothing: the game passes
+none.
 
-Until 2026-12-26 a fresh Spy needed 11 everywhere, which is what the mixture looks like
-over all cities. Rival Spies caught after a failed mission in our own cities, whose
-exits we know, in 101 games without a mod that favours the computer players' Spies:
+**Where the police wait (2026-12-27).** They go through the rows of `Districts` and pick one
+that the city has finished, each as often as 5 less its `TravelTime` (`ae7d54`): City Center
+1, Commercial Hub 2, Harbor 3, Aerodrome 4. "Has" is `HasDistrict` with replacements
+(`2e0b8c`, `6c3df8`), and that works both ways: a plain Commercial Hub also answers to the
+Suguba's row, and a plain Harbor to the Royal Navy Dockyard's and the Cothon's. So a
+Commercial Hub weighs 4 and a Harbor 9 (a Dockyard or a Cothon 6, for neither replaces the
+other), but a Spy only meets the police in the one row it leaves by. On foot it meets them always where there is only a City Center, 1 time in 5 beside
+a Commercial Hub and 1 in 18 where all four stand. CIVVIS counted each district once.
 
-| Exits | Spies | Escaped | This rule, leaving by the City Center | 11 everywhere |
-|---|---:|---:|---:|---:|
-| City Center alone | 32 | 8 | 7.0 | 18.0 |
-| and a Commercial Hub | 117 | 74 | 68.5 | 73.7 |
-| others | 55 | 33 | 35.5 | 33.7 |
-| all | 204 | 115 | 111.0 | 125.4 |
+**The way out is the player's to choose (2026-12-27).** The turn cannot end before a
+detected Spy has been told how to leave the city (`EspionageEscape.lua`): by plane from
+the Aerodrome, by boat from the Harbor, in a vehicle from the Commercial Hub or on foot
+from the City Center, whichever are finished, pillaged or not. The Spy is home after the
+`TravelTime` of the way it took: 1, 2, 3 or 4 turns, which game speed does not shorten
+(426 of 510 of our own Spies, which always go on foot, took exactly 4). The popup says that
+on foot is always the safest.
 
-The way out is the player's to choose, and a nearer one brings the Spy home sooner. 🟡
-Here every Spy leaves by the City Center, which the police watch least. It is home after
-the four turns of its `TravelTime` (426 of 510), and game speed does not shorten it.
+A computer player's Spy takes any of the city's four districts at random, and one that is
+still being built is as good to it (`b04898`, "Spy EscapeRoute"). The police never wait there.
+
+Failed missions of rival Spies in our own cities, whose exits we know, in 3,967 games without
+a mod that changes rules. In brackets, how well each idea explains them (log-likelihood, less
+negative is better):
+
+| Finished exits | Spies | Escaped | This rule | On foot, each district once | At random, each district once |
+|---|---:|---:|---:|---:|---:|
+| City Center alone | 320 | 78 | 72.5 | 72.5 | 72.5 |
+| the same, with another being built | 48 | 27 | 22.2 | 11.0 | 22.2 |
+| and a Commercial Hub | 627 | 356 | 353.8 | 344.2 | 296.2 |
+| and a Harbor | 42 | 31 | 25.3 | 24.3 | 19.5 |
+| all | 1,262 | 626 | 612.7 (-782.4) | 601.0 (-797.8) | 539.0 (-799.7) |
+
+Our own Spies leave on foot. Of 138 seen in a city with a City Center alone 32 got away,
+where the rule expects 31.5, and of 265 in a city with more exits 165, where it expects 171.0.
+
+CIVVIS sent every Spy out on foot. Now a person is asked, in the corner beside the End
+Turn button and on the Espionage screen (`Action::SpyEscape`, `game/espionage/way_out.rs`),
+and learns at once whether the Spy got away. With one way out there is nothing to ask, and a
+turn that ends without an answer sends the Spy out on foot.
+
+A mission that succeeds gives the Spy its level at once (`ae75a8`, called by each
+mission's end), so it has the level when it runs. Siphon Funds, Steal Tech Boost and
+Great Work Heist give it after the escape (`ae7fa8`). CIVVIS let every Spy run at its old
+level.
 
 **A city-state takes no prisoners.** Where the roll says captured, in the mission or in
 the escape, and the city is a city-state's, the game kills the Spy instead (`2d97d4`,
@@ -15451,3 +15479,24 @@ once for a tile and strikes every unit there that it is about.
   district on the tile has any (`648884`, `648690`), not which one it is.
 - 🟢 The damage is the lower bound plus a roll of the difference, so the upper bound itself
   never comes up. Fires had this already.
+
+## A city-state's luxuries count for a Monopoly as they lie (2026-12-27)
+
+In the Monopolies and Corporations mode an empire's copies of a luxury are its own and those
+of the city-states it is Suzerain of. The library counts the two differently (`1c5030`):
+
+| whose land | a copy counts when | library |
+|---|---|---|
+| the empire's | it is seen and worked: a finished district or City Center on it, or an improvement for it that is not pillaged | `306ae0`, `306c70` |
+| its city-states' | the city-state or its Suzerain sees it | `307580`, `307e30` |
+
+CIVVIS asked for the improvement in both, so a Suzerain was short of every luxury its
+city-states had not worked yet. Every luxury is seen from the first turn, so a city-state's
+copies all count now. The same count tells who controls no copy, for the Tourism.
+
+- 🟡 A visitor reported that the Suzerain needs a copy of its own first. The library's count
+  asks nothing of the kind. The report screen
+  (`GlobalResourcePopup_KublaiKhanVietnam_MODE.lua`) lists a luxury only for a player who has
+  one to trade, and that may be what was seen.
+- 🟡 The land an Industry and a Corporation ask for is still counted worked, a city-state's
+  too (`controlled_resource_count`). The library's check of it has not been read.
