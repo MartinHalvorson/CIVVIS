@@ -4589,7 +4589,7 @@ def ship_task(args: argparse.Namespace) -> int:
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:
-    return open_prs("number,body,headRefName,title", cwd=repo)
+    return open_prs("number,body,headRefName,title,isDraft,isCrossRepository", cwd=repo)
 
 
 def parse_remote_heads(raw: str) -> Dict[str, str]:
@@ -5142,8 +5142,16 @@ def start_task(args: argparse.Namespace) -> int:
         raise CommandError("provide one or more safe repo-relative --path claims")
     coordinated = sorted(set(args.coordinate))
 
+    claims = existing_pr_claims(root)
+    # The empty claim commit has no diff for the push guard to inspect.
+    if REGISTRY_PATH in paths:
+        from civvis_push_guard import experiment_pause
+
+        if pause := experiment_pause(machine, agent, claims):
+            raise CommandError(pause)
+
     conflicts: List[Tuple[int, List[str]]] = []
-    for pr in existing_pr_claims(root):
+    for pr in claims:
         other = split_paths(parse_claims(str(pr.get("body") or "")).get("paths", ""))
         if other and claims_overlap(paths, other):
             conflicts.append((int(pr["number"]), other))
