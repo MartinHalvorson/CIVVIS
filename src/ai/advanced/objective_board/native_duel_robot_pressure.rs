@@ -17,18 +17,19 @@ impl AdvancedAi {
         visible: &crate::world::TileBits,
     ) -> Option<u32> {
         let v = &g.victory_conditions;
+        let duel_profile = g.difficulty == "deity"
+            && g.map_script == crate::setup::MapScript::Pangaea
+            && g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.religious
+            && !v.diplomatic
+            && crate::mirror::modeled_major_player_count(g) == 2;
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.religious
-            || v.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 2
+            || (!self.plays_planning_rules() && !duel_profile)
         {
             return None;
         }
