@@ -7135,6 +7135,8 @@ function CivvisK.leadSocietyUnit(player, pid, turn, unit)
 		end
 		if yieldSum < 12 then return nil; end
 		local params = {};
+		-- With the plot, as Civ VI's own panel asks (UnitPanel.lua, `GetBuildImprovementParameters`).
+		params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = unit:GetX(), unit:GetY();
 		params[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = castleRow.Hash;
 		if operate(unit, buildOp, params) then
 			emit("vampire_castle", { turn = turn, unit = unit:GetID(), x = ux, y = uy, yields = yieldSum });
@@ -7282,6 +7284,7 @@ function CivvisK.defendZombies(player, pid, turn)
 				local row = GameInfo.Improvements and GameInfo.Improvements[impName];
 				if row ~= nil then
 					local params = {};
+					params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = ux, uy;
 					params[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = row.Hash;
 					if operate(unit, buildOp, params) then
 						emit("zombie_defense", { turn = turn, unit = unit:GetID(), improvement = impName, x = ux, y = uy });

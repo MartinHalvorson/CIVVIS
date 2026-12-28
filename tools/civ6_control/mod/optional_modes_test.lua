@@ -433,6 +433,7 @@ local cult = makeUnit({ id = 11, kind = "UNIT_CULTIST", x = 12, y = 12 })
 world.units[PID] = { vamp, cult }
 check("vampire builds castle on 18-yield tile and cultist spreads dissent", K.leadSocietyUnits(me, PID, 70), 2)
 check("vampire castle op sent with IMPROVEMENT_VAMPIRE_CASTLE hash", world.ops[1].params.imp, 12)
+check("and with the plot, as Civ VI's panel sends it", world.ops[1].params.x .. "," .. world.ops[1].params.y, "10,10")
 check("cultist dissent command sent", world.cmds[1].hash, 601)
 
 -- Vampire refuses adjacent hostile combat unit
@@ -476,6 +477,7 @@ check("zombies trigger science project + builder barricade + engineer barricade"
 check("city picks science zombie conversion project first", world.cityOps[1].params.project, 901)
 check("builder builds ancient barricade", world.ops[1].params.imp, 13)
 check("engineer builds modern barricade", world.ops[2].params.imp, 15)
+check("each on their own plot", world.ops[1].params.x .. "," .. world.ops[1].params.y .. " " .. world.ops[2].params.x .. "," .. world.ops[2].params.y, "7,5 8,5")
 
 -- Fallback to religious project and traps when science/barricades unavailable
 reset()
