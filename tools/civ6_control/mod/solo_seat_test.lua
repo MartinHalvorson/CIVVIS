@@ -37,7 +37,7 @@ local function game(refuse, set, X0)
 	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
-	hooks.CivvisSoloCheckMark, hooks.camera = {}, {}
+	hooks.CivvisSoloCheckMark = {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
 	function g.work(dt)
 		if not g.busy then return end
@@ -48,7 +48,7 @@ local function game(refuse, set, X0)
 			queue = {}
 		end
 	end
-	g.hooks = hooks
+	g.hooks, hooks.camera = hooks, {}
 	hooks.defeat, hooks.restored = {}, {}
 	g.defeated = {}
 	local X = X0 or {}
