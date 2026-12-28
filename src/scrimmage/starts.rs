@@ -1,0 +1,83 @@
+//! Record the actual start sites before anyone moves. The review is never fed to a player.
+use super::{json, BTreeSet, Game, Value, SEATS};
+
+type Site = (i32, i32);
+
+fn settler(game: &Game, seat: usize) -> Result<Site, String> {
+    game.player_unit_ids(seat)
+        .into_iter()
+        .map(|id| &game.units[&id])
+        .find(|unit| unit.kind == "settler")
+        .map(|unit| unit.pos)
+        .ok_or_else(|| format!("no starting settler at seat {seat}"))
+}
+
+pub(super) fn review(game: &Game, players: usize) -> Result<Value, String> {
+    let sites = (0..players)
+        .map(|id| settler(game, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let cities: Vec<_> = game
+        .players
+        .iter()
+        .filter(|p| p.is_city_state())
+        .flat_map(|p| game.player_city_ids(p.id))
+        .map(|id| game.cities[&id].pos)
+        .collect();
+    let mut report = json!({"settlers":sites, "city_states":cities.len()});
+    if players != SEATS.len() {
+        return Ok(report);
+    }
+    let mut flags = Vec::new();
+    if cities.len() != 12 {
+        flags.push(json!({"issue":"city_state_count","actual":cities.len()}));
+    }
+    let mut continents = [BTreeSet::new(), BTreeSet::new()];
+    for (seat, &at) in sites.iter().enumerate() {
+        let tile = &game.map.tiles[&at];
+        continents[SEATS[seat]].insert(tile.continent);
+        for (other, &start) in sites[..seat].iter().enumerate() {
+            let distance = game.wdist(at, start);
+            if distance <= 9 {
+                flags.push(json!({"issue":"major_distance","seats":[other,seat],"tiles":distance}));
+            }
+        }
+        for &city in &cities {
+            let distance = game.wdist(at, city);
+            if distance <= 6 {
+                flags.push(
+                    json!({"issue":"city_state_distance","seat":seat,"city":city,"tiles":distance}),
+                );
+            }
+        }
+        if game.wdisk(at, 2).len() < 19 {
+            flags.push(json!({"issue":"incomplete_rings","seat":seat}));
+        }
+        // A water supply is a screening signal. Civilization-specific housing
+        // and the spot the player ultimately settles require separate review.
+        if !tile.has_river()
+            && !game
+                .nbrs(at)
+                .iter()
+                .any(|p| game.rules.is_fresh_water_source(&game.map.tiles[p]))
+        {
+            flags.push(json!({"issue":"review_housing","seat":seat}));
+        }
+    }
+    for (team, set) in continents.iter().enumerate() {
+        if set.len() == 1 && !set.contains(&None) {
+            flags.push(json!({"issue":"single_continent","team":team}));
+        }
+    }
+    let excluded: BTreeSet<_> = game
+        .map
+        .tiles
+        .values()
+        .filter_map(|tile| tile.feature.as_deref())
+        .filter(|name| matches!(*name, "bermuda_triangle" | "matterhorn" | "namib_sand_sea"))
+        .collect();
+    for name in excluded {
+        flags.push(json!({"issue":"excluded_wonder","name":name}));
+    }
+    report["pl6_review"] = json!(flags);
+    Ok(report)
+}

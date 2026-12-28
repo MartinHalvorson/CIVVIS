@@ -12,8 +12,10 @@ GitHub's merged pull requests cut the same day's list from 151 to 26.
 from __future__ import annotations
 
 import datetime
+import os
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -370,6 +372,31 @@ class GitHubIsAskedAboutTheRowsAndNotAboutItsHistory(unittest.TestCase):
 
 class AnIdleBranchIsStrandedUntilAPullRequestSettlesIt(unittest.TestCase):
     NOW = datetime.datetime(2026, 12, 25, 2, 30)
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "requires a selectable local time zone")
+    def test_age_uses_the_reports_utc_clock_at_the_exact_idle_boundary(self):
+        # The report passes UTC without a zone. Even in a west-of-UTC shell,
+        # a tip one second short of the threshold is still active.
+        boundary = self.NOW.replace(tzinfo=datetime.timezone.utc) - datetime.timedelta(
+            hours=report.IDLE_HOURS)
+        stamp = int(boundary.timestamp())
+
+        def git(*args):
+            if args[0] == "for-each-ref":
+                return (f"origin/agent/a/active\t{stamp + 1}\twork\n"
+                        f"origin/agent/a/idle\t{stamp}\twork")
+            return {"rev-list": "1", "diff": "1 file changed"}.get(args[0], "")
+
+        try:
+            with mock.patch.dict(os.environ, {"TZ": "CST6"}), \
+                 mock.patch.object(report, "git", git), \
+                 mock.patch.object(report, "pulls_of", lambda branches: {b: [] for b in branches}):
+                time.tzset()
+                rows = report.idle_branches(self.NOW)
+        finally:
+            time.tzset()
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("[agent/a/idle]", rows[0])
 
     def test_only_the_unsettled_are_listed_and_the_kept_are_counted(self):
         stamp = int(datetime.datetime(2026, 12, 13).timestamp())
