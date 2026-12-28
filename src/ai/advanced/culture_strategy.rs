@@ -237,17 +237,39 @@ impl AdvancedAi {
         self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE)
     }
 
-    /// Met, living, non-allied-team rivals at or above `CULTURE_OPEN_BORDERS_PRESSURE`
-    /// in the Industrial+ era (`world_era >= 4`, with >= `CULTURE_THREAT_MIN_TOURISTS`
-    /// foreign tourists) who must not be sold one-way Open Borders (+25%
-    /// incoming Tourism) or boosted in World Congress `heritage_organization`.
+    /// `(min_world_era, min_foreign_tourists, min_pressure_pct)` for denying
+    /// one-way Open Borders (+25% incoming Tourism), new Friendships/Alliances,
+    /// and Heritage Organization boosts to a snowballing Culture rival.
+    ///
+    /// Under BBG 7.5.1 (`TOURISM_TOURISM_TO_MOVE_CITIZEN = 150` vs 200 in stock
+    /// Gathering Storm), Culture victories accelerate a full era earlier, and
+    /// 30-turn Open Borders / Friendship pacts signed at 20-25% pressure lock
+    /// in +25% Tourism straight through an Industrial/Modern finish.
+    pub(super) fn culture_open_borders_thresholds(g: &Game) -> (usize, i64, i32) {
+        if g.base_ruleset.uses_bbg() {
+            (3, 12, 20)
+        } else {
+            (
+                4,
+                CULTURE_THREAT_MIN_TOURISTS,
+                CULTURE_OPEN_BORDERS_PRESSURE,
+            )
+        }
+    }
+
+    /// Met, living, non-allied-team rivals at or above the Open Borders
+    /// pressure threshold (`world_era >= 4`, 35%, 25 tourists in stock rules;
+    /// `world_era >= 3`, 20%, 12 tourists in BBG) who must not be sold one-way
+    /// Open Borders (+25% incoming Tourism) or boosted in World Congress
+    /// `heritage_organization`.
     pub(super) fn culture_open_borders_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        if g.world_era < 4 {
+        let (min_era, min_tourists, min_pressure) = Self::culture_open_borders_thresholds(g);
+        if g.world_era < min_era {
             return BTreeSet::new();
         }
-        self.culture_threats_at(g, pid, CULTURE_OPEN_BORDERS_PRESSURE)
+        self.culture_threats_at(g, pid, min_pressure)
             .into_iter()
-            .filter(|&rival| g.foreign_tourists(rival) >= CULTURE_THREAT_MIN_TOURISTS)
+            .filter(|&rival| g.foreign_tourists(rival) >= min_tourists)
             .collect()
     }
 
@@ -331,9 +353,10 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> bool {
-        g.world_era >= 4
-            && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS
-            && self.is_culture_threat_at(g, pid, target, CULTURE_OPEN_BORDERS_PRESSURE)
+        let (min_era, min_tourists, min_pressure) = Self::culture_open_borders_thresholds(g);
+        g.world_era >= min_era
+            && g.foreign_tourists(target) >= min_tourists
+            && self.is_culture_threat_at(g, pid, target, min_pressure)
     }
 
     /// Late tourism defense is useful even when someone else holds the
