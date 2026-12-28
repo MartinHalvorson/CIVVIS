@@ -671,18 +671,24 @@ impl AdvancedAi {
         if self.victory_planning && g.victory_conditions.religious {
             let committed =
                 plan.strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid);
-            let offensive = self.religious_offensive_posture(g, pid, plan.strategy);
-            // A secondary campaign spends only the bank above a substantial
-            // reserve, leaving Culture agents able to buy Naturalists or Rock
-            // Bands and every other plan able to react to an emergency.
-            let reserve = if committed {
-                80.0
+            if !committed && self.culture_bank_holds_secondary_religion(g, pid) {
+                // Keep `BasicAi::cities` from spending the held Rock Band /
+                // Naturalist Faith on routine Missionaries either.
+                self.base.bank_faith_for_apostle = true;
             } else {
-                g.game_speed.scale(1_200.0)
-            };
-            // See `advanced/culture_band_bank.rs`.
-            let reserve = reserve.max(self.culture_band_bank(g, pid));
-            self.religious_spending_with_reserve(g, pid, offensive, reserve);
+                let offensive = self.religious_offensive_posture(g, pid, plan.strategy);
+                // A secondary campaign spends only the bank above a substantial
+                // reserve, leaving Culture agents able to buy Naturalists or Rock
+                // Bands and every other plan able to react to an emergency.
+                let reserve = if committed {
+                    80.0
+                } else {
+                    g.game_speed.scale(1_200.0)
+                };
+                // See `advanced/culture_band_bank.rs`.
+                let reserve = reserve.max(self.culture_band_bank(g, pid));
+                self.religious_spending_with_reserve(g, pid, offensive, reserve);
+            }
         }
         // See `lane_culture_spending`: the Culture reserve that keeps a
         // Naturalist affordable is chosen by this same value.
