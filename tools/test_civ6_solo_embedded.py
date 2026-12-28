@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from civ6_control import install, solo  # noqa: E402
+from civ6_control import install, rivals, solo  # noqa: E402
 
 try:
     from lupa.lua51 import LuaRuntime
@@ -23,7 +23,10 @@ class EmbeddedController(unittest.TestCase):
 
     def test_package_opts_in_once(self):
         ordinary = solo.payload()
-        self.assertEqual(self.files.keys(), ordinary.keys())
+        shared = "CivvisSoloAdapter.lua"
+        self.assertEqual(self.files.keys(), ordinary.keys() | {shared})
+        self.assertNotIn(shared, ordinary)
+        self.assertEqual(self.files[shared], solo._source(f"{install.SOLO_SEAT}.lua"))
         self.assertEqual(self.files[f"{solo.BODY}.lua"], ordinary[f"{solo.BODY}.lua"])
         marker = 'include("CivvisPlanner")'
         self.assertNotIn(marker, "".join(ordinary.values()))
@@ -32,6 +35,23 @@ class EmbeddedController(unittest.TestCase):
         for name, script in self.files.items():
             if name.endswith(".lua"):
                 self.assertLessEqual(len(script.encode()), install.LUA_SIZE_KNOWN_GOOD, name)
+
+    def test_only_the_embedded_package_imports_the_shared_seat_adapter(self):
+        from xml.etree import ElementTree as ET
+        name = "CivvisSoloAdapter.lua"
+        for embedded in (False, True):
+            payload = rivals.files({"CivvisPlanner.lua": "-- test"} if embedded else None)
+            manifest = ET.fromstring(payload[rivals.MANIFEST])
+            for path in ("Files/File", "InGameActions/ImportFiles/File"):
+                self.assertEqual(sum(f.text == name for f in manifest.findall(path)), int(embedded))
+            self.assertEqual(name in payload, embedded)
+        for seat in solo.SEATS:
+            script = self.files[f"{install.SOLO_AGENT.format(seat=seat)}.lua"]
+            load = 'include("CivvisSoloAdapter")'
+            self.assertEqual(script.count(load), 1)
+            self.assertLess(script.index(f"if not CivvisSoloSeated({seat})"), script.index(load))
+            self.assertLess(script.index(load), script.index(f"planner.connect({seat},"))
+            self.assertNotIn(self.files[name], script)
 
     def test_dispatch_defaults_match_named_companion_seats(self):
         # A named worker only receives the deployment genome. The host-side
@@ -181,6 +201,10 @@ class EmbeddedController(unittest.TestCase):
                     end
                     local code = files[script..".lua"]
                     if code then
+                        if script == "CivvisSoloAdapter" then
+                            assert(not env.adapted)
+                            env.adapted = true
+                        end
                         if script == "CivvisSoloBody" then opened = opened + 1 end
                         setfenv(assert(loadstring(code, script)), env)()
                     end
@@ -200,6 +224,8 @@ class EmbeddedController(unittest.TestCase):
             assert(mark.CivvisEmbedded.start({1,2}))
             invitation()
             assert(opened == 2 and not c.CivvisSolo and not stale.CivvisSolo)
+            assert(a.adapted and b.adapted and not c.adapted and not stale.adapted)
+            assert(a.CivvisSolo ~= b.CivvisSolo and a.CivvisControlConfig ~= b.CivvisControlConfig)
             local cfg = a.CivvisControlConfig
             assert(cfg.SoloEmbedded and cfg.SoloSeat and cfg.CivvisDecides)
             assert(cfg.OrderQueue and cfg.HotseatSeat == 1 and not cfg.RequireHarness)
@@ -404,6 +430,8 @@ class EmbeddedController(unittest.TestCase):
                         if name=="CivvisPlanner" then
                             includes=includes+1
                             env.CivvisPlanner={version=1,module="test",new=quiet}
+                        elseif name=="CivvisSoloAdapter" then
+                            setfenv(assert(loadstring(files[name..".lua"],name)),env)()
                         else
                             assert(name=="CivvisSoloBody" and not announced)
                             bodies[#bodies+1]=id
@@ -503,11 +531,15 @@ class EmbeddedController(unittest.TestCase):
                         PlayerConfigurations={[1]={IsParticipant=function() return true end,
                             GetCivilizationLevelTypeID=function() return 3 end}},
                         CivilizationLevelTypes={CIVILIZATION_LEVEL_FULL_CIV=3},
-                        include=function(body)
-                            assert(body=="CivvisSoloBody",body)
-                            bodies=bodies+1
-                        end
                     }
+                    function env.include(body)
+                        if body=="CivvisSoloAdapter" then
+                            setfenv(assert(loadstring(files[body..".lua"],body)),env)()
+                            return
+                        end
+                        assert(body=="CivvisSoloBody",body)
+                        bodies=bodies+1
+                    end
                     setmetatable(env, {__index=_G})
                     setfenv(assert(loadstring(files[script..".lua"],script)), env)()
                     return env

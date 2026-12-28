@@ -28,6 +28,8 @@ class ReviewTests(unittest.TestCase):
                    "5, 3, Found Religion, RELIGION_A\n5, 0, Found Pantheon, BELIEF_A\n")
         self.write("DiplomacyDeals.log", "Turn 5, Enacting Deal id 3 for player 1 and 0\n"
                    ", Enacting Deal Item ID 2, from player 1, to player 0, type Gold, duration 30\n")
+        self.write("Governors.csv", "Turn, EventType, GovernorName, Owner, City\n")
+        self.write("Game_TradeManager.csv", "Turn, Event, Origin City, Destination City\n")
         self.observe({})
 
     def observe(self, changes):
@@ -46,6 +48,17 @@ class ReviewTests(unittest.TestCase):
 
     def report(self):
         return conduct.Review(self.path).run()
+
+    def test_rechecking_an_archived_game_preserves_the_restrictions(self):
+        self.game["requested"] = {"ImmediateGold": True}
+        self.write("match.json", json.dumps(self.game))
+        self.assertIn("recurring gold exchanged under the immediate-only policy", self.report()["review"])
+        self.assertIn("invalid turn archive", self.report()["incomplete"])
+        self.assertEqual(conduct.summarize(self.path, self.game)["review"], self.report()["review"])
+        self.game["requested"]["ImmediateGold"] = False
+        self.write("match.json", json.dumps(self.game))
+        self.assertEqual(self.report()["review"], [])
+        self.assertIn("invalid turn archive", self.report()["incomplete"])
 
     def test_clean_observations_coexist_with_scored_congress_and_lawful_gold(self):
         result = self.report()
