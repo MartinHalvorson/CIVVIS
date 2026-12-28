@@ -9,7 +9,7 @@
     "note": "Taxis: +2 Combat Strength and Religious Strength for each Holy City that follows Byzantium's religion. Killing another player's unit spreads that religion to the cities within 10 tiles. +1 Great Prophet point from each Holy Site.\nPorphyrogénnētos: Cavalry does full damage to the walls of a city that follows Byzantium's religion."
   },
   "China": {
-    "note": "Dynastic Cycle: A Eureka or an Inspiration pays 45% of the technology or civic, not 40%. A finished Wonder brings a random Eureka and a random Inspiration of its era.\nThe First Emperor: Builders have one more charge, and a charge can pay 15% of an Ancient or Classical Wonder. Canals need only Masonry."
+    "note": "Dynastic Cycle: A Eureka or an Inspiration pays 45% of the technology or civic.\nThe First Emperor: Builders have one more charge, and a charge can pay 15% of an Ancient or Classical Wonder. Canals need only Masonry. Each Wonder provides +1 Food. Finishing one grants a random Eureka and Inspiration of its era. A Great Wall segment beside at least one other segment earns +1 Gold and +1 Faith."
   },
   "Cree": {
     "note": "Nîhithaw: Pottery brings one more Trade Route. A Trade Route claims the unowned land it crosses within 3 tiles of a Cree city.\nFavorable Terms: A Trade Route earns +1 Food for each Camp and Pasture of the city it goes to, and one that reaches a Cree city pays the Cree +1 Gold for each of theirs. Allies see what the Cree see, and the Cree what they see."
