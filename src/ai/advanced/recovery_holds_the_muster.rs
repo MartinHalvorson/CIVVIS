@@ -182,6 +182,72 @@ impl AdvancedAi {
         self.claim_recovery_breach_defender_in(g, pid, plan, Some(capital), true)
     }
 
+    /// Whether `city` already holds enough local or empire-wide land shooters
+    /// that `recovery-holds-the-muster` should not queue another emergency
+    /// shooter ahead of walls, repairs, districts, or melee/cavalry counters
+    /// (Series 3 `211101Z-p1` queued 24 Crossbowmen across 10 cities via
+    /// repeated breach-defender claims, clogging city rings with stacked
+    /// units). Always returns `false` while the city or its walls are damaged
+    /// or while nearby wartime enemies outgun local defenders.
+    fn recovery_shooters_saturated(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        if !self.plays_planning_rules() {
+            return false;
+        }
+        let city = &g.cities[&cid];
+        let max_wall = g.city_max_wall_hp(city);
+        if city.hp < city.max_hp || (max_wall > 0 && city.wall_hp < max_wall) {
+            return false;
+        }
+        let is_land_shooter = |unit: &crate::game::Unit| {
+            let spec = &g.rules.units[unit.kind];
+            spec.class == "military"
+                && spec.domain.as_deref().is_none_or(|domain| domain == "land")
+                && !spec.siege
+                && spec.promotion_class != "recon"
+                && spec.has_ranged_attack()
+        };
+        let mut local_shooters = 0usize;
+        let mut local_defenders = 0usize;
+        let mut local_friendly_power = 0.0_f64;
+        let mut total_shooters = 0usize;
+        for uid in g.player_unit_ids(pid) {
+            let unit = &g.units[&uid];
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military"
+                || !spec.domain.as_deref().is_none_or(|domain| domain == "land")
+            {
+                continue;
+            }
+            let shooter = is_land_shooter(unit);
+            if shooter {
+                total_shooters += 1;
+            }
+            if g.wdist(city.pos, unit.pos) <= 4 {
+                local_defenders += 1;
+                if shooter {
+                    local_shooters += 1;
+                }
+                let base = spec.strength.max(spec.ranged_attack_strength());
+                local_friendly_power += crate::game::effective_strength(base, unit.hp);
+            }
+        }
+        let mut local_enemy_power = 0.0_f64;
+        for enemy in Self::capital_watch_seen(g, pid, city.pos, 4)
+            .filter(|unit| g.is_at_war(pid, unit.owner))
+        {
+            let spec = &g.rules.units[enemy.kind];
+            let base = spec.strength.max(spec.ranged_attack_strength());
+            local_enemy_power += crate::game::effective_strength(base, enemy.hp);
+        }
+        if local_shooters >= 3 && local_friendly_power >= 1.5 * local_enemy_power {
+            return true;
+        }
+        let empire_cap = (g.player_city_ids(pid).len() + 4).max(6);
+        total_shooters >= empire_cap
+            && local_defenders >= 1
+            && local_friendly_power >= local_enemy_power
+    }
+
     fn claim_recovery_breach_defender_in(
         &self,
         g: &mut Game,
@@ -248,6 +314,7 @@ impl AdvancedAi {
                     };
                     if g.can_produce(pid, cid, &repair_walls)
                         || g.can_produce(pid, cid, &repair_center)
+                        || self.recovery_shooters_saturated(g, pid, cid)
                     {
                         return None;
                     }
