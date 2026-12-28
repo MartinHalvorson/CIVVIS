@@ -1243,7 +1243,7 @@ impl AdvancedAi {
                         });
                         value -= self.base.w.mv_threat
                             * threat_caution
-                            * crate::game::blow_centre(attack, defense);
+                            * g.planned_blow(attack, defense);
                     }
                 }
             }

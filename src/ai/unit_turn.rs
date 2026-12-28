@@ -1273,7 +1273,7 @@ impl BasicAi {
                         let defense = effective_strength(g.unit_strength(u, true), u.hp);
                         s -= self.w.mv_threat
                             * threat_caution
-                            * crate::game::blow_centre(attack, defense);
+                            * g.planned_blow(attack, defense);
                     }
                 }
             }

@@ -799,11 +799,11 @@ pub fn live_finishing_damage_floor(
     target: u32,
     candidate: &FinishingCandidate,
 ) -> Option<i32> {
-    live_finishing_damage_at(game, pid, target, candidate, crate::game::BLOW_LOW_SHARE)
+    live_finishing_damage_at(game, pid, target, candidate, game.combat_roll_min())
 }
 
 /// [`live_finishing_damage_floor`] at any roll: `game::damage` at `roll`
-/// before rounding and clamping (`BLOW_LOW_SHARE` the floor, 1.0 the centre).
+/// before rounding and clamping (`game.combat_roll_min()` the floor, 1.0 the centre).
 pub fn live_finishing_damage_at(
     game: &crate::game::Game,
     pid: usize,
@@ -815,14 +815,14 @@ pub fn live_finishing_damage_at(
         match first {
             Action::Attack { unit, .. } => {
                 let strengths = game.melee_exchange_strengths(*unit, target)?;
-                return Some(finishing_damage_at_strengths(strengths, roll));
+                return Some(finishing_damage_at_strengths(game, strengths, roll));
             }
             Action::Ranged {
                 unit,
                 target: position,
             } => {
                 let strengths = game.ranged_strike_strengths(*unit, target, *position)?;
-                return Some(finishing_damage_at_strengths(strengths, roll));
+                return Some(finishing_damage_at_strengths(game, strengths, roll));
             }
             Action::Move { .. } => {}
             _ => return None,
@@ -842,15 +842,20 @@ pub fn live_finishing_damage_at(
             } => approach.ranged_strike_strengths(*unit, target, *position),
             _ => return None,
         }?;
-        return Some(finishing_damage_at_strengths(strengths, roll));
+        return Some(finishing_damage_at_strengths(game, strengths, roll));
     }
     None
 }
 
-fn finishing_damage_at_strengths((att, def): (f64, f64), roll: f64) -> i32 {
+fn finishing_damage_at_strengths(game: &crate::game::Game, (att, def): (f64, f64), roll: f64) -> i32 {
     // Roll before rounding and clamping, like `game::damage`. Scaling its
     // already-clamped mean turns some guaranteed kills into an 80-HP floor.
-    let damage = crate::game::blow_centre(att, def) * roll;
+    let centre = if game.base_ruleset.uses_bbg() {
+        game.rules.parameters.blow_mean() * crate::game::blow_scale(att, def)
+    } else {
+        crate::game::blow_centre(att, def)
+    };
+    let damage = centre * roll;
     (damage.round() as i32).clamp(1, 100)
 }
 

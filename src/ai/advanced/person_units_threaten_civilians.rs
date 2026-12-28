@@ -111,7 +111,7 @@ impl AdvancedAi {
 
     /// Whether `mover`'s bound guard shares its tile now and would outlast,
     /// for a turn, every soldier of a person at peace that reaches `pos`:
-    /// their summed upper-roll damage (1.2 times the expected, the bar
+    /// their summed upper-roll damage (the bar
     /// `settler_founds_for_shelter` uses) stays under the guard's health. A
     /// stacked guard mirrors the Settler's step, so the guard is read where
     /// it stands and the soldiers against the tile the pair moves to. False
@@ -161,8 +161,8 @@ impl AdvancedAi {
                     .max(g.unit_ranged_attack_strength(unit)),
                 unit.hp,
             );
-            pressure += (crate::ai::COMBAT_ROLL_MAX
-                * crate::game::expected_damage(attack, defense))
+            pressure += (g.combat_roll_max()
+                * g.expected_damage(attack, defense))
             .min(100.0);
         }
         pressure < f64::from(guard.hp)
@@ -208,8 +208,8 @@ impl AdvancedAi {
             let attack = g
                 .unit_strength(unit, false)
                 .max(g.unit_ranged_attack_strength(unit));
-            pressure += (crate::ai::COMBAT_ROLL_MAX
-                * crate::game::expected_damage(attack, defense))
+            pressure += (g.combat_roll_max()
+                * g.expected_city_damage(attack, defense))
             .min(100.0);
         }
         pressure < hp * super::settler_raiders::RAIDER_CITY_HP_MARGIN

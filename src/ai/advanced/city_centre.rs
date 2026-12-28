@@ -5,7 +5,7 @@
 //! (`Game::city_strength`).
 
 use super::*;
-use crate::game::{effective_strength, expected_damage};
+use crate::game::{effective_strength};
 use std::cmp::Reverse;
 
 /// A city is threatened while a visible land soldier of a civilization at war
@@ -80,7 +80,7 @@ impl AdvancedAi {
                     })
                     .max_by(|a, b| reading(a).total_cmp(&reading(b)))?;
                 let (att, def) = g.ranged_strike_strengths(uid, defender.id, tile)?;
-                let damage = expected_damage(att, def);
+                let damage = g.expected_damage(att, def);
                 let kills = damage >= f64::from(defender.hp);
                 let beside = g.wdist(tile, at) <= 1;
                 Some((

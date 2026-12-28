@@ -72,18 +72,19 @@ fn ships_off() {
 fn the_reckoning_counts_blows_return_blows_healing_and_the_march() {
     // Three Warriors against a centre of 13: about 40 a blow, 119 a turn
     // against 200 health and 20 healing, the second turn takes it.
+    let (g, _, _) = front();
     let three = [(20.0, 100, 1), (20.0, 100, 1), (20.0, 100, 1)];
-    assert_eq!(open_city_take_turns(&three, 13.0, 200, 5), Some(2));
+    assert_eq!(open_city_take_turns(&g, &three, 13.0, 200, 5), Some(2));
     // One Warrior against a centre of 30 never gets there: 25 a blow under
     // 20 of healing, and it is spent after two.
-    assert_eq!(open_city_take_turns(&[(20.0, 100, 1)], 30.0, 200, 5), None);
+    assert_eq!(open_city_take_turns(&g, &[(20.0, 100, 1)], 30.0, 200, 5), None);
     // The same three arriving on the fourth turn miss a three-turn horizon.
     let late = [(20.0, 100, 4), (20.0, 100, 4), (20.0, 100, 4)];
-    assert_eq!(open_city_take_turns(&late, 13.0, 200, 3), None);
-    assert_eq!(open_city_take_turns(&late, 13.0, 200, 5), Some(5));
+    assert_eq!(open_city_take_turns(&g, &late, 13.0, 200, 3), None);
+    assert_eq!(open_city_take_turns(&g, &late, 13.0, 200, 5), Some(5));
     // A city already at nothing falls to the first taker.
-    assert_eq!(open_city_take_turns(&three, 13.0, 0, 5), Some(1));
-    assert_eq!(open_city_take_turns(&[], 13.0, 0, 5), None);
+    assert_eq!(open_city_take_turns(&g, &three, 13.0, 0, 5), Some(1));
+    assert_eq!(open_city_take_turns(&g, &[], 13.0, 0, 5), None);
 }
 
 #[test]

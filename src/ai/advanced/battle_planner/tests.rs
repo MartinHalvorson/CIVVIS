@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::expected_damage;
 use crate::doctrine::{build, position};
 use crate::hex;
 

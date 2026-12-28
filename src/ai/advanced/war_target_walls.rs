@@ -21,7 +21,7 @@
 
 use super::siege_train::{SiegeStage, MUSTER_BREACH_FAR};
 use super::{AdvancedAi, VictoryTarget};
-use crate::game::{expected_damage, Game};
+use crate::game::{Game};
 use crate::Pos;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -152,7 +152,7 @@ impl AdvancedAi {
         };
         let (attack, count) = guns;
         let hit = if count > 0 {
-            expected_damage(attack, g.city_strength(cid))
+            g.expected_city_damage(attack, g.city_strength(cid))
         } else {
             0.0
         };

@@ -6,7 +6,6 @@
 
 use super::super::battle_planner::DangerField;
 use super::*;
-use crate::game::expected_damage;
 use crate::setup::MapScript;
 
 const BREACHED_HP: i32 = 20;
@@ -77,9 +76,9 @@ impl AdvancedAi {
                         };
                     // A favorable roll suffices for a credible deadline.
                     // This does not assume that the hostile actually chooses it.
-                    crate::game::BLOW_HIGH_SHARE * expected_damage(attack, fort)
+                    g.combat_roll_max() * g.expected_city_damage(attack, fort)
                         >= f64::from(city.hp)
-                        && crate::game::BLOW_LOW_SHARE * expected_damage(fort, attack)
+                        && g.combat_roll_min() * g.expected_damage(fort, attack)
                             < f64::from(unit.hp)
                 };
                 if g.wdist(at, center) == 1 {
