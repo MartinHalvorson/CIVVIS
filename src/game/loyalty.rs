@@ -1504,6 +1504,51 @@ impl Game {
                 let _memo = forecast.city_yields_query_memo();
                 let fresh = forecast
                     .settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], Some(ctx_ref));
+                if exact.to_bits() != fresh.to_bits() {
+                    let city = &forecast.cities[&cid];
+                    let tile = &forecast.map.tiles[&site];
+                    let mut why = format!(
+                        "WHY fast={exact} fresh={fresh} turn={} civ={:?} pop={} food={} fed={}/{} surplus={} capital={} buildings={:?} \
+                         tile={:?} {:?} drought={} disaster_food={} flooded={} \
+                         pressures before={:?} after={:?} owned={:?}",
+                        self.turn,
+                        self.players[pid].civ,
+                        city.pop,
+                        forecast.city_yields(cid).food,
+                        self.a_lone_citizen_is_fed(pid, site),
+                        forecast.a_lone_citizen_is_fed(pid, site),
+                        forecast.city_amenity_surplus(city),
+                        city.is_capital,
+                        city.buildings,
+                        tile.terrain,
+                        tile.feature,
+                        tile.drought,
+                        tile.disaster_food,
+                        tile.flooded,
+                        self.citizen_pressures_inner(pid, site, None, true),
+                        forecast.citizen_pressures_inner(pid, site, Some(cid), true),
+                        city.owned_tiles
+                            .iter()
+                            .map(|at| (*at, forecast.map.tiles[at].improvement))
+                            .collect::<Vec<_>>(),
+                    );
+                    for other in self.cities.values() {
+                        let there = self.wdist(other.pos, site);
+                        if there <= 9 {
+                            let after = forecast.cities.get(&other.id);
+                            why += &format!(
+                                "\n  city {} of {} at {there}: pop {} capital {} palace {:?}, after {:?}",
+                                other.id,
+                                other.owner,
+                                other.pop,
+                                other.is_capital,
+                                other.palace,
+                                after.map(|city| (city.owner, city.pop, city.is_capital, city.palace)),
+                            );
+                        }
+                    }
+                    panic!("{why}");
+                }
                 assert_eq!(
                     exact.to_bits(),
                     fresh.to_bits(),
