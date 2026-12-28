@@ -31305,6 +31305,24 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 		return nil;
 	end, nil);
 end;
+-- The host grants transit when it processes an envoy, after the request.
+-- On turn 112 at Samarkand three moves reached the gate at 18:18. The
+-- next frame read 20:18 with our seat as suzerain. Delay only a first
+-- step onto visible land of that recipient and only if the path is closed.
+CivvisQueue.envoyBorder = function(pid, subject, row, recipients)
+	if not recipients or row.verb ~= "MOVE_TO" or cfg.CapMovesToReach == false then return nil; end
+	return try(function()
+		local x, y = tonumber(row.x), tonumber(row.y);
+		if not x or not y or PlayersVisibility[pid]:IsVisible(x, y) ~= true then return nil; end
+		local owner = Map.GetPlot(x, y):GetOwner();
+		if not recipients[owner] then return nil; end
+		local unit = liveUnit(pid, subject);
+		if unit and unit:GetMovesRemaining() > 0 and select(2, CivvisBoard.capToTurn(unit, x, y)) == "no_path" then
+			return owner;
+		end
+	end, nil);
+end;
+
 -- Either dependency on a war this turn's request has not started yet.
 CivvisQueue.warPending = function(player, pid, row, turn)
 	return CivvisQueue.condemnWarPending(player, pid, row, turn)
@@ -33135,6 +33153,18 @@ CivvisQueue.drain = function(player, pid, turn)
 						emit("queue_war_wait_released", { turn = turn, unit = subject,
 							waited = entry.war_wait });
 						entry.war_wait = nil;
+					end
+				end
+				if ready and entry.envoy_border ~= nil then
+					local step = entry.rows[entry.next];
+					-- Poll a fresh path. On expiry use the ordinary order checks,
+					-- including refusal if there is still no route. Never resend an envoy.
+					if step and not spent and entry.wait < math.min(grace, 6)
+							and select(2, CivvisBoard.capToTurn(unit, step.x, step.y)) == "no_path" then
+						ready = false;
+					else
+						emit("queue_envoy_released", { turn = turn, unit = subject, target = entry.envoy_border, waited = entry.wait });
+						entry.envoy_border = nil;
 					end
 				end
 				-- At the ordinary grace limit, let applyOrder ask the host
@@ -37294,6 +37324,7 @@ local function applyOrders(player, pid, turn, rows)
 	local function plotDistance(x1, y1, x2, y2)
 		return try(function() return Map.GetPlotDistance(x1, y1, x2, y2); end, -1);
 	end
+	local envoyRecipients;
 	local function runOrder(index, row)
 		local kind = tostring(row.kind or "?");
 		local verb = tostring(row.verb or "");
@@ -37377,6 +37408,10 @@ local function applyOrders(player, pid, turn, rows)
 				countRefusal(kind, tostring(why));
 			end
 		end
+		if ok and kind == "envoy" and why == "envoy_placed" then
+			envoyRecipients = envoyRecipients or {};
+			envoyRecipients[subject] = true;
+		end
 		ordered[index] = true;
 		return ok, why;
 	end
@@ -37452,7 +37487,7 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] and not (visits and row.kind == "delegation") and not CivvisTrade.sessionOrder(row) then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
-			local departureWait, sentryWake, exchange, healBeforeWalk, partnerWait;
+			local departureWait, sentryWake, exchange, healBeforeWalk, partnerWait, envoyBorder;
 			local hold = isUnit and CivvisBoard.civilianHoldReason(row);
 			if queueOn and isUnit and firstRun[subject] == nil and not hold then
 				if reciprocalFirsts ~= nil then
@@ -37462,6 +37497,9 @@ local function applyOrders(player, pid, turn, rows)
 					departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index, firstRefused)
 						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index)
 						or CivvisQueue.approachWait(player, pid, row, rows, index, ordered, turn);
+					if departureWait == nil and envoyRecipients then
+						envoyBorder = CivvisQueue.envoyBorder(pid, subject, row, envoyRecipients);
+					end
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
 					elseif row.verb == "ENTER_FORMATION" or row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY" then
@@ -37554,13 +37592,16 @@ local function applyOrders(player, pid, turn, rows)
 					});
 				end
 			elseif queueOn and isUnit
-					and CivvisQueue.warPending(player, pid, row, turn) ~= nil then
-				-- No earlier unit order is needed for this dependency: the war
-				-- request itself is still in flight. Queue it without reporting
-				-- a failed command or poisoning this unit's later orders.
+					and (envoyBorder or CivvisQueue.warPending(player, pid, row, turn) ~= nil) then
+				-- The war or envoy request is in flight. Hold this unit and its follow-ups.
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.firstOrder(subject);
+				if envoyBorder then
+					CivvisQueue.pending[subject].envoy_border = envoyBorder;
+					emit("queue_envoy_wait", { turn = turn, frame = awaiting.frame or 0, unit = subject,
+						target = envoyBorder, x = row.x, y = row.y });
+				end
 				firstRun[subject] = { expect = nil };
 			elseif queueOn and isUnit and tostring(row.verb or "") == "TOURISM_BOMB"
 					and CivvisTrade.concertWaits(turn) then
