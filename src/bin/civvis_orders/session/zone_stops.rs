@@ -1,4 +1,4 @@
-//! A soldier entering a zone keeps its last point for an attack. Firaxis
+//! A unit entering a zone can keep movement for an attack. Firaxis
 //! exports the point, but no flag saying it cannot pay for a second walk.
 //! Restore the same constraint a simulated step sets, only with a witnessed
 //! step and the same visible source of control on both sides of that step.
@@ -9,6 +9,9 @@ use civvis::hex::offset_to_axial as at;
 use civvis::mirror::StateUnit;
 use serde_json::Value;
 use std::collections::BTreeMap;
+
+#[path = "zone_stops/faith.rs"]
+mod faith;
 
 /// One MOVE_TO with no tail, not an advance after combat or part of a
 /// longer walk. The callback must cover the whole change of position.
@@ -35,6 +38,7 @@ fn candidates<'a>(
             || here.attacks_remaining != Some(1)
             || was.attacks_remaining != here.attacks_remaining
             || !same_land_unit(was, here)
+            || (faith::fighter(here) && (was.religion != here.religion || was.hp != here.hp))
         {
             continue;
         }
@@ -46,7 +50,13 @@ fn candidates<'a>(
                     && order.pos == Some(to)
                     && offset_distance(from, to) == 1
                     && was.moves > here.moves
-                    && was.queued_dest.is_none_or(|dest| dest == to)
+                    // An Apostle can open the turn with yesterday's stalled
+                    // destination. Only the exact, single witnessed step to
+                    // this turn's order and an empty queue can supersede it.
+                    && (was.queued_dest.is_none_or(|dest| dest == to)
+                        || (previous.frame == 0
+                            && faith::fighter(here)
+                            && matches!(was.activity.as_deref(), Some("awake" | "operation"))))
                     && here.activity.as_deref() == Some("awake")
                     && here.queued_dest.is_none() =>
             {
@@ -85,7 +95,7 @@ fn same_land_unit(a: &StateUnit, b: &StateUnit) -> bool {
         && a.promotions == b.promotions
 }
 
-fn exact_soldier(game: &Game, u: &Unit, seen: &StateUnit, owner: usize) -> bool {
+fn exact_land_unit(game: &Game, u: &Unit, seen: &StateUnit, owner: usize) -> bool {
     let spec = &game.rules.units[u.kind];
     u.owner == owner
         && u.pos == at(seen.x, seen.y)
@@ -93,15 +103,23 @@ fn exact_soldier(game: &Game, u: &Unit, seen: &StateUnit, owner: usize) -> bool 
             .kind
             .strip_prefix("UNIT_")
             .is_some_and(|name| u.kind.as_str().eq_ignore_ascii_case(name))
-        && spec.class == "military"
         && spec.domain.as_deref().is_none_or(|d| d == "land")
         && game.host_unit_facts.get(&u.id).and_then(|f| f.civ6_id) == Some(seen.id)
+}
+
+fn can_still_attack(game: &Game, unit: &Unit, here: &StateUnit) -> bool {
+    match game.rules.units[unit.kind].class.as_str() {
+        "military" => true,
+        "religious" => faith::fighter(here) && unit.religion.is_some(),
+        _ => false,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     City(usize, i64),
     Soldier(usize, i64),
+    Religious(usize, i64),
 }
 
 #[derive(Default)]
@@ -119,11 +137,12 @@ fn controller(
     let game = &board.game;
     let unit = &game.units[&uid];
     let pos = unit.pos;
-    if unit.zoc_stopped
-        || unit.moves_left <= 0.0
-        || game.unit_ignores_zoc(uid)
-        || !game.in_enemy_zoc(0, pos)
-    {
+    if unit.zoc_stopped || unit.moves_left <= 0.0 || game.unit_ignores_zoc(uid) {
+        return None;
+    }
+    let religious = game.rules.units[unit.kind].class == "religious";
+    let hostile = game.in_enemy_zoc(0, pos);
+    if !religious && !hostile {
         return None;
     }
     let owners = mirror::host_major_seat_map(now, mirror::modeled_major_player_count(game));
@@ -136,13 +155,24 @@ fn controller(
             && !game.map.has_river_edge(p, pos)
             && !game.map.has_river_edge(pos, p)
     };
-    now.rivals.iter().filter(|r| r.at_war).find_map(|r| {
+    now.rivals.iter().find_map(|r| {
+        if !religious && !r.at_war {
+            return None;
+        }
         let owner = *owners.get(&r.player)?;
         let old = before
             .rivals
             .iter()
-            .find(|o| o.player == r.player && o.at_war && o.civ == r.civ)?;
-        if owner == 0 || !game.is_at_war(0, owner) {
+            .find(|o| o.player == r.player && o.at_war == r.at_war && o.civ == r.civ)?;
+        if owner == 0 {
+            return None;
+        }
+        if religious {
+            if let Some(source) = faith::controller(game, unit, owner, old, r, adjacent) {
+                return Some(source);
+            }
+        }
+        if !hostile || !r.at_war || !game.is_at_war(0, owner) {
             return None;
         }
         if let Some(city) = r.cities.iter().find(|c| {
@@ -158,6 +188,11 @@ fn controller(
         }) {
             return Some(Source::City(r.player, city.id));
         }
+        // A soldier alone does not pin an Apostle. In one game ten
+        // further walks beside hostile troops actually crossed a tile.
+        if religious {
+            return None;
+        }
         r.units
             .iter()
             .find(|enemy| {
@@ -168,7 +203,9 @@ fn controller(
                         .any(|o| (o.x, o.y) == (enemy.x, enemy.y) && same_land_unit(o, enemy))
                     && game.units_at(at(enemy.x, enemy.y)).iter().any(|id| {
                         let u = &game.units[id];
-                        exact_soldier(game, u, enemy, owner) && game.exerts_zoc(u)
+                        exact_land_unit(game, u, enemy, owner)
+                            && game.rules.units[u.kind].class == "military"
+                            && game.exerts_zoc(u)
                     })
             })
             .map(|enemy| Source::Soldier(r.player, enemy.id))
@@ -255,9 +292,9 @@ impl Stops {
         now: &StateSnapshot,
         events: &Path,
     ) {
-        let Some(previous) =
-            previous.filter(|_| now.frame > 0 && now.rivals.iter().any(|r| r.at_war))
-        else {
+        let Some(previous) = previous.filter(|_| {
+            now.frame > 0 && (now.rivals.iter().any(|r| r.at_war) || faith::possible(now))
+        }) else {
             self.0.clear();
             return;
         };
@@ -309,7 +346,8 @@ impl Stops {
             if !snapshot
                 .plot((here.x, here.y))
                 .is_some_and(|p| p.vis && !p.w)
-                || !exact_soldier(&board.game, unit, here, 0)
+                || !exact_land_unit(&board.game, unit, here, 0)
+                || !can_still_attack(&board.game, unit, here)
             {
                 continue;
             }
