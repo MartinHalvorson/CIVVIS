@@ -444,8 +444,68 @@
   .bt-quick { display: grid; gap: 6px; margin: 0; padding-left: 19px; color: #ccddeb; font-size: 14px; line-height: 1.55; }
   .bt-quick li::marker { color: #73cfff; font-weight: 700; }
   .bt-quick b { color: #fff; }
-  .bt-statuses { display: grid; gap: 3px; margin: 5px 0 0; padding: 0; list-style: none; font-size: 13px; color: #afc6d8; }
-  .bt-statuses b { color: #fff; }
+  .bt-ws-steps {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+    margin: 2px 0 0; padding: 0; list-style: none;
+  }
+  .bt-ws-step {
+    position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+    padding: 13px 14px 12px; border: 1px solid rgba(102, 192, 244, 0.28); border-radius: var(--radius-sm);
+    background: linear-gradient(180deg, rgba(24, 38, 54, 0.88), rgba(16, 22, 31, 0.72));
+    color: #ccddeb; font-size: 13.5px; line-height: 1.5;
+  }
+  .bt-ws-step::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    background: linear-gradient(90deg, #1b64bf, #6cbcf4);
+  }
+  .bt-ws-head { display: flex; align-items: center; gap: 9px; }
+  .bt-ws-num {
+    display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%;
+    background: linear-gradient(135deg, #1a58b5, #4fb7f3); color: #fff;
+    font-size: 12.5px; font-weight: 800; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  }
+  .bt-ws-head b { color: #fff; font-size: 14px; font-weight: 800; line-height: 1.25; }
+  .bt-ws-ico { width: 18px; height: 18px; margin-left: auto; flex: none; color: #73cfff; opacity: 0.9; }
+  .bt-ws-step b { color: #fff; }
+  .bt-statuses { display: grid; gap: 5px; margin: 2px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: #afc6d8; line-height: 1.4; }
+  .bt-statuses li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 6px; }
+  .bt-stat-pill {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap;
+  }
+  .bt-stat-pill.is-active { background: #15412f; color: #7fe0a8; box-shadow: inset 0 0 0 1px rgba(127, 224, 168, 0.35); }
+  .bt-stat-pill.is-conn { background: #20374c; color: #a8d8f5; box-shadow: inset 0 0 0 1px rgba(168, 216, 245, 0.3); }
+  .bt-stat-pill.is-app { background: #443515; color: #f2ce7c; box-shadow: inset 0 0 0 1px rgba(242, 206, 124, 0.32); }
+  @media (max-width: 859px) { .bt-ws-steps { grid-template-columns: minmax(0, 1fr); } }
+  .bt-flow {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch; gap: 8px; margin: 0 0 16px;
+  }
+  .bt-flow-card {
+    display: flex; flex-direction: column; gap: 4px; min-width: 0;
+    padding: 11px 13px; border: 1px solid var(--border); border-radius: 8px;
+    background: rgba(16, 22, 31, 0.58); font-size: 12.5px; line-height: 1.48; color: var(--muted);
+  }
+  .bt-flow-card.is-engine {
+    border-color: rgba(102, 192, 244, 0.45);
+    background: linear-gradient(180deg, rgba(21, 85, 173, 0.22), rgba(16, 22, 31, 0.72));
+    color: #dbeaf7;
+  }
+  .bt-flow-card.is-fair {
+    border-color: rgba(127, 224, 168, 0.34);
+    background: linear-gradient(180deg, rgba(21, 65, 47, 0.24), rgba(16, 22, 31, 0.72));
+  }
+  .bt-flow-head { display: flex; align-items: center; gap: 7px; color: #fff; font-size: 13px; font-weight: 800; line-height: 1.25; }
+  .bt-flow-head svg { width: 16px; height: 16px; flex: none; color: #73cfff; }
+  .bt-flow-card.is-fair .bt-flow-head svg { color: #7fe0a8; }
+  .bt-flow-arrow { display: grid; place-items: center; color: #5f86a4; }
+  .bt-flow-arrow svg { width: 18px; height: 18px; }
+  @media (max-width: 759px) {
+    .bt-flow { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+    .bt-flow-arrow { padding: 1px 0; }
+    .bt-flow-arrow svg { transform: rotate(90deg); }
+  }
   .bt-proof { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 2px 0 0; }
   .bt-proof-card {
     padding: 10px 13px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: var(--radius-sm);
@@ -785,15 +845,35 @@
       </div>
       <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
       <div class="bt-workshop-body">
-        <p class="intro">Close <cite>Civilization VI</cite>, click <b>Subscribe</b> on Steam, then open <b>Single Player → Create Game</b>.</p>
-        <ol class="bt-quick">
-          <li>Leave <b>Choose AI</b> on its default (below <b>Game Modes</b> in Gathering Storm) for a mix of top-rated CIVVIS strategies.</li>
-          <li>Pick your difficulty and start with <b>Computer</b> opponents (usual bonuses from Prince up, or set <b>CIVVIS bonuses</b> independently in Advanced Setup).</li>
-          <li>After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b> to confirm status:
+        <p class="intro">Free 1-click install for Single Player — runs offline inside <cite>Civilization VI</cite> with no separate app.</p>
+        <ol class="bt-ws-steps" aria-label="Three-step Steam Workshop setup">
+          <li class="bt-ws-step">
+            <div class="bt-ws-head">
+              <span class="bt-ws-num" aria-hidden="true">1</span>
+              <b>Subscribe &amp; launch</b>
+              <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            </div>
+            <div>Close <cite>Civilization VI</cite>, click <span class="bt-ui">Subscribe</span> on Steam, then open <b>Single Player → Create Game</b>.</div>
+          </li>
+          <li class="bt-ws-step">
+            <div class="bt-ws-head">
+              <span class="bt-ws-num" aria-hidden="true">2</span>
+              <b>Pick AI &amp; start</b>
+              <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="17" cy="17" r="2.5"/></svg>
+            </div>
+            <div>Leave <b>Choose AI</b> on its default (below <b>Game Modes</b> in Gathering Storm) with <b>Computer</b> opponents — usual bonuses from Prince up, or set <b>CIVVIS bonuses</b> independently in Advanced Setup.</div>
+          </li>
+          <li class="bt-ws-step">
+            <div class="bt-ws-head">
+              <span class="bt-ws-num" aria-hidden="true">3</span>
+              <b>Confirm in Reports</b>
+              <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            </div>
+            <div>After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b>:</div>
             <ul class="bt-statuses">
-              <li><b>CIVVIS active</b> — built-in CIVVIS engine is issuing orders</li>
-              <li><b>Connected</b> — mod sets strategy priorities, Civ VI moves units</li>
-              <li><b>CIVVIS app</b> — optional desktop app is running the AI</li>
+              <li><span class="bt-stat-pill is-active">CIVVIS active</span><span>built-in CIVVIS engine is issuing orders</span></li>
+              <li><span class="bt-stat-pill is-conn">Connected</span><span>mod sets strategy priorities, Civ VI moves units</span></li>
+              <li><span class="bt-stat-pill is-app">CIVVIS app</span><span>optional desktop app is running the AI</span></li>
             </ul>
           </li>
         </ol>
@@ -849,6 +929,31 @@
     <section id="ai-compare" class="bt-compare" aria-labelledby="bt-compare-title">
       <h3 id="bt-compare-title">How CIVVIS AI fix compares</h3>
       <p class="bt-setup-hint">Why a full custom AI engine plays differently from <cite>Civilization VI</cite>&#8217;s built-in AI and traditional weight-tweak AI mods.</p>
+      <div class="bt-flow" aria-label="How every CIVVIS turn stays fair and offline">
+        <div class="bt-flow-card">
+          <div class="bt-flow-head">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>1. Fog of war enforced</span>
+          </div>
+          <span>Civ VI exports only what this rival has explored and currently sees — never hidden armies or unexplored tiles.</span>
+        </div>
+        <div class="bt-flow-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></div>
+        <div class="bt-flow-card is-engine">
+          <div class="bt-flow-head">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/></svg>
+            <span>2. CIVVIS engine plans offline</span>
+          </div>
+          <span>Built into the Steam mod — chooses tech, civics, cities, fair trades, and every unit move locally.</span>
+        </div>
+        <div class="bt-flow-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></div>
+        <div class="bt-flow-card is-fair">
+          <div class="bt-flow-head">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 5 3 8 7 9 4-1 7-4 7-9V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>3. Civ VI validates every rule</span>
+          </div>
+          <span>Normal rules and costs, zero hidden cheats — with optional independent AI bonuses (Prince to Deity+2).</span>
+        </div>
+      </div>
       <div class="bt-cmp-scroll">
         <table class="bt-cmp">
           <thead>
@@ -899,7 +1004,7 @@
         <p class="bt-setup-hint">Runs the planner natively on your computer for faster late-game turns in Gathering Storm, and unlocks Hot Seat play against CIVVIS agents.</p>
         <ul class="bt-quick">
           <li><b>Start in Single Player:</b> open the app, pick <b>Single Player</b> → <b>Play</b>, then start or load any Gathering Storm game. With the Steam mod it uses <b>Choose AI</b> and <b>CIVVIS bonuses</b>; without it, the engine plays every computer opponent.</li>
-          <li><b>Same planners as civvis.ai:</b> with version 12 of the mod and the latest app, the <b>civvis.ai lineup</b> and named strategies run the same planners that play on civvis.ai (pick <b>Mixed AI Strategies</b> for specialists in Culture, Religion, Science, Diplomacy and Domination).</li>
+          <li><b>Same planners as civvis.ai:</b> with version 12 or later of the mod and the latest app, the <b>civvis.ai lineup</b> and named strategies run the same planners that play on civvis.ai (pick <b>Mixed AI Strategies</b> for specialists in Culture, Religion, Science, Diplomacy and Domination).</li>
         </ul>
         <div class="bt-proof">
           <div class="bt-proof-card"><b>2–4× science by turn 100</b>vs. the Firaxis AI in our first Deity games, on equal bonuses.</div>
