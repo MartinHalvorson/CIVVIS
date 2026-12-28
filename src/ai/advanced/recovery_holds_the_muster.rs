@@ -195,7 +195,7 @@ impl AdvancedAi {
         }
         let city = &g.cities[&cid];
         let max_wall = g.city_max_wall_hp(city);
-        if city.hp < city.max_hp || (max_wall > 0 && city.wall_hp < max_wall) {
+        if city.hp < 200 || (max_wall > 0 && city.wall_hp < max_wall) {
             return false;
         }
         let is_land_shooter = |unit: &crate::game::Unit| {
