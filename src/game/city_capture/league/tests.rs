@@ -242,8 +242,7 @@ fn must_raze(mut g: Game, city: u32) {
 
 #[test]
 fn practice_cannot_keep_a_second_city_state_even_after_loss_and_reload() {
-    let (mut g, first, second) = table();
-    g.base_ruleset = BaseRuleset::CplPractice;
+    let (mut g, first, second) = team_table(BaseRuleset::CplPractice);
     g.capture_city(first, 0);
     g.do_keep_city(0, first).unwrap();
     g.turn += 1;
@@ -267,8 +266,7 @@ fn practice_cannot_keep_a_second_city_state_even_after_loss_and_reload() {
 
 #[test]
 fn practice_checks_same_turn_recapture_and_exempts_later_or_peaceful_transfers() {
-    let (mut g, first, second) = table();
-    g.base_ruleset = BaseRuleset::CplPractice;
+    let (mut g, first, second) = team_table(BaseRuleset::CplPractice);
     g.capture_city(first, 0);
     g.do_keep_city(0, first).unwrap();
     let mut peaceful = g.clone();
@@ -291,8 +289,7 @@ fn practice_checks_same_turn_recapture_and_exempts_later_or_peaceful_transfers()
 
 #[test]
 fn practice_never_forces_an_impossible_raze_of_a_protected_capital() {
-    let (mut g, first, second) = table();
-    g.base_ruleset = BaseRuleset::CplPractice;
+    let (mut g, first, second) = team_table(BaseRuleset::CplPractice);
     g.capture_city(first, 0);
     g.do_keep_city(0, first).unwrap();
     let minor = g.cities[&second].owner;
@@ -320,8 +317,7 @@ fn a_peaceful_transfer_and_a_war_for_a_major_city_spend_nothing() {
 
 #[test]
 fn practice_returns_a_city_only_to_a_civilization_that_still_has_one() {
-    let (mut g, _, _) = table();
-    g.base_ruleset = BaseRuleset::CplPractice;
+    let (mut g, _, _) = team_table(BaseRuleset::CplPractice);
     g.current = 0;
     let pos = g
         .map
