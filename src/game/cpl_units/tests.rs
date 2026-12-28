@@ -33,10 +33,8 @@ fn board(leader: &str) -> Game {
 }
 
 #[test]
-fn the_two_leader_units_and_alexanders_horseman_follow_their_seat() {
+fn the_leader_units_follow_their_seat() {
     for (leader, generic, special, entitled) in [
-        ("LEADER_JFD_OLYMPIAS", "horseman", "hetairoi", false),
-        ("LEADER_ALEXANDER", "horseman", "hetairoi", true),
         ("LEADER_JFD_STANISLAW", "cavalry", "uhlan", true),
         ("LEADER_JADWIGA", "cavalry", "uhlan", false),
         ("LEADER_MER_THEODORIC", "swordsman", "militond", true),
@@ -61,12 +59,7 @@ fn the_two_leader_units_and_alexanders_horseman_follow_their_seat() {
         let train = g.can_train(0, home);
         assert_eq!(train(Name::new(special)), entitled, "{leader}");
         assert_eq!(train(Name::new(generic)), !entitled, "{leader}");
-        if g.players[0].civ == "Macedon" {
-            assert_eq!(
-                g.player_unit_replacement(0, crate::name!("swordsman")),
-                "hypaspist"
-            );
-        } else if g.players[0].civ == "Poland" {
+        if g.players[0].civ == "Poland" {
             assert_eq!(
                 g.player_unit_replacement(0, crate::name!("cuirassier")),
                 "winged_hussar"
@@ -74,6 +67,61 @@ fn the_two_leader_units_and_alexanders_horseman_follow_their_seat() {
             assert_eq!(
                 g.unit_upgrade_target(0, crate::name!("courser")),
                 Some(Name::new(actual))
+            );
+        }
+    }
+}
+
+#[test]
+fn league_macedon_keeps_horsemen_but_only_alexander_trains_hetairoi() {
+    let light = crate::name!("horseman");
+    let heavy = crate::name!("hetairoi");
+    for (leader, base, alexander) in [
+        ("LEADER_ALEXANDER", BaseRuleset::Civ6, true),
+        ("LEADER_ALEXANDER", BaseRuleset::Bbg, true),
+        ("LEADER_ALEXANDER", BaseRuleset::CplPractice, true),
+        ("LEADER_JFD_OLYMPIAS", BaseRuleset::CplPractice, false),
+    ] {
+        let mut g = start(leader, base);
+        let pos = g
+            .player_unit_ids(0)
+            .into_iter()
+            .map(|id| &g.units[&id])
+            .find(|u| u.kind == "settler")
+            .unwrap()
+            .pos;
+        let city = g.place_city(0, pos, None);
+        g.players[0]
+            .strategic_resources
+            .insert(crate::name!("horses"), 100.0);
+        g.players[0].techs.insert(crate::name!("horseback_riding"));
+        {
+            let train = g.can_train(0, city);
+            assert_eq!(train(light), base.uses_bbg(), "{leader} {base:?}");
+            assert_eq!(train(heavy), alexander, "{leader} {base:?}");
+        }
+        assert_eq!(
+            g.player_unit_replacement(0, light),
+            if base.uses_bbg() { light } else { heavy }
+        );
+        assert_eq!(
+            g.player_unit_replacement(0, heavy),
+            if alexander { heavy } else { light }
+        );
+        assert_eq!(
+            g.player_unit_replacement(0, crate::name!("swordsman")),
+            "hypaspist"
+        );
+        if base.uses_bbg() {
+            g.players[0].techs.insert(crate::name!("castles"));
+            g.players[0].techs.insert(crate::name!("stirrups"));
+            assert_eq!(
+                g.unit_upgrade_target(0, light),
+                Some(crate::name!("courser"))
+            );
+            assert_eq!(
+                g.unit_upgrade_target(0, heavy),
+                Some(crate::name!("knight"))
             );
         }
     }

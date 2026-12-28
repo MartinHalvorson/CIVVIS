@@ -121,6 +121,19 @@ impl Game {
     #[inline(never)]
     fn ability_own_strength(&self, ability: UnitAbility, u: &Unit) -> f64 {
         match ability {
+            // Each league General grants the ability to its owner's
+            // Hetairoi within one tile, including its own. The ability is
+            // on the cavalry before it attacks a unit or city.
+            UnitAbility::Hetairoi
+                if self.base_ruleset.uses_bbg()
+                    && self.great_commanders.iter().any(|commander| {
+                        matches!(commander.leads, Leads::Land(_))
+                            && commander.owner == u.owner
+                            && self.wdist(commander.pos, u.pos) <= 1
+                    }) =>
+            {
+                5.0
+            }
             // `CAROLEAN_UNUSED_MOVEMENT_COMBAT`.
             UnitAbility::Carolean => 3.0 * self.unused_movement(u),
             // `CONQUISTADOR_SPECIFIC_UNIT_COMBAT`, `IncludeCenter`.
@@ -211,6 +224,14 @@ impl Game {
     #[inline]
     pub(super) fn ability_ground_strength(&self, u: &Unit, ground: Pos) -> f64 {
         match self.ability_of(u) {
+            // OROMO_HILLS_COMBAT_BBG uses the same PLOT_IS_HILLS
+            // requirement as Khevsureti, on the tile under attack.
+            None if self.base_ruleset.uses_bbg()
+                && u.kind == "oromo_cavalry"
+                && self.map.get(ground).is_some_and(|tile| tile.hills) =>
+            {
+                4.0
+            }
             None => 0.0,
             Some(ability) => self.ability_strength_over(ability, u, ground),
         }
@@ -297,11 +318,12 @@ impl Game {
             // `UNIT_GREAT_GENERAL` of any era, and not a Comandante, on the tile
             // under attack or beside it.
             UnitAbility::Hetairoi
-                if self.great_commanders.iter().any(|commander| {
-                    matches!(commander.leads, Leads::Land(_))
-                        && self.is_friendly_player(u.owner, commander.owner)
-                        && self.wdist(commander.pos, ground) <= 1
-                }) =>
+                if !self.base_ruleset.uses_bbg()
+                    && self.great_commanders.iter().any(|commander| {
+                        matches!(commander.leads, Leads::Land(_))
+                            && self.is_friendly_player(u.owner, commander.owner)
+                            && self.wdist(commander.pos, ground) <= 1
+                    }) =>
             {
                 5.0
             }
@@ -317,7 +339,7 @@ impl Game {
             Some(ability) => self.ability_strength_against(ability, opponent, attacking),
         };
         if self.base_ruleset.uses_bbg() {
-            ability + self.mounted_matchup(u, opponent)
+            ability + self.league_matchup(u, opponent)
         } else {
             ability
         }
