@@ -7,12 +7,15 @@ use super::{
     CIV6_MAP_SIZES, MAP_POLES, MAP_TOPOLOGIES, START_ERAS, TACTICS_GLOBE_DIAMETERS,
 };
 
-/// Civilization VI, as shipped or with the league's rules mod. Each resolves
+/// The three playable lobby profiles. Each resolves
 /// by id and round-trips, and an id from some other game is refused rather
 /// than quietly played as Civilization VI.
 #[test]
-fn the_base_ruleset_is_civ6_or_the_leagues_and_nothing_else_resolves() {
-    assert_eq!(BASE_RULESETS.map(|spec| spec.id), ["civ6", "bbg"]);
+fn the_lobby_lists_stock_bbg_and_cpl_practice() {
+    assert_eq!(
+        BASE_RULESETS.map(|spec| spec.id),
+        ["civ6", "bbg", "cpl_practice"]
+    );
     for spec in BASE_RULESETS {
         assert_eq!(BaseRuleset::from_id(spec.id), Some(spec.ruleset));
         assert_eq!(spec.ruleset.id(), spec.id);

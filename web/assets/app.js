@@ -275,7 +275,7 @@ function placeSetupControls(tactics) {
 // came to hold it.
 function syncModSummary() {
   const balanced = document.getElementById("bbgmod");
-  balanced.checked = document.getElementById("baseruleset").value === "bbg";
+  balanced.checked = ["bbg", "cpl_practice"].includes(document.getElementById("baseruleset").value);
   const boxes = [balanced, ...document.querySelectorAll("[data-game-mod]")];
   document.getElementById("game-mod-summary").textContent =
     `${boxes.filter(box => box.checked).length} of ${boxes.length} selected`;
