@@ -99,9 +99,11 @@ impl Game {
         person: Name,
         charges: i32,
     ) {
-        let unit = self
-            .place_new_unit(kind, pid, at)
-            .unwrap_or_else(|| self.spawn_unit(kind, pid, at));
+        // In a port with its one water tile taken an Admiral had joined whoever stood there.
+        let unit = self.place_new_unit(kind, pid, at).unwrap_or_else(|| {
+            let room = self.nearest_start(Name::new(kind), pid, at);
+            self.spawn_unit(kind, pid, room.unwrap_or(at))
+        });
         let recruited = self.units.get_mut(&unit).unwrap();
         recruited.charges = charges;
         let pos = recruited.pos;
@@ -175,10 +177,16 @@ impl Game {
             district,
             ..
         } = place;
+        // Only those of the General's or the Admiral's own domain are in the way: a
+        // soldier who has embarked is none to an Admiral.
         let soldiers = || {
-            self.unit_ids_at(at)
-                .iter()
-                .any(|unit| self.rules.units[self.units[unit].kind].class == "military")
+            let by_sea = person.kind == "admiral";
+            self.unit_ids_at(at).iter().any(|unit| {
+                let spec = &self.rules.units[self.units[unit].kind];
+                spec.class == "military"
+                    && spec.domain.as_deref() != Some("air")
+                    && (spec.domain.as_deref() == Some("sea")) == by_sea
+            })
         };
         if with.is_some() && self.soldier_with_commander(pid, person, at).is_none()
             || alone && soldiers()

@@ -11,6 +11,21 @@ from civ6_control import planner  # noqa: E402
 
 
 class Literals(unittest.TestCase):
+    def test_common_words_and_long_runs_fit_in_two_source_bytes(self):
+        for block in (bytes(3), bytes(64), b"\xff" * 64, (16).to_bytes(4, "little"),
+                      (32).to_bytes(4, "little"), (51).to_bytes(4, "little")):
+            self.assertIsNotNone(planner._RUN.fullmatch(block))
+            self.assertIn(block, planner._PACK)
+        for block, code in planner._PACK.items():
+            self.assertEqual(len(planner._literal(code)), 2, block)
+            self.assertEqual(planner._RUN.match(block)[0], block)
+
+    def test_batches_fit_on_a_page_even_with_many_escaped_bytes(self):
+        piece = bytes(8) + bytes([254]) * (8192 - 8)
+        chunks = list(planner._image(SimpleNamespace(data=[(100, piece * 35)])))
+        self.assertGreater(sum(row.startswith("M.packed{") for row in chunks), 1)
+        self.assertTrue(all(len(row) + len(planner.BIND) + 32 <= planner.MAX_SOURCE for row in chunks))
+
     def test_keep_decimal_padding_only_before_digits(self):
         self.assertEqual(planner._literal(b"\0\0\001\037"), r"\0\0\1\31")
         self.assertEqual(planner._literal(b"\x009\x0123\x1f0"), r"\0009\00123\0310")
@@ -34,6 +49,16 @@ class Literals(unittest.TestCase):
         self.assertEqual(script.count("function M.packed("), 1)
         self.assertIn('M.init(8196,"9999', script)
         self.assertLess(len(script), len(data))
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_quote_each_plain_or_packed_string_for_its_own_contents(self):
+        text = b"""{"description":"it's a \\"tile\\"","id":"3"}"""
+        data = text.ljust(8192, b'x') + b"'" * 8192 + bytes(90) + text
+        script = self.round_trip(data)
+        self.assertIn("""M.init(4,'{"description":"it\\'s""", script)
+        self.assertIn("""M.init(8196,"''''""", script)
+        self.assertIn("M.packed{16388,'", script)
+        self.assertNotIn(r'\"description\"', script)
 
     def round_trip(self, data: bytes) -> str:
         module = SimpleNamespace(names={}, data=[(4, data)], table={}, code=[])

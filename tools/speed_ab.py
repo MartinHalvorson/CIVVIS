@@ -155,6 +155,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import functools
 import hashlib
 import json
 import os
@@ -328,8 +329,20 @@ def game_command(binary: Path, seed: int, opts: dict, *, rows: Path | None = Non
         return [str(binary), "--games", "1", "--start-seed", str(seed),
                 "--jobs", "1", "--quiet", "--out", str(rows), *world,
                 "--victory-mask", TOURNAMENT_ROTATION]
+    # The bare AI, which is what this workload's budget and its noise were learned on. A
+    # build from before 2026-12-27 seats no other, and refuses the option.
+    seats = ["--genome", "stock"] if knows_option(binary, "--genome") else []
     return [str(binary), "simulate", "--seed", str(seed), "--jobs", "1",
-            *world, "--shape", opts["shape"]]
+            *world, "--shape", opts["shape"], *seats]
+
+
+@functools.cache
+def knows_option(binary: Path, option: str) -> bool:
+    """Whether a build reads `option`: then the word stands in it."""
+    try:
+        return option.encode() in binary.read_bytes()
+    except OSError:
+        return False
 
 
 #: The site reading the gate prints beside its verdict, and never judges.

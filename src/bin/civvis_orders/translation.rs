@@ -15,12 +15,16 @@ use civvis::mirror::{self, LiveMirror, StateCity, StateSnapshot, StateUnit};
 use civvis::{hex, Pos};
 use std::collections::BTreeMap;
 
-use super::{border_buy_ceiling, own_unit, sale_floor, sale_verb, Order};
+use super::{border_buy_ceiling, own_unit, passage_sale_floor, sale_floor, sale_verb, Order};
 
 #[path = "translation/names.rs"]
 mod names;
+#[path = "translation/product.rs"]
+mod product;
 #[path = "translation/targets.rs"]
 mod targets;
+#[path = "translation/work_sale.rs"]
+pub(crate) mod work_sale;
 
 pub(crate) use names::*;
 pub(crate) use targets::*;
@@ -128,6 +132,15 @@ pub(crate) fn translate_with_pos(
         } => bridge.aim(*unit, civ6_improve_verb(improvement), *pos),
         Action::RepairImprovement { unit } => bridge.act(*unit, "REPAIR"),
         Action::BuildRailroad { unit } => bridge.aim(*unit, "BUILD_RAILROAD", bridge.stands(*unit)?),
+        Action::BuildRoad { unit } => bridge.aim(*unit, "BUILD_ROAD", bridge.stands(*unit)?),
+        Action::PillageRoad { unit } => bridge.aim(*unit, "PILLAGE_ROUTE", bridge.stands(*unit)?),
+        Action::RepairRoad { unit } => bridge.aim(*unit, "REPAIR_ROUTE", bridge.stands(*unit)?),
+        Action::RemoveImprovement { unit } => {
+            let at = bridge.stands(*unit)?;
+            let old = bridge.mirror.game.map.get(at)?.improvement?;
+            let name = civ6_improvement_type(&old);
+            bridge.aim(*unit, format!("REMOVE_IMPROVEMENT:{name}"), at)
+        }
         Action::ClearContamination { unit } => bridge.act(*unit, "CLEAR_CONTAMINATION"),
         Action::ContributeProject { unit, city } => bridge.contribute_project(*unit, *city),
         Action::ContributeDistrict { unit, city } => bridge.contribute_district(*unit, *city),
@@ -206,6 +219,7 @@ pub(crate) fn translate_with_pos(
             civ6_district_type(district),
             Some(plot(*pos)),
         ),
+        Action::SwapTile { city, pos } => bridge.swap_tile(*city, *pos),
         Action::BuyPlot { city, pos, cost } => {
             let cap = format!("GOLD_CAP={cost:.6}");
             bridge.city("buy_plot", *city, Some(cap), Some(plot(*pos)))
@@ -235,6 +249,18 @@ pub(crate) fn translate_with_pos(
             let (follower, founder) = (civ6_belief_type(follower), civ6_belief_type(founder));
             seat("religion", format!("{follower},{founder}"))
         }
+        // CIVVIS pays for a Merchant and upgrades the Industry in one action.
+        // Recruitment is a separate step in Civ VI. Carry the site with the
+        // recruit, even though the simulated map already has the Corporation.
+        Action::FoundCorporation { pos } => {
+            super::corporation::enabled(state).then_some(())?;
+            order(
+                "gp_recruit",
+                None,
+                civ6_great_person_class("merchant"),
+                Some(plot(*pos)),
+            )
+        }
         // The mod finds which person the class offers now.
         Action::RecruitGreatPerson { kind } => seat("gp_recruit", civ6_great_person_class(kind)),
         Action::PatronizeGreatPerson { kind, currency } if currency == "faith" => {
@@ -242,6 +268,12 @@ pub(crate) fn translate_with_pos(
         }
         Action::PatronizeGreatPerson { kind, .. } => {
             seat("gp_patronize", civ6_great_person_class(kind))
+        }
+        // The mod passes on nobody but the person named.
+        Action::PassGreatPerson { kind } => {
+            let offers = state.great_person_offers.as_ref()?;
+            let offer = offers.get(&civ6_great_person_class(kind))?;
+            seat("gp_pass", offer.individual.clone()?)
         }
         Action::AppointGovernor { governor, city } => {
             let governor = mirror::civ6_governor_name(governor.as_str())?;
@@ -331,6 +363,8 @@ pub(crate) fn translate_with_pos(
             seat("request_aid", "WC_EMERGENCY_REQUEST_AID")
         }
 
+        Action::MoveProduct { from, to, product } => product::transfer(&bridge, *from, *to, product),
+
         // ---- not sent
         //
         // No wildcard: a new `Action` does not compile until it has an arm above or
@@ -347,17 +381,18 @@ pub(crate) fn translate_with_pos(
         // The caller folds every policy change into one order for the deck.
         | Action::SlotPolicy { .. }
         | Action::UnslotPolicy { .. }
-        // Game modes the live seat does not play, and CIVVIS's own Future Era.
+        // CivvisK.leadSociety spends the host's Governor Title before planning.
         | Action::ChooseSecretSociety { .. }
-        | Action::FoundCorporation { .. }
-        | Action::MoveProduct { .. }
+        // CIVVIS's own Future Era.
         | Action::AimMassDriver { .. }
         | Action::MassDriverStrike { .. }
         // Orders the host has and the bridge does not send yet.
         | Action::DemandGold { .. }
+        | Action::PeaceTerms { .. }
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::RequestPromise { .. }
+        | Action::SpyEscape { .. }
         | Action::Upgrade { .. } => None,
     }
 }
@@ -433,6 +468,30 @@ impl Bridge<'_> {
             verb,
             pos,
         })
+    }
+
+    // The donor's host id binds this to the purchase city at planning
+    // time. The dispatcher checks both the current offer and idle status.
+    fn swap_tile(&self, city: u32, at: Pos) -> Option<Order> {
+        if !self.state.seat.plot_swap || !self.state.seat.tile_delta {
+            return None;
+        }
+        let to = host_city_id(self.mirror, city)?;
+        let donor = self.mirror.game.map.get(at)?.owner_city?;
+        let from = host_city_id(self.mirror, donor)?;
+        let cities = &self.state.cities;
+        let target = cities.iter().find(|c| c.id == to)?;
+        let pos = plot(at);
+        if from == to
+            || !cities.iter().any(|c| c.id == from)
+            || target
+                .swap_plots
+                .as_ref()
+                .is_some_and(|plots| !plots.contains(&pos))
+        {
+            return None;
+        }
+        order("swap_plot", Some(to), format!("FROM={from}"), Some(pos))
     }
 
     /// An order about another player. One the host has not shown us crosses without
@@ -667,12 +726,41 @@ impl Bridge<'_> {
         self.city("wmd_strike", city, verb, Some(plot(target)))
     }
 
-    /// A sale for the rival's gold, with the least we take in `x`, or the purchase
-    /// of Open Borders, with the most we pay. See [`sale_verb`] and
-    /// [`border_buy_ceiling`]; nothing else in a `Trade` crosses.
+    /// A sale for the rival's gold, with the least we take in `x`, or a purchase
+    /// of passage or one luxury, with the most we pay. A grant goes in the opposite
+    /// direction from the passage we buy, even if both sides can already trade.
     fn trade(&self, player: usize, offer: &DealItems, request: &DealItems) -> Option<Order> {
         let game = &self.mirror.game;
         let rival = || host_player_target(self.mirror, self.state, player);
+        if !request.resources.is_empty() {
+            return self.luxury_purchase(player, offer, request);
+        }
+        if !offer.great_works.is_empty() {
+            return self.work_sale(player, offer, request);
+        }
+        if offer.open_borders {
+            let target = mirror::host_rival_for_seat(
+                self.state,
+                player,
+                mirror::modeled_major_player_count(game),
+            )?;
+            if target.at_war
+                || target.person == Some(true)
+                || target.open_borders_granted != Some(false)
+            {
+                return None;
+            }
+            let worth = game
+                .trade_utilities(MIRRORED_SEAT, player, offer, request)
+                .0;
+            let floor = passage_sale_floor(offer, request, worth)?;
+            return order(
+                "sell",
+                Some(target.player as i64),
+                "OPEN_BORDERS",
+                Some((floor, 0)),
+            );
+        }
         if let Some(goods) = sale_verb(offer) {
             let worth = game
                 .trade_utilities(MIRRORED_SEAT, player, offer, request)
@@ -683,6 +771,63 @@ impl Bridge<'_> {
         let worth = game.passage_gold_value(MIRRORED_SEAT);
         let ceiling = border_buy_ceiling(offer, request, worth)?;
         order("buy", rival(), "OPEN_BORDERS", Some((ceiling, 0)))
+    }
+
+    /// The engine has already chosen a seller, a copy and a price. A generic
+    /// luxury ask could substitute a different resource or commit future income.
+    fn luxury_purchase(
+        &self,
+        player: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Option<Order> {
+        let game = &self.mirror.game;
+        let (resource, &copies) = request.resources.first_key_value()?;
+        if copies != 1
+            || request.resources.len() != 1
+            || game.rules.resources.get(resource)?.class != "luxury"
+            || *request
+                != (DealItems {
+                    resources: request.resources.clone(),
+                    ..Default::default()
+                })
+        {
+            return None;
+        }
+        let target = mirror::host_rival_for_seat(
+            self.state,
+            player,
+            mirror::modeled_major_player_count(game),
+        )?;
+        let name = format!("RESOURCE_{}", resource.to_ascii_uppercase());
+        if target.at_war
+            || target.person == Some(true)
+            || target.luxury_asks_unpriced
+            || !target.tradeable_luxuries.as_ref()?.contains(&name)
+            || self
+                .state
+                .luxury_counts
+                .as_ref()?
+                .get(&name)
+                .copied()
+                .unwrap_or(0.0)
+                != 0.0
+        {
+            return None;
+        }
+        let (ceiling, cash, gpt) = super::luxury_bid(self.state, offer)?;
+        let gain = game
+            .trade_utilities(MIRRORED_SEAT, player, offer, request)
+            .0;
+        if !gain.is_finite() || gain <= 0.25 {
+            return None;
+        }
+        order(
+            "buy",
+            Some(target.player as i64),
+            format!("{name};GPT_CAP={gpt}"),
+            Some((ceiling, cash)),
+        )
     }
 }
 

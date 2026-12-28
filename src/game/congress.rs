@@ -17,6 +17,7 @@ use crate::rules::ResolutionSide;
 mod ballot_tests;
 #[cfg(test)]
 mod competition_win_tests;
+mod decision;
 #[cfg(test)]
 mod join_the_cast_tests;
 #[cfg(test)]
@@ -600,77 +601,27 @@ impl Game {
             return;
         }
         self.join_the_cast(&mut session);
-        // Reconstruct each voter's Favor at the start of the session. Ballots
-        // store vote counts rather than a redundant snapshot, and voting has
-        // already deducted the corresponding escalating cost.
-        let starting_favor: BTreeMap<usize, f64> = self
+        for resolution in &mut session.resolutions {
+            if Self::emergency_id_from_resolution(&resolution.id).is_none()
+                && Self::competition_voted_on(&resolution.id).is_none()
+            {
+                self.vote_for_the_silent(resolution);
+            }
+        }
+        // Every resolution is decided before any of them pays Favor back.
+        let favor: BTreeMap<usize, f64> = self
             .players
             .iter()
-            .map(|player| {
-                let committed = session
-                    .resolutions
-                    .iter()
-                    .filter_map(|resolution| resolution.ballots.get(&player.id))
-                    .map(|(_, votes)| self.congress_vote_cost(*votes))
-                    .sum::<f64>();
-                (player.id, player.diplomatic_favor + committed)
-            })
+            .map(|player| (player.id, player.diplomatic_favor))
             .collect();
         for resolution in session.resolutions {
             if let Some(kind) = Self::competition_voted_on(&resolution.id) {
                 self.resolve_competition_vote(kind, &resolution, session.convened);
                 continue;
             }
-            let tie_break_share = |outcome: &str, target: Option<&str>| {
-                resolution
-                    .ballots
-                    .iter()
-                    .filter(|(_, (choice, _))| {
-                        let (cast_outcome, cast_target) = Self::congress_choice_parts(choice);
-                        cast_outcome == outcome && target.is_none_or(|target| cast_target == target)
-                    })
-                    .map(|(voter, (_, votes))| {
-                        let available = starting_favor.get(voter).copied().unwrap_or(0.0);
-                        if available <= f64::EPSILON {
-                            0.0
-                        } else {
-                            self.congress_vote_cost(*votes) / available
-                        }
-                    })
-                    .max_by(f64::total_cmp)
-                    .unwrap_or(0.0)
-            };
-            let mut outcome_totals: BTreeMap<String, u32> = BTreeMap::new();
-            for (choice, votes) in resolution.ballots.values() {
-                let (outcome, _) = Self::congress_choice_parts(choice);
-                *outcome_totals.entry(outcome.to_string()).or_insert(0) += *votes;
-            }
-            let Some((winning_outcome, _)) = outcome_totals.into_iter().max_by(|left, right| {
-                left.1
-                    .cmp(&right.1)
-                    .then_with(|| {
-                        tie_break_share(&left.0, None).total_cmp(&tie_break_share(&right.0, None))
-                    })
-                    .then_with(|| right.0.cmp(&left.0))
-            }) else {
-                continue;
-            };
-            let mut target_totals: BTreeMap<String, u32> = BTreeMap::new();
-            for (choice, votes) in resolution.ballots.values() {
-                let (outcome, target) = Self::congress_choice_parts(choice);
-                if outcome == winning_outcome {
-                    *target_totals.entry(target.to_string()).or_insert(0) += *votes;
-                }
-            }
-            let Some((winning_target, _)) = target_totals.into_iter().max_by(|left, right| {
-                left.1
-                    .cmp(&right.1)
-                    .then_with(|| {
-                        tie_break_share(&winning_outcome, Some(&left.0))
-                            .total_cmp(&tie_break_share(&winning_outcome, Some(&right.0)))
-                    })
-                    .then_with(|| right.0.cmp(&left.0))
-            }) else {
+            let Some((winning_outcome, winning_target)) =
+                self.congress_decision(&resolution, &favor)
+            else {
                 continue;
             };
 

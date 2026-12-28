@@ -131,6 +131,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
@@ -321,6 +322,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1

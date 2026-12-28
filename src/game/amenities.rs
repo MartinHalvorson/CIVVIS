@@ -307,12 +307,13 @@ impl Game {
         // running samples on its own.
         let tables = amenity_rule_tables(&self.rules);
         let names = AmenityNames::get();
-        let mut mexico_city_regional_range: Option<bool> = None;
+        // Even a Palace makes the building list nonempty. Look up both
+        // empire bonuses only when the first active regional building pays.
+        let mut bonuses = None;
         // A city with its own Factory takes the better of that one, with
         // Watt's 2, and the best other in reach, without them. Khmer's
         // cities in civvis-20261223T060358Z were paid 6 with no Power of
         // their own, max(3 + 2, 6), and 5 when no powered one was in reach.
-        let watt = self.great_person_bonus(pid, "great_person:factory_production");
         let mut slots = Vec::new();
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
@@ -320,8 +321,6 @@ impl Game {
                 if source.buildings.is_empty() {
                     continue;
                 }
-                let mexico = *mexico_city_regional_range
-                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Mexico City"));
                 let has_pillaged = !source.pillaged_buildings.is_empty();
                 let keepsakes = &source.keepsakes;
                 let any_kept = !keepsakes.is_empty();
@@ -334,6 +333,12 @@ impl Game {
                     {
                         continue;
                     }
+                    let (mexico, watt) = *bonuses.get_or_insert_with(|| {
+                        (
+                            self.grants_city_state_unique_bonus(pid, "Mexico City"),
+                            self.great_person_bonus(pid, "great_person:factory_production"),
+                        )
+                    });
                     let mut range = regional.range;
                     if mexico {
                         range += regional.mexico_city_range;
@@ -909,7 +914,10 @@ impl Game {
                 .copied()
                 .unwrap_or(0)
         };
-        self.city_local_amenities(city) + self.city_luxury_amenities(city) + adj
+        // Dealing luxuries to the neediest cities already counts their
+        // local supply together. Let this city's lookup use that count.
+        let shared = self.city_luxury_amenities(city);
+        self.city_local_amenities(city) + shared + adj
     }
 
     pub fn city_amenity_surplus(&self, city: &City) -> i64 {
@@ -930,10 +938,9 @@ impl Game {
         has_trajan_monument: bool,
         next_id: u32,
     ) -> Option<i64> {
-        if self
-            .active_congress_effects
-            .iter()
-            .any(|e| e.expires > self.turn && e.resolution == "luxury_policy")
+        if self.opens_in_a_later_era()
+            || (self.active_congress_effects.iter())
+                .any(|e| e.expires > self.turn && e.resolution == "luxury_policy")
             || !self.observed_city_palaces.is_empty()
             || (!self.observed_city_amenity_adjustments.is_empty()
                 && self
@@ -1013,6 +1020,20 @@ impl Game {
             }
         }
 
+        // Land past its free ring can hold what lifts it, or the whole empire: Mother
+        // Russia's tiles took in a luxury somebody had left improved (2026-12-27).
+        if self.opens_on_more_than_its_free_ring(pid, site, |tile| {
+            let left_improved = tile.owner_city.is_none()
+                && tile.resource.is_some()
+                && tile.improvement.is_some()
+                && !tile.pillaged;
+            left_improved
+                || (tile.improvement).is_some_and(|it| tables.improvements.contains_name(it))
+                || (tile.feature).is_some_and(|it| tables.features.get_interned(it).is_some())
+        }) {
+            return None;
+        }
+
         let empire = EmpireAmenities::of(self, pid);
         let garrisoned = self.unit_ids_at(site).iter().any(|id| {
             let unit = &self.units[id];
@@ -1025,7 +1046,7 @@ impl Game {
         };
         let supply = palace
             + leader_amenities
-            + self.regional_amenity_at(site, &self.regional_slots(pid))
+            + empire.regional_amenities_at(site)
             + natural_wonder.map_or(0.0, |it| self.natural_wonder_amenities(site, it))
             + empire.to_a_new_city(site, garrisoned);
         let new_local = supply.round() as i64 - self.war_weariness_new_city_loss(pid);

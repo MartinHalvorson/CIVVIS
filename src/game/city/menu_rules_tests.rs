@@ -143,6 +143,35 @@ fn a_canal_joins_two_separate_waters() {
     assert!(!on(&[2, 4]), "a junction of three");
 }
 
+#[test]
+fn two_canals_never_touch() {
+    let (mut game, city, pos) = capital();
+    game.players[0].techs.insert(crate::name!("steam_power"));
+    let around = game.map.around(pos);
+    let center = game.cities[&city].pos;
+    let home = around.iter().position(|&side| side == center).unwrap();
+    for (side, at) in around.iter().enumerate().filter(|(side, _)| *side != home) {
+        let tile = game.map.tiles.get_mut(at).unwrap();
+        let owner_city = tile.owner_city;
+        *tile = Tile::new(*at);
+        tile.owner_city = owner_city;
+        tile.terrain = if (side + around.len() - home) % around.len() == 3 {
+            crate::name!("coast")
+        } else {
+            crate::name!("plains")
+        };
+    }
+    let canal = crate::name!("canal");
+    let fits = |game: &Game| game.clone().district_sites(city, canal).contains(&pos);
+    assert!(fits(&game));
+    let beside = around[(home + 1) % around.len()];
+    game.map.tiles.get_mut(&beside).unwrap().district = Some(canal);
+    assert!(!fits(&game), "finished");
+    let tile = game.map.tiles.get_mut(&beside).unwrap();
+    tile.district = Some(crate::name!("campus"));
+    assert!(fits(&game), "any other district");
+}
+
 /// The coast straight across from the city, with nothing but Masonry known.
 #[test]
 fn qin_is_offered_a_canal_before_steam_power() {
@@ -342,8 +371,9 @@ fn a_trader_needs_a_free_trade_route() {
     assert!(on_offer(&game, city, &trader));
     assert!(for_sale(&game, city, "trader"));
 
-    // One in training elsewhere takes the route from the next in training, not
-    // from one that is bought. The city's own never stands in its way.
+    // One in training elsewhere takes the route from the next, trained or bought:
+    // 46,610 logged offers of 380 games, 15 of them otherwise. The city's own never
+    // stands in its way.
     let mut training = game.clone();
     training
         .cities
@@ -353,7 +383,8 @@ fn a_trader_needs_a_free_trade_route() {
         .push(trader.clone());
     assert!(!on_offer(&training, city, &trader));
     assert!(on_offer(&training, second, &trader));
-    assert!(for_sale(&training, city, "trader"));
+    assert!(!for_sale(&training, city, "trader"));
+    assert!(for_sale(&training, second, "trader"));
 
     // One that is waiting, and one that is on its way.
     let mut waiting = game.clone();
@@ -406,6 +437,8 @@ fn the_kept_menu_learns_of_a_trader_started_elsewhere() {
 #[test]
 fn a_repair_waits_for_what_it_stands_on() {
     let (mut game, city, pos) = capital();
+    game.players[0].techs.insert(crate::name!("astrology"));
+    game.players[0].civics.insert(crate::name!("theology"));
     let holy_site = crate::name!("holy_site");
     game.map.tiles.get_mut(&pos).unwrap().district = Some(holy_site);
     let held = game.cities.get_mut(&city).unwrap();
@@ -455,6 +488,21 @@ fn the_great_bomb_projects_are_worked_on_in_the_city_center() {
         .science_projects
         .insert("manhattan_project".to_string());
     assert!(on_offer(&later, city, &project("operation_ivy")));
+
+    // The devices too: 23 logged games list them in every city, and more than half of
+    // those had no working Industrial Zone.
+    let (device, bigger) = ("build_nuclear_device", "build_thermonuclear_device");
+    later.players[0]
+        .science_projects
+        .insert("operation_ivy".to_string());
+    let uranium = crate::name!("uranium");
+    (later.players[0].strategic_resources).insert(uranium, 100.0);
+    later.query_memo.producible.borrow_mut().clear();
+    assert!(on_offer(&later, city, &project(device)));
+    assert!(on_offer(&later, city, &project(bigger)));
+    later.cities.get_mut(&city).unwrap().center_pillaged = true;
+    later.query_memo.producible.borrow_mut().clear();
+    assert!(!on_offer(&later, city, &project(device)));
 
     game.cities.get_mut(&city).unwrap().center_pillaged = true;
     assert!(!on_offer(&game, city, &project("manhattan_project")));

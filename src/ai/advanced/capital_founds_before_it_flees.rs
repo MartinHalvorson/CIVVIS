@@ -44,7 +44,7 @@
 //! together. With none, the old rules play on.
 //!
 //! A seat with a city, a Settler at sea and every board with the gene off
-//! are untouched, but for a simulated seat that opens at sea (Kupe,
+//! are untouched, except for a simulated or named Workshop seat opening at sea (Kupe,
 //! `maori_founds_from_the_sea.rs`): it has spent its first turns sailing, and
 //! one such seat then walked the land for 26 turns between two better sites.
 //! A person's soldier counts as the threat it already is
@@ -70,7 +70,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> bool {
-        if !(self.capital_founds_before_it_flees || Self::opened_at_sea(g, pid)) {
+        if !(self.capital_founds_before_it_flees || self.opened_at_sea(g, pid)) {
             return false;
         }
         if !g.player_city_ids(pid).is_empty() {
@@ -133,7 +133,7 @@ impl AdvancedAi {
         planned: Option<Pos>,
         target: Option<Pos>,
     ) -> bool {
-        if !(self.capital_founds_before_it_flees || Self::opened_at_sea(g, pid))
+        if !(self.capital_founds_before_it_flees || self.opened_at_sea(g, pid))
             || !g.player_city_ids(pid).is_empty()
         {
             return false;

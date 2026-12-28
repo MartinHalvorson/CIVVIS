@@ -22,8 +22,8 @@ INSERT INTO Parameters
 VALUES
   ('CivvisQuickTurns', 'Faster CIVVIS turns', 'On long turns the built-in AI can skip a third look at newly explored land. Leave off for full planning. Attacks can still trigger another look. The desktop app always uses full planning.',
    'bool', 0, 'Game', 'CIVVIS_QUICK_TURNS', 'GameOptions', 217, 0, 0, 0, 0),
-  ('CivvisLiveRules', 'CIVVIS experimental tactics', 'Use the extra strategy and combat rules from CIVVIS test games. A strong army may attack earlier. Rivals keep their chosen victory goals. Leave off for the settings used on civvis.ai.',
-   'bool', 0, 'Game', 'CIVVIS_LIVE_RULES', 'GameOptions', 218, 0, 0, 0, 0);
+  ('CivvisLiveRules', 'CIVVIS competition tactics', 'Use the economic and military decisions from CIVVIS competition games. Rivals keep their assigned victory goals. Turn off to use their civvis.ai settings.',
+   'bool', 1, 'Game', 'CIVVIS_LIVE_RULES', 'GameOptions', 218, 0, 0, 0, 0);
 
 -- Like GameSpeeds in SetupParameters.xml, two mutually exclusive rows
 -- write the same game setting. A network host opts in. In the staging
@@ -35,6 +35,15 @@ VALUES
   ('CivvisNetworkLineup', 'Choose AI', 'Experimental multiplayer. Choose CIVVIS strategies for Computer slots, then set CIVVIS bonuses. Civ VI handles orders. The desktop app stays off.',
    'CivvisLineups', 'firaxis', 'Game', 'CIVVIS_LINEUP', 'GameOptions', 45, 0, 0);
 
+-- The tutorial, the scenarios and the rulesets of other mods keep the
+-- opponents made for them. Without this their screens offer our AI too,
+-- and picked.
+INSERT INTO ParameterDependencies
+  (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
+SELECT ParameterId, 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'
+FROM Parameters WHERE ParameterId IN ('CivvisLineup', 'CivvisNetworkLineup', 'CivvisShowStrategies',
+  'CivvisOpenBook', 'CivvisQuickTurns', 'CivvisLiveRules');
+
 INSERT INTO ParameterDependencies
   (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
 VALUES
@@ -42,7 +51,6 @@ VALUES
   ('CivvisShowStrategies', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisShowStrategies', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
   ('CivvisNetworkLineup', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
-  ('CivvisNetworkLineup', 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'),
   ('CivvisOpenBook', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisOpenBook', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
   ('CivvisQuickTurns', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),

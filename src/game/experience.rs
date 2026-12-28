@@ -21,6 +21,9 @@ use super::*;
 pub(super) const MAX_LEVEL: i32 = 6;
 /// `EXPERIENCE_DISTRICT_VS_UNIT`: a unit that lives through a city's shot.
 const DISTRICT_VS_UNIT: i64 = 2;
+/// `EXPERIENCE_MAX_BARB_LEVEL`: from this level Barbarians and Free Cities teach
+/// `EXPERIENCE_BARB_SOFT_CAP` (1).
+const MAX_BARBARIAN_LEVEL: i32 = 2;
 /// `EXPERIENCE_ACTIVATE_GOODY_HUT`, for the recon class.
 const TRIBAL_VILLAGE: i64 = 5;
 /// `EXPERIENCE_REVEAL_NATURAL_WONDER`, for the recon class.
@@ -39,13 +42,16 @@ fn round_up(award: f64) -> i64 {
 }
 
 impl Game {
-    /// The fixed award for a unit's own attack on a city or Encampment.
-    /// Kabul doubles it, like every battle the unit starts.
-    pub(super) fn award_initiated_combat_xp(&mut self, uid: u32, amount: f64) -> i64 {
+    /// The fixed award for a unit's own attack on a city or Encampment of `foe`'s:
+    /// 3, or 10 for taking it. A unit with a promotion learns 1 from the Free
+    /// Cities, before its bonuses (library `ad5674`, `ad5740`).
+    pub(super) fn award_initiated_combat_xp(&mut self, uid: u32, foe: usize, amount: f64) -> i64 {
         let Some(unit) = self.units.get(&uid) else {
             return 0;
         };
-        let gained = self.modified_xp(uid, amount * self.initiated_combat_factor(unit.owner));
+        let known = self.players[foe].is_free_city && unit.level >= MAX_BARBARIAN_LEVEL;
+        let amount = if known { 1.0 } else { amount };
+        let gained = round_up(amount * self.xp_multiplier(uid, true));
         self.gain_xp(uid, gained);
         gained
     }
@@ -60,7 +66,7 @@ impl Game {
         target: Pos,
         amount: f64,
     ) {
-        let gained = self.award_initiated_combat_xp(uid, amount);
+        let gained = self.award_initiated_combat_xp(uid, foe, amount);
         self.share_combat_experience(uid, foe, target, gained);
     }
 
@@ -86,8 +92,9 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return;
         };
-        if self.players[opponent.owner].is_barbarian
-            && unit.level >= 2
+        let foe = &self.players[opponent.owner];
+        if (foe.is_barbarian || foe.is_free_city)
+            && unit.level >= MAX_BARBARIAN_LEVEL
             && !self.learns_from_barbarians(unit.owner)
         {
             // Once a unit has its first promotion, combat with Barbarians and
@@ -113,12 +120,7 @@ impl Game {
         };
         let fixed = if ranged { 1.0 } else { 2.0 } + if attacking { 1.0 } else { 0.0 };
         let base = round_up(relative + fixed) as f64;
-        let factor = if attacking {
-            self.initiated_combat_factor(unit.owner)
-        } else {
-            1.0
-        };
-        let gained = self.modified_xp(uid, base * factor);
+        let gained = round_up(base * self.xp_multiplier(uid, attacking));
         let most = self.rules.parameters.experience_maximum_one_combat;
         let gained = gained.min(most);
         self.gain_xp(uid, gained);
@@ -131,21 +133,19 @@ impl Game {
         self.share_combat_experience(uid, opponent.owner, ground, gained);
     }
 
-    /// Kabul doubles experience from every battle the unit initiates,
-    /// including attacks on City Centers and Encampments.
-    fn initiated_combat_factor(&self, owner: usize) -> f64 {
-        if self.grants_city_state_unique_bonus(owner, "Kabul") {
-            2.0
-        } else {
-            1.0
+    /// A scout walked into a tribal village. A computer player's learns nothing
+    /// (`985aa8`); a seat that plays without the computer's bonuses stands for a person.
+    pub(super) fn award_village_xp(&mut self, uid: u32) {
+        if self.is_recon(uid) && self.ai_handicap_spec(self.units[&uid].owner).is_none() {
+            self.gain_xp(uid, self.explorers_xp(uid, TRIBAL_VILLAGE));
         }
     }
 
-    /// A scout walked into a tribal village.
-    pub(super) fn award_village_xp(&mut self, uid: u32) {
-        if self.is_recon(uid) {
-            self.gain_xp(uid, TRIBAL_VILLAGE);
-        }
+    /// `base` for a find, times what the finder's experience is multiplied by, rounded
+    /// down (`985eb4`, `bee4b0`): with Survey 10 for a village and 20 for a wonder.
+    fn explorers_xp(&self, uid: u32, base: i64) -> i64 {
+        let share = (self.xp_multiplier(uid, false) * 256.0 + 1e-6).floor() as i64;
+        base * share / 256
     }
 
     /// `pid` has just seen a natural wonder for the first time, at `tile`.
@@ -163,7 +163,7 @@ impl Game {
             .map(|(_, uid)| uid)
             .find(|uid| self.unit_visible_tiles(*uid).contains(&tile));
         if let Some(uid) = finder {
-            self.gain_xp(uid, NATURAL_WONDER);
+            self.gain_xp(uid, self.explorers_xp(uid, NATURAL_WONDER));
         }
     }
 
@@ -174,10 +174,18 @@ impl Game {
     }
 
     /// Apply a unit's experience bonuses, then round up as Civ VI does.
+    #[cfg(test)]
     pub(super) fn modified_xp(&self, uid: u32, amt: f64) -> i64 {
+        round_up(amt * self.xp_multiplier(uid, false))
+    }
+
+    /// What a unit's awards are multiplied by: 1 and the sum of its bonuses, the
+    /// +100% of Kabul's Suzerain on a fight the unit starts among them (library
+    /// `b8ccfc`).
+    fn xp_multiplier(&self, uid: u32, attacking: bool) -> f64 {
         let (owner, kind, trained_bonus) = match self.units.get(&uid) {
             Some(u) => (u.owner, u.kind, u.xp_bonus_pct),
-            None => return 0,
+            None => return 0.0,
         };
         let spec = &self.rules.units[kind];
         let mut multiplier = 1.0 + self.handicap_xp_pct(owner) / 100.0;
@@ -204,7 +212,10 @@ impl Game {
         {
             multiplier += 1.0;
         }
-        round_up(amt * multiplier)
+        if attacking && self.grants_city_state_unique_bonus(owner, "Kabul") {
+            multiplier += 1.0;
+        }
+        multiplier
     }
 
     /// Give a unit experience as it stands. It pauses while a promotion waits

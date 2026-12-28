@@ -71,17 +71,8 @@ const LIANG_BUILDER_DISTANCE_BONUS: i32 = 4;
 /// Royal Society claims/purchases for that city.
 const ROYAL_SOCIETY_THREAT_RADIUS: i32 = 6;
 
-const SPACE_LAUNCH_OR_LASER: [&str; 6] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-    "lagrange_laser_station",
-    "terrestrial_laser_station",
-];
-
 fn is_space_project_head(item: Option<&Item>) -> bool {
-    matches!(item, Some(Item::Project { project }) if SPACE_LAUNCH_OR_LASER.contains(&project.as_str()))
+    matches!(item, Some(Item::Project { project }) if Game::is_space_race_project(project.as_str()))
 }
 
 fn is_protected_head(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
@@ -366,15 +357,23 @@ impl AdvancedAi {
             .copied()
             .find(|cid| g.city_has_district_family(&g.cities[cid], plaza_family))
         {
-            if !city_safe_for_royal_society(g, pid, plaza_cid, plan) {
+            if !city_safe_for_royal_society(g, pid, plaza_cid, plan)
+                || (self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, plaza_cid).is_some()
+                        || self
+                            .paused_district_finish_item(g, pid, plaza_cid)
+                            .is_some()))
+            {
                 return;
             }
             let city = &g.cities[&plaza_cid];
-            if city
-                .queue
-                .first()
-                .is_some_and(|head| is_protected_head(g, pid, plaza_cid, head))
-            {
+            if city.queue.first().is_some_and(|head| {
+                is_protected_head(g, pid, plaza_cid, head)
+                    || (self.plays_planning_rules()
+                        && (self.near_done_head_holds(g, pid, plaza_cid, plan, head)
+                            || self.capital_door_defender_holds(g, pid, plaza_cid, head)
+                            || self.post_peace_defender_holds(g, pid, head)))
+            }) {
                 return;
             }
             let prod = g.city_yields(plaza_cid).production.max(0.5);
@@ -453,15 +452,23 @@ impl AdvancedAi {
             .flatten();
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
-            if top_prod_cid == Some(cid) || !city_safe_for_royal_society(g, pid, cid, plan) {
+            if top_prod_cid == Some(cid)
+                || !city_safe_for_royal_society(g, pid, cid, plan)
+                || (self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, cid).is_some()
+                        || self.paused_district_finish_item(g, pid, cid).is_some()))
+            {
                 continue;
             }
             let city = &g.cities[&cid];
             if g.city_has_district_family(city, crate::name!("spaceport"))
-                || city
-                    .queue
-                    .first()
-                    .is_some_and(|head| is_protected_head(g, pid, cid, head))
+                || city.queue.first().is_some_and(|head| {
+                    is_protected_head(g, pid, cid, head)
+                        || (self.plays_planning_rules()
+                            && (self.near_done_head_holds(g, pid, cid, plan, head)
+                                || self.capital_door_defender_holds(g, pid, cid, head)
+                                || self.post_peace_defender_holds(g, pid, head)))
+                })
             {
                 continue;
             }
@@ -523,16 +530,26 @@ impl AdvancedAi {
         }
         let mut best: Option<(i32, i32, u64, u32)> = None;
         for cid in g.player_city_ids(pid) {
-            if cid == pad_cid || !city_safe_for_royal_society(g, pid, cid, plan) {
+            if cid == pad_cid
+                || !city_safe_for_royal_society(g, pid, cid, plan)
+                || (self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, cid).is_some()
+                        || self.paused_district_finish_item(g, pid, cid).is_some()))
+            {
                 continue;
             }
             let city = &g.cities[&cid];
             let dist = g.wdist(city.pos, pad_pos);
             if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
-                || city
-                    .queue
-                    .first()
-                    .is_some_and(|head| is_protected_head(g, pid, cid, head) || head == &builder)
+                || city.queue.first().is_some_and(|head| {
+                    is_protected_head(g, pid, cid, head)
+                        || head == &builder
+                        || (self.plays_planning_rules()
+                            && (self.near_done_head_holds(g, pid, cid, plan, head)
+                                || self.diplo_competition_holds(g, pid, cid, plan, head)
+                                || self.capital_door_defender_holds(g, pid, cid, head)
+                                || self.post_peace_defender_holds(g, pid, head)))
+                })
                 || !g.can_produce(pid, cid, &builder)
             {
                 continue;

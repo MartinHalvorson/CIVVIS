@@ -194,6 +194,12 @@ impl AdvancedAi {
             // `plant-reads-the-grid`: the plant our fuel can run, Oil included.
             // See `advanced/plant_reads_the_grid.rs`.
             plant
+        } else if self.plays_planning_rules() && self.plant_reads_the_grid {
+            // `plant-reads-the-grid` already evaluated Coal, Oil, and Nuclear
+            // against remaining fuel budgets (and respected Spaceports and
+            // already-queued plants); do not fall back to claiming an
+            // oversubscribed Coal plant.
+            return None;
         } else {
             // Try Coal first; on a driving Science seat also fall back to Oil
             // and Nuclear Power Plants when Coal is unavailable, keeping the
@@ -344,6 +350,12 @@ impl AdvancedAi {
             {
                 continue;
             }
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
+                continue;
+            }
             if let Some(head) = g.cities[&cid].queue.first() {
                 if *head == item
                     || self.deterrence_unit_holds(g, pid, head)
@@ -353,6 +365,12 @@ impl AdvancedAi {
                     || self.capped_aqueduct_holds(g, pid, cid, plan, head)
                     || self.producer_zone_claim_holds(g, pid, cid, plan, head)
                     || self.trade_district_claim_holds(g, pid, cid, plan, head)
+                    || (self.plays_planning_rules()
+                        && (self.near_done_head_holds(g, pid, cid, plan, head)
+                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
+                            || self.science_road_build_holds(g, pid, cid, plan, head)
+                            || self.capital_door_defender_holds(g, pid, cid, head)
+                            || self.post_peace_defender_holds(g, pid, head)))
                     || Self::queued_wall_breaker(g, head)
                     || !Self::capped_aqueduct_may_defer(g, pid, cid, head, at_major_war)
                 {

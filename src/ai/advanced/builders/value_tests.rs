@@ -186,3 +186,109 @@ fn qins_builder_steps_onto_the_early_wonder_and_pays_for_it() {
         }
     }
 }
+
+#[test]
+fn culture_seat_values_resorts_in_recovery_and_frozen_rivals_stay_unchanged() {
+    let mut game = Game::new_full(2, 24, 16, 27_132, 40, 0, false);
+    let site = (8, 8);
+    Arc::make_mut(&mut game.observed_appeal).insert(site, 5);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+
+    for job in ["seaside_resort", "ski_resort"] {
+        let live = ai.improvement_value_with_appeal(
+            &game,
+            0,
+            site,
+            job,
+            GrandStrategy::Recovery,
+            &OnceCell::new(),
+        );
+        let legacy = frozen.improvement_value_with_appeal(
+            &game,
+            0,
+            site,
+            job,
+            GrandStrategy::Recovery,
+            &OnceCell::new(),
+        );
+        assert!(
+            live - legacy >= 170.0,
+            "{job} should retain tourism value during Recovery on Culture seats: live={live}, legacy={legacy}"
+        );
+    }
+}
+
+#[test]
+fn culture_builder_clears_coastal_farm_and_builds_seaside_resort() {
+    let mut game = Game::new_full(1, 30, 20, 61_404, 250, 0, false);
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let everywhere: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    for pos in everywhere {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+        tile.improvement = None;
+    }
+    let home = (14, 10);
+    let city = game.found_city_for(0, home, None);
+    let site = (15, 10);
+    let coast = (16, 10);
+    assert!(game.cities[&city].owned_tiles.contains(&site));
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    for &pos in &game.cities[&city].owned_tiles {
+        if pos != home && pos != coast {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.improvement = Some(crate::name!("farm"));
+            tile.improvement_owner = Some(0);
+        }
+    }
+    Arc::make_mut(&mut game.observed_appeal).insert(site, 5);
+    game.players[0].techs.insert(crate::name!("radio"));
+    game.turn = 180;
+    game.board_written();
+
+    let builder = game.spawn_unit("builder", 0, home);
+    game.units.get_mut(&builder).unwrap().moves_left = 2.0;
+    game.units.get_mut(&builder).unwrap().charges = 3;
+
+    // Frozen rivals never tear down the Farm.
+    let mut frozen_board = game.clone();
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+    frozen.rival_rules_frozen = true;
+    assert!(!frozen.advanced_builder_step_unfiltered(
+        &mut frozen_board,
+        0,
+        builder,
+        GrandStrategy::Culture,
+    ));
+    assert_eq!(
+        frozen_board.map.tiles[&site].improvement,
+        Some(crate::name!("farm"))
+    );
+
+    // Live Culture seat walks onto the coastal Farm, removes it (0 charges),
+    // and places a Seaside Resort on the following turn.
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(ai.advanced_builder_step_unfiltered(&mut game, 0, builder, GrandStrategy::Culture,));
+    assert_eq!(game.units[&builder].pos, site);
+    assert!(ai.advanced_builder_step_unfiltered(&mut game, 0, builder, GrandStrategy::Culture,));
+    assert_eq!(game.map.tiles[&site].improvement, None);
+    assert_eq!(
+        game.units[&builder].charges, 3,
+        "clearing the Farm costs zero Builder charges"
+    );
+
+    game.units.get_mut(&builder).unwrap().moves_left = 2.0;
+    game.units.get_mut(&builder).unwrap().acted = false;
+    assert!(ai.advanced_builder_step_unfiltered(&mut game, 0, builder, GrandStrategy::Culture,));
+    assert_eq!(
+        game.map.tiles[&site].improvement,
+        Some(crate::name!("seaside_resort"))
+    );
+}

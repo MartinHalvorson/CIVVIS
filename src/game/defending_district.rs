@@ -137,7 +137,16 @@ impl Game {
 
     /// The Production Repair Outer Defenses takes in `city` as it stands.
     pub(crate) fn wall_repair_production(&self, city: &City) -> f64 {
-        f64::from(self.broken_wall(city)) / super::turn::WALL_MENDED_PER_PRODUCTION
+        let a_point_mends = self.rules.parameters.combat_heal_city_outer_defenses;
+        f64::from(self.broken_wall(city)) / a_point_mends
+    }
+
+    /// What the game's menu asks for Repair Outer Defenses. The work goes by the
+    /// wall and not by this, but this is what a finished repair is taken to have
+    /// cost: on Online half of what went in.
+    pub(super) fn wall_repair_price(&self, city: &City) -> f64 {
+        let price = self.wall_repair_production(city).floor();
+        self.game_speed.scale(price).floor()
     }
 
     /// Whether `city` may work on Repair Outer Defenses: a wall is broken,
@@ -292,11 +301,18 @@ impl Game {
         self.district_strength_from_health(cid, pos, state.hp, state.wall_hp)
     }
 
+    /// [`blow_on_a_city`] for a district of 100 hit points.
+    pub(super) fn blow_on_an_encampment(&mut self, attack: f64, defense: f64) -> (i32, i32) {
+        let garrison = damage(attack, defense, &self.rules.parameters, &mut self.rng);
+        let walls = damage(attack, defense, &self.rules.parameters, &mut self.rng);
+        (garrison, walls)
+    }
+
     pub(super) fn defending_district_take_damage(
         &mut self,
         cid: u32,
         pos: Pos,
-        damage: i32,
+        (damage, on_walls): (i32, i32),
         wall_mult: f64,
         bypass_walls: bool,
     ) {
@@ -311,9 +327,8 @@ impl Game {
             } else {
                 Self::city_damage_through_walls(damage, state.wall_hp, max)
             };
-            state.wall_hp =
-                (state.wall_hp - ((damage as f64 * wall_mult).round() as i32).max(1)).max(0);
-            state.hp -= through.max(1);
+            state.wall_hp = (state.wall_hp - Self::wall_loss(on_walls, wall_mult)).max(0);
+            state.hp -= through;
         } else {
             state.hp -= damage;
         }

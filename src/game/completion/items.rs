@@ -66,15 +66,18 @@ impl Game {
         self.settle_resource_commitment(cid, item);
         self.finish_new_unit(pid, cid, placed, formation);
         let class = self.rules.units[unit].class.as_str();
-        if matches!(class, "military" | "support") {
-            self.pay_for_a_trained_unit(pid, cid, item);
+        let pays = matches!(class, "military" | "support");
+        if pays {
+            self.pay_for_a_trained_unit(pid, cid, unit);
         }
-        let single = formation == 0;
-        if (single && self.has_scythian_training_copy(pid, unit)) || self.arsenal_copies(pid, unit)
-        {
+        // A copy is a Corps or an Army where the first is one, and pays as much again.
+        if self.has_scythian_training_copy(pid, unit) || self.arsenal_copies(pid, unit) {
             if let Some(copy) = self.place_city_unit(cid, unit) {
                 self.set_unit_formation(copy, formation);
                 self.apply_training_district_effects(cid, copy);
+            }
+            if pays {
+                self.pay_for_a_trained_unit(pid, cid, unit);
             }
         }
         true
@@ -256,6 +259,12 @@ impl Game {
             self.compare_district_family(pid, family);
         }
         self.note_district_completed_moments(pid, &district, pos);
+        let family = self.district_family(district);
+        self.quest_is_met(pid, "zone_district_type", family.as_str());
+        if family == crate::name!("holy_site") {
+            let kept = &mut self.cities.get_mut(&cid).unwrap().keepsakes;
+            kept.holy_site_came_later = i16::from(kept.came_following.is_some());
+        }
         self.launch_from_dockyard(pid, &district, pos);
         if self.district_has_defenses(district) {
             let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
@@ -278,7 +287,11 @@ impl Game {
         }
         self.send_convert_apostle(pid, cid, district);
         self.emancipation_raises_a_unit(pid, cid, district);
-        if effect("culture_bomb") > 0.0 || self.district_claims_land(pid, district) {
+        // `MAJOR_PLAYERS_ACTIVATE_PRESERVE_CULTURE_BOMB`, `CaptureOwnedTerritory` False.
+        if effect("culture_bomb") > 0.0 && self.players[pid].is_major() {
+            self.culture_bomb(cid, pos, false);
+        }
+        if self.district_claims_land(pid, district) {
             self.culture_bomb(cid, pos, true);
         }
         let treaty = self.congress_side_on("border_control_treaty", pid);
@@ -289,6 +302,7 @@ impl Game {
             self.grant_heavy_cavalry(pid, cid);
         }
         self.first_district_gift(pid, cid, district, spec.specialty);
+        self.put_up_start_buildings(cid, self.district_family(district));
         true
     }
 
@@ -401,6 +415,8 @@ impl Game {
             // `Game::terrestrial_laser_stations_in`.
             if project == "terrestrial_laser_station" {
                 bump(&mut self.players[pid], &terrestrial_laser_key(cid));
+            } else if project == "lagrange_laser_station" {
+                bump(&mut self.players[pid], &lagrange_laser_key(cid));
             }
         } else {
             let player = &mut self.players[pid];
@@ -408,10 +424,19 @@ impl Game {
                 // Another of our cities was first.
                 return true;
             }
+            if project == "exoplanet_expedition" {
+                player
+                    .counters
+                    .insert(EXPEDITION_CITY.to_string(), i64::from(cid));
+            }
             self.note_project_founded_moment(pid, &project);
         }
-        for (kind, points) in self.project_completion_gpp_awards(pid, &project) {
-            *self.players[pid].gpp.entry(kind).or_insert(0.0) += points;
+        let awards = self.project_completion_gpp_awards(pid, &project);
+        self.score_great_person_point_competition(pid, awards.values().sum());
+        for (kind, points) in awards {
+            let player = &mut self.players[pid];
+            *player.gpp.entry(kind.clone()).or_insert(0.0) += points;
+            *player.project_points.entry(kind).or_insert(0.0) += points;
         }
         for (name, amount) in &spec.effects {
             let key = format!("project_effect:{name}");

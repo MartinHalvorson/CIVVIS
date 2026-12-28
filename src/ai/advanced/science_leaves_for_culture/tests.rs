@@ -39,6 +39,8 @@ fn after(g: &Game) -> VictoryTarget {
 fn a_science_seat_leaves_when_it_does_not_lead() {
     for players in [4, 6, 8] {
         let mut g = trailing(players, "prince");
+        // With every victory open, up to six leave for the World Congress.
+        g.victory_conditions.religious = false;
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         // Ahead in science and level in technologies, it stays.
         makes_science(&mut g, 0, 60.0);
@@ -50,7 +52,13 @@ fn a_science_seat_leaves_when_it_does_not_lead() {
 }
 
 #[test]
-fn with_three_players_it_leaves_for_the_congress() {
+fn with_three_to_six_players_it_leaves_for_the_congress() {
+    for players in [4, 5, 6] {
+        let g = trailing(players, "prince");
+        assert_eq!(after(&g), VictoryTarget::Diplomacy, "{players} players");
+    }
+    let eight = trailing(8, "prince");
+    assert_eq!(after(&eight), VictoryTarget::Culture, "eight players");
     let mut g = trailing(3, "prince");
     assert_eq!(after(&g), VictoryTarget::Diplomacy, "every victory open");
     makes_science(&mut g, 0, 60.0);
@@ -64,6 +72,23 @@ fn with_three_players_it_leaves_for_the_congress() {
 }
 
 #[test]
+fn with_six_players_and_no_congress_it_stays() {
+    for religion in [true, false] {
+        for (players, victory) in [
+            (3, VictoryTarget::Culture),
+            (4, VictoryTarget::Culture),
+            (6, VictoryTarget::Science),
+            (8, VictoryTarget::Culture),
+        ] {
+            let mut g = trailing(players, "prince");
+            g.victory_conditions.diplomatic = false;
+            g.victory_conditions.religious = religion;
+            assert_eq!(after(&g), victory, "{players} players");
+        }
+    }
+}
+
+#[test]
 fn a_trailing_duel_is_left_for_the_congress_or_culture() {
     let mut g = trailing(2, "prince");
     assert_eq!(after(&g), VictoryTarget::Diplomacy, "every victory open");
@@ -73,6 +98,8 @@ fn a_trailing_duel_is_left_for_the_congress_or_culture() {
     g.victory_conditions.religious = false;
     assert_eq!(after(&g), VictoryTarget::Culture, "Religion is closed");
     makes_science(&mut g, 0, 60.0);
+    assert_eq!(after(&g), VictoryTarget::Culture, "even in the lead");
+    g.victory_conditions.religious = true;
     assert_eq!(after(&g), VictoryTarget::Science, "it leads");
     let mut g = trailing(2, "prince");
     g.victory_conditions.diplomatic = false;
@@ -89,7 +116,7 @@ fn a_trailing_duel_is_left_for_the_congress_or_culture() {
         g.victory_conditions.diplomatic = false;
         assert_eq!(after(&g), VictoryTarget::Culture, "nor Diplomacy at {rung}");
         makes_science(&mut g, 0, 60.0);
-        assert_eq!(after(&g), VictoryTarget::Science, "it leads at {rung}");
+        assert_eq!(after(&g), VictoryTarget::Culture, "leading at {rung}");
         g.victory_conditions.culture = false;
         makes_science(&mut g, 0, 0.0);
         assert_eq!(after(&g), VictoryTarget::Science, "nor Culture at {rung}");
@@ -109,8 +136,8 @@ fn it_may_leave_from_turn_75_to_turn_125() {
     let mut g = trailing(6, "prince");
     for (turn, lane) in [
         (74, VictoryTarget::Science),
-        (75, VictoryTarget::Culture),
-        (125, VictoryTarget::Culture),
+        (75, VictoryTarget::Diplomacy),
+        (125, VictoryTarget::Diplomacy),
         (126, VictoryTarget::Science),
     ] {
         g.turn = turn;
@@ -120,7 +147,11 @@ fn it_may_leave_from_turn_75_to_turn_125() {
     g.turn = 149;
     assert_eq!(after(&g), VictoryTarget::Science, "the clock of the speed");
     g.turn = 150;
-    assert_eq!(after(&g), VictoryTarget::Culture, "the clock of the speed");
+    assert_eq!(
+        after(&g),
+        VictoryTarget::Diplomacy,
+        "the clock of the speed"
+    );
 }
 
 #[test]
@@ -132,7 +163,8 @@ fn elsewhere_it_plays_science_to_the_end() {
     stays(&trailing(3, "king"), "three civilizations against a bonus");
     let mut g = trailing(6, "prince");
     g.victory_conditions.culture = false;
-    stays(&g, "Culture is closed");
+    g.victory_conditions.diplomatic = false;
+    stays(&g, "Culture and Diplomacy are closed");
     let mut g = trailing(6, "prince");
     g.host_observed = Arc::new([(0, 0)].into());
     stays(&g, "a live board");

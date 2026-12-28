@@ -76,3 +76,57 @@ fn a_new_owner_starts_over() {
     game.transfer_city(city, 1, true);
     assert_eq!(game.cities[&city].keepsakes.electronics_left, 0);
 }
+
+/// A district and each building in it have their own mark, and only its own stops a
+/// building: 4 of 4 whole ones in a pillaged district were paid in the logged games.
+#[test]
+fn a_whole_building_pays_in_a_pillaged_district() {
+    let library = crate::name!("library");
+    let (mut game, city, _) = controlled_game(41);
+    let campus = crate::game::install_test_district(&mut game, city, "campus");
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    let science = |game: &mut Game| {
+        game.board_written();
+        game.city_yields(city).science
+    };
+    let bare = science(&mut game);
+    game.cities.get_mut(&city).unwrap().buildings.push(library);
+    let paid = science(&mut game) - bare;
+    assert!(paid > 2.0 - 1e-9, "{paid} over {bare}");
+    let scientists = |game: &Game| {
+        let points = game.great_person_points_per_turn(0);
+        points.get("scientist").copied().unwrap_or(0.0)
+    };
+    assert_eq!(scientists(&game), 1.0, "the Library's and not the Campus's");
+    game.pillage_buildings(city, [library]);
+    assert_eq!(scientists(&game), 0.0);
+    assert!((science(&mut game) - bare).abs() < 1e-9);
+}
+
+/// 18 of 18 logged Shopping Malls and Food Markets stood in the city's first Neighborhood.
+#[test]
+fn a_shopping_mall_falls_with_its_own_neighborhood_alone() {
+    let (mut game, city, _) = controlled_game(41);
+    let kind = crate::name!("neighborhood");
+    let mall = crate::name!("shopping_mall");
+    let first = crate::game::install_test_district(&mut game, city, "neighborhood");
+    let second = crate::game::install_test_district(&mut game, city, "neighborhood");
+    assert_ne!(first, second);
+    let home = game.cities.get_mut(&city).unwrap();
+    home.buildings.push(mall);
+    for civic in ["urbanization", "capitalism"] {
+        game.players[0].civics.insert(Name::new(civic));
+    }
+    let repair_at = |game: &mut Game, pos: Pos| {
+        game.board_written();
+        game.can_produce(0, city, &Item::Repair { repair: mall, pos })
+    };
+
+    game.pillage_every_building(city, kind, second);
+    assert!(game.cities[&city].pillaged_buildings.is_empty());
+
+    game.pillage_every_building(city, kind, first);
+    assert!(game.cities[&city].pillaged_buildings.contains(&mall));
+    assert!(repair_at(&mut game, first));
+    assert!(!repair_at(&mut game, second), "it does not stand there");
+}

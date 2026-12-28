@@ -22,8 +22,8 @@ impl<'a> LockedResources<'a> {
     fn of(game: &Game, pid: usize, table: &'a TerrainFlagsTable) -> Self {
         let mut names = SmallList::new(ViewNames::get().unknown);
         let mut mask = 0u64;
-        for &(name, tech, civic) in &table.gated_resources {
-            if !game.unlocked(pid, &tech, &civic) && !game.shown_by_a_great_person(pid, name) {
+        for &name in &table.gated_resources {
+            if !game.resource_visible_to(pid, name) {
                 mask |= 1u64 << (name.id() & 63);
                 names.push(name);
             }
@@ -125,7 +125,10 @@ impl Game {
         let mut own = self.read_own_cities(pid, rates.as_deref(), carry_yields);
         view.observed_city_loyalty_per_turn = Arc::clone(&own.loyalty);
         for id in &own.ids {
-            view.cities.insert(*id, self.cities[id].clone());
+            let mut city = self.cities[id].clone();
+            // Which foreign Spies are at work in it is not its owner's to know.
+            city.siphoned.hauls.clear();
+            view.cities.insert(*id, city);
         }
         let has_view_city = self.show_foreign_cities(&mut view, &remembered, visible);
         let tiles = self.populate_redacted_view_tiles(

@@ -69,7 +69,7 @@ end
 -- One table with a rival of ours (3), and one of the game's own AI (4).
 local function table_()
     -- `told`: Civ VI tells each answer "twice", as an event and in the leader's words; or "once"; or both "inside" the call.
-    local h = {state = 1, gold = 300, war = false, sent = {}, waiting = {}, told = "twice", printed = 0, memory = "jack|moonshot|12|0", ours = true}
+    local h = {turn = 40, ends = 251, state = 1, gold = 300, war = false, sent = {}, waiting = {}, told = "twice", printed = 0, memory = "jack|moonshot|12|0", ours = true}
     local function rows(list)
         for i, row in ipairs(list) do row.Index = i end
         return setmetatable(list, {__call = function()
@@ -99,8 +99,9 @@ local function table_()
     local shared = {CivvisRivalsAgent = constant("jack")}
     local env = setmetatable({ExposedMembers = shared, Players = {[ME] = player(ME), [RIVAL] = player(RIVAL), [OTHER] = player(OTHER)},
         inLineup = function(_, id) return id == RIVAL end, eligible = function(_, id) return h.ours and id == RIVAL end,
-        Game = {GetLocalPlayer = constant(ME), GetCurrentGameTurn = constant(40), GetEras = constant({GetCurrentEra = constant(2)})},
-        GameConfiguration = {GetGameSpeedType = constant(1), GetMaxTurns = constant(250)}, YieldTypes = {PRODUCTION = 1, GOLD = 2, SCIENCE = 3, CULTURE = 4, FAITH = 5},
+        Game = {GetLocalPlayer = constant(ME), GetCurrentGameTurn = function() return h.turn end,
+            GetGameEndTurn = function() return h.ends end, GetEras = constant({GetCurrentEra = constant(2)})},
+        GameConfiguration = {GetGameSpeedType = constant(1), GetMaxTurns = constant(500)}, YieldTypes = {PRODUCTION = 1, GOLD = 2, SCIENCE = 3, CULTURE = 4, FAITH = 5},
         DealProposalAction = say, DealItemTypes = kinds, DealAgreementTypes = pacts, DealDirection = {INCOMING = 1, OUTGOING = 2},
         GameInfo = {GameSpeeds = {{CostMultiplier = 50}}, DiplomaticStates = {{StateType = "DIPLO_STATE_NEUTRAL"}, {StateType = "DIPLO_STATE_DECLARED_FRIEND"}, {StateType = "DIPLO_STATE_ALLIED"}},
             Resources = rows({{ResourceType = "RESOURCE_WINE", ResourceClassType = "RESOURCECLASS_LUXURY"}, {ResourceType = "RESOURCE_FURS", ResourceClassType = "RESOURCECLASS_LUXURY"},
@@ -139,6 +140,7 @@ local function table_()
     end
     function env.ProposeWorkingDeal(auto) env.DealManager.SendWorkingDeal(auto and say.INSPECT or say.PROPOSED, ME, h.with) end
     function env.RequestEqualizeWorkingDeal() env.DealManager.SendWorkingDeal(say.EQUALIZE, ME, h.with) end
+    function env.OnConfirmSetDealItemUnacceptable() env.DealManager.SendWorkingDeal(say.INSPECT, ME, h.with) end
     env.Events.DiplomacyIncomingDeal.Add(env.OnDiplomacyIncomingDeal)
     setfenv(assert(loadstring(screen, "=DealScreen.lua")), env)()
     assert(#listeners == 1 and listeners[1] == env.OnDiplomacyIncomingDeal, "the game tells ours instead of its own, not both")
@@ -276,6 +278,15 @@ h.state = 1
 same(h:offer({{RIVAL, A, 0, 0, pacts.JOINT_WAR}, {ME, A, 0, 0, pacts.JOINT_WAR}}), "ACCEPTED: I give 0 agreements, they give 0 agreements")
 assert(h:offer({{RIVAL, A, 0, 0, pacts.JOINT_WAR}, {RIVAL, G, 290}, {ME, A, 0, 0, pacts.JOINT_WAR}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
 assert(h:terms():match("^EQUALIZE_FAILED"), "and it has no terms for it")
+-- Disguising 20 Favor for 1 Gold with a trivial extra item or a pact is still refused.
+assert(h:offer({{RIVAL, F, 20}, {RIVAL, A, 0, 0, pacts.JOINT_WAR}, {ME, G, 1}, {ME, A, 0, 0, pacts.JOINT_WAR}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+assert(h:offer({{RIVAL, F, 20}, {RIVAL, A, 0, 0, pacts.JOINT_WAR}, {ME, G, 116}, {ME, A, 0, 0, pacts.JOINT_WAR}}):match("^ACCEPTED"))
+assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, W, 0, 0, 1}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, kinds.CAPTIVE, 0, 0, 1}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, R, 1, 0, IRON}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, A, 0, 30, pacts.OPEN_BORDERS}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+-- A pact does not bypass the stranger loan limit either.
+assert(h:offer({{RIVAL, A, 0, 0, pacts.JOINT_WAR}, {RIVAL, G, 300}, {ME, A, 0, 0, pacts.JOINT_WAR}, {ME, G, 20, 30}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
 -- Nor has a city. Civ VI's AI decides, once the rival gets anything for its own.
 assert(h:offer({{RIVAL, G, 290}, {ME, C, 0, 0, 7}}):match("^ACCEPTED"))
 assert(h:offer({{RIVAL, C, 0, 0, 7}, {ME, G, 1}}):match("^REJECTED"))
@@ -295,6 +306,17 @@ assert(h:offer(book):match("^REJECTED"))
 h.ours = false
 assert(h:offer(book):match("^ACCEPTED"), "another program plays this rival and keeps its plan to itself")
 h.ours, h.memory = true, "jack|moonshot|12|0"
+-- It pays by the turn to the end of the game, which is not the 500 of the setup screen's box:
+-- turn 250 at Online, and 457 for a game that began in the Information era.
+local function price(turn, ends)
+    h.turn, h.ends, book[2][3] = turn, ends, 1
+    h:offer(book)
+    return tonumber(h:terms():match("I give (%d+) gold,"))
+end
+assert(price(250, 251) < price(240, 251) and price(240, 251) < 60, price(250, 251) .. " " .. price(240, 251))
+same(price(220, 458), 96)
+same(price(300, 0), 96)
+h.turn, h.ends, book[2][3] = 40, 251, 96
 -- The terms begin with what Civ VI's AI put on the table.
 h.game = function(action, deal)
     if action ~= say.EQUALIZE then return say.ACCEPTED end
@@ -333,6 +355,14 @@ h.env.RequestEqualizeWorkingDeal()
 h:answer()
 h:change(G, 9, 30)
 same(h:result(), "ACCEPTED: I give 116 gold, I give 9 gold/t, they give 20 favor")
+
+-- "Stop Asking" sends INSPECT directly: clear equalize state so the reinspection is weighed fresh.
+h = table_()
+h:offer({{RIVAL, F, 20}, {ME, G, 1}})
+same(h:terms(), "ADJUSTED: I give 116 gold, they give 20 favor")
+h.env.DealManager.GetWorkingDeal(2, ME, RIVAL).items[2]:SetAmount(1)
+h.env.OnConfirmSetDealItemUnacceptable()
+same(h:result(), "REJECTED LOC_DIPLO_DEAL_UNFAIR: I give 1 gold, they give 20 favor")
 
 -- A peace, a rival of the game's own AI, a demand, and a game without our AI: the game's answer stands.
 local cheap = {{RIVAL, F, 20}, {ME, G, 1}}

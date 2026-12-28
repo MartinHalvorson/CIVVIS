@@ -125,6 +125,7 @@
       "EMERGENCY_SEND_MILITARY_AID"
     ],
     "competition_score": 200,
+    "gold_to_the_target": 200,
     "repeatable": true
   },
   "train_athletes": {
@@ -243,7 +244,6 @@
     "requires_resource": "uranium",
     "resource_cost": 10,
     "tech": "nuclear_fission",
-    "district": "industrial_zone",
     "requires": [
       "manhattan_project"
     ],
@@ -306,7 +306,6 @@
     "requires_resource": "uranium",
     "resource_cost": 20,
     "tech": "nuclear_fusion",
-    "district": "industrial_zone",
     "requires": [
       "operation_ivy"
     ],

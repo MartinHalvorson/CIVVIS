@@ -44,7 +44,7 @@ impl Shop<'_, '_> {
     ) -> Option<f64> {
         let game = self.buyer.game;
         let spec = game.rules.units.get_interned(unit)?;
-        if unit == crate::name!("spy") || formation > 2 {
+        if formation > 2 || unit == crate::name!("spy") && !self.sells_spies(formation, currency) {
             return None;
         }
         // ★ The host's own answer first, for the standard formation the menu
@@ -95,7 +95,7 @@ impl Shop<'_, '_> {
             && single_for_faith
             && buyer.is_suzerain_of(&buyer.lahore, "Lahore")
         {
-            return true;
+            return game.purchase_slot_open(self.city, unit);
         }
         let item = match formation {
             0 => Item::Unit { unit },
@@ -122,14 +122,14 @@ impl Shop<'_, '_> {
                     && (unit != crate::name!("inquisitor")
                         || buyer.player.counters.get("inquisition").copied() > Some(0))
             }
+            // The city's religion sells them, whoever founded it; in India any religion with
+            // a follower there does.
             FaithOnly::WarriorMonk => {
-                let in_this_city = || {
-                    // `BBG_PLAYER_ALLOW_MONKS_IN_CITY`: the league gives the unit to every
-                    // city of the religion instead of to its founder.
-                    let effect = crate::name!("warrior_monks_in_city");
-                    game.city_religion_belief_effect(self.city, effect) > 0.0
-                };
-                (buyer.has_warrior_monks() || in_this_city()) && has_its_building()
+                let effect = crate::name!("warrior_monks_in_city");
+                let religion = game.city_religion(self.city);
+                let sold = religion.is_some_and(|it| game.religion_belief_effect(it, effect) > 0.0)
+                    || game.minority_follower_belief_effect(self.city, effect) > 0.0;
+                sold && has_its_building()
             }
             FaithOnly::Traveller => true,
         }
@@ -156,6 +156,14 @@ impl Shop<'_, '_> {
             || (spec.faith_purchasable && is_land_soldier(spec) && self.buyer.faith_buys_soldiers())
             || Game::exalted_goddess_naval(self.buyer.player, spec)
             || Game::aksumite_archaeologist(self.buyer.player, &unit)
+            || unit == crate::name!("spy")
+    }
+
+    /// Nobody buys a Spy with Gold, and only Wu Zetian buys one with Faith.
+    fn sells_spies(&self, formation: u8, currency: Currency) -> bool {
+        currency == Currency::Faith
+            && formation == 0
+            && self.buyer.game.led_by_wu_zetian(self.buyer.pid)
     }
 
     fn model_unit_price(

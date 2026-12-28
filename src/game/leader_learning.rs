@@ -80,10 +80,7 @@ impl Game {
                 && self.owns_civ_unique(player.id, "Arabia")
         });
         if let Some(pid) = arabia.map(|player| player.id) {
-            self.receive_great_prophet(pid);
-            self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
-            self.dedication_trigger(pid, "great_person", 1);
-            bump(&mut self.players[pid], "great_people");
+            self.grant_great_prophet(pid);
         }
     }
 

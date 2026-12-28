@@ -376,6 +376,26 @@ impl Game {
         stamp
     }
 
+    /// This board's ground is laid, and other boards will start from it. Fold what a
+    /// sight ray reads of it once for all of them, and leave them the write log.
+    pub(crate) fn close_ground(&mut self) {
+        self.map_vision_geometry_stamp();
+        self.map.tiles.start_history();
+    }
+
+    /// A board of its own on this ground, and where its write history begins.
+    pub(crate) fn open_ground(&self) -> (Self, u64) {
+        let mut game = self.clone_for_native_rebuild();
+        let folded_at = game.map.tiles.write_chain();
+        let since = game.map.tiles.start_own_history();
+        let geometry = game.vision_frames.map_geometry.get_mut();
+        if let Some(geometry) = geometry.as_mut().filter(|kept| kept.chain == folded_at) {
+            // The same tiles under another name.
+            geometry.chain = since;
+        }
+        (game, since)
+    }
+
     /// A rebuilt board has a new grid identity even when no sight geometry
     /// changed. Keep the last tile inputs across rebuilds and update only the
     /// changed terms of the very same wrapping sum. This also handles a new
@@ -696,7 +716,7 @@ impl Game {
     }
 
     /// Read or lazily populate one viewer's unit-source stamp for its current
-    /// `owner_sight_epoch`. Moving another seat's unit leaves this viewer's
+    /// `kept_sight_epoch`. Moving another seat's unit leaves this viewer's
     /// cached stamp untouched.
     fn unit_vision_stamp_for_viewer(
         &self,
@@ -704,7 +724,7 @@ impl Game {
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
     ) -> u64 {
         let has_unit_sight_mods = self.player_has_unit_sight_modifiers(viewer);
-        let epoch = self.units.owner_sight_epoch(viewer);
+        let epoch = self.kept_sight_epoch(viewer);
         if !has_unit_sight_mods
             && self
                 .vision_frames
@@ -759,7 +779,7 @@ impl Game {
         for &viewer in viewers {
             let mut h = (acc ^ (viewer as u64)).wrapping_mul(MUL);
             h ^= h >> 29;
-            h = (h ^ self.units.owner_sight_epoch(viewer)).wrapping_mul(MUL);
+            h = (h ^ self.kept_sight_epoch(viewer)).wrapping_mul(MUL);
             acc = h ^ (h >> 29);
         }
         acc
@@ -969,7 +989,7 @@ impl Game {
             .get(pid)
             .copied()?;
         if solo_viewer {
-            return (units_epoch == self.units.owner_sight_epoch(pid)).then_some(stamp);
+            return (units_epoch == self.kept_sight_epoch(pid)).then_some(stamp);
         }
         let current_epoch = self.with_visibility_viewers_at(pid, key.diplomacy, |viewers| {
             self.viewers_units_sight_epoch(viewers)
@@ -1169,7 +1189,7 @@ impl Game {
                     .iter()
                     .any(|emergency| emergency.shares_sight_with(pid, self.turn)));
         let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
-            let units_epoch = self.units.owner_sight_epoch(pid);
+            let units_epoch = self.kept_sight_epoch(pid);
             let stamp = vision_key(&[stamp, 1]);
             let unit_stamp = self.unit_vision_stamp_for_viewer(pid, &mut by_owner);
             let stamp = vision_key(&[
@@ -1182,7 +1202,7 @@ impl Game {
             self.with_visibility_viewers_at(pid, diplomacy, |viewers| {
                 let solo_viewer = viewers.len() == 1 && viewers.contains(&pid);
                 let units_epoch = if solo_viewer {
-                    self.units.owner_sight_epoch(pid)
+                    self.kept_sight_epoch(pid)
                 } else {
                     self.viewers_units_sight_epoch(viewers)
                 };
