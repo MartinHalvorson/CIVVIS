@@ -2024,7 +2024,6 @@ fn nuclear_war_fixture() -> (Game, u32, u32, u32, Pos) {
     let city = game.cities.get_mut(&spaceport_city).unwrap();
     city.owned_tiles.push(spaceport);
     city.districts.insert(crate::name!("spaceport"), spaceport);
-    install_ai_test_district(&mut game, launch_city, "industrial_zone");
     game.players[1]
         .science_projects
         .insert("exoplanet_expedition".to_string());

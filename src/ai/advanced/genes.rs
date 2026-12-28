@@ -2708,10 +2708,8 @@ pub const GENES: &[Gene] = &[
     // collapsed to one city against a rival at 2.5-20 times our power that the
     // peace gate never offered peace. See `advanced/giant_peace.rs`.
     Gene { tag: "the-giant-gets-the-peace-offer", field: "the_giant_gets_the_peace_offer", kind: Kind::OptIn, enable: AdvancedAi::enable_the_giant_gets_the_peace_offer, disable: AdvancedAi::disable_the_giant_gets_the_peace_offer },
-    // `nuclear-goal-needs-a-launcher`: the live bridge builds warheads but
-    // carries no WMD strike; 26 of 123 retained live games spent about 20,200
-    // Production on nuclear projects. Arm it on the live seat only. See
-    // `advanced/nuclear_launcher.rs`.
+    // Historical no-launch experiment. The live controller can launch
+    // devices. Keep the row for recorded screens, off in deployment.
     Gene { tag: "nuclear-goal-needs-a-launcher", field: "nuclear_goal_needs_a_launcher", kind: Kind::OptIn, enable: AdvancedAi::enable_nuclear_goal_needs_a_launcher, disable: AdvancedAi::disable_nuclear_goal_needs_a_launcher },
     Gene { tag: "forward-airfield-project", field: "forward_airfield_project", kind: Kind::OptIn, enable: AdvancedAi::enable_forward_airfield_project, disable: AdvancedAi::disable_forward_airfield_project },
     // `friendship-spares-the-converter`: retained live Immortal games to
@@ -5950,7 +5948,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "near-done-work-finishes",
     "near-rival-deterrence-opens-early",
     "nearly-built-keeps-its-queue",
-    "nuclear-goal-needs-a-launcher",
     "one-launch-pad",
     "one-upgrade-lifts-every-city",
     "opening-defense-spares-the-holy-site",
@@ -6190,6 +6187,7 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "naval-recon-2",
     "naval-threat-triage",
     "never-an-empty-queue-2",
+    "nuclear-goal-needs-a-launcher",
     "plant-reads-the-grid",
     "prod-tiles-call-the-builders",
     "quest-production",
