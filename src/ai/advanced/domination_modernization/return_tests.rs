@@ -558,3 +558,65 @@ fn forward_unit_can_return_to_suzerained_city_state_territory() {
         "should step east into the nearer Suzerain territory rather than west home"
     );
 }
+
+#[test]
+fn units_on_their_way_home_share_one_purse() {
+    let (mut g, mut ai, plan, first) = fixture();
+    let second = g.spawn_test_unit("archer", 0, (11, 6));
+    let (cost, _) = g
+        .unit_upgrade_price_in_formation(0, crate::name!("archer"), crate::name!("crossbowman"), 0)
+        .unwrap();
+    // One bill leaves more than the 30-Gold floor, two leave less.
+    g.players[0].gold = 2.0 * cost + 20.0;
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, first, &plan),
+        Some(true)
+    );
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, second, &plan),
+        None,
+        "the Gold is promised to the Archer already walking"
+    );
+
+    // The walker keeps its place next turn, whoever is asked first.
+    fresh_turn(&mut g, first);
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, second, &plan),
+        None
+    );
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, first, &plan),
+        Some(true)
+    );
+
+    // It has paid once it is a Crossbowman: what is left is the second's.
+    g.units.get_mut(&first).unwrap().kind = crate::name!("crossbowman");
+    g.board_written();
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, second, &plan),
+        Some(true)
+    );
+}
+
+#[test]
+fn a_war_only_planned_keeps_the_peacetime_floor_off_the_domination_lane() {
+    let (mut g, mut ai, plan, uid) = fixture();
+    g.relocate(uid, (9, 4));
+    let (cost, _) = g
+        .unit_upgrade_price_in_formation(0, crate::name!("archer"), crate::name!("crossbowman"), 0)
+        .unwrap();
+    // Above the wartime floor of 30 and below the 120 that the upgrade pass
+    // at home will ask for at peace.
+    g.players[0].gold = cost + 50.0;
+    ai.victory_target = Some(VictoryTarget::Science);
+    assert_eq!(plan.strategy, GrandStrategy::Conquest);
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        None
+    );
+    ai.victory_target = Some(VictoryTarget::Domination);
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        Some(true)
+    );
+}

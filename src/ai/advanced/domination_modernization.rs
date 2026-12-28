@@ -5,6 +5,7 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 mod all_lane_return;
+pub(super) use all_lane_return::UpgradeReturnBill;
 
 /// The cards that cheapen an upgrade, the latest first. The middle one is the league's.
 const UPGRADE_CARDS: [&str; 3] = [
