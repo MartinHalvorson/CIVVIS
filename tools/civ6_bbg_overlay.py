@@ -48,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
 import civ6_congress as congress  # noqa: E402
@@ -1582,6 +1583,14 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = written.get("Units", 0) + 2
     else:
         problems.append("Crouching Tiger has a different replacement or adjacent shot")
+    try:
+        grants = commanders.changes(modded_path)
+    except ValueError as error:
+        problems.append(str(error))
+    else:
+        for person, fields in grants.items():
+            ours.file("great_people")[person].update(fields)
+        written["GreatPeople"] = len(grants)
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}
