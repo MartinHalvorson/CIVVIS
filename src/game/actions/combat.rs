@@ -733,7 +733,12 @@ impl Game {
             .count();
         let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"))
             + self.leader_company_pct(defender.owner) / 100.0;
-        2.0 * adjacent as f64 * multiplier
+        let support = 2.0 * adjacent as f64 * multiplier;
+        if self.base_ruleset.uses_bbg() {
+            support + self.league_support_adjustment(defender, adjacent)
+        } else {
+            support
+        }
     }
 
     pub(in crate::game) fn consume_melee_attack(&mut self, uid: u32, target: Pos) {
