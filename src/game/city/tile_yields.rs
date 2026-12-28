@@ -273,6 +273,10 @@ struct GovernorTileYields {
     /// Liang's, for the Fishery and the City Park.
     fishery: bool,
     city_park: bool,
+    /// BBG grants both resource bonuses on the founding tile too.
+    improved_resource_food: f64,
+    improved_resource_production: f64,
+    floodplain_volcanic_production: f64,
 }
 
 /// What a city adds to its tiles, whichever of them it works.
@@ -713,6 +717,13 @@ impl Game {
             {
                 yields.production += governor.strategic_resource_production;
             }
+            if tile.resource.is_some() && (pos == city.pos || improvement.is_some()) {
+                yields.food += governor.improved_resource_food;
+                yields.production += governor.improved_resource_production;
+            }
+            if feature & WYT_F_FLOODPLAIN != 0 || tile.feature == Some(names.volcanic_soil) {
+                yields.production += governor.floodplain_volcanic_production;
+            }
         }
         if let Some(governor) = bonuses.governor.as_ref().filter(|_| !tile.pillaged) {
             if parks::is_unimproved(tile) && tile.feature.is_some() {
@@ -880,12 +891,24 @@ impl Game {
         };
         let governor = self.city_has_established_governor(pid, city.id).then(|| {
             let effect = |effect: Name| self.governor_effect(pid, city.id, effect);
+            let league = |name| {
+                if self.base_ruleset.uses_bbg() {
+                    effect(name)
+                } else {
+                    0.0
+                }
+            };
             GovernorTileYields {
                 strategic_resource_production: effect(names.strategic_resource_production),
                 unimproved_feature_gold: effect(names.unimproved_feature_gold),
                 renewable_gold: effect(names.renewable_gold),
                 fishery: effect(names.fishery) > 0.0,
                 city_park: effect(names.city_park) > 0.0,
+                improved_resource_food: league(crate::name!("improved_resource_food")),
+                improved_resource_production: league(crate::name!("improved_resource_production")),
+                floodplain_volcanic_production: league(crate::name!(
+                    "floodplain_volcanic_production"
+                )),
             }
         });
         let buildings = self.building_tile_yields(tables, city, None);

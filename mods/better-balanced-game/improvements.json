@@ -28,6 +28,12 @@
     "plunder_amount": 20
   },
   "city_park": {
+    "effects": {
+      "adjacent_water_amenity": null,
+      "amenity": 1,
+      "liang_culture": null
+    },
+    "housing": 2,
     "one_per_city": true,
     "requires_flat": true,
     "yields": {
@@ -48,6 +54,9 @@
     }
   },
   "fishery": {
+    "effects": {
+      "liang_production": null
+    },
     "housing": 1,
     "tech": "celestial_navigation"
   },
