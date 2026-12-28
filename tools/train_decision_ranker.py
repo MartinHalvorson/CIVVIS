@@ -639,11 +639,14 @@ def _pairwise_loss_and_grad(
     weights: Sequence[float], pairs: Sequence[PairExample], l2: float
 ) -> tuple[float, list[float]]:
     dim = len(weights)
+    # Rows have a fixed width. Reuse the same indices for each gradient update.
+    columns = tuple(range(dim))
     total_w = sum(p.weight for p in pairs)
     loss = 0.0
     grad = [0.0] * dim
     for pair in pairs:
-        logit = _dot(weights, pair.diff)
+        row = pair.diff
+        logit = _dot(weights, row)
         prob = stable_sigmoid(logit)
         if logit >= 0.0:
             pair_loss = logit + math.log1p(math.exp(-logit)) - pair.label * logit
@@ -651,8 +654,8 @@ def _pairwise_loss_and_grad(
             pair_loss = math.log1p(math.exp(logit)) - pair.label * logit
         loss += pair.weight * pair_loss
         err = pair.weight * (prob - pair.label)
-        for k, x in enumerate(pair.diff):
-            grad[k] += err * x
+        for k in columns:
+            grad[k] += err * row[k]
     inv_w = 1.0 / max(total_w, EPSILON)
     loss = loss * inv_w + 0.5 * l2 * sum(w * w for w in weights)
     for k in range(dim):
@@ -664,6 +667,7 @@ def _plackett_luce_loss_and_grad(
     weights: Sequence[float], steps: Sequence[ListwiseStep], l2: float
 ) -> tuple[float, list[float]]:
     dim = len(weights)
+    columns = tuple(range(dim))
     total_w = sum(s.weight for s in steps)
     loss = 0.0
     grad = [0.0] * dim
@@ -680,18 +684,16 @@ def _plackett_luce_loss_and_grad(
         previous_rows = step.z_rows
         max_l = max(logits)
         exps = [0.0 if (l - max_l) < -700.0 else math.exp(l - max_l) for l in logits]
-        sum_e = sum(exps)
-        log_z = max_l + math.log(max(sum_e, EPSILON))
-        inv_z = 1.0 / max(sum_e, EPSILON)
-        expected_target_logit = sum(
-            q * l for q, l in zip(step.target_probs, logits)
-        )
+        sum_e = max(sum(exps), EPSILON)
+        log_z = max_l + math.log(sum_e)
+        inv_z = 1.0 / sum_e
+        expected_target_logit = sum(map(mul, step.target_probs, logits))
         loss += step.weight * (log_z - expected_target_logit)
         for row, e, q in zip(step.z_rows, exps, step.target_probs):
             diff = step.weight * (e * inv_z - q)
             if diff != 0.0:
-                for k, x in enumerate(row):
-                    grad[k] += diff * x
+                for k in columns:
+                    grad[k] += diff * row[k]
     inv_w = 1.0 / max(total_w, EPSILON)
     loss = loss * inv_w + 0.5 * l2 * sum(w * w for w in weights)
     for k in range(dim):
