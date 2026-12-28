@@ -374,6 +374,17 @@ impl AdvancedAi {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
         if self.strangers_at_a_bonus(g, pid, majors) {
+            // On a large table (8+ majors) against difficulty-bonus rivals
+            // with Diplomatic Victory closed, converting 8-10 civilizations
+            // is a low-odds crusade compared with racing Science (or Culture).
+            if self.plays_planning_rules() && majors >= 8 && !rules.diplomatic {
+                if rules.science {
+                    return Some(Science);
+                }
+                if rules.culture {
+                    return Some(Culture);
+                }
+            }
             if Self::may_found(g, pid, majors) {
                 return Some(Religion);
             }
