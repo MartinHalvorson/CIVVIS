@@ -5,11 +5,20 @@
   "Australia": {
     "note": "Land Down Under: A Campus, Commercial Hub, Holy Site or Theater Square pays +1 on a Charming tile and +3 on a Breathtaking one. A coastal city has +3 Housing. From Early Empire, a Charming City Center has +1 Amenity and a Breathtaking one has +2. From Political Philosophy, each Pasture pays +1 Production. A Pasture claims the land around it, other players' too.\nCitadel of Civilization: Half as much Production again for 10 turns after Australia liberates a city."
   },
+  "Babylon": {
+    "effects": {
+      "science_pct": null
+    },
+    "note": "Enuma Anu Enlil: Each Library brings a random Eureka.\nNinu Ilu Sirum: The first district of each specialty brings the cheapest building it can hold."
+  },
   "Byzantium": {
     "effects": {
       "holy_city_combat_strength": 2
     },
     "note": "Taxis: +2 Combat Strength and Religious Strength for each Holy City that follows Byzantium's religion. Killing another player's unit spreads that religion to the cities within 10 tiles. +1 Great Prophet point from each Holy Site.\nPorphyrogénnētos: Cavalry does full damage to the walls of a city that follows Byzantium's religion."
+  },
+  "Canada": {
+    "note": "Four Faces of Peace: Canada cannot declare a Surprise War or a war on a city-state, and no civilization can declare a Surprise War on Canada. +1 Diplomatic Favor a turn for every 100 Tourism a turn. Emergencies and scored competitions pay twice the Favor.\nThe Last Best West: Farms can stand on Tundra, and on Tundra Hills with Civil Engineering. On Tundra and Snow, Farms and Camps pay +2 Food, Mines and Lumber Mills +2 Production, strategic resources come twice as fast, and tiles cost half the Gold. On Tundra, Pastures and City Centers pay +1 Food."
   },
   "China": {
     "note": "Dynastic Cycle: A Eureka or an Inspiration pays 45% of the technology or civic.\nThe First Emperor: Builders have one more charge, and a charge can pay 15% of an Ancient or Classical Wonder. Canals need only Masonry. Each Wonder provides +1 Food. Finishing one grants a random Eureka and Inspiration of its era. A Great Wall segment beside at least one other segment earns +1 Gold and +1 Faith."
@@ -64,7 +73,10 @@
     "note": "Hellenistic Fusion: Conquering another player's city brings a Eureka for its Encampment and one for its Campus, and an Inspiration for its Holy Site and one for its Theater Square. Each conquest gives every city 20% more Production for ten turns, refreshing the duration.\nTo World's End: No war weariness. Every military unit heals completely when Macedon takes a city with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength."
   },
   "Mali": {
-    "note": "Songs of the Jeli: A City Center pays +1 Food and +1 Faith for each Desert tile beside it, Hills included. Mines pay 4 more Gold and 1 less Production. Commercial Hub buildings can be bought with Faith. 30% less Production toward units and buildings.\nSahel Merchants: +10% Production toward Holy Sites and their buildings. A Trade Route to another civilization earns +1 Gold for each flat Desert tile of the city that sends it. One more Trade Route for each Golden Age entered."
+    "effects": {
+      "building_production_pct": null
+    },
+    "note": "Songs of the Jeli: Desert pays +2 Food, but not under a City Center, an Oasis or Floodplains. Farms can stand on Desert, and on Desert Hills with Civil Engineering. A Mine on Desert pays +2 Gold. From Foreign Trade, the Capital and every City Center on Desert pay +2 Faith. Commercial Hub buildings can be bought with Faith.\nSahel Merchants: +10% Production toward Holy Sites and their buildings. One more Trade Route at Banking."
   },
   "Maori": {
     "note": "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, +1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food at Celestial Navigation. The Maori cannot harvest resources or have Great Writers.\nKupe's Voyage: Premier practice starts on land. Settlers can embark at Sailing. Shipbuilding adds +2 Movement to embarked units. The Palace gives +3 Housing. Ordinary BBG keeps the Ocean opening, starting technologies and voyage gifts."

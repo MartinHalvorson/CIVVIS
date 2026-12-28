@@ -729,7 +729,7 @@ impl AdvancedAi {
             None => self.site_work_yields(g, pos, t),
         });
         center.add(self.mother_russia_tile_yields(g, pid, tile));
-        center.add(g.desert_center_yields(pid, pos));
+        center.add(g.leader_center_yields(pid, pos));
 
         let ruler = LazyCell::new(|| g.map.ruler(pos));
         let candidates = &mut scratch.candidates;
@@ -1302,7 +1302,7 @@ impl AdvancedAi {
         let tiles = g.map.tiles.values().as_slice();
         let tile = &tiles[index];
         let mut center = Self::founding_yields(g, *tile, |t| g.rules.tile_yields(t));
-        center.add(g.desert_center_yields(pid, pos));
+        center.add(g.leader_center_yields(pid, pos));
         let mut value = Self::PREFILTER_CENTER_WEIGHT * value_of(tile, center);
         let (fresh, coastal) = g.city_site_water(pid, pos);
         for &neighbor_index in g.map.neighbor_indices(index).as_slice() {

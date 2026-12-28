@@ -1726,7 +1726,7 @@ impl Game {
             // their population work production or specialty yields.
             let mut food = center.food;
             if seat.is_major() {
-                food += self.desert_center_yields(city.owner, city.pos).food;
+                food += self.leader_center_yields(city.owner, city.pos).food;
             }
             if let Some((district_food, building_food)) = precomputed_food {
                 food += district_food;
