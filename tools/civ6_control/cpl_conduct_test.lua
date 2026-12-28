@@ -39,9 +39,13 @@ local player = {
     GetCities=constant({GetCapitalCity=constant(city)}),
     GetTreasury=constant({GetGoldYield=constant(4), GetTotalMaintenance=constant(5)})
 }
-PlayerManager = {GetAliveMajors=constant({player})}
+local other = {
+    GetTeam=constant(1), IsAlive=constant(true), GetID=constant(1),
+    GetTreasury=constant({GetGoldYield=constant(1), GetTotalMaintenance=constant(1)})
+}
+PlayerManager = {GetAliveMajors=constant({player, other})}
 local chief = 0
-Players = {[0]=player, [1]={GetTeam=constant(1),IsAlive=constant(true)},
+Players = {[0]=player, [1]=other,
     [8]={IsAlive=constant(true),GetInfluence=constant({GetTokensReceived=constant(3),GetSuzerain=function() return chief end})}}
 PlayerConfigurations = {[1]={GetCivilizationTypeName=constant("CIVILIZATION_MAYA")}, [0]={GetCivilizationTypeName=constant("CIVILIZATION_MAYA")}, [8]={GetCivilizationTypeName=constant("CIVILIZATION_GENEVA")}}
 Cities = {GetCityInPlot=function(x, y) assert(x==12 and y==19) return city end}
@@ -59,9 +63,10 @@ callback()
 assert(messages["CIVVISCPL religion_icons=1"])
 turn=2
 callback()
-assert(messages["CPLHOLD 2 CIVILIZATION_GENEVA=8"] and messages["CPLFUNDS 2 1 1"])
+assert(messages["CPLHOLD 2 CIVILIZATION_GENEVA=8"] and messages["CPLFUNDS 2 2 2"])
 assert(messages["CPLHOME 2 0 12,19 6 7"] and messages["CPLNET 2 0 incoming"])
-assert(writes==2 and messages["CPLWATCH 2 3 0"])
+assert(messages["CIVVISCPL payments=v1"] and messages["CPLPAY 2 -1,0 1:0:3:2:2"])
+assert(writes==3 and messages["CPLWATCH 2 3 0"])
 assert(messages["CPLFAITH 2 yx 0=RELIGION_BUDDHISM@22:0:617274"])
 assert(messages["CPLLEAD 2 4 CIVILIZATION_GENEVA=CIVILIZATION_MAYA:0"])
 chief=-1
@@ -85,11 +90,15 @@ assert(messages["CPLHOLD 3 CIVILIZATION_GENEVA=0"])
 assert(not messages["CPLNET 3 0 outgoing"])
 Players[1].GetTeam=constant(0)
 callback()
-assert(messages["CPLNET 3 0 outgoing"])
+assert(messages["CPLNET 3 0 outgoing"] and messages["CPLPAY 3 -1,0 0:1:3:2:2"])
+-- One negative account can have obligations in both directions.
+deal.FindItemsByType = constant({payment})
+callback()
+assert(messages["CPLPAY 3 -1,0 0:1:3:2:2,1:0:3:2:2"] and messages["CPLNET 3 0 incoming"])
 turn=4
 Cities.GetCityInPlot=constant(nil)
 callback()
-assert(messages["CPLHOLD 4 CIVILIZATION_GENEVA=empty"])
+assert(messages["CPLHOLD 4 CIVILIZATION_GENEVA=empty"] and messages["CPLPAY 4 -1,0 -"])
 assert(not messages["CPLNET 4 0 outgoing"] and not messages["CPLHOME 4 0 12,19 6 7"])
 turn=5
 Cities.GetCityInPlot=constant(city)
@@ -97,12 +106,16 @@ city.GetOriginalOwner=constant(9)
 payment.GetDuration=constant(0)
 callback()
 assert(messages["CPLHOLD 5 CIVILIZATION_GENEVA=replaced"] and not messages["CPLNET 5 0 outgoing"])
+PlayerManager.GetAliveMajors=constant({player})
+callback()
+assert(messages["CPLPAY 5 -1,x -"] and messages["CPLFUNDS 5 1 1"])
 turn=6
+PlayerManager.GetAliveMajors=constant({player, other})
 player.GetTreasury=nil
 city.GetOriginalOwner=nil
 callback()
-assert(messages["CPLHOLD 6 CIVILIZATION_GENEVA=unknown"] and messages["CPLNET 6 0 unknown"])
-assert(messages["CPLFUNDS 6 0 1"])
+assert(messages["CPLHOLD 6 CIVILIZATION_GENEVA=unknown"] and messages["CPLPAY 6 unknown"])
+assert(messages["CPLFUNDS 6 0 2"])
 
 
 -- When ownership has changed, the observer cannot certify all the minors.
