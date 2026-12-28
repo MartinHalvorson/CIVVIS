@@ -41,8 +41,11 @@ impl Game {
             ..Yields::default()
         };
         if self.owns_civ_unique(pid, "Mali") {
-            changes.gold += 4.0;
-            changes.production -= 1.0;
+            // BBG pays the Mines of the Desert alone: `LeaderLand::Jeli`.
+            if !self.base_ruleset.uses_bbg() {
+                changes.gold += 4.0;
+                changes.production -= 1.0;
+            }
         } else if self.owns_civ_unique(pid, "Gaul")
             && (!self.base_ruleset.uses_bbg()
                 || (self.expanded_leader_is(pid, "LEADER_SUK_VERCINGETORIX_DLC")
@@ -55,13 +58,17 @@ impl Game {
         changes
     }
 
-    /// Mali's adjacency belongs to the City Center. It comes on top of
-    /// the minimum center yield, without employing a citizen on the desert
-    /// or requiring that the city own it. Hills share the base terrain.
-    pub(crate) fn desert_center_yields(&self, pid: usize, center: Pos) -> Yields {
+    /// What a leader adds to a City Center, on top of its minimum yield and
+    /// without employing a citizen: Mali's Desert, and Canada's Tundra in BBG.
+    pub(crate) fn leader_center_yields(&self, pid: usize, center: Pos) -> Yields {
+        if self.base_ruleset.uses_bbg() {
+            return self.league_center_yields(pid, center);
+        }
         if !self.owns_civ_unique(pid, "Mali") {
             return Yields::default();
         }
+        // The adjacency asks for no ownership of the Desert. Hills share the
+        // base terrain.
         let desert = self
             .nbrs(center)
             .into_iter()
@@ -72,6 +79,28 @@ impl Game {
             faith: desert,
             ..Yields::default()
         }
+    }
+
+    /// BBG's `BBG_TOUNDRA[_HILLS]_CITY_EXTRA_FOOD` pays Canada 1 Food for a
+    /// center on Tundra. Its `BBG_MALI_FAITH_NEXT_*` pay Mali 2 Faith for one
+    /// on Desert and for the Capital wherever it stands, once, from Foreign Trade.
+    fn league_center_yields(&self, pid: usize, center: Pos) -> Yields {
+        let mut yields = Yields::default();
+        let stands_on = |terrain: Name| self.map.tiles[&center].terrain == terrain;
+        if self.has_last_best_west(pid) {
+            yields.food = f64::from(u8::from(stands_on(crate::name!("tundra"))));
+        } else if self.owns_civ_unique(pid, "Mali")
+            && self.players[pid]
+                .civics
+                .contains(&crate::name!("foreign_trade"))
+            && (stands_on(crate::name!("desert"))
+                || self
+                    .city_at(center)
+                    .is_some_and(|city| self.cities[&city].is_capital))
+        {
+            yields.faith = 2.0;
+        }
+        yields
     }
 
     /// `TRAIT_PURCHASE_COMMERCIAL_HUB_BUILDINGS_FAITH`: Mali buys the
@@ -96,10 +125,16 @@ impl Game {
     /// entered, kept when it ends. In the live logs to 2026-12-21, each of
     /// Mansa Musa's 25 Golden Ages over 16 games added one, the six in a row
     /// of `civvis-t11-20261215T172910Z` too, and no end of one took it back.
-    /// Sundiata Keita's 25, over 16 games, added none.
-    pub(in crate::game) fn golden_age_trade_routes(&self, pid: usize) -> i64 {
+    /// Sundiata Keita's 25, over 16 games, added none. BBG gives one Trade
+    /// Route at Banking instead (`TRAIT_BBG_MANSA_FREE_TRADER_BANKS`).
+    pub(in crate::game) fn sahel_merchants_trade_routes(&self, pid: usize) -> i64 {
         if self.has_sahel_merchants(pid) {
-            self.players[pid].past_golden_ages
+            let player = &self.players[pid];
+            if self.base_ruleset.uses_bbg() {
+                i64::from(player.techs.contains(&crate::name!("banking")))
+            } else {
+                player.past_golden_ages
+            }
         } else {
             0
         }
@@ -108,9 +143,9 @@ impl Game {
     /// `TRADE_ROUTE_GOLD_DESERT_ORIGIN`: an international route earns a Gold
     /// for each flat Desert tile of the city that sends it
     /// (`TerrainType=TERRAIN_DESERT`, `Origin=1`), so Desert Hills and
-    /// mountains earn none.
+    /// mountains earn none. BBG deletes it.
     pub(crate) fn desert_origin_route_gold(&self, city: &City) -> f64 {
-        if !self.has_sahel_merchants(city.owner) {
+        if self.base_ruleset.uses_bbg() || !self.has_sahel_merchants(city.owner) {
             return 0.0;
         }
         let desert = crate::name!("desert");
@@ -281,7 +316,7 @@ mod tests {
         let far = g.wring(center, 2)[0];
         g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("desert");
         g.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("desert");
-        assert_eq!(g.desert_center_yields(0, center), Yields::default());
+        assert_eq!(g.leader_center_yields(0, center), Yields::default());
         Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_city_worked_tiles)
             .insert(cid, Vec::new());
         let bare = g.city_yields_before_palace(cid, None);

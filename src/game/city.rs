@@ -37,6 +37,8 @@ mod last_best_west;
 mod leader_land;
 mod league_capital;
 mod league_improvements;
+#[cfg(test)]
+mod league_leaders_tests;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
@@ -4507,7 +4509,7 @@ impl Game {
             ys.production += self.league_capital_production(city.owner, center_tile);
         }
         if is_major {
-            ys.add(self.desert_center_yields(city.owner, city.pos));
+            ys.add(self.leader_center_yields(city.owner, city.pos));
         }
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         // Collectivism's COLLECTIVISM_FARM_FOOD_MODIFIER is a plot yield on
@@ -6884,7 +6886,7 @@ impl Game {
                     || spec.terrain.contains(&t.terrain)
                     || feature_route
                     || resource_route
-                    || (name == farm_name && self.last_best_west_farmland(pid, t));
+                    || (name == farm_name && self.leader_farmland(pid, t));
                 // Firaxis evaluates a featured plot through Improvement_ValidFeatures
                 // (or a compatible resource), not through the terrain hidden below it.
                 // Treating the underlying Hills as sufficient offered Mines on Woods;

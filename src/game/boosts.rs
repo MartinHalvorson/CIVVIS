@@ -569,8 +569,10 @@ impl Game {
 
     /// Babylon's Enuma Anu Enlil: `EFFECT_ADJUST_TECHNOLOGY_BOOST` 100, "Eurekas
     /// provide all of the Science for technologies". Inspirations are ordinary.
+    /// BBG removed it, and the Science penalty with it, for one Eureka from each
+    /// Library ([`Game::library_eureka`]).
     pub(crate) fn eurekas_pay_in_full(&self, pid: usize) -> bool {
-        self.has_ability(pid, "enuma_anu_enlil")
+        !self.base_ruleset.uses_bbg() && self.has_ability(pid, "enuma_anu_enlil")
     }
 
     /// A Eureka that pays in full is the technology, on the spot and whether or

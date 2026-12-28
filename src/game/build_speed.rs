@@ -140,7 +140,11 @@ impl Game {
             // Settler earned 11 base with -10% Amenities and -30% here, giving 6.6.
             // Colonization then applied to that rate, for 10 progress.
             OrderKind::Unit => {
-                let less = if self.players[pid].is_major() && self.owns_civ_unique(pid, "Mali") {
+                // BBG removed the penalty on 2026-07-15.
+                let less = if !self.base_ruleset.uses_bbg()
+                    && self.players[pid].is_major()
+                    && self.owns_civ_unique(pid, "Mali")
+                {
                     -30.0
                 } else {
                     0.0

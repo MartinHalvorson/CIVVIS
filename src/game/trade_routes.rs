@@ -146,7 +146,7 @@ impl Game {
         };
         let leader_routes = contacts
             + self.reyna_trade_capacity(pid)
-            + self.golden_age_trade_routes(pid)
+            + self.sahel_merchants_trade_routes(pid)
             + self.pax_britannica_trade_routes(pid)
             + self.satrapies_trade_routes(pid)
             + self.drake_trade_routes(pid)

@@ -24,7 +24,9 @@
 //!   there are;
 //! - `TRAIT_LEADER_ANTIQUES_AND_PARKS`: a Breathtaking plot pays Theodore
 //!   Roosevelt (Bull Moose) 2 Science beside a Mountain or a Natural Wonder and
-//!   2 Culture beside Woods or a Wonder.
+//!   2 Culture beside Woods or a Wonder;
+//! - BBG's `BBG_MALI_FOOD_DESERT` and `BBG_MALI_GOLD_DESERT_MINES`, with their
+//!   Hills: 2 Food on Mali's Desert and 2 Gold for a Mine on it.
 //!
 //! `docs/FIDELITY.md`, "Four civilizations' land", has the tile-turns of the live
 //! games of 2026-12-22 that agree. No Korean game was among them.
@@ -45,6 +47,8 @@ pub(super) enum LeaderLand {
     Australia,
     /// Theodore Roosevelt (Bull Moose), and no other leader of America.
     BullMoose,
+    /// BBG's Songs of the Jeli: the Desert itself feeds Mali.
+    Jeli,
     Khmer,
     Korea,
     /// Catherine de Medici of the Magnificences, and no other leader of France.
@@ -68,6 +72,7 @@ impl LeaderLand {
             "Australia" => Self::Australia,
             "Khmer" => Self::Khmer,
             "Korea" => Self::Korea,
+            "Mali" => Self::Jeli,
             "Maori" => Self::Maori {
                 woods: 1,
                 boats: true,
@@ -93,6 +98,9 @@ impl Game {
                     .civics
                     .contains(&crate::name!("political_philosophy")))
         {
+            return None;
+        }
+        if land == LeaderLand::Jeli && !self.base_ruleset.uses_bbg() {
             return None;
         }
         if land == LeaderLand::Ptolemaic && !self.led_by_the_ptolemaic_cleopatra(pid) {
@@ -139,6 +147,8 @@ impl Game {
         let mut yields = Yields::default();
         if land == LeaderLand::BullMoose {
             self.add_antiques_and_parks(pos, &mut yields);
+        } else if land == LeaderLand::Jeli {
+            yields.food = self.jeli_desert_food(pos, tile);
         } else if land != LeaderLand::Ptolemaic {
             yields.production = Self::standing_wood_production(land, tile);
         } else if tile.resource.is_some()
@@ -153,6 +163,19 @@ impl Game {
             yields.culture = 1.0;
         }
         yields
+    }
+
+    /// `BBG_MALI_FOOD_DESERT[_HILLS]`: 2 Food on every Desert plot but a City
+    /// Center, an Oasis and Floodplains.
+    fn jeli_desert_food(&self, pos: Pos, tile: &crate::world::Tile) -> f64 {
+        let watered = tile
+            .feature
+            .is_some_and(|feature| matches!(feature.as_str(), "oasis" | "floodplains"));
+        if tile.terrain == crate::name!("desert") && !watered && self.city_at(pos).is_none() {
+            2.0
+        } else {
+            0.0
+        }
     }
 
     /// Each once, however many of them stand beside the plot.
@@ -228,6 +251,18 @@ impl Game {
         if let LeaderLand::Maori { boats, .. } = land {
             if boats && improvement == crate::name!("fishing_boats") {
                 yields.food = 1.0;
+            }
+            return yields;
+        }
+        if land == LeaderLand::Jeli {
+            // `BBG_MALI_GOLD_DESERT[_HILLS]_MINES`.
+            if improvement == crate::name!("mine")
+                && self
+                    .map
+                    .get(pos)
+                    .is_some_and(|tile| tile.terrain == crate::name!("desert"))
+            {
+                yields.gold = 2.0;
             }
             return yields;
         }
