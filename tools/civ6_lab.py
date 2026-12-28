@@ -124,6 +124,13 @@ MENU = r"""
 			GameConfiguration.SetTurnLimitType(TurnLimitTypes.CUSTOM);
 		end
 		for key, value in pairs(cfg.GameValues or {}) do GameConfiguration.SetValue(key, value); end
+		for key, value in pairs(cfg.MapValues or {}) do MapConfiguration.SetValue(key, value); end
+		if cfg.Teams then
+			GameConfiguration.SetValue("GAME_TURN_LIMIT", DB.MakeHash("TURNLIMIT_GAMESPEED"));
+			GameConfiguration.SetValue("TURN_PHASE_TYPE", DB.MakeHash("TURNPHASE_SIMULTANEOUS"));
+			-- StagingRoom.lua OnTeamPull uses the player configuration's SetTeam.
+			for slot, team in ipairs(cfg.Teams) do PlayerConfigurations[slot - 1]:SetTeam(team); end
+		end
 		if cfg.Leader and cfg.CivvisDecides then
 			-- Before hosting, GetHumanPlayerIDs can be empty. Single Player's local
 			-- configuration is slot zero (Base/Assets/UI/FrontEnd/TutorialSetup.lua:136-140).
@@ -374,21 +381,23 @@ def game_config(root: Path, arm: str | None, seats: str, setup: dict) -> dict:
     return config
 
 
-def install_mods(root: Path, arm: str | None, config: dict, front: dict, seats: str = "", rest: str = "") -> None:
+def install_mods(root: Path, arm: str | None, config: dict, front: dict, seats: str = "", rest: str = "",
+                 *, menu_source: Path | None = None) -> None:
     """The control mod, with the lab's menu scripts, and the arm or two arms, in this home's own Mods folder."""
     mods = root / DOCUMENTS / "Mods"
     for old in mods.iterdir():
         shutil.rmtree(old)
     control = mods / "CivvisControl"
     install._write_mod(control, config)  # noqa: SLF001 - what `install` writes into the app, written here instead
-    menu = (assets() / "Base/Assets/UI/FrontEnd/MainMenu.lua").read_text(encoding="utf-8")
+    menu = (menu_source or assets() / "Base/Assets/UI/FrontEnd/MainMenu.lua").read_text(encoding="utf-8-sig")
     notice = (assets() / "Base/Assets/UI/FiraxisLive/My2K.lua").read_text(encoding="utf-8")
     if "function CreateMessageDialog()" not in notice or "m_cancelFunction" not in notice:
         raise RuntimeError("My2K.lua is not the script the lab's lines were written against")
     (control / "MainMenu.lua").write_text(menu + MENU % install.lua_value(front), encoding="utf-8")
     (control / "My2K.lua").write_text(notice + NOTICE, encoding="utf-8")
     info = control / "CivvisControl.modinfo"
-    info.write_text(menu_modinfo(info.read_text(encoding="utf-8")), encoding="utf-8")
+    info.write_text(menu_modinfo(info.read_text(encoding="utf-8"), order=10001 if menu_source else 9999),
+                    encoding="utf-8")
     if arm:
         shutil.copytree(LAB / "arms" / arm, mods / "CivvisRival_CivvisAiFixTrial")
     if arm and rest:
@@ -399,9 +408,9 @@ def install_mods(root: Path, arm: str | None, config: dict, front: dict, seats: 
             (target / name).write_bytes(text.encode())
 
 
-def menu_modinfo(text: str) -> str:
+def menu_modinfo(text: str, *, order: int = 9999) -> str:
     """The control mod's manifest with the lab's two menu scripts in place of its own front-end actions."""
-    action = ('\t<FrontEndActions>\n\t\t<ImportFiles id="CivvisLabMenu"><Properties><LoadOrder>9999</LoadOrder></Properties>'
+    action = (f'\t<FrontEndActions>\n\t\t<ImportFiles id="CivvisLabMenu"><Properties><LoadOrder>{order}</LoadOrder></Properties>'
               "<File>MainMenu.lua</File><File>My2K.lua</File></ImportFiles>\n\t</FrontEndActions>\n")
     text, count = re.subn(r"\t<FrontEndActions>.*?</FrontEndActions>\n", lambda _: action, text, count=1, flags=re.S)
     if not count or "\t</Files>" not in text:
@@ -433,6 +442,8 @@ def loading_place():
 
 class Game:
     """One game in one home, from its mods to its logs in `out`."""
+
+    menu_source: Path | None = None
 
     def __init__(self, number: int, out: Path, arm: str | None, until: int, *, save: str | None = None,
                  setup: dict | None = None, seats: str = "1,2,3,4,5", rest: str = "", start: str | None = None,
@@ -473,9 +484,10 @@ class Game:
             front = {"Save": SAVE}
         else:
             front = {key: config[key] for key in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
-                                                  "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
+                                                  "GameSeed", "MaxTurns", "GameValues", "MapValues", "Teams", "StartEra",
+                                                  "Leader", "CivvisDecides")
                      if config.get(key) is not None}
-        install_mods(self.root, self.arm, config, front, self.seats, self.rest)
+        install_mods(self.root, self.arm, config, front, self.seats, self.rest, menu_source=self.menu_source)
         (self.root / OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
 
     def running(self) -> bool:
