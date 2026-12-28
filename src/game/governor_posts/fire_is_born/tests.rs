@@ -107,6 +107,13 @@ fn two_separate_delegations_affect_counts_yields_and_suzerainty_until_recall() {
     assert!(g.may_be_a_suzerain(0));
     assert!(g.player_can_have_cs_bonus(0));
     assert!(g.grants_city_state_unique_bonus(0, "Auckland"));
+    let mut resources = g.clone();
+    resources.players[2].civ = "Hattusa".into();
+    resources.players[0].techs = resources.rules.techs.keys().copied().collect();
+    assert_eq!(resources.strategic_resource_rate(0, "niter"), 2.0);
+    let batch = resources
+        .modeled_strategic_resource_rates_batch(0, &[crate::name!("niter"), crate::name!("iron")]);
+    assert_eq!(batch[0].1, 2.0);
     g.turn += 5;
     g.land_envoys(0, 3, 1);
     assert_eq!(g.suzerain_of(3), Some(0));

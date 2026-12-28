@@ -1986,7 +1986,7 @@ impl Game {
             s += self.governor_effect(owner, city.id, crate::name!("garrison_strength"));
         }
         s += city_state_bonus;
-        s += self.emissary_garrison(city);
+        s += self.foreign_governor_effect(city, crate::name!("garrison_strength"));
         s.max(0.0)
     }
 

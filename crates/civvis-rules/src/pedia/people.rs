@@ -756,8 +756,8 @@ mod tests {
     fn every_governor_effect_has_words() {
         let rules = Rules::shipped();
         let older = Rules::base(crate::setup::BaseRuleset::RiseAndFall);
-        let league = Rules::base(crate::setup::BaseRuleset::CplPractice);
         let mut used = std::collections::BTreeSet::new();
+        let league = Rules::base(crate::setup::BaseRuleset::CplPractice);
         for spec in rules
             .governors
             .values()

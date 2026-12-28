@@ -1,7 +1,7 @@
 //! Where a Governor may be posted, and what Ibrahim does in the cities of
 //! others.
 //!
-//! - `Governors.AssignCityState`: Amani and Ibrahim may be sent to a
+//! - `Governors.AssignCityState`: Amani, Ibrahim and Premier's Fire Is Born may be sent to a
 //!   city-state, `Governors_XP2.AssignToMajor`: Ibrahim alone to the Capital of
 //!   another major civilization. The game's chooser lists those the player has
 //!   met, and refuses a city whose place is not revealed
@@ -33,6 +33,20 @@ pub(in crate::game) fn goes_abroad(governor: Name) -> bool {
 }
 
 impl Game {
+    /// An office in a city-state belongs to the sending civilization.
+    /// Count the effects of its established visitors in addition to any
+    /// domestic Governor. Both the Emissary and BBG Amani can serve there.
+    pub(in crate::game) fn foreign_governor_effect(&self, city: &City, effect: Name) -> f64 {
+        if !self.base_ruleset.uses_bbg() || !self.players[city.owner].is_city_state() {
+            return 0.0;
+        }
+        self.players
+            .iter()
+            .filter(|p| p.alive && p.is_major() && !p.governor_roster.is_empty())
+            .map(|p| self.governor_effect(p.id, city.id, effect))
+            .sum()
+    }
+
     /// Whether the player's leader is the Suleiman whose trait brings Ibrahim
     /// and a Governor title with Gunpowder.
     pub(in crate::game) fn suleiman_leads(&self, pid: usize) -> bool {

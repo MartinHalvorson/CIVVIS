@@ -63,22 +63,6 @@ impl Game {
         )
     }
 
-    /// A Governor on foreign soil belongs to his appointing civilization.
-    /// City defense normally only reads the roster of the city's owner.
-    pub(in crate::game) fn emissary_garrison(&self, city: &City) -> f64 {
-        if self.base_ruleset != BaseRuleset::CplPractice
-            || !self.players[city.owner].is_city_state()
-        {
-            return 0.0;
-        }
-        self.players
-            .iter()
-            .filter(|p| p.alive && p.is_major())
-            .filter(|p| self.emissary_post(p.id).is_some_and(|c| c.id == city.id))
-            .map(|p| self.governor_effect(p.id, city.id, crate::name!("garrison_strength")))
-            .sum()
-    }
-
     /// The active attachment targets all cities, then all players meeting
     /// PLAYER_IS_SUZERAIN for that city. There is no radius or owner filter.
     pub(in crate::game) fn emissary_favor(&self, pid: usize) -> f64 {
