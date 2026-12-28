@@ -41,6 +41,75 @@ fn pct(g: &Game, cid: u32, item: &Item) -> i64 {
 }
 
 #[test]
+fn league_throne_trains_military_in_every_city_instead_of_rewarding_captures() {
+    use crate::setup::{BaseRuleset, GameSpeed};
+    let throne = crate::name!("warlords_throne");
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, plaza, _) = board();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let settler = g
+            .player_unit_ids(1)
+            .into_iter()
+            .find(|id| g.units[id].kind == "settler")
+            .unwrap();
+        let remote = g.place_city(0, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+        install_test_district(&mut g, plaza, "government_plaza");
+        let speed = |g: &Game| {
+            [
+                pct(g, plaza, &unit("warrior")),
+                pct(g, remote, &unit("jet_fighter")),
+                pct(g, remote, &unit("military_engineer")),
+                pct(g, remote, &unit("settler")),
+            ]
+        };
+        let normal = speed(&g);
+        let discount = g.unit_maintenance_discount(0);
+        let foreign = g.unit_maintenance_discount(1);
+        let league = base.uses_bbg();
+        g.cities.get_mut(&plaza).unwrap().buildings.push(throne);
+        let gain = if league { 25 } else { 0 };
+        assert_eq!(
+            speed(&g),
+            [normal[0] + gain, normal[1] + gain, normal[2], normal[3]],
+            "{base:?}"
+        );
+        assert_eq!(
+            g.unit_maintenance_discount(0) - discount,
+            if league { 1.0 } else { 0.0 }
+        );
+        assert_eq!(g.unit_maintenance_discount(1), foreign);
+        let capture = |effect: Name| g.city_building_effect(&g.cities[&plaza], effect);
+        assert_eq!(
+            capture(crate::name!("capture_city_duration")),
+            if league { 0.0 } else { 5.0 }
+        );
+        assert_eq!(
+            capture(crate::name!("capture_city_production_pct")),
+            if league { 0.0 } else { 20.0 }
+        );
+        g.game_speed = GameSpeed::Online;
+        assert_eq!(
+            g.strategic_stockpile_capacity(0),
+            if league { 40.0 } else { 25.0 }
+        );
+        g.cities
+            .get_mut(&plaza)
+            .unwrap()
+            .pillaged_buildings
+            .insert(throne);
+        assert_eq!(speed(&g), normal);
+        assert_eq!(g.unit_maintenance_discount(0), discount);
+        assert_eq!(g.strategic_stockpile_capacity(0), 25.0);
+    }
+}
+
+#[test]
 fn league_england_gives_the_industrial_construction_bonus_to_steam_alone() {
     use crate::setup::BaseRuleset;
     for base in [

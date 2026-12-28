@@ -1751,6 +1751,28 @@ def hetairoi_match(tables: dict, path: Path) -> bool:
     })
 
 
+def throne_matches(tables: dict) -> bool:
+    """Warlord's Throne trades a capture bonus for three ongoing empire effects."""
+    building = "BUILDING_GOV_CONQUEST"
+    attached = tables["BuildingModifiers"]
+    grants = {
+        "BUILDING_GOV_CONQUEST_RESOURCE_STOCKPILE": (
+            "ADJUST_RESOURCE_STOCKPILE_CAP", [("Amount", "30")]),
+        "GOV_CONQUEST_PRODUCTION_BONUS": (
+            "CITIES_ADJUST_MILITARY_UNITS_PRODUCTION",
+            [("Amount", "25"), ("EndEra", "ERA_INFORMATION"), ("StartEra", "ERA_ANCIENT")]),
+        "GOV_CONQUEST_REDUCED_MAINTENANCE": (
+            "ADJUST_UNIT_MAINTENANCE_DISCOUNT", [("Amount", "1")]),
+    }
+    return (building, "GOV_PRODUCTION_BOOST_FROM_CAPTURE") not in attached and all(
+        (building, name) in attached and ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_PLAYER_" + kind, "once": ("0", "0"),
+            "for whom": None, "to what": None, "arguments": arguments,
+        }
+        for name, (kind, arguments) in grants.items()
+    )
+
+
 def macedon_matches(tables: dict, path: Path) -> bool:
     """BBG uses a hidden token for a timed, empire-wide production modifier."""
     trait = "TRAIT_CIVILIZATION_HELLENISTIC_FUSION"
@@ -2308,6 +2330,13 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
             written["District specialists and Great Person points"] = specialists.apply(db, districts)
         except ValueError as error:
             problems.append(str(error))
+    if throne_matches(modded.tables):
+        effects = ours.file("buildings")["warlords_throne"]["effects"]
+        del effects["capture_city_duration"], effects["capture_city_production_pct"]
+        effects.update(strategic_stockpile=30, military_unit_production_pct=25, unit_maintenance_discount=1)
+        written["Warlord's Throne"] = 3
+    else:
+        problems.append("Warlord's Throne capture, storage, training or maintenance changed")
     if plantation_and_railroad_match(modded.tables, modded_path):
         ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
         ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1

@@ -54,6 +54,18 @@ struct BuildSpeed<'a> {
 }
 
 impl Game {
+    /// League Warlord's Throne modifiers apply beyond the Plaza city.
+    pub(super) fn league_throne_effect(&self, pid: usize, effect: Name) -> f64 {
+        if !self.base_ruleset.uses_bbg() {
+            return 0.0;
+        }
+        self.cities.with_ids_for_owner(pid, |ids| {
+            ids.iter()
+                .map(|id| self.city_building_effect(&self.cities[id], effect))
+                .sum()
+        })
+    }
+
     /// How many times its Production `cid` puts into `item`. Zero for a building that the
     /// World Congress forbids.
     pub fn item_prod_mult(&self, pid: usize, cid: u32, item: Option<&Item>) -> f64 {
@@ -283,6 +295,12 @@ impl BuildSpeed<'_> {
         if is_military {
             self.add(f64::from(self.city.keepsakes.military_unit_production_pct));
             self.add_governor(crate::name!("military_unit_production_pct"));
+            // GOV_CONQUEST_PRODUCTION_BONUS ends with Information Era units.
+            if game.base_ruleset.uses_bbg() && game.unit_era(unit.as_str()) <= 7 {
+                self.add(
+                    game.league_throne_effect(pid, crate::name!("military_unit_production_pct")),
+                );
+            }
             match class {
                 "naval_ranged" => self.add_great_people("great_person:naval_ranged_production_pct"),
                 "naval_raider" => self.add_great_people("great_person:naval_raider_production_pct"),

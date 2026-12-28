@@ -234,6 +234,15 @@
     },
     "outer_defense": 75
   },
+  "warlords_throne": {
+    "effects": {
+      "capture_city_duration": null,
+      "capture_city_production_pct": null,
+      "military_unit_production_pct": 25,
+      "strategic_stockpile": 30,
+      "unit_maintenance_discount": 1
+    }
+  },
   "wat": {
     "yields": {
       "science": 3
