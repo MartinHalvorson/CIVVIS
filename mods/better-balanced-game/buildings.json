@@ -71,6 +71,9 @@
   },
   "flood_barrier": {
     "cost": 120,
+    "effects": {
+      "cost_per_coastal_lowland": null
+    },
     "tech": "scientific_theory"
   },
   "food_market": {
