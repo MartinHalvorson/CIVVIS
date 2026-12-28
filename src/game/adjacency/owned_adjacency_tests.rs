@@ -72,6 +72,25 @@ fn a_city_center_pairs_with_a_district_of_the_same_player_across_city_lines() {
     assert_eq!(g.district_adjacency(campus, site, None).science, 1.0);
 }
 
+/// Live, Myriv's Harbor was paid 2 Gold beside its ruined City Center, where a whole one
+/// makes it 8.
+#[test]
+fn a_ruined_city_center_is_no_neighbor() {
+    let (mut g, _, home, _) = border();
+    let center = g.cities[&home].pos;
+    let site = g.nbrs(center)[0];
+    for p in g.wdisk(site, 1) {
+        let t = g.map.tiles.get_mut(&p).unwrap();
+        (t.terrain, t.feature, t.resource) = (crate::name!("coast"), None, None);
+        t.hills = false;
+    }
+    let harbor = crate::name!("harbor");
+    let whole = g.district_adjacency(harbor, site, None).gold;
+    g.cities.get_mut(&home).unwrap().center_pillaged = true;
+    let ruined = g.district_adjacency(harbor, site, None).gold;
+    assert_eq!((whole, ruined), (2.0, 0.0));
+}
+
 #[test]
 fn a_foreign_plaza_pays_its_named_bonus_but_not_the_generic_pair() {
     let (mut g, site, home, other) = border();

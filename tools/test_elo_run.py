@@ -130,6 +130,21 @@ class OnGitHubsRunners(unittest.TestCase):
             self.assertEqual(kept("strategy_elo_pangaea2_games.jsonl"), [7, 8])
         self.assertEqual(sent, [("c0ffee", "strategy_elo", 2)] * 2)
 
+    def test_a_rung_two_steps_want_is_played_once(self):
+        listed = iter([self.stretch("deity", 50, 90), self.stretch("deity", 50, 360)])
+
+        def run(command, **_):
+            said = "c0ffee" if "rev-parse" in command else " ".join(next(listed))
+            return subprocess.CompletedProcess(command, 0, said + "\n", "")
+
+        with mock.patch.object(elo_run.subprocess, "run", run), mock.patch("builtins.print"), \
+                mock.patch.object(elo_run, "add_to_log"), \
+                mock.patch.object(elo_run.pathlib.Path, "read_text", return_value=""), \
+                mock.patch.object(hosted_games, "play_all") as play_all:
+            elo_run.play_hosted([["--run", "x"], ["--run", "x", "--rungs", "deity"]])
+        (runs, _), _ = play_all.call_args
+        self.assertEqual([hosted_games.games_of(args) for args in runs], [360])
+
     def test_the_rater_reads_what_is_sent(self):
         source = (elo_run.ROOT / "src/bin/strategy_elo.rs").read_text(encoding="utf-8")
         for flag in ("--list", "--series", "--start-seed", "--games", "--jobs"):

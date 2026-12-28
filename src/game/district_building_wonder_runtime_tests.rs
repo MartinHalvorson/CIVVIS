@@ -2354,6 +2354,27 @@ fn power_conversion_projects_replace_exactly_one_existing_plant() {
     };
     assert!(!game.can_produce(0, city, &coal));
     assert!(game.can_produce(0, city, &oil));
+    // The plant that the Global Energy Treaty bans: listed in none of 814 logged menus,
+    // and another plant's in all 1,443.
+    for (choice, target, offered) in [
+        ("A", "oil_power_plant", false),
+        ("A", "coal_power_plant", true),
+        ("B", "oil_power_plant", true),
+    ] {
+        let mut treaty = game.clone();
+        treaty.active_congress_effects.push(CongressEffect {
+            resolution: "global_energy_treaty".to_string(),
+            outcome: choice.to_string(),
+            target: target.to_string(),
+            expires: game.turn + 30,
+        });
+        treaty.query_memo.producible.borrow_mut().clear();
+        assert_eq!(
+            treaty.can_produce(0, city, &oil),
+            offered,
+            "{choice}, {target}"
+        );
+    }
     assert!(game.complete_item(0, city, &oil));
     assert!(game.cities[&city]
         .buildings

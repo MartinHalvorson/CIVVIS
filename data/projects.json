@@ -255,7 +255,6 @@
   "recommission_reactor": {
     "cost": 400,
     "tech": "nuclear_fission",
-    "district": "industrial_zone",
     "requires_buildings": [
       "nuclear_power_plant"
     ],

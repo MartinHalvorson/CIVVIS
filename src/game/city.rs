@@ -4611,8 +4611,8 @@ impl Game {
         if pays(city.pos) {
             ys.culture += 2.0;
         }
-        for wonder_pos in city.wonders.values() {
-            if pays(*wonder_pos) {
+        for wonder_pos in self.wonder_plots(city) {
+            if pays(wonder_pos) {
                 ys.culture += 2.0;
             }
         }
@@ -5511,7 +5511,7 @@ impl Game {
             if self.project_has_active_district(city, spec) {
                 let work = self.project_work_this_turn(city, project, ys.production);
                 for (kind, percent) in &spec.ongoing_yields {
-                    let amount = work * percent / 100.0;
+                    let amount = work * project_work::share_of_the_work(*percent);
                     match kind.as_str() {
                         "science" => ys.science += amount,
                         "culture" => ys.culture += amount,
