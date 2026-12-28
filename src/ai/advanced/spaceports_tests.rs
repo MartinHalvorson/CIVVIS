@@ -174,7 +174,30 @@ fn admitted_spaceport_keeps_value_in_recovery_while_threatened_and_frozen_yield(
     crate::game::install_test_district(&mut game, first_city, "spaceport");
     crate::game::install_test_district(&mut game, second_city, "campus");
     crate::game::install_test_district(&mut game, second_city, "industrial_zone");
+    game.cities
+        .get_mut(&second_city)
+        .unwrap()
+        .buildings
+        .extend([
+            crate::name!("library"),
+            crate::name!("university"),
+            crate::name!("workshop"),
+            crate::name!("factory"),
+        ]);
     game.cities.get_mut(&second_city).unwrap().pop = 12;
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        second_city,
+        crate::rules::Yields {
+            production: 80.0,
+            ..Default::default()
+        },
+    );
+    // Field enough land defenders that `strategic_land_force_gap` is closed so
+    // `campus_research_grants` scores positively and genuinely competes with
+    // the admitted Spaceport (mirroring live Ålesund in Recovery).
+    for offset in 0..6 {
+        game.spawn_test_unit(0, "infantry", (4 + offset, 8));
+    }
 
     let pad_site = game.cities[&second_city]
         .owned_tiles
@@ -210,8 +233,8 @@ fn admitted_spaceport_keeps_value_in_recovery_while_threatened_and_frozen_yield(
     let pad_score = ai.production_value(&game, 0, second_city, &second_pad, &recovery, &counts);
     let grants_score = ai.production_value(&game, 0, second_city, &grants, &recovery, &counts);
     assert!(
-        pad_score > grants_score && pad_score > 50.0,
-        "safe admitted Spaceport in Recovery must outscore Campus Research Grants ({pad_score:.1} vs {grants_score:.1})"
+        grants_score > 0.0 && pad_score > grants_score && pad_score > 50.0,
+        "safe admitted Spaceport in Recovery must outscore positive Campus Research Grants ({pad_score:.1} vs {grants_score:.1})"
     );
 
     // A directly threatened city drops the Spaceport boost so defenses win.
