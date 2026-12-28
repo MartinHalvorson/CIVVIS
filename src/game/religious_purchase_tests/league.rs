@@ -1,4 +1,4 @@
-//! BBG's Mosque and religious Wonders change the reach and cost of later purchases.
+//! BBG's worship buildings and religious Wonders.
 
 use super::*;
 use crate::game::Item;
@@ -27,6 +27,68 @@ fn temple(base: BaseRuleset) -> (Game, u32) {
     c.buildings.push(crate::name!("temple"));
     c.pressure.insert("Home".into(), 1_000.0);
     (game, city)
+}
+
+#[test]
+fn a_pagoda_pays_influence_in_the_league_and_favor_elsewhere() {
+    for base in RULES {
+        let (mut game, city) = temple(base);
+        game.players[0].government = Some("chiefdom".into());
+        let mut without = game.clone();
+        without.process_influence(0);
+        let pagoda = crate::name!("pagoda");
+        game.cities.get_mut(&city).unwrap().buildings.push(pagoda);
+        for active in [true, false] {
+            let mut check = game.clone();
+            if !active {
+                check
+                    .cities
+                    .get_mut(&city)
+                    .unwrap()
+                    .pillaged_buildings
+                    .insert(pagoda);
+            }
+            check.process_influence(0);
+            assert_eq!(
+                check.players[0].influence - without.players[0].influence,
+                if active && base.uses_bbg() { 1.0 } else { 0.0 }
+            );
+            assert_eq!(
+                check.favor_per_turn(0) - without.favor_per_turn(0),
+                if active && !base.uses_bbg() { 1.0 } else { 0.0 }
+            );
+        }
+    }
+}
+
+#[test]
+fn dar_e_mehr_gives_flat_culture_and_faith_in_the_league() {
+    for base in RULES {
+        let (mut game, city) = temple(base);
+        game.world_era = 2;
+        let mut with = game.clone();
+        assert!(with.complete_item(
+            0,
+            city,
+            &Item::Building {
+                building: crate::name!("dar_e_mehr")
+            }
+        ));
+        for (era, stock_faith) in [(2, 3.0), (5, 6.0)] {
+            game.world_era = era;
+            with.world_era = era;
+            let before = game.city_yields_uncached(city);
+            let after = with.city_yields_uncached(city);
+            assert_eq!(
+                after.faith - before.faith,
+                if base.uses_bbg() { 3.0 } else { stock_faith }
+            );
+            assert_eq!(
+                after.culture - before.culture,
+                if base.uses_bbg() { 3.0 } else { 0.0 }
+            );
+        }
+    }
 }
 
 #[test]
