@@ -161,6 +161,35 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn(rivals.NAME, rivals.DESCRIPTION)
         self.assertIn("Previously called CIVVIS Rivals", rivals.PUBLIC_DESCRIPTION)
 
+    def test_workshop_page_explains_key_newcomer_details_cleanly(self):
+        page = rivals.PUBLIC_DESCRIPTION
+        self.assertLessEqual(len(page.encode("utf-8")), 7999)
+        self.assertNotIn("&amp;", page)  # Steam BBCode renders literal ampersands.
+        for essential in (
+            "https://civvis.ai",
+            "https://civvis.ai/battle-civvis-ai-in-civ-6",
+            "fog of war",
+            "No external app is required",
+            "CIVVIS active",
+            "CIVVIS - civvis.ai lineup",
+            "CIVVIS + Firaxis",
+            "CIVVIS bonuses",
+            "Lv 4 (Prince) - No bonuses",
+            "Brief HUD hide between turns is normal",
+            "Faster CIVVIS turns",
+            "CIVVIS competition tactics",
+            "Show CIVVIS strategies",
+            "Your Elo",
+            "What changed in version 15[",
+        ):
+            self.assertIn(essential, page)
+        source = (rivals.DATA.parent / "src/strategies.rs").read_text(encoding="utf-8")
+        deployed = [re.search(r'handle: "(\w+)"', row).group(1)
+                    for row in re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
+                    if "chassis: Chassis::Deployment" in row]
+        for handle in deployed:
+            self.assertIn(handle, page)
+
     SETUP_TABLES = """
                 CREATE TABLE Parameters(
                     ParameterId PRIMARY KEY, Name, Description, Domain, DefaultValue,
