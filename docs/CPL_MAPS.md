@@ -19,6 +19,17 @@ between the two engines.
 | Rich Riverlands | `rich_riverlands` | 74 × 46 |
 | Pangaea Ultima East-West | `east_west` | 84 × 54 |
 
+## City-state spacing
+
+On generated Premier 4v4 maps, the simulator checks each city-state site
+against the actual starting Settlers. A city-state within six tiles of
+a Settler moves to the nearest eligible plot at least seven tiles from
+every major. The replacement also leaves at least four tiles to other
+city-states, including pending sites. If the map has no room, the
+[opening review](CPL_SCRIMMAGE.md) records the conflict. Use
+`--require-clear-start` to withhold that pair. [Imported boards](CPL_REPLAY.md)
+retain the original placements.
+
 ## BBM variants
 
 With [the verified BBM cache](CPL_MATCHES.md), compare the input settings
