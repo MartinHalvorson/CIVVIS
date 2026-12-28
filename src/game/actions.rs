@@ -1303,6 +1303,7 @@ impl Game {
             return Err("Isolationism forbids settling new cities".into());
         }
         let cid = self.found_city_for(pid, u.pos, None);
+        self.note_league_settlement(cid);
         self.break_promises_on_settlement(pid, self.cities[&cid].pos);
         if self.empire_building_sum(pid, |building| {
             building
@@ -2812,6 +2813,7 @@ impl Game {
         if city.owner == pid
             || (require_war && !self.is_at_war(pid, city.owner))
             || self.city_at(pos).is_some()
+            || self.league_pillage_spent(pid, city.id)
         {
             return false;
         }
@@ -3038,6 +3040,7 @@ impl Game {
                 return Err("district is already fully pillaged".to_string());
             }
         };
+        self.note_league_pillage(pid, pos);
         self.scatter_aircraft_from(pos);
         if award_spoils {
             self.grant_pillage_reward(pid, uid, &source, improvement, coastal);
