@@ -17,6 +17,7 @@ class Court:
         self.roster = set()
         self.turns = {}
         self.events = []
+        self.away = set()
         self.moves = defaultdict(deque)
         self.known = defaultdict(set)
         self.enabled = False
@@ -36,6 +37,8 @@ class Court:
             event, actor, name, _, _, city = parts[2:]
             self.events.append((turn, actor))
             if event == "assigned":
+                if name == AMANI and actor.split(":")[1] != parts[5]:
+                    self.away.add((turn, actor))
                 if name in SUBJECTS:
                     self.moves[turn, name, actor.split(":")[0], city].append(actor)
             else:
@@ -66,6 +69,9 @@ class Court:
                 self.known[civ].add(f"{civ}:{slot}")
         states = [value for snapshot in review.suzerainty.turns.values() for value in snapshot.values()]
         states.extend(value for changes in review.suzerainty.changes.values() for pair in changes for value in pair)
+        domestic = observed.get("amani_city_states") == "0"
+        if domestic and not self.enabled:
+            review.incomplete.add("domestic Amani requires governor coverage")
         if not self.enabled:
             if any(":" in state for state in states):
                 review.incomplete.add("governor coverage")
@@ -82,6 +88,13 @@ class Court:
             review.incomplete.add("suzerain seat")
         review.counts["governor_snapshots"] = len(self.turns)
         review.counts["governor_events"] = len(self.events)
+        if domestic:
+            for turn, (_, posts) in self.turns.items():
+                for actor, post in posts.items():
+                    if ":" in post and post.split(":")[0] != actor.split(":")[1]:
+                        self.away.add((turn, actor))
+            for turn, actor in sorted(self.away):
+                review.flags.append(f"turn {turn} foreign Amani posting for {actor} in domestic practice")
 
     def owner(self, review, current, turn, event, name, civ, city):
         if name not in SUBJECTS:

@@ -48,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_governors as governors  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
@@ -68,7 +69,6 @@ OPTIONAL_CRITERIA = frozenset(
 
 # A change CIVVIS has no field for, by table, entry and field (None is any).
 UNKNOWN_BOOST = "the engine has no such trigger"
-NO_NEIGHBOUR = "a district does not count this neighbour"
 DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
 NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
     # The Standard Rules generator also uses these exclusions. Its separate
@@ -896,7 +896,8 @@ class Ours:
     def _adjacency(self, name: str, field: str, value) -> bool:
         entry = self.file("districts")[name]
         source, _, yield_name = field.rpartition("_")
-        if source not in ADJACENCY_KINDS and source not in self.file("districts"):
+        if (source not in ADJACENCY_KINDS and source not in self.file("districts")
+                and not self.file("features").get(source, {}).get("natural_wonder")):
             return False
         sources = entry.setdefault("adjacency", {})
         kept = {**sources.get(source, {}), yield_name: value or 0}
@@ -1027,22 +1028,13 @@ FILES = {
     "Promotions": "promotions",
 }
 
-# What a district can be next to, besides another district
+# What a district can be next to, besides another district or named Natural Wonder
 # (``Kinds::of_key``).
 ADJACENCY_KINDS = frozenset(
     """self river mountain forest rainforest natural_wonder reef
     great_barrier_reef geothermal_fissure pamukkale district city_center wonder
     coast_resource strategic_resource luxury_resource resource mine quarry
-    lumber_mill plantation farm""".split()
-)
-
-
-# Neighbours the mod's rules name and the engine has no count for: the Nubian
-# Pyramid, an oasis, and single Natural Wonders.
-UNCOUNTED_NEIGHBOURS = frozenset(
-    """nubian_pyramid oasis eyjafjallajokull kilimanjaro matterhorn
-    mount_everest roraima torres_del_paine vesuvius yosemite
-    zhangye_danxia""".split()
+    lumber_mill plantation farm nubian_pyramid oasis""".split()
 )
 
 # Tables whose rows are fields of a technology or civic: one that appears or
@@ -1095,8 +1087,6 @@ def rewrite_notes(ours: Ours, changed: set[str]) -> list[str]:
 
 
 def reason(table: str, entry: str, field: str) -> str | None:
-    if table == "Adjacency" and field.rpartition("_")[0] in UNCOUNTED_NEIGHBOURS:
-        return NO_NEIGHBOUR
     for key in ((table, entry, field), (table, entry, None), (table, None, None)):
         if key in NOT_CARRIED:
             return NOT_CARRIED[key]
@@ -1191,6 +1181,83 @@ def envoy_faith_matches(tables: dict) -> bool:
                 "once": ("0", "0"), "for whom": None, "to what": None,
                 "arguments": [("Amount", "1"), ("YieldType", "YIELD_FAITH")],
             })
+
+
+def improvement_grants_match(tables: dict, path: Path) -> bool:
+    """Check the active Golf Course and Geothermal Plant grants outside the yield tables."""
+    golf, plant = "IMPROVEMENT_GOLF_COURSE", "IMPROVEMENT_GEOTHERMAL_PLANT"
+    city_gold = "BBG_GOLFCOURSE_CITYCENTERADJACENCY_GOLD"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        attached = set(connection.execute(
+            "SELECT ImprovementType, ModifierId FROM ImprovementModifiers "
+            "WHERE ImprovementType IN (?, ?)", (golf, plant),
+        ))
+        adjacent = set(connection.execute(
+            "SELECT YieldChangeId FROM Improvement_Adjacencies WHERE ImprovementType=?", (golf,),
+        ))
+    finally:
+        connection.close()
+    if adjacent != {
+        (city_gold,), ("GolfCourse_CityCenterAdjacency",), ("GolfCourse_EntertainmentComplexAdjacency",),
+    }:
+        return False
+    row = tables["Adjacency_YieldChanges"].get((city_gold,), {})
+    if (row.get("YieldType"), row.get("YieldChange"), row.get("TilesRequired"),
+            row.get("AdjacentDistrict")) != ("YIELD_GOLD", "1", "1", "DISTRICT_CITY_CENTER"):
+        return False
+    rows = {
+        (golf, "GOLFCOURSE_AMENITIES"): ("IMPROVEMENT_AMENITY", None),
+        (golf, "GOLF_COURSE_AMENTITY_AT_GUILDS"): (
+            "IMPROVEMENT_AMENITY", ("PLAYER_HAS_CIVIC", "CivicType", "CIVIC_GUILDS"),
+        ),
+        (golf, "BBG_GOLF_COURSE_AMENITIES_ENTERTAINMENT_COMPLEX_MODIFIER"): (
+            "IMPROVEMENT_AMENITY",
+            ("PLOT_ADJACENT_DISTRICT_TYPE_MATCHES", "DistrictType", "DISTRICT_ENTERTAINMENT_COMPLEX"),
+        ),
+        (golf, "GOLFCOURSE_HOUSING_WITHGLOBLIZATION"): (
+            "IMPROVEMENT_HOUSING", ("PLAYER_HAS_CIVIC", "CivicType", "CIVIC_URBANIZATION"),
+        ),
+        (plant, "GEOTHERMAL_GENERATE_POWER"): ("FREE_POWER", None),
+        (plant, "BBG_GEOTHERMAL_GENERATE_POWER_SYNTHETIC"): (
+            "FREE_POWER", ("PLAYER_HAS_TECHNOLOGY", "TechnologyType", "TECH_SYNTHETIC_MATERIALS"),
+        ),
+    }
+    if attached != rows.keys() | {(plant, "MERCHANT_RENEWABLE_ENERGY_GEOTHERMAL_GENERATE_POWER")}:
+        return False
+    for (source, name), (effect, condition) in rows.items():
+        requirement = None
+        if condition:
+            kind, field, key = condition
+            requirement = (None, (("REQUIREMENT_" + kind, "0", ((field, key),), None),))
+        args = [("Amount", "1")]
+        if source == plant:
+            args = [("Amount", "3"), ("SourceType", "FREE_POWER_SOURCE_GEOTHERMAL")]
+        if ability_values.circumstances(tables, name, set()) != {
+            "type": "MODIFIER_SINGLE_CITY_ADJUST_" + effect, "once": ("0", "0"),
+            "for whom": None, "to what": requirement, "arguments": args,
+        }:
+            return False
+    return True
+
+
+def write_improvement_grants(ours: Ours) -> int:
+    """Write the checked grants, retiring the stock timing on the player-facing cards."""
+    changes = {
+        "golf_course": {
+            "amenity": 1, "amenity_after_guilds": 1, "adjacent_entertainment_complex_amenity": 1,
+            "adjacent_city_center_gold": 1, "housing_after_urbanization": 1,
+            "housing_after_globalization": None,
+        },
+        "geothermal_plant": {"power": 3, "power_after_synthetic_materials": 3},
+        # The league's Improvement_BonusYieldChanges now pays these via tree_effects.
+        "mission": {"science_after_cultural_heritage": None},
+        "stepwell": {"food_after_professional_sports": None},
+    }
+    for name, effects in changes.items():
+        for field, value in effects.items():
+            put(ours.file("improvements")[name]["effects"], field, value)
+    return sum(map(len, changes.values()))
 
 
 def tokugawa_routes_match(tables: dict) -> bool:
@@ -1406,6 +1473,11 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
     name_new_cards(modded)
+    if improvement_grants_match(modded.tables, modded_path):
+        grants_written = write_improvement_grants(ours)
+    else:
+        grants_written = 0
+        problems.append("Golf Course or Geothermal Plant grants differ from the engine")
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
@@ -1453,6 +1525,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
             if ours.remove(table, entry):
                 written[table] = written.get(table, 0) + 1
 
+    written["Improvement modifiers"] = grants_written
     problems += [
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
@@ -1522,6 +1595,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     finally:
         fidelity.load_ours = shipped_reader
 
+    governors.apply(modded_path, ours.file("governors"))
     files = {
         name: part
         for name in sorted(ours.files)

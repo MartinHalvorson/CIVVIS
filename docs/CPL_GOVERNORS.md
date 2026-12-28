@@ -1,4 +1,24 @@
-# Amani in private Premier practice
+# Governors in private Premier practice
+
+## BBG promotions
+
+In both BBG and CPL practice, Magnus and Pingala establish in four turns
+on Online speed. Gathering Storm keeps its five turns. A title can retain
+its original game identifier after the effects have moved.
+
+| Governor | First promotions | Second promotions | Final promotion |
+|---|---|---|---|
+| Magnus | Provision gives 20% growth and one Food and Production to domestic routes ending here. Industrialist lets a city train Settlers without losing population and gives 25% Production toward Industrial Zone buildings. | Surplus Logistics gives 20% Production toward units, districts and ordinary buildings. Black Marketeer gives two Production from Workshops, four from Factories, seven from power plants and four extra Power per fuel. | Vertical Integration stacks regional Production. |
+| Pingala | Grants doubles Great Person points. Researcher adds one Science per citizen. His base appointment gives 15% Science. | Grants leads to three, five and seven Science from Libraries, Universities and Research Labs respectively. Researcher leads to one Food and three Science for the origin of domestic routes ending here. | Either branch unlocks 30% Production toward space projects. |
+
+[BBG generation](../tools/civ6_bbg_governors.py) reads the attached
+modifiers, transition strengths, prerequisites and base promotions in
+the compiled database. It checks both branches against the [private host
+database](../tools/test_civ6_cpl_governors.py) during [qualification](CPL_QUALIFICATION.md).
+These checks cover effects and prerequisites. They cannot establish the
+order in which Firaxis rounds or stacks multiple simultaneous bonuses.
+
+## Amani and suzerainty
 
 The [Premier League rule on Amani](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
 requires both a voluntary withdrawal and a resulting loss of suzerainty.

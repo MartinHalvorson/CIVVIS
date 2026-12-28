@@ -576,6 +576,22 @@ impl AdvancedAi {
         governor: &str,
     ) -> &'static [&'static str] {
         match governor {
+            // BBG keeps the Firaxis identifiers and changes their benefits.
+            // Industrialist spares the population spent on a Settler.
+            "magnus" if g.base_ruleset.uses_bbg() => &[
+                "industrialist",
+                "provision",
+                "surplus_logistics",
+                "black_marketeer",
+                "vertical_integration",
+            ],
+            "pingala" if g.base_ruleset.uses_bbg() => &[
+                "researcher",
+                "grants",
+                "campus_buildings",
+                "space_initiative",
+                "domestic_trade",
+            ],
             // Either of the first two opens the way to Grants; the other can wait.
             "pingala" if !Self::pingala_pays_by_citizen(g) => {
                 if strategy == GrandStrategy::Culture {

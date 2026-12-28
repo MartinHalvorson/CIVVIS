@@ -26,6 +26,17 @@ MANIFEST = """<?xml version="1.0"?>
 
 
 class TheModsOwnSteps(unittest.TestCase):
+    def test_named_adjacencies_reach_the_actual_feature_or_improvement(self):
+        ours = overlay.Ours()
+        for host, key in [("FEATURE_RORAIMA", "mount_roraima"), ("FEATURE_EVEREST", "mount_everest"),
+                          ("FEATURE_OASIS", "oasis"), ("IMPROVEMENT_PYRAMID", "nubian_pyramid")]:
+            column = "AdjacentFeature" if host.startswith("FEATURE") else "AdjacentImprovement"
+            source = overlay.fidelity.adjacency_source({column: host})
+            self.assertEqual(source, key)
+            self.assertTrue(ours.write("Adjacency", "campus", f"{source}_science", 1))
+            self.assertEqual(ours.file("districts")["campus"]["adjacency"][key], {"science": 1})
+        self.assertTrue(ours.write("Adjacency", "campus", "matterhorn_science", 1))
+
     def test_run_in_load_order_without_the_optional_ones(self):
         with tempfile.TemporaryDirectory() as folder:
             mod = Path(folder)
@@ -322,6 +333,23 @@ class WrittenOurWay(unittest.TestCase):
             "outback_station": {"effects": {"adjacent_appeal": 1}},
         }})
 
+    def test_extra_improvement_grants_do_not_leave_the_stock_unlocks_on_the_cards(self):
+        ours = overlay.Ours()
+        self.assertEqual(overlay.write_improvement_grants(ours), 10)
+        rows = overlay.overlay_of(ours.shipped["improvements"], ours.files["improvements"])
+        course = rows["golf_course"]["effects"]
+        self.assertEqual(course["amenity"], 1)
+        self.assertEqual(course["amenity_after_guilds"], 1)
+        self.assertEqual(course["adjacent_entertainment_complex_amenity"], 1)
+        self.assertIsNone(course["housing_after_globalization"])
+        self.assertEqual(course["housing_after_urbanization"], 1)
+        self.assertEqual(course["adjacent_city_center_gold"], 1)
+        self.assertEqual(rows["geothermal_plant"]["effects"], {
+            "power": 3, "power_after_synthetic_materials": 3,
+        })
+        self.assertIsNone(rows["mission"]["effects"]["science_after_cultural_heritage"])
+        self.assertIsNone(rows["stepwell"]["effects"]["food_after_professional_sports"])
+
     def test_a_grant_can_move_to_another_technology(self):
         moved = self.overlay_after(
             ("ImprovementUpgrades", "steel", "lumber_mill_production", None),
@@ -553,7 +581,7 @@ class WrittenOurWay(unittest.TestCase):
 
     def test_what_the_engine_cannot_say_is_refused(self):
         ours = overlay.Ours()
-        self.assertFalse(ours.write("Adjacency", "campus", "matterhorn_science", 1))
+        self.assertFalse(ours.write("Adjacency", "campus", "unknown_feature_science", 1))
         self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?unknown"))
         self.assertFalse(ours.models("Units", "phoenicia_bireme"))
         self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))

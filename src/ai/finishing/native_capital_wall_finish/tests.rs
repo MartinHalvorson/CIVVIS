@@ -97,7 +97,7 @@ fn the_original_finish_remains_when_the_city_cannot_guarantee_the_kill() {
                 Arc::make_mut(&mut host.observed_city_ranged_strength).insert(battery, 17.0);
                 let strengths = g.city_unit_strike_strengths(battery, target).unwrap();
                 assert!(
-                    finishing_damage_at_strengths(strengths, crate::game::BLOW_LOW_SHARE)
+                    finishing_damage_at_strengths(&g, strengths, crate::game::BLOW_LOW_SHARE)
                         < g.units[&target].hp
                 );
             }

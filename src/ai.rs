@@ -6,8 +6,7 @@ pub mod player;
 use crate::fast_map::{FastMap, FastSet};
 use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::game::{
-    effective_strength, expected_damage, Action, ActionFamilies, Game, Item, PolicyReadSet,
-    TraversalClass,
+    effective_strength, Action, ActionFamilies, Game, Item, PolicyReadSet, TraversalClass,
 };
 use crate::name::{AsName, Name};
 use crate::name_set::NameSet;
@@ -226,12 +225,6 @@ pub(crate) const VETERAN_HP_MARGIN_CAP: i32 = 30;
 /// anywhere a peer could reach it — no shots, no war. Twenty lets it trade at
 /// full health and break off early instead of trading down.
 pub(crate) const RANGED_HP_RESERVE: i32 = 20;
-
-/// `game::damage` rolls every blow from 24 to 35 around the centre of 29.5
-/// this controller prices with, so the average is not the number a survival
-/// question wants: a unit that lives through the mean still dies on the good
-/// rolls. `one_shot_recovery` reads the top of the roll instead.
-pub(crate) const COMBAT_ROLL_MAX: f64 = crate::game::BLOW_HIGH_SHARE;
 
 /// Unlevied city-state forces defend the state and its immediate approaches;
 /// ownership transfers to the Suzerain while levied, so those units naturally
@@ -4654,7 +4647,7 @@ impl BasicAi {
                     };
                     let defender_strength =
                         *defense + river_defense + Self::class_matchup_strength(g, uid, enemy_id);
-                    expected_damage(effective_strength(attack, enemy.hp), defender_strength)
+                    g.expected_damage(effective_strength(attack, enemy.hp), defender_strength)
                 })
                 .fold(IncomingDamage::default(), IncomingDamage::with)
         };
@@ -4704,7 +4697,7 @@ impl BasicAi {
                 if !centre && districts == 0 {
                     continue;
                 }
-                let damage = expected_damage(g.city_ranged_strength(city.id), *defense);
+                let damage = g.expected_damage(g.city_ranged_strength(city.id), *defense);
                 if centre {
                     city_damage = city_damage.with(damage);
                 }
@@ -6824,7 +6817,7 @@ impl BasicAi {
                     "builder" => self.builder_step(g, pid, uid),
                     "military_engineer" => self.military_engineer_step(g, pid, uid),
                     "naturalist" => self.naturalist_step(g, pid, uid),
-                    "great_general" | "great_admiral" | "comandante_general" => {
+                    "great_general" | "great_admiral" | "comandante_general" | "great_diplomat" => {
                         self.commander_step(g, pid, uid)
                     }
                     "archaeologist" => self.archaeologist_step(g, pid, uid),
@@ -8531,7 +8524,7 @@ impl BasicAi {
             Some(o) => o,
         };
         let def = effective_strength(g.unit_strength(o, true), o.hp);
-        let deal = crate::game::blow_centre(att, def);
+        let deal = g.planned_blow(att, def);
         let mut s = deal.min(o.hp as f64);
         if deal >= o.hp as f64 {
             s += self.w.kill_bonus;
@@ -8539,7 +8532,7 @@ impl BasicAi {
             let recv = {
                 let their_att = effective_strength(g.unit_strength(o, false), o.hp);
                 let my_def = effective_strength(g.unit_strength(u, true), u.hp);
-                crate::game::blow_centre(their_att, my_def)
+                g.planned_blow(their_att, my_def)
             };
             s -= self.w.trade_caution * recv.min(u.hp as f64);
             if recv >= u.hp as f64 {

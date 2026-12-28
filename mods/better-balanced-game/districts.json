@@ -31,7 +31,37 @@
   },
   "campus": {
     "adjacency": {
+      "eyjafjallajokull": {
+        "science": 1
+      },
+      "kilimanjaro": {
+        "science": 1
+      },
+      "matterhorn": {
+        "science": 1
+      },
+      "mount_everest": {
+        "science": 1
+      },
+      "mount_roraima": {
+        "science": 1
+      },
       "neighborhood": {
+        "science": 1
+      },
+      "nubian_pyramid": {
+        "science": 1
+      },
+      "torres_del_paine": {
+        "science": 1
+      },
+      "vesuvius": {
+        "science": 1
+      },
+      "yosemite": {
+        "science": 1
+      },
+      "zhangye_danxia": {
         "science": 1
       }
     },
@@ -47,6 +77,9 @@
         "gold": 2
       },
       "neighborhood": {
+        "gold": 1
+      },
+      "nubian_pyramid": {
         "gold": 1
       },
       "river": {
@@ -97,6 +130,9 @@
     "adjacency": {
       "neighborhood": {
         "gold": 1
+      },
+      "nubian_pyramid": {
+        "gold": 1
       }
     },
     "plunder_amount": 40
@@ -108,6 +144,9 @@
     "adjacency": {
       "neighborhood": {
         "faith": 1
+      },
+      "nubian_pyramid": {
+        "faith": 1
       }
     },
     "plunder_amount": 20
@@ -118,6 +157,9 @@
   "industrial_zone": {
     "adjacency": {
       "neighborhood": {
+        "production": 1
+      },
+      "nubian_pyramid": {
         "production": 1
       }
     },
@@ -210,6 +252,9 @@
       "neighborhood": {
         "gold": 1
       },
+      "oasis": {
+        "gold": 1
+      },
       "river": {
         "gold": 1
       }
@@ -226,6 +271,9 @@
   "theater_square": {
     "adjacency": {
       "neighborhood": {
+        "culture": 1
+      },
+      "nubian_pyramid": {
         "culture": 1
       }
     },

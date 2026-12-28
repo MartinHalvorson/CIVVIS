@@ -57,6 +57,20 @@ discount applies to Faith as well as Gold. A supplied host purchase
 menu remains authoritative. The inactive Dzong construction callback
 grants no Governor title.
 
+## District adjacency
+
+A working Nubian Pyramid adds one point per neighboring tile to a Campus,
+Holy Site, Theater Square, Industrial Zone, Harbor or Commercial Hub. The
+Suguba gets one Gold per adjacent Oasis. These rules name individual
+districts. Replacements have their own adjacency rows.
+
+Nine natural wonders each add one Campus Science per neighboring tile in
+BBG. The Premier database adds seven more, plus two Campus Science per
+tile of Old Faithful and Bioluminescent Bay and two Commercial Hub Gold
+per tile of Salar de Uyuni. The [map exclusions](CPL_WONDERS.md) still
+apply. A named adjacency and a generic natural-wonder adjacency have
+separate requirements and appear separately in the district breakdown.
+
 ## Verify a resolved private game
 
 Keep the gameplay database outside the checkout. The checks open it
