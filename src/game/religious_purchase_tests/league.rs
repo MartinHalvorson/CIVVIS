@@ -1,4 +1,4 @@
-//! BBG's Mosque and religious Wonders change the reach and cost of later purchases.
+//! BBG's worship buildings and religious Wonders.
 
 use super::*;
 use crate::game::Item;
@@ -27,6 +27,68 @@ fn temple(base: BaseRuleset) -> (Game, u32) {
     c.buildings.push(crate::name!("temple"));
     c.pressure.insert("Home".into(), 1_000.0);
     (game, city)
+}
+
+#[test]
+fn a_pagoda_pays_influence_in_the_league_and_favor_elsewhere() {
+    for base in RULES {
+        let (mut game, city) = temple(base);
+        game.players[0].government = Some("chiefdom".into());
+        let mut without = game.clone();
+        without.process_influence(0);
+        let pagoda = crate::name!("pagoda");
+        game.cities.get_mut(&city).unwrap().buildings.push(pagoda);
+        for active in [true, false] {
+            let mut check = game.clone();
+            if !active {
+                check
+                    .cities
+                    .get_mut(&city)
+                    .unwrap()
+                    .pillaged_buildings
+                    .insert(pagoda);
+            }
+            check.process_influence(0);
+            assert_eq!(
+                check.players[0].influence - without.players[0].influence,
+                if active && base.uses_bbg() { 1.0 } else { 0.0 }
+            );
+            assert_eq!(
+                check.favor_per_turn(0) - without.favor_per_turn(0),
+                if active && !base.uses_bbg() { 1.0 } else { 0.0 }
+            );
+        }
+    }
+}
+
+#[test]
+fn dar_e_mehr_gives_flat_culture_and_faith_in_the_league() {
+    for base in RULES {
+        let (mut game, city) = temple(base);
+        game.world_era = 2;
+        let mut with = game.clone();
+        assert!(with.complete_item(
+            0,
+            city,
+            &Item::Building {
+                building: crate::name!("dar_e_mehr")
+            }
+        ));
+        for (era, stock_faith) in [(2, 3.0), (5, 6.0)] {
+            game.world_era = era;
+            with.world_era = era;
+            let before = game.city_yields_uncached(city);
+            let after = with.city_yields_uncached(city);
+            assert_eq!(
+                after.faith - before.faith,
+                if base.uses_bbg() { 3.0 } else { stock_faith }
+            );
+            assert_eq!(
+                after.culture - before.culture,
+                if base.uses_bbg() { 3.0 } else { 0.0 }
+            );
+        }
+    }
 }
 
 #[test]
@@ -85,6 +147,55 @@ fn a_mosque_grants_one_preacher_and_local_charges() {
             let charges = if unit == "guru" { 3 } else { expected };
             assert_eq!(game.units[&id].charges, charges, "{base:?} {unit}");
         }
+    }
+}
+
+#[test]
+fn a_preacher_of_no_religion_is_offered_no_order_of_faith() {
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut game, city) = temple(base);
+        // The city lost its religion while the Mosque was being built.
+        let founder = game.players[0].religion.take();
+        let beliefs = std::mem::take(&mut game.players[0].religion_beliefs);
+        game.cities.get_mut(&city).unwrap().pressure.clear();
+        let mosque = crate::name!("mosque");
+        assert!(game.complete_item(0, city, &Item::Building { building: mosque }));
+        let missionary = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|id| game.units[id].kind == "missionary")
+            .unwrap();
+        let home = game.cities[&city].pos;
+        let apostle = game.spawn_test_unit("apostle", 0, home);
+        let offered = |game: &Game| {
+            let acts = game.legal_actions(0);
+            [
+                acts.contains(&Action::Spread { unit: missionary }),
+                acts.contains(&Action::Spread { unit: apostle }),
+                acts.contains(&Action::LaunchInquisition { unit: apostle }),
+                acts.iter()
+                    .any(|act| matches!(act, Action::EvangelizeBelief { .. })),
+            ]
+        };
+        assert_eq!(game.units[&missionary].religion, None);
+        assert_eq!(game.units[&apostle].religion, None);
+        assert_eq!(offered(&game), [false; 4], "{base:?}");
+        for refused in [
+            Action::LaunchInquisition { unit: apostle },
+            Action::EvangelizeBelief {
+                unit: apostle,
+                belief: crate::name!("pagoda"),
+            },
+        ] {
+            assert!(game.apply(0, &refused).is_err(), "{base:?} {refused:?}");
+        }
+        // With the religion of their founder both have all of them.
+        for id in [missionary, apostle] {
+            game.units.get_mut(&id).unwrap().religion = founder.clone();
+        }
+        game.players[0].religion = founder;
+        game.players[0].religion_beliefs = beliefs;
+        assert_eq!(offered(&game), [true; 4], "{base:?}");
     }
 }
 

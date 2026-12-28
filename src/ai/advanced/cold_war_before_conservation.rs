@@ -33,12 +33,14 @@ const COLD_WAR_FIRST_SLOTS: i64 = 6;
 
 impl AdvancedAi {
     /// `Some("cold_war")` while the gene drives the civic slot. See the module
-    /// docs. `None` with the gene off.
+    /// docs. `None` with the gene off, or under rulesets such as BBG 7.5.1
+    /// where Rock Bands do not unlock at Cold War.
     pub(super) fn cold_war_first_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
         if !self.cold_war_before_conservation
             || self.lane_lost
             || !g.victory_conditions.culture
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || !Self::rock_bands_unlock_at_cold_war(g)
             || g.players[pid].civics.contains(&crate::name!("cold_war"))
         {
             return None;
@@ -170,5 +172,59 @@ mod tests {
         let mut no_culture = g.clone();
         no_culture.victory_conditions.culture = false;
         assert_eq!(seat().cold_war_first_goal(&no_culture, 0), None);
+    }
+
+    #[test]
+    fn bbg_rock_band_at_space_race_skips_cold_war_detour_and_nationalism_bank() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 40_441, 250, 0);
+        options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &crate::game::Action::FoundCity { unit: settler })
+            .unwrap();
+        g.players[0].government = Some("monarchy".into());
+        g.players[0].civics.insert(crate::name!("nationalism"));
+        g.players[0].civics.insert(crate::name!("ideology"));
+        g.players[0].civics.insert(crate::name!("humanism"));
+
+        assert_eq!(
+            AdvancedAi::rock_band_civic(&g),
+            crate::name!("space_race"),
+            "BBG 7.5.1 moves Rock Bands to space_race"
+        );
+        let mut ai = seat();
+        ai.enable_cold_war_then_heritage();
+        ai.enable_culture_banks_for_the_bands();
+        ai.enable_culture_bank_opens_at_nationalism();
+        assert_eq!(
+            ai.cold_war_first_goal(&g, 0),
+            None,
+            "BBG Culture must not detour to Cold War before Conservation"
+        );
+        assert_eq!(
+            ai.cold_war_then_heritage_goal(&g, 0),
+            Some("conservation"),
+            "BBG Culture with a 6-slot government chases Conservation and Cultural Heritage first"
+        );
+        assert_eq!(
+            ai.culture_band_bank(&g, 0),
+            0.0,
+            "BBG Culture must not freeze Faith at Nationalism/Ideology before Cold War"
+        );
+        assert_eq!(
+            ai.culture_civic_goal(&g, 0),
+            Some("conservation"),
+            "BBG Culture civic list prioritizes Conservation -> Cultural Heritage -> Environmentalism"
+        );
+        g.players[0].civics.insert(crate::name!("cold_war"));
+        assert!(
+            ai.culture_band_bank(&g, 0) > 0.0,
+            "BBG Culture begins banking for Rock Bands once Cold War is reached"
+        );
     }
 }

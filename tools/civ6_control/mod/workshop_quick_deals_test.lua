@@ -60,10 +60,13 @@ local function harness()
         probes = {},
         nativeAccepts = {},
         detailsOpened = {},
-        nativeAsync = false,
-        nativeHold = nil,
-        nativeGold = 1,
-        nativeGpt = 0,
+        -- Civ VI answers later, in the order it was asked. `slow`: only when a test says so.
+        slow = false,
+        mail = {},
+        sent = {},
+        -- What Civ VI's AI asks for or offers for a one-sided deal, nil when it has no terms; and whether it takes a whole one.
+        civTerms = function() return 1, 0 end,
+        civTakes = constant(true),
         nativeExchangeAI = 210,
         nativeExchangeHuman = 10,
         lane = {[RIVAL] = "jack", [RIVAL2] = "swing"},
@@ -281,13 +284,51 @@ local function harness()
             end,
             AreWorkingDealsEqual = constant(true),
             SendWorkingDeal = function(action, me, other)
-                if action == say.ACCEPTED then h.nativeAccepts[#h.nativeAccepts + 1] = {me, other, newDeal(getWorking(2, me, other).items)} end
+                local deal = newDeal(getWorking(2, me, other).items)
+                if action == say.ACCEPTED then
+                    h.nativeAccepts[#h.nativeAccepts + 1] = {me, other, deal}
+                    return
+                end
+                h.sent[#h.sent + 1] = (action == say.INSPECT and "inspect " or "equalize ") .. other
+                local session = assert(h.sessions[me .. ":" .. other], "a deal goes out in a talk")
+                h.mail[#h.mail + 1] = function()
+                    local answer = say.REJECTED
+                    if action == say.EQUALIZE then
+                        local payer = deal:GetItemCount(other) > 0 and me or other
+                        local lump, gpt = h.civTerms(other, deal)
+                        answer = lump and say.ADJUSTED or say.EQUALIZE_FAILED
+                        for turns, amount in pairs({[0] = lump or 0, [30] = gpt or 0}) do
+                            if amount > 0 then
+                                local g = deal:AddItemOfType(kinds.GOLD, payer)
+                                g:SetDuration(turns)
+                                g:SetAmount(amount)
+                            end
+                        end
+                    elseif deal:GetItemCount(me) > 0 and deal:GetItemCount(other) > 0 then
+                        local yes = h.civTakes(other, deal)
+                        answer = yes == true and say.ACCEPTED or yes or say.REJECTED
+                    end
+                    h.incoming[me .. ":" .. other] = deal
+                    events.DiplomacyStatement(other, me, {RespondingToDealAction = action, DealAction = answer, SessionID = session})
+                end
             end,
         },
         DiplomacyManager = {
             FindOpenSessionID = function(a, b) return h.sessions[a .. ":" .. b] end,
-            RequestSession = function() end,
-            CloseSession = function() end,
+            RequestSession = function(me, other)
+                serial = serial + 1
+                local session = serial
+                h.sessions[me .. ":" .. other] = session
+                h.mail[#h.mail + 1] = function()
+                    events.DiplomacyStatement(other, me, {RespondingToDealAction = 0, DealAction = 0, SessionID = session})
+                end
+            end,
+            CloseSession = function(session)
+                local function close()
+                    for pair, id in pairs(h.sessions) do if id == session then h.sessions[pair] = nil end end
+                end
+                if h.lateClose then h.lateClose[#h.lateClose + 1] = close else close() end
+            end,
         },
     }
 
@@ -324,25 +365,40 @@ local function harness()
 
     local function installQuickDeals()
         local auto = loadQDContext("qd_offerautomator", function(qd)
-            local m_PlayerId, m_IsFetching, m_IsExchanging, m_IsAccepting, m_IsMTGUpdating = -1, false, false, false, false
-            local m_PendingJob, m_Offers = nil, {}
-            local m_MyOfferedItems, m_AISellingType, m_AISellingSubType = {}, nil, nil
+            -- Step for step as qd_offerautomator.lua goes: one talk with each rival, and a word from Civ VI's AI at each step.
+            local me, running, waiting, pending, offers = -1, nil, nil, nil, {}
+            local list, at, mine, selling, isPlayerOTG, control, update
+            local starts = {FETCH = "QD_StartAIOfferFetch", EXCHANGE = "QD_StartAIGoldExchange", ACCEPT = "QD_StartAIOfferAccept",
+                MTG = "QD_StartMultiTurnGoldUpdate"}
+            local manager, talks = common.DealManager, common.DiplomacyManager
 
-            function qd.HasJobRunning()
-                return m_IsFetching or m_IsExchanging or m_IsAccepting or m_IsMTGUpdating
-            end
-            local function proceedPending()
-                if m_PendingJob then
-                    local job = m_PendingJob
-                    m_PendingJob = nil
-                    if job.type == "FETCH" then luaEvents.QD_StartAIOfferFetch(unpack(job.args))
-                    elseif job.type == "EXCHANGE" then luaEvents.QD_StartAIGoldExchange(unpack(job.args))
-                    elseif job.type == "ACCEPT" then luaEvents.QD_StartAIOfferAccept(unpack(job.args))
-                    elseif job.type == "MTG" then luaEvents.QD_StartMultiTurnGoldUpdate(unpack(job.args)) end
-                    return true
+            function qd.HasJobRunning() return running ~= nil end
+            local function start(kind, pid, ...)
+                if running then
+                    pending = {kind, {pid, ...}}
+                    return false
                 end
-                return false
+                me, running, offers = pid, kind, {}
+                return true
             end
+            local function finish(event, ...)
+                running = nil
+                local job = pending
+                pending = nil
+                if job then luaEvents[starts[job[1]]](unpack(job[2])) else luaEvents[event](...) end
+            end
+            local function talk(other, begin)
+                local open = talks.FindOpenSessionID(me, other)
+                if open then return begin(open) end
+                talks.RequestSession(me, other, "MAKE_DEAL")
+                waiting = {other, 0}
+            end
+            local function send(action, other)
+                manager.SendWorkingDeal(action, me, other)
+                waiting = {other, action}
+            end
+            local function on(other) return getWorking(2, me, other) end
+
             function qd.GetPlayerOfferedItemsInDeal(deal, pid)
                 local items = {}
                 for item in deal:Items() do
@@ -357,43 +413,57 @@ local function harness()
                 end
                 return items
             end
-            function qd.GetPlayerOfferInDeal(deal, pid, other, isAISelling)
-                local goldPid = isAISelling and pid or other
-                local offered = qd.GetPlayerOfferedItemsInDeal(deal, isAISelling and other or pid)
-                local otg, mtg, nonGold = 0, 0, false
+            function qd.GetPlayerGoldInDeal(deal, pid)
+                local gold = {OneTimeGold = 0, MultiTurnGold = 0, HasNonGoldItem = false}
                 for item in deal:Items() do
-                    if item:GetFromPlayerID() == goldPid then
-                        if item:GetType() == kinds.GOLD then
-                            if item:GetDuration() == 0 then otg = item:GetAmount() else mtg = item:GetAmount() end
-                        else
-                            nonGold = true
-                        end
+                    if item:GetFromPlayerID() == pid then
+                        if item:GetType() ~= kinds.GOLD then gold.HasNonGoldItem = true
+                        elseif item:GetDuration() == 0 then gold.OneTimeGold = item:GetAmount()
+                        else gold.MultiTurnGold = item:GetAmount() end
                     end
                 end
-                if otg + mtg * 30 > 0 or nonGold then
-                    return {PlayerId = other, OneTimeGold = otg, MultiTurnGold = mtg, Total = otg + mtg * 30,
-                        OfferedItems = offered, HasNonGoldItem = nonGold, Equalized = true}
+                return gold
+            end
+            function qd.UpdatePlayerGoldInDeal(deal, pid, lumpChange, turnChange)
+                for turns, change in pairs({[0] = lumpChange, [30] = turnChange}) do
+                    local gold
+                    for item in deal:Items() do
+                        if item:GetFromPlayerID() == pid and item:GetType() == kinds.GOLD and item:GetDuration() == turns then gold = item end
+                    end
+                    local amount = (gold and gold:GetAmount() or 0) + change
+                    if amount > 0 then
+                        if not gold then
+                            gold = deal:AddItemOfType(kinds.GOLD, pid)
+                            gold:SetDuration(turns)
+                        end
+                        gold:SetAmount(amount)
+                    elseif gold then
+                        deal:RemoveItemByID(gold:GetID())
+                    end
+                end
+            end
+            function qd.GetPlayerOfferInDeal(deal, pid, other, isAISelling)
+                local gold = qd.GetPlayerGoldInDeal(deal, isAISelling and pid or other)
+                local total = gold.OneTimeGold + gold.MultiTurnGold * 30
+                if total > 0 or gold.HasNonGoldItem then
+                    return {PlayerId = other, OneTimeGold = gold.OneTimeGold, MultiTurnGold = gold.MultiTurnGold, Total = total,
+                        OfferedItems = qd.GetPlayerOfferedItemsInDeal(deal, isAISelling and other or pid),
+                        HasNonGoldItem = gold.HasNonGoldItem, Equalized = true}
                 end
                 return nil
             end
             function qd.AddAIOfferedItemsToDeal(deal, other)
-                if m_AISellingType == "favor" then
-                    local it = deal:AddItemOfType(kinds.FAVOR, other)
-                    it:SetAmount(math.min(20, h.favor[other] or 0))
-                    it:SetDuration(0)
-                elseif m_AISellingType == "wine" then
-                    local it = deal:AddItemOfType(kinds.RESOURCES, other)
-                    it:SetValueType(WINE)
-                    it:SetAmount(1)
-                    it:SetDuration(30)
-                end
+                local favor = selling == "favor"
+                local it = deal:AddItemOfType(favor and kinds.FAVOR or kinds.RESOURCES, other)
+                if not favor then it:SetValueType(WINE) end
+                it:SetAmount(favor and math.min(20, h.favor[other] or 0) or 1)
+                it:SetDuration(favor and 0 or 30)
             end
             function qd.AddHumanOfferedItemsToDeal(deal, other)
-                for _, item in ipairs(m_MyOfferedItems or {}) do
-                    if item.kind == kinds.RESOURCES and item.value == WINE and (h.wine[other] or 0) > 0 then
-                        -- Rival already owns Wine.
-                    else
-                        local it = deal:AddItemOfType(item.kind, m_PlayerId)
+                for _, item in ipairs(mine or {}) do
+                    -- A luxury the rival has already is not offered to it.
+                    if not (item.kind == kinds.RESOURCES and item.value == WINE and (h.wine[other] or 0) > 0) then
+                        local it = deal:AddItemOfType(item.kind, me)
                         if item.value then it:SetValueType(item.value) end
                         if item.sub then it:SetSubType(item.sub) end
                         it:SetAmount(item.amount)
@@ -401,104 +471,155 @@ local function harness()
                     end
                 end
             end
-            function qd.EndAIOfferFetch()
-                m_IsFetching = false
-                if not proceedPending() then luaEvents.QD_EndAIOfferFetch(m_Offers) end
-            end
-            function qd.OnStartAIOfferFetch(pid, aiList, offeredItems, aiSellingType, aiSellingSubType)
-                if qd.HasJobRunning() then
-                    m_PendingJob = {type = "FETCH", args = {pid, aiList, offeredItems, aiSellingType, aiSellingSubType}}
-                    return
-                end
-                m_PlayerId, m_IsFetching = pid, true
-                m_MyOfferedItems, m_AISellingType, m_AISellingSubType = offeredItems, aiSellingType, aiSellingSubType
-                m_Offers = {}
-                local function finishNative()
-                    for _, other in ipairs(aiList) do
-                        h.probes[#h.probes + 1] = other
-                        common.DealManager.ClearWorkingDeal(2, pid, other)
-                        local deal = getWorking(2, pid, other)
-                        if aiSellingType ~= nil then
-                            qd.AddAIOfferedItemsToDeal(deal, other)
-                        else
-                            qd.AddHumanOfferedItemsToDeal(deal, other)
-                        end
-                        local payer = aiSellingType ~= nil and pid or other
-                        if h.nativeGold > 0 then
-                            local g = deal:AddItemOfType(kinds.GOLD, payer)
-                            g:SetDuration(0)
-                            g:SetAmount(h.nativeGold)
-                        end
-                        if h.nativeGpt > 0 then
-                            local g = deal:AddItemOfType(kinds.GOLD, payer)
-                            g:SetDuration(30)
-                            g:SetAmount(h.nativeGpt)
-                        end
-                        local offer = qd.GetPlayerOfferInDeal(deal, pid, other, aiSellingType ~= nil)
-                        if offer then m_Offers[#m_Offers + 1] = offer end
-                    end
-                    qd.EndAIOfferFetch()
-                end
-                if h.nativeAsync and #aiList > 0 then
-                    h.nativeHold = finishNative
-                else
-                    finishNative()
+            function qd.SendDealForInspection(deal, other, session)
+                if deal:Validate() == validation.VALID then send(say.INSPECT, other)
+                elseif running == "FETCH" then qd.ContinueToNextAIOfferFetch(other, session)
+                elseif running == "MTG" then
+                    talks.CloseSession(session)
+                    qd.EndMultiTurnGoldUpdate()
                 end
             end
-            function qd.EndAIGoldExchange()
-                m_IsExchanging = false
-                if not proceedPending() then luaEvents.QD_EndAIGoldExchange(m_Offers) end
+
+            function qd.EndAIOfferFetch() finish("QD_EndAIOfferFetch", offers) end
+            function qd.ContinueToNextAIOfferFetch(other, session)
+                table.insert(offers, qd.GetPlayerOfferInDeal(on(other), me, other, selling ~= nil))
+                talks.CloseSession(session)
+                at = at + 1
+                qd.ContinueAIOfferFetch()
             end
-            function qd.OnStartAIGoldExchange(pid, aiList, isPlayerOTG)
-                if qd.HasJobRunning() then
-                    m_PendingJob = {type = "EXCHANGE", args = {pid, aiList, isPlayerOTG}}
-                    return
-                end
-                m_PlayerId, m_IsExchanging, m_Offers = pid, true, {}
-                for _, other in ipairs(aiList) do
+            function qd.ContinueAIOfferFetch(last, answer, session)
+                local other = list[at]
+                if not other then return qd.EndAIOfferFetch() end
+                if last == nil then
+                    manager.ClearWorkingDeal(2, me, other)
                     h.probes[#h.probes + 1] = other
-                    common.DealManager.ClearWorkingDeal(2, pid, other)
-                    local deal = getWorking(2, pid, other)
-                    local ai = deal:AddItemOfType(kinds.GOLD, other)
-                    local me = deal:AddItemOfType(kinds.GOLD, pid)
-                    if isPlayerOTG then
-                        ai:SetDuration(30); ai:SetAmount(h.nativeExchangeHuman)
-                        me:SetDuration(0); me:SetAmount(h.nativeExchangeAI)
-                    else
-                        ai:SetDuration(0); ai:SetAmount(h.nativeExchangeAI)
-                        me:SetDuration(30); me:SetAmount(h.nativeExchangeHuman)
+                    talk(other, function(open) qd.ContinueAIOfferFetch(0, 0, open) end)
+                elseif last == 0 then
+                    if selling ~= nil then qd.AddAIOfferedItemsToDeal(on(other), other) else qd.AddHumanOfferedItemsToDeal(on(other), other) end
+                    qd.SendDealForInspection(on(other), other, session)
+                elseif last == say.INSPECT then
+                    local ours, theirs = on(other):GetItemCount(me), on(other):GetItemCount(other)
+                    if ours == 0 and theirs == 0 then qd.ContinueToNextAIOfferFetch(other, session)
+                    elseif ours == 0 or theirs == 0 then send(say.EQUALIZE, other)
+                    elseif answer == say.ACCEPTED then qd.ContinueToNextAIOfferFetch(other, session)
+                    elseif answer == say.REJECTED then
+                        talks.CloseSession(session)
+                        at = at + 1
+                        qd.ContinueAIOfferFetch()
                     end
-                    local offer = qd.GetPlayerOfferInDeal(deal, pid, other, true)
-                    if offer then m_Offers[#m_Offers + 1] = offer end
+                elseif last == say.EQUALIZE then
+                    if answer == say.EQUALIZE_FAILED and selling == nil then
+                        qd.UpdatePlayerGoldInDeal(on(other), other, h.gold[other], h.income[other])
+                        qd.SendDealForInspection(on(other), other, session)
+                    else
+                        manager.CopyIncomingToOutgoingWorkingDeal(me, other)
+                        qd.ContinueToNextAIOfferFetch(other, session)
+                    end
                 end
-                qd.EndAIGoldExchange()
             end
-            function qd.OnStartMultiTurnGoldUpdate(pid, other, delta, ctrl, isPlayerMTG, isGoldExchange, goldRatio)
-                if qd.HasJobRunning() then
-                    m_PendingJob = {type = "MTG", args = {pid, other, delta, ctrl, isPlayerMTG, isGoldExchange, goldRatio}}
+            function qd.OnStartAIOfferFetch(pid, aiList, items, sellingType, subType)
+                if not start("FETCH", pid, aiList, items, sellingType, subType) then return end
+                list, at, mine, selling = aiList, 1, items, sellingType
+                qd.ContinueAIOfferFetch()
+            end
+
+            function qd.EndAIGoldExchange() finish("QD_EndAIGoldExchange", offers) end
+            function qd.ContinueToNextAIGoldExchange(other, session)
+                local offer = qd.GetPlayerOfferInDeal(on(other), me, other, true)
+                if offer and #offer.OfferedItems > 0 then offers[#offers + 1] = offer end
+                talks.CloseSession(session)
+                at = at + 1
+                qd.ContinueAIGoldExchange()
+            end
+            -- Quick Deals asks for less Gold a turn until Civ VI's AI refuses, or for more until it agrees.
+            function qd.ContinueAIGoldExchange(last, answer, session)
+                local other = list[at]
+                if not other then return qd.EndAIGoldExchange() end
+                if last == nil then
+                    manager.ClearWorkingDeal(2, me, other)
+                    h.probes[#h.probes + 1] = other
+                    talk(other, function(open) qd.ContinueAIGoldExchange(0, 0, open) end)
+                elseif last == 0 then
+                    local lender, payer = isPlayerOTG and me or other, isPlayerOTG and other or me
+                    qd.UpdatePlayerGoldInDeal(on(other), lender, h.nativeExchangeAI, 0)
+                    qd.UpdatePlayerGoldInDeal(on(other), payer, 0, h.nativeExchangeHuman)
+                    update = nil
+                    qd.SendDealForInspection(on(other), other, session)
+                elseif isPlayerOTG or answer == say.REJECTED and update == -1 then
+                    if update then qd.UpdatePlayerGoldInDeal(on(other), me, 0, 1) end
+                    qd.ContinueToNextAIGoldExchange(other, session)
+                else
+                    local turnly = qd.GetPlayerGoldInDeal(on(other), me).MultiTurnGold
+                    if answer == say.ACCEPTED and (update == 1 or turnly == 1) then return qd.ContinueToNextAIGoldExchange(other, session) end
+                    update = answer == say.ACCEPTED and -1 or 1
+                    if turnly + update > h.income[me] then
+                        talks.CloseSession(session)
+                        at = at + 1
+                        return qd.ContinueAIGoldExchange()
+                    end
+                    qd.UpdatePlayerGoldInDeal(on(other), me, 0, update)
+                    qd.SendDealForInspection(on(other), other, session)
+                end
+            end
+            function qd.OnStartAIGoldExchange(pid, aiList, otg)
+                if not start("EXCHANGE", pid, aiList, otg) then return end
+                list, at, isPlayerOTG = aiList, 1, otg
+                qd.ContinueAIGoldExchange()
+            end
+
+            function qd.EndMultiTurnGoldUpdate() finish("QD_EndMultiTurnGoldUpdate", offers, control) end
+            function qd.ContinueMultiTurnGoldUpdate(other, last, answer, session)
+                if last == nil then
+                    h.probes[#h.probes + 1] = other
+                    talk(other, function(open) qd.ContinueMultiTurnGoldUpdate(0, 0, open) end)
                     return
                 end
-                h.probes[#h.probes + 1] = other
-                luaEvents.QD_EndMultiTurnGoldUpdate({}, ctrl)
+                local turnly, lump, sign = me, other, 1
+                if not update.isPlayerMTG then turnly, lump = other, me end
+                if not update.isGoldExchange then lump, sign = turnly, -1 end
+                if last == 0 then
+                    update.old = newDeal(on(other).items)
+                    qd.UpdatePlayerGoldInDeal(on(other), turnly, 0, update.delta)
+                    qd.UpdatePlayerGoldInDeal(on(other), lump, sign * 20 * update.delta, 0)
+                    qd.SendDealForInspection(on(other), other, session)
+                else
+                    if answer ~= say.ACCEPTED then h.drafts[me .. ":" .. other] = update.old end
+                    offers[1] = qd.GetPlayerOfferInDeal(on(other), me, other, update.isPlayerMTG or update.isGoldExchange)
+                    talks.CloseSession(session)
+                    qd.EndMultiTurnGoldUpdate()
+                end
             end
-            function qd.EndAIOfferAccept()
-                m_IsAccepting = false
-                if not proceedPending() then luaEvents.QD_EndAIOfferAccept({}) end
+            function qd.OnStartMultiTurnGoldUpdate(pid, other, delta, ctrl, isPlayerMTG, isGoldExchange, ratio)
+                if not start("MTG", pid, other, delta, ctrl, isPlayerMTG, isGoldExchange, ratio) then return end
+                control, update = ctrl, {delta = delta, isPlayerMTG = isPlayerMTG, isGoldExchange = isGoldExchange}
+                qd.ContinueMultiTurnGoldUpdate(other)
             end
+
+            function qd.EndAIOfferAccept() finish("QD_EndAIOfferAccept", {}) end
             function qd.OnStartAIOfferAccept(pid, other)
-                if qd.HasJobRunning() then
-                    m_PendingJob = {type = "ACCEPT", args = {pid, other}}
-                    return
-                end
-                m_PlayerId, m_IsAccepting = pid, true
-                common.DealManager.SendWorkingDeal(say.ACCEPTED, pid, other)
+                if not start("ACCEPT", pid, other) then return end
+                manager.SendWorkingDeal(say.ACCEPTED, pid, other)
                 qd.EndAIOfferAccept()
             end
-            function qd.OnPopupCloseRequested() luaEvents.QDDealPopup_Closed() end
+
+            function qd.OnDiplomacyStatement(from, to, word)
+                if to ~= me or not running or not waiting or waiting[1] ~= from or waiting[2] ~= word.RespondingToDealAction then return end
+                waiting = nil
+                if qd.closing then
+                    running, qd.closing = nil, nil
+                    luaEvents.QDDealPopup_Closed()
+                elseif running == "FETCH" then qd.ContinueAIOfferFetch(word.RespondingToDealAction, word.DealAction, word.SessionID)
+                elseif running == "EXCHANGE" then qd.ContinueAIGoldExchange(word.RespondingToDealAction, word.DealAction, word.SessionID)
+                elseif running == "MTG" then qd.ContinueMultiTurnGoldUpdate(from, word.RespondingToDealAction, word.DealAction, word.SessionID) end
+            end
+            function qd.OnPopupCloseRequested()
+                if waiting then qd.closing = true else luaEvents.QDDealPopup_Closed() end
+            end
             function qd.OnSurpriseSession()
-                m_IsFetching, m_IsExchanging, m_IsAccepting, m_IsMTGUpdating = false, false, false, false
+                running, waiting = nil, nil
                 luaEvents.QDDealPopup_Closed()
             end
+            events.DiplomacyStatement.Add(qd.OnDiplomacyStatement)
             luaEvents.QD_StartAIOfferFetch.Add(qd.OnStartAIOfferFetch)
             luaEvents.QD_StartAIGoldExchange.Add(qd.OnStartAIGoldExchange)
             luaEvents.QD_StartMultiTurnGoldUpdate.Add(qd.OnStartMultiTurnGoldUpdate)
@@ -577,6 +698,21 @@ local function harness()
         return auto, sale, buy, exch
     end
 
+    -- Civ VI's answers come in, until nothing is left to answer.
+    function h.answers()
+        local n = 0
+        while #h.mail > 0 do
+            n = n + 1
+            assert(n < 200, "it goes on and on")
+            table.remove(h.mail, 1)()
+        end
+    end
+    for name, event in pairs({fetch = "QD_StartAIOfferFetch", exchange = "QD_StartAIGoldExchange", arrow = "QD_StartMultiTurnGoldUpdate"}) do
+        h[name] = function(...)
+            luaEvents[event](ME, ...)
+            if not h.slow then h.answers() end
+        end
+    end
     h.installQuickDeals = installQuickDeals
     h.shared = shared
     h.luaEvents = luaEvents
@@ -598,9 +734,10 @@ do
     local h = harness()
     local auto, sale, buy, exch = h.installQuickDeals()
     buy.hidden = false
-    h.luaEvents.QD_StartAIOfferFetch(ME, {STOCK, RIVAL, RIVAL2}, {}, "favor")
-    -- Native probes touched ONLY STOCK, never CIVVIS rivals.
-    assert(#h.probes == 1 and h.probes[1] == STOCK, "must split CIVVIS rivals before native probes")
+    h.fetch({STOCK, RIVAL, RIVAL2}, {}, "favor")
+    -- Civ VI's AI would let 20 Favor go for 1 Gold. Our rivals would not, and put their own terms to it.
+    assert(table.concat(h.sent, ", ") == "inspect 4, equalize 4, inspect 2, equalize 2, inspect 2, inspect 3, equalize 3, inspect 3",
+        table.concat(h.sent, ", "))
     local map = byPlayer(buy.rows)
     assert(map[STOCK] and map[STOCK].Total == 1 and not map[STOCK].Civvis, "stock rival keeps native behavior")
     -- RIVAL (non-diplomacy) quotes 120 Gold (exact match with DealScreen); RIVAL2 (swing/diplomacy) quotes 235 Gold!
@@ -634,19 +771,19 @@ do
     local auto, sale, buy, exch = h.installQuickDeals()
     buy.hidden = false
     -- Spare Wine (RIVAL has 2 copies) costs 10 Gold.
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "wine")
+    h.fetch({RIVAL}, {}, "wine")
     local spare = byPlayer(buy.rows)[RIVAL]
     assert(spare and spare.Total == 10 and h.dealScreenAccepts(RIVAL), "spare luxury quote: " .. tostring(spare and spare.Total))
     -- Last copy of Wine (RIVAL has only 1 copy) costs far more than a spare copy!
     h.wine[RIVAL] = 1
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "wine")
+    h.fetch({RIVAL}, {}, "wine")
     local last = byPlayer(buy.rows)[RIVAL]
     assert(last and last.Total > spare.Total * 4 and h.dealScreenAccepts(RIVAL),
         "last copy must cost much more than spare: " .. tostring(last and last.Total))
 
     -- Purchase MTG arrow: +1 GPT lowers lump Gold and remains fair in DealScreen.
     local beforeLump = last.OneTimeGold
-    h.luaEvents.QD_StartMultiTurnGoldUpdate(ME, RIVAL, 1, buy.controls[RIVAL], true, false)
+    h.arrow(RIVAL, 1, buy.controls[RIVAL], true, false)
     assert(buy.lastMtgOffer and buy.lastMtgOffer.MultiTurnGold == 1 and buy.lastMtgOffer.OneTimeGold < beforeLump)
     assert(h.dealScreenAccepts(RIVAL), "MTG-adjusted purchase quote agrees with DealScreen")
     -- Clicking Details after MTG update succeeds with the updated quote fingerprint!
@@ -655,8 +792,10 @@ do
 
     -- Sale tab: selling Furs to stranger RIVAL respects credit limit (<= 60 lump, rest in GPT);
     -- selling to Friend RIVAL2 pays more lump Gold without credit cap!
+    -- Civ VI's AI would pay all they have, so both name their own terms.
+    h.civTerms = function() return 300, 20 end
     buy.hidden, sale.hidden = true, false
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL, RIVAL2}, {{kind = kinds.RESOURCES, value = FURS, amount = 1, turns = 30}}, nil)
+    h.fetch({RIVAL, RIVAL2}, {{kind = kinds.RESOURCES, value = FURS, amount = 1, turns = 30}}, nil)
     local saleMap = byPlayer(sale.rows)
     assert(saleMap[RIVAL] and saleMap[RIVAL].OneTimeGold <= 60 and saleMap[RIVAL].MultiTurnGold > 0,
         "stranger limits upfront lump gold and pays rest in GPT")
@@ -665,17 +804,17 @@ do
 
     -- Sale MTG arrow: +1 GPT shifts lump -> GPT while staying fair.
     local oldGpt = saleMap[RIVAL].MultiTurnGold
-    h.luaEvents.QD_StartMultiTurnGoldUpdate(ME, RIVAL, 1, sale.controls[RIVAL], false, false)
+    h.arrow(RIVAL, 1, sale.controls[RIVAL], false, false)
     assert(sale.lastMtgOffer and sale.lastMtgOffer.MultiTurnGold == oldGpt + 1)
     assert(h.dealScreenAccepts(RIVAL), "MTG-adjusted sale quote agrees with DealScreen")
 
     -- Selling a luxury the rival already owns produces no offer.
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {{kind = kinds.RESOURCES, value = WINE, amount = 1, turns = 30}}, nil)
+    h.fetch({RIVAL}, {{kind = kinds.RESOURCES, value = WINE, amount = 1, turns = 30}}, nil)
     assert(#sale.rows == 0, "all-CIVVIS zero-offer search finishes cleanly with empty rows")
 
     -- Exchange tab: stranger RIVAL caps loan at credit (60); friend RIVAL2 lends up to 300.
     sale.hidden, exch.hidden = true, false
-    h.luaEvents.QD_StartAIGoldExchange(ME, {STOCK, RIVAL, RIVAL2}, false)
+    h.exchange({STOCK, RIVAL, RIVAL2}, false)
     local exMap = byPlayer(exch.rows)
     assert(exMap[STOCK] and not exMap[STOCK].Civvis)
     assert(exMap[RIVAL] and exMap[RIVAL].Civvis and exMap[RIVAL].OfferedItems[1].Amount == 60 and exMap[RIVAL].MultiTurnGold == 4)
@@ -690,52 +829,54 @@ do
 
     -- Exchange MTG arrow on credit-capped stranger: cannot worsen deal by raising GPT past cap, CAN lower GPT!
     exch.lastMtgOffer = nil
-    h.luaEvents.QD_StartMultiTurnGoldUpdate(ME, RIVAL, 1, exch.controls[RIVAL], true, true)
+    h.arrow(RIVAL, 1, exch.controls[RIVAL], true, true)
     assert(exch.lastMtgOffer == nil, "refuse to charge more GPT for 0 extra lump gold at credit cap")
-    h.luaEvents.QD_StartMultiTurnGoldUpdate(ME, RIVAL, -1, exch.controls[RIVAL], true, true)
+    h.arrow(RIVAL, -1, exch.controls[RIVAL], true, true)
     assert(exch.lastMtgOffer and exch.lastMtgOffer.MultiTurnGold == 3 and exch.lastMtgOffer.OfferedItems[1].Amount < 60)
     assert(h.dealScreenAccepts(RIVAL), "lowered exchange quote agrees with DealScreen")
 
     -- Exchange tab (human gives lump, AI gives GPT).
-    h.luaEvents.QD_StartAIGoldExchange(ME, {RIVAL}, true)
+    h.exchange({RIVAL}, true)
     local rev = byPlayer(exch.rows)[RIVAL]
     assert(rev and rev.Civvis and rev.OfferedItems[1].Duration == 30 and rev.OneTimeGold > 0)
     assert(h.dealScreenAccepts(RIVAL), "reverse exchange quote agrees with DealScreen")
 end
 
 -- =========================================================================
--- 3. Queued pending job during async native fetch & all-CIVVIS completion.
+-- 3. A search queued behind another, all-CIVVIS searches, and a game without our AI.
 -- =========================================================================
 do
     local h = harness()
     local auto, sale, buy, exch = h.installQuickDeals()
-    buy.hidden, h.nativeAsync = false, true
-    h.luaEvents.QD_StartAIOfferFetch(ME, {STOCK, RIVAL}, {}, "favor")
-    assert(auto.HasJobRunning(), "async native fetch in flight")
-    -- Queue a second search (wine) while the first (favor) is still waiting on STOCK.
-    h.luaEvents.QD_StartAIOfferFetch(ME, {STOCK, RIVAL}, {}, "wine")
-    -- Complete first native fetch -> must skip stale favor quote for RIVAL and start queued wine fetch!
-    local first = h.nativeHold
-    h.nativeHold = nil
-    first()
-    assert(h.nativeHold ~= nil, "queued wine fetch started for STOCK")
-    -- Complete second native fetch -> final rows contain wine offers for both STOCK and RIVAL.
-    local second = h.nativeHold
-    h.nativeHold = nil
-    second()
+    buy.hidden, h.slow = false, true
+    h.fetch({STOCK, RIVAL}, {}, "favor")
+    assert(auto.HasJobRunning() and buy.rows == nil, "the first search waits for Civ VI")
+    h.fetch({STOCK, RIVAL}, {}, "wine")
+    h.answers()
     local map = byPlayer(buy.rows)
-    assert(map[STOCK] and map[RIVAL] and map[RIVAL].Total == 10, "queued job finished with wine quote")
+    assert(#buy.rows == 2 and map[STOCK] and map[RIVAL].Total == 10 and not auto.HasJobRunning(), "only the second search is shown")
+    h.slow = false
 
-    -- All-CIVVIS search completes synchronously with zero native probes.
-    h.probes = {}
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL, RIVAL2}, {}, "favor")
-    assert(#h.probes == 0 and #buy.rows == 2, "all-CIVVIS search completes with zero native probes")
+    h.fetch({RIVAL, RIVAL2}, {}, "favor")
+    assert(#buy.rows == 2, "a search with nobody but CIVVIS rivals finishes")
+    h.fetch({}, {}, "favor")
+    assert(#buy.rows == 0, "and one with nobody at all")
+
+    -- The next search begins before Civ VI has closed the last talk.
+    h.lateClose = {}
+    h.fetch({RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "wine")
+    assert(byPlayer(buy.rows)[RIVAL].Total == 10, "a talk that is only closing hides no rival")
+    buy.OnShowDealDetails(RIVAL)
+    assert(#h.detailsOpened == 1, "nor does it hold up Details")
 
     -- When CIVVIS AI fix API is absent (e.g. Firaxis lineup), Quick Deals is pure native passthrough.
+    h = harness()
+    auto, sale, buy, exch = h.installQuickDeals()
+    buy.hidden = false
     h.shared.CivvisRivalsQuickDeal = nil
-    h.nativeAsync = false
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
-    assert(#h.probes == 1 and h.probes[1] == RIVAL, "inactive CIVVIS leaves Quick Deals stock")
+    h.fetch({RIVAL}, {}, "favor")
+    assert(byPlayer(buy.rows)[RIVAL].Total == 1 and not buy.rows[1].Civvis, "inactive CIVVIS leaves Quick Deals stock")
 end
 
 -- =========================================================================
@@ -753,14 +894,14 @@ do
         return h.newDeal({{RIVAL, kinds.RESOURCES, 1, 30, WINE}, {ME, kinds.GOLD, 77, 0}})
     end
     h.drafts[ME .. ":" .. RIVAL] = leftover()
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL, RIVAL2}, {}, "favor")
+    h.fetch({RIVAL, RIVAL2}, {}, "favor")
     assert(byPlayer(buy.rows)[RIVAL] ~= nil and byPlayer(buy.rows)[RIVAL2] ~= nil, "a leftover table hides no rival")
     for item in h.drafts[ME .. ":" .. RIVAL]:Items() do
         assert(item:GetType() ~= kinds.RESOURCES and item:GetAmount() ~= 77, "nothing of the old talk is in the new offer")
     end
     buy.hidden, exch.hidden = true, false
     h.drafts[ME .. ":" .. RIVAL] = leftover()
-    h.luaEvents.QD_StartAIGoldExchange(ME, {RIVAL}, false)
+    h.exchange({RIVAL}, false)
     assert(byPlayer(exch.rows)[RIVAL] ~= nil, "nor in the Exchange tab")
     buy.hidden, exch.hidden = false, true
     h.drafts[ME .. ":" .. RIVAL] = h.newDeal()
@@ -768,17 +909,17 @@ do
     -- A talk that is open now keeps its table.
     local open = leftover()
     h.drafts[ME .. ":" .. RIVAL], h.sessions[ME .. ":" .. RIVAL] = open, 9
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL, RIVAL2}, {}, "favor")
+    h.fetch({RIVAL, RIVAL2}, {}, "favor")
     assert(byPlayer(buy.rows)[RIVAL] == nil and h.drafts[ME .. ":" .. RIVAL] == open and open:GetItemCount() == 2,
         "the table of an open talk is untouched")
     h.drafts[ME .. ":" .. RIVAL], h.sessions[ME .. ":" .. RIVAL] = h.newDeal(), nil
 
     -- So does an offer on its way to the trade screen.
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "favor")
     local chosen = h.drafts[ME .. ":" .. RIVAL]
     local count = chosen:GetItemCount()
     assert(h.shared.CivvisRivalsQDState.verifyForDetails(ME, RIVAL) and count > 0)
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "favor")
     assert(byPlayer(buy.rows)[RIVAL] == nil and h.drafts[ME .. ":" .. RIVAL] == chosen and chosen:GetItemCount() == count,
         "an offer being opened is not replaced")
     h.luaEvents.QDDealPopup_CloseRequest()
@@ -786,12 +927,12 @@ do
 
     -- (b) Pending deal is never overwritten or cleared.
     h.pending[ME .. ":" .. RIVAL] = true
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL, RIVAL2}, {}, "favor")
+    h.fetch({RIVAL, RIVAL2}, {}, "favor")
     assert(byPlayer(buy.rows)[RIVAL] == nil, "pending deal rival skipped")
     h.pending[ME .. ":" .. RIVAL] = nil
 
     -- (c) Tampering with a quoted working deal (20 Favor -> 1 Gold, or +1 Iron) blocks Details AND direct Accept!
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "favor")
     local deal = h.drafts[ME .. ":" .. RIVAL]
     deal.items[2]:SetAmount(1)
     buy.OnShowDealDetails(RIVAL)
@@ -799,7 +940,7 @@ do
     assert(#h.detailsOpened == 0 and #h.nativeAccepts == 0, "edited 1-gold deal refused on both Details and Accept")
     -- Also try adding a trivial extra item (1 Iron).
     h.drafts[ME .. ":" .. RIVAL] = h.newDeal()
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "favor")
     local extra = h.drafts[ME .. ":" .. RIVAL]:AddItemOfType(kinds.RESOURCES, ME)
     extra:SetValueType(IRON); extra:SetAmount(1); extra:SetDuration(0)
     buy.OnShowDealDetails(RIVAL)
@@ -808,7 +949,7 @@ do
 
     -- (d) Mid-turn state change (rival loses favor or human loses gold) fails live reprice.
     h.drafts[ME .. ":" .. RIVAL] = h.newDeal()
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "favor")
     h.favor[RIVAL] = 5
     buy.OnShowDealDetails(RIVAL)
     h.luaEvents.QD_StartAIOfferAccept(ME, RIVAL)
@@ -817,7 +958,7 @@ do
 
     -- (e) Turn change invalidates quote.
     h.drafts[ME .. ":" .. RIVAL] = h.newDeal()
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "favor")
     h.turn = h.turn + 1
     buy.OnShowDealDetails(RIVAL)
     h.luaEvents.QD_StartAIOfferAccept(ME, RIVAL)
@@ -825,7 +966,7 @@ do
 
     -- (f) Cancellation (QDDealPopup_CloseRequest) invalidates quote & cleans our speculative draft.
     h.drafts[ME .. ":" .. RIVAL] = h.newDeal()
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "favor")
     h.luaEvents.QDDealPopup_CloseRequest()
     assert(h.drafts[ME .. ":" .. RIVAL]:GetItemCount() == 0, "cancel clears our speculative draft")
     buy.OnShowDealDetails(RIVAL)
@@ -833,7 +974,7 @@ do
     assert(#h.detailsOpened == 0 and #h.nativeAccepts == 0, "cancelled quote cannot settle")
 
     -- (g) Direct QD_StartAIOfferAccept succeeds ONCE on a fresh unedited fair quote, and blocks duplicate clicks.
-    h.luaEvents.QD_StartAIOfferFetch(ME, {RIVAL}, {}, "favor")
+    h.fetch({RIVAL}, {}, "favor")
     h.luaEvents.QD_StartAIOfferAccept(ME, RIVAL)
     h.luaEvents.QD_StartAIOfferAccept(ME, RIVAL)
     assert(#h.nativeAccepts == 1 and h.nativeAccepts[1][2] == RIVAL, "direct accept settles once and blocks duplicate")
@@ -846,6 +987,131 @@ do
     h.luaEvents.QD_StartAIOfferAccept(ME, RIVAL)
     assert(#h.detailsOpened == 0 and #h.nativeAccepts == 1, "reloaded contexts cannot settle stale working deal")
     assert(not h.dealScreenAccepts(RIVAL), "reloaded DealScreen also refuses stale 1-gold deal")
+end
+
+-- =========================================================================
+-- 5. Civ VI's AI has a say in every row, as on the trade screen: what it refuses is not listed.
+-- =========================================================================
+do
+    local h = harness()
+    local auto, sale, buy, exch = h.installQuickDeals()
+    local furs = {{kind = kinds.RESOURCES, value = FURS, amount = 1, turns = 30}}
+    local function gold(deal)
+        local sum = 0
+        for item in deal:Items() do if item:GetType() == kinds.GOLD then sum = sum + item:GetAmount() * (item:GetDuration() > 0 and 30 or 1) end end
+        return sum
+    end
+    buy.hidden = false
+
+    -- The rival would let a spare Wine go for 10 Gold. Civ VI's AI wants 90 for it, and that is the offer.
+    h.civTerms = function() return 90, 0 end
+    h.civTakes = function(_, deal) return gold(deal) >= 90 end
+    h.fetch({RIVAL}, {}, "wine")
+    assert(byPlayer(buy.rows)[RIVAL].Total == 90 and #h.sent == 2, "Civ VI's terms stand when they are worth it")
+    buy.OnShowDealDetails(RIVAL)
+    assert(#h.detailsOpened == 1)
+
+    -- It has no terms, and refuses the rival's 10 Gold as well: no offer, and nothing is left on the table.
+    h.sent, h.civTerms = {}, constant(nil)
+    h.fetch({RIVAL, STOCK}, {}, "wine")
+    assert(#buy.rows == 0 and table.concat(h.sent, ", ") == "inspect 2, equalize 2, inspect 2, inspect 4, equalize 4", table.concat(h.sent, ", "))
+    assert(h.drafts[ME .. ":" .. RIVAL]:GetItemCount() == 0, "a refused offer is cleared")
+    buy.OnShowDealDetails(RIVAL)
+    h.luaEvents.QD_StartAIOfferAccept(ME, RIVAL)
+    assert(#h.detailsOpened == 1 and #h.nativeAccepts == 0, "and cannot be opened or settled")
+
+    -- An answer that is neither yes nor no does not leave the search hanging.
+    h.civTakes = constant(say.ADJUSTED)
+    h.fetch({RIVAL}, {}, "wine")
+    assert(#buy.rows == 0 and not auto.HasJobRunning(), "the search ends")
+
+    -- Sale. Civ VI's AI pays 400 for Furs that are worth less to the rival, or no more than 20.
+    buy.hidden, sale.hidden = true, false
+    h.civTerms, h.civTakes = function() return 300, 20 end, constant(true)
+    h.fetch({RIVAL}, furs)
+    local paid = byPlayer(sale.rows)[RIVAL]
+    assert(paid.Total < 900 and h.dealScreenAccepts(RIVAL), "the rival does not overpay: " .. paid.Total)
+    h.civTerms, h.civTakes = function() return 20, 0 end, function(_, deal) return gold(deal) <= 20 end
+    h.fetch({RIVAL}, furs)
+    assert(byPlayer(sale.rows)[RIVAL].Total == 20)
+    h.civTerms = constant(nil)
+    h.fetch({RIVAL}, furs)
+    assert(#sale.rows == 0, "it wants no Furs")
+
+    -- Exchange. Civ VI's AI lends at four times what it gives, and the rival no more than 60: the row is both.
+    sale.hidden, exch.hidden = true, false
+    local function rate(deal)
+        local lent, back = 0, 0
+        for item in deal:Items() do
+            if item:GetDuration() == 0 then lent = lent + item:GetAmount() else back = back + item:GetAmount() * 30 end
+        end
+        return back / math.max(lent, 1)
+    end
+    h.civTakes = function(_, deal) return rate(deal) >= 4 end
+    h.exchange({RIVAL, STOCK}, false)
+    local loan = byPlayer(exch.rows)[RIVAL]
+    assert(#exch.rows == 1 and loan.Civvis and loan.OfferedItems[1].Amount == 60 and loan.MultiTurnGold == 8, "Civ VI's rate on what the rival lends")
+    -- Its arrows: the rival's own price is no good to Civ VI's AI, whose terms are fine with the rival.
+    h.arrow(RIVAL, -1, exch.controls[RIVAL], true, true)
+    local less = exch.lastMtgOffer
+    assert(less and less.Civvis and less.MultiTurnGold == 7 and less.OfferedItems[1].Amount == 40, "both agree to less")
+    -- Neither agrees to more: the row keeps its terms, and they can still be opened.
+    h.civTakes = constant(false)
+    exch.lastMtgOffer = nil
+    h.arrow(RIVAL, 1, exch.controls[RIVAL], true, true)
+    local kept = exch.lastMtgOffer
+    assert((kept == nil or kept.MultiTurnGold == 7 and kept.OfferedItems[1].Amount == 40) and not auto.HasJobRunning())
+    exch.OnAcceptDeal(RIVAL)
+    assert(#h.detailsOpened == 2)
+    h.luaEvents.QDDealPopup_CloseRequest()
+    -- What Civ VI's AI would now give on the arrows is not worth it to the rival: its own price goes to the row instead.
+    h.civTakes = constant(true)
+    h.exchange({RIVAL}, false)
+    assert(byPlayer(exch.rows)[RIVAL].MultiTurnGold == 4)
+    h.arrow(RIVAL, -1, exch.controls[RIVAL], true, true)
+    assert(exch.lastMtgOffer.MultiTurnGold == 3 and h.dealScreenAccepts(RIVAL))
+    -- And nothing is listed that Civ VI's AI refuses at any rate.
+    h.civTakes = constant(false)
+    h.exchange({RIVAL, STOCK}, false)
+    assert(#exch.rows == 0 and not auto.HasJobRunning())
+
+    -- Civ VI's AI offers 20 for the Furs and then refuses that itself on the trade screen: what was agreed stands, once.
+    exch.hidden, sale.hidden = true, false
+    h.civTerms, h.civTakes = function() return 20, 0 end, constant(false)
+    h.fetch({RIVAL}, furs)
+    assert(byPlayer(sale.rows)[RIVAL].Total == 20)
+    local agreed = h.shared.CivvisRivalsQDState.hasAgreed
+    local pair = ME .. ":" .. RIVAL
+    h.incoming[pair] = h.newDeal(h.drafts[pair].items)
+    assert(not agreed(ME, RIVAL), "a row nobody has opened says nothing")
+    sale.OnShowDealDetails(RIVAL)
+    assert(agreed(ME, RIVAL) and not agreed(ME, RIVAL2))
+    h.incoming[pair].items[2]:SetAmount(21)
+    assert(not agreed(ME, RIVAL), "nor about other terms")
+    h.incoming[pair].items[2]:SetAmount(20)
+    h.turn = h.turn + 1
+    assert(not agreed(ME, RIVAL), "nor on another turn")
+    h.turn = h.turn - 1
+    h.events.DiplomacyDealEnacted(STOCK, ME)
+    assert(agreed(ME, RIVAL))
+    h.events.DiplomacyDealEnacted(ME, RIVAL)
+    assert(not agreed(ME, RIVAL), "nor once the deal is made")
+
+    -- The window is closed while Civ VI thinks: the answer opens and lists nothing.
+    h = harness()
+    auto, sale, buy, exch = h.installQuickDeals()
+    buy.hidden, h.slow = false, true
+    h.fetch({RIVAL}, {}, "wine")
+    h.luaEvents.QDDealPopup_CloseRequest()
+    h.answers()
+    assert(buy.rows == nil and not auto.HasJobRunning())
+    buy.OnShowDealDetails(RIVAL)
+    assert(#h.detailsOpened == 0)
+    -- The turn ends meanwhile.
+    h.fetch({RIVAL}, {}, "wine")
+    h.turn = h.turn + 1
+    h.answers()
+    assert(#buy.rows == 0, "terms of the last turn are not shown")
 end
 
 print("workshop_quick_deals_test: ok")

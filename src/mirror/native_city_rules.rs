@@ -12,6 +12,7 @@ impl Seat {
         match self.ruleset.as_deref() {
             Some("RULESET_STANDARD") => BaseRuleset::Standard,
             Some("RULESET_EXPANSION_1") => BaseRuleset::RiseAndFall,
+            _ if self.bbg == Some(true) => BaseRuleset::Bbg,
             _ => BaseRuleset::Civ6,
         }
     }
@@ -19,6 +20,8 @@ impl Seat {
     /// The engine counts CITY_AMENITIES_FOR_FREE on the supply side. The
     /// native city panel subtracts it from demand instead. Compare like
     /// quantities, preserving the same surplus for growth and yields.
+    /// Standard, Rise and Fall, and BBG (`mods/better-balanced-game/parameters.json`)
+    /// all grant 1 free amenity per city; only stock Gathering Storm grants 0.
     pub fn displayed_amenities(&self, city: &City, supply: i64) -> (i64, i64) {
         let free = i64::from(self.base_ruleset() != BaseRuleset::Civ6);
         (supply - free, Game::city_amenities_required(city) - free)
@@ -143,5 +146,69 @@ mod tests {
             assert!((happy.science - content.science * (1.0 + percent / 100.0)).abs() < 1e-8);
             assert_eq!(happy.food, content.food);
         }
+    }
+
+    #[test]
+    fn bbg_seat_loads_bbg_rules_no_barbarians_and_free_city_amenity() {
+        let seat: Seat = serde_json::from_value(serde_json::json!({
+            "local_player": 0,
+            "players": 2,
+            "ruleset": "RULESET_EXPANSION_2",
+            "bbg": true,
+            "no_barbarians": true
+        }))
+        .unwrap();
+        assert_eq!(seat.base_ruleset(), BaseRuleset::Bbg);
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 4,
+            width: 16,
+            height: 12,
+            chunk: 1,
+            plots: vec![serde_json::from_value(serde_json::json!({
+                "x": 7, "y": 6, "o": 0, "t": "TERRAIN_GRASS"
+            }))
+            .unwrap()],
+        }]);
+        let state = StateSnapshot {
+            seat,
+            turn: 4,
+            cities: vec![StateCity {
+                id: 65_536,
+                name: "Roma".into(),
+                x: 7,
+                y: 6,
+                capital: true,
+                pop: 2,
+                loyalty: 100.0,
+                amenities: 0.0,
+                amenities_needed: 0.0,
+                ..StateCity::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let game = rebuild_from_state(&snapshot, &state, 2, 73, 250, 0).game;
+        assert_eq!(game.base_ruleset, BaseRuleset::Bbg);
+        assert_eq!(game.rules.parameters.city_amenities_for_free, 1.0);
+        assert!(
+            game.barb_pid.is_none(),
+            "no_barbarians seat flag disables barbarians"
+        );
+        assert!(game.rules.governors["liang"]
+            .promotions
+            .contains_key("agriculture"));
+        assert!(game.rules.governors["moksha"]
+            .promotions
+            .contains_key("connoisseur"));
+        assert!(!game.rules.governors["pingala"]
+            .promotions
+            .contains_key("connoisseur"));
+        let cid = game.player_city_ids(0)[0];
+        let city = &game.cities[&cid];
+        assert_eq!(
+            state
+                .seat
+                .displayed_amenities(city, game.city_amenities(city)),
+            (0, 0)
+        );
     }
 }

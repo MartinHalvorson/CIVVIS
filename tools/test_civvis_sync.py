@@ -109,6 +109,26 @@ class SyncFollowsMain(unittest.TestCase):
                 self.assertEqual(git(self.root, "rev-parse", "HEAD"), first if held else second, said)
                 self.assertEqual("CIVVIS is 1 behind but a live Civ 6 run" in said, held, said)
 
+    def test_supervisor_follows_main_itself_until_it_exits(self):
+        self.stub("gh", "exit 0\n")
+        first = git(self.spectator, "rev-parse", "HEAD")
+        second = self.push("two")
+        script = self.spectator / "tools/spectator_supervisor.py"
+        for line in (f"/Frameworks/Python.app/Contents/MacOS/Python {script} --port 8766",
+                     f"python3.12 -u {script} --prepare-once",
+                     "python3 tools/spectator_supervisor.py --players 6"):
+            with self.subTest(line):
+                self.stub("ps", f"cat <<'LINES'\n/sbin/launchd\n{line}\nLINES\n")
+                said = self.start().communicate(timeout=60)[0]
+                self.assertEqual(git(self.root, "rev-parse", "HEAD"), second, said)
+                self.assertEqual(git(self.spectator, "rev-parse", "HEAD"), first, said)
+                self.assertIn("spectator supervisor", said)
+        self.stub("ps", f"cat <<'LINES'\n/bin/zsh -c python3 {script}\n"
+                       f"python3 -c print {script}\npython3 {script}.bak\n"
+                       f"python3 {self.home}/other/tools/spectator_supervisor.py\nLINES\n")
+        said = self.start().communicate(timeout=60)[0]
+        self.assertEqual(self.heads(), {second}, said)
+
     def test_main_moving_on_during_a_checkout_is_not_a_failure(self):
         # Another process fetches a newer main just before the checkout.
         self.stub("gh", "exit 0\n")

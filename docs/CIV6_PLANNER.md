@@ -514,6 +514,13 @@ districts, population and other contributions. The planner still sees
 the score and the population of each remembered city. It keeps the
 full totals for its own empire.
 
+The City-States panel lists the city-states the player has met
+(`Base/Assets/UI/PartialScreens/CityStates.lua`, `isHasMet`). The
+planner keeps their individual suzerains and the seat’s own total.
+It omits the worldwide total for each rival because that count can
+include city-states the seat has yet to meet. The last-sightings replay
+check rejects these three foreign totals even on an empty city list.
+
 For the private lab add `--last-seen` to the command above. With a
 package that has this switch the lab turns it on in the lobby, checks
 the saved setting in game and audits the planner inputs without adding

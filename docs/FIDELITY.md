@@ -12735,8 +12735,20 @@ Two things were wrong before:
 "All Governors appointed" counts the seven everybody may have, for Suleiman too: the
 library passes over a governor with `AssignToMajor` (`614124`).
 
+**War sends Amani home** (2026-12-28). In 1,588 recorded games a war reached the
+city-state she was posted in 25 times, each time through its Suzerain (the player's own
+Envoys were still there, and a declaration takes them). On the first look of the war she
+had no city every time (`city` -1), established or still on her
+way, with no turns out of office, and most often she was in another city by the next
+look. CIVVIS left her there, and with Puppeteer she is four Envoys by herself: a player
+could lead a city-state they were fighting. `Game::recall_governors_from_enemies` takes
+her out at a declaration and at both ends of a turn, where a new Suzerain can bring the
+war. No recorded game shows a war declared on her host itself, where she is taken to leave
+as well, or whether the turns she has served are kept, as they are on any other
+departure. The Emissary of the league rules leaves the same way, by analogy.
+
 🟡 Not known, and no logged game shows it: what becomes of him when war breaks out
-with his host (he stays, as Amani does, and may not be sent there anew); whether
+with his host, a major civilization (he stays, and may not be sent there anew); whether
 Head Falconer works in the land of a foreign Capital (here it does not); whether his
 8 Loyalty does anything abroad (here nothing). The AIs do not appoint him: which
 titles they take is a matter for the tested genes.

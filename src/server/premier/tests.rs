@@ -139,3 +139,71 @@ fn a_custom_lineup_cannot_opt_in_with_an_ineligible_east_west_seat() {
     p.civs[7] = "LEADER_VICTORIA_ALT".into();
     assert!(!preset(&p));
 }
+
+#[test]
+fn the_lobby_and_private_runner_draw_the_same_announced_round() {
+    let json: Value = serde_json::from_str(include_str!(
+        "../../../crates/civvis-rules/src/premier/fixtures.json"
+    ))
+    .unwrap();
+    for (i, seed) in ["PremierStandard01", "Practice16"].iter().enumerate() {
+        let expected = &json["rounds"][0][i];
+        let draft = draw::generate(seed, expected["map"].as_str().unwrap());
+        assert_eq!(json!(draft), *expected);
+    }
+}
+
+#[test]
+fn the_resolved_game_plays_the_draft_including_expanded_and_duplicate_civs() {
+    let base = stock_opening_params(0);
+    for (i, map) in PREMIER_MAPS.into_iter().enumerate() {
+        let mut request = league(true);
+        request["seed"] = json!(if map == "east_west" { 0 } else { i + 1 });
+        request["map_script"] = json!(map);
+        request["civs"] = json!([]);
+        let p = new_game_params(&base, &request);
+        let plan = draft(&p).unwrap();
+        assert_eq!(plan.map, map);
+        assert_eq!(simulation_settings(&p)["premier_draft"], json!(plan));
+        if map == "east_west" {
+            assert_eq!(plan.seats[0], "LEADER_DIDO");
+            assert_eq!(plan.seats[1], "LEADER_LIME_PHOE_AHIRAM");
+        }
+        let session = Session::new(p);
+        let game = &session.game;
+        for (seat, id) in plan.seats.iter().enumerate() {
+            let player = &game.players[seat];
+            assert_eq!(player.team, Some(PREMIER_TEAMS[seat]));
+            assert_eq!(player.civ, crate::leaders::of_type(id).unwrap().civ);
+            let actual = game
+                .observed_leader_types
+                .get(&seat)
+                .map(String::as_str)
+                .or_else(|| crate::leaders::who_plays(&player.civ).map(|l| l.host));
+            assert_eq!(actual, Some(id.as_str()), "{map} seat {seat}");
+        }
+    }
+}
+
+#[test]
+fn a_named_seat_survives_and_each_fresh_table_uses_its_own_seed() {
+    let mut human = league(false);
+    human["civs"] = json!(["LEADER_GORGO"]);
+    let named = new_game_params(&stock_opening_params(19), &human);
+    assert!(draft(&named).is_none());
+    assert!(simulation_settings(&named).get("premier_draft").is_none());
+    assert_eq!(
+        Session::new(named.clone()).game.observed_leader_types[&0],
+        "LEADER_GORGO"
+    );
+
+    let mut request = league(true);
+    request["civs"] = json!([]);
+    let fresh = new_game_params(&named, &request);
+    let before = draft(&fresh).unwrap();
+    request["seed"] = json!(20);
+    let next = new_game_params(&fresh, &request);
+    assert_ne!(draft(&next).unwrap().seats, before.seats);
+    assert_eq!(draft(&fresh).unwrap(), before);
+    assert!(draft(&stock_opening_params(19)).is_none());
+}

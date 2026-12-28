@@ -494,7 +494,7 @@ impl AdvancedAi {
             return false;
         }
         match card.as_str() {
-            "discipline" => at_major_war,
+            "discipline" => at_major_war || g.barb_pid.is_none(),
             "survey"
             | "strategos"
             | "logistics"
@@ -504,8 +504,8 @@ impl AdvancedAi {
             | "press_gangs"
             | "after_action_reports"
             | "wars_of_religion" => true,
-            "agoge" | "feudal_contract" | "grande_armee" | "military_first" | "maneuver"
-            | "chivalry" => {
+            "agoge" | "feudal_contract" | "grande_armee" | "modern_drill" | "military_first"
+            | "maneuver" | "chivalry" => {
                 let is_cav_card = matches!(card.as_str(), "maneuver" | "chivalry");
                 let mut wall_gain = 0.0;
                 let mut unit_gain = 0.0;
@@ -538,7 +538,42 @@ impl AdvancedAi {
         }
     }
 
-    pub(super) fn governor_priority(strategy: GrandStrategy) -> &'static [&'static str] {
+    /// Under BBG, Moksha owns Connoisseur (+1 Culture/citizen), +15% Culture,
+    /// and Curator (+100% Great Work Tourism); Pingala is Science-only.
+    pub(super) fn curator_governor(g: &Game) -> &'static str {
+        if g.base_ruleset.uses_bbg() {
+            "moksha"
+        } else {
+            "pingala"
+        }
+    }
+
+    pub(super) fn governor_priority(g: &Game, strategy: GrandStrategy) -> &'static [&'static str] {
+        if g.base_ruleset.uses_bbg() {
+            return match strategy {
+                GrandStrategy::Expansion => &[
+                    "magnus", "pingala", "moksha", "liang", "reyna", "victor", "amani",
+                ],
+                GrandStrategy::Science => &[
+                    "pingala", "magnus", "moksha", "reyna", "liang", "victor", "amani",
+                ],
+                GrandStrategy::Culture => &[
+                    "moksha", "pingala", "reyna", "magnus", "liang", "victor", "amani",
+                ],
+                GrandStrategy::Religion => &[
+                    "moksha", "magnus", "pingala", "amani", "liang", "victor", "reyna",
+                ],
+                GrandStrategy::Diplomacy => &[
+                    "amani", "moksha", "pingala", "reyna", "magnus", "liang", "victor",
+                ],
+                GrandStrategy::Conquest => &[
+                    "victor", "magnus", "pingala", "liang", "reyna", "moksha", "amani",
+                ],
+                GrandStrategy::Recovery => &[
+                    "victor", "reyna", "magnus", "pingala", "moksha", "liang", "amani",
+                ],
+            };
+        }
         match strategy {
             GrandStrategy::Expansion => &[
                 "magnus", "pingala", "liang", "reyna", "victor", "moksha", "amani",
@@ -593,8 +628,8 @@ impl AdvancedAi {
                 "researcher",
                 "grants",
                 "campus_buildings",
-                "space_initiative",
                 "domestic_trade",
+                "space_initiative",
             ],
             // Either of the first two opens the way to Grants; the other can wait.
             "pingala" if !Self::pingala_pays_by_citizen(g) => {
@@ -685,6 +720,13 @@ impl AdvancedAi {
                 "security_expert",
                 "air_defense_initiative",
                 "arms_race_proponent",
+            ],
+            "moksha" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Culture => &[
+                "connoisseur",
+                "divine_architect",
+                "citadel_of_god",
+                "patron_saint",
+                "curator",
             ],
             "moksha" if g.base_ruleset.uses_bbg() => &[
                 "citadel_of_god",
@@ -782,7 +824,8 @@ impl AdvancedAi {
         let has_curator = gov_promos.is_some_and(|p| p.contains("curator"));
         let has_vi = gov_promos.is_some_and(|p| p.contains("vertical_integration"));
         let has_puppeteer = gov_promos.is_some_and(|p| p.contains("puppeteer"));
-        let housed_works = (self.governor_payoff_placement_on() && governor == "pingala")
+        let curator_gov = Self::curator_governor(g);
+        let housed_works = (self.governor_payoff_placement_on() && governor == curator_gov)
             .then(|| g.housed_great_works(pid));
         candidates.into_iter().max_by(|left, right| {
             let value = |city_id: u32| {
@@ -807,6 +850,11 @@ impl AdvancedAi {
                 };
                 base + self.conversion_hold_governor_bonus(g, pid, city_id, governor)
                     + match governor {
+                        "pingala" if g.base_ruleset.uses_bbg() => {
+                            city.pop as f64 * 14.0
+                                + yields.science * 12.0
+                                + self.science_drive_governor_bonus(g, governor, city_id)
+                        }
                         "pingala" => {
                             city.pop as f64 * 14.0
                                 + yields.science * 9.0
@@ -853,6 +901,29 @@ impl AdvancedAi {
                                 + hostiles as f64 * 150.0
                                 + city.wall_hp.max(0) as f64
                                 + city.pop as f64 * 5.0
+                        }
+                        "moksha" if g.base_ruleset.uses_bbg() => {
+                            let curator_bonus = self.pingala_curator_placement_bonus(
+                                g,
+                                housed_works.as_deref(),
+                                city_id,
+                                has_curator,
+                                plan.strategy,
+                            );
+                            if plan.strategy == GrandStrategy::Religion {
+                                yields.faith * 14.0
+                                    + holy * 180.0
+                                    + (g.players[pid].holy_city == Some(city_id)) as i32 as f64
+                                        * 220.0
+                                    + city.pop as f64 * 6.0
+                                    + yields.culture * 4.0
+                                    + curator_bonus
+                            } else {
+                                city.pop as f64 * 14.0
+                                    + yields.culture * 12.0
+                                    + yields.faith * 4.0
+                                    + curator_bonus
+                            }
                         }
                         "moksha" => {
                             yields.faith * 14.0
@@ -920,7 +991,7 @@ impl AdvancedAi {
 
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
-        let mut priority = std::borrow::Cow::Borrowed(Self::governor_priority(strategy));
+        let mut priority = std::borrow::Cow::Borrowed(Self::governor_priority(g, strategy));
         if g.base_ruleset.uses_bbg() && g.may_have_governor(pid, crate::name!("ibrahim")) {
             // Suleiman can combine Pasha's military production with
             // Serasker and Capou Agha in the first three titles.

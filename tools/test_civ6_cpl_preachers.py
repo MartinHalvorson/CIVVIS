@@ -17,6 +17,12 @@ DATABASE = os.environ.get("CIVVIS_CPL_DATABASE")
 
 
 class LeaguePreachers(unittest.TestCase):
+    def test_worship_income_replaces_the_shipped_effects(self):
+        buildings = premier("buildings")
+        self.assertEqual(buildings["pagoda"]["effects"], {"influence_points": 1})
+        self.assertEqual(buildings["dar_e_mehr"]["effects"], {"not_pillaged": 1})
+        self.assertEqual(buildings["dar_e_mehr"]["yields"], {"faith": 3, "culture": 3})
+
     def test_wonder_replacements_leave_the_guru_discount(self):
         self.assertEqual(premier("buildings")["mosque"]["effects"],
                          {"religious_unit_spread_charges": 2, "missionaries": 1})
@@ -33,15 +39,34 @@ class LeaguePreachers(unittest.TestCase):
         tables = fidelity.load_cache_database(Path(DATABASE)).tables
         ours = bbg.Ours()
         preachers.apply(tables, ours.file("buildings"), ours.file("wonders"))
-        for name, keys in (("buildings", ["mosque"]), ("wonders", ["meenakshi_temple", "hagia_sophia"])):
+        for name, keys in (("buildings", ["mosque", "pagoda", "dar_e_mehr"]),
+                           ("wonders", ["meenakshi_temple", "hagia_sophia"])):
             overlay = json.loads((bbg.OUT / f"{name}.json").read_text(encoding="utf-8"))
             for key in keys:
                 expected = bbg.overlay_of(ours.shipped[name][key], ours.files[name][key])
                 self.assertEqual(overlay[key]["effects"], expected["effects"])
 
         # Leaving the same argument rows behind without an active link must fail.
+        stale = {"BuildingType": "BUILDING_PAGODA", "ModifierId": "PAGODA_ADJUST_FAVOR"}
+        with patch.dict(tables["BuildingModifiers"], {tuple(stale.values()): stale}):
+            with self.assertRaisesRegex(ValueError, "PAGODA_ADJUST_FAVOR"):
+                preachers.apply(tables, {}, {})
+        with patch.dict(tables["Building_YieldsPerEra"], {("BUILDING_DAR_E_MEHR", "YIELD_FAITH"): {}}):
+            with self.assertRaisesRegex(ValueError, "DAR_E_MEHR"):
+                preachers.apply(tables, {}, {})
         del tables["BuildingModifiers"]["BUILDING_MOSQUE", "BBG_MOSQUE_GRANT_MISSIONARY"]
         with self.assertRaisesRegex(ValueError, "BBG_MOSQUE_GRANT_MISSIONARY"):
+            preachers.apply(tables, {}, {})
+
+    def test_league_stave_church_pays_faith_on_resources(self):
+        self.assertEqual(premier("buildings")["stave_church"]["effects"],
+                         {"coastal_resource_production": 1, "visible_resource_faith": 1})
+
+    @unittest.skipUnless(DATABASE, "requires the private Premier gameplay database")
+    def test_a_woods_bonus_cannot_return_alongside_the_active_stave_church_income(self):
+        tables = fidelity.load_cache_database(Path(DATABASE)).tables
+        tables["ModifierArguments"]["STAVE_CHURCH_FAITHWOODSADJACENCY", "Amount"]["Value"] = "1"
+        with self.assertRaisesRegex(ValueError, "STAVE_CHURCH_FAITHWOODSADJACENCY"):
             preachers.apply(tables, {}, {})
 
     @unittest.skipUnless(DATABASE, "requires the private Premier gameplay database")

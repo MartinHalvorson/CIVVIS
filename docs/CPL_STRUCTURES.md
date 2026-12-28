@@ -71,6 +71,21 @@ per tile of Salar de Uyuni. The [map exclusions](CPL_WONDERS.md) still
 apply. A named adjacency and a generic natural-wonder adjacency have
 separate requirements and appear separately in the district breakdown.
 
+## One improvement of each limited type per city
+
+The [Premier rules](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
+also prohibit combining two limited improvements by founding a city.
+The private Premier database lists City Park, Golf Course, Ice Hockey Rink,
+Nubian Pyramid and Open-Air Museum. This is a limit per type. Different
+types may coexist.
+
+In team practice, the simulator checks the plots a new city would take.
+Pillaged improvements still count. The City Center clears its own plot,
+and nearby plots that stay with another city do not count. If extra land
+could create a duplicate, the check uses the same border selection as
+founding. It applies to settler planning and final orders. It does not
+intercept orders in the Firaxis game.
+
 ## Verify a resolved private game
 
 Keep the gameplay database outside the checkout. The checks open it

@@ -2389,7 +2389,9 @@ impl Session {
                 .filter_map(|(seat, level)| level.map(|level| (seat, level)))
                 .collect(),
             teams: params.teams.clone(),
-            civs: params.civs.clone(),
+            civs: premier::draft(&params)
+                .map(|draft| draft.seats.into())
+                .unwrap_or_else(|| params.civs.clone()),
             leader_pool: params.leader_pool,
             randomize_civs: true,
             tactics: params.tactics,
@@ -4252,6 +4254,9 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
     if !params.cheat_levels.is_empty() {
         settings["difficulty"] = json!(params.difficulty);
         settings["seat_cheat_levels"] = json!(params.cheat_levels);
+    }
+    if let Some(draft) = premier::draft(params) {
+        settings["premier_draft"] = json!(draft);
     }
     duel::report(&mut settings, params.no_duel_pacts, params.duel_trades);
     settings

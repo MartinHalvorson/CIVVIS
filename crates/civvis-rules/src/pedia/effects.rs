@@ -279,6 +279,7 @@ const PLACES: &[(&str, &str)] = &[
         "on each unimproved Coast and Lake tile in this city",
     ),
     ("coastal_resource", "on each sea resource in this city"),
+    ("visible_resource", "on each visible resource in this city"),
     ("coast_resource", "on each sea resource in this city"),
     ("reef", "on each Reef in this city"),
     (

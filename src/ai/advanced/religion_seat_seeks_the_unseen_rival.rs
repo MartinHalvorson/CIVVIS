@@ -93,9 +93,10 @@ impl AdvancedAi {
             && self.religion_seat_charts_the_rivals_active(g, pid)
     }
 
-    /// Living majors `pid` has met and holds no city of on its map
+    /// Living unconverted majors `pid` has met and holds no city of on its map
     /// (`BasicAi::contact_fleet_city_known`).
     pub(super) fn unseen_met_rivals(g: &Game, pid: usize) -> usize {
+        let founded = g.players[pid].religion.as_deref();
         g.players
             .iter()
             .filter(|rival| {
@@ -105,6 +106,9 @@ impl AdvancedAi {
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && !BasicAi::contact_fleet_city_known(g, pid, rival.id)
+                    && !founded.is_some_and(|faith| {
+                        Self::religion_campaign_has_converted_civ(g, rival.id, faith)
+                    })
             })
             .count()
     }
@@ -157,14 +161,14 @@ impl AdvancedAi {
             .or_else(|| g.players[pid].holy_city.and_then(|cid| g.cities.get(&cid)))
             .map(|city| city.pos);
         let seeking = self.rival_seekers.borrow();
-        let mut corps: Vec<(i32, bool, std::cmp::Reverse<i32>, u32)> = g
+        let mut corps: Vec<(bool, bool, std::cmp::Reverse<i32>, u32)> = g
             .units
             .values()
             .filter(|unit| unit.owner == pid && self.may_seek(g, pid, unit.id, religion))
             .map(|unit| {
                 (
-                    0,
                     !seeking.contains_key(&unit.id),
+                    unit.kind == "apostle",
                     std::cmp::Reverse(home.map_or(0, |home| g.wdist(home, unit.pos))),
                     unit.id,
                 )
@@ -246,6 +250,13 @@ impl AdvancedAi {
         if beside {
             if let Some(goal) = self.religion_seat_charting_goal(g, pid, uid, religion, true) {
                 return Some((goal, false));
+            }
+            // When every met rival already has cities on our map and no
+            // unexplored fog remains around the under-charted rival's known
+            // cities, do not send a charged spreader across the whole map into
+            // unrelated ocean or polar fog; let it convert known cities instead.
+            if Self::unseen_met_rivals(g, pid) == 0 {
+                return None;
             }
         }
         Self::seeker_border_lead(g, pid, uid, &threats)

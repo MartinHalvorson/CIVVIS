@@ -35,7 +35,8 @@ local game = set([[Automation CityManager CityCommandResults CityOperationResult
 -- The game's trade screen takes one of our files in, so that file knows the names of the screen (DiplomacyDealView.lua).
 local tradeScreen = set("OnDiplomacyIncomingDeal ProposeWorkingDeal RequestEqualizeWorkingDeal SetLeaderDialog ms_bIsDemand")
 -- Quick Deals' automator is wrapped via ReplaceUIScript only when Quick Deals is enabled, so our wrapper reads its helpers.
-local quickDealsScreen = set("AddAIOfferedItemsToDeal AddHumanOfferedItemsToDeal GetPlayerOfferInDeal HasJobRunning")
+local quickDealsScreen = set([[AddAIOfferedItemsToDeal AddHumanOfferedItemsToDeal GetPlayerGoldInDeal GetPlayerOfferInDeal
+    HasJobRunning UpdatePlayerGoldInDeal]])
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)

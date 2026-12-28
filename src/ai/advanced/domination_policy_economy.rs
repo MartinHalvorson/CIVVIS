@@ -7,6 +7,20 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
+    /// The active Industrial Zone adjacency card for this ruleset (`master_artisans`
+    /// once BBG Civil Engineering replaces `craftsmen`, otherwise `craftsmen`).
+    pub(super) fn domination_iz_adjacency_card(&self, g: &Game, pid: usize) -> &'static str {
+        let master = crate::name!("master_artisans");
+        if g.players[pid].policies.contains(&master)
+            || self.turn_start_policies.contains(&master)
+            || g.policy_available(pid, master)
+        {
+            "master_artisans"
+        } else {
+            "craftsmen"
+        }
+    }
+
     /// When a Domination seat is still building its industry at peace,
     /// don't trade real production for routine Logistics. On the native
     /// Scythia t106 board the deck dropped Craftsmen for Logistics before
@@ -19,7 +33,7 @@ impl AdvancedAi {
         city_ids: &[u32],
         at_major_war: bool,
     ) -> Option<f64> {
-        let card = crate::name!("craftsmen");
+        let card = Name::new(self.domination_iz_adjacency_card(g, pid));
         let held = g.players[pid].policies.contains(&card);
         if at_major_war
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
@@ -124,6 +138,7 @@ impl AdvancedAi {
                     | "grand_opera"
                     | "five_year_plan"
                     | "aesthetics"
+                    | "empirical_method"
                     | "natural_philosophy"
             )
             && !unproductive.contains(card)
@@ -149,11 +164,12 @@ impl AdvancedAi {
         if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
             return BTreeSet::new();
         }
-        const MULTIPLIERS: [&str; 5] = [
+        const MULTIPLIERS: [&str; 6] = [
             "rationalism",
             "grand_opera",
             "five_year_plan",
             "aesthetics",
+            "empirical_method",
             "natural_philosophy",
         ];
         let available: BTreeSet<Name> = g.available_policies(pid).into_iter().collect();

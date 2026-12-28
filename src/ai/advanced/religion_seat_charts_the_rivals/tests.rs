@@ -661,3 +661,26 @@ fn a_charting_spreader_with_no_dry_ground_left_takes_the_sea() {
         None
     );
 }
+
+#[test]
+fn already_converted_under_charted_rival_does_not_divert_charting_or_scouts() {
+    let (mut game, missionary, _) = charted_out();
+    let on = seat(VictoryTarget::Religion, true);
+    assert_eq!(BasicAi::under_charted_majors(&game, 0), 1);
+    assert!(on
+        .religion_seat_charting_goal(&game, 0, missionary, "Buddhism", true)
+        .is_some());
+
+    // Once the host reports that rival 1 already follows our religion, even if
+    // most of its cities remain unseen, charting stops instead of pulling
+    // Apostles away from unconverted rivals.
+    std::sync::Arc::make_mut(&mut game.observed_majority_religion)
+        .insert(1, "Buddhism".to_string());
+    assert_eq!(BasicAi::under_charted_majors(&game, 0), 0);
+    assert_eq!(
+        on.religion_seat_charting_goal(&game, 0, missionary, "Buddhism", true),
+        None
+    );
+    let mut board = game.clone();
+    assert!(!on.religion_seat_scout_charts(&mut board, 0, missionary, "Buddhism", true));
+}

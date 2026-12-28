@@ -57,6 +57,42 @@ fn a_center_only_tile_list_can_still_have_a_specialist_job() {
 }
 
 #[test]
+fn observed_jobs_answer_yield_and_builder_queries_before_a_plan_is_needed() {
+    let (mut game, city, site) = campus_city();
+    let tile = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&p| p != site && p != game.cities[&city].pos)
+        .unwrap();
+    let weights = Some(Yields::default());
+    let probe = game.city_citizen_plan_weighted(city, weights);
+    let weighted = game.city_yields_before_palace(city, weights);
+
+    Arc::make_mut(&mut game.observed_city_worked_tiles).insert(city, vec![tile]);
+    Arc::make_mut(&mut game.observed_city_specialists).insert(city, vec!["campus".to_owned()]);
+    game.board_written();
+    let yields = game.city_yields_before_palace(city, None);
+    let backlog = usize::from(game.has_valid_builder_improvement(0, tile));
+    let strategy = game.citizen_strategy(city);
+    game.keep_rival_yields(true);
+    game.keep_own_yields(true);
+
+    assert_eq!(game.city_yields_before_palace(city, None), yields);
+    assert_eq!(game.city_unimproved_worked_tiles(0, city), backlog);
+    assert_eq!(game.city_citizen_plan_weighted(city, weights), probe);
+    assert_eq!(game.city_yields_before_palace(city, weights), weighted);
+    assert!(game.kept_citizen_plan(city).is_none());
+
+    let plan = game.city_citizen_plan(city);
+    assert_eq!(plan.worked_tiles, [tile]);
+    assert_eq!(plan.specialists, ["campus"]);
+    assert_eq!(plan.strategy, strategy);
+    assert_eq!(game.kept_citizen_plan(city), Some(plan));
+    assert_eq!(game.city_yields_before_palace(city, None), yields);
+}
+
+#[test]
 fn a_settler_banks_only_the_post_population_drop_growth_cost() {
     let (mut game, city) = settler_city();
     let post_settler_growth = game.growth_cost(2);
