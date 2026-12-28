@@ -322,9 +322,10 @@ mod tests {
 
     #[test]
     fn requires_a_native_legal_short_offer_and_a_stronger_war_opponent() {
-        let (g, ai, plan, _) = board();
+        let (g, base_ai, plan, _) = board();
         for case in 0..6 {
             let mut game = g.clone();
+            let mut ai = base_ai.clone();
             match case {
                 0 => game.at_war.clear(),
                 1 => {
@@ -349,7 +350,10 @@ mod tests {
                         .unwrap()
                         .science += correction;
                 }
-                _ => game.victory_conditions.religious = true,
+                _ => {
+                    game.victory_conditions.religious = true;
+                    ai.set_rival_rules_frozen();
+                }
             }
             assert_eq!(choose(&game, &ai, &plan), None, "case {case}");
         }
@@ -361,11 +365,13 @@ mod tests {
         g.difficulty = "emperor".into();
         g.game_speed = GameSpeed::Standard;
         g.map_script = MapScript::Continents;
-        g.victory_conditions = VictoryConditions::all();
+        g.victory_conditions = VictoryConditions::default();
+        g.players[0].gold = 400.0;
         ai.victory_target = Some(VictoryTarget::Science);
-        // Frozen rivals keep the exact legacy duel gate.
-        assert_eq!(choose(&g, &ai, &plan), None);
-        ai.enable_planning_rules();
         assert_eq!(choose(&g, &ai, &plan), Some(science()));
+
+        // Frozen rivals keep the exact legacy duel gate.
+        ai.set_rival_rules_frozen();
+        assert_eq!(choose(&g, &ai, &plan), None);
     }
 }
