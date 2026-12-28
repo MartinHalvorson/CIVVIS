@@ -20,7 +20,13 @@ mod premier;
 
 /// A resolved world, the major starts in lobby order and the starting
 /// locations of the named city-states.
-type PremierLayout = (WorldMap, Vec<Pos>, Vec<(Pos, String)>);
+type RecordedForces = Vec<Vec<(Name, Pos)>>;
+type PremierLayout = (
+    WorldMap,
+    Vec<Pos>,
+    Vec<(Pos, String)>,
+    Option<RecordedForces>,
+);
 
 impl Game {
     /// Match the generated game's construction order. Resolve a recorded
@@ -34,7 +40,7 @@ impl Game {
         if leaders.len() != 8 || leaders.iter().any(|(i, l)| majors[*i] != l.civ) {
             return Err("a drafted leader was replaced".into());
         }
-        let (map, starts, minors) = layout(&rules)?;
+        let (map, starts, minors, armies) = layout(&rules)?;
         let mut rng = Rng::new(options.seed);
         let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
         let mut game = options.empty_board(rules, map, rng);
@@ -42,9 +48,13 @@ impl Game {
         game.forest_at_start = game.forest_tiles();
         game.name_the_leaders(leaders, &majors);
         game.create_majors(&options, &majors);
-        game.deploy_majors(&options, &starts);
-        for (pos, name) in minors {
-            game.deploy_city_state(pos, name);
+        if let Some(troops) = armies {
+            game.recorded_deployment(&starts, minors, &troops)?;
+        } else {
+            game.deploy_majors(&options, &starts);
+            for (pos, name) in minors {
+                game.deploy_city_state(pos, name);
+            }
         }
         Ok(game.finish_opening(&options))
     }
