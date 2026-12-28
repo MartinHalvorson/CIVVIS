@@ -142,8 +142,10 @@ class SelfChecks(unittest.TestCase):
             options = self_checks.shape(seed)
             for option, value in zip(options[::2], options[1::2]):
                 drawn.setdefault(option, set()).update(value.split(","))
-        for option in ["--map", "--start-era", "--ruleset", "--difficulty", "--game-modes", "--victories"]:
+        for option in ["--map", "--start-era", "--ruleset", "--difficulty", "--game-modes", "--victories",
+                       "--poles", "--turn-structure"]:
             self.assertEqual(drawn[option], set(self_checks.offered(option)), option)
+        self.assertEqual(drawn["--cheat-levels"], set("-0123456"))
         self.assertIn("mirror_planet", drawn["--map"])
         self.assertFalse(self_checks.NOT_DRAWN & set().union(*drawn.values()))
         with self.assertRaises(ValueError):

@@ -16,7 +16,7 @@
 //!              [--difficulty ID] [--team-size N] [--leaders civ6|historical|today]
 //!              [--victories science,culture,religious,diplomatic,domination,score]
 //!              [--ruleset civ6|bbg] [--start-position ID] [--world-age ID]
-//!              [--civs LEADER,LEADER]
+//!              [--civs LEADER,LEADER] [--poles ID] [--cheat-levels 5 or 0,5,-,6]
 //!
 //! Each seed draws its own civilizations, map type, shape, start position and
 //! world age, so a batch plays all of them, and each game's line names them.
@@ -92,7 +92,9 @@ use civvis::game::{
     default_speed, Action, Game, GameOptions, LeaderPool, VictoryConditions, WarRecord, GAME_MODES,
 };
 use civvis::rules::Rules;
-use civvis::setup::{self, BaseRuleset, MapScript, MapSize, MapTopology, StartPosition, WorldAge};
+use civvis::setup::{
+    self, BaseRuleset, MapPoles, MapScript, MapSize, MapTopology, StartPosition, WorldAge,
+};
 
 #[path = "audit/offers.rs"]
 mod offers;
@@ -1405,6 +1407,13 @@ fn main() {
     let era = asked(&args, "--start-era", setup::start_era_from_id);
     let ruleset = asked(&args, "--ruleset", BaseRuleset::from_id).unwrap_or_default();
     let start_position = asked(&args, "--start-position", StartPosition::from_id);
+    let poles = asked(&args, "--poles", MapPoles::from_id).unwrap_or_default();
+    // Each seat's own place on the scale of cheating, `-` for the rung of the game.
+    let cheat_levels = asked(&args, "--cheat-levels", |levels| {
+        let nobody = std::collections::BTreeSet::new();
+        let (seats, top) = (players as usize, rules.top_cheat_level());
+        GameOptions::seat_cheat_levels_from_text(levels, seats, &nobody, top).ok()
+    });
     let world_age = asked(&args, "--world-age", WorldAge::from_id);
     let modes: Vec<String> = text(&args, "--game-modes", "")
         .split(',')
@@ -1466,6 +1475,8 @@ fn main() {
         options.map_topology = shape.unwrap_or(SHAPES[draw % SHAPES.len()]);
         // Three of each, and neither the maps nor the shapes come in threes.
         options.start_position = start_position.unwrap_or(StartPosition::ALL[draw % 3]);
+        options.map_poles = poles;
+        options.seat_cheat_levels = cheat_levels.clone().unwrap_or_default();
         options.world_age = world_age.unwrap_or(WorldAge::ALL[draw / 3 % 3]);
         options.base_ruleset = ruleset;
         options.start_era = era.unwrap_or(0);

@@ -67,7 +67,8 @@ BASE_TIMEOUT = 1200
 #: The rule checker's names for the options `shape` draws; it has none for the others.
 CHECKER_OPTIONS = {"--seed": "--start-seed", "--leader-pool": "--leaders"} | {option: option for option in [
     "--players", "--city-states", "--map", "--speed", "--difficulty", "--start-era", "--ruleset", "--world-age",
-    "--start-position", "--shape", "--game-modes", "--victories", "--civs"]}
+    "--start-position", "--shape", "--game-modes", "--victories", "--poles", "--cheat-levels",
+    "--civs"]}
 A_BROKEN_RULE = re.compile(r"^VIOLATION x\d+ +(.*)$", re.MULTILINE)
 #: What plays each kind of game, and what a batch of it is called.
 PLAYERS = {"games": ("gene_screen", "games"), "shapes": ("civvis", "games of every kind"),
@@ -133,6 +134,11 @@ def shape(seed: int) -> list[str]:
             options += [option, ",".join(sorted(draw.sample(some, draw.randint(1, len(some)))))]
     if players >= 4 and draw.random() < 0.2:
         options += ["--teams", ",".join(str(seat % 2) for seat in range(players))]
+    for option, chance in [("--poles", 0.25), ("--turn-structure", 0.2)]:
+        if draw.random() < chance:
+            options += [option, draw.choice(offered(option))]
+    if draw.random() < 0.2:  # every seat's own place on the scale of cheating, or none
+        options += ["--cheat-levels", ",".join(draw.choice("-0123456") for _ in range(players))]
     chosen = dict(zip(options[::2], options[1::2]))
     if (chosen.get("--ruleset"), chosen.get("--leader-pool", "civ6")) == ("cpl_practice", "civ6") \
             and chosen["--map"] != "true_start_earth":  # they have no place on it
