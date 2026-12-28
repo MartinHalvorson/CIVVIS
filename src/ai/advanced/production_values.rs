@@ -2858,7 +2858,7 @@ mod siege_role_and_walls_tests {
         }
         let city_a = g.found_city_for(0, (6, 8), None);
         let city_b = g.found_city_for(0, (12, 8), None);
-        g.found_city_for(1, (20, 8), None);
+        g.found_city_for(1, (18, 8), None);
         g.cities.get_mut(&city_a).unwrap().pop = 7;
         g.cities.get_mut(&city_b).unwrap().pop = 7;
         g.players[0].civics.extend([
