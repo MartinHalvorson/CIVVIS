@@ -20,12 +20,15 @@ class Cities(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.log = Path(folder.name) / "trial.log"
 
-    def verify(self, frames, *, strict=True, change=None):
+    def verify(self, frames, *, strict=True, change=None, totals=None):
         streams = {}
         notes = []
         for index, (seat, major, minor, marks) in enumerate(frames):
             board = dict(kind="state", run=f"embedded-p{seat}", turn=5, frame=index,
                          rivals=[dict(player=4, cities=major)], minors=[dict(player=8, cities=minor)])
+            if totals is not None:
+                group, stats = totals
+                board[group][0]["public_stats"] = stats
             line = json.dumps(board, separators=(",", ":")).encode()
             header = json.dumps(dict(seat=seat, turn=5, frame=index)).encode()
             streams.setdefault(seat, []).append((header + b"\n" + line + b"\n", b""))
@@ -55,6 +58,16 @@ class Cities(unittest.TestCase):
                        [(4, [rival], [], "v")]):
             with self.assertRaises(ValueError):
                 self.verify(frames + update)
+
+    def test_strict_replay_rejects_foreign_totals_even_without_a_visible_city(self):
+        rows = [(1, [], [], "")]
+        for group in ("rivals", "minors"):
+            self.verify(rows, totals=(group, {"wonder_count": 1}))
+            for key in ("suzerain_count", "population", "city_count"):
+                with self.subTest(group=group, key=key):
+                    self.verify(rows, strict=False, totals=(group, {key: 0}))
+                    with self.assertRaisesRegex(ValueError, "foreign totals"):
+                        self.verify(rows, totals=(group, {key: 0}))
 
     def test_refuse_wrong_or_missing_host_receipts(self):
         for change in (lambda rows: rows[1:], lambda rows: rows * 2, lambda rows: rows[::-1],
@@ -92,12 +105,14 @@ end
 local function play(as, send, pressure)
     seat = as
     local c = {id=7,x=1,y=2,faiths={{pressure=pressure}},future=pressure}
-    local group = {player=2, cities=send and {c} or {}}
-    local totals = {city_count=5,population=33,wonder_count=1}
-    tell("state",{turn=3,run="embedded-p"..seat,minors={group},public_stats={population=4},
+    local group = {player=2, suzerain=0, cities=send and {c} or {}}
+    local totals = {city_count=5,population=33,wonder_count=1,suzerain_count=3}
+    tell("state",{turn=3,run="embedded-p"..seat,minors={group},public_stats={population=4,suzerain_count=1},
         rivals={{player=0,cities={},public_stats=totals}}})
     local public = last.rivals[1].public_stats
     assert(not public.city_count and not public.population and public.wonder_count==1)
+    assert(not public.suzerain_count and last.minors[1].suzerain==0)
+    assert(last.public_stats.suzerain_count==1 and totals.suzerain_count==3)
     assert(last.public_stats.population==4 and totals.population==33)
     return last.minors[1].cities[1]
 end
