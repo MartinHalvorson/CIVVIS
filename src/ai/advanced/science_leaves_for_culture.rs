@@ -29,6 +29,10 @@
 //! ([`AdvancedAi::a_race_given_up_goes_to_diplomacy`], 2026-12-27): with three,
 //! 100 of 300 maps won against 52 by Culture; with six, 101 of 352 seats against
 //! 53 of 377. In teams and on a live board nothing changes.
+//!
+//! **With six civilizations and Diplomacy closed it stays** (2026-12-27). A Rock
+//! Band's concert pays less since #11413, and Culture decides fewer games: on the
+//! same 300 maps a seat that stayed won 56 and one that left for Culture 46.
 
 use super::*;
 
@@ -52,6 +56,7 @@ impl AdvancedAi {
             Some(2..) if self.a_race_given_up_goes_to_diplomacy(g, pid) => {
                 Some(VictoryTarget::Diplomacy)
             }
+            Some(5) if !g.victory_conditions.diplomatic => None,
             Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
                 Some(VictoryTarget::Culture)
             }
