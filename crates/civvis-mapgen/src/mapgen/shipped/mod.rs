@@ -299,10 +299,21 @@ pub fn generate(
     scattered_heat: bool,
     rng: &mut Rng,
 ) -> StockWorld {
+    generate_layout(script, grid, age, scattered_heat, false, rng)
+}
+
+pub(super) fn generate_layout(
+    script: StockScript,
+    grid: Grid,
+    age: WorldAge,
+    scattered_heat: bool,
+    east_west: bool,
+    rng: &mut Rng,
+) -> StockWorld {
     let world_age = world_age(script, age);
     let mut plot_table = match script {
         StockScript::Continents => continents_plot_types(grid, world_age, rng),
-        StockScript::Pangaea => pangaea_plot_types(grid, world_age, rng),
+        StockScript::Pangaea => pangaea_plot_types(grid, world_age, east_west, rng),
         StockScript::SmallContinents => small_continents_plot_types(grid, world_age, rng),
         StockScript::IslandPlates => island_plates_plot_types(grid, world_age, rng),
         StockScript::InlandSea => inland_sea_plot_types(grid, world_age, rng),
@@ -496,9 +507,9 @@ fn continents_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable
 /// jungles tend to dominate". It looks for the Pangaea by comparing each
 /// plot's area object with the biggest area's id, which never matches, so
 /// the shift never runs and is not ported; only its one die is thrown.
-fn pangaea_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
+fn pangaea_plot_types(grid: Grid, world_age: i32, east_west: bool, rng: &mut Rng) -> PlotTable {
     let (w, h) = (grid.w, grid.h);
-    let water_percent = 58;
+    let water_percent = if east_west { 51 } else { 58 };
     let mut plot_types = PlotTable::new();
 
     // "Reject the result until the largest landmass occupies 84% or more of
@@ -525,6 +536,18 @@ fn pangaea_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
                     total_land += 1;
                 }
             }
+        }
+        if east_west {
+            super::premier::shape_ultima(
+                grid,
+                &mut land,
+                |x, y| field.height(x, y),
+                water_threshold,
+            );
+            for (index, &is_land) in land.iter().enumerate() {
+                plot_types.set(index as i32, if is_land { PLOT_LAND } else { PLOT_OCEAN });
+            }
+            break;
         }
         let biggest = biggest_land_area(grid, &land);
         if f64::from(biggest) >= f64::from(total_land) * 0.84 || attempt >= 200 {

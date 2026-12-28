@@ -1,7 +1,7 @@
 //! Identify the explicit 4v4 practice setup after the lobby has resolved
 //! every option. A raw turn structure is never a way to opt in.
 use super::*;
-use crate::setup::{PREMIER_EXCLUSIONS, PREMIER_TEAMS};
+use crate::setup::{PREMIER_EXCLUSIONS, PREMIER_MAPS, PREMIER_TEAMS};
 
 #[cfg(test)]
 mod tests;
@@ -14,16 +14,12 @@ fn preset(p: &Params) -> bool {
         && (p.width, p.height, p.num_city_states) == (size.width, size.height, 12)
         && p.map_topology == MapTopology::Flat
         && p.map_poles == MapPoles::Poles
-        && matches!(
-            p.map_script,
-            MapScript::Lakes
-                | MapScript::Pangaea
-                | MapScript::SevenSeas
-                | MapScript::ContinentsIslands
-                | MapScript::Primordial
-                | MapScript::TiltedAxis
-                | MapScript::Highlands
-        )
+        && PREMIER_MAPS.contains(&p.map_script.id())
+        && (p.map_script != MapScript::EastWest
+            || p.civs.iter().enumerate().all(|(seat, choice)| {
+                choice.is_empty()
+                    || GameOptions::east_west_eligible(&Rules::base(p.base_ruleset), seat, choice)
+            }))
         && p.start_era == 0
         && p.future_era == FutureEra::Classic
         && p.leader_pool == LeaderPool::Civ6

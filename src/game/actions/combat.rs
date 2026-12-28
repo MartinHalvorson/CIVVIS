@@ -353,6 +353,11 @@ impl Game {
             + self.gaesatae_unit_bonus(u, opponent.kind)
             + self.matchup_bonus_against_player(u.owner, opponent.owner)
             + self.emergency_strength_against_units(u.owner, opponent.owner);
+        // BBG 7.5.1 removes GREAT_TURKISH_BOMBARD_STRENGTH's district
+        // requirement. District fights already include it on either side.
+        if self.base_ruleset.uses_bbg() {
+            bonus += self.turkish_bombard_strength(u);
+        }
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
         // A War Cart has none of the three tags.
         let mounted = (matches!(
@@ -426,12 +431,17 @@ impl Game {
                 bonus += self.promotion_effect(u, crate::name!("ranged_vs_naval"));
             }
             if attacking {
-                // `BATTLECRY_OPPONENT_REQUIREMENTS` has a third row that the
-                // promotion's text leaves out.
+                // BATTLECRY_OPPONENT_REQUIREMENTS has three stock classes.
+                // BBG adds three more in Base/Units.sql and Base/Beliefs.sql.
                 if matches!(
                     other.promotion_class.as_str(),
                     "melee" | "ranged" | "anti_cavalry"
-                ) {
+                ) || (self.base_ruleset.uses_bbg()
+                    && matches!(
+                        other.promotion_class.as_str(),
+                        "recon" | "warrior_monk" | "nihang"
+                    ))
+                {
                     bonus += self.promotion_effect(u, crate::name!("attack_vs_melee_ranged"));
                 }
                 if matches!(other.promotion_class.as_str(), "ranged" | "siege") {

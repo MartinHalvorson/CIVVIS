@@ -21,7 +21,7 @@ class Suzerainty:
             return invalid()
         turn = int(parts[1])
         name = r"CIVILIZATION_\w+"
-        state = rf"(?:{name}|gone|none|unknown)"
+        state = rf"(?:{name}(?::[0-7])?|gone|none|unknown)"
         if parts[0] == "CPLSHIFT":
             if (len(parts) != 5 or not re.fullmatch(name, parts[2])
                     or not all(re.fullmatch(state, value) for value in parts[3:])):
@@ -127,6 +127,7 @@ def governors(review, capitals):
         if not name or not owner or city in ("NO CITY", ""):
             review.incomplete.add("Governors.csv")
             continue
+        owner = review.court.owner(review, current, turn, event, name, owner, city)
         key = (owner, name)
         if event == "Governor Unassigned":
             if current.get(key) == city:
@@ -153,7 +154,35 @@ def governors(review, capitals):
                                 f"for {owner} on turn {left}")
 
 
-def routes(review):
+def independent_trader(review, minor, opened, ended):
+    """Prove the origin remained an independent minor throughout this route.
+
+    The host snapshots ownership before actions. Require the next snapshot
+    as well and the transfer observer throughout, including same-turn changes.
+    A city name alone would also match a conquered city-state.
+    """
+    transfers = review.transfers
+    if not minor or transfers.invalid or review.suzerainty.invalid:
+        return False
+    if ended not in (opened, opened + 1) or any(
+            opened <= turn <= ended for turn, *_ in transfers.events):
+        return False
+    first = transfers.watch.get(opened)
+    seat = review.holds.get(opened, {}).get(minor, "")
+    if first is None or not seat.isdigit() or not 8 <= int(seat) < 64:
+        return False
+    for turn in range(opened, ended + 2):
+        owners = review.holds.get(turn, {})
+        changes = review.suzerainty.changes.get((turn, minor), ())
+        if (transfers.watch.get(turn) != first or owners.get(minor) != seat
+                or any(state in ("unknown", "gone") for pair in changes for state in pair)
+                or list(owners.values()).count(seat) != 1
+                or review.suzerainty.turns.get(turn, {}).get(minor) in (None, "unknown", "gone")):
+            return False
+    return True
+
+
+def routes(review, capitals=None):
     """The route log identifies the two endpoints and the stated reason for ending."""
     starts = defaultdict(deque)
     previous = -1
@@ -175,6 +204,13 @@ def routes(review):
         if event in ("Route Ended (Plundered)", "Route Ended (City Destroyed)", "Route Ended (Expired)"):
             continue
         if event in ("Route Ended (War Declared)", "Route Ended (Canceled)") and turn > opened + 1:
+            continue
+        # A city-state's trader can be sent home when a player attacks it.
+        # The restriction on sending a trader then resetting it applies to
+        # the sender. Keep every player-origin and uncertain case for review.
+        if (event == "Route Ended (War Declared)" and capitals
+                and independent_trader(review, capitals.get(origin), opened, turn)):
+            review.counts["independent_trader_wars"] += 1
             continue
         review.flags.append(f"turn {turn} check trader reset for {origin} to {destination} "
                             f"started on turn {opened} ({event})")

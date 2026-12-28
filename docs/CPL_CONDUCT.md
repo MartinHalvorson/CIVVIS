@@ -54,7 +54,14 @@ same conquest. The reviewer counts signals separately from captures and
 uses the identity log to distinguish captures and other transfers.
 
 `Governors.csv` shows assignments. A governor can go straight to a new
-city without a separate departure row. Amani's five-turn restriction
+city without a separate departure row. Two leaders can play the same
+civilization. The host pairs each assignment with a player number, includes
+that number in suzerainty changes and records Amani's city, establishment
+and influence at each turn boundary. The reviewer checks those players
+against the draft. Missing callbacks, unmatched records and older games
+with ambiguous Amani or Victor assignments need review.
+
+Amani's five-turn restriction
 depends on the player losing suzerainty as a consequence of a voluntary
 move. The observer records within-turn changes from governor and influence
 events as well as turn-start readings. A loss or insufficient evidence
@@ -63,8 +70,12 @@ loss. The governor log alone cannot establish a second city shot.
 
 `Game_TradeManager.csv` records endpoints and why a route ended. The
 reviewer checks the elapsed turns for each matching pair of endpoints.
-A flag can also be caused by the other side declaring war. The reviewer
-does not decide which player caused a reset.
+An independent city-state can also send a trader. A war that ends its
+route counts separately under `independent_trader_wars` when the origin
+keeps the same minor owner through the next turn and the transfer log
+and suzerainty snapshots agree. A conquered city, a missing observation,
+a transfer in that interval or a player sending a trader to a city-state
+still needs review. The records alone cannot establish intent.
 
 ## Turn saves
 
@@ -110,3 +121,36 @@ without fresh water. Both Mayab leaders ignore water for housing, so the
 practice check uses their four starting housing including the Palace and
 the BBG capital modifier. These thresholds are the lab’s interpretation
 of full housing, subject to a league ruling.
+
+## Combat stacks on a recorded decision board
+
+The [Premier League rules on unit stacking](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
+require a player in active combat to separate units of the same category
+at the beginning of the turn. Making room cannot include attacking. Check
+the exceptions for responding to an attack, and the deletion or relobby
+procedure when units cannot separate.
+
+To find turns to inspect in a private practice recording, use one native
+seat's events, or the exchanges saved by a verified Workshop trial with
+`--save-benchmark`. Use `--no-wrap-x` on a map without east-west wrapping.
+
+```sh
+python3 -m tools.civ6_control.cpl_stacks --events run/events.jsonl.gz --wrap-x
+python3 -m tools.civ6_control.cpl_stacks --trial private/game.jsonl.gz --wrap-x
+```
+
+Each seat contributes one opening per observed turn, regardless of replans.
+`threatened` counts openings when an enemy land or naval unit is in sight
+within three hexes of an owned City Center, completed Encampment or Harbor,
+including their replacements. The reviewer checks that same radius around
+each threatened site for groups of land, naval, support or religious units.
+`on_site` distinguishes units at the facility itself. Units without a
+recognized class can escape detection. Check `unclassified_own_combat`
+for unmatched combat units. No other seat's observations fill gaps in sight.
+
+`still_together` reports whether two or more of the original units still
+share the original tile on the last later board of that turn. A null value
+means there was no second look. A unit might have died or left sight. Check
+the turn save and action order before drawing conclusions. The first board
+can come after a player has acted, and neither board can establish intent,
+which opponent moved first or whether a stack persisted to the end.

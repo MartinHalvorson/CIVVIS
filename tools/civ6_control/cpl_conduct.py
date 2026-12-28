@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import cpl_events, cpl_records
+from . import cpl_events, cpl_governors, cpl_records
 
 # Resolved Gathering Storm GameplayDB.EmergencyAlliances. The same log
 # also contains scored competitions that are allowed in the Premier League.
@@ -80,6 +80,7 @@ class Review:
         self.holds = {}
         self.transfers = cpl_events.Transfers()
         self.suzerainty = cpl_events.Suzerainty()
+        self.court = cpl_governors.Court()
 
     def rows(self, filename, columns):
         file = self.path / filename
@@ -171,6 +172,9 @@ class Review:
         funds = set()
         with path.open(encoding="utf-8-sig", errors="replace") as source:
             for line in source:
+                if line.startswith(("CPLCOURT ", "CPLGOV ")):
+                    self.court.read(line.split(), self)
+                    continue
                 if line.startswith(("CPLLEAD ", "CPLSHIFT ")):
                     self.suzerainty.read(line.split(), self)
                     continue
@@ -211,7 +215,7 @@ class Review:
             raise ValueError("invalid turn count")
         expected = set(range(2, last + 1))
         leads = self.suzerainty.turns
-        if self.transfers.watch or leads:
+        if self.transfers.watch or leads or self.court.enabled:
             if set(leads) != expected or any(set(row) != set(capitals.values()) for row in leads.values()):
                 self.incomplete.add("suzerainty coverage")
             self.counts["suzerainty_snapshots"] = len(leads)
@@ -232,8 +236,11 @@ class Review:
                 capitals["LOC_CITY_NAME_" + name] = "CIVILIZATION_" + match[1]
         self.witnesses(last, capitals)
         self.transfers.check(self, last)
+        self.court.check(self, last, observed)
         cpl_events.governors(self, capitals)
-        cpl_events.routes(self)
+        if any(self.court.moves.values()):
+            self.incomplete.add("unmatched governor assignment")
+        cpl_events.routes(self, capitals)
         if len(capitals) != 12:
             self.incomplete.add("city-state roster")
             return

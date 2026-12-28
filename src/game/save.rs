@@ -192,6 +192,8 @@ pub(super) struct GameSer {
     observed_incoming_route_deltas: BTreeMap<u32, (i64, i64)>,
     #[serde(default)]
     observed_route_options: Vec<((u32, u32), crate::rules::Yields)>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    observed_empty_route_menus: BTreeSet<u32>,
     #[serde(default)]
     observed_appeal: Vec<(Pos, i32)>,
     #[serde(default)]
@@ -548,6 +550,7 @@ impl From<GameSer> for Game {
                 observed_route_yields: Arc::new(s.observed_route_yields.into_iter().collect()),
                 observed_incoming_route_deltas: Arc::new(s.observed_incoming_route_deltas),
                 observed_route_options: Arc::new(s.observed_route_options.into_iter().collect()),
+                observed_empty_route_menus: Arc::new(s.observed_empty_route_menus),
                 observed_appeal: Arc::new(s.observed_appeal.into_iter().collect()),
                 observed_fresh_water: Arc::new(s.observed_fresh_water.into_iter().collect()),
                 observed_tourism_per_turn: Arc::new(
@@ -833,6 +836,7 @@ impl From<Game> for GameSer {
             observed_incoming_route_deltas: Arc::unwrap_or_clone(
                 host.observed_incoming_route_deltas,
             ),
+            observed_empty_route_menus: Arc::unwrap_or_clone(host.observed_empty_route_menus),
             observed_route_options: Arc::unwrap_or_clone(host.observed_route_options)
                 .into_iter()
                 .collect(),

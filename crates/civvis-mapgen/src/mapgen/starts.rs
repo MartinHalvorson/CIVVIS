@@ -1663,7 +1663,16 @@ pub(super) fn place_starts_and_finish(
     };
     // `majorStartPlots`: the starts in the order their regions were cut.
     let mut region_order: Vec<Pos> = Vec::new();
-    let mut spawns = if let Some(starts) = scenario_seats {
+    let team_starts = options
+        .first_team_west
+        .filter(|_| num_major_spawns == 8)
+        .and_then(|west| {
+            super::premier::east_west(rules, &wm, &major_clear, &major_standing, west)
+        });
+    let mut spawns = if let Some(starts) = team_starts {
+        region_order.clone_from(&starts);
+        starts
+    } else if let Some(starts) = scenario_seats {
         starts
     } else if let Some(mut starts) = lobe_ends.or(planet_ends).or(arena_ends) {
         // Seat order should not correlate with the order the ends are listed.
