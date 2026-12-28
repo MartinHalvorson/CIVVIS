@@ -17087,7 +17087,9 @@ end;
 -- An ask that never reached the rival must not start its retry wait. The
 -- peace and alliance arms note the marker they replaced
 -- (`CivvisK.askMarkerBefore`); this puts it back, so the next turn's order
--- asks again and a first ask of a war is still the first.
+-- asks again and a first ask of a war is still the first. A trade's markers
+-- are kept on its pending offer (`asked_before`, `luxury_before`; `false` stands
+-- for "never asked"), which goes with it: nobody will answer it.
 CivvisTrade.noteAskMarker = function(kind, subject, was)
 	CivvisK.askMarkerBefore = CivvisK.askMarkerBefore or {};
 	local before = CivvisK.askMarkerBefore[kind];
@@ -17099,6 +17101,15 @@ CivvisTrade.noteAskMarker = function(kind, subject, was)
 	if was == nil then before[subject] = false; else before[subject] = was; end
 end;
 CivvisTrade.restoreAskMarker = function(kind, subject)
+	local offer = CivvisTrade.pending[subject];
+	if ("sell" == kind or "buy" == kind) and offer ~= nil and offer.asked_before ~= nil then
+		CivvisTrade.pending[subject] = nil;
+		CivvisTrade.asked[subject] = offer.asked_before or nil;
+		if offer.luxury_before ~= nil then
+			CivvisTrade.asked["luxury:" .. tostring(subject)] = offer.luxury_before or nil;
+		end
+		return true;
+	end
 	if "buy" == kind then
 		-- A cash bid that never went out (`DealAskOnTick`, see
 		-- `CivvisTrade.proposes`) is owed no verdict: its pending offer goes
@@ -17764,8 +17775,8 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			return;
 		end
 		if CivvisTrade.cashBidLapsed(pid, other) then return; end
-		-- ★★★ A PEACE OR ALLIANCE SESSION THAT OPENS AFTER THE END TURN IS
-		-- CLOSED, NOT ASKED. A session still queued when its opening hold
+		-- ★★★ A SESSION THAT OPENS AFTER THE END TURN IS CLOSED, NOT ASKED,
+		-- whatever it was to ask. A session still queued when its opening hold
 		-- runs out (`CivvisTrade.holdsEndTurn`, `opening_unasked`) opens the
 		-- moment the end turn goes through, and until now its question went
 		-- out anyway. Live, 105 games of 2026-11-12..13 (3,201 sessions): 33 of
@@ -17783,10 +17794,12 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		-- :624-627). So no question is put; the session is closed on the
 		-- rival's opening acknowledgement, when nothing of its is in flight,
 		-- and the ask's retry marker goes back to what it was so the next
-		-- turn asks first in the queue. Trade asks keep their late question:
-		-- none of 161 hung.
-		if session.end_turn_hold_expired
-				and trade.agreementAsk(session) then
+		-- turn asks first in the queue. Trade asks kept their late question
+		-- until 2026-12-28, because none of 161 had hung. On a computer whose
+		-- sessions take 4 to 58 s to open, late trade asks hung 3 rival turns
+		-- in 90 (one of them accepted), and none in the 223 turns after they
+		-- were closed as well (issue #9425).
+		if session.end_turn_hold_expired then
 			session.sent = true;
 			session.unasked = { turn = turn };
 			CivvisTrade.restoreAskMarker(session.kind, other);
@@ -23474,6 +23487,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			trade.pending[subject] = {
 				asked_verb = row.verb,
 				turn = turn, floor = floor, gave = gave, verb = table.concat(text, ","), passage_turns = turns,
+				asked_before = trade.asked[subject] or false,
 			};
 			-- A quarantined rival is sent nothing (`CivvisTrade.ask`).
 			local sent = CivvisTrade.ask(pid, subject, "EQUALIZE", "sell", turn);
@@ -23840,6 +23854,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				gave = type(barter) == "table" and barter or nil,
 				gold_cap = goldCap, gpt_cap = gptCap, luxury_turns = namedLuxury and 30 or nil,
 				cash_bid_requested = cashBid ~= nil, cash_offer_bid = cashBid, cash_reserve = cashReserve,
+				asked_before = trade.asked[subject] or false,
+				luxury_before = luxury and (trade.asked["luxury:" .. tostring(subject)] or false) or nil,
 			};
 			local sent = CivvisTrade.ask(pid, subject, cashBid ~= nil and "PROPOSED" or "EQUALIZE", "buy", turn);
 			if sent == "quarantined" then
@@ -38761,8 +38777,7 @@ end;
 -- through, and 40 (0.7%) in between, ten of those at the 8 s bound itself.
 -- The hold ran out 448 times (`opening_unasked`), 2,562 s in all; bounded at
 -- 3 s those same holds are 556 s. A session that opens after the release is
--- what it already was at 8 s: a peace or alliance ask is closed and asked
--- again next turn (see "CLOSED, NOT ASKED"), a trade ask is put late.
+-- closed and asked again next turn (see "CLOSED, NOT ASKED").
 CivvisTrade.OPENING_HOLD_SECONDS = 3;
 CivvisTrade.holdSeconds = function(opening)
 	local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;

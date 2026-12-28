@@ -1469,16 +1469,46 @@ do
 	check("…holds no turn", trade.turnHold, nil)
 	check("…and leaves no session", trade.sessions[33], nil)
 
-	-- A trade ask keeps its late question: none of 161 hung.
-	TURN = 613
-	local lateTrade = fixture()
-	trade.ask(7, 34, "EQUALIZE", "trade", TURN)
-	activeClock = activeClock + 8.1
-	check("a queued trade opening stops holding", trade.holdsEndTurn(TURN), false)
-	onStatement(7, 34, { StatementType = "MAKE_DEAL", SessionID = 1407 })
-	check("a late trade session still puts its question",
-		lateTrade.sends[1] and lateTrade.sends[1][1], "equalize")
-	trade.close(7, 34, "test_late_trade")
+	-- A trade ask is closed too. On a computer whose sessions open slowly
+	-- late trade asks hung 3 rival turns in 90, and none in 223 once closed
+	-- (issue #9425). Its retry wait and its pending offer go with it.
+	for at, order in ipairs({
+		{ kind = "sell", subject = "34", verb = "RESOURCE_DYES=1", x = 60 },
+		{ kind = "buy", subject = "34", verb = "OPEN_BORDERS", x = 90 },
+	}) do
+		local name = "a late " .. order.kind
+		TURN = 613 + 10 * at
+		trade.asked[34], trade.pending[34] = 590, nil
+		local lateTrade, lateTrader = fixture()
+		check(name .. " is ordered", applyOrder(lateTrader, 7, order, TURN), true)
+		check(name .. " starts its retry wait", trade.asked[34], TURN)
+		activeClock = activeClock + 8.1
+		check(name .. " opening stops holding", trade.holdsEndTurn(TURN), false)
+		local session = 1500 + at
+		onStatement(7, 34, { StatementType = "MAKE_DEAL", SessionID = session })
+		check(name .. " puts no question", #lateTrade.sends, 0)
+		check(name .. " says why", eventField(lastEvent("deal_session"), "why"), "opened_after_end_turn")
+		check(name .. " leaves no pending offer", trade.pending[34], nil)
+		check(name .. " gives its retry wait back", trade.asked[34], 590)
+		onStatement(34, 7, { StatementType = "MAKE_DEAL", SessionID = session,
+			StatementSubType = "NONE", ResponseType = DiplomacyResponseTypes.ACKNOWLEDGE })
+		check(name .. " closes on the acknowledgement", sessions.closed[#sessions.closed], session)
+		check(name .. " leaves no session", trade.sessions[34], nil)
+		check(name .. " holds no turn", trade.turnHold, nil)
+		TURN = TURN + 1
+		check(name .. " is asked again the next turn", applyOrder(lateTrader, 7, order, TURN), true)
+		onStatement(7, 34, { StatementType = "MAKE_DEAL", SessionID = session + 50 })
+		check(name .. " asked in time puts its question",
+			lateTrade.sends[1] and lateTrade.sends[1][1], "equalize")
+		trade.close(7, 34, "test_late_trade")
+	end
+	-- A luxury ask waits for the last luxury ask, so that marker goes back as well.
+	trade.asked[34], trade.asked["luxury:34"] = 640, 640
+	trade.pending[34] = { asked_before = 600, luxury_before = false, direction = "buy" }
+	check("a luxury ask gives back", trade.restoreAskMarker("buy", 34), true)
+	check("…the rival's marker", trade.asked[34], 600)
+	check("…and the luxury's, which was never asked", trade.asked["luxury:34"], nil)
+	trade.asked[34] = nil
 
 	-- ── The counter after a refusal is waited for three seconds ──
 	-- 406 counters came inside 0.62 s and 25 more inside 0.7 s; the one that
