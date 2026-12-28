@@ -6,6 +6,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod league_tests;
+
 /// A unit that no city trains: Faith buys it, one at a time.
 #[derive(Clone, Copy)]
 enum FaithOnly {
@@ -238,6 +241,19 @@ impl Shop<'_, '_> {
         *self.encampment_discount.get_or_init(|| {
             if !buyer.is_suzerain_of(&buyer.ngazargamu, "Ngazargamu") {
                 return 0.0;
+            }
+            if game.base_ruleset.uses_bbg() {
+                // The first tier is a single TEST_ANY over the Barracks,
+                // Stable and both replacements, even after capture.
+                let has = |family: Name| game.city_has_active_building_family(self.city, family);
+                let lines = u8::from(has(crate::name!("barracks")) || has(crate::name!("stable")))
+                    + u8::from(has(crate::name!("armory")))
+                    + u8::from(has(crate::name!("military_academy")));
+                return game
+                    .rules
+                    .abilities
+                    .minor_civ_ngazargamu_armory_purchase_bonus
+                    * f64::from(lines);
             }
             let in_an_encampment = |building: &Name| {
                 game.rules.buildings[*building]
