@@ -80,10 +80,17 @@ class RoomToPlay(unittest.TestCase):
         self.assertIn("html.dbg-folded #humanfooter { display: none !important; }", DEBUGGER)
 
     def test_the_gold_leads_and_no_yield_is_cut_short(self):
-        phone = PAGE[PAGE.index("  /* A phone. The map is the game"):]
-        phone = phone[:phone.index("\n  }\n")]
-        self.assertIn("body.civ6-frame .civtop-gold { order: -1; }", phone)
-        self.assertRegex(phone, r"\.civtop-left \{ flex: 1; flex-wrap: wrap;[^}]* height: 23px;")
+        """On a phone and on a tablet alike."""
+        self.assertRegex(PAGE, r"@container map-stage \(max-width: 760px\) \{\n    body\.civ6-frame \.civtop-gold \{ order: -1; \}")
+        narrow = PAGE[PAGE.index("  @media (max-width: 1180px) {\n    body.civ6-frame .civtop-resources"):]
+        self.assertRegex(narrow[:900], r"\.civtop-left \{ flex: 1; flex-wrap: wrap;[^}]* height: 23px;")
+
+    def test_a_phone_on_its_side_has_room_for_a_screen(self):
+        short = PAGE[PAGE.index("  @media (max-height: 480px) {"):]
+        short = short[:short.index("\n  }\n")]
+        self.assertRegex(short, r"\.empire-tabs \{[^}]*flex-wrap: nowrap; overflow-x: auto;")
+        self.assertIn("body.civ6-frame.city-open #actionpanel { visibility: hidden; }", short)
+        self.assertIn(".city-build { bottom: var(--panel-edge); }", short)
 
     def test_an_offer_out_of_reach_does_not_hold_the_turn(self):
         blockers = cut(APP, "function turnBlockers() {", '"Answer proposal"')
