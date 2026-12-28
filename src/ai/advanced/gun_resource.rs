@@ -27,7 +27,6 @@
 
 use super::siege_production::{matched_guns, BREAKER_MATCH_DEFAULT_TURNS, BREAKER_MATCH_MIN_HIT};
 use super::*;
-use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 
 /// A shortfall that our own income makes up for one gun within this many
@@ -424,7 +423,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let hit = expected_damage(spec.ranged_attack_strength(), defense);
+            let hit = g.expected_city_damage(spec.ranged_attack_strength(), defense);
             let guns = if self.breakers_match_the_walls {
                 matched_guns(hit, walls, health, target_turns).map(|(guns, _, _)| guns)
             } else {
@@ -503,7 +502,7 @@ impl AdvancedAi {
                 "Siege of {}: the {} waits on {}", city.name, want.unit, want.resource_id;
                 "{} {} for {} gun(s) that hit {:.1} a shot against {:.0}, where our best gun now hits {:.1}{}",
                 want.amount, want.resource_id, want.guns, want.hit, defense,
-                expected_damage(best_now, defense),
+                g.expected_city_damage(best_now, defense),
                 if want.renewal { "; the fielded guns' fuel runs low" } else { "" };
                 city.pos);
         }

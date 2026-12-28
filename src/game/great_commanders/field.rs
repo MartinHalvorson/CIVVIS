@@ -258,18 +258,28 @@ impl Game {
         self.units.get(&uid).is_some_and(|unit| {
             unit.owner == pid
                 && unit.moves_left > 0.0
-                && self
-                    .commander_person(uid)
-                    .is_some_and(|id| match Deed::of(id) {
-                        Some(deed) => self.comandante_retires_at(pid, deed, unit.pos),
-                        None => self.retires_at(pid, &self.rules.great_people[id], unit.pos),
-                    })
+                && (if unit.kind == "great_diplomat" {
+                    self.diplomatic_marriage_target(pid, unit.pos).is_some()
+                } else {
+                    self.commander_person(uid)
+                        .is_some_and(|id| match Deed::of(id) {
+                            Some(deed) => self.comandante_retires_at(pid, deed, unit.pos),
+                            None => self.retires_at(pid, &self.rules.great_people[id], unit.pos),
+                        })
+                })
         })
     }
 
     /// Every tile `pid` knows of where `uid` could retire. For a deed that can be
     /// done anywhere, those of `pid`'s own land and army.
     pub(crate) fn commander_places(&self, pid: usize, uid: u32) -> Vec<Pos> {
+        if self
+            .units
+            .get(&uid)
+            .is_some_and(|u| u.owner == pid && u.kind == "great_diplomat")
+        {
+            return self.diplomatic_marriage_places(pid);
+        }
         let Some(id) = self.commander_person(uid) else {
             return Vec::new();
         };
@@ -394,6 +404,9 @@ impl Game {
         uid: u32,
     ) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
+        if unit.kind == "great_diplomat" {
+            return self.diplomatic_marriage(pid, uid);
+        }
         let id = self
             .commander_person(uid)
             .ok_or_else(|| "only a Great General or a Great Admiral retires".to_string())?;

@@ -1097,6 +1097,7 @@ struct MovementNames {
     war_cart: Name,
     maryannu_chariot_archer: Name,
     viking_longship: Name,
+    malon_raider: Name,
     voi_chien: Name,
     berserker: Name,
     settler: Name,
@@ -1139,6 +1140,7 @@ fn movement_names() -> &'static MovementNames {
         war_cart: Name::new("war_cart"),
         maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
         viking_longship: Name::new("viking_longship"),
+        malon_raider: Name::new("malon_raider"),
         voi_chien: Name::new("voi_chien"),
         berserker: Name::new("berserker"),
         settler: Name::new("settler"),
@@ -1234,6 +1236,8 @@ struct AllowanceConditions {
 /// Ground that speeds up one civilization's units, or one kind of unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FavoredGround {
+    /// Theodoric's five eligible land classes near an active Hlaiw.
+    Hlaiw,
     /// Kiviuq grants Recon one extra point when starting on tundra or snow.
     Boreal,
     /// `ABILITY_TRIEU_FEATURES`: Vietnam's land units in Woods, Rainforest and
@@ -1246,6 +1250,8 @@ enum FavoredGround {
     Longship,
     /// `BERSERKER_FASTER_ENEMY_TERRITORY`: 2 on an enemy's land.
     Berserker,
+    /// `BBG_MALON_MOV_FLAT_TERRAIN`: one extra point off Hills.
+    MalonRaider,
 }
 
 impl Game {
@@ -2316,6 +2322,10 @@ impl Game {
             Some(FavoredGround::Longship)
         } else if u.kind == names.berserker {
             Some(FavoredGround::Berserker)
+        } else if u.kind == names.malon_raider && self.base_ruleset.uses_bbg() {
+            Some(FavoredGround::MalonRaider)
+        } else if self.hlaiw_unit(u) {
+            Some(FavoredGround::Hlaiw)
         } else {
             None
         }
@@ -2325,6 +2335,7 @@ impl Game {
         let names = movement_names();
         let landowner = || tile.owner_city.and_then(|city| self.cities.owner_of(city));
         match ground {
+            FavoredGround::Hlaiw => u8::from(self.near_hlaiw(owner, tile.pos)),
             FavoredGround::Boreal => u8::from(Self::boreal_tile(tile)),
             FavoredGround::Trieu { abroad } => {
                 let wooded = tile.feature.is_some_and(|feature| {
@@ -2344,6 +2355,8 @@ impl Game {
                     .is_some_and(|landlord| landlord != owner && self.is_at_war(owner, landlord));
                 2 * u8::from(enemy)
             }
+            // BBG_PLOT_IS_FLAT inverts REQUIREMENT_PLOT_IS_HILLS. Woods count.
+            FavoredGround::MalonRaider => u8::from(!tile.hills),
         }
     }
 
@@ -2428,6 +2441,9 @@ impl Game {
             let naval = self.naval_move_terms(u);
             if embarked {
                 moves += naval.embarked_movement_tree + naval.embarked_government;
+                if self.base_ruleset == BaseRuleset::CplPractice && self.jahazi_escort(u) {
+                    moves += 1.0;
+                }
                 if naval.embarks_faster {
                     moves += 2.0;
                 }

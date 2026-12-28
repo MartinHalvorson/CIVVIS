@@ -40,7 +40,7 @@
     "note": "Pearl of the Danube: +50% Production toward districts across a River from the City Center, and toward the buildings in them.\nRaven King: Levied units have +1 Movement and cost 75% less to upgrade. A levy brings an Envoy at that city-state."
   },
   "Japan": {
-    "note": "Meiji Restoration: A district has +1 adjacency for each district beside it, twice the usual.\nDivine Wind: +100% Production toward Encampments, Holy Sites and Theater Squares. +3 Combat Strength in fights on the coast and in shallow water. Hurricanes do not hurt Japan's units, and hurt its enemies' units on its land twice as much."
+    "note": "Meiji Restoration: Each adjacent district gives +1 adjacency. Under Tokugawa, Commercial Hubs and Harbors get +1 for every two instead. Rivers give no Gold to Japan's Commercial Hubs. Tokugawa's domestic Trade Routes gain +0.5 Science and +0.5 Culture per specialty district at the destination, rising to +1 Science at Education and +1 Culture at Humanism.\nDivine Wind: +100% Production toward Encampments, Holy Sites and Theater Squares. +3 Combat Strength in fights on the coast and in shallow water. Hurricanes do not hurt Japan's units, and hurt its enemies' units on its land twice as much."
   },
   "Khmer": {
     "note": "Grand Barays: An Aqueduct gives its city +1 Amenity. A Farm pays +2 Food beside an Aqueduct and +1 Faith beside a Holy Site.\nMonasteries of the King: A Holy Site also pays its Faith adjacency as Food, and claims the land around it, other players' too. On a River it has +2 adjacency and gives +2 Housing."
@@ -52,7 +52,7 @@
     "note": "Hellenistic Fusion: Conquering another player's city brings a Eureka for its Encampment and one for its Campus, and an Inspiration for its Holy Site and one for its Theater Square.\nTo World's End: No war weariness. Every military unit heals completely when Macedon takes a city with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength."
   },
   "Mapuche": {
-    "note": "Toqui: A city with a Governor makes 5% more Production and Culture, and its units earn 10% more experience: three times as much if somebody else founded the city. Every city within 9 tiles of one has +4 Loyalty a turn toward the Mapuche.\nSwift Hawk: +3 Combat Strength against civilizations in a Golden or Heroic Age. Killing a unit inside an enemy city's borders takes 20 Loyalty from the city, or 40 if its owner is in such an age."
+    "note": "Toqui: A city with a Governor makes 5% more Production and Culture, and its units earn 10% more experience: three times as much if somebody else founded the city. Every city within 9 tiles of one has +4 Loyalty a turn toward the Mapuche.\nSwift Hawk: +3 Combat Strength against civilizations in a Golden or Heroic Age. Killing a unit inside an enemy city's borders takes 15 Loyalty from the city, or 30 if its owner is in such an age. A city with an active Encampment gets +1 Appeal."
   },
   "Maya": {
     "note": "Mayab: Fresh water and the coast give no Housing. Each Farm gives +1 more Housing, +1 Gold, and +1 Production for each Observatory beside it. A city has +1 Amenity for each Luxury beside its City Center.\nIx Mutal Ajaw: Cities within 6 tiles of the Capital make 5% more of every yield; cities farther away make 10% less. Units within 6 tiles of the Capital have +3 Combat Strength."

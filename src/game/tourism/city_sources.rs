@@ -400,10 +400,10 @@ impl<'a> Attractions<'a> {
             .then_some(1.0 + self.tables.golden_gate_pct / 100.0);
         for &plot in &city.owned_tiles {
             let tile = &self.game.map.tiles[&plot];
-            let row = tile
-                .improvement
-                .and_then(|improvement| self.tables.improvement_row(improvement));
-            let Some(row) = row else {
+            let Some(improvement) = tile.improvement else {
+                continue;
+            };
+            let Some(row) = self.tables.improvement_row(improvement) else {
                 continue;
             };
             // Pillaged, it has no yields left to pay from. Its Appeal it has still, and a Seaside
@@ -425,7 +425,7 @@ impl<'a> Attractions<'a> {
                 continue;
             }
             if self.per_renewable_power != 0.0 && (row.power != 0.0 || row.is_renewable_gen) {
-                let mut power = row.power;
+                let mut power = self.game.improvement_power(self.pid, improvement);
                 if row.is_renewable_gen {
                     power += self.governor_power(city);
                 }

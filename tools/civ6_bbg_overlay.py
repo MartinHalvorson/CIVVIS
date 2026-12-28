@@ -47,6 +47,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_governors as governors  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
@@ -67,7 +68,6 @@ OPTIONAL_CRITERIA = frozenset(
 
 # A change CIVVIS has no field for, by table, entry and field (None is any).
 UNKNOWN_BOOST = "the engine has no such trigger"
-NO_NEIGHBOUR = "a district does not count this neighbour"
 DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
 NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
     # The Standard Rules generator also uses these exclusions. Its separate
@@ -410,6 +410,14 @@ NOTES = {
         ("brings 2 Envoys", "brings an Envoy"),
     ],
     "civs/Japan": [
+        (
+            "A district has +1 adjacency for each district beside it, twice the usual.",
+            "Each adjacent district gives +1 adjacency. Under Tokugawa, Commercial Hubs and "
+            "Harbors get +1 for every two instead. Rivers give no Gold to Japan's Commercial "
+            "Hubs. Tokugawa's domestic Trade Routes gain +0.5 Science and +0.5 Culture per "
+            "specialty district at the destination, rising to +1 Science at Education and "
+            "+1 Culture at Humanism.",
+        ),
         ("+5 Combat Strength", "+3 Combat Strength"),
     ],
     "civs/Khmer": [
@@ -438,6 +446,11 @@ NOTES = {
         (
             "+10 Combat Strength against Free Cities and civilizations",
             "+3 Combat Strength against civilizations",
+        ),
+        (
+            "takes 20 Loyalty from the city, or 40 if its owner is in such an age.",
+            "takes 15 Loyalty from the city, or 30 if its owner is in such an age. "
+            "A city with an active Encampment gets +1 Appeal.",
         ),
     ],
     "civs/Maya": [
@@ -875,7 +888,8 @@ class Ours:
     def _adjacency(self, name: str, field: str, value) -> bool:
         entry = self.file("districts")[name]
         source, _, yield_name = field.rpartition("_")
-        if source not in ADJACENCY_KINDS and source not in self.file("districts"):
+        if (source not in ADJACENCY_KINDS and source not in self.file("districts")
+                and not self.file("features").get(source, {}).get("natural_wonder")):
             return False
         sources = entry.setdefault("adjacency", {})
         kept = {**sources.get(source, {}), yield_name: value or 0}
@@ -1006,22 +1020,13 @@ FILES = {
     "Promotions": "promotions",
 }
 
-# What a district can be next to, besides another district
+# What a district can be next to, besides another district or named Natural Wonder
 # (``Kinds::of_key``).
 ADJACENCY_KINDS = frozenset(
     """self river mountain forest rainforest natural_wonder reef
     great_barrier_reef geothermal_fissure pamukkale district city_center wonder
     coast_resource strategic_resource luxury_resource resource mine quarry
-    lumber_mill plantation farm""".split()
-)
-
-
-# Neighbours the mod's rules name and the engine has no count for: the Nubian
-# Pyramid, an oasis, and single Natural Wonders.
-UNCOUNTED_NEIGHBOURS = frozenset(
-    """nubian_pyramid oasis eyjafjallajokull kilimanjaro matterhorn
-    mount_everest roraima torres_del_paine vesuvius yosemite
-    zhangye_danxia""".split()
+    lumber_mill plantation farm nubian_pyramid oasis""".split()
 )
 
 # Tables whose rows are fields of a technology or civic: one that appears or
@@ -1074,8 +1079,6 @@ def rewrite_notes(ours: Ours, changed: set[str]) -> list[str]:
 
 
 def reason(table: str, entry: str, field: str) -> str | None:
-    if table == "Adjacency" and field.rpartition("_")[0] in UNCOUNTED_NEIGHBOURS:
-        return NO_NEIGHBOUR
     for key in ((table, entry, field), (table, entry, None), (table, None, None)):
         if key in NOT_CARRIED:
             return NOT_CARRIED[key]
@@ -1112,6 +1115,159 @@ def envoy_faith_matches(tables: dict) -> bool:
                 "once": ("0", "0"), "for whom": None, "to what": None,
                 "arguments": [("Amount", "1"), ("YieldType", "YIELD_FAITH")],
             })
+
+
+def improvement_grants_match(tables: dict, path: Path) -> bool:
+    """Check the active Golf Course and Geothermal Plant grants outside the yield tables."""
+    golf, plant = "IMPROVEMENT_GOLF_COURSE", "IMPROVEMENT_GEOTHERMAL_PLANT"
+    city_gold = "BBG_GOLFCOURSE_CITYCENTERADJACENCY_GOLD"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        attached = set(connection.execute(
+            "SELECT ImprovementType, ModifierId FROM ImprovementModifiers "
+            "WHERE ImprovementType IN (?, ?)", (golf, plant),
+        ))
+        adjacent = set(connection.execute(
+            "SELECT YieldChangeId FROM Improvement_Adjacencies WHERE ImprovementType=?", (golf,),
+        ))
+    finally:
+        connection.close()
+    if adjacent != {
+        (city_gold,), ("GolfCourse_CityCenterAdjacency",), ("GolfCourse_EntertainmentComplexAdjacency",),
+    }:
+        return False
+    row = tables["Adjacency_YieldChanges"].get((city_gold,), {})
+    if (row.get("YieldType"), row.get("YieldChange"), row.get("TilesRequired"),
+            row.get("AdjacentDistrict")) != ("YIELD_GOLD", "1", "1", "DISTRICT_CITY_CENTER"):
+        return False
+    rows = {
+        (golf, "GOLFCOURSE_AMENITIES"): ("IMPROVEMENT_AMENITY", None),
+        (golf, "GOLF_COURSE_AMENTITY_AT_GUILDS"): (
+            "IMPROVEMENT_AMENITY", ("PLAYER_HAS_CIVIC", "CivicType", "CIVIC_GUILDS"),
+        ),
+        (golf, "BBG_GOLF_COURSE_AMENITIES_ENTERTAINMENT_COMPLEX_MODIFIER"): (
+            "IMPROVEMENT_AMENITY",
+            ("PLOT_ADJACENT_DISTRICT_TYPE_MATCHES", "DistrictType", "DISTRICT_ENTERTAINMENT_COMPLEX"),
+        ),
+        (golf, "GOLFCOURSE_HOUSING_WITHGLOBLIZATION"): (
+            "IMPROVEMENT_HOUSING", ("PLAYER_HAS_CIVIC", "CivicType", "CIVIC_URBANIZATION"),
+        ),
+        (plant, "GEOTHERMAL_GENERATE_POWER"): ("FREE_POWER", None),
+        (plant, "BBG_GEOTHERMAL_GENERATE_POWER_SYNTHETIC"): (
+            "FREE_POWER", ("PLAYER_HAS_TECHNOLOGY", "TechnologyType", "TECH_SYNTHETIC_MATERIALS"),
+        ),
+    }
+    if attached != rows.keys() | {(plant, "MERCHANT_RENEWABLE_ENERGY_GEOTHERMAL_GENERATE_POWER")}:
+        return False
+    for (source, name), (effect, condition) in rows.items():
+        requirement = None
+        if condition:
+            kind, field, key = condition
+            requirement = (None, (("REQUIREMENT_" + kind, "0", ((field, key),), None),))
+        args = [("Amount", "1")]
+        if source == plant:
+            args = [("Amount", "3"), ("SourceType", "FREE_POWER_SOURCE_GEOTHERMAL")]
+        if ability_values.circumstances(tables, name, set()) != {
+            "type": "MODIFIER_SINGLE_CITY_ADJUST_" + effect, "once": ("0", "0"),
+            "for whom": None, "to what": requirement, "arguments": args,
+        }:
+            return False
+    return True
+
+
+def write_improvement_grants(ours: Ours) -> int:
+    """Write the checked grants, retiring the stock timing on the player-facing cards."""
+    changes = {
+        "golf_course": {
+            "amenity": 1, "amenity_after_guilds": 1, "adjacent_entertainment_complex_amenity": 1,
+            "adjacent_city_center_gold": 1, "housing_after_urbanization": 1,
+            "housing_after_globalization": None,
+        },
+        "geothermal_plant": {"power": 3, "power_after_synthetic_materials": 3},
+        # The league's Improvement_BonusYieldChanges now pays these via tree_effects.
+        "mission": {"science_after_cultural_heritage": None},
+        "stepwell": {"food_after_professional_sports": None},
+    }
+    for name, effects in changes.items():
+        for field, value in effects.items():
+            put(ours.file("improvements")[name]["effects"], field, value)
+    return sum(map(len, changes.values()))
+
+
+def tokugawa_routes_match(tables: dict) -> bool:
+    """Only Education and Humanism are attached. Chemistry and Radio are unused."""
+    active = {
+        name for trait, name in tables["TraitModifiers"]
+        if trait == "TRAIT_LEADER_TOKUGAWA" and "DOMESTIC" in name
+    }
+    for resource, unlock, kind, argument, prefix in (
+        ("SCIENCE", "EDUCATION", "TECHNOLOGY", "TechnologyType", "TECH"),
+        ("CULTURE", "HUMANISM", "CIVIC", "CivicType", "CIVIC"),
+    ):
+        base = f"TOKUGAWA_POSITIVE_DOMESTIC_{resource}_DISTRICTS"
+        bonus = f"BBG_{base}_{unlock}"
+        requirement = (f"REQUIREMENT_PLAYER_HAS_{kind}", "0", ((argument, f"{prefix}_{unlock}"),), None)
+        for name, when in ((base, None), (bonus, (None, (requirement,)))):
+            if name not in active or ability_values.circumstances(tables, name, set()) != {
+                "type": "MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_YIELD_PER_SPECIALTY_DISTRICT_FOR_DOMESTIC",
+                "once": ("0", "0"), "for whom": when, "to what": None,
+                "arguments": [("Amount", "0.5"), ("YieldType", "YIELD_" + resource)],
+            }:
+                return False
+            active.remove(name)
+    return not active
+
+
+def japanese_gold_matches(tables: dict, path: Path) -> bool:
+    """Check the individual exceptions before the audit selects the common adjacency."""
+    japan, hojo = "TRAIT_CIVILIZATION_ADJACENT_DISTRICTS", "TRAIT_LEADER_DIVINE_WIND"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        exclusions = set(connection.execute(
+            "SELECT TraitType, YieldChangeId FROM ExcludedAdjacencies "
+            "WHERE YieldChangeId IN ('River_Gold', 'District_Gold') AND TraitType IN (?, ?, ?)",
+            (japan, hojo, "TRAIT_LEADER_TOKUGAWA"),
+        ))
+    finally:
+        connection.close()
+    if exclusions != {(japan, "River_Gold"), (hojo, "District_Gold")}:
+        return False
+    for district in ("COMMERCIAL_HUB", "HARBOR"):
+        name = "TRAIT_ADJACENT_DISTRICTS_" + district.replace("_", "") + "_ADJACENCYGOLD"
+        owners = {trait for trait, grant in tables["TraitModifiers"] if grant == name}
+        row = ability_values.circumstances(tables, name, set())
+        if owners != {hojo} or row != {
+            "type": "MODIFIER_PLAYER_CITIES_DISTRICT_ADJACENCY", "once": ("0", "0"),
+            "for whom": None, "to what": None,
+            "arguments": [("Amount", "1"), ("Description", "LOC_DISTRICT_DISTRICT_1_GOLD"),
+                          ("DistrictType", "DISTRICT_" + district), ("YieldType", "YIELD_GOLD")],
+        }:
+            return False
+    return True
+
+
+def lautaro_matches(tables: dict) -> bool:
+    """Swift Hawk takes less Loyalty in the league and adds citywide Appeal."""
+    trait = "TRAIT_LEADER_LAUTARO_ABILITY"
+    kill = "TRAIT_DIMINISH_LOYALTY_IN_ENEMY_CITY"
+    giver = "BBG_LAUTARO_ENCAMPMENT_APPEAL_GIVER"
+    appeal = "BBG_LAUTARO_ENCAMPMENT_APPEAL_MODIFIER"
+    if {name for owner, name in tables["TraitModifiers"] if owner == trait} != {kill, giver}:
+        return False
+    always = {"once": ("0", "0"), "for whom": None, "to what": None}
+    # The compiled DB uses 0 for the boolean that the source XML calls false.
+    local = tables["ModifierArguments"].get((kill, "AffectLocal"), {}).get("Value")
+    requirement = ("REQUIREMENT_CITY_HAS_DISTRICT", "0", (("DistrictType", "DISTRICT_ENCAMPMENT"),), None)
+    return local in {"0", "false"} and ability_values.circumstances(tables, kill, set()) == {
+        **always, "type": "MODIFIER_PLAYER_ADJUST_POST_COMBAT_LOYALTY",
+        "arguments": [("AdditionalGoldenAge", "-15"), ("AffectLocal", local), ("Amount", "-15")],
+    } and ability_values.circumstances(tables, giver, set()) == {
+        **always, "type": "MODIFIER_PLAYER_CITIES_ATTACH_MODIFIER",
+        "arguments": [("ModifierId", appeal)],
+    } and ability_values.circumstances(tables, appeal, set()) == {
+        **always, "type": "MODIFIER_SINGLE_CITY_ADJUST_CITY_APPEAL",
+        "to what": (None, (requirement,)), "arguments": [("Amount", "1")],
+    }
 
 
 def leader_beliefs_match(tables: dict) -> bool:
@@ -1180,6 +1336,42 @@ def nkisi_rewards_match(tables: dict) -> bool:
     return True
 
 
+def malon_raider_matches(tables: dict, path: Path) -> bool:
+    """Check the whole replacement kit before removing the two stock bonuses."""
+    ability = "ABILITY_MAPUCHE_MALON_RAIDER"
+    unit = "UNIT_MAPUCHE_MALON_RAIDER"
+    tag = "CLASS_MAPUCHE_MALON_RAIDER"
+    promotion = "BBG_MALON_RAIDER_FREE_PROMOTION"
+    movement = "BBG_MALON_MOV_FLAT_TERRAIN"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        replacement = connection.execute(
+            "SELECT ReplacesUnitType FROM UnitReplaces WHERE CivUniqueUnitType = ?", (unit,)
+        ).fetchone()
+        active = connection.execute(
+            "SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType = ?", (ability,)
+        ).fetchone()
+    finally:
+        connection.close()
+    if replacement != ("UNIT_COURSER",) or active != (0,):
+        return False
+    if not {(unit, tag), (ability, tag)} <= tables["TypeTags"].keys():
+        return False
+    if {name for owner, name in tables["UnitAbilityModifiers"] if owner == ability} != {
+        promotion, movement,
+    }:
+        return False
+    always = {"once": ("0", "0"), "for whom": None}
+    return ability_values.circumstances(tables, promotion, set()) == {
+        **always, "type": "MODIFIER_PLAYER_UNIT_ADJUST_GRANT_EXPERIENCE",
+        "to what": None, "arguments": [("Amount", "-1")],
+    } and ability_values.circumstances(tables, movement, set()) == {
+        **always, "type": "MODIFIER_PLAYER_UNIT_ADJUST_MOVEMENT",
+        "to what": (None, (("REQUIREMENT_PLOT_IS_HILLS", "1", (), None),)),
+        "arguments": [("Amount", "1")],
+    }
+
+
 def marsh_wonders_match(tables: dict) -> bool:
     """The two conditions implemented in game/city/tile_yields.rs, including the
     unchanged Production amount. A different wonder or a new condition needs review."""
@@ -1199,6 +1391,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     stock = fidelity.load_cache_database(stock_path)
     modded = fidelity.load_cache_database(modded_path)
     ours, problems = Ours(), []
+    if not tokugawa_routes_match(modded.tables):
+        problems.append("Tokugawa has different domestic trade modifiers")
+    if not japanese_gold_matches(modded.tables, modded_path):
+        problems.append("Japan has different Gold adjacency")
+    if not lautaro_matches(modded.tables):
+        problems.append("Lautaro has different Loyalty or Appeal modifiers")
     if not envoy_faith_matches(modded.tables):
         problems.append("Tamar has different envoy income")
     if not leader_beliefs_match(modded.tables):
@@ -1209,9 +1407,23 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
     name_new_cards(modded)
+    if improvement_grants_match(modded.tables, modded_path):
+        grants_written = write_improvement_grants(ours)
+    else:
+        grants_written = 0
+        problems.append("Golf Course or Geothermal Plant grants differ from the engine")
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
+    # UnitReplaces and a unit's own ability are outside the Units table.
+    if malon_raider_matches(modded.tables, modded_path):
+        raider = ours.file("units")["malon_raider"]
+        raider["replaces"] = "courser"
+        del raider["effects"]["pillage_cost"]
+        raider["effects"]["free_promotion"] = 1
+        written["Units"] = 3
+    else:
+        problems.append("Malón Raider has a different replacement or unit ability")
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}
@@ -1247,6 +1459,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
             if ours.remove(table, entry):
                 written[table] = written.get(table, 0) + 1
 
+    written["Improvement modifiers"] = grants_written
     problems += [
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
@@ -1302,6 +1515,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     finally:
         fidelity.load_ours = shipped_reader
 
+    governors.apply(modded_path, ours.file("governors"))
     files = {
         name: part
         for name in sorted(ours.files)
