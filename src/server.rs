@@ -2320,6 +2320,7 @@ impl Session {
             ais[seat] = row.build();
             seated[seat] = Some(row);
         }
+        crate::strategies::announce(&seated, ais);
         seated
     }
 
