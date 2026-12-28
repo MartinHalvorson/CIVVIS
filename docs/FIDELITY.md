@@ -14885,8 +14885,15 @@ defender alone, so a support unit linked to it stood a tile away and still
 linked. The two now go together to a tile that takes both (`Game::force_retreat`). A
 Hussar that is hurt more than it hurts pushes nobody ("Six more rules of a fight").
 
-**Where it goes, and what follows (2026-12-26).** No logged game has a push, so this is
-the library's word alone (`374c4c`):
+**Where it goes, and what follows (2026-12-26).** This is the library's word (`374c4c`), and
+the logs agree (2026-12-27). In 1,900 logged games a Hussar hurt a unit more than it was hurt
+31 times without killing it. It stood on the unit's tile afterwards 27 times, and in the other
+four it was out of sight or gone. Of the 25 units still in sight after those 27, 20 had gone
+straight away from it. Two went to the clockwise neighbour, past a Mountain and past a
+soldier, one of them with the other neighbour free. Three went to that other one, two of them
+with soldiers on both tiles before it. One unit with soldiers on all three stayed. After six
+more that hurt the Hussar at least as much it had not moved in five, and is out of sight in one. How hard a cornered unit is hit is the
+library's word alone:
 
 | | The library | CIVVIS had |
 |---|---|---|

@@ -483,7 +483,7 @@ impl Game {
     /// it can go to none of them. A unit linked to it has to find room there too.
     ///
     /// It takes nobody on its way: a tile with an enemy on it is no room, though a soldier
-    /// at war could walk in and capture a Builder there. No logged game has a push, so that
+    /// at war could walk in and capture a Builder there. No logged push had one there, so that
     /// is our reading; without it the two stood on one tile (2026-12-27).
     fn forced_retreat_tile(&self, defender: u32, party: &[u32], attacker_at: Pos) -> Option<Pos> {
         let from = self.units.get(&defender)?.pos;
