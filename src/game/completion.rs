@@ -410,7 +410,7 @@ impl Game {
             && !self.players[pid]
                 .techs
                 .contains(&crate::name!("bronze_working"));
-        let culture_pct = if self.has_ability(pid, "hallstatt_culture") && !waits {
+        let culture_pct = if !waits && self.led_by_default(pid, "Gaul", "LEADER_AMBIORIX") {
             20.0
         } else {
             0.0

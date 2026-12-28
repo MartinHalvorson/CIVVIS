@@ -3,11 +3,11 @@
 //!
 //! - **Tamar** and **Gorgo**: half a dead unit's Combat Strength as Faith and
 //!   as Culture, when a unit of theirs kills it. The league pays Tamar all of it,
-//!   and Alexander 40% as Science.
+//!   and Alexander 40% as Science. Tamar also earns Faith from her Envoys.
 //! - **Matthias Corvinus**: two Envoys with a city-state whose military he
 //!   levies, and a quarter of the bill to upgrade what he levied.
 //! - **Philip II**: an Inquisitor has one more charge and leaves nothing of
-//!   the other religions.
+//!   the other religions. The league also discounts his Missionaries.
 //! - **Suleiman**: a Janissary costs the city that trains it a citizen.
 //! - **Kupe**: Sailing and Shipbuilding from the start, and a unit on a Pā
 //!   heals after acting.
@@ -76,6 +76,11 @@ impl Game {
         self.played_by(pid, "Hungary", "LEADER_MATTHIAS_CORVINUS", true)
     }
 
+    /// BBG_GEORGIA_FAITH_PER_ENVOY is independent of the city-state's religion.
+    pub(super) fn earns_envoy_faith(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg() && self.played_by(pid, "Georgia", "LEADER_TAMAR", true)
+    }
+
     /// The Envoys a levy brings. Like every Envoy that is not sent by hand,
     /// they claim no tile.
     pub(super) fn raven_king_envoys(&mut self, pid: usize, minor: usize) {
@@ -98,6 +103,19 @@ impl Game {
 
     fn led_by_philip(&self, pid: usize) -> bool {
         self.played_by(pid, "Spain", "LEADER_PHILIP_II", true)
+    }
+
+    /// BBG gives El Escorial the same Missionary modifier as Holy Order,
+    /// directly on Philip. A religion he adopts cannot give him Holy Order.
+    pub(super) fn philip_missionary_discount(&self, pid: usize) -> f64 {
+        if self.base_ruleset.uses_bbg() && self.led_by_philip(pid) {
+            self.belief_effect(
+                crate::name!("holy_order"),
+                crate::name!("religious_unit_faith_discount_pct"),
+            )
+        } else {
+            0.0
+        }
     }
 
     /// Charges an Inquisitor of `pid` has beyond its own.

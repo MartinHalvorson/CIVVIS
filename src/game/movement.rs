@@ -1487,6 +1487,7 @@ impl Game {
         unit.kind == movement_names().settler
             && self.players[unit.owner].civ.starts_with('P')
             && self.has_ability(unit.owner, "mediterranean_colonies")
+            && !self.expanded_leader_is(unit.owner, "LEADER_LIME_PHOE_AHIRAM")
     }
 
     #[inline]

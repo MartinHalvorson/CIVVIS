@@ -17,7 +17,36 @@ use crate::leaders::{self, Leader};
 
 mod premier;
 
+/// A resolved world, the major starts in lobby order and the starting
+/// locations of the named city-states.
+type PremierLayout = (WorldMap, Vec<Pos>, Vec<(Pos, String)>);
+
 impl Game {
+    /// Match the generated game's construction order. Resolve a recorded
+    /// board against this roster's actual rules before granting any sight.
+    pub(crate) fn from_premier_layout(
+        options: GameOptions,
+        layout: impl FnOnce(&Rules) -> Result<PremierLayout, String>,
+    ) -> Result<Game, String> {
+        let leaders = options.leaders_by_name();
+        let (options, rules, majors, _) = options.roster_and_rules();
+        if leaders.len() != 8 || leaders.iter().any(|(i, l)| majors[*i] != l.civ) {
+            return Err("a drafted leader was replaced".into());
+        }
+        let (map, starts, minors) = layout(&rules)?;
+        let mut rng = Rng::new(options.seed);
+        let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
+        let mut game = options.empty_board(rules, map, rng);
+        game.moon_deposits = moon_deposits.into();
+        game.forest_at_start = game.forest_tiles();
+        game.name_the_leaders(leaders, &majors);
+        game.deploy_majors(&options, &majors, &starts);
+        for (pos, name) in minors {
+            game.deploy_city_state(pos, name);
+        }
+        Ok(game.finish_opening(&options))
+    }
+
     /// Both decision workers rebuild the same host board. Generating a game
     /// first leaves the opening units' sight, travel and discoveries behind
     /// even after erasing every tile. Start with player slots and unknown
@@ -70,6 +99,12 @@ impl Game {
         g.name_the_leaders(leaders, &majors);
         g.seat_the_majors(&options, &majors, major_starts);
         g.seat_the_city_states(&options, &city_states, major_starts, minor_starts);
+        g.finish_opening(&options)
+    }
+
+    // Keep turn-one systems and visibility identical on generated and imported worlds.
+    fn finish_opening(self, options: &GameOptions) -> Game {
+        let mut g = self;
         // Rise & Fall always reserves a non-playable Free Cities seat. It is
         // dormant until the first Loyalty revolt, so it neither receives a
         // start nor consumes a turn in games where every city stays loyal.
@@ -494,6 +529,11 @@ impl Game {
                 mapgen::assign_starts_by_bias(&self.rules, &self.map, starts, majors, &mut rng);
             }
         }
+        self.deploy_majors(options, majors, starts);
+    }
+
+    fn deploy_majors(&mut self, options: &GameOptions, majors: &[String], starts: &[Pos]) {
+        let script = options.map_script;
         for (seat, civ) in majors.iter().take(options.players).enumerate() {
             let mut player = Player::new(seat, civ, false);
             player.team = options.teams.get(seat).copied().flatten();
@@ -622,21 +662,25 @@ impl Game {
             let Some(pos) = self.city_state_site(pos, major_starts) else {
                 continue;
             };
-            let pid = self.players.len();
-            let name = seating[pid - options.players].clone();
-            self.players.push(Player::new(pid, &name, true));
-            let city = self.found_city_for(pid, pos, Some(name));
-            // Gathering Storm's Ancient-era minor start is two Warriors, with
-            // one more per difficulty step from Emperor onward. City-states do
-            // not receive the major AI's Builders or Settlers from the general
-            // handicap table.
-            self.deal_city_state_start_units(pid, pos);
-            // The shipped `StartingBuildings` table grants completed Ancient
-            // Walls to every city-state from Immortal upward. Which rungs and
-            // which building is `difficulties.json`'s to say now, rather than
-            // a rung number and a wall pool written into the setup code.
-            self.grant_starting_buildings(city);
+            let name = seating[self.players.len() - options.players].clone();
+            self.deploy_city_state(pos, name);
         }
+    }
+
+    fn deploy_city_state(&mut self, pos: Pos, name: String) {
+        let pid = self.players.len();
+        self.players.push(Player::new(pid, &name, true));
+        let city = self.found_city_for(pid, pos, Some(name));
+        // Gathering Storm's Ancient-era minor start is two Warriors, with
+        // one more per difficulty step from Emperor onward. City-states do
+        // not receive the major AI's Builders or Settlers from the general
+        // handicap table.
+        self.deal_city_state_start_units(pid, pos);
+        // The shipped `StartingBuildings` table grants completed Ancient
+        // Walls to every city-state from Immortal upward. Which rungs and
+        // which building is `difficulties.json`'s to say now, rather than
+        // a rung number and a wall pool written into the setup code.
+        self.grant_starting_buildings(city);
     }
 
     /// Seats the Barbarians. They found their first camps on their own first

@@ -55,6 +55,9 @@ impl Game {
     /// 1 from each of the Varangian Harald's Stave Churches
     /// (`STAVE_CHURCH_INFLUENCEPOINTS`).
     pub(super) fn leader_influence(&self, pid: usize) -> f64 {
+        if let Some(points) = self.crownlands_influence(pid) {
+            return points;
+        }
         if !self.led_by_the_varangian(pid) {
             return 0.0;
         }

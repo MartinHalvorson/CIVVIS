@@ -16,6 +16,7 @@ mod expansion;
 mod starts;
 #[cfg(test)]
 mod tests;
+mod transcript;
 
 use civvis::setup::{PREMIER_EXCLUSIONS as EXCLUDED, PREMIER_MAPS as MAPS, PREMIER_TEAMS as SEATS};
 
@@ -27,6 +28,7 @@ struct Match {
     pairs: u64,
     jobs: usize,
     map: MapScript,
+    transcript: Option<transcript::Transcript>,
     inspect: bool,
     require_clear_start: bool,
     /// Only the duel study can override the Online limit. It also disables Religious victory.
@@ -45,6 +47,7 @@ impl Match {
         let mut sides = [vec![], vec![]];
         let (mut seed, mut pairs, mut jobs) = (0_u64, 1_u64, 1_usize);
         let mut map = "lakes";
+        let (mut draft, mut history, mut opening) = (None, None, None);
         let mut no_religious_duel = None;
         let mut seen = BTreeSet::new();
         let mut words = args.iter().map(String::as_str);
@@ -73,6 +76,9 @@ impl Match {
                         }
                     });
                 }
+                "--draft" => draft = Some(value),
+                "--history" => history = Some(value),
+                "--opening" => opening = Some(value),
                 "--seed" => seed = value.parse().map_err(|_| "invalid seed")?,
                 "--pairs" => pairs = value.parse().map_err(|_| "invalid pair count")?,
                 "--jobs" => jobs = value.parse().map_err(|_| "invalid job count")?,
@@ -93,6 +99,22 @@ impl Match {
         if no_religious_duel.is_some() && sides[0].len() != 1 {
             return Err("--duel-no-religious-victory requires one agent per side".into());
         }
+        let transcript = transcript::Transcript::load(draft, history, opening)?;
+        if let Some(t) = &transcript {
+            if sides[0].len() != 4 {
+                return Err("a Premier draft requires four agents per side".into());
+            }
+            if seen.contains("--map") && map != t.map() {
+                return Err("requested map differs from the draft".into());
+            }
+            map = t.map();
+            if let Some(recorded) = t.seed() {
+                if pairs != 1 || (seen.contains("--seed") && seed != recorded) {
+                    return Err("an archived opening fixes one pair and its seed".into());
+                }
+                seed = recorded;
+            }
+        }
         if pairs == 0 || seed.checked_add(pairs - 1).is_none() || jobs == 0 {
             return Err(
                 "need valid consecutive seeds, at least one pair and at least one job".into(),
@@ -104,6 +126,7 @@ impl Match {
             pairs,
             jobs,
             map: MapScript::from_id(map).ok_or("unavailable practice map")?,
+            transcript,
             inspect: seen.contains("--inspect-starts"),
             require_clear_start: seen.contains("--require-clear-start"),
             no_religious_duel,
@@ -229,7 +252,10 @@ impl Match {
         let options = self.options(seed);
         let n = options.players;
         let excluded = options.excluded_natural_wonders;
-        let game = Game::new_with(options);
+        let game = match &self.transcript {
+            Some(t) => t.game(options)?,
+            None => Game::new_with(options),
+        };
         // Check the actual deal, including any fallback the world builder took.
         let majors: Vec<_> = game.players.iter().filter(|p| p.is_major()).collect();
         let size = MapSize::for_players(n);
@@ -292,6 +318,9 @@ impl Match {
             "teams": majors.iter().map(|p| p.team).collect::<Vec<_>>(),
             "starts": starts::review(&game, n)?,
         });
+        if let Some(t) = &self.transcript {
+            t.record(&mut report);
+        }
         if self.require_clear_start {
             let flags = report["starts"]["pl6_review"]
                 .as_array()
