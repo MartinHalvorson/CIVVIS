@@ -36,7 +36,17 @@ pub struct Parameters {
     pub favor_per_owned_original_capital: f64,
     pub fortify_bonus_per_turn: f64,
     pub fortify_turn_max: i32,
-    /// Culture and Tourism of a Great Work of Writing: its rows of `GreatWorks`.
+    /// Turns before newly created art can move.
+    #[serde(default = "art_lock")]
+    pub great_work_art_lock_time: u32,
+    /// A complete set of uniform per-kind values replaces artist-specific prints.
+    #[serde(default)]
+    pub great_work_rates: Option<GreatWorkRates>,
+    #[serde(default = "newest::<10>")]
+    pub moon_landing_culture_multiplier: f64,
+    #[serde(default = "newest::<2>")]
+    pub tourism_base_from_wonder: f64,
+    /// The writing rate in rulesets with individual creator bonuses.
     #[serde(default = "newest::<2>")]
     pub great_work_of_writing: f64,
     /// Best first. In the file, by name.
@@ -78,6 +88,61 @@ pub struct Parameters {
     pub upgrade_net_production_percent_cost: f64,
     /// By the id `src/game/congress.rs` proposes them under.
     pub world_congress: SpecMap<Resolution>,
+}
+
+fn art_lock() -> u32 {
+    10
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GreatWorkRate {
+    #[serde(default)]
+    pub culture: f64,
+    #[serde(default)]
+    pub faith: f64,
+    pub tourism: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GreatWorkRates {
+    pub writing: GreatWorkRate,
+    pub art: GreatWorkRate,
+    pub artifact: GreatWorkRate,
+    pub music: GreatWorkRate,
+    pub relic: GreatWorkRate,
+    pub repeated_artist: GreatWorkRate,
+}
+
+impl Parameters {
+    /// Printed values before theming, player modifiers and slot restrictions.
+    #[inline]
+    pub fn great_work(&self, kind: &str) -> GreatWorkRate {
+        if let Some(rates) = &self.great_work_rates {
+            match kind {
+                "writing" => return rates.writing,
+                "art" | "religious_art" => return rates.art,
+                "artifact" => return rates.artifact,
+                "music" | "any" => return rates.music,
+                "relic" => return rates.relic,
+                _ => {}
+            }
+        }
+        let (culture, faith, tourism) = match kind {
+            "writing" => (self.great_work_of_writing, 0.0, self.great_work_of_writing),
+            "art" | "religious_art" => (3.0, 0.0, 2.0),
+            "artifact" => (3.0, 0.0, 3.0),
+            "music" | "any" => (4.0, 0.0, 4.0),
+            "relic" => (0.0, 4.0, 8.0),
+            _ => (0.0, 0.0, 0.0),
+        };
+        GreatWorkRate {
+            culture,
+            faith,
+            tourism,
+        }
+    }
 }
 
 /// Gathering Storm's value of a row only an older rule set has otherwise. It
