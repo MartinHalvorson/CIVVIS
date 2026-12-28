@@ -3029,6 +3029,7 @@ impl BasicAi {
     /// Move an otherwise idle military unit between useful frontier posts.
     /// Targets persist across turns, avoiding random-looking oscillation; a
     /// new post is selected only after the old one is reached or invalidated.
+    #[cfg(test)]
     pub(super) fn patrol_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         self.patrol_step_with_dry_land(g, pid, uid, false)
     }
