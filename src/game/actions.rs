@@ -3881,6 +3881,12 @@ impl Game {
             .ok_or_else(|| "no space to place unit".to_string())?;
 
         self.finish_new_unit(pid, cid, placed, formation);
+        // A normal purchase on a Firaxis board joins with no movement.
+        // We forecast it before the host assigns an ID. Leave charges,
+        // attacks and formation eligibility intact for the next observation.
+        if pid == MIRRORED_SEAT && !self.host_observed.is_empty() {
+            self.units.get_mut(&placed).unwrap().moves_left = 0.0;
+        }
         if unit == crate::name!("warrior_monk") {
             // In India a city sells them for a religion that is not its own.
             let faith = self.faith_of_new_monks(pid, self.cities[&cid].pos);
