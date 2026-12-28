@@ -1321,6 +1321,8 @@ async function loadSave(name) {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({name})});
     if (next.error) throw new Error(next.error);
+    // An earlier turn of this same world: the journeys and sleepers are the later one's.
+    if (state && next.seed === state.seed && next.turn !== state.turn) unitOrders.clear();
     render(next);
   } catch (error) {
     showNewSimulationError(error, "load that save");
