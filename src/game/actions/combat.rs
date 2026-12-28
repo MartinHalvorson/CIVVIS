@@ -512,8 +512,14 @@ impl Game {
                 && self.players[pid].religion.as_deref() == self.city_religion(&self.cities[&cid])
         };
         let akkad = || {
-            self.grants_city_state_unique_bonus(pid, "Akkad")
-                && matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry")
+            // XP2/new_bbg_citystates_xp2.sql attaches two more promotion
+            // classes to the Suzerain. PROMOTION_CLASS_MONK is warrior_monk.
+            let eligible = match spec.promotion_class.as_str() {
+                "melee" | "anti_cavalry" => true,
+                "nihang" | "warrior_monk" => self.base_ruleset.uses_bbg(),
+                _ => false,
+            };
+            eligible && self.grants_city_state_unique_bonus(pid, "Akkad")
         };
         if ram || basil_cavalry() || akkad() {
             1.0
