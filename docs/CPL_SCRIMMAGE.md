@@ -34,6 +34,13 @@ without playing. Pick the seed range before comparing agents. Keep every
 result, including a split pair, a draw or a flagged map. Check the exit
 status and the number of records before pooling runs.
 
+## Reuse a draft or the actual Firaxis map
+
+Use [opening replay](CPL_REPLAY.md) to apply a recorded 4v4 draft on
+generated maps with `--draft`, or to play one pair on the recorded BBM
+terrain with `--opening`. Either choice accepts `--history` to check
+automatic bans.
+
 ## Compare duel deadlines
 
 The Royal Rumble and PPL Duel presets in Multiplayer Helper 1.8.0 use
