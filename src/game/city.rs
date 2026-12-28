@@ -1738,7 +1738,7 @@ impl Game {
     /// A City Center is a District, and a tile holds one of them or one Wonder, standing or
     /// begun. The third ring of a city is open to another across a channel, so without this
     /// a second city stood on the first one's Entertainment Complex (2026-12-27).
-    pub(crate) fn terrain_allows_founding(&self, tile: &crate::world::Tile) -> bool {
+    pub fn terrain_allows_founding(&self, tile: &crate::world::Tile) -> bool {
         let built_on = tile.district.is_some()
             || tile.wonder.is_some()
             || tile.district_foundation.is_some()

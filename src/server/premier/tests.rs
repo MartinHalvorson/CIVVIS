@@ -1,0 +1,133 @@
+//! Exercise the same settings path as the browser with the effective rules.
+use super::*;
+
+fn league(watch: bool) -> Value {
+    json!({
+        "num_players":8,
+        "map_script":"lakes",
+        "map_topology":"flat",
+        "map_poles":"poles",
+        "start_position":"balanced",
+        "world_age":"new",
+        "disasters":0,
+        "barbarians":false,
+        "game_speed":"online",
+        "base_ruleset":"cpl_practice",
+        "difficulty":"prince",
+        "cheat_levels":0,
+        "start_era":"ancient",
+        "future_era":"classic",
+        "mercy_rule":null,
+        "required_victory_types":1,
+        "leader_pool":"civ6",
+        "teams":[0,1,1,0,1,0,0,1],
+        "spectate":watch,
+        "victory_conditions":VictoryConditions::default()
+    })
+}
+
+#[test]
+fn watched_and_played_lobbies_use_the_same_rules_and_different_turns() {
+    for watch in [true, false] {
+        let base = stock_opening_params(720_211);
+        let p = new_game_params(&base, &league(watch));
+        assert!(preset(&p), "{}", simulation_settings(&p));
+        let expected = if watch {
+            TurnStructure::Simultaneous
+        } else {
+            TurnStructure::Sequential
+        };
+        assert_eq!(p.turn_structure, expected);
+        assert_eq!(exclusions(&p), PREMIER_EXCLUSIONS);
+        let mut session = Session::new(p);
+        let game = &session.game;
+        assert_eq!(game.turn_structure, expected);
+        assert_eq!(game.base_ruleset, BaseRuleset::CplPractice);
+        assert_eq!(game.max_turns, 250);
+        assert!(game.rules.resources.contains_key("p0k_maple"));
+        let pool_size = game
+            .rules
+            .features
+            .values()
+            .filter(|f| f.natural_wonder)
+            .count();
+        assert_eq!(pool_size, 54);
+        for &feature in PREMIER_EXCLUSIONS {
+            assert!(game.rules.features[feature].natural_wonder);
+        }
+        assert_eq!(pool_size - PREMIER_EXCLUSIONS.len(), 51);
+        for tile in game.map.tiles.values() {
+            assert!(!tile
+                .feature
+                .as_deref()
+                .is_some_and(|f| PREMIER_EXCLUSIONS.contains(&f)));
+        }
+        for (seat, side) in PREMIER_TEAMS.into_iter().enumerate() {
+            assert_eq!(game.players[seat].team, Some(side));
+            if watch || seat != 0 {
+                assert_eq!(game.seat_cheat_level(seat), Some(0));
+                assert!(game.ai_handicap_spec(seat).is_none());
+            }
+        }
+        assert!(session.fog_honest());
+        if watch {
+            let before = session.game.turn;
+            session.step_quietly();
+            assert_eq!(session.game.turn, before + 1);
+            assert!(!session.simultaneous_census.aborted);
+        }
+    }
+}
+
+#[test]
+fn only_the_full_preset_enables_watched_4v4_and_it_does_not_leak() {
+    let base = stock_opening_params(17);
+    let practice = new_game_params(&base, &league(true));
+    for change in [
+        json!({"base_ruleset":"bbg"}),
+        json!({"base_ruleset":"civ6"}),
+        json!({"teams":[0,0,0,0,1,1,1,1]}),
+        json!({"map_script":"continents"}),
+        json!({"cheat_levels":1}),
+        json!({"difficulty":"deity"}),
+        json!({"disasters":2}),
+        json!({"num_city_states":11}),
+        json!({"game_speed":"standard"}),
+        json!({"barbarians":true}),
+        json!({"world_age":"standard"}),
+        json!({"start_position":"standard"}),
+        json!({"num_players":6}),
+    ] {
+        let p = new_game_params(&practice, &change);
+        assert!(!preset(&p), "{change}");
+        assert_eq!(p.turn_structure, TurnStructure::Sequential, "{change}");
+        assert!(exclusions(&p).is_empty());
+    }
+    let queued = staged_next_game_params(&practice, &league(true));
+    assert_eq!(queued.turn_structure, TurnStructure::Simultaneous);
+    let human = new_game_params(&practice, &league(false));
+    let queued = staged_next_game_params(&human, &league(true));
+    assert_eq!(queued.turn_structure, TurnStructure::Sequential);
+    let ordinary = new_game_params(&base, &json!({"turn_structure":"simultaneous"}));
+    assert_eq!(ordinary.turn_structure, TurnStructure::Sequential);
+}
+
+#[test]
+fn every_available_league_script_preserves_the_setup() {
+    let base = stock_opening_params(31);
+    for map in [
+        "lakes",
+        "pangaea",
+        "seven_seas",
+        "continents_islands",
+        "primordial",
+        "tilted_axis",
+        "highlands",
+    ] {
+        let mut request = league(true);
+        request["map_script"] = json!(map);
+        let p = new_game_params(&base, &request);
+        assert_eq!(p.map_script.id(), map);
+        assert!(preset(&p), "{map}");
+    }
+}

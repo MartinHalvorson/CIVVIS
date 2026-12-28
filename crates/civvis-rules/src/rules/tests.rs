@@ -761,9 +761,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-27, words only: Gandhi is paid for founders that are at war with nobody.
     // 2026-12-27: the Nuclear and the Thermonuclear Device need no Industrial Zone.
     // 2026-12-28: neither does Recommission Reactor.
+    // 2026-12-28: Amsterdam is a trade city-state and Seoul a scientific one, and
+    // Toronto joins the roster: the Standard Rules seat all three.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:52f45a16df8edf55"
+        "fnv1a64:34a3a03ab0289365"
     );
 }
 
