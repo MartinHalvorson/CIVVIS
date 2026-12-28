@@ -329,7 +329,7 @@ echo '{}'
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_failed_source_check_starts_neither_build(self):
-        for failure in ("unittest discover", CONTROLLER):
+        for failure in ("run_tool_tests.py --strict", CONTROLLER):
             with self.subTest(check=failure):
                 calls = self.exercise("qualification/civvis.wasm", fail=failure, publish=True)
                 self.assertNotIn("publisher", calls)
@@ -342,6 +342,7 @@ echo '{}'
         for cores, jobs, expected in ((1, "", 1), (4, "", 4), (32, "", 4), (0, "", 2), (4, "1", 1)):
             with self.subTest(cores=cores, jobs=jobs):
                 calls = self.exercise("qualification/civvis.wasm", cores=cores, jobs=jobs, publish=True)
+                self.assertIn(f"run_tool_tests.py --strict --jobs {expected} test_workshop_*.py", calls)
                 self.assertIn(f"workshop_planner.py --jobs {expected} --refresh", calls)
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
@@ -373,7 +374,7 @@ echo '{}'
         self.assertIn("workshop_parity.mjs target/wasm32-unknown-unknown/release/civvis.wasm ", app)
         self.assertIn("compiled " + "a" * 40 + "\n", app)
         for calls in (site, app):
-            for check in ("unittest discover", CONTROLLER):
+            for check in ("run_tool_tests.py --strict", CONTROLLER):
                 self.assertEqual(calls.count(check), 1)
                 self.assertLess(calls.index(check), calls.index("workshop_planner.py"))
             check = "workshop_archive.py check-source " + "a" * 40 + " "
