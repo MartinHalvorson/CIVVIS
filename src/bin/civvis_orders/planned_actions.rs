@@ -30,6 +30,84 @@ pub(super) fn append(
     orders: &mut Vec<Order>,
     note_bits: &mut Vec<String>,
 ) -> Crossed {
+    let detail = |a: &Action, reason: &str| {
+        if matches!(a, Action::EndTurn | Action::Fortify { .. }) {
+            return;
+        }
+        let act = format!("{a:?}");
+        let id = |label: &str| {
+            act.split_once(label).and_then(|(_, r)| {
+                r.split(|c: char| !c.is_ascii_digit())
+                    .next()?
+                    .parse::<u32>()
+                    .ok()
+            })
+        };
+        let human = |label: &str| -> String {
+            let Some(uid) = id(label) else {
+                return "-".to_string();
+            };
+            let original = mirror_state.game.units.get(&uid);
+            let planned = planned_game.units.get(&uid);
+            let what = original
+                .or(planned)
+                .map(|u| format!("{:?}", u.kind))
+                .unwrap_or_else(|| "gone".into());
+            let state_key = if let Some(&real) = mirror_state.civ6_of.get(&uid) {
+                match own_unit(state, real) {
+                    None => "absent",
+                    Some(s)
+                        if state.frame > 0
+                            && s.activity.as_deref() == Some("operation")
+                            && !s.fortified
+                            && s.fortify_turns == 0 =>
+                    {
+                        "operation"
+                    }
+                    Some(_) => "mapped",
+                }
+            } else if original.is_some() {
+                "rebuilt"
+            } else if planned.is_some() {
+                "new"
+            } else {
+                "missing"
+            };
+            format!("{state_key}:{what}")
+        };
+        let city = if let Some(cid) = id("city: ") {
+            let origin = mirror_state.game.cities.get(&cid);
+            let updated = planned_game.cities.get(&cid);
+            if mirror_state.cid_of.values().any(|&c| c == cid) {
+                "owned"
+            } else if let Some(old) = origin {
+                if old.owner == 0 {
+                    "unmapped"
+                } else if updated.is_some_and(|city| city.owner == 0) {
+                    "capture"
+                } else {
+                    "foreign"
+                }
+            } else if updated.is_some() {
+                "new"
+            } else {
+                "missing"
+            }
+        } else {
+            "-"
+        };
+        eprintln!(
+            "SKIP_D\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            state.turn,
+            state.frame,
+            reason,
+            human("unit: "),
+            human("other: ").replace("-", &human("with: ")),
+            city,
+            act
+        );
+    };
+
     let mut crossed = Crossed::default();
     let mut walks = walk_steps::Reader::default();
     let paid_scout = native_contact_hull::paid_scout(ai, mirror_state, state);
@@ -61,10 +139,12 @@ pub(super) fn append(
         if matches!(action, Action::Trade { offer, .. } if !offer.great_works.is_empty())
             && (ai.culture_keeps_its_great_works(&mirror_state.game) || work_sale::queued(orders))
         {
+            detail(action, "deal");
             crossed.skipped.record(mirror_state, positions, action);
             continue;
         }
         let Some(mut order) = translate_with_pos(action, mirror_state, state, positions) else {
+            detail(action, "translation");
             crossed.skipped.record(mirror_state, positions, action);
             continue;
         };
