@@ -130,10 +130,22 @@ fn every_practice_map_deals_all_major_seats_under_the_same_settings() {
 fn league_wonder_pool_fills_the_slot_without_changing_a_duel() {
     let study = parse(&format!("{TEAMS} --inspect-starts")).unwrap();
     // The stock deal on this seed includes Matterhorn.
-    let seed = 20261238;
+    let seed = 20261232;
     let mut stock = study.options(seed);
     stock.excluded_natural_wonders = &[];
-    let before = starts::review(&Game::new_with(stock), 8).unwrap();
+    let game = Game::new_with(stock);
+    let pool_size = game
+        .rules
+        .features
+        .values()
+        .filter(|f| f.natural_wonder)
+        .count();
+    assert_eq!(pool_size, 54);
+    for &feature in EXCLUDED {
+        assert!(game.rules.features[feature].natural_wonder);
+    }
+    assert_eq!(pool_size - EXCLUDED.len(), 51);
+    let before = starts::review(&game, 8).unwrap();
     let after = study.pair(seed).unwrap();
     let pool = before["natural_wonders"].as_array().unwrap();
     assert!(pool.contains(&json!("matterhorn")));
