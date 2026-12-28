@@ -470,7 +470,7 @@ impl Game {
     pub fn strike_blocked(&self, uid: u32, target: Pos) -> bool {
         (!self.blocked_strikes.is_empty() && self.blocked_strikes.contains(&(uid, target)))
             || (self.planning_role == PlanningRole::Seat
-                && self.base_ruleset == BaseRuleset::Bbg
+                && self.base_ruleset.uses_bbg()
                 && self.league_city_state_strike_spent(uid, target))
     }
 

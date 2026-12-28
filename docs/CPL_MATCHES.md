@@ -58,3 +58,32 @@ rules separately. Keep the six-player Continents ladder and all prior results
 separate from these matches. Preparing the cache neither changes a running
 game nor enables any Steam subscription. Confirm the active mods, players,
 teams, settings and bonuses inside the game before accepting a result.
+
+## Simulator coverage
+
+Use `--ruleset cpl_practice` to load the [BBG overlay](COMPETITIVE.md#better-balanced-game)
+and the supported [BBG Expanded resources](../mods/cpl-practice/resources.json)
+together. The game saves the profile ID. The separate `bbg` setting keeps its
+previous resource pool. For example, this runs a short, unassisted 4v4 check.
+
+```sh
+civvis soak --games 1 --jobs 1 --turns 30 --players 8 --teams 0,1,1,0,1,0,0,1 \
+  --ruleset cpl_practice --shape flat --map lakes --city-states 12 --speed online \
+  --turn-structure simultaneous --difficulty prince --cheat-levels 0 \
+  --start-position balanced --world-age new --disasters 0 --barbarians off
+```
+
+The practice overlay adds Maple, Opal, Papyrus, Penguins, Plums and Pomegranates.
+Their yields, land placement weights, valid terrain and features, and the
+improvements that connect them come from the active Gathering Storm database
+with [BBG Expanded 2.1](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGameExpanded/releases/tag/v2.1).
+Opal, Plums and Pomegranates have different terrain lists on hills and flats.
+The simulator still has its own map generator, leader pool and game mechanics.
+The six resources cover only part of Expanded. For the full game mods use the
+[private Firaxis lab](CIV6_LAB.md).
+
+To compare the resource file with a new lab run, set `CIVVIS_CPL_DATABASE` to
+the path of that game's `Cache/DebugGameplay.sqlite` and run
+`python3 -m unittest tools/test_cpl_expanded.py`. This reads the game database
+without changing it. Without a database the tests still check the overlay and
+its links to the original improvements.

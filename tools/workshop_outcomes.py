@@ -29,6 +29,51 @@ def category(name):
     return kind
 
 
+# Refusal messages can contain free text. Publish only known signals.
+REFUSALS = {
+    "builder_barbarian_capture_hold": "builder_safety_hold",
+    "settler_barbarian_combat_capture_hold": "settler_escort_hold",
+    "move_no_moves_this_turn": "no_moves", "move_unit_spent": "unit_spent",
+    "move_no_path": "no_path",
+}
+NOOPS = {"no_path": "no_path", "zoc": "zone_of_control"}
+MOVE_FAILURES = {"did_not_move", "moved_away", "unit_gone", "superseded_by_move",
+                 "host_noop_no_path", "host_noop_zoc", "host_refused_no_path",
+                 "host_refused_impassable", "host_noop_capped_no_path"}
+
+
+def move_signals(request, seat, turn, moves, signals):
+    """Only earlier orders of this seat can explain events in the new request.
+
+    Receipts can arrive in a replan or with the next turn. A verdict names
+    no target, so never infer which verdict a receipt explains.
+    """
+    unmatched = 0
+    for line in request.partition(b"\n")[2].splitlines():
+        if b'"order_refused"' not in line and b'"move_noop"' not in line:
+            continue
+        event = json.loads(line)
+        kind = event.get("kind")
+        if kind != "move_noop" and not (kind == "order_refused" and event.get("verb") == "MOVE_TO"):
+            continue
+        unit, frame, to = event.get("unit"), event.get("issued_frame"), event.get("issued_want")
+        if (type(event.get("turn")) is not int or event["turn"] != turn
+                or event.get("run", f"embedded-p{seat}") != f"embedded-p{seat}"
+                or event.get("after_fallback", False) is not False
+                or type(unit) is not int or type(frame) is not int
+                or not isinstance(to, list) or len(to) != 2 or any(type(x) is not int for x in to)
+                or moves.get(unit, ()).count((frame, tuple(to))) != 1):
+            unmatched += 1
+            continue
+        reason = event.get("why")
+        if not isinstance(reason, str):
+            reason = ""
+        label = (NOOPS.get(reason, "other_noop") if kind == "move_noop"
+                 else REFUSALS.get(reason, "other_refusal"))
+        signals[seat, turn, frame, unit, tuple(to)].add(label)
+    return unmatched
+
+
 def check_redirects(seat, turn, request, moves, rows):
     """A movement verdict names a unit but loses the destination. Inspect
     changed routes separately, without crediting an earlier missed order."""
@@ -50,7 +95,7 @@ def check_redirects(seat, turn, request, moves, rows):
             for unit, target in sorted(candidates.items())]
 
 
-def settle(seat, turn, pending, rows, counts, failures):
+def settle(seat, turn, pending, rows, counts, failures, failed_moves):
     """A single tally covers every decision frame of the preceding turn."""
     context = f"seat {seat}, turn {turn}"
     tallies = [row for row in rows if row["kind"] == "turn_verified"]
@@ -93,6 +138,8 @@ def settle(seat, turn, pending, rows, counts, failures):
             # Require the stated replacement on the next board, a verified
             # order for it and an unambiguously later frame in this turn.
             reason = row["verb"][len(name) + 1:]
+            if group == "unit:MOVE_TO":
+                failed_moves[reason if reason in MOVE_FAILURES else "other"] += 1
             field, _, choice = reason.partition("=")
             replacement = subject, field + ":" + choice
             superseded = (group in ("research", "civic") and field == group and bool(choice)
@@ -112,7 +159,9 @@ def inspect(streams: dict) -> dict:
     counts = defaultdict(Counter)
     failures = Counter()
     redirects = []
-    checked = 0
+    failed_moves = Counter()
+    signals = defaultdict(set)
+    unmatched = checked = 0
     for seat, frames in streams.items():
         pending = defaultdict(list)
         moves = defaultdict(list)
@@ -122,10 +171,11 @@ def inspect(streams: dict) -> dict:
             turn = stamp["turn"]
             if stamp["seat"] != seat or (previous is not None and turn < previous):
                 raise ValueError("wrong seat or out-of-order turn in verdict trace")
+            unmatched += move_signals(request, seat, previous, moves, signals)
             rows = worker.tsv_orders(reply, stamp)
             verdicts = [row for row in rows if row["kind"] in VERDICTS]
             if previous is not None and turn != previous:
-                settle(seat, previous, pending, verdicts, counts, failures)
+                settle(seat, previous, pending, verdicts, counts, failures, failed_moves)
                 redirects.extend(check_redirects(seat, previous, request, moves, verdicts))
                 moves.clear()
                 checked += 1
@@ -140,6 +190,8 @@ def inspect(streams: dict) -> dict:
         # No next board in this recording. A reload starts a new stream.
         for (_, name), visits in pending.items():
             counts[category(name)]["pending"] += len(visits)
-    return dict(seat_turns_checked=checked, by_kind=dict(counts), redirects=redirects,
+    matched = Counter(next(iter(row)) if len(row) == 1 else "multiple_reasons" for row in signals.values())
+    return dict(move_signals=dict(matched=dict(matched), unmatched=unmatched, failed=dict(failed_moves)),
+                seat_turns_checked=checked, by_kind=dict(counts), redirects=redirects,
                 failures=[dict(seat=seat, turn=turn, kind=kind, count=n, superseded=later)
                           for (seat, turn, kind, later), n in sorted(failures.items())])
