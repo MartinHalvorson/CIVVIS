@@ -199,6 +199,17 @@ fn installs_land_edges_and_actual_slots_before_first_sight() {
 }
 
 #[test]
+fn a_recorded_start_keeps_every_expanded_leader() {
+    for row in civvis_rules::premier::expanded::all() {
+        let mut data = sample();
+        data["leaders"][5] = json!(row.leader.host);
+        let g = import(&data).unwrap();
+        assert_starts(&g, &data);
+        assert_eq!(g.premier_leader(5).unwrap().leader.host, row.leader.host);
+    }
+}
+
+#[test]
 fn refuse_drift_or_unsupported_host_data_before_play() {
     let mut data = sample();
     let mut lobby = options(&data);

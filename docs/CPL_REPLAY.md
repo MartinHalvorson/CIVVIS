@@ -19,8 +19,9 @@ target/release/civvis scrimmage \
   --draft draft.json --seed 64302 --inspect-starts
 ```
 
-The draft selects the map and every leader. The simulator generates the
-terrain. Use `--pairs N` for consecutive map seeds. Supply the JSON list of
+The draft selects the map and every leader. All 89 identities are available,
+including the [12 Expanded leaders](CPL_EXPANDED.md). Identity checks do
+not verify ability effects. The simulator generates the terrain. Use `--pairs N` for consecutive map seeds. Supply the JSON list of
 completed rounds with `--history rounds.json` to check automatic bans.
 Without a history, the command checks the announced bans and records
 `checked_rounds` as null. A leader the simulator cannot resolve stops
