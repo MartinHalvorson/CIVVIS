@@ -14656,6 +14656,7 @@ them both ways round.
 | a new City Center building with the Center in ruins | 0 of 4,262 | listed |
 | Repair Outer Defenses beside the ruined Center's own repair (1,323 games) | 0 of 217 | listed |
 | a City Center building, the Flood Barrier included, where the city was founded on flooded ground (567 games) | 0 of 621, in 21 cities | listed |
+| the first building of any other finished, whole district on flooded ground (794 games) | 0 of 342, in 35 games; on dry ground 123,946 of 124,779 | listed |
 | a Flood Barrier begun before the sea took the last of the lowland (662 games) | 281 of 281; one not begun 0 of 2,442 | not listed |
 | converting a power plant to the kind the Global Energy Treaty bans (567 games) | 0 of 814; to another kind 1,443 of 1,443, and under the treaty's second option 888 of 889 | listed |
 | an aircraft with the Aerodrome's slots all taken (442 games, Aluminum and Oil in stock) | 0 of 389 with 2 planes and no building, 0 of 99 with 3 and a Hangar, 0 of 31 with 4 and an Airport as well; with one slot free 1,838 of 1,839. The slot of the City Center changes nothing | listed, and the plane went to the City Center |

@@ -113,8 +113,8 @@ struct StandingDistricts {
 /// The families of the districts at work in the city.
 struct WorkingDistricts {
     all: NameList<16>,
-    /// Without those an enemy that can fight stands on.
-    unoccupied: NameList<16>,
+    /// Without those on flooded ground or held by an enemy that can fight.
+    to_build_in: NameList<16>,
 }
 
 /// One city being asked what it may build. What several items ask of the city is
@@ -649,7 +649,7 @@ impl<'a> Menu<'a> {
         let game = self.game;
         let mut working = WorkingDistricts {
             all: NameList::new(),
-            unoccupied: NameList::new(),
+            to_build_in: NameList::new(),
         };
         for (district, positions) in &self.city.districts.0 {
             let family = self.rules.district_family_of(*district);
@@ -658,8 +658,8 @@ impl<'a> Menu<'a> {
                     continue;
                 }
                 working.all.push(family);
-                if !game.enemy_holds(self.pid, pos) {
-                    working.unoccupied.push(family);
+                if !game.enemy_holds(self.pid, pos) && !game.map.tiles[&pos].flooded {
+                    working.to_build_in.push(family);
                 }
             }
         }
@@ -705,13 +705,13 @@ impl<'a> Menu<'a> {
             && self.has_the_ground_for(building)
     }
 
-    /// Whether the city has a district of the `family` to build in, out of enemy hands.
-    /// A City Center founded on flooded ground takes no building, a Flood Barrier included.
+    /// Whether the city has a district of the `family` to build in, out of enemy hands
+    /// and not on flooded ground. There a City Center takes no Flood Barrier either.
     fn has_whole_district(&self, family: Name) -> bool {
         if family == crate::name!("city_center") {
             !self.city.center_pillaged && !self.game.map.tiles[&self.city.pos].flooded
         } else {
-            self.working().unoccupied.contains(family)
+            self.working().to_build_in.contains(family)
         }
     }
 

@@ -510,7 +510,7 @@ fn the_great_bomb_projects_are_worked_on_in_the_city_center() {
 /// 621 logged menus of 21 cities founded on flooded ground: no building of the City
 /// Center to build or to buy, and with Computers no Flood Barrier in 124 of them.
 #[test]
-fn a_center_on_flooded_ground_takes_no_building() {
+fn a_district_on_flooded_ground_takes_no_building() {
     let (mut game, city, _) = capital();
     let player = &mut game.players[0];
     player.gold = 5_000.0;
@@ -534,6 +534,17 @@ fn a_center_on_flooded_ground_takes_no_building() {
     let bought = |action: &Action| matches!(action, Action::BuyBuilding { building, .. } if of_the_center.contains(&building.as_str()));
     assert!(!game.legal_actions(0).iter().any(bought));
     assert!(on_offer(&game, city, &unit("builder")));
+
+    // Nor does any other district there: 0 of 342 readings in 35 games, against 123,858
+    // of 124,690 on dry ground.
+    let (mut game, city, _) = capital();
+    let campus = crate::game::install_test_district(&mut game, city, "campus");
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.board_written();
+    assert!(on_offer(&game, city, &building("library")));
+    game.map.tiles.get_mut(&campus).unwrap().flooded = true;
+    game.board_written();
+    assert!(!on_offer(&game, city, &building("library")));
 }
 
 /// With the last of the lowland sunk, 281 logged menus kept a Flood Barrier that had been
