@@ -300,20 +300,20 @@ impl Game {
             "uranium" => crate::name!("uranium_per_turn"),
             _ => return 0.0,
         };
-        let mut income = 0.0;
-        self.cities.with_ids_for_owner(pid, |ids| {
-            for &id in ids {
-                let city = &self.cities[&id];
-                if visible {
-                    income += self.city_building_effect(city, effect);
-                }
-                if aluminum {
-                    income +=
-                        self.city_building_effect(city, crate::name!("free_aluminum_per_turn"));
-                }
+        self.empire_building_sum(pid, |building| {
+            let mut income = if visible {
+                building.effects.get_name(effect).unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            if aluminum {
+                income += building
+                    .effects
+                    .get_name(crate::name!("free_aluminum_per_turn"))
+                    .unwrap_or(0.0);
             }
-        });
-        income
+            income
+        })
     }
 
     fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
