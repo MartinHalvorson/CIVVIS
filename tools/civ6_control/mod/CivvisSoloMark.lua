@@ -117,14 +117,24 @@ local function guardMenu()
 	end
 end
 local function keepMap()
-	if view == nil or view.moving or view.x == nil then return; end
+	if view == nil or view.back or view.moving or view.x == nil then return; end
 	view.moving = true;
 	pcall(UI.LookAtPlot, view.x, view.y, view.zoom, 0.0, true);
 	view.moving = false;
 end
+local function endView()
+	if heldKeys then pcall(keys, false); end
+	if view == nil then return; end
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
+	if view.details then pcall(function() view.details:SetHide(false); end); end
+	view = nil;
+	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+end
 local function beginView(open)
-	if cfg.RequireHarness ~= true or view ~= nil then return; end
-	view = { me = open.person, layers = {} };
+	if cfg.RequireHarness ~= true then return; end
+	if view ~= nil and view.back then endView(); end
+	if view ~= nil then return; end
+	view = { me = open.person, layers = {}, dark = 0 };
 	pcall(keys, true);
 	pcall(function()
 		local wx, wy = UI.GetMapLookAtWorldTarget();
@@ -142,19 +152,13 @@ local function beginView(open)
 			end
 		end);
 	end
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
-local function endView()
-	if heldKeys then pcall(keys, false); end
-	if view == nil then return; end
-	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
-	if view.details then pcall(function() view.details:SetHide(false); end); end
-	view = nil;
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+-- The seconds the HUD takes to fade back in between two rivals, and the
+-- seconds of a handoff before the strip says what everybody waits for.
+local FADE, PATIENCE = 0.3, 0.3;
+local function fade(share)
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha * share); end); end
 end
--- How long our player has been back before the view returns between two
--- rivals. One that has nothing to think about is over sooner.
-local QUIET = 0.25;
 -- The rival's End Turn has not begun, so our player stays local until it does.
 local function thinks(open)
 	return open.close == nil and open.asked == nil and open.prepared == nil and not open.borrowed;
@@ -168,20 +172,27 @@ local function updateView(open, dt)
 	-- it become local. Wait for our player and a quiet frame before showing
 	-- anything. A rival can think for seconds, and in any game of Civ VI the
 	-- person looks around their empire meanwhile (#11799). So each handoff
-	-- hides the view by itself, and one that thinks gives it back.
+	-- hides the view by itself. While the next rival thinks, the map and the
+	-- keys are theirs at once and the HUD fades in, which leaves no flash
+	-- for one that is done in a moment.
 	if Game.GetLocalPlayer() ~= view.me then
-		view.quiet = 0;
+		if view.back then view.back = nil; fade(0); end
 		if not heldKeys then pcall(keys, true); end
 		pcall(guardMenu);
 		keepMap();
-	elseif UI.IsProcessingMessages() then
-		view.quiet = 0;
 	elseif type(open) ~= "table" then
-		endView();
-	elseif thinks(open) then
-		view.quiet = (view.quiet or 0) + dt;
-		if view.quiet >= QUIET then endView(); end
+		if not UI.IsProcessingMessages() then endView(); end
+		return;
+	elseif view.back or (thinks(open) and not UI.IsProcessingMessages()) then
+		if heldKeys then pcall(keys, false); end
+		if view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+		view.back = (view.back or 0) + dt;
+		if view.back >= FADE then endView(); return; end
+		fade(view.back / FADE);
+		return;
 	end
+	view.dark = view.dark + dt;
+	if view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
