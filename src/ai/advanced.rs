@@ -18418,9 +18418,24 @@ impl AdvancedAi {
     }
 
     fn reserve_idle_land_recon(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // Once every living major has been met, the game has passed the
+        // mid-game exploration window (standard turn 120, Online turn 80), and
+        // no Settler is walking for map eyes, stop spending late-game core-city
+        // queues on Skirmishers/Rangers chasing leftover closed-border or
+        // polar corner tiles.
+        let late_land_recon_done = self.plays_planning_rules()
+            && g.turn >= g.standard_duration(120)
+            && g.players.iter().all(|other| {
+                other.id == pid || !other.alive || !other.is_major() || g.has_met(pid, other.id)
+            })
+            && !g
+                .player_unit_ids(pid)
+                .into_iter()
+                .any(|uid| g.units[&uid].kind == "settler");
         // A second eye is valuable only while it does not deepen the live
         // war-economy deficit — the same precedence the naval eye honours.
-        if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
+        if late_land_recon_done
+            || self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
             || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || !self.base.recon_is_the_missing_arm(g, pid)
         {
