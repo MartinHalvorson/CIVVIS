@@ -753,7 +753,7 @@ mod emissions;
 /// `game/power.rs`.
 mod power;
 pub use power::TERRESTRIAL_LASER_POWER;
-pub(crate) use power::{terrestrial_laser_key, EXPEDITION_CITY};
+pub(crate) use power::{lagrange_laser_key, terrestrial_laser_key, EXPEDITION_CITY};
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod outright_conversion;
@@ -830,6 +830,9 @@ pub(crate) use visibility::UnitVisionTable;
 /// Vision memo: the stamps and frames that let vision be reused. See
 /// `game/vision_memo.rs`.
 mod vision_memo;
+/// A taken city waits for the beliefs of its religion. See
+/// `game/waiting_beliefs.rs`.
+mod waiting_beliefs;
 /// The war log: war records, fronts, participants, losses and moments.
 /// See `game/war_log.rs`.
 mod war_log;
@@ -14466,6 +14469,7 @@ impl Game {
                 }
             }
             *city.pressure.entry(religion.clone()).or_insert(0.0) += added;
+            self.wake_beliefs();
         }
         let converted = previous_religion.as_deref() != Some(religion.as_str())
             && self.city_religion(&self.cities[&cid]) == Some(religion.as_str());
@@ -16891,7 +16895,7 @@ impl Game {
     /// Native flight speed for the interval starting on this turn. Speculative
     /// play uses the model even if the host supplied a speed for the rankings.
     ///
-    /// A Lagrange station adds its light year wherever it was built. A
+    /// A Lagrange station adds its light year while its city stays `pid`'s. A
     /// Terrestrial station adds its light year only while its own city is
     /// fully powered, and it adds `TERRESTRIAL_LASER_POWER` to that city's
     /// demand. Live Deity: in civvis-t11-20261208T163606Z-cont1 three pad
@@ -16909,10 +16913,7 @@ impl Game {
             return 0.0;
         }
         self.expedition_light_year(pid)
-            + p.counters
-                .get("project:lagrange_laser_station")
-                .copied()
-                .unwrap_or(0) as f64
+            + self.lagrange_laser_stations(pid) as f64
             + self.powered_terrestrial_laser_stations(pid) as f64
             + self.station_flight_bonus(pid, interval_start)
     }
