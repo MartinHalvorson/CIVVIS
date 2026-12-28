@@ -98,6 +98,16 @@ A simultaneous game turn runs in two phases, both in
    order, through the very same `Game::apply` calls a sequential game
    makes, each seat closing with the ordinary `EndTurn` so upkeep, the
    world-turn wrap, and victory checks run exactly where they always run.
+   An id allocated **during** the cycle is local to its planning copy.
+   If a rival buys a unit first, another player's new city or Builder can
+   receive a different number. A private trace records each unit, city and
+   spy at the end of the action that made it. The commit matches it only
+   within the corresponding upkeep or successful order, by owner, kind and
+   tile. Missing or ambiguous matches drop the dependent order. A settler
+   must also reach its planned city site. The log records only the ordinary
+   actions with their actual ids. Neither the trace nor the mapping survives
+   the cycle, changes the allocator, or gives another seat a new observation.
+
    A planned action the world has outrun — the tile is now occupied, the
    target is dead, the city fell to somebody faster — simply fails
    `apply` and is **dropped, not reinterpreted**. A mandatory choice the
