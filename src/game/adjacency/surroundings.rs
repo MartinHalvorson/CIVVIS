@@ -71,8 +71,10 @@ impl Kinds {
     const QUARRY: Self = Self(1 << 29);
     const LUMBER_MILL: Self = Self(1 << 30);
     const PLANTATION: Self = Self(1 << 31);
+    const NUBIAN_PYRAMID: Self = Self(1 << 32);
+    const OASIS: Self = Self(1 << 33);
     /// The first bit for a kind of district that the rules name.
-    const FIRST_NAMED: usize = 32;
+    const FIRST_NAMED: usize = 34;
 
     /// The kind that `key`, one of `DistrictSpec::adjacency`, counts under any
     /// rules.
@@ -100,6 +102,8 @@ impl Kinds {
             "quarry" => Self::QUARRY,
             "lumber_mill" => Self::LUMBER_MILL,
             "plantation" => Self::PLANTATION,
+            "nubian_pyramid" => Self::NUBIAN_PYRAMID,
+            "oasis" => Self::OASIS,
             _ => return None,
         })
     }
@@ -133,6 +137,9 @@ pub(in crate::game) struct NeighborKinds {
     /// Flat, and with hills.
     terrains: SpecMap<[Kinds; 2]>,
     features: SpecMap<Kinds>,
+    /// Short codes for the individual natural wonders districts pay for.
+    /// There are more of these than spare bits in the common counts.
+    pub(super) named_wonders: SpecMap<u8>,
     resources: SpecMap<Deposit>,
     /// Whole, and pillaged.
     improvements: SpecMap<[Kinds; 2]>,
@@ -182,6 +189,7 @@ impl NeighborKinds {
                 "forest" => Kinds::FOREST,
                 "jungle" => Kinds::JUNGLE,
                 "marsh" => Kinds::MARSH,
+                "oasis" => Kinds::OASIS,
                 "reef" => Kinds::REEF,
                 "great_barrier_reef" => Kinds::REEF | Kinds::GREAT_BARRIER_REEF,
                 "geothermal_fissure" => Kinds::GEOTHERMAL_FISSURE,
@@ -196,6 +204,13 @@ impl NeighborKinds {
             (feature, named | wonder)
         });
         let resources = rules.resources.iter();
+        let named_wonders = rules.features.iter()
+            .filter(|(name, spec)| spec.natural_wonder
+                && Kinds::of_key(name.as_str()).is_none()
+                && rules.districts.values().any(|d| d.adjacency.contains_key(name.as_str())))
+            .enumerate()
+            .map(|(index, (&name, _))| (name, u8::try_from(index + 1).expect("too many named wonders")))
+            .collect();
         let resources =
             resources.filter_map(|(&resource, spec)| Some((resource, Deposit::of(spec)?)));
         let improvements = rules.improvements.keys().filter_map(|&improvement| {
@@ -205,6 +220,7 @@ impl NeighborKinds {
                 "quarry" => [Kinds::QUARRY, Kinds::NONE],
                 "lumber_mill" => [Kinds::LUMBER_MILL, Kinds::NONE],
                 "plantation" => [Kinds::PLANTATION, Kinds::NONE],
+                "nubian_pyramid" => [Kinds::NUBIAN_PYRAMID, Kinds::NONE],
                 _ => return None,
             };
             Some((improvement, kinds))
@@ -213,6 +229,7 @@ impl NeighborKinds {
         Self {
             terrains: terrains.collect(),
             features: features.collect(),
+            named_wonders,
             resources: resources.collect(),
             improvements: improvements.collect(),
             districts,
@@ -299,6 +316,10 @@ pub(in crate::game) struct Surroundings {
     /// The binary digits of every kind's count, the ones first. Six neighbours
     /// need three.
     digits: [u64; 3],
+    /// One code per adjacent wonder tile, packed at the front. Zero ends
+    /// the list. This keeps the common counters at 64 bits and means we
+    /// never scan the long Campus feature list on ordinary ground.
+    pub(super) named_wonders: [u8; 6],
 }
 
 impl Surroundings {
@@ -377,8 +398,16 @@ impl<'a> Look<'a> {
         } else {
             Kinds::ITSELF
         });
+        let mut wonders = 0;
         for (tile, city) in neighbors {
-            around.add(self.kinds_of(tile, city));
+            let kinds = self.kinds_of(tile, city);
+            around.add(kinds);
+            if kinds.has(Kinds::NATURAL_WONDER) {
+                if let Some(code) = tile.feature.and_then(|f| self.kinds.named_wonders.get_interned(f)) {
+                    around.named_wonders[wonders] = *code;
+                    wonders += 1;
+                }
+            }
         }
         around
     }

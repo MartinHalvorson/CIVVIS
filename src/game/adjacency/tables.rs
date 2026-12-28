@@ -11,7 +11,7 @@ pub(in crate::game) struct AdjacencyTables {
     pub(in crate::game) kinds: NeighborKinds,
     pub(in crate::game) districts: SpecMap<DistrictPay>,
     /// What each pantheon adds to a Holy Site's.
-    pub(super) pantheons: SpecMap<Box<[AdjacencyRow]>>,
+    pub(super) pantheons: SpecMap<AdjacencyRows>,
 }
 
 /// What a district is paid by its own spec.
@@ -19,16 +19,29 @@ pub(in crate::game) struct DistrictPay {
     /// Wherever it stands.
     pub(in crate::game) own: Yields,
     pub(in crate::game) foreign_continent_gold: f64,
-    /// For its neighbours, in the ruleset's order.
-    pub(in crate::game) rows: Box<[AdjacencyRow]>,
+    pub(in crate::game) rows: AdjacencyRows,
     pub(super) family: Option<AdjacencyFamily>,
+}
+
+/// Keep the named wonders separate so an ordinary tile only visits the
+/// usual rules. Great Barrier Reef and Pamukkale already have a Kinds bit.
+#[derive(Default)]
+pub(in crate::game) struct AdjacencyRows {
+    pub(super) common: Box<[AdjacencyRow<Kinds>]>,
+    pub(super) wonders: Box<[AdjacencyRow<u8>]>,
+}
+
+impl AdjacencyRows {
+    pub(in crate::game) fn is_empty(&self) -> bool {
+        self.common.is_empty() && self.wonders.is_empty()
+    }
 }
 
 /// So much for each neighbour of one kind, in whole points: every source has a
 /// `TilesRequired` bucket of its own in Civ VI, so the fractions of two sources
 /// never make a point together.
-pub(in crate::game) struct AdjacencyRow {
-    pub(super) kind: Kinds,
+pub(super) struct AdjacencyRow<T> {
+    pub(super) kind: T,
     pub(super) each: Yields,
     /// Its name in the ledger ([`crate::game::AdjacencySource`]).
     pub(super) source: String,
@@ -124,16 +137,22 @@ impl AdjacencyTables {
     fn build(rules: &Rules) -> Self {
         let kinds = NeighborKinds::of(rules);
         let district = |(&name, spec): (&Name, &DistrictSpec)| {
-            let rows = spec.adjacency.iter().map(|(key, &each)| AdjacencyRow {
-                kind: kinds.counted_by(key, spec.adjacency_to_originals),
-                each,
-                source: key.clone(),
-            });
+            let mut common = Vec::new();
+            let mut wonders = Vec::new();
+            for (key, &each) in &spec.adjacency {
+                let source = key.clone();
+                if let Some(&kind) = kinds.named_wonders.get(key.as_str()) {
+                    wonders.push(AdjacencyRow { kind, each, source });
+                } else {
+                    let kind = kinds.counted_by(key, spec.adjacency_to_originals);
+                    common.push(AdjacencyRow { kind, each, source });
+                }
+            }
             let foreign_gold = spec.effects.get("foreign_continent_gold");
             let pay = DistrictPay {
                 own: spec.yields,
                 foreign_continent_gold: foreign_gold.copied().unwrap_or(0.0),
-                rows: rows.collect(),
+                rows: AdjacencyRows { common: common.into(), wonders: wonders.into() },
                 family: AdjacencyFamily::of(rules.district_family_of(name)),
             };
             (name, pay)
@@ -149,7 +168,7 @@ impl AdjacencyTables {
     }
 }
 
-fn pantheon_rows(effects: &EffectMap) -> Box<[AdjacencyRow]> {
+fn pantheon_rows(effects: &EffectMap) -> AdjacencyRows {
     let row = |(effect, plot, kind): (&str, &str, Kinds)| {
         let faith = *effects.get(effect).filter(|faith| **faith != 0.0)?;
         Some(AdjacencyRow {
@@ -158,5 +177,5 @@ fn pantheon_rows(effects: &EffectMap) -> Box<[AdjacencyRow]> {
             source: format!("pantheon_{plot}"),
         })
     };
-    PANTHEON_ROWS.into_iter().filter_map(row).collect()
+    AdjacencyRows { common: PANTHEON_ROWS.into_iter().filter_map(row).collect(), ..Default::default() }
 }

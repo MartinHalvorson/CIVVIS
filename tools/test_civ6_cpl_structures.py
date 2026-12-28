@@ -25,6 +25,9 @@ class Structures(unittest.TestCase):
             stock = structures.read(structures.ROOT / f"data/{table}.json")
             bbg = structures.read(structures.ROOT / f"mods/better-balanced-game/{table}.json")
             for name, row in overlay(table).items():
+                if table == "districts" and set(row) == {"adjacency"}:
+                    self.assertIn(name, stock)
+                    continue
                 self.assertNotIn(name, added | set(stock) | set(bbg))
                 added.add(name)
                 if table != "improvements":
@@ -37,6 +40,16 @@ class Structures(unittest.TestCase):
         for spec in overlay("improvements").values():
             self.assertFalse(spec["same_adjacent_valid"])
             self.assertEqual(spec["requires_adjacent_resource_classes"], ["bonus", "luxury"])
+
+    def test_extra_natural_wonders_pay_only_the_listed_districts(self):
+        districts = overlay("districts")
+        mountains = ("cerro_de_potosi", "gibraltar", "grand_mesa", "kailash", "krakatoa", "sinai", "sri_pada")
+        short = {k: row["adjacency"] for k, row in districts.items() if set(row) == {"adjacency"}}
+        self.assertEqual(short, {
+            "campus": {**{k: {"science": 1} for k in mountains},
+                       "bioluminescent_bay": {"science": 2}, "old_faithful": {"science": 2}},
+            "commercial_hub": {"salar_de_uyuni": {"gold": 2}},
+        })
 
     @unittest.skipUnless(DATABASE, "needs the CPL lab gameplay database")
     def test_resolved_rows(self):
