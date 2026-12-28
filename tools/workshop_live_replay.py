@@ -17,6 +17,10 @@ import civ6_embedded_orders as worker
 import workshop_dispatch as dispatch
 from civ6_control import rivals, solo
 
+# These lineups store each rival's victory lane on its player, separately
+# from the ranked table in the game's CivvisRivalsSite1 property.
+ASSIGNED_LINEUPS = {"mixed", "strong", "split"}
+
 # Run in the Mark context itself. The game does not support observing
 # coroutines or their engine tables across UI contexts.
 ANCHOR = "request.input = nil;"
@@ -146,16 +150,31 @@ class ComparedPlanner(worker.PackagedPlanner):
 
 
 def expected_agents(draw: str | None, report: dict) -> dict[int, str]:
-    """A fixed plan comes from setup. A site draw must match the saved and active seats."""
+    """A fixed plan comes from setup. A draw must match the saved and active seats."""
     seats, lineup = report["seats"], report["lineup"]
     if lineup in solo.planner_lanes() and draw is None:
         return dict.fromkeys(seats, lineup)
-    if lineup != "site" or not draw or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw):
+    if lineup in ASSIGNED_LINEUPS and seats == [1]:
+        # CivvisRivals.engineGoals gives a lone rival the adaptive plan.
+        # CivvisSoloEmbedded does not save that as an assigned victory.
+        if draw is not None:
+            raise ValueError("unexpected assignment for a lone adaptive rival")
+        return {1: "jack"}
+    if (lineup not in {"site", *ASSIGNED_LINEUPS} or not draw
+            or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw)):
         raise ValueError("invalid saved lineup")
     entries = draw.split(",")
     plans = {int(n): name for n, name in (entry.split("=") for entry in entries)}
     if sorted(plans) != seats or len(entries) != len(seats):
         raise ValueError("recording does not cover the saved lineup")
+    if lineup in ASSIGNED_LINEUPS:
+        from civ6_solo import AGENT_FOR_GOAL, RACES
+        allowed = {AGENT_FOR_GOAL[lane] for lane in RACES.values()}
+        if lineup == "split":
+            allowed.discard("holy")
+        if not set(plans.values()) <= allowed:
+            raise ValueError("unexpected specialist in the saved lineup")
+        return plans
     ranked = set(rivals.site_ranks())
     if not set(plans.values()) <= ranked:
         raise ValueError("unexpected plan in the saved lineup")
