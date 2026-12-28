@@ -131,6 +131,7 @@ mod tests {
                     .unwrap_or(p1);
                 g.found_city_for(minor, mp, None)
             });
+        g.players[0].envoys.clear();
         g.players[0].envoys.push((minor, 6));
         g.players[0].civics.extend([
             crate::name!("diplomatic_service"),
