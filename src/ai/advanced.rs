@@ -15963,14 +15963,17 @@ impl AdvancedAi {
                 }
                 let closes_age =
                     age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
-                // On a Science seat, keep Faith for Great Scientists and Great
-                // Engineers (Space Race boosters) instead of spending idle Faith
-                // on off-lane Writers, Artists, Musicians, Generals, or Admirals.
+                // On a Science seat, keep Faith for Great Scientists, Engineers,
+                // and Merchants instead of spending idle Faith on off-lane
+                // Writers, Artists, Musicians, Generals, or Admirals.
                 if self.plays_planning_rules()
                     && science_seat
                     && currency == "faith"
                     && !closes_age
-                    && !matches!(kind, "scientist" | "engineer")
+                    && matches!(
+                        kind,
+                        "writer" | "artist" | "musician" | "general" | "admiral"
+                    )
                     && !live_science_affinity.is_some_and(|affinity| affinity >= 1.0)
                 {
                     continue;
