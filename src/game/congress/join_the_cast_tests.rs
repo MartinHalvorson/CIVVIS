@@ -201,16 +201,52 @@ fn the_seat_claims_the_world_leader_with_the_fewest_votes_the_bank_pays() {
 
 #[test]
 fn the_seat_does_not_claim_against_a_penalty_on_a_rival() {
-    // Option B is passing on player 2: a claim would lift its -2, so the
-    // ballot joins it instead.
+    // Option B is passing on player 2, who is close to winning: a claim would
+    // lift its -2, so the ballot joins it instead.
     let (mut g, mut session) = hand_session(
         "world_leader",
         &["0", "1", "2"],
         &[(1, "B:2", 1), (2, "B:2", 1), (0, "A:0", 1)],
     );
+    g.players[2].dvp = 15;
     g.join_the_cast(&mut session);
     assert_eq!(ballot(&session, 0), ("B:2".to_string(), 1));
     assert_eq!(g.players[0].counters.get("congress:host_claimed"), None);
+}
+
+#[test]
+fn the_seat_claims_over_a_penalty_that_a_whole_session_outruns() {
+    for (ours, theirs, claims) in [
+        // t131 of civvis-t12-20261228T022501Z: 20 points a session sooner.
+        (10, 12, true),
+        // The rival would be there too: 14 + 3 + 3.
+        (10, 14, false),
+        (10, 13, true),
+        // Two points that spare no session: 9 + 5 and 9 + 3 both leave two.
+        (9, 4, false),
+        // The claim wins at once, and the rival does not.
+        (15, 16, true),
+        (15, 17, false),
+        // Twenty is reached without the claim.
+        (17, 4, false),
+    ] {
+        let (mut g, mut session) = hand_session(
+            "world_leader",
+            &["0", "1", "2"],
+            &[(1, "B:2", 9), (2, "B:2", 7), (0, "B:2", 1)],
+        );
+        g.players[0].dvp = ours;
+        g.players[2].dvp = theirs;
+        g.players[0].diplomatic_favor = 663.0;
+        g.join_the_cast(&mut session);
+        let expected = if claims { ("A:0", 17) } else { ("B:2", 1) };
+        let (choice, votes) = ballot(&session, 0);
+        assert_eq!(
+            (choice.as_str(), votes),
+            expected,
+            "{ours} against {theirs}"
+        );
+    }
 }
 
 #[test]
