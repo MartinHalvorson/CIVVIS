@@ -3390,6 +3390,8 @@ impl Clone for QueryCache {
 
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
+/// See `Game::concert_audience`.
+type ConcertAudience = Arc<[(usize, Pos)]>;
 
 #[derive(Clone, Copy)]
 struct YieldsCsBonusMaskEntry {

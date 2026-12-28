@@ -17043,7 +17043,7 @@ impl AdvancedAi {
                         unit.owner == pid
                             && unit.kind == "rock_band"
                             && g.map.tiles.keys().any(|position| {
-                                g.rock_concert_ai_value(pid, unit.id, *position).is_some()
+                                g.rock_concert_has_venue(pid, unit.id, *position)
                                     && g.route_distance(unit.id, *position, 0).is_some()
                             })
                     });
