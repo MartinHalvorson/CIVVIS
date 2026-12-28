@@ -130,6 +130,9 @@
     "strength": 32
   },
   "huszar": {
+    "effects": {
+      "combat_per_suzerain": 2
+    },
     "strength": 63
   },
   "hypaspist": {

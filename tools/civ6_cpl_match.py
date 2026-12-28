@@ -22,7 +22,7 @@ from contextlib import closing
 from pathlib import Path
 
 import civ6_lab as lab
-from civ6_control import cpl, cpl_art, cpl_board, cpl_conduct, cpl_draft, cpl_records, cpl_remap, cpl_rhai, cpl_victory, install, rival_fair, rival_mods, rivals
+from civ6_control import cpl, cpl_art, cpl_board, cpl_conduct, cpl_draft, cpl_provenance, cpl_records, cpl_remap, cpl_rhai, cpl_victory, install, rival_fair, rival_mods, rivals
 
 TEAMS = tuple(side - 1 for side in cpl_draft.TEAMS)
 SEATS = ",".join(str(i) for i, team in enumerate(TEAMS) if team == 1)
@@ -108,7 +108,7 @@ def setup(start: str, selected: str, preset: dict, draft=None, *, stock=False) -
                 RivalMods=[] if stock else [RHAI], GameValues=values, MapValues=maps)
 
 
-def observer(control: Path, settings: dict) -> None:
+def observer(control: Path, settings: dict, *, runner: str | None = None) -> None:
     rules = (EMPTY_SET if settings["RivalMods"] == [] else "") + UNASSISTED
     rules += (cpl_records.IMMEDIATE_GOLD if settings.get("ImmediateGold") else "")
     if settings.get("DomesticAmani"):
@@ -119,7 +119,8 @@ def observer(control: Path, settings: dict) -> None:
     if shared:
         rules += cpl_rhai.sql()
     install._bench_database(control, "InGameActions", "CivvisCplUnassisted", rival_fair.LOAD_ORDER + 1, rules)
-    watch = dict(shared=bool(shared), stock=list(STOCK), game=sorted(settings["GameValues"]), map=sorted(settings["MapValues"]),
+    watch = dict(runner=runner or cpl_provenance.fingerprint(), shared=bool(shared),
+                 stock=list(STOCK), game=sorted(settings["GameValues"]), map=sorted(settings["MapValues"]),
                  mods=[r.mod_id for r in cpl.RELEASES] + [rival_mods.REGISTRY[RHAI].mod_id, rivals.TRIAL_ID],
                  count=len(TEAMS), marker=rival_fair.MARK, cities=cpl_remap.cities(settings["PracticeMap"]))
     (control / "CplMatch.xml").write_text("<Context>\n</Context>\n")
@@ -500,7 +501,8 @@ class Match(lab.Game):
             self.receipt["rhai"] = dict(id=rival.mod_id, digest=rival.digest, release=rival.release)
         rival_mods.sync(mods, self.setup["RivalMods"], trial=not self.control)
         control = mods / "CivvisControl"
-        observer(control, self.setup)
+        self.receipt["runner"] = cpl_provenance.fingerprint()
+        observer(control, self.setup, runner=self.receipt["runner"])
 
     def _play(self, place):
         # Use the installed game's own offline DLC selection for this same
@@ -540,6 +542,8 @@ class Match(lab.Game):
                 actual, _, errors = observed(text)
                 if turn >= 3 and "complete" in actual:
                     self.checked_start = True
+                    if actual.get("runner") != self.receipt["runner"]:
+                        return "unverified runner"
                     if errors or validate_settings(self.setup, actual, self.control) or check_start(actual):
                         return "rejected settings"
                     if technical_flags(actual, text) or cpl_remap.flags(actual, text, self.setup["PracticeMap"], turn):
@@ -601,6 +605,10 @@ def run(game: Match) -> dict:
     ending = game.play()
     result = audit(game.out, game.setup, game.control, game.build, ending, game.until)
     result["inputs"] = getattr(game, "receipt", None)
+    runner = (result["inputs"] or {}).get("runner")
+    if not runner or runner != result["observed"].get("runner") or runner != cpl_provenance.fingerprint():
+        result["errors"].append("unverified runner or scripts changed during play")
+        result["outcome"] = None
     if not (result["inputs"] or {}).get("database"):
         why = (result["inputs"] or {}).get("database_error")
         result["errors"].append("unverified gameplay database" + (f" ({why})" if why else ""))
