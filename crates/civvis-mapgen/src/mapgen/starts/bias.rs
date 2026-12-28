@@ -14,12 +14,16 @@
 //! City-states are dealt the same way after the majors, over shorter ranges.
 
 use super::*;
-use crate::rules::StartBias;
+use crate::rules::{StartBias, StartPlacement};
+
+mod premier;
 
 /// What one kind of row asks a start for, in the order the script asks.
 enum Wanted<'a> {
     Resource(&'a [String]),
     Feature(&'a [Name]),
+    AvoidFeature(&'a [Name]),
+    Placement(StartPlacement),
     Terrain(Vec<(Name, Option<bool>)>),
     River,
 }
@@ -114,6 +118,14 @@ fn last_tier(bias: &StartBias) -> i32 {
         .max(bias.feature_tier)
         .max(bias.resource_tier)
         .max(bias.river_tier)
+        .max(i32::from(bias.placement.is_some()))
+        .max(
+            bias.additional
+                .iter()
+                .map(|row| row.tier)
+                .max()
+                .unwrap_or(0),
+        )
 }
 
 fn rows_of(bias: &StartBias, tier: i32) -> Vec<Rows<'_>> {
@@ -129,6 +141,34 @@ fn rows_of(bias: &StartBias, tier: i32) -> Vec<Rows<'_>> {
             wanted: Wanted::Feature(&bias.feature),
             count: bias.feature.len(),
         });
+    }
+    for row in bias.additional.iter().filter(|row| row.tier == tier) {
+        if !row.resource.is_empty() {
+            rows.push(Rows {
+                wanted: Wanted::Resource(&row.resource),
+                count: row.resource.len(),
+            });
+        }
+        if !row.feature.is_empty() {
+            rows.push(Rows {
+                wanted: Wanted::Feature(&row.feature),
+                count: row.feature.len(),
+            });
+        }
+        if !row.avoid_feature.is_empty() {
+            rows.push(Rows {
+                wanted: Wanted::AvoidFeature(&row.avoid_feature),
+                count: row.avoid_feature.len(),
+            });
+        }
+    }
+    if tier == 1 {
+        if let Some(condition) = bias.placement {
+            rows.push(Rows {
+                wanted: Wanted::Placement(condition),
+                count: 1,
+            });
+        }
     }
     let terrain: Vec<(Name, Option<bool>)> = bias
         .terrain
@@ -304,6 +344,18 @@ fn answers(wm: &WorldMap, list: &[Pos], wanted: &Wanted<'_>, minor: bool) -> Vec
                 (beside > 0).then(|| beside + usize::from(holds(start, &lies)))
             })
         }
+        Wanted::Placement(condition) => premier::choose(wm, list, *condition),
+        Wanted::AvoidFeature(features) => list
+            .iter()
+            .copied()
+            .filter(|site| {
+                !wm.disk_any(*site, 3, |at| {
+                    wm.tiles[&at]
+                        .feature
+                        .is_some_and(|kind| features.contains(&kind))
+                })
+            })
+            .collect(),
         Wanted::River => {
             let on_river = |range: i32| -> Vec<Pos> {
                 let flows = |tile: &Tile| tile.has_river();
