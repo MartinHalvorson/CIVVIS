@@ -117,7 +117,7 @@ fn the_adapter_cannot_offer_an_active_host_queue_as_an_idle_interceptor_slot() {
 
 #[test]
 fn leave_paid_work_ground_emergencies_and_the_insolvent_window_alone() {
-    let (base, ai, cid, _) = ngulu();
+    let (base, base_ai, cid, _) = ngulu();
     for arm in [
         "covered",
         "busy",
@@ -131,6 +131,7 @@ fn leave_paid_work_ground_emergencies_and_the_insolvent_window_alone() {
         "other profile",
     ] {
         let mut g = base.clone();
+        let mut ai = base_ai.clone();
         match arm {
             "covered" => {
                 g.spawn_test_unit("mobile_sam", 0, g.cities[&cid].pos);
@@ -163,7 +164,10 @@ fn leave_paid_work_ground_emergencies_and_the_insolvent_window_alone() {
             }
             "breached" => g.cities.get_mut(&cid).unwrap().wall_hp = 0,
             "no war" => g.at_war.clear(),
-            "other profile" => g.victory_conditions.science = true,
+            "other profile" => {
+                g.victory_conditions.science = true;
+                ai.set_rival_rules_frozen();
+            }
             _ => unreachable!(),
         }
         assert!(
@@ -171,7 +175,7 @@ fn leave_paid_work_ground_emergencies_and_the_insolvent_window_alone() {
             "{arm}"
         );
     }
-    assert!(!ai.reserve_native_capital_ground_cover(&mut base.clone(), 0, Some(cid)));
+    assert!(!base_ai.reserve_native_capital_ground_cover(&mut base.clone(), 0, Some(cid)));
 }
 
 #[test]
@@ -210,11 +214,11 @@ fn the_sam_stays_in_coverage_and_its_station_intercepts_an_attack() {
 
 #[test]
 fn planning_rules_ground_cover_protects_capitals_on_any_map_and_multiplayer_lobby() {
-    let (mut g, mut ai, cid, _) = ngulu();
+    let (mut g, ai, cid, _) = ngulu();
     g.difficulty = "emperor".into();
     g.game_speed = crate::setup::GameSpeed::Standard;
     g.map_script = crate::setup::MapScript::Continents;
-    g.victory_conditions = crate::game::VictoryConditions::all();
+    g.victory_conditions = crate::game::VictoryConditions::default();
     let mut seat2 = g.players[1].clone();
     seat2.id = 2;
     g.players.push(seat2);
@@ -228,8 +232,9 @@ fn planning_rules_ground_cover_protects_capitals_on_any_map_and_multiplayer_lobb
         g.spawn_test_unit("bomber", 2, (16, 6));
     }
     // Frozen rivals keep the legacy Deity Pangaea duel gate.
-    assert!(!ai.reserve_native_capital_ground_cover(&mut g, 0, None));
-    ai.enable_planning_rules();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.reserve_native_capital_ground_cover(&mut g.clone(), 0, None));
     // With Mobile SAM unlocked at war, fighter reservation defers to SAM cover.
     assert!(!ai.reserve_native_capital_fighter(&mut g, 0, None));
     assert!(ai.reserve_native_capital_ground_cover(&mut g, 0, None));

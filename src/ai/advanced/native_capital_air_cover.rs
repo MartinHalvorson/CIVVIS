@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn ordinary_peace_missing_evidence_and_committed_queues_do_not_train_a_fighter() {
-        let (g, ai, cid, _, _) = bogota();
+        let (g, base_ai, cid, _, _) = bogota();
         for control in [
             "one bomber",
             "unseen",
@@ -463,6 +463,7 @@ mod tests {
             "outside Deity",
         ] {
             let mut g = g.clone();
+            let mut ai = base_ai.clone();
             let bomber = g.player_unit_ids(1)[0];
             match control {
                 "one bomber" => g.remove_unit(bomber),
@@ -473,6 +474,7 @@ mod tests {
                 "neutral" => g.players[1].observed_diplomatic_state.clear(),
                 "war" => {
                     g.at_war.insert((0, 1));
+                    ai.set_rival_rules_frozen();
                 }
                 "short gold" => {
                     g.players[0].gold = 5.0;
@@ -500,7 +502,10 @@ mod tests {
                 "local cover" => {
                     g.spawn_test_unit("fighter", 0, FIELD);
                 }
-                "outside Deity" => g.difficulty = "immortal".into(),
+                "outside Deity" => {
+                    g.difficulty = "immortal".into();
+                    ai.set_rival_rules_frozen();
+                }
                 _ => unreachable!(),
             }
             assert!(
@@ -508,7 +513,7 @@ mod tests {
                 "{control}"
             );
         }
-        assert!(!ai.reserve_native_capital_fighter(&mut g.clone(), 0, Some(cid)));
+        assert!(!base_ai.reserve_native_capital_fighter(&mut g.clone(), 0, Some(cid)));
     }
 
     #[test]
@@ -517,7 +522,7 @@ mod tests {
         g.difficulty = "emperor".into();
         g.game_speed = crate::setup::GameSpeed::Standard;
         g.map_script = crate::setup::MapScript::Continents;
-        g.victory_conditions = crate::game::VictoryConditions::all();
+        g.victory_conditions = crate::game::VictoryConditions::default();
         // Add a third major seat (seat 2) as the hostile bomber threat.
         let mut seat2 = g.players[1].clone();
         seat2.id = 2;
@@ -532,11 +537,12 @@ mod tests {
         for _ in 0..2 {
             g.spawn_test_unit("bomber", 2, BOMBER_BASE);
         }
-        // Frozen rivals stay inside the legacy Deity Pangaea duel gate.
-        assert!(!ai.reserve_native_capital_fighter(&mut g, 0, None));
-        ai.enable_planning_rules();
         // Wartime fighter cover also activates before Mobile SAM is unlocked.
         g.at_war.insert((0, 2));
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.reserve_native_capital_fighter(&mut g.clone(), 0, None));
+
         assert!(ai.reserve_native_capital_fighter(&mut g, 0, None));
         assert_eq!(g.cities[&cid].queue.first(), Some(&fighter()));
         assert!(ai.native_capital_air_cover_queue_holds(&g, 0, cid, &fighter()));
