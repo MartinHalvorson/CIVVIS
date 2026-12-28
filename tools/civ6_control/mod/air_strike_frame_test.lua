@@ -169,5 +169,45 @@ resetPreview(lethal); cfg.StrikePreview = false
 check("explicit preview-off mode is preserved", issue(), true)
 check("preview-off does not invoke the preview API", previews, 0)
 
+-- A named Single Player rival uses the same host preview with no native run tag.
+cfg.RunTag, cfg.StrikePreview, cfg.Hotseat = "embedded-p1", true, true
+cfg.SoloSeat, cfg.SoloNamed, cfg.Difficulty = true, true, "DIFFICULTY_PRINCE"
+cfg.MapSize, cfg.MapScript = "MAPSIZE_TINY", "InlandSea.lua"
+env.Game.GetLocalPlayer = function() return 0 end
+env.UI = { HasSentTurnComplete = function() return false end }
+env.CivvisSolo = { seat = 0, person = function() return 1 end, open = function() return true end }
+for _, mode in ipairs({"embedded", "companion"}) do
+    cfg.SoloEmbedded = mode == "embedded"
+    env.ExposedMembers = { CivvisSoloApp = not cfg.SoloEmbedded }
+    for _, kind in ipairs({"UNIT_BOMBER", "UNIT_JET_BOMBER"}) do
+        unitKind = kind
+        local label = mode .. " " .. kind
+        unit.GetDamage = function() return 42 end
+        resetPreview({ damage_to_attacker = 58 })
+        check(label .. " checks remaining hit points", select(2, issue()), "lethal_host_preview")
+        check(label .. " lethal mission never sent", requests, 0)
+        check(label .. " no unanswerable strike ticket", count("strike"), 0)
+        check(label .. " reads one preview", previews, 1)
+        resetPreview({ damage_to_attacker = 57 })
+        check(label .. " still flies with one hit point left", issue(), true)
+        check(label .. " preview reused", previews, 1)
+    end
+    resetPreview(nil)
+    check(mode .. " unavailable preview is not a refusal", issue(), true)
+    resetPreview({ damage_to_attacker = 0 / 0 })
+    check(mode .. " invalid damage is unknown", issue(), true)
+    resetPreview(lethal)
+    cfg.StrikePreview = false
+    check(mode .. " preview off is honored", issue(), true)
+    check(mode .. " preview off skips simulation", previews, 0)
+    cfg.StrikePreview = true
+    resetPreview(lethal)
+    unitKind = "UNIT_JET_FIGHTER"
+    check(mode .. " keeps fighter behavior", issue(), true)
+end
+unitKind, env.ExposedMembers.CivvisSoloApp = "UNIT_BOMBER", false
+resetPreview(lethal)
+check("a disconnected app keeps its previous behavior", issue(), true)
+
 assert(failures == 0, tostring(failures) .. " failures in " .. tostring(checks) .. " checks")
 print("air strike frame: " .. tostring(checks) .. " checks passed")
