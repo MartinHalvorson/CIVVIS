@@ -203,6 +203,78 @@ fn a_mapuche_kill_shakes_the_city_whose_land_it_was_on() {
 }
 
 #[test]
+fn league_lautaro_takes_fifteen_loyalty_and_twice_that_in_a_golden_age() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, [home, egypt, _]) = board("Mapuche", Some("LEADER_LAUTARO"));
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let beside = (17, 12);
+        g.shake_city_with_a_kill(0, beside);
+        assert_eq!(g.cities[&egypt].loyalty, 100.0);
+        g.at_war.insert((0, 1));
+        for (age, left) in [
+            ("normal", 85.),
+            ("dark", 70.),
+            ("golden", 40.),
+            ("heroic", 10.),
+            ("normal", 0.),
+        ] {
+            g.players[1].age = age.to_string();
+            g.shake_city_with_a_kill(0, beside);
+            assert_eq!(g.cities[&egypt].loyalty, left, "{age}");
+        }
+        g.shake_city_with_a_kill(0, (11, 12));
+        assert_eq!(g.cities[&home].loyalty, 100.0);
+    }
+}
+
+#[test]
+fn an_active_encampment_opens_a_chemamull_site_only_in_lautaros_league_city() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, [home, _, _]) = board("Mapuche", None);
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        g.players[0].civics.insert(crate::name!("craftsmanship"));
+        let (site, fort) = ((11, 12), (9, 12));
+        let allowed = |g: &Game| {
+            g.valid_improvements(0, site)
+                .contains(&crate::name!("chemamull"))
+        };
+        g.cities.get_mut(&home).unwrap().keepsakes.appeal = 3;
+        assert_eq!(g.tile_appeal(site), 3);
+        assert!(!allowed(&g));
+        let encampment = crate::name!("encampment");
+        g.cities
+            .get_mut(&home)
+            .unwrap()
+            .districts
+            .insert(encampment, fort);
+        g.map.tiles.get_mut(&fort).unwrap().district = Some(encampment);
+        let expected = if rules.uses_bbg() { 4 } else { 3 };
+        assert_eq!(g.tile_appeal(site), expected);
+        assert_eq!(allowed(&g), rules.uses_bbg());
+        assert_eq!(g.tile_appeal((17, 12)), 0);
+        g.cities.get_mut(&home).unwrap().encampment_pillaged = true;
+        assert_eq!(g.tile_appeal(site), 3);
+        assert!(!allowed(&g));
+        g.cities.get_mut(&home).unwrap().encampment_pillaged = false;
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_LAUTARO".into());
+        assert_eq!(g.tile_appeal(site), expected);
+        g.players[0].civ = "Rome".into();
+        assert_eq!(g.tile_appeal(site), 3);
+        g.players[0].civ = "Mapuche".into();
+        Arc::make_mut(&mut g.observed_appeal).insert(site, 2);
+        assert_eq!(g.tile_appeal(site), 2);
+    }
+}
+
+#[test]
 fn mvemba_is_sent_an_apostle_of_the_citys_religion() {
     let sent = |leader: Option<&str>, district: &str, faith: Option<&str>| {
         let (mut g, [mbanza, ..]) = board("Kongo", leader);
