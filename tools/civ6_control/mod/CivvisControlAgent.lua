@@ -39202,6 +39202,10 @@ CivvisQueue.onLocalTurnEnd = function()
 		-- ledger); a normal turn ends with none.
 		held_locks = try(function() return ExposedMembers.CivvisEventLocks and ExposedMembers.CivvisEventLocks.count; end, nil),
 	});
+	-- One leader view released its reference during a replan on turn 70.
+	-- Another took one between our last request and this event, 0.19 s
+	-- apart. There will be no more requests to check the new reference.
+	if cfg.LabSeatHandoff == true then pcall(CivvisQueue.waitForLabView, turn, true); end
 	pcall(CivvisQueue.checkTimescaleClock);
 end;
 
@@ -40309,7 +40313,7 @@ end;
 -- In the unattended native seat a leader screen can take the last event
 -- reference without ever becoming visible. Give it a short chance to finish
 -- normally, then ask the owning context to check the view before End Turn.
-CivvisQueue.waitForLabView = function(turn)
+CivvisQueue.waitForLabView = function(turn, ended)
 	if cfg.LabSeatHandoff ~= true or cfg.CivvisDecides ~= true or cfg.Hotseat == true
 			or CivvisSeat.seat ~= nil then return false; end
 	-- A project can finish while an accepted deal is closing. Keep
@@ -40329,6 +40333,11 @@ CivvisQueue.waitForLabView = function(turn)
 		if ledger.count == (project and 2 or 1) then return view; end
 	end, nil);
 	if type(id) ~= "number" then return false; end
+	if ended then
+		-- Ask the owning context once. Never arm another End Turn.
+		if not project then pcall(function() LuaEvents.CivvisLabCheckView(id, turn); end); end
+		return false;
+	end
 	local now = CivvisClock.now();
 	if type(now) ~= "number" then return false; end
 	local w = CivvisQueue.labView;
