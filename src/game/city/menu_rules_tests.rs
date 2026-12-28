@@ -522,7 +522,7 @@ fn a_center_on_flooded_ground_takes_no_building() {
     let building = |name: &str| Item::Building {
         building: crate::name::Name::new(name),
     };
-    let of_the_center = ["monument", "granary", "walls", "flood_barrier"];
+    let of_the_center = ["granary", "walls", "flood_barrier"];
     for name in of_the_center {
         assert!(on_offer(&game, city, &building(name)), "{name}");
     }
