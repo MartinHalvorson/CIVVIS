@@ -13336,7 +13336,7 @@ offers did, nearly all of them while another city paid more. The other 1,048 are
 cities and LATER. When the sea has taken a city's only Neighborhood, today's price
 counts again. A city that is taken keeps the price its former owner had: of 2,022 such
 offers 2,021 were not the price of a city without one, and from one turn to the next it
-never moved. CIVVIS asked today's price for each, 260 Production for the fourth
+never moved. CIVVIS asked today's price for each, 252 Production for the fourth
 Neighborhood of a city that pays 153.
 
 CIVVIS asked a quarter of the price on the first turn for every repair and cut it down:
