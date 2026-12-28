@@ -10,25 +10,38 @@ impl AdvancedAi {
     /// Freeze the offer before a routine writer consumes an apparently
     /// empty queue. This also protects a turn-start head about to finish even
     /// when a later local planning pass thinks it has already finished.
+    fn native_continents_opening_cutoff(&self, g: &Game) -> u32 {
+        if self.plays_planning_rules() {
+            (g.game_speed
+                .scale(f64::from(LAST_OPENING_TURN) * 2.0)
+                .round() as u32)
+                .max(LAST_OPENING_TURN)
+        } else {
+            LAST_OPENING_TURN
+        }
+    }
+
     pub(in crate::ai::advanced) fn observed_native_continents_shooter(
         &self,
         g: &Game,
         pid: usize,
     ) -> Option<(u32, Item)> {
+        let general = self.plays_planning_rules();
         if pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
             || g.is_arena()
-            || g.difficulty != "deity"
-            || g.map_script != MapScript::Continents
-            || g.game_speed != GameSpeed::Online
-            || crate::mirror::modeled_major_player_count(g) != 6
+            || (!general
+                && (g.difficulty != "deity"
+                    || g.map_script != MapScript::Continents
+                    || g.game_speed != GameSpeed::Online
+                    || crate::mirror::modeled_major_player_count(g) != 6))
             || g.turn < 35
         {
             return None;
         }
         let capital = Self::capital_watch_city(g, pid)?;
         let city = &g.cities[&capital];
-        let idle_reinforcement = g.turn > LAST_OPENING_TURN;
+        let idle_reinforcement = g.turn > self.native_continents_opening_cutoff(g);
         // A short build belongs behind standing defenses, while there is
         // still time to field the shooter. The emergency defense and repair
         // routines own an already breached capital.
@@ -107,11 +120,17 @@ impl AdvancedAi {
                 };
                 let spec = g.rules.units.get(unit)?;
                 let turns = g.host_production_turns(capital, &item)?;
+                let base_limit = if idle_reinforcement { 2.0 } else { 3.0 };
+                let max_turns = if general {
+                    base_limit.max(g.game_speed.scale(base_limit))
+                } else {
+                    base_limit
+                };
                 (Self::capital_shooter_spec(spec)
                     && turns.is_finite()
                     && turns > 0.0
-                    && turns <= if idle_reinforcement { 2.0 } else { 3.0 })
-                .then_some((spec.ranged_attack_strength(), turns, *unit, item))
+                    && turns <= max_turns)
+                    .then_some((spec.ranged_attack_strength(), turns, *unit, item))
             })
             .max_by(|a, b| {
                 a.0.total_cmp(&b.0)
@@ -154,7 +173,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&capital) else {
             return false;
         };
-        let idle_reinforcement = g.turn > LAST_OPENING_TURN;
+        let idle_reinforcement = g.turn > self.native_continents_opening_cutoff(g);
         if city.owner != pid
             || city.queue.first().is_some_and(|head| {
                 if idle_reinforcement {
