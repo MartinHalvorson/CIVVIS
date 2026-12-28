@@ -568,11 +568,38 @@ class WrittenOurWay(unittest.TestCase):
         del tables["Modifiers"][child,]
         self.assertFalse(overlay.monks_purchase_matches(tables))
 
+    def test_the_league_projects_bireme_and_either_engineer_building(self):
+        ours = overlay.Ours()
+        before = {
+            "phoenicia_bireme": {"strength": 35},
+            "military_engineer": {"requires_building": "armory"},
+        }
+        after = {
+            "phoenicia_bireme": {"strength": 39},
+            "military_engineer": {"requires_building": "barracks or stable"},
+        }
+        for snapshot in (before, after):
+            overlay.unit_prerequisites({}, snapshot, {})
+        for name, field, value in overlay.changes(before, after):
+            self.assertTrue(ours.models("Units", name))
+            self.assertIsNone(overlay.reason("Units", name, field))
+            self.assertTrue(ours.write("Units", name, field, value))
+        units = ours.file("units")
+        self.assertEqual(units["bireme"]["strength"], 39)
+        expected = ["barracks", "stable"]
+        self.assertNotIn("requires_building", units["military_engineer"])
+        self.assertEqual(units["military_engineer"]["requires_any_buildings"], expected)
+        checked = {"military_engineer": {}}
+        overlay.unit_prerequisites(checked, after, units)
+        self.assertEqual(checked["military_engineer"]["requires_any_buildings"], expected)
+        with self.assertRaises(ValueError):
+            overlay.unit_prerequisites({}, {"phoenicia_bireme": {}, "bireme": {}}, {})
+
     def test_what_the_engine_cannot_say_is_refused(self):
         ours = overlay.Ours()
         self.assertFalse(ours.write("Adjacency", "campus", "matterhorn_science", 1))
         self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?unknown"))
-        self.assertFalse(ours.models("Units", "phoenicia_bireme"))
+        self.assertFalse(ours.models("Units", "unit_not_in_the_catalogue"))
         self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))
         self.assertIsNone(overlay.reason("Units", "warrior", "strength"))
         self.assertIsNone(overlay.reason("Happinesses", "happy", "growth"))

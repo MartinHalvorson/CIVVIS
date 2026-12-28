@@ -104,7 +104,8 @@ fn practice_galleys_have_a_medieval_step_but_other_rules_are_unchanged() {
     }
     for rules in [BaseRuleset::Civ6, BaseRuleset::Bbg] {
         let g = start("LEADER_DIDO", rules);
-        assert_eq!(g.rules.units["bireme"].strength, 35.0);
+        let strength = if rules.uses_bbg() { 39.0 } else { 35.0 };
+        assert_eq!(g.rules.units["bireme"].strength, strength);
         assert_eq!(
             g.rules.units["bireme"].upgrade_to,
             Some(crate::name!("caravel"))
