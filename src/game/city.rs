@@ -3005,6 +3005,13 @@ impl Game {
                 {
                     yields.gold += 1.0;
                     yields.faith += 1.0;
+                } else if adjacent > 0.0
+                    && self.base_ruleset.uses_bbg()
+                    && self.owns_civ_unique(pid, "China")
+                    && self.leader_yields(pid, LeaderYields::Yongle).is_some()
+                {
+                    // BBG_YONGLE_WALL_FOOD_ADJACENT is the only attached Food row.
+                    yields.food += 1.0;
                 }
             }
             ImpYieldKind::Chateau => {

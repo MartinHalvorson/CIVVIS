@@ -178,6 +178,9 @@ impl Game {
                 let mut pct = of(crate::name!("building_production_pct"));
                 if self.district_family_of_building(*building) == "industrial_zone" {
                     pct += of(crate::name!("industrial_zone_building_production_pct"));
+                    if self.league_age_of_steam(pid) {
+                        pct += 20.0;
+                    }
                 }
                 pct
             }

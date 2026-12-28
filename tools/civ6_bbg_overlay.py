@@ -48,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_cities as cities  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
@@ -1697,6 +1698,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Kongo has different Great Work or Great Person rewards")
     if not hwarang_matches(modded.tables):
         problems.append("Seondeok has different Governor rewards")
+    if not cities.matches(modded.tables, modded_path):
+        problems.append("Yongle or Victoria (Age of Steam) has different city income")
     if not mbande_matches(modded.tables, modded_path):
         problems.append("Nzinga Mbande has different Mbanza rewards")
     drop_rules_for_others(stock, stock_path, ours)

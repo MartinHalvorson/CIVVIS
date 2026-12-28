@@ -381,6 +381,68 @@ fn the_second_catherine_is_paid_for_luxuries_beside_a_theater_square_or_a_chatea
 /// or 2 Culture on every kind of Breathtaking plot with the neighbour, and none on
 /// a plot without the Appeal or without the neighbour.
 #[test]
+fn league_steam_needs_a_visible_improved_strategic_resource() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, plot, _) = land_of("England");
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_VICTORIA_ALT".to_string());
+        let mine = crate::name!("mine");
+        let job = |g: &Game| g.leader_land_job_yields(0, plot, mine).production;
+        let extra = if base.uses_bbg() { 1.0 } else { 0.0 };
+        g.map.tiles.get_mut(&plot).unwrap().resource = Some(crate::name!("iron"));
+        assert_eq!(job(&g), 0.0);
+        g.players[0].techs.insert(crate::name!("bronze_working"));
+        assert_eq!(job(&g), extra);
+        g.map.tiles.get_mut(&plot).unwrap().improvement = Some(mine);
+        let paid = |g: &Game| g.modeled_tile_yields(plot).production;
+        let steam = paid(&g);
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_ELIZABETH".to_string());
+        assert_eq!(job(&g), 0.0);
+        assert_eq!(paid(&g) + extra, steam);
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_VICTORIA_ALT".to_string());
+        g.map.tiles.get_mut(&plot).unwrap().resource = Some(crate::name!("diamonds"));
+        assert_eq!(job(&g), 0.0);
+    }
+}
+
+#[test]
+fn only_league_yongle_feeds_an_adjacent_pair_of_walls() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, plot, beside) = land_of("China");
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let wall = crate::name!("great_wall");
+        g.map.tiles.get_mut(&plot).unwrap().improvement = Some(wall);
+        let food = |g: &Game| g.modeled_tile_yields(plot).food;
+        let baseline = food(&g);
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_YONGLE".to_string());
+        assert_eq!(food(&g), baseline);
+        let next = g
+            .nbrs(plot)
+            .into_iter()
+            .find(|&at| g.wdist(at, beside) == 2 && g.city_at(at).is_none())
+            .unwrap();
+        for neighbor in [beside, next] {
+            g.map.tiles.get_mut(&neighbor).unwrap().improvement = Some(wall);
+            assert_eq!(food(&g), baseline + if base.uses_bbg() { 1.0 } else { 0.0 });
+        }
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_QIN".into());
+        assert_eq!(food(&g), baseline);
+    }
+}
+
+#[test]
 fn the_bull_moose_is_paid_for_a_breathtaking_view() {
     let paid = |leader: &str, appeal: i32, beside: &[&str]| {
         let (mut g, plot, _) = land_of("America");

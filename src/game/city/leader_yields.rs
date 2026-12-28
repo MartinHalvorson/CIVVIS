@@ -33,13 +33,13 @@ pub(in crate::game) enum LeaderYields {
     Seondeok,
     /// Suleiman the Magnificent: +15% Science and Culture in a Golden Age.
     Suleiman,
-    /// Yongle: a Science, a Culture and two Gold a citizen from 10 citizens.
+    /// Yongle pays per citizen from 10 citizens, with lower rates under BBG.
     Yongle,
     /// Theodora: a Holy Site's Faith adjacency is paid again as Culture, and a
     /// Farm pays the Holy Site or Hippodrome beside it a Faith.
     Theodora,
-    /// Victoria, Age of Steam: +10% Production in a city for each of its
-    /// Workshop, Factory and Power Plant.
+    /// Victoria, Age of Steam: +10% Production for each industrial building.
+    /// BBG awards 5% each for the Factory and Power Plant.
     AgeOfSteam,
     /// Exalted Goddess of the Three Worlds: 2 Faith from a City Center beside
     /// the Coast.
@@ -102,6 +102,29 @@ impl Game {
         self.base_ruleset.uses_bbg() && self.led_by_default(pid, "Korea", "LEADER_SEONDEOK")
     }
 
+    /// BBG moves several English production bonuses to this persona alone.
+    #[inline]
+    pub(in crate::game) fn league_age_of_steam(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.owns_civ_unique(pid, "England")
+            && self.leader_yields(pid, LeaderYields::AgeOfSteam).is_some()
+    }
+
+    /// BBG's two Lijia milestones use the same random boosts as a village.
+    /// Record a crossing per city so losing citizens and regrowing cannot
+    /// farm the reward. Loading an older game does not itself award boosts.
+    pub(in crate::game) fn note_yongle_growth(&mut self, pid: usize, cid: u32, pop: i64) {
+        if !self.owns_civ_unique(pid, "China")
+            || self.leader_yields(pid, LeaderYields::Yongle).is_none()
+        {
+            return;
+        }
+        let milestone = format!("yongle_population:{cid}:{pop}");
+        if self.players[pid].counters.insert(milestone, 1).is_none() {
+            self.grant_earliest_boosts(pid, 1, pop == 13);
+        }
+    }
+
     /// `row` if the leader `pid` plays is the one it belongs to.
     pub(in crate::game) fn leader_yields(
         &self,
@@ -145,9 +168,14 @@ impl Game {
                 }
             }
             LeaderYields::Yongle if city.pop >= 10 => {
-                ys.science += citizens;
-                ys.culture += citizens;
-                ys.gold += 2.0 * citizens;
+                let (science, culture, gold) = if self.base_ruleset.uses_bbg() {
+                    (0.7, 0.5, 0.5)
+                } else {
+                    (1.0, 1.0, 2.0)
+                };
+                ys.science += science * citizens;
+                ys.culture += culture * citizens;
+                ys.gold += gold * citizens;
             }
             _ => {}
         }
@@ -253,8 +281,9 @@ impl Game {
                         .iter()
                         .any(|&name| self.city_has_active_building_family(city, name))
                 };
+                let league = self.base_ruleset.uses_bbg();
                 let steps = [
-                    built(&[crate::name!("workshop")]),
+                    !league && built(&[crate::name!("workshop")]),
                     built(&[crate::name!("factory")]),
                     built(&[
                         crate::name!("coal_power_plant"),
@@ -262,7 +291,8 @@ impl Game {
                         crate::name!("nuclear_power_plant"),
                     ]),
                 ];
-                pct.production += 10.0 * steps.iter().filter(|built| **built).count() as f64;
+                let percent = if league { 5.0 } else { 10.0 };
+                pct.production += percent * steps.iter().filter(|built| **built).count() as f64;
             }
             LeaderYields::Saladin if self.has_own_worship_building(city) => {
                 pct.science += crate::game::leader_learning::WORSHIP_YIELD_PCT;

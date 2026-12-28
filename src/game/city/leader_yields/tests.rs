@@ -451,6 +451,69 @@ fn ludwigs_wonders_pay_two_culture_for_each_district_beside_them() {
 }
 
 #[test]
+fn league_yongle_draws_once_per_city_and_threshold_even_after_a_reload() {
+    use crate::setup::BaseRuleset;
+    let counts = |g: &Game| {
+        let p = &g.players[0];
+        (p.boosted_techs.len(), p.boosted_civics.len())
+    };
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, capital, second) = two_cities("China", 6);
+        g.base_ruleset = base;
+        g.rules =
+            crate::rules::Rules::for_game(g.seed, None, base, crate::setup::FutureEra::Classic);
+        let (t, c) = counts(&g);
+        g.cities.get_mut(&capital).unwrap().pop = 12;
+        g.increase_city_population(capital, 6);
+        assert_eq!(counts(&g), (t, c), "Qin");
+        led_by(&mut g, "LEADER_YONGLE");
+        g.cities.get_mut(&capital).unwrap().pop = 12;
+        let one = usize::from(base.uses_bbg());
+        g.increase_city_population(capital, 1);
+        assert_eq!(counts(&g), (t + one, c));
+        g.increase_city_population(capital, 5);
+        assert_eq!(counts(&g), (t + one, c + one));
+        let state = serde_json::to_value(&g).unwrap();
+        let mut saved: Game = serde_json::from_value(state).unwrap();
+        assert_eq!(counts(&saved), counts(&g));
+        saved.cities.get_mut(&capital).unwrap().pop = 12;
+        saved.increase_city_population(capital, 6);
+        assert_eq!(counts(&saved), counts(&g), "regrowth");
+        saved.cities.get_mut(&second).unwrap().pop = 12;
+        saved.increase_city_population(second, 6);
+        assert_eq!(counts(&saved), (t + 2 * one, c + 2 * one));
+    }
+}
+
+#[test]
+fn league_lijia_keeps_the_ten_citizen_gate_and_pays_fractional_income() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, capital, _) = two_cities("China", 6);
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        led_by(&mut g, "LEADER_YONGLE");
+        for pop in [9, 10, 13, 21] {
+            g.cities.get_mut(&capital).unwrap().pop = pop;
+            let paid = flat(&g, LeaderYields::Yongle, capital);
+            let n = if pop >= 10 { f64::from(pop) } else { 0.0 };
+            assert!((paid.science - n * 0.7).abs() < 1e-8);
+            assert_eq!((paid.culture, paid.gold), (0.5 * n, 0.5 * n));
+        }
+        let yongle = g.city_yields(capital);
+        led_by(&mut g, "LEADER_QIN");
+        let qin = g.city_yields(capital);
+        assert!(
+            yongle.science > qin.science && yongle.gold > qin.gold && yongle.culture > qin.culture
+        );
+    }
+}
+
+#[test]
 fn yongle_pays_by_the_citizen_from_ten() {
     let (mut g, capital, _) = two_cities("China", 6);
     g.cities.get_mut(&capital).unwrap().pop = 9;
@@ -492,6 +555,71 @@ fn a_vietnamese_building_in_the_woods_pays_one_culture_in_every_era() {
         let mut ys = Yields::default();
         g.add_building_yields(&g.cities[&capital], &mut ys);
         assert_eq!(ys.culture, open.culture + 1.0, "world era {era}");
+    }
+}
+
+#[test]
+fn league_steam_pays_for_factories_plants_and_working_lighthouses() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, capital, _) = two_cities("England", 6);
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        led_by(&mut g, "LEADER_VICTORIA_ALT");
+        let industrial = build(&mut g, capital, "industrial_zone", 0);
+        let harbor = build(&mut g, capital, "royal_navy_dockyard", 1);
+        let prod = |g: &Game| percent(g, LeaderYields::AgeOfSteam, capital).production;
+        for (building, expected) in [
+            ("workshop", 0.0),
+            ("factory", 5.0),
+            ("coal_power_plant", 10.0),
+        ] {
+            g.cities
+                .get_mut(&capital)
+                .unwrap()
+                .buildings
+                .push(Name::new(building));
+            assert_eq!(prod(&g), expected);
+        }
+        g.map.tiles.get_mut(&industrial).unwrap().pillaged = true;
+        assert_eq!(prod(&g), 10.0, "buildings have their own damage marks");
+        for (building, expected) in [("factory", 5.0), ("coal_power_plant", 0.0)] {
+            g.cities
+                .get_mut(&capital)
+                .unwrap()
+                .pillaged_buildings
+                .insert(Name::new(building));
+            assert_eq!(prod(&g), expected);
+        }
+        let points = |g: &Game| {
+            g.great_person_points_per_turn(0)
+                .get("engineer")
+                .copied()
+                .unwrap_or(0.0)
+        };
+        let baseline = points(&g);
+        g.cities
+            .get_mut(&capital)
+            .unwrap()
+            .buildings
+            .push(crate::name!("lighthouse"));
+        assert_eq!(points(&g), baseline + 1.0);
+        g.map.tiles.get_mut(&harbor).unwrap().pillaged = true;
+        assert_eq!(points(&g), baseline + 1.0);
+        g.cities
+            .get_mut(&capital)
+            .unwrap()
+            .pillaged_buildings
+            .insert(crate::name!("lighthouse"));
+        assert_eq!(points(&g), baseline);
+        g.cities
+            .get_mut(&capital)
+            .unwrap()
+            .pillaged_buildings
+            .remove(&crate::name!("lighthouse"));
+        g.map.tiles.get_mut(&harbor).unwrap().pillaged = false;
+        led_by(&mut g, "LEADER_VICTORIA");
+        assert_eq!(points(&g), baseline);
     }
 }
 
