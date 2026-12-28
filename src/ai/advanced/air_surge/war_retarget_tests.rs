@@ -334,6 +334,7 @@ fn religion_and_diplomacy_seats_decline_and_stand_down_elective_wings() {
         // counter-surge capability and frozen rivals preserve legacy behavior.
         let (mut g, mut ai) = fixture();
         g.found_city_for(0, (6, 12), None);
+        ready_wing(&mut g);
         ai.air_surge_plan = None;
         ai.retarget(lane);
         assert!(
