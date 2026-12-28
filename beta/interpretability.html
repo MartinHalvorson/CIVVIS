@@ -928,7 +928,7 @@
         <div class="res-kind" id="int-subjects-box" hidden>
           <h3 class="res-kind-title">What kind of rule wins games</h3>
           <p class="int-genes-say" id="int-subjects-say"></p>
-          <p class="int-kind-sub">Each dot shows the average change in win rate for that group of rules. A hollow dot means the 95% range includes zero. Choose a group to explore its rules.</p>
+          <p class="int-kind-sub">Each dot shows the group&#8217;s average win-rate change and 95% range. A hollow dot is not clear of chance across all groups. Choose a group to explore its rules.</p>
           <div class="int-subjects" id="int-subjects" role="group" aria-label="Rules by subject"></div>
         </div>
         <div class="res-kind">
@@ -1832,7 +1832,7 @@
         hurtOn = rows.filter((r) => clear(r) && r[2] < 0 && r[1]).length;
         spread = rows.map((r) => r[5]).filter((s) => s > 0).sort((x, y) => x - y);
         const on = rows.filter((r) => r[1]).length;
-        $("int-genes-games").textContent = at >= 0 ? "The " + fmt(SETS[at].games) + " games with " + SETS[at].words + ", " + split.from + " to " + split.to + "."
+        $("int-genes-games").textContent = at >= 0 ? "The " + fmt(SETS[at].games) + (SETS[at].games === 1 ? " game" : " games") + " with " + SETS[at].words + ", " + (split.from === split.to ? day(split.from) : day(split.from) + " to " + day(split.to)) + "."
           : genes.games ? "The newest " + fmt(genes.games) + " games, which decide which rules are on." : "";
         $("int-genes-key").replaceChildren();
         if (spread.length) {
@@ -2002,7 +2002,7 @@
             figure.append(el("span", "int-margin", margin(k.se)));
             const clearLabel = [k.pos ? fmt(k.pos) + " clearly help" + (k.pos === 1 ? "s" : "") : "", k.neg ? fmt(k.neg) + (k.pos ? "" : " clearly") + " hurt" + (k.neg === 1 ? "s" : "") : ""].filter(Boolean).join(", ");
             row.append(name, track, figure, el("small", "", clearLabel));
-            row.setAttribute("aria-label", k.name + ": " + fmt(k.n) + " rules, " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.pos) + " clearly add wins, " + fmt(k.neg) + " clearly cost wins");
+            row.setAttribute("aria-label", k.name + ": " + counted(k.n) + ", " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.pos) + " clearly " + (k.pos === 1 ? "adds" : "add") + " wins, " + fmt(k.neg) + " clearly " + (k.neg === 1 ? "costs" : "cost") + " wins");
             row.addEventListener("click", () => {
               gState.subject = gState.subject === k.at ? -1 : k.at;
               gState.showAll = false;
@@ -2048,7 +2048,7 @@
           $("int-apart-title").textContent = "The rules that depend on which victories are on";
           $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on which victories are allowed."),
             both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " under one set of victories and " + (both === 1 ? "costs" : "cost") + " wins under another." : "");
-          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + day(split.from) + " to " + day(split.to) + ", half of them known to " + margin(medianApartSe) + " or better. The charts above add all three kinds of game together, over other batches, so their figures differ.";
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + (split.from === split.to ? day(split.from) : day(split.from) + " to " + day(split.to)) + ", half of them known to " + margin(medianApartSe) + " or better. The charts above add all three kinds of game together, over other batches, so their figures differ.";
           for (const [cls, text] of [
             ["", "All victories (" + fmt(split.games[0]) + " games)"],
             [" is-rel", "Diplomatic off, Religious on (" + fmt(split.games[1]) + " games)"],
@@ -2061,7 +2061,7 @@
         } else {
           $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on whether a Diplomatic victory is allowed."),
             both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " in one kind of game and " + (both === 1 ? "costs" : "cost") + " wins in the other." : "");
-          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + day(split.from) + " to " + day(split.to) + ", each known to about " + margin(medianApartSe) + ". The charts above add both kinds of game together.";
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + (split.from === split.to ? day(split.from) : day(split.from) + " to " + day(split.to)) + ", each known to about " + margin(medianApartSe) + ". The charts above add both kinds of game together.";
           for (const [cls, text] of [["", "Diplomatic allowed (" + fmt(split.games[0]) + " games)"], [" is-off", "Diplomatic off (" + fmt(split.games[1]) + " games)"]]) {
             const item = el("li"), mark = el("i", "int-apart-key" + cls);
             item.append(mark, text);
