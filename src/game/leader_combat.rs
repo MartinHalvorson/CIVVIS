@@ -119,6 +119,7 @@ impl Game {
         row + self.leader_war_strength(u.owner)
             + self.expanded_strength(u)
             + self.emancipated_strength(u)
+            + self.caesar_promotion_strength(u)
             + self.gilgamesh_alliance_strength(u.owner)
     }
 

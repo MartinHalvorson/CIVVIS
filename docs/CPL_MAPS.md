@@ -82,6 +82,14 @@ keeps the terrain, features, villages and other deposits intact. A
 relocation or placement can fail if no legal plot remains. Imported
 openings keep every host resource.
 
+The [BBM luxury check](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBM_SpawnBalancing.lua#L1014-L1073)
+aims for two or three luxury deposits within three tiles and at most
+seven more in rings four through six. It counts deposits on water too.
+The simulator adds missing luxuries only on eligible land in rings two
+and three. It uses the destination continent's original land luxuries
+and keeps second-ring Turtles on reefs. It runs this step after strategic
+placement so that scarce Horses and Iron keep their legal sites.
+
 ## Housing on the coast
 
 On a flat Balanced 4v4 practice map in this pool, the simulator checks each

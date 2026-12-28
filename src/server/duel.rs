@@ -1,4 +1,4 @@
-//! Opt out of declared friendship in a two-player practice world.
+//! Optional friendship and trade restrictions in a two-player practice world.
 //! The map and victory switches remain independent.
 
 use super::*;
@@ -14,7 +14,10 @@ pub(super) fn eligible(p: &Params) -> bool {
 }
 
 /// A missing field means the ordinary rules, as it did before this switch.
-pub(super) fn report(settings: &mut Value, barred: bool) {
+pub(super) fn report(settings: &mut Value, barred: bool, trades: Option<crate::game::DuelTrades>) {
+    if let Some(profile) = trades {
+        settings["duel_trades"] = json!(profile);
+    }
     if barred {
         settings["duel_pacts"] = json!(false);
     }

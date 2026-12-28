@@ -51,6 +51,9 @@
     "cost": 330
   },
   "dar_e_mehr": {
+    "effects": {
+      "faith_per_era_since_built": null
+    },
     "yields": {
       "culture": 3
     }
@@ -75,6 +78,9 @@
   },
   "food_market": {
     "cost": 290,
+    "effects": {
+      "powered_food": 5
+    },
     "yields": {
       "food": 5
     }
@@ -117,6 +123,12 @@
       "general": 2
     }
   },
+  "mosque": {
+    "effects": {
+      "missionaries": 1,
+      "religious_unit_spread_charges": 2
+    }
+  },
   "nuclear_power_plant": {
     "yields": {
       "production": 8,
@@ -133,6 +145,12 @@
     "cost": 90,
     "yields": {
       "production": 2
+    }
+  },
+  "pagoda": {
+    "effects": {
+      "diplomatic_favor": null,
+      "influence_points": 1
     }
   },
   "palace": {
@@ -157,6 +175,11 @@
   "renaissance_walls": {
     "outer_defense": 75
   },
+  "research_lab": {
+    "effects": {
+      "powered_science": 3
+    }
+  },
   "seaport": {
     "cost": 360,
     "great_person_points": {
@@ -169,6 +192,7 @@
   },
   "shopping_mall": {
     "effects": {
+      "powered_gold": 10,
       "tourism": 10
     },
     "yields": {
@@ -181,7 +205,16 @@
       "production": 2
     }
   },
+  "stave_church": {
+    "effects": {
+      "holy_site_woods_adjacency": null,
+      "visible_resource_faith": 1
+    }
+  },
   "stock_exchange": {
+    "effects": {
+      "powered_gold": 12
+    },
     "great_person_points": {
       "merchant": 3
     },

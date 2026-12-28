@@ -1355,6 +1355,131 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
     );
 }
 
+fn district_economy_board(base_ruleset: BaseRuleset) -> (Game, u32) {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(1, 20, 14, 5150, 300, 0)
+    });
+    game.players[0].civ = "Rome".into();
+    let start = game
+        .units
+        .values()
+        .find(|u| u.owner == 0 && u.kind == "settler")
+        .unwrap()
+        .pos;
+    let city = game.found_city_for(0, start, None);
+    game.players[0].techs.clear();
+    game.players[0].civics.clear();
+    (game, city)
+}
+
+#[test]
+fn league_district_discounts_apply_before_progress_scaling_and_keep_each_exception() {
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, city) = district_economy_board(rules);
+        let league = rules.uses_bbg();
+        game.players[0].techs.insert(crate::name!("writing"));
+        let progress = game.game_progress_percent(0);
+        let mut prices = vec![
+            ("campus", if league { 35.0 } else { 32.0 }),
+            ("government_plaza", if league { 24.0 } else { 22.0 }),
+            ("diplomatic_quarter", if league { 24.0 } else { 22.0 }),
+            ("preserve", if league { 35.0 } else { 54.0 }),
+        ];
+        if league {
+            prices.extend([("thanh", 19.0), ("observatory", 19.0)]);
+        }
+        if rules == BaseRuleset::CplPractice {
+            prices.extend([
+                ("pochteca_enclave", 22.0),
+                ("dzong", 19.0),
+                ("taino_batey", 19.0),
+            ]);
+        }
+        for (kind, discounted) in prices {
+            let district = Name::new(kind);
+            let item = Item::District {
+                district,
+                pos: game.cities[&city].pos,
+            };
+            game.players[0].underbuilt_districts = Some(vec![]);
+            assert_eq!(game.district_underbuilt_discount(0, kind), 0.0);
+            game.players[0].underbuilt_districts = Some(vec![game.district_family(district)]);
+            let cost = (discounted * (100.0 + 9.0 * progress) / 100.0).floor();
+            assert_eq!(
+                game.district_cost_for_placement(0, kind),
+                cost,
+                "{rules:?} {kind}"
+            );
+            assert_eq!(
+                game.item_cost_for_city(0, city, &item),
+                cost,
+                "{rules:?} {kind}"
+            );
+        }
+    }
+}
+
+#[test]
+fn league_preserves_defend_and_canal_construction_starts_at_buttress() {
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, city) = district_economy_board(rules);
+        let before = game.city_strength(city);
+        let position = install_test_district(&mut game, city, "preserve");
+        let extra = if rules.uses_bbg() { 2.0 } else { 0.0 };
+        assert_eq!(game.city_strength(city), before + extra);
+        game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+        assert_eq!(game.city_strength(city), before);
+        let canal = &game.rules.districts["canal"];
+        assert!(!game.unlocked(0, &canal.tech, &canal.civic));
+        game.players[0].techs.insert(crate::name!("buttress"));
+        assert_eq!(
+            game.unlocked(0, &canal.tech, &canal.civic),
+            rules.uses_bbg()
+        );
+        game.players[0].techs.insert(crate::name!("steam_power"));
+        assert!(game.unlocked(0, &canal.tech, &canal.civic));
+    }
+}
+
+#[test]
+fn league_amenities_move_from_bath_to_entertainment_complex_and_observatories_house_one() {
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let league = rules.uses_bbg();
+        for (kind, amount) in [
+            ("bath", if league { 0 } else { 1 }),
+            ("entertainment_complex", if league { 2 } else { 1 }),
+        ] {
+            let (mut game, city) = district_economy_board(rules);
+            let local = |g: &Game| g.city_local_amenities_uncached(&g.cities[&city]);
+            let before = local(&game);
+            let position = install_test_district(&mut game, city, kind);
+            assert_eq!(local(&game), before + amount, "{rules:?} {kind}");
+            game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+            assert_eq!(local(&game), before);
+        }
+        let (mut game, city) = district_economy_board(rules);
+        let position = install_test_district(&mut game, city, "observatory");
+        assert_eq!(
+            game.district_housing(crate::name!("observatory"), position),
+            if league { 1.0 } else { 0.0 }
+        );
+    }
+}
+
 /// `DISTRICT_THANH` carries the same discount as the specialty districts and counts
 /// itself against their average: Lady Triệu's cost 59 on turn 123 and 35 on 124 in
 /// civvis-t12-20261215T144144Z.

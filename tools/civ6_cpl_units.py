@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_cpl_expanded  # noqa: E402
+from civ6_fidelity import slug  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "mods/cpl-practice/units.json"
@@ -155,6 +156,44 @@ def jahazi_production(db):
             and args == {"Amount": "100", "UnitType": "UNIT_SUK_JAHAZI"})
 
 
+def advancement(db, catalogue):
+    """Compare every fighting unit after all overlays, including unchanged stock entries."""
+    def name(host):
+        if host is None:
+            return None
+        if host == "UNIT_COLOMBIAN_LLANERO":
+            return "llanero"
+        return BOATS.get(host) or NAMES.get(host.removeprefix("UNIT_")) or slug(host, "UNIT_")
+
+    expected = {}
+    for unit, promotion, replaces, upgrade in db.execute("""
+            SELECT u.UnitType, u.PromotionClass, r.ReplacesUnitType, v.UpgradeUnit
+            FROM Units u LEFT JOIN UnitReplaces r ON r.CivUniqueUnitType=u.UnitType
+            LEFT JOIN UnitUpgrades v ON v.Unit=u.UnitType
+            WHERE u.CanTrain=1 AND (u.Combat>0 OR u.RangedCombat>0 OR u.Bombard>0)
+            """):
+        # RHAI adds three automation helpers outside the BBG and Expanded roster.
+        if unit in {"UNIT_RH_NUCLEAR_BOMBER", "UNIT_RH_NUCLEAR_JET_BOMBER", "UNIT_RH_AI_NUCLEAR_SUB"}:
+            continue
+        key = name(unit)
+        if key in expected:
+            raise ValueError(f"Multiple military advancement paths for {unit}")
+        if not promotion:
+            raise ValueError(f"Missing military promotion class for {unit}")
+        path = "warrior_monk" if promotion == "PROMOTION_CLASS_MONK" else slug(promotion, "PROMOTION_CLASS_")
+        expected[key] = (path, name(replaces), name(upgrade))
+    actual = {
+        key: (row.get("promotion_class"), row.get("replaces"), row.get("upgrade_to"))
+        for key, row in catalogue.items()
+        if row.get("class") == "military"
+        and any(row.get(field) for field in ("strength", "ranged_strength", "bombard_strength"))
+    }
+    if actual != expected:
+        changed = sorted(key for key in actual.keys() | expected.keys() if actual.get(key) != expected.get(key))
+        raise ValueError("Military promotion, replacement or upgrade differs: " + ", ".join(changed))
+    return len(actual)
+
+
 def project(db):
     def load(path):
         return json.loads((ROOT / path / "units.json").read_text(encoding="utf-8"))
@@ -245,6 +284,9 @@ def project(db):
         delta = {k: v for k, v in spec.items() if base.get(name, {}).get(k) != v}
         if delta:
             result[name] = delta
+    for name, delta in result.items():
+        base.setdefault(name, {}).update(delta)
+    advancement(db, base)
     return result
 
 

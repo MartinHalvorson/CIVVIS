@@ -20,7 +20,13 @@ mod premier;
 
 /// A resolved world, the major starts in lobby order and the starting
 /// locations of the named city-states.
-type PremierLayout = (WorldMap, Vec<Pos>, Vec<(Pos, String)>);
+type RecordedForces = Vec<Vec<(Name, Pos)>>;
+type PremierLayout = (
+    WorldMap,
+    Vec<Pos>,
+    Vec<(Pos, String)>,
+    Option<RecordedForces>,
+);
 
 impl Game {
     /// Match the generated game's construction order. Resolve a recorded
@@ -34,7 +40,7 @@ impl Game {
         if leaders.len() != 8 || leaders.iter().any(|(i, l)| majors[*i] != l.civ) {
             return Err("a drafted leader was replaced".into());
         }
-        let (map, starts, minors) = layout(&rules)?;
+        let (map, starts, minors, armies) = layout(&rules)?;
         let mut rng = Rng::new(options.seed);
         let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
         let mut game = options.empty_board(rules, map, rng);
@@ -42,9 +48,17 @@ impl Game {
         game.forest_at_start = game.forest_tiles();
         game.name_the_leaders(leaders, &majors);
         game.create_majors(&options, &majors);
-        game.deploy_majors(&options, &starts);
-        for (pos, name) in minors {
-            game.deploy_city_state(pos, name);
+        if let Some(troops) = armies {
+            game.recorded_deployment(&starts, minors, &troops)?;
+        } else {
+            game.deploy_majors(&options, &starts);
+            for (pos, name) in minors {
+                if options.premier_first_settlers() {
+                    game.deal_premier_minor(pos, name);
+                } else {
+                    game.deploy_city_state(pos, name);
+                }
+            }
         }
         Ok(game.finish_opening(&options))
     }
@@ -419,6 +433,7 @@ impl GameOptions {
             decided: None,
             victory_conditions: self.victory_conditions,
             no_duel_pacts: false,
+            duel_trades: None,
             mercy_rule: self.mercy_rule,
             mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: Vec::new(),
@@ -673,6 +688,9 @@ impl Game {
             mapgen::assign_city_states_by_bias(&self.rules, &self.map, starts, &seating, &mut rng);
         }
         let premier = options.premier_minor_spacing();
+        let settlers = options.premier_first_settlers();
+        // A Settler reserves the same site as its future city, but owns no tiles.
+        let mut reserved = major_starts.to_vec();
         for (index, &pos) in starts.iter().enumerate() {
             if self.players.len() - options.players >= wanted {
                 break;
@@ -680,16 +698,22 @@ impl Game {
             // A spawn the generator had to pack in beside a neighbour is
             // relocated rather than abandoned; dropping it silently produced
             // games with a third of the city-states that were asked for.
-            let Some(pos) = self.city_state_site(pos, major_starts) else {
+            let Some(pos) = self.city_state_site(pos, &reserved) else {
                 continue;
             };
             let pos = if premier {
-                self.premier_minor_site(pos, major_starts, &starts[index + 1..])
+                let pending = [&reserved[major_starts.len()..], &starts[index + 1..]].concat();
+                self.premier_minor_site(pos, major_starts, &pending)
             } else {
                 pos
             };
             let name = seating[self.players.len() - options.players].clone();
-            self.deploy_city_state(pos, name);
+            if settlers {
+                self.deal_premier_minor(pos, name);
+                reserved.push(pos);
+            } else {
+                self.deploy_city_state(pos, name);
+            }
         }
     }
 

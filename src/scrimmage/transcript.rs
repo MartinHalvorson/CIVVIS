@@ -141,7 +141,10 @@ impl Archive {
             || game["technical_review"] != json!([])
             || game["inputs"]["database"]["victories"]["profile"] != "bbg_default"
             || game["inputs"]["database"]["stock_disabled"] != true
-            || receipt["format"] != "cpl-bbm-board-1"
+            || !matches!(
+                receipt["format"].as_str(),
+                Some("cpl-bbm-board-1" | "cpl-bbm-board-2")
+            )
             || receipt["sha256"] != sha256::sha256_hex(&bytes)
         {
             return Err("invalid or unverified private opening receipt".into());
@@ -201,6 +204,40 @@ impl Archive {
             || log["minors"] != minors.into_iter().collect::<Vec<_>>().join(",")
         {
             return Err("private city-state seats differ".into());
+        }
+        let count_logged = log
+            .as_object()
+            .ok_or("missing host readbacks")?
+            .keys()
+            .filter(|name| name.starts_with("army."))
+            .count();
+        if receipt["format"] == "cpl-bbm-board-2" {
+            let armies = grid["armies"].as_array().ok_or("missing starting army")?;
+            if count_logged != 20 || armies.len() != 20 {
+                return Err("missing or additional starting armies".into());
+            }
+            for (i, army) in armies.iter().enumerate() {
+                let seat = if i < 8 {
+                    i as u64
+                } else {
+                    grid["minor_seats"][i - 8][0]
+                        .as_u64()
+                        .ok_or("bad native slot")?
+                };
+                let parts = joined(army, |v| {
+                    Some(format!(
+                        "{}@{}:{}",
+                        v[0].as_str()?,
+                        v[1].as_u64()?,
+                        v[2].as_u64()?
+                    ))
+                })?;
+                if log[format!("army.{seat}")] != parts {
+                    return Err("soldier or settler differs from host record".into());
+                }
+            }
+        } else if count_logged != 0 || grid.get("armies").is_some() {
+            return Err("a legacy replay cannot discard an observed army".into());
         }
         Ok(Self {
             bytes,

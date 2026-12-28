@@ -51,3 +51,20 @@ The grid records the opening geography. It does not include the host's
 random number stream, unit IDs, AI state, animations, turn timing or
 subsequent actions. Verify the draft, effective rules and conduct
 independently before interpreting results.
+
+## Starting armies
+
+A `cpl-bbm-board-2` file also records who starts on each plot. The first
+eight lists in `armies` follow the lobby, then twelve follow ascending native
+city-state slot IDs. Each entry gives the host unit type and its offset x
+and y. `CITY` means a city-state had already settled when the observer ran.
+Private logs carry the corresponding `CIVVISCPL army.<slot>` readbacks.
+
+The simulator places the soldiers directly on the recorded plots before
+their first sight or discovery. Each major has one Settler and its Warrior
+or unique replacement. Each city-state has two Warriors. A recorded Settler
+stays on the board until the [city-state's first turn](CPL_OPENING.md).
+An observed `CITY` starts settled and receives no extra founding unit.
+Older `cpl-bbm-board-1` files use a Settler at each recorded site and
+estimated escort positions.
+Never infer an observed starting position for a soldier from a version 1 board.

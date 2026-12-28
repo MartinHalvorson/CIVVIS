@@ -28,7 +28,10 @@ impl Game {
             .filter(|(district, position)| {
                 self.district_is_active(city, district, **position) && {
                     let family = self.district_family(**district);
-                    family != preserve && family != aqueduct && family != canal && family != dam
+                    (family != preserve || self.base_ruleset.uses_bbg())
+                        && family != aqueduct
+                        && family != canal
+                        && family != dam
                 }
             })
             .count()

@@ -53,9 +53,12 @@ import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
+import civ6_bbg_preachers as preachers  # noqa: E402
 import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
+import civ6_bbg_specialists as specialists  # noqa: E402
 import civ6_congress as congress  # noqa: E402
+import civ6_cpl_units as military  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
 OUT = fidelity.REPO / "mods" / "better-balanced-game"
@@ -148,6 +151,9 @@ NOTES = {
     "beliefs/founder/stewardship":
         "+2 Science per Campus and +2 Gold per Commercial Hub in cities following this religion",
     "beliefs/follower/divine_inspiration": "Wonders provide +6 Faith",
+    "beliefs/worship/mosque":
+        "Unlocks the Mosque, which gives +3 Faith and a free Missionary. Missionaries, Apostles "
+        "and Inquisitors from this city get 2 extra charges.",
     "beliefs/follower/feed_the_world":
         "Shrines provide +2 Food and Temples +4, and each +1 Housing",
     "beliefs/enhancer/defender_of_the_faith":
@@ -171,8 +177,9 @@ NOTES = {
     "beliefs/worship/cathedral":
         "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work",
     "beliefs/worship/dar_e_mehr":
-        "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era "
-        "since it was built or last repaired",
+        "Unlocks the Dar-e Mehr, which gives +3 Faith and +3 Culture",
+    "beliefs/worship/pagoda":
+        "Unlocks the Pagoda, which gives +3 Faith and +1 Influence Point a turn",
     "beliefs/worship/gurdwara":
         "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing",
     "beliefs/worship/meeting_house":
@@ -1289,6 +1296,32 @@ def monks_purchase_matches(tables: dict) -> bool:
     }
 
 
+def district_economy_matches(tables: dict, catalogue: dict) -> bool:
+    """Compare the discounts on the actual district types, including their exceptions."""
+    rows = tables["Districts"]
+    expanded = {"DISTRICT_SUK_DZONG": "dzong", "DISTRICT_LIME_TEO_TOLLAN": "pochteca_enclave",
+                "DISTRICT_CVS_TAINO_UI": "taino_batey"}
+    discounts = {
+        expanded.get(name, fidelity.slug(name, "DISTRICT_")): fidelity.number(row["CostProgressionParam1"])
+        for (name,), row in rows.items()
+        if row["CostProgressionModel"] == "COST_PROGRESSION_NUM_UNDER_AVG_PLUS_TECH"
+    }
+    expected = {name: 35 for name, spec in catalogue.items() if spec.get("specialty", True)}
+    expected.update(government_plaza=20, diplomatic_quarter=20, thanh=35)
+    if "pochteca_enclave" in catalogue:
+        expected["pochteca_enclave"] = 25
+    checks = (
+        ("PRESERVE", "CityStrengthModifier", "2"),
+        ("OBSERVATORY", "Housing", "1"),
+        ("BATH", "Entertainment", "0"),
+        ("ENTERTAINMENT_COMPLEX", "Entertainment", "2"),
+        ("CANAL", "PrereqTech", "TECH_BUTTRESS"),
+    )
+    return discounts == expected and all(
+        rows.get(("DISTRICT_" + kind,), {}).get(field) == value for kind, field, value in checks
+    )
+
+
 def mana_matches(tables: dict) -> bool:
     """The league land opening, plus the plot rules shared by both BBG profiles."""
     attached = tables["TraitModifiers"]
@@ -1517,6 +1550,21 @@ def treasure_fleet_matches(tables: dict) -> bool:
     return True
 
 
+def district_routes_match(db) -> bool:
+    """League Preserve and Aerodrome income belongs to the sending city."""
+    rows = db.execute("""
+        SELECT DistrictType, YieldType, YieldChangeAsOrigin,
+               YieldChangeAsDomesticDestination, YieldChangeAsInternationalDestination
+        FROM District_TradeRouteYields
+        WHERE DistrictType IN ('DISTRICT_AERODROME', 'DISTRICT_PRESERVE')
+    """)
+    return set(map(tuple, rows)) == {
+        ("DISTRICT_AERODROME", "YIELD_PRODUCTION", 0, 1, 1),
+        ("DISTRICT_PRESERVE", "YIELD_FAITH", 0, 0, 1),
+        ("DISTRICT_PRESERVE", "YIELD_FOOD", 0, 1, 0),
+    }
+
+
 def tokugawa_routes_match(tables: dict) -> bool:
     """Only Education and Humanism are attached. Chemistry and Radio are unused."""
     active = {
@@ -1567,6 +1615,56 @@ def japanese_gold_matches(tables: dict, path: Path) -> bool:
         }:
             return False
     return True
+
+
+def mother_russia_matches(tables: dict) -> bool:
+    """Check both Tundra terrains and the league city-center exception."""
+    plot = "MODIFIER_PLAYER_ADJUST_PLOT_YIELD"
+    expected = {}
+    for hills in ("", "_HILLS"):
+        terrain = ("REQUIREMENT_PLOT_TERRAIN_TYPE_MATCHES", "0", (("TerrainType", "TERRAIN_TUNDRA" + hills),), None)
+        center = (("DistrictType", "DISTRICT_CITY_CENTER"),)
+        expected["TRAIT_INCREASED_TUNDRA" + hills + "_PRODUCTION"] = ("PRODUCTION", (
+            ("REQUIREMENT_PLOT_DISTRICT_TYPE_MATCHES", "1", center, None),
+            terrain,
+        ))
+        expected["BBG_TOUNDRA" + hills + "_CITY_LAVRA_FOOD"] = ("FOOD", (
+            ("REQUIREMENT_CITY_HAS_BUILDING", "0", (("BuildingType", "BUILDING_TEMPLE"),), None),
+            ("REQUIREMENT_CITY_HAS_DISTRICT", "0", (("DistrictType", "DISTRICT_LAVRA"),), None),
+            ("REQUIREMENT_PLOT_DISTRICT_TYPE_MATCHES", "0", center, None),
+            terrain,
+        ))
+    attached = {
+        key for trait, key in tables["TraitModifiers"] if trait == "TRAIT_CIVILIZATION_MOTHER_RUSSIA"
+        and tables["Modifiers"].get((key,), {}).get("ModifierType") == plot
+    }
+    return attached == expected.keys() and all(
+        ability_values.circumstances(tables, key, set()) == {
+            "type": plot, "once": ("0", "0"), "for whom": None,
+            "to what": ("REQUIREMENTSET_TEST_ALL", tests),
+            "arguments": [("Amount", "1"), ("YieldType", "YIELD_" + kind)],
+        } for key, (kind, tests) in expected.items()
+    )
+
+
+def cossack_matches(db, tables: dict) -> bool:
+    """Russia.sql moves the border test from the target to the unit's owner."""
+    modifier = "COSSACK_LOCAL_COMBAT"
+    if not db.execute("""
+            SELECT 1 FROM UnitAbilityModifiers JOIN UnitAbilities USING(UnitAbilityType)
+            JOIN TypeTags a ON a.Type=UnitAbilityType JOIN TypeTags u ON u.Tag=a.Tag
+            WHERE UnitAbilityType='ABILITY_COSSACK' AND Inactive=0
+              AND ModifierId=? AND u.Type='UNIT_RUSSIAN_COSSACK'
+            """, (modifier,)).fetchone():
+        return False
+    territory = ("REQUIREMENTSET_TEST_ANY", (
+        ("REQUIREMENT_UNIT_ADJACENT_TO_OWNER_TERRITORY", "0", (), None),
+        ("REQUIREMENT_UNIT_IN_OWNER_TERRITORY", "0", (), None),
+    ))
+    return (modifier,) in tables["Modifiers"] and ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"),
+        "for whom": territory, "to what": None, "arguments": [("Amount", "5")],
+    }
 
 
 def lautaro_matches(tables: dict) -> bool:
@@ -1870,6 +1968,26 @@ def nkisi_rewards_match(tables: dict) -> bool:
     return True
 
 
+def powered_building_income(db, buildings: dict) -> int:
+    """Power supplements base yields. Powered Amenities use a separate table."""
+    yields = {"powered_" + name for name in ("food", "production", "gold", "science", "culture", "faith")}
+    printed = {
+        (name, key): amount for name, spec in buildings.items()
+        for key, amount in spec.get("effects", {}).items() if key in yields
+    }
+    active = {
+        (fidelity.slug(host, "BUILDING_"), "powered_" + name.removeprefix("YIELD_").lower()): amount
+        for host, name, amount in db.execute("""
+            SELECT BuildingType, YieldType, YieldChange FROM Building_YieldChangesBonusWithPower
+        """)
+    }
+    if active.keys() != printed.keys():
+        raise ValueError(f"Powered building yields changed shape: {sorted(active.keys() ^ printed.keys())}")
+    for (name, key), amount in active.items():
+        buildings[name]["effects"][key] = amount
+    return sum(amount != printed[key] for key, amount in active.items())
+
+
 def plantation_and_railroad_match(tables: dict, path: Path) -> bool:
     """The league grants Production to non-hill Plantations and changes the Railroad unlock and cost."""
     bonus = "BBG_PLANTATION_PROD_FLAT_TILE"
@@ -2047,6 +2165,37 @@ def robot_air_defense_matches(tables: dict) -> bool:
     }
 
 
+def huszar_matches(tables: dict, path: Path) -> bool:
+    """Every playable city-state has a grant. The host also has unused minor leaders."""
+    ability, tag = "ABILITY_HUSZAR", "CLASS_HUSZAR"
+    if {kind for owner, kind in tables["TypeTags"] if owner == ability} != {tag}:
+        return False
+    if {owner for owner, kind in tables["TypeTags"] if kind == tag} != {ability, "UNIT_HUNGARY_HUSZAR"}:
+        return False
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType=?", (ability,)).fetchone() != (0,):
+            return False
+        seats = {leader for leader, in db.execute("""
+            SELECT l.LeaderType FROM CivilizationLeaders l JOIN Civilizations c USING(CivilizationType)
+            WHERE c.StartingCivilizationLevelType='CIVILIZATION_LEVEL_CITY_STATE'""")}
+    prefix = "BBG_MODIFIER_HUSZAR_SUZ_"
+    grants = {key for owner, key in tables["UnitAbilityModifiers"] if owner == ability}
+    if not seats or any(prefix + seat not in grants for seat in seats):
+        return False
+    for key in grants:
+        if not key.startswith(prefix + "LEADER_MINOR_CIV_"):
+            return False
+        leader = key.removeprefix(prefix)
+        if ability_values.circumstances(tables, key, set()) != {
+            "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"), "for whom": None,
+            "to what": (None, (("REQUIREMENT_PLAYER_IS_SUZERAIN_OF_X", "0",
+                                (("LeaderType", leader),), None),)),
+            "arguments": [("Amount", "2")],
+        }:
+            return False
+    return True
+
+
 def tiger_matches(tables: dict, path: Path) -> bool:
     """Only an attacking Crouching Tiger firing at an adjacent enemy unit."""
     unit = "UNIT_CHINESE_CROUCHING_TIGER"
@@ -2138,6 +2287,9 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Spain has different naval formation civics or trade bonuses")
     if not tokugawa_routes_match(modded.tables):
         problems.append("Tokugawa has different domestic trade modifiers")
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not district_routes_match(db):
+            problems.append("League Preserve or Aerodrome trade yields differ")
     if not japanese_gold_matches(modded.tables, modded_path):
         problems.append("Japan has different Gold adjacency")
     if not lautaro_matches(modded.tables):
@@ -2146,6 +2298,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("League construction, Treasure Fleet or Nobel Prize modifiers changed")
     if not mana_matches(modded.tables):
         problems.append("Kupe has different opening, navigation or plot bonuses")
+    if not mother_russia_matches(modded.tables):
+        problems.append("Russia's Tundra plots or city centers use different yields")
     if not coastal_economies_match(modded.tables):
         problems.append("Gitarja's coastal Faith or Australia's Appeal and Pasture bonuses changed")
     if not envoy_faith_matches(modded.tables):
@@ -2177,13 +2331,34 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Golf Course or Geothermal Plant grants differ from the engine")
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
-    written: dict[str, int] = {}
+    preachers.apply(modded.tables, ours.file("buildings"), ours.file("wonders"))
+    written: dict[str, int] = {"Religious buildings": 10}
+    districts = ours.file("districts")
+    written["Stave Church"] = 2
+    if district_economy_matches(modded.tables, districts):
+        districts["observatory"]["housing"] = 1
+        districts["entertainment_complex"]["amenity"] = 2
+        del districts["bath"]["amenity"]
+        districts["canal"]["tech"] = "buttress"
+        written["District housing, amenities and technology"] = 4
+    else:
+        problems.append("District discounts, Preserve defense, housing, amenities or Canal unlock differ")
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        try:
+            written["District specialists and Great Person points"] = specialists.apply(db, districts)
+        except ValueError as error:
+            problems.append(str(error))
     if plantation_and_railroad_match(modded.tables, modded_path):
         ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
         ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1
         written["Plantations and railroads"] = 2
     else:
         problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
+    if huszar_matches(modded.tables, modded_path):
+        ours.file("units")["huszar"].setdefault("effects", {})["combat_per_suzerain"] = 2
+        written["Huszár suzerainty"] = 1
+    else:
+        problems.append("Huszár combat grants differ from the city-state roster or suzerainty rules")
     if robot_air_defense_matches(modded.tables):
         ours.file("tree_effects")["techs"]["advanced_ai"]["gdr_anti_air_strength"] = 20
         written["Advanced AI"] = 1
@@ -2291,6 +2466,16 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
     conditions.take_verified(modded.tables, unlike)
     with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not cossack_matches(db, modded.tables):
+            problems.append("Cossack local combat has a different owner or territory test")
+        try:
+            military.advancement(db, ours.file("units"))
+        except ValueError as error:
+            problems.append(str(error))
+        try:
+            written["Powered building yields"] = powered_building_income(db, ours.file("buildings"))
+        except ValueError as error:
+            problems.append(str(error))
         if wall_defense_matches(db, modded.tables):
             buildings = ours.file("buildings")
             buildings["walls"]["effects"]["outer_defense_strength"] = 1
