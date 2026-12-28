@@ -7,7 +7,8 @@
 		<Box Size="parent,1" Anchor="C,B" Color="226,195,125,180"/>
 		<Label Anchor="C,C" Style="FontNormal16" FontStyle="Shadow" Color="226,195,125,255" String="LOC_ACTION_PANEL_WAITING_FOR_PLAYERS"/>
 	</Container>
-	<!-- One line for the person, hidden unless a rival's turn will not end (`warn`). -->
+	<!-- One line for the person, hidden unless a rival's turn will not end (`warn`)
+	     or the planner has stopped (`handedBack`). -->
 	<Container ID="Notice" Anchor="C,T" Offset="0,120" Size="600,60" Hidden="1">
 		<Label ID="NoticeText" Anchor="C,T" Style="FontNormal18" FontStyle="Shadow" WrapWidth="580" Align="Center" String=""/>
 	</Container>

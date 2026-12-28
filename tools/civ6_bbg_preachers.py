@@ -26,9 +26,12 @@ def apply(tables, buildings, wonders):
           flags=("1", "1"), Amount="1", UnitType="UNIT_MISSIONARY")
     # Stock modifier definitions can survive in the database after BBG
     # removes their links. They must not pay out alongside the new effects.
-    for key in ("HAGIA_SOPHIA_ADJUST_RELIGIOUS_CHARGES", "MEENAKSHITEMPLE_FREE_GURU"):
+    for key in ("HAGIA_SOPHIA_ADJUST_RELIGIOUS_CHARGES", "MEENAKSHITEMPLE_FREE_GURU", "PAGODA_ADJUST_FAVOR"):
         if held.get(key):
             raise ValueError(f"Stock grant still active for {key}")
+    check("PAGODA", "BBG_PAGODA_INFLUENCE", "PLAYER_ADJUST_INFLUENCE_POINTS_PER_TURN", Amount="1")
+    if any(building == "BUILDING_DAR_E_MEHR" for building, _ in tables["Building_YieldsPerEra"]):
+        raise ValueError("Unexpected era yield for BUILDING_DAR_E_MEHR")
     check("HAGIA_SOPHIA", "BBG_HAGIA_SOFIA_SCIENCE_SHRINE", "PLAYER_CITIES_ADJUST_BUILDING_YIELD_CHANGE",
           Amount="2", BuildingType="BUILDING_SHRINE", YieldType="YIELD_SCIENCE")
     check("MEENAKSHI_TEMPLE", "MEENAKSHI_TEMPLE_GRANT_FREE_APOSTLES", "SINGLE_CITY_GRANT_UNIT_IN_CITY",
@@ -41,6 +44,9 @@ def apply(tables, buildings, wonders):
               Amount="1", YieldType="YIELD_FAITH")
 
     buildings["mosque"]["effects"].update(religious_unit_spread_charges=2, missionaries=1)
+    del buildings["dar_e_mehr"]["effects"]["faith_per_era_since_built"]
+    del buildings["pagoda"]["effects"]["diplomatic_favor"]
+    buildings["pagoda"]["effects"]["influence_points"] = 1
     hagia = wonders["hagia_sophia"]["effects"]
     del hagia["religious_spread_charges"]
     hagia["empire_shrine_science"] = 2
