@@ -296,7 +296,7 @@ end
 -- In game the clock may advance only between callbacks. Replay the
 -- checkpoint counts of a late Culture turn and its two replans. Model
 -- both render time added to the script and a refresh cap hiding its cost.
-local function pace(fps, perTick, scale, capped, warm, report, loads)
+local function pace(fps, perTick, scale, capped, warm, report, loads, shift)
     local h = game()
     local agent = h.agent(1)
     h.X.CivvisTimeScale = scale
@@ -305,7 +305,7 @@ local function pace(fps, perTick, scale, capped, warm, report, loads)
     for i=1,4 do h.frame(scale/(warm or fps)) end
     h.open(1,118)
     local dt, elapsed, longest, total = draw, 0, 0, 0
-    local previous, carried, quiet = draw, 0, 0
+    local previous, carried, quiet, after = draw, 0, 0, 0
     if report=="fine" then h.delay = perTick*scale end
     for index, work in ipairs(loads or {93993, 160026, 82175}) do
         local frame = index-1
@@ -332,6 +332,10 @@ local function pace(fps, perTick, scale, capped, warm, report, loads)
             if ticks==0 then quiet=quiet+1 end
             local spent = ticks*perTick
             longest = math.max(longest,spent)
+            if shift and before >= shift.at then
+                draw = 1/shift.fps
+                after = math.max(after,spent)
+            end
             dt = capped and math.max(draw,spent) or draw+spent
             elapsed = elapsed+dt
             h.now = elapsed*scale
@@ -339,7 +343,7 @@ local function pace(fps, perTick, scale, capped, warm, report, loads)
         total = total+work
         assert(h.ticks == total and #h.inputs == index)
     end
-    return elapsed,longest,quiet
+    return elapsed,longest,quiet,after
 end
 for _, scale in ipairs({1,3}) do
     local elapsed, slice = pace(30,0.00004,scale,false)
@@ -379,6 +383,24 @@ for _, scale in ipairs({1,3}) do
     -- not keep growing to 1,536 checkpoints on this timing alone.
     elapsed, slice = pace(2,0.00008,scale,true,60,nil,loads)
     assert(elapsed < 55 and slice <= 512*0.00008)
+end
+
+-- Redraw time can change again in the middle of the same decision.
+-- At the minimum batch size the remaining work used to time out.
+-- When rendering recovers, a stale allowance instead hides long scripts.
+for _, scale in ipairs({1,3}) do
+    local elapsed, slice, quiet = pace(12,0.00008,scale,false,60,"late",{36000},{at=4500,fps=4})
+    assert(elapsed < 40 and slice < 0.05 and quiet == 10)
+    local recovered, _, samples, after = pace(5,0.00024,scale,false,60,"late",{16000},{at=4500,fps=30})
+    assert(recovered < 17 and after < 0.055 and samples == 10)
+    -- Individual frames can alternate above and below the old draw
+    -- even when the pair is faster. Check both kinds of frame report.
+    recovered, _, samples, after = pace(12,0.00024,scale,false,60,"uneven",{18000},{at=4500,fps=30})
+    assert(recovered < 14 and after < 0.055 and samples == 10)
+    -- A stable but expensive script can already be at the minimum
+    -- batch. A small budget overrun alone should not cost five more frames.
+    elapsed, slice, quiet = pace(6,0.0006,scale,false,60,"late",{12000})
+    assert(quiet == 5)
 end
 
 -- One delayed frame before the handoff cannot hide a slow slice.
