@@ -7406,7 +7406,7 @@ const NOTE_PHRASES = [
   [/^Checking the earned launch policy$/, "Could Pingala speed up a launch from another city?"],
   [/^Reviewing Pingala's committed launch post$/, "Should Pingala stay in this city for the launch?"],
   [/^(\w+) \{ \w+: "([^"]+)"(?:, pos: (\([^)]*\)))? \} in (.+) ahead of a floor of [\d.]+ with (\d+) held$/, (_, kind, item, at, city, held) =>
-    `${noteName(item)} in ${city}${at ? ` at ${at}` : ""}: with ${held} military units there are enough for now`],
+    `${noteName(item)} in ${city}${at ? ` at ${at}` : ""}: with ${held} military unit${+held === 1 ? "" : "s"} there ${+held === 1 ? "is" : "are"} enough for now`],
   [/^Early peace gate for (.+)$/, "Checking for an early peace with $1"],
   [/^first (.+); \d+ unit\(s\) of ours on the board$/, "the first order refused: $1"],
   [/ for civic tempo$/, " to reach new civics sooner"],
@@ -7416,9 +7416,9 @@ const NOTE_PHRASES = [
     return `; not yet: ${NOTE_HELD[why] || (first ? `${noteName(first[1])} comes first` : why)}; building now: ${noteName(item)}`;
   }],
   [/^Assault forecast for (.+): (\d+)% by turn \+(\d+), ([\d.]+) units lost, short of: (.+)$/, (_, city, odds, turns, lost, need) =>
-    `Chance to take ${city} within ${turns} turns: ${odds}%, losing ${+lost} unit${+lost === 1 ? "" : "s"}${need === "nothing" ? "" : `; still needed: ${need.replace(/\bbreaker\b/, "a unit that breaks walls").replace(/\btaker\b/, "a unit that can enter the city").replace(/\bbodies\b/, "more units")}`}`],
+    `Chance to take ${city} within ${turns} turn${+turns === 1 ? "" : "s"}: ${odds}%, losing ${+lost} unit${+lost === 1 ? "" : "s"}${need === "nothing" ? "" : `; still needed: ${need.replace(/\bbreaker\b/, "a unit that breaks walls").replace(/\btaker\b/, "a unit that can enter the city").replace(/\bbodies\b/, "more units")}`}`],
   [/; damage ready false with .+? endurance\b/, "; cannot keep up the damage yet"],
-  [/; damage ready true with ([\d.]+) turns \/ [\d.]+ endurance\b/, "; can keep up the damage for $1 turns"],
+  [/; damage ready true with ([\d.]+) turns \/ [\d.]+ endurance\b/, (_, turns) => `; can keep up the damage for ${turns} turn${+turns === 1 ? "" : "s"}`],
   [/; ring (none|\[.*?\]); ready (none|\[.*?\]); marching (none|\[.*?\])$/, (_, ring, ready, marching) =>
     [["around the city", ring], ["ready", ready], ["on the way", marching]].map(([lead, who]) => `; ${lead}: ${who === "[]" ? "none" : who.replace(/^\[|\]$/g, "")}`).join("")],
   [/^no fall within two enemy turns, so no ring posts\b/, "the city cannot fall within two enemy turns, so nobody is posted around it"],
@@ -7430,7 +7430,8 @@ const NOTE_PHRASES = [
   [/(?:\bcity )?\bcaptured (true|false)$/, (_, said) => said === "true" ? "the city was taken" : "the city was not taken"],
   [/\bthe ([a-z]+(?:-[a-z0-9]+)+) and ([a-z]+(?:-[a-z0-9]+)+) genes\b/, (_, one, other) => `the rules ${geneTitle(one)} and ${geneTitle(other)}`],
   [/\bso the pad is elsewhere\b/, "so the Spaceport is elsewhere"],
-  [/^The frame stepped past (\d+) refused order\(s\) and ran the rest$/, "The game refused $1 order(s); the rest went through"],
+  [/^The frame stepped past (\d+) refused order\(s\) and ran the rest$/, (_, count) =>
+    `The game refused ${count} order${+count === 1 ? "" : "s"}; the rest went through`],
   [/ stands down; it is going nowhere$/, " stops here: it was getting nowhere"],
   [/ acts on the decision the unit pass left standing$/, " takes the step it had already decided on"],
   [/ holds its decision for a turn$/, " waits a turn before its next step"],
