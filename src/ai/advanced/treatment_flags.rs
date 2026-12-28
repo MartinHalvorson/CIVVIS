@@ -810,6 +810,8 @@ impl AdvancedAi {
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
         plaza_waits_for_the_backlog_builder => enable_plaza_waits_for_the_backlog_builder, disable_plaza_waits_for_the_backlog_builder;
+        /// Opt-in gene `jebel-and-apadana-fuel-faith-and-envoys`.
+        jebel_and_apadana_fuel_faith_and_envoys => enable_jebel_and_apadana_fuel_faith_and_envoys, disable_jebel_and_apadana_fuel_faith_and_envoys;
         /// Opt-in gene `praetorium-holds-until-loyal`; see
         /// `advanced/praetorium_holds_until_loyal.rs`.
         praetorium_holds_until_loyal => enable_praetorium_holds_until_loyal, disable_praetorium_holds_until_loyal;

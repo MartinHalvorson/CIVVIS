@@ -230,7 +230,9 @@ mod tests {
 
     #[test]
     fn off_by_default_in_both_controllers() {
-        opt_in_off_in_both_controllers("jebel-and-apadana-fuel-faith-and-envoys");
+        opt_in_off_in_both_controllers("jebel-and-apadana-fuel-faith-and-envoys", |ai| {
+            ai.jebel_and_apadana_fuel_faith_and_envoys
+        });
     }
 
     #[test]
@@ -257,7 +259,7 @@ mod tests {
         }
         g.board_written();
 
-        let mut ai = AdvancedAi::new(0);
+        let mut ai = AdvancedAi::new();
         ai.enable_jebel_and_apadana_fuel_faith_and_envoys();
         let plan = peace_plan(g.turn);
 

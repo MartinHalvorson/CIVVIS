@@ -150,7 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `jebel-and-apadana-fuel-faith-and-envoys` | off (unmeasured) |  | 1 \| 1 |
+| `jebel-and-apadana-fuel-faith-and-envoys` | off (unmeasured) | Opt-in gene `jebel-and-apadana-fuel-faith-and-envoys`. | 1 \| 1 |
 
 ## Removed from the code
 

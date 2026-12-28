@@ -7546,6 +7546,8 @@ pub struct AdvancedAi {
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
     plaza_waits_for_the_backlog_builder: bool,
+    /// `jebel-and-apadana-fuel-faith-and-envoys`: see `advanced/jebel_and_apadana_fuel_faith_and_envoys.rs`. Off by default.
+    jebel_and_apadana_fuel_faith_and_envoys: bool,
     /// `praetorium-holds-until-loyal`: a slotted Praetorium keeps its seat
     /// while a city of ours with an established Governor stands at or below
     /// 75 Loyalty. See `advanced/praetorium_holds_until_loyal.rs`. Off by
@@ -11907,6 +11909,7 @@ impl AdvancedAi {
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
             plaza_waits_for_the_backlog_builder: false,
+            jebel_and_apadana_fuel_faith_and_envoys: false,
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
             parity_upgrades_before_it_buys_2: false,
