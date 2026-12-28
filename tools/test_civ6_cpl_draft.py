@@ -16,7 +16,7 @@ from civ6_control import cpl_draft as d  # noqa: E402
 
 class Draft(unittest.TestCase):
     def test_regular_season_pool_and_orders(self):
-        self.assertEqual((len(d.LEADERS), len(d.COASTAL)), (87, 19))
+        self.assertEqual((len(d.LEADERS), len(d.COASTAL)), (89, 18))
         games = [d.generate(str(i)) for i in range(160)]
         self.assertEqual({game["map"] for game in games}, set(d.MAPS))
         for game in games:
@@ -119,12 +119,7 @@ class Draft(unittest.TestCase):
                                    "WHERE Domain='Players:Expansion2_Players' AND HumanPlayable"))
         self.assertEqual(set(rows), d.LEADERS)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-            coastal = {row[0] for row in db.execute("SELECT CivilizationType FROM StartBiasTerrains "
-                                                    "WHERE TerrainType='TERRAIN_COAST'")}
-            present = {row[0] for row in db.execute("SELECT CivilizationType FROM Civilizations")}
-        self.assertFalse(set(rows.values()) - present - {"CIVILIZATION_SUK_SWAHILI"})
-        self.assertEqual({name for name, civ in rows.items() if civ in coastal},
-                         {name for name in d.COASTAL if rows[name] in present})
+            self.assertEqual(d.verify_roster(db), {"leaders": 89, "coastal": 18})
 
 
 if __name__ == "__main__":

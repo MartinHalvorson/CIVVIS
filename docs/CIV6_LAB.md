@@ -92,13 +92,19 @@ the ordinary game first. From the repository root, run
 python3 -m tools.civ6_control.cpl fetch
 python3 tools/civ6_control/rival_mods.py fetch rhai-5-fair
 python3 tools/civ6_cpl_match.py LakesCheck --map lakes --pair --until 5
-python3 tools/civ6_cpl_match.py LakesMatch --map lakes --pair
+python3 tools/civ6_cpl_match.py Round1Game1 --pair
 ```
 
-Give each test a new name. It determines the seeds in both games. Use
-`--help` for the nine Season 6 maps and `--home` to select a free lab home.
-Without `--pair`, the command plays just the CIVVIS arm. Use `--control` for
-the baseline alone. The lab waits for available CPU and the game lock.
+Give each start a new name. It determines both game seeds and, by default,
+the [private Season 6 draft](CPL_DRAFT.md). Both games receive the same draft.
+Use `--draft FILE` for an existing transcript or `--draft-seed KEY` to keep a
+draft across new rolls. Add `--history FILE` to apply the bans from completed
+private rounds. The host verifies the actual map and all eight leaders. An
+explicit `--map` instead runs a map probe with random leaders.
+
+Use `--home` to select a free lab home. Without `--pair`, the command plays
+just the CIVVIS arm. Use `--control` for the baseline alone. The lab waits for
+available CPU and the game lock.
 
 Both teams play on Prince with the stock major difficulty effects removed
 and [RHAI v5.222 without its AI bonuses](CHEAT_SCALE.md).
@@ -129,12 +135,20 @@ starts, separate from the six-player ladder.
 These are private, unbroadcast tests. The runner requests simultaneous turns
 and records simultaneous activity separately. In the Mac trials Firaxis
 activated one AI at a time. Single Player lacks the competitive network
-clock. The launcher selects the map directly and takes the game's random
-leaders. The spawn check covers BBM placement, starting distances, map
-edges, fresh water and continents. It cannot decide every technical remap,
-including room for later cities and losses to early disasters. There is no
-live ban vote, staff adjudication or turn-ten player vote. Premier League
-prohibits automated play in competition.
+clock. Premier League prohibits automated play in competition.
+
+The host checks BBM placement, starting distances, map edges, fresh water
+and continents. The [map review](CPL_REMAP.md) looks for enough mutually
+separated sites within seven turns of land travel. It flags a capital dropping
+to one population through turn ten for review. These checks cannot decide
+whether a disaster caused a loss, account for every movement bonus or give
+a staff ruling.
+
+Both private teams follow a fixed policy of declining discretionary remaps.
+After the turn-ten review, `practice_vote` records the policy and resulting
+token state. It is simulated. No votes are sent to MPH. If a technical check
+fails, inspect the evidence before accepting another roll. Keep both teams
+on the same draft and repeat both games on that roll.
 
 ## How it works
 
