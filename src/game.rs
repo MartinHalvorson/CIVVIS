@@ -649,6 +649,7 @@ mod leader_spoils;
 /// What Cyrus, Chandragupta, Robert the Bruce and Curtin gain for the ten turns
 /// after a war begins. See `game/leader_wars.rs`.
 mod leader_wars;
+mod league_expanded;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 /// What a project turns into yields, Catherine's Court Festival and Yongle's
@@ -15671,13 +15672,22 @@ impl Game {
             return Err("invalid swap".into());
         }
         // What a charge finds on the other tile has to leave with the other party.
+        // A foreign unit there keeps everybody off but a Trader's company and the
+        // other faith layer, as in `can_stop`: a levied soldier may stand on its
+        // city-state's Builder, and nobody else may take that place.
+        let religious = |kind: Name| self.rules.units[kind].class == "religious";
         let staying = |at: Pos, leaving: &[u32], arriving: &[u32]| {
             self.unit_ids_at(at).iter().any(|stays| {
-                let kind = self.units[stays].kind;
+                let (kind, foreign) = (self.units[stays].kind, self.units[stays].owner != pid);
                 !leaving.contains(stays)
-                    && arriving
-                        .iter()
-                        .any(|id| self.shares_stacking_layer(self.units[id].kind, kind))
+                    && arriving.iter().any(|id| {
+                        let comes = self.units[id].kind;
+                        if foreign {
+                            kind != "trader" && religious(kind) == religious(comes)
+                        } else {
+                            self.shares_stacking_layer(comes, kind)
+                        }
+                    })
             })
         };
         if staying(to, &parties[1].0, &parties[0].0) || staying(from, &parties[0].0, &parties[1].0)

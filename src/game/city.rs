@@ -4662,15 +4662,16 @@ impl Game {
             for (kind, count) in works {
                 let count = *count as f64;
                 match kind.as_str() {
-                    "writing" => ys.culture += self.rules.parameters.great_work_of_writing * count,
-                    "art" | "religious_art" | "artifact" => ys.culture += 3.0 * count,
-                    "music" | "any" => ys.culture += 4.0 * count,
+                    "writing" | "art" | "religious_art" | "artifact" | "music" | "any" => {
+                        ys.culture += self.rules.parameters.great_work(kind).culture * count
+                    }
                     "relic" => {
                         let per_relic = *relic_faith.get_or_insert_with(|| {
+                            let printed = self.rules.parameters.great_work("relic").faith;
                             let base = if (cs_mask & CS_BONUS_KANDY) != 0 {
-                                6.0
+                                1.5 * printed
                             } else {
-                                4.0
+                                printed
                             };
                             // Reliquaries: `MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` on Relics,
                             // ScalingFactor 300 of the whole: triple Faith (+200%) in a
@@ -6697,7 +6698,7 @@ impl Game {
                 }
                 if name == seaside_resort_name {
                     let appeal = *cached_appeal.get_or_insert_with(|| self.tile_appeal(pos));
-                    if appeal < 4
+                    if appeal < spec.min_appeal.unwrap_or(4)
                         || !nbrs!()
                             .iter()
                             .any(|&idx| self.makes_a_coast(&map_tiles[idx as usize]))

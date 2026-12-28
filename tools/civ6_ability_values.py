@@ -441,7 +441,8 @@ BELIEFS: dict[str, Ability] = {
             for building in ("HOLY_SITE", "SHRINE", "TEMPLE", "TIER3")
         )),
     "beliefs/follower/warrior_monks/effects/warrior_monks_in_city":
-        by("ALLOW_WARRIOR_MONKS", "BBG_PLAYER_ALLOW_MONKS_IN_CITY", argument=THERE),
+        # The stock grant is direct. The BBG reader also checks the attached city grant.
+        by("ALLOW_WARRIOR_MONKS", argument=THERE),
     "beliefs/follower/work_ethic/effects/holy_site_production_from_adjacency":
         by("WORK_ETHIC_ADJACENCY_PRODUCTION_2", argument=THERE),
     "beliefs/follower/work_ethic/effects/shrine_production":

@@ -317,6 +317,7 @@ const IMPROVEMENTS: Words = &[
         "Tourism equal to the Appeal of its four tiles",
     ),
     ("appeal_tourism", "Tourism equal to its Appeal"),
+    ("gold_tourism", "Tourism equal to the Gold it adds"),
     (
         "faith_tourism_after_flight",
         "Tourism equal to its Faith once you have Flight",

@@ -145,6 +145,9 @@ fn what_an_expansion_brought_is_not_there_before_it() {
         let disasters = ["drought", "tornado", "meteor_shower"];
         let struck = disasters.map(|class| g.disaster_rate(class) > 0.0);
         assert_eq!(struck, [second; 3], "{base:?}");
+        g.game_modes.insert("apocalypse".into());
+        assert_eq!(g.meteor_showers_per_game() > 0, second, "{base:?}");
+        g.game_modes.clear();
         assert_eq!(g.volcanoes_erupt(), second, "{base:?}");
 
         // A city with a much larger foreign one beside it.
@@ -166,6 +169,9 @@ fn what_an_expansion_brought_is_not_there_before_it() {
         let title = "district_governor_titles".to_string();
         g.players[0].counters.insert(title, 1);
         assert_eq!(g.governor_titles_available(0) > 0, first, "{base:?}");
+        let offered = g.legal_actions(0);
+        let appoints = |action: &Action| matches!(action, Action::AssignGovernor { .. });
+        assert_eq!(offered.iter().any(appoints), first, "{base:?}");
         let plaza = g.district_sites(city, crate::name!("government_plaza"));
         assert_eq!(!plaza.is_empty(), first, "{base:?}");
 

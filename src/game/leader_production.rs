@@ -99,6 +99,14 @@ impl Game {
         if !player.is_major() {
             return 0.0;
         }
+        if self.base_ruleset == BaseRuleset::CplPractice
+            && player.civ == "Swahili"
+            && matches!(item, Item::District { .. })
+            && self.has_ability(pid, "suk_coral_construction")
+            && self.on_the_coast(city.pos, &self.map.tiles[&city.pos])
+        {
+            return 25.0;
+        }
         let Some(row) = LeaderProduction::of_civ(&player.civ) else {
             return 0.0;
         };

@@ -146,6 +146,9 @@ impl AdvancedAi {
                 self.conversion.parks.extend(site);
             }
         }
+        let Some(resort) = g.rules.improvements.get("seaside_resort") else {
+            return;
+        };
         for cid in own_cities {
             let best = g.cities[&cid]
                 .owned_tiles
@@ -157,11 +160,11 @@ impl AdvancedAi {
                         && tile.district.is_none()
                         && tile.wonder.is_none()
                         && tile.resource.is_none()
-                        && !tile.hills
+                        && (!tile.hills || !resort.requires_flat)
                         && !tile.flooded
                         && !tile.submerged
                         && matches!(tile.terrain.as_str(), "grassland" | "plains" | "desert")
-                        && g.tile_appeal(*pos) >= 4
+                        && g.tile_appeal(*pos) >= resort.min_appeal.unwrap_or(4)
                         && !self.conversion.parks.contains(pos)
                         && g.nbrs(*pos)
                             .iter()
@@ -178,12 +181,9 @@ impl AdvancedAi {
         if !self.tourism_land_reservation {
             return 0.0;
         }
-        let tourism = g.rules.improvements[improvement]
-            .effects
-            .get("appeal_tourism")
-            .copied()
-            .unwrap_or(0.0)
-            > 0.0;
+        let effects = &g.rules.improvements[improvement].effects;
+        let tourism = effects.get("appeal_tourism").copied().unwrap_or(0.0) > 0.0
+            || effects.get("gold_tourism").copied().unwrap_or(0.0) > 0.0;
         let damages_appeal = g.rules.improvements[improvement]
             .effects
             .get("adjacent_appeal")

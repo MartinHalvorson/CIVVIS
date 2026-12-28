@@ -131,3 +131,67 @@ fn use_the_ninety_percent_near_future_inspiration_and_keep_the_partial_balance()
     earlier.grant_civic_inspiration(0, node);
     assert_eq!(earlier.players[0].banked_inspirations[&node], 1_857.0);
 }
+
+#[test]
+fn league_nationalism_needs_three_promotions_on_one_land_soldier_or_spy() {
+    use crate::setup::BaseRuleset;
+
+    let node = crate::name!("nationalism");
+    for ruleset in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = board();
+        game.base_ruleset = ruleset;
+        game.rules = crate::rules::Rules::base(ruleset);
+        game.current = 0;
+        let boost = game.rules.civics[node].boost.clone().unwrap();
+        let mut war = game.clone();
+        war.players[0].counters.insert("casus_belli".into(), 1);
+        war.check_boosts(0);
+        assert_eq!(
+            war.players[0].boosted_civics.contains(&node),
+            !ruleset.uses_bbg()
+        );
+        let unit = game.spawn_unit("warrior", 0, (6, 6));
+        for (kind, owner) in [
+            ("galley", 0),
+            ("fighter", 0),
+            ("apostle", 0),
+            ("warrior", 1),
+        ] {
+            let id = game.spawn_unit(kind, owner, (4, 4));
+            game.units
+                .get_mut(&id)
+                .unwrap()
+                .promotions
+                .extend(["battlecry", "tortoise", "commando"].map(Name::new));
+        }
+        let mut spy_game = game.clone();
+        let city = spy_game.place_city(0, (6, 6), None);
+        let spy = spy_game.next_id;
+        spy_game.grant_spy(0, city);
+        for n in 1..=3 {
+            let soldier = game.units.get_mut(&unit).unwrap();
+            soldier.xp = Game::promotion_threshold(soldier.level);
+            soldier.moves_left = 2.0;
+            let promotion = game.available_promotions(unit)[0];
+            game.apply(0, &Action::Promote { unit, promotion }).unwrap();
+            spy_game.spies.get_mut(&spy).unwrap().level = n;
+            let promotion = spy_game.available_spy_promotions(spy)[0];
+            spy_game
+                .apply(0, &Action::PromoteSpy { spy, promotion })
+                .unwrap();
+            for g in [&game, &spy_game] {
+                let progress = if ruleset.uses_bbg() { (n, 3) } else { (0, 1) };
+                assert_eq!(g.boost_progress(0, &boost), progress);
+                assert_eq!(
+                    g.players[0].boosted_civics.contains(&node),
+                    progress.0 == progress.1
+                );
+                assert!(!g.players[1].boosted_civics.contains(&node));
+            }
+        }
+    }
+}
