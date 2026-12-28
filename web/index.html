@@ -3531,6 +3531,18 @@
     #winner .winner-content:has(> .game-stats) > .winner-mark { display: none; }
     #winner .winner-content:has(> .game-stats) > .winner-title { font-size: 22px; }
   }
+  /* A phone has no room for the charts under all the rest. Two answers stay,
+     the others are back with Hide charts, and the card slides under charts
+     tall enough to read. */
+  @media (max-width: 640px), (max-height: 480px) {
+    #winner:has(.game-stats) { height: auto; max-height: calc(100% - 12px); padding: 12px 12px 14px; overflow-y: auto; }
+    #winner:has(.game-stats) .winner-content { height: auto; }
+    #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) > .winner-playon:not(#finale-charts) { display: none; }
+    #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) .winner-again { padding-inline: 6px; font-size: 14px; }
+    #winner .game-stats-grid { flex: none; grid-template-rows: none; gap: 8px; }
+    #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
+  }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
     min-height: 0; margin-top: 10px; padding-top: 8px; border-top: 1px solid #d7b66a33;
