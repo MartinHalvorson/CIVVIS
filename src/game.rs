@@ -10319,6 +10319,10 @@ pub enum Action {
         /// city will do; without a name it is the oldest of them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         city: Option<u32>,
+        /// Gandhi's extra founding belief in league simulations. Older logs
+        /// and the host's two-belief command omit it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        third: Option<Name>,
     },
     Spread {
         unit: u32,

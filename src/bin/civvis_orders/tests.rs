@@ -13395,6 +13395,7 @@ fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation(
     let action = Action::FoundReligion {
         follower: "work_ethic".into(),
         founder: "tithe".into(),
+        third: None,
         city: None,
     };
 
@@ -13424,6 +13425,11 @@ fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation(
         on_site.verb.as_deref(),
         Some("BELIEF_WORK_ETHIC,BELIEF_TITHE")
     );
+    let mut with_third = action.clone();
+    if let Action::FoundReligion { third, .. } = &mut with_third {
+        *third = Some("holy_order".into());
+    }
+    assert!(translate(&with_third, &mirror, &state).is_none());
 
     // After activation consumes the Prophet, the host keeps `prophet_pending`
     // true until the earned-belief confirmation succeeds.

@@ -1116,6 +1116,26 @@ impl Game {
             .is_some_and(|class| !held.iter().any(|chosen| class.contains_key(chosen)))
     }
 
+    /// The Follower and one other class are already spoken for. The bonus
+    /// can come from either remaining class and uses the usual global pool.
+    pub(crate) fn third_founding_beliefs(&self, pid: usize, second: Name) -> Vec<Name> {
+        if !self.grants_third_founding_belief(pid) {
+            return Vec::new();
+        }
+        let beliefs = &self.rules.beliefs;
+        [&beliefs.founder, &beliefs.enhancer, &beliefs.worship]
+            .into_iter()
+            .filter(|class| !class.contains_key(second))
+            .flat_map(|class| class.keys().copied())
+            .filter(|name| {
+                !self
+                    .players
+                    .iter()
+                    .any(|p| p.religion_beliefs.contains(name))
+            })
+            .collect()
+    }
+
     /// Cities where `pid`'s Prophet may found: "Activate at a Holy Site
     /// district or Stonehenge." The oldest comes first.
     pub(super) fn founding_cities(&self, pid: usize) -> Vec<u32> {
@@ -1143,6 +1163,7 @@ impl Game {
         follower: &str,
         founder: &str,
         city: Option<u32>,
+        third: Option<Name>,
     ) -> Result<(), String> {
         if !self.players[pid].prophet_pending {
             return Err("no great prophet available".into());
@@ -1165,6 +1186,15 @@ impl Game {
         };
         if taken(follower) || taken(founder) {
             return Err("belief already taken".into());
+        }
+        // Recheck the whole choice before using the Prophet. A preceding
+        // simultaneous seat can have taken only the third belief.
+        if third.is_some_and(|name| {
+            !self.grants_third_founding_belief(pid)
+                || !self.belief_class_open(&[Name::new(founder)], name.as_str())
+                || taken(name.as_str())
+        }) {
+            return Err("third founding belief unavailable".into());
         }
         let holy_site_cities = self.founding_cities(pid);
         let holy = holy_site_cities
@@ -1193,7 +1223,7 @@ impl Game {
             },
         );
         let beliefs = [Name::new(follower), Name::new(founder)];
-        self.players[pid].religion_beliefs = beliefs.to_vec();
+        self.players[pid].religion_beliefs = beliefs.into_iter().chain(third).collect();
         // `RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP` 200. The other faiths'
         // pressure there goes, and that of no faith stays.
         let before = self.religions_of(&holy_site_cities);
@@ -1204,7 +1234,7 @@ impl Game {
                 .insert(name.clone(), 200.0 * f64::from(city.pop));
         }
         self.cities_turned(&before);
-        for belief in beliefs {
+        for belief in beliefs.into_iter().chain(third) {
             self.share_new_belief(pid, belief);
         }
         Ok(())

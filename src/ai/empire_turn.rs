@@ -519,20 +519,40 @@ impl BasicAi {
             let founders = self.founder_belief_order(g);
             'found: for follower in followers {
                 for founder in &founders {
+                    // India can open an extra class in league play. Prefer
+                    // the same open spread and worship beliefs our Apostles
+                    // favor. The first two choices keep their normal order.
+                    let third = g
+                        .third_founding_beliefs(pid, Name::new(founder))
+                        .into_iter()
+                        .min_by_key(|belief| {
+                            let rank = ["holy_order", "mosque", "wat", "pagoda"]
+                                .iter()
+                                .position(|wanted| belief.as_str() == *wanted)
+                                .unwrap_or(4);
+                            (rank, *belief)
+                        });
                     if g.apply(
                         pid,
                         &Action::FoundReligion {
                             follower: Name::new(&follower),
                             founder: Name::new(founder),
                             city: None,
+                            third,
                         },
                     )
                     .is_ok()
                     {
-                        think!(self.journal, Faith, Decision, "Founding a religion";
-                               "on the {} follower belief and the {} founder \
-                                belief, the first pair still unclaimed",
-                               plain(&follower), plain(founder));
+                        if let Some(extra) = third {
+                            think!(self.journal, Faith, Decision, "Founding a religion";
+                                   "on {}, {} and Gandhi's extra belief {}",
+                                   plain(&follower), plain(founder), plain(extra.as_str()));
+                        } else {
+                            think!(self.journal, Faith, Decision, "Founding a religion";
+                                   "on the {} follower belief and the {} founder \
+                                    belief, the first pair still unclaimed",
+                                   plain(&follower), plain(founder));
+                        }
                         break 'found;
                     }
                 }

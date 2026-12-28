@@ -4604,7 +4604,7 @@ fn religions_convert_all_owned_holy_sites_and_temples_require_shrines() {
 
     g.players[0].prophet_pending = true;
     g.players[0].pantheon = Some("god_of_the_open_sky".into());
-    g.do_found_religion(0, "choral_music", "tithe", None)
+    g.do_found_religion(0, "choral_music", "tithe", None, None)
         .unwrap();
     let religion = g.players[0].religion.clone().unwrap();
     for city in [first, second] {

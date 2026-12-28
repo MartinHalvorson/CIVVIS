@@ -241,9 +241,11 @@ pub(crate) fn translate_with_pos(
         }
         // The host founds where its Prophet stands, so the city is not sent.
         Action::FoundReligion {
-            follower, founder, ..
+            follower, founder, third, ..
         } => {
-            if !host_prophet_ready_to_found(state) {
+            // CivvisReligionFounding.confirm sends exactly two ADD_BELIEF
+            // operations. Never silently discard a simulator-only third.
+            if third.is_some() || !host_prophet_ready_to_found(state) {
                 return None;
             }
             let (follower, founder) = (civ6_belief_type(follower), civ6_belief_type(founder));

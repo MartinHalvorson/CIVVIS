@@ -1693,11 +1693,22 @@ impl Game {
                     .chain(beliefs.worship.keys())
                     .filter(|b| !taken(b))
                 {
-                    acts.extend(cities.iter().map(|city| Action::FoundReligion {
-                        follower: *fo,
-                        founder: *fu,
-                        city: *city,
-                    }));
+                    let mut offer = |third| {
+                        acts.extend(cities.iter().map(|city| Action::FoundReligion {
+                            follower: *fo,
+                            founder: *fu,
+                            city: *city,
+                            third,
+                        }));
+                    };
+                    let extra = self.third_founding_beliefs(pid, *fu);
+                    if extra.is_empty() {
+                        offer(None);
+                    } else {
+                        for belief in extra {
+                            offer(Some(belief));
+                        }
+                    }
                 }
             }
         }
