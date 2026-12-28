@@ -342,7 +342,7 @@ echo '{}'
         for cores, jobs, expected in ((1, "", 1), (4, "", 4), (32, "", 4), (0, "", 2), (4, "1", 1)):
             with self.subTest(cores=cores, jobs=jobs):
                 calls = self.exercise("qualification/civvis.wasm", cores=cores, jobs=jobs, publish=True)
-                self.assertIn(f"run_tool_tests.py --strict --jobs {expected} test_workshop_*.py", calls)
+                self.assertIn(f"run_tool_tests.py --strict --jobs {expected} --batch-size 10 test_workshop_*.py", calls)
                 self.assertIn(f"workshop_planner.py --jobs {expected} --refresh", calls)
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
