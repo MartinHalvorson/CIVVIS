@@ -84,7 +84,7 @@ impl Game {
                     || (self.rules.is_water(other)
                         && other
                             .resource
-                            .is_some_and(|r| self.resource_visible_to(pid, &r)))
+                            .is_some_and(|r| self.resource_visible_to(pid, r)))
                 {
                     yields.culture += 1.0;
                     yields.faith += 1.0;

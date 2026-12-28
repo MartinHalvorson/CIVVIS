@@ -173,7 +173,7 @@ fn only_the_attached_pillar_tomb_tiers_pay_outgoing_foreign_routes() {
     .enumerate()
     {
         install_test_district(&mut g, home, name);
-        let tier = ((n + 1) / 2).min(2) as f64;
+        let tier = n.div_ceil(2).min(2) as f64;
         assert_eq!(paid(&g, foreign), (2.0 * tier, tier));
         assert_eq!(paid(&g, other), (0.0, 0.0));
     }
