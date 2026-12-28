@@ -95,6 +95,25 @@ python3 tools/civ6_cpl_match.py LakesCheck --map lakes --pair --until 5
 python3 tools/civ6_cpl_match.py Round1Game1 --pair
 ```
 
+To use the game's AI on the same league mods, skip the RHAI fetch and
+add `--stock` to the match command. For example, run a short check with
+
+```sh
+python3 tools/civ6_cpl_match.py StockLakes --map lakes --pair --until 5 --stock
+```
+
+Both games remove difficulty bonuses for every major and disable aid and
+emergency missions. The first also runs the CIVVIS trial on the second team.
+The control requires a recorded empty list of rival AI mods. Check
+`inputs.database.base_ai` before comparing games. Keep stock and RHAI
+results separate. A verified cache alone cannot prove that a game loaded
+BBG Expanded. Check the in-game mod list and all six luxury definitions.
+If the game lacks Julius Caesar, that dependency can leave Expanded inactive
+even when every file is present. Discard the run.
+
+Without `--stock` the pinned, bonus-free RHAI build
+is still required.
+
 Give each start a new name. It determines both game seeds and, by default,
 the [private Season 6 draft](CPL_DRAFT.md). Both games receive the same draft.
 Use `--draft FILE` for an existing transcript or `--draft-seed KEY` to keep a
@@ -106,12 +125,12 @@ Use `--home` to select a free lab home. Without `--pair`, the command plays
 just the CIVVIS arm. Use `--control` for the baseline alone. The lab waits for
 available CPU and the game lock.
 
-Both teams play on Prince with the stock major difficulty effects removed
-and [RHAI v5.222 without its AI bonuses](CHEAT_SCALE.md).
+Both teams play on Prince with the stock major difficulty effects removed.
+The default pairs use [RHAI v5.222 without its AI bonuses](CHEAT_SCALE.md).
 Civ VI shares one AI database among all computer players. The question this
 pair answers is how much the CIVVIS AI fix controller adds to that common
 base. In the first game it plays slots 1, 2, 4 and 7, counting from zero.
-In the second game RHAI plays all eight slots alone. The two games use
+In the second game the shared baseline plays all eight slots alone. The two games use
 the same four competition mods and the same rules for both teams.
 By default the host permits recurring gold and reviews income and payments.
 Use `--immediate-gold` for a separate practice series with a more restrictive
