@@ -1040,8 +1040,9 @@
         head.append(el("h4", "chr-item-title", milestone.title), chip);
         body.append(head, el("p", "chr-item-detail", milestone.detail));
         const sources = el("p", "chr-item-sources");
-        (Array.isArray(milestone.sources) ? milestone.sources : []).forEach((source, at) => {
-          sources.append(at ? " · " : "Source: ");
+        const list = Array.isArray(milestone.sources) ? milestone.sources : [];
+        list.forEach((source, at) => {
+          sources.append(at ? " · " : list.length === 1 ? "Source: " : "Sources: ");
           if (typeof source.href === "string" && source.href.startsWith("https://")) {
             const link = el("a", "", source.label);
             link.href = source.href;
@@ -1066,7 +1067,7 @@
         : `${full(data.from)} to ${full(data.to)}`;
       const filtered = state.category !== "all" || state.major || !!state.query;
       if (!filtered) {
-        counted.textContent = `${rows.length} milestones in ${data.days} days, ${span}.`;
+        counted.textContent = `${rows.length} ${rows.length === 1 ? "milestone" : "milestones"} in ${data.days} ${data.days === 1 ? "day" : "days"}, ${span}.`;
         return;
       }
       const tags = [];
@@ -1074,7 +1075,7 @@
       if (state.major) tags.push("major only");
       if (state.query) tags.push(`matching “${state.query}”`);
       const extra = state.category !== "all" && !state.major && !state.query ? ` ${named.get(state.category).says}` : "";
-      counted.textContent = `${rows.length} of ${milestones.length} milestones: ${tags.join(" · ")}.${extra}`;
+      counted.textContent = `${rows.length} of ${milestones.length} ${milestones.length === 1 ? "milestone" : "milestones"}: ${tags.join(" · ")}.${extra}`;
     }
     function draw() {
       said();
