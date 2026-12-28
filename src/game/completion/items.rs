@@ -185,6 +185,7 @@ impl Game {
         let faith_pct =
             self.governor_effect(pid, cid, crate::name!("building_completion_faith_pct"));
         self.players[pid].faith += spec.cost * faith_pct / 100.0;
+        self.library_eureka(pid, building);
         self.expanded_completion(cid, building);
     }
 

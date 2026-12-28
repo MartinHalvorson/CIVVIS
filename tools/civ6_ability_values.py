@@ -689,11 +689,13 @@ KEYED: dict[str, Ability] = {
     "promotions/line_of_battle/effects/ranged_vs_naval": by("LINE_OF_BATTLE_BONUS_VS_NAVAL"),
     "units/tagma/effects/adjacent_combat_strength": by("TAGMA_COMBAT_STRENGTH"),
     "units/tagma/effects/adjacent_religious_strength": by("TAGMA_RELIGIOUS_COMBAT"),
+    "civs/Babylon/effects/science_pct": by("TRAIT_SCIENCE_DECREASE"),
     "civs/Byzantium/effects/holy_city_combat_strength": by("BYZANTIUM_COMBAT_HOLY_CITIES"),
     "civs/England/effects/industrial_zone_building_production_pct":
         by("TRAIT_ADJUST_INDUSTRIAL_ZONE_BUILDINGS_PRODUCTION"),
     "civs/Hungary/effects/levied_unit_combat_strength": by("RAVEN_LEVY_COMBAT"),
     "civs/Hungary/effects/levied_unit_movement": by("RAVEN_LEVY_MOVEMENT"),
+    "civs/Mali/effects/building_production_pct": by("TRAIT_LESS_BUILDING_PRODUCTION"),
     "civs/Zulu/effects/formation_combat_strength":
         by("TRAIT_LAND_ARMIES_COMBAT_STRENGTH", "TRAIT_LAND_CORPS_COMBAT_STRENGTH"),
 }

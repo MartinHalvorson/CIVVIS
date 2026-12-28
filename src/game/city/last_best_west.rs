@@ -42,8 +42,12 @@ impl Game {
 
     /// Whether `pid` may farm the ground of `tile` that the Farm's own terrain
     /// list leaves out. Hills ask for Civil Engineering where every Farm does.
-    pub(super) fn last_best_west_farmland(&self, pid: usize, tile: &crate::world::Tile) -> bool {
-        tile.terrain == crate::name!("tundra") && self.has_last_best_west(pid)
+    /// BBG opens the Desert to Mali in the same way (`BBG_MALI_FARM_DESERT[_HILL]`).
+    pub(super) fn leader_farmland(&self, pid: usize, tile: &crate::world::Tile) -> bool {
+        (tile.terrain == crate::name!("tundra") && self.has_last_best_west(pid))
+            || (tile.terrain == crate::name!("desert")
+                && self.base_ruleset.uses_bbg()
+                && self.owns_civ_unique(pid, "Mali"))
     }
 
     /// What the trait adds to `improvement` on `terrain` for `pid`.
@@ -54,7 +58,7 @@ impl Game {
         improvement: Name,
     ) -> Yields {
         if self.has_last_best_west(pid) {
-            Self::last_best_west_plot(terrain, improvement)
+            self.last_best_west_plot(terrain, improvement)
         } else {
             Yields::default()
         }
@@ -62,7 +66,7 @@ impl Game {
 
     /// [`Game::last_best_west_yields`] for a caller that has checked the
     /// civilization.
-    pub(super) fn last_best_west_plot(terrain: Name, improvement: Name) -> Yields {
+    pub(super) fn last_best_west_plot(&self, terrain: Name, improvement: Name) -> Yields {
         let mut yields = Yields::default();
         if !Self::is_last_best_west(terrain) {
             return yields;
@@ -72,6 +76,12 @@ impl Game {
         } else if improvement == crate::name!("mine") || improvement == crate::name!("lumber_mill")
         {
             yields.production = 2.0;
+        } else if improvement == crate::name!("pasture")
+            && terrain == crate::name!("tundra")
+            && self.base_ruleset.uses_bbg()
+        {
+            // `BBG_TUNDRA[_HILLS]_PASTURES_FOOD_CANADA` leaves Snow out.
+            yields.food = 1.0;
         }
         yields
     }

@@ -9,8 +9,10 @@ actually plays each rival's Single Player turn: using only what that rival can
 see (full fog of war), it chooses research and civics, manages cities and
 districts, negotiates fair deals (with optional Quick Deals support), and moves
 and fights with every unit individually. Civ VI validates every order under
-standard rules. The [planner](CIV6_PLANNER.md) runs offline on your computer —
-you only need the Steam Workshop subscription, with no external app required.
+standard rules. It is a fast, deterministic game AI (not an LLM — no API key or
+internet needed, and base game files are never modified). The
+[planner](CIV6_PLANNER.md) runs offline on your computer — you only need the
+Steam Workshop subscription, with no external app required.
 
 > **New to CIVVIS?** Jump straight to the player guide below, or visit
 > [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/)
@@ -55,6 +57,10 @@ supports Standard Rules, Rise and Fall and Gathering Storm.
 2. Launch Civ VI and open **Single Player → Create Game**.
 3. Leave **Choose AI** on **CIVVIS - civvis.ai lineup**, choose your
    difficulty and start. Leave opponents set to **Computer**.
+4. After a computer rival takes a turn, open **Reports → Global → CIVVIS AI fix**
+   to verify **CIVVIS active** (once the built-in engine is running, the button
+   in the Global Reports list itself updates to **CIVVIS active**, or
+   **CIVVIS ready** before the first rival turn).
 
 In Gathering Storm, look for **Choose AI** below **Game Modes** on
 the regular Create Game screen or above difficulty in Advanced Setup.
