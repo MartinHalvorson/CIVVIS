@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 
 mod duel;
 mod expansion;
+mod resources;
 mod starts;
 #[cfg(test)]
 mod tests;
@@ -349,6 +350,9 @@ impl Match {
             "teams": majors.iter().map(|p| p.team).collect::<Vec<_>>(),
             "starts": starts::review(&game, n)?,
         });
+        if self.teams() {
+            report["opening_balances"] = resources::opening(&game);
+        }
         if let Some(t) = &self.transcript {
             t.record(&mut report);
         }

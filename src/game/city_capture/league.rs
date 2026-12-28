@@ -39,8 +39,20 @@ impl Game {
         let c = &self.cities[&cid];
         c.captured_from
             .is_some_and(|holder| self.players[holder].is_major() && !self.same_team(pid, holder))
-            && self.players[c.original_owner].alive
-            && !self.player_city_ids(c.original_owner).is_empty()
+            && self.has_surviving_city(c.original_owner)
+    }
+
+    fn has_surviving_city(&self, owner: usize) -> bool {
+        self.players[owner].alive && !self.player_city_ids(owner).is_empty()
+    }
+
+    /// A civilization is out as soon as it loses its last city. Both
+    /// Liberate and Restore name a recipient, potentially a teammate.
+    pub(super) fn league_allows_city_return(&self, pid: usize, owner: usize) -> bool {
+        self.base_ruleset != BaseRuleset::CplPractice
+            || !self.league_team_seat(pid)
+            || !self.players[owner].is_major()
+            || self.has_surviving_city(owner)
     }
 
     /// CPL Premier League requires an immediate repair when a recipient
@@ -79,23 +91,36 @@ impl Game {
         Ok(())
     }
 
-    /// Count the actual Keep decision. Loyalty, peaceful absorption, and
-    /// taking a former city-state from another empire on a later turn do
-    /// not spend the allowance. Losing the city never resets it.
+    /// Premier League counts a conquest from another team only on the
+    /// very turn that team took the city-state.
+    fn league_city_state_conquest(&self, cid: u32, defeated: usize) -> bool {
+        self.players[defeated].is_city_state()
+            || self.players[defeated]
+                .counters
+                .get(&format!("city_state_kept_turn:{cid}"))
+                == Some(&i64::from(self.turn))
+    }
+
+    /// A simultaneous order can arrive after someone else has taken the
+    /// city. Check again at disposition and keep a legal way to finish
+    /// the turn even for a protected capital that cannot be razed.
+    pub(in crate::game) fn league_requires_raze(&self, pid: usize, city: &City) -> bool {
+        self.base_ruleset == BaseRuleset::CplPractice
+            && self.league_city_state_kept(pid)
+            && city
+                .captured_from
+                .is_some_and(|defeated| self.league_city_state_conquest(city.id, defeated))
+            && self.city_can_be_razed_by(pid, city)
+    }
+
+    /// Count the actual Keep decision. Loyalty and peaceful absorption
+    /// do not spend the allowance. Losing the city never resets it.
     pub(super) fn note_league_city_state_keep(&mut self, pid: usize, cid: u32, defeated: usize) {
-        if !self.league_team_seat(pid) {
-            return;
-        }
-        // In simultaneous play an opposing army can arrive first. Carry
-        // the turn of the original conquest through that same-turn handoff.
-        let stamp = format!("city_state_kept_turn:{cid}");
-        if self.players[defeated].is_city_state()
-            || self.players[defeated].counters.get(&stamp) == Some(&i64::from(self.turn))
-        {
+        if self.league_team_seat(pid) && self.league_city_state_conquest(cid, defeated) {
             bump(&mut self.players[pid], KEPT);
             self.players[pid]
                 .counters
-                .insert(stamp, i64::from(self.turn));
+                .insert(format!("city_state_kept_turn:{cid}"), i64::from(self.turn));
         }
     }
 

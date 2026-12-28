@@ -1328,9 +1328,9 @@ impl Game {
                     for (slot, earned) in self.city_prize_points(prize, c) {
                         // Taxis is a district's row, the Nobel Prize an empire's.
                         match prize {
-                            _ if !earned => {}
-                            PrizePoints::Taxis => add_city(Some(slot), "", 1.0),
-                            PrizePoints::Nobel => add_empire(slot, 1.0),
+                            _ if earned == 0 => {}
+                            PrizePoints::Taxis => add_city(Some(slot), "", f64::from(earned)),
+                            PrizePoints::Nobel => add_empire(slot, f64::from(earned)),
                         }
                     }
                 }

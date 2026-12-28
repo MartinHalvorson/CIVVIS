@@ -500,6 +500,11 @@ impl Game {
                 + per_source)
             + government_bonus
             + governor_accumulation
+            + if amani_minor.is_some() {
+                self.amani_strategics(pid)
+            } else {
+                0.0
+            }
             + improved * self.pantheon_effect(pid, accumulation_effect)
             + spaceport
             + wonder
@@ -814,6 +819,11 @@ impl Game {
             && (!player.alliances.is_empty()
                 || (!player.is_minor && player.alive && (represented || has_3_envoys)));
         let mut gov_rate: Option<f64> = None;
+        let affluence = if amani_minor.is_some() {
+            self.amani_strategics(pid)
+        } else {
+            0.0
+        };
         for (i, &resource) in resources.iter().enumerate() {
             if !unlocked[i] {
                 out[i] = 0.0;
@@ -877,6 +887,7 @@ impl Game {
                     + per_source)
                 + government_bonus
                 + governor_accumulation[i]
+                + if base[i] > 0.0 { affluence } else { 0.0 }
                 + improved[i] * self.pantheon_effect(pid, accumulation_effect)
                 + spaceport
                 + wonder

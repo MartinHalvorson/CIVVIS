@@ -66,7 +66,7 @@ fn the_river_is_real_and_stops_once_the_start_has_water() {
     shoreline(&mut game, 1 << 1);
     assert!(!game.has_full_opening_water(0, CENTER));
     let bank = game.map.step(CENTER, 2).unwrap();
-    balance(&mut game, &options, &[CENTER]);
+    balance(&mut game, &options, &mut [CENTER]);
     assert!(game.map.has_river_edge(CENTER, bank));
     assert!(game.map.has_river_edge(bank, CENTER));
     assert!(game.has_full_opening_water(0, CENTER));
@@ -86,16 +86,77 @@ fn respect_saltwater_placement_and_leave_other_games_alone() {
     shoreline(&mut game, 1 << 1);
     game.players[0].civ = "Australia".into();
     assert!(game.has_full_opening_water(0, CENTER));
-    balance(&mut game, &options, &[CENTER]);
+    balance(&mut game, &options, &mut [CENTER]);
     assert!(!game.map.tiles[&CENTER].has_river());
     game.players[0].civ = "Rome".into();
     options.base_ruleset = BaseRuleset::Bbg;
-    balance(&mut game, &options, &[CENTER]);
+    balance(&mut game, &options, &mut [CENTER]);
     assert!(!game.map.tiles[&CENTER].has_river());
     options.base_ruleset = BaseRuleset::CplPractice;
     options.teams.clear();
-    balance(&mut game, &options, &[CENTER]);
+    balance(&mut game, &options, &mut [CENTER]);
     assert!(!game.map.tiles[&CENTER].has_river());
+}
+
+#[test]
+fn a_narrow_coast_does_not_put_a_capital_on_a_resource_or_wonder() {
+    let options = table();
+    let mut game = Game::new_with(options.clone());
+    game.players[0].civ = "Norway".into();
+    shoreline(&mut game, 0b110110);
+    let east = game.map.step(CENTER, 0).unwrap();
+    let west = game.map.step(CENTER, 3).unwrap();
+    game.map.tiles.get_mut(&east).unwrap().resource = Some(crate::name!("wine"));
+    game.map.tiles.get_mut(&west).unwrap().feature = Some(crate::name!("old_faithful"));
+    let mut sites = [CENTER];
+    balance(&mut game, &options, &mut sites);
+    assert_eq!(sites, [CENTER]);
+    assert!(!game.has_full_opening_water(0, CENTER));
+}
+
+#[test]
+fn a_settler_on_old_faithful_or_a_dry_isthmus_uses_a_neighbor() {
+    for (seed, seat, civ, original, expected) in [
+        (20261230, 5, "Arabia", (3, 12), (2, 13)),
+        (20261237, 1, "Norway", (21, 44), (22, 44)),
+    ] {
+        let game = Game::new_with(GameOptions {
+            seed,
+            turn_structure: crate::setup::TurnStructure::Simultaneous,
+            speed: crate::setup::GameSpeed::Online.id().to_string(),
+            disaster_intensity: 0,
+            difficulty: "prince".into(),
+            seat_cheat_levels: (0..8).map(|i| (i, 0)).collect(),
+            ..table()
+        });
+        let at = game
+            .player_unit_ids(seat)
+            .into_iter()
+            .map(|i| &game.units[&i])
+            .find(|u| u.kind == "settler")
+            .unwrap()
+            .pos;
+        assert_eq!(game.players[seat].civ, civ);
+        assert_eq!(at, expected);
+        let tile = &game.map.tiles[&at];
+        assert!(game.has_full_opening_water(seat, at));
+        assert!(tile.resource.is_none());
+        assert_eq!(tile.continent, game.map.tiles[&original].continent);
+        assert_eq!(game.city_site_water(seat, at).1, civ == "Norway");
+        if civ == "Arabia" {
+            assert_eq!(
+                game.map.tiles[&original].feature,
+                Some(crate::name!("old_faithful"))
+            );
+            assert!(!tile.has_river());
+        } else {
+            assert_eq!(
+                game.map.tiles[&original].resource,
+                Some(crate::name!("spices"))
+            );
+            assert!(tile.has_river());
+        }
+    }
 }
 
 #[test]
