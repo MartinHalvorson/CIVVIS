@@ -138,7 +138,10 @@ fn a_garrison_holds_a_city_the_host_calls_occupied() {
     let read = |mirror: &LiveMirror| {
         let id = named(&mirror.game, "London");
         let city = &mirror.game.cities[&id];
-        (city.occupied_from, mirror.game.city_loyalty_per_turn(city))
+        // What our rules make of it, not the host's own figure.
+        let mut ours = mirror.game.clone();
+        std::sync::Arc::make_mut(&mut ours.observed_city_loyalty_per_turn).clear();
+        (city.occupied_from, ours.city_loyalty_per_turn(city))
     };
     let (nobody, plain) = read(&mirror);
     assert_eq!(nobody, None);
