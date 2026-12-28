@@ -490,6 +490,8 @@ enum ImpYieldKind {
     TerraceFarm,
     Conuco,
     HuntersHouse,
+    Chemamull,
+    GeothermalPlant,
 }
 
 impl ImpYieldKind {
@@ -533,6 +535,8 @@ impl ImpYieldKind {
             "terrace_farm" => Self::TerraceFarm,
             "conuco" => Self::Conuco,
             "hunters_house" => Self::HuntersHouse,
+            "chemamull" => Self::Chemamull,
+            "geothermal_plant" => Self::GeothermalPlant,
             _ => Self::Other,
         }
     }
@@ -2513,6 +2517,15 @@ impl Game {
         let plantation_name = names.plantation;
         let fishing_boats_name = names.fishing_boats;
         match imp_kind {
+            // Improvement_BonusYieldChanges in the league's tree_effects.
+            ImpYieldKind::Chemamull => {
+                yields.production += self.tree_effect(pid, crate::name!("chemamull_production"));
+            }
+            ImpYieldKind::GeothermalPlant => {
+                yields.production +=
+                    self.tree_effect(pid, crate::name!("geothermal_plant_production"));
+                yields.science += self.tree_effect(pid, crate::name!("geothermal_plant_science"));
+            }
             ImpYieldKind::Conuco => self.conuco_yields(pid, pos, tile, yields),
             ImpYieldKind::HuntersHouse => self.hunters_house_yields(pid, pos, tile, yields),
             ImpYieldKind::Seastead => {
@@ -2964,6 +2977,8 @@ impl Game {
                 }
             }
             ImpYieldKind::GolfCourse => {
+                yields.gold += self.tree_effect(pid, crate::name!("golf_course_gold"));
+                yields.culture += self.tree_effect(pid, crate::name!("golf_course_culture"));
                 let effects = &self.rules.improvements["golf_course"].effects;
                 for neighbor in self.nbrs(pos) {
                     let adjacent = &self.map.tiles[&neighbor];
@@ -3138,7 +3153,9 @@ impl Game {
                         .get("adjacent_campus_holy_site_science")
                         .copied()
                         .unwrap_or(0.0);
-                if self.players[pid]
+                if self.base_ruleset.uses_bbg() {
+                    yields.science += self.tree_effect(pid, crate::name!("mission_science"));
+                } else if self.players[pid]
                     .civics
                     .contains(&crate::name!("cultural_heritage"))
                 {
@@ -3261,7 +3278,9 @@ impl Game {
                 {
                     yields.faith += effects.get("faith_after_feudalism").copied().unwrap_or(0.0);
                 }
-                if self.players[pid]
+                if self.base_ruleset.uses_bbg() {
+                    yields.food += self.tree_effect(pid, crate::name!("stepwell_food"));
+                } else if self.players[pid]
                     .civics
                     .contains(&crate::name!("professional_sports"))
                 {

@@ -17,6 +17,79 @@ fn homestead(civ: &str) -> (Game, u32) {
     (g, id)
 }
 
+/// Improvement_BonusYieldChanges in the two league rule sets and the stock game.
+#[test]
+fn league_improvement_research_reaches_the_tile_and_builder_once() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        for (civ, improvement, unlock, later) in [
+            ("Mapuche", "chemamull", "civil_service", None),
+            ("Scotland", "golf_course", "the_enlightenment", None),
+            (
+                "Spain",
+                "mission",
+                "the_enlightenment",
+                Some("cultural_heritage"),
+            ),
+            (
+                "India",
+                "stepwell",
+                "feudalism",
+                Some("professional_sports"),
+            ),
+            ("Rome", "geothermal_plant", "synthetic_materials", None),
+        ] {
+            let (mut g, id) = homestead(civ);
+            g.base_ruleset = rules;
+            g.rules = crate::rules::Rules::base(rules);
+            let pos = g.nbrs(g.cities[&id].pos)[0];
+            let name = Name::new(improvement);
+            let mut tile = g.map.tiles[&pos];
+            tile.improvement = Some(name);
+            let paid = |g: &Game| g.modeled_tile_yields_uncached(&tile);
+            let priced = |g: &Game| g.unique_improvement_clauses(0, pos, name);
+            let (before, quote) = (paid(&g), priced(&g));
+            if unlock == "synthetic_materials" {
+                g.players[0].techs.insert(Name::new(unlock));
+            } else {
+                g.players[0].civics.insert(Name::new(unlock));
+            }
+            let check = |g: &Game, upgraded: bool| {
+                let mut delta = paid(g);
+                delta.add_scaled(before, -1.);
+                let bonus = if upgraded { 1. } else { 0. };
+                match improvement {
+                    "chemamull" => assert_eq!(delta.production, bonus),
+                    "golf_course" => assert_eq!((delta.culture, delta.gold), (bonus, bonus)),
+                    "mission" => assert_eq!(delta.science, bonus * 2.),
+                    "stepwell" => assert_eq!((delta.food, delta.faith), (bonus, 1.)),
+                    "geothermal_plant" => {
+                        assert_eq!((delta.production, delta.science), (bonus, bonus));
+                        return; // The Builder's unique clauses exclude ordinary improvements.
+                    }
+                    _ => unreachable!(),
+                }
+                let mut added = priced(g);
+                added.add_scaled(quote, -1.);
+                assert_eq!(added, delta, "{improvement}");
+            };
+            check(&g, rules.uses_bbg());
+            if let Some(later) = later {
+                g.players[0].civics.insert(Name::new(later));
+                check(&g, true);
+            }
+            tile.pillaged = true;
+            let pillaged = g.modeled_tile_yields_uncached(&tile);
+            tile.improvement = None;
+            assert_eq!(pillaged, g.modeled_tile_yields_uncached(&tile));
+        }
+    }
+}
+
 /// The query and the rule that pays the plot are one: for every unique
 /// improvement in the ruleset, on every plot of a varied neighbourhood and at
 /// both ends of the tree, printed yields and clauses make up the whole pay.
