@@ -1220,12 +1220,4 @@ jobs:
           # said nothing on any pull request. The title is one `tools/ci_gate.py`
           # knows (`MOD_TESTS_FAILED`): it compares the names with those that
           # fail on `main`.
-          failed=()
-          for t in "${tests[@]}"; do
-            echo "== $t"
-            lua5.1 "$t" || failed+=("${t##*/}")
-          done
-          if [ ${#failed[@]} -gt 0 ]; then
-            echo "::error title=mod tests failed::${failed[*]}"
-            exit 1
-          fi
+          python3 tools/run_mod_tests.py "${tests[@]}"
