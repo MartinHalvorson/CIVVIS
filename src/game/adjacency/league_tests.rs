@@ -30,6 +30,7 @@ fn the_six_pyramid_rules_name_their_district_and_ignore_ruins() {
             ("harbor", AdjacencyFamily::Harbor),
             ("holy_site", AdjacencyFamily::HolySite),
         ] {
+            let district = Name::new(district);
             let tile = g.map.tiles.get_mut(&pyramid).unwrap();
             tile.improvement = Some(crate::name!("nubian_pyramid"));
             tile.pillaged = true;
@@ -54,7 +55,7 @@ fn the_six_pyramid_rules_name_their_district_and_ignore_ruins() {
             "cothon",
         ] {
             assert!(!g
-                .district_adjacency_sources(other, site)
+                .district_adjacency_sources(Name::new(other), site)
                 .iter()
                 .any(|s| s.source == "nubian_pyramid"));
         }
@@ -126,17 +127,17 @@ fn each_tile_of_a_listed_wonder_pays_campus_science_including_the_forecast() {
             let earns = rules.uses_bbg() && wonder != "uluru";
             let expected = if earns { 1.0 } else { 0.0 };
             assert_eq!(
-                g.district_yields("campus", site).science,
+                g.district_yields(crate::name!("campus"), site).science,
                 expected,
                 "{wonder} {rules:?}"
             );
             assert_eq!(
-                g.district_adjacency_assuming("campus", site, Some(&plan), None)
+                g.district_adjacency_assuming(crate::name!("campus"), site, Some(&plan), None)
                     .science,
                 expected
             );
             assert!(!g
-                .district_adjacency_sources("observatory", site)
+                .district_adjacency_sources(crate::name!("observatory"), site)
                 .iter()
                 .any(|src| src.source == wonder));
         }
@@ -145,15 +146,15 @@ fn each_tile_of_a_listed_wonder_pays_campus_science_including_the_forecast() {
         }
         g.map.tiles.get_mut(&ring[2]).unwrap().terrain = crate::name!("mountain");
         g.map.tiles.get_mut(&ring[3]).unwrap().feature = Some(crate::name!("yosemite"));
-        let ledger = g.district_adjacency_sources("campus", site);
+        let ledger = g.district_adjacency_sources(crate::name!("campus"), site);
         let named = ledger.iter().find(|s| s.source == "mount_roraima");
         assert_eq!(named.map(|s| s.count), rules.uses_bbg().then_some(2));
         assert_eq!(
-            g.district_yields("campus", site).science,
+            g.district_yields(crate::name!("campus"), site).science,
             if rules.uses_bbg() { 4.0 } else { 1.0 }
         );
         // Named rules coexist with the generic natural-wonder count.
-        let holy = g.district_adjacency_sources("holy_site", site);
+        let holy = g.district_adjacency_sources(crate::name!("holy_site"), site);
         assert_eq!(
             holy.iter()
                 .find(|s| s.source == "natural_wonder")
@@ -174,7 +175,10 @@ fn the_three_double_yield_wonders_are_specific_to_premier() {
     {
         g.map.tiles.get_mut(&ring[i]).unwrap().feature = Some(Name::new(wonder));
     }
-    assert_eq!(g.district_yields("campus", site).science, 4.0);
-    assert_eq!(g.district_yields("commercial_hub", site).gold, 2.0);
-    assert_eq!(g.district_yields("suguba", site).gold, 0.0);
+    assert_eq!(g.district_yields(crate::name!("campus"), site).science, 4.0);
+    assert_eq!(
+        g.district_yields(crate::name!("commercial_hub"), site).gold,
+        2.0
+    );
+    assert_eq!(g.district_yields(crate::name!("suguba"), site).gold, 0.0);
 }
