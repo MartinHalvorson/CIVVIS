@@ -1248,6 +1248,32 @@ def first_emperor_matches(db: sqlite3.Connection) -> bool:
         AND ModifierId IN ('BBG_QINSHI_WALL_GOLD', 'BBG_QINSHI_WALL_FAITH')""", (trait,)).fetchone()
 
 
+def recon_promotions_match(tables: dict) -> bool:
+    """BBG moves the sight modifier down one tier and adds movement at the old tier."""
+    owners = ability_values.attachments(tables)
+    for promotion, modifier, kind, amount in (
+        ("PROMOTION_SENTRY", "SPYGLASS_BONUS_SIGHT", "SIGHT", "1"),
+        ("PROMOTION_SPYGLASS", "BBG_PROMOTION_ENDURANCE", "MOVEMENT", "2"),
+    ):
+        if tables["UnitPromotions"].get((promotion,), {}).get("PromotionClass") != "PROMOTION_CLASS_RECON":
+            return False
+        if owners.get(modifier) != {("UnitPromotionModifiers", promotion)}:
+            return False
+        if ability_values.circumstances(tables, modifier, set()) != {
+            "type": f"MODIFIER_PLAYER_UNIT_ADJUST_{kind}", "once": ("0", "0"),
+            "for whom": None, "to what": None, "arguments": [("Amount", amount)],
+        }:
+            return False
+    woods = "SENTRY_SEE_THROUGH_FEATURES"
+    if owners.get(woods) != {("UnitPromotionModifiers", "PROMOTION_SENTRY")}:
+        return False
+    effect = ability_values.circumstances(tables, woods, set())
+    return effect.pop("arguments") in ([("CanSee", "true")], [("CanSee", "1")]) and effect == {
+        "type": "MODIFIER_PLAYER_UNIT_ADJUST_SEE_THROUGH_FEATURES", "once": ("0", "0"),
+        "for whom": None, "to what": None,
+    }
+
+
 def monks_purchase_matches(tables: dict) -> bool:
     """BBG delegates the stock grant to cities following the religion."""
     grant = ability_values.circumstances(tables, "ALLOW_WARRIOR_MONKS", set())
@@ -2263,6 +2289,16 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
                     problems.append(f"{modifier} no longer moves from China to Qin")
         else:
             problems.append("Great Wall or First Emperor bonuses differ from the engine")
+    if recon_promotions_match(modded.tables):
+        promotions = ours.file("promotions")
+        promotions["sentry"]["modifiers"] = ["spyglass_bonus_sight"]
+        promotions["sentry"]["note"] = "Sees 1 tile farther and through Woods and Rainforest."
+        del promotions["spyglass"]["modifiers"]
+        promotions["spyglass"]["effects"] = {"movement": 2}
+        promotions["spyglass"]["note"] = "+2 Movement."
+        written["Recon promotions"] = 2
+    else:
+        problems.append("Sentry sight or Spyglass movement has different recipients or effects")
     monks = "beliefs/follower/warrior_monks/effects/warrior_monks_in_city"
     if unlike.get(monks) == ["ALLOW_WARRIOR_MONKS: type, to what, arguments"] and monks_purchase_matches(
         modded.tables
