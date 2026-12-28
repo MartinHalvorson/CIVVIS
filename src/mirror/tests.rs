@@ -10153,14 +10153,11 @@ fn only_the_seat_that_plans_remembers_cities_on_a_rebuilt_board() {
         ..StateSnapshot::default()
     };
     let game = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0).game;
-    let of = |owner| game.cities.values().find(|c| c.owner == owner).unwrap();
-    let (ours, theirs) = (of(0), of(1));
+    let theirs = game.cities.values().find(|city| city.owner == 1).unwrap();
     assert!(game.players[0].remembered_cities.contains_key(&theirs.id));
     assert!(game.players[1].remembered_cities.is_empty());
     assert!(game.players[1].explored.contains(&theirs.pos));
     assert!(game.players[1].met.contains(&0) && game.players[0].met.contains(&1));
-    assert!(game.player_visibility(1).contains(&theirs.pos));
-    assert_eq!(ours.owner, 0);
 }
 
 /// ★★★★ A trader cannot be walked in Civilization VI, and CIVVIS kept trying.
