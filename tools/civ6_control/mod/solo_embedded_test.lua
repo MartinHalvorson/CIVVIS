@@ -20,7 +20,7 @@ end
 
 local function game(mode, quick, rules)
     local h = {loaded=0, starts={}, inputs={}, log={}, now=0}
-    local X = {CivvisSoloPlanner="old"}
+    local X = {CivvisSoloPlanner="old", CivvisRivalsTactics={competition=true, quick=true}}
     function X.CivvisSoloClose(seat, why) -- as CivvisSolo.lua has it
         local open = X.CivvisSoloOpen
         if type(open) ~= "table" or open.seat ~= seat then return false end
@@ -124,6 +124,7 @@ end
 for _, mode in ipairs({"app", "multiplayer", "firaxis", "scenario", "missing", "old", "no_threads"}) do
     local g = game(mode)
     assert(not g.scheduler and not g.X.CivvisSoloPlanner and g.live() == (mode == "app"), mode)
+    assert(g.X.CivvisRivalsTactics == nil, "previous game tactics in "..mode)
     if mode ~= "old" then assert(g.loaded == 0, mode) end
     if mode == "missing" or mode == "old" or mode == "no_threads" then
         assert(g.X.CivvisRivalsEngine == "unavailable")
@@ -141,6 +142,7 @@ end
 -- checked game option selects the lane-based experimental profiles.
 for _, value in ipairs({true, 1, false, 0, "1"}) do
     local h = game(nil, false, value)
+    assert(h.X.CivvisRivalsTactics == nil, "wait for the worker profiles")
     local players = {h.agent(1), h.agent(2)}
     assert(h.scheduler.start({1,2}))
     assert(h.X.CivvisSoloPlans[1] == "moonshot" and not h.X.CivvisSoloPlans[2])
@@ -154,6 +156,7 @@ for _, value in ipairs({true, 1, false, 0, "1"}) do
         h.frame()
         local named = seat == 1 and "workshop:moonshot" or "workshop:forward"
         local plan = (value == true or value == 1) and lane or named
+        assert(h.X.CivvisRivalsTactics.competition == (plan == lane))
         assert(a.CivvisOrdersReady(10) == 0 and h.inputs[seat].input:find('"plan":"'..plan..'"',1,true))
     end
 end
@@ -272,6 +275,7 @@ a.send("state", {turn=11, terminal_snapshot=true})
 g.frame()
 assert(#g.inputs == 4 and g.live())
 g.scheduler.shutdown()
+assert(g.X.CivvisRivalsTactics == nil)
 assert(not g.live() and not a.CivvisOrdersReady(11) and not g.X.CivvisSoloPlanner and not g.X.CivvisRivalsEngine)
 
 -- A scaled UI clock should give the engine the same real-time allowance.
@@ -460,6 +464,9 @@ for _, case in ipairs({{}, {false}, {0}, {true, true}, {1, true}}) do
     only.send("state", {turn=4})
     repeat h.frame() until only.CivvisOrdersReady(4)
     assert(only.CivvisSolo.channel.costly(4) == (case[2] == true) and h.live())
+    local tactics = h.X.CivvisRivalsTactics
+    assert(tactics.competition == false and tactics.quick == only.CivvisSolo.channel.costly(4))
+    for field in pairs(tactics) do assert(field == "competition" or field == "quick") end
 end
 
 -- Two things end the engine for everybody: a controller that answers for
@@ -486,6 +493,7 @@ for _, failure in ipairs({"time limit", "wrong seat"}) do
     assert(open.close == "planner" and not h.X.CivvisAiFixRest, failure)
     assert(not agent.CivvisOrdersReady(2) and not table.concat(h.log):match("Dido"))
     assert(h.X.CivvisRivalsEngine == failure, h.X.CivvisRivalsEngine)
+    assert(h.X.CivvisRivalsTactics == nil)
     h.scheduler.shutdown()
     assert(not h.X.CivvisSoloPlanner and not h.X.CivvisRivalsEngine)
 end
