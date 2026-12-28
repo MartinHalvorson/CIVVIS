@@ -13,7 +13,4 @@ diplomatic c6 DIFFICULTY_DEITY rhai-5
 diplomatic c6 DIFFICULTY_DEITY rhai-5
 diplomatic c6 DIFFICULTY_DEITY rhai-5
 diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
 diplomatic c6 DIFFICULTY_DEITY
