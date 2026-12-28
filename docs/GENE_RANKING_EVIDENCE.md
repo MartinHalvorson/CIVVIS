@@ -150,7 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `holy-site-gold-buys-religion-shrines` | off (unmeasured) |  | 1 \| 1 |
+| `holy-site-gold-buys-religion-shrines` | off (unmeasured) | Opt-in gene `holy-site-gold-buys-religion-shrines`. | 1 \| 1 |
 
 ## Removed from the code
 

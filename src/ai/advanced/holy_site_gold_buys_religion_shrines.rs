@@ -197,7 +197,9 @@ mod tests {
 
     #[test]
     fn off_by_default_in_both_controllers() {
-        opt_in_off_in_both_controllers("holy-site-gold-buys-religion-shrines");
+        opt_in_off_in_both_controllers("holy-site-gold-buys-religion-shrines", |ai| {
+            ai.holy_site_gold_buys_religion_shrines
+        });
     }
 
     #[test]
@@ -219,14 +221,12 @@ mod tests {
             desired_cities: 4,
             assessed_turn: g.turn,
         };
-        let mut sci = AdvancedAi::new(0);
+        let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
         sci.enable_holy_site_gold_buys_religion_shrines();
-        sci.set_victory_target(Some(VictoryTarget::Science));
         assert!(!sci.buy_religion_shrine_with_gold(&mut g, 0, &plan));
 
-        let mut rel = AdvancedAi::new(0);
+        let mut rel = AdvancedAi::targeting(VictoryTarget::Religion);
         rel.enable_holy_site_gold_buys_religion_shrines();
-        rel.set_victory_target(Some(VictoryTarget::Religion));
         assert!(rel.buy_religion_shrine_with_gold(&mut g, 0, &plan));
         assert!(g.cities[&c2].buildings.contains(&crate::name!("shrine")));
     }

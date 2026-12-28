@@ -5582,6 +5582,8 @@ pub struct AdvancedAi {
     /// unit and the deterrent leaves them alone. See
     /// `advanced/culture_past_the_deterrent.rs`. Off by default.
     culture_seat_builds_past_the_deterrent: bool,
+    /// `holy-site-gold-buys-religion-shrines`: see `advanced/holy_site_gold_buys_religion_shrines.rs`. Off by default.
+    holy_site_gold_buys_religion_shrines: bool,
     /// `culture-gold-buys-the-shrines`: while the Culture Faith sources are
     /// open, the treasury buys one Shrine or Temple a turn in a standing Holy
     /// Site city. See `advanced/culture_faith_sources.rs`. Opt-in.
@@ -11895,6 +11897,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            holy_site_gold_buys_religion_shrines: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,

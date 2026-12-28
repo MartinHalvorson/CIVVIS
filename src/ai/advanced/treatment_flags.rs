@@ -290,6 +290,8 @@ impl AdvancedAi {
         /// `culture-seat-builds-past-the-deterrent`: see
         /// `advanced/culture_past_the_deterrent.rs`.
         culture_seat_builds_past_the_deterrent => enable_culture_seat_builds_past_the_deterrent, disable_culture_seat_builds_past_the_deterrent;
+        /// Opt-in gene `holy-site-gold-buys-religion-shrines`.
+        holy_site_gold_buys_religion_shrines => enable_holy_site_gold_buys_religion_shrines, disable_holy_site_gold_buys_religion_shrines;
         /// Opt-in gene `culture-digs-every-site`; see
         /// `advanced/culture_digs_every_site.rs`.
         culture_digs_every_site => enable_culture_digs_every_site, disable_culture_digs_every_site;
