@@ -20938,6 +20938,174 @@ fn assigned_culture_can_fund_more_than_two_bands_when_the_tour_is_usable() {
     assert_eq!(game.players[0].faith, 5_000.0 - price);
 }
 
+#[test]
+fn culture_spending_honors_engine_faith_price_for_naturalists_and_cold_war_building_reserve() {
+    let mut game = Game::new(2, 24, 16, 7_199, 200, 0);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let city = game.player_city_ids(0)[0];
+    let city_pos = game.cities[&city].pos;
+    game.players[0].civics.insert(crate::name!("conservation"));
+    // Build a valid four-tile National Park diamond owned by `city`.
+    let site = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|top| game.wdist(*top, city_pos) >= 4)
+        .find_map(|top| {
+            let positions = [
+                top,
+                (top.0 - 1, top.1 + 1),
+                (top.0, top.1 + 1),
+                (top.0 - 1, top.1 + 2),
+            ]
+            .map(|p| crate::hex::canon(p, game.map.width));
+            positions
+                .iter()
+                .all(|p| game.map.tiles.index_of(*p).is_some() && *p != city_pos)
+                .then_some(positions)
+        })
+        .expect("four-tile diamond exists");
+    for pos in game.nbrs(site[0]) {
+        if pos != city_pos {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("mountain");
+            tile.feature = None;
+            tile.improvement = None;
+            tile.district = None;
+            tile.wonder = None;
+        }
+    }
+    for pos in site {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.owner_city = Some(city);
+        tile.terrain = crate::name!("mountain");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.wonder = None;
+        tile.pillaged = false;
+        if !game.cities[&city].owned_tiles.contains(&pos) {
+            game.cities.get_mut(&city).unwrap().owned_tiles.push(pos);
+        }
+    }
+    game.map.tiles.get_mut(&site[0]).unwrap().terrain = crate::name!("plains");
+    assert!(
+        !game.national_park_sites(0).is_empty(),
+        "fixture must expose a legal National Park site"
+    );
+    // Clear any starting unit off the city center so Naturalist can spawn.
+    let on_city: Vec<u32> = game.unit_ids_at(city_pos).to_vec();
+    for uid in on_city {
+        game.remove_unit(uid);
+    }
+
+    // Part 1: Theocracy discounts Naturalist below `naturalist_purchase_cost`.
+    game.players[0].government = Some("theocracy".to_string());
+    let base_cost = game.naturalist_purchase_cost(0);
+    let discounted = game
+        .unit_purchase_cost(0, city, "naturalist", "faith")
+        .expect("Naturalist purchasable for Faith");
+    assert!(
+        discounted < base_cost,
+        "Theocracy must discount Naturalist ({discounted} < {base_cost})"
+    );
+    let mut nat_game = game.clone();
+    nat_game.players[0].faith = discounted + 5.0;
+
+    let mut live = AdvancedAi::targeting(VictoryTarget::Culture);
+    live.enable_engine_faith_price();
+    live.culture_spending(&mut nat_game, 0);
+    assert!(
+        nat_game
+            .units
+            .values()
+            .any(|u| u.owner == 0 && u.kind == "naturalist"),
+        "live Culture seat must buy Naturalist at the engine/Theocracy Faith price"
+    );
+
+    let mut frozen_nat = game.clone();
+    frozen_nat.players[0].faith = discounted + 5.0;
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+    frozen.enable_engine_faith_price();
+    frozen.set_rival_rules_frozen();
+    frozen.culture_spending(&mut frozen_nat, 0);
+    assert!(
+        !frozen_nat
+            .units
+            .values()
+            .any(|u| u.owner == 0 && u.kind == "naturalist"),
+        "frozen rivals retain legacy naturalist_purchase_cost gate"
+    );
+
+    // Part 2: Post-Cold-War faith_building_spending must not drop its reserve
+    // below 700 (or next Rock Band price) merely because park sites remain.
+    let mut bldg_game = game.clone();
+    bldg_game.players[0].government = None;
+    bldg_game.players[0].civics.insert(crate::name!("cold_war"));
+    let holy_site = bldg_game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != city_pos && !site.contains(p) && !bldg_game.nbrs(site[0]).contains(p))
+        .expect("open tile for Holy Site");
+    bldg_game.map.tiles.get_mut(&holy_site).unwrap().district = Some(crate::name!("holy_site"));
+    bldg_game
+        .cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("holy_site"), holy_site);
+    bldg_game.cities.get_mut(&city).unwrap().buildings =
+        vec![crate::name!("shrine"), crate::name!("temple")];
+    bldg_game.players[0].religion = Some("Park Faith".to_string());
+    bldg_game.players[0].religion_beliefs = vec!["work_ethic".into(), "tithe".into(), "wat".into()];
+    bldg_game
+        .cities
+        .get_mut(&city)
+        .unwrap()
+        .pressure
+        .insert("Park Faith".to_string(), 1_000.0);
+    let wat_cost = bldg_game
+        .building_faith_purchase_cost(0, city, "wat")
+        .expect("Wat purchasable for Faith");
+    let park_cost = bldg_game.naturalist_purchase_cost(0);
+    assert!(
+        park_cost < 700.0,
+        "fixture expects park_cost ({park_cost}) < 700 Cold War reserve"
+    );
+    // Enough Faith for wat + park_cost, but NOT for wat + 700 Cold War reserve.
+    bldg_game.players[0].faith = park_cost + wat_cost + 10.0;
+    assert!(
+        bldg_game.players[0].faith < 700.0 + wat_cost,
+        "fixture Faith must lie between park_cost + wat and 700 + wat"
+    );
+
+    let mut live_bldg = bldg_game.clone();
+    live.faith_building_spending(&mut live_bldg, 0, GrandStrategy::Culture);
+    assert!(
+        !live_bldg.cities[&city]
+            .buildings
+            .contains(&crate::name!("wat")),
+        "post-Cold-War Culture seat must hold Rock Band Faith rather than buying a Wat"
+    );
+
+    let mut frozen_bldg = bldg_game;
+    frozen.faith_building_spending(&mut frozen_bldg, 0, GrandStrategy::Culture);
+    assert!(
+        frozen_bldg.cities[&city]
+            .buildings
+            .contains(&crate::name!("wat")),
+        "frozen rivals retain legacy park-site reserve order"
+    );
+}
+
 /// `domination-ignores-city-states`: an assigned Domination seat's campaign
 /// ranking leaves city-states out; off, and for any other lane, they stay
 /// candidates exactly as before.
