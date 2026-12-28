@@ -183,7 +183,7 @@ fn sits_as(g: &Game, seat: usize, named: &str) -> bool {
     if let Some(league) = civvis_rules::premier::expanded::find(named) {
         return g
             .premier_leader(seat)
-            .is_some_and(|entry| entry.leader.host == league.leader.host);
+            .is_some_and(|entry| entry.leader.host == league.host);
     }
     let civ = civvis::leaders::find(named).map_or(named, |leader| leader.civ);
     g.players.get(seat).is_some_and(|player| player.civ == civ)
