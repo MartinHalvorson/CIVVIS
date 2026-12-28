@@ -8,10 +8,15 @@
 //! eight of eight logged games and Imhotep's 175 Production paid 87.5.
 
 use super::*;
-use crate::rules::{CityKeepsakes, GreatPersonBuildingYields, GreatPersonGifts, GreatPersonSpec};
+use crate::rules::{
+    CityKeepsakes, GreatPersonBuildingYields, GreatPersonGifts, GreatPersonSpec,
+    GreatPersonUnitSite,
+};
 
 #[cfg(test)]
 mod late_cities_tests;
+#[cfg(test)]
+mod league_tests;
 #[cfg(test)]
 mod retirements_tests;
 #[cfg(test)]
@@ -133,9 +138,22 @@ impl Game {
             .or_else(|| self.newest_unit_of_class(pid, gifts.unit_class.as_deref()?));
         if let Some(unit) = unit {
             let unit = self.player_unit_replacement(pid, unit);
-            let placed = match at {
-                Some(at) => self.start_near(Name::new(&unit), pid, &[at]),
-                None => self
+            let placed = match (gifts.unit_site, at) {
+                (Some(GreatPersonUnitSite::Capital), _) => self
+                    .home_capital(pid)
+                    .map(|city| city.pos)
+                    .and_then(|pos| self.place_new_unit(&unit, pid, pos)),
+                (Some(GreatPersonUnitSite::NearestCity), Some(at)) => self
+                    .player_city_ids(pid)
+                    .into_iter()
+                    .min_by_key(|id| (self.wdist(at, self.cities[id].pos), *id))
+                    .and_then(|id| self.place_new_unit(&unit, pid, self.cities[&id].pos)),
+                // A fighter needs a free air slot, even when a city is named.
+                (_, Some(at)) if self.rules.units[unit].domain.as_deref() == Some("air") => {
+                    self.place_new_unit(&unit, pid, at)
+                }
+                (_, Some(at)) => self.start_near(Name::new(&unit), pid, &[at]),
+                (_, None) => self
                     .cities_to_muster_in(pid, kind)
                     .into_iter()
                     .find_map(|city| self.place_new_unit(&unit, pid, self.cities[&city].pos)),
@@ -463,7 +481,13 @@ impl Game {
         self.rules
             .units
             .iter()
-            .filter(|(_, spec)| spec.promotion_class == class && spec.unique_to.is_none())
+            // The host calls support a promotion class. Our support units
+            // have no promotion tree, so they are tagged by unit class.
+            .filter(|(_, spec)| {
+                spec.unique_to.is_none()
+                    && (spec.promotion_class == class
+                        || (class == "support" && spec.class == "support"))
+            })
             .filter(|(_, spec)| self.unlocked(pid, &spec.tech, &spec.civic))
             .max_by(|a, b| a.1.cost.total_cmp(&b.1.cost).then(b.0.cmp(a.0)))
             .map(|(name, _)| *name)

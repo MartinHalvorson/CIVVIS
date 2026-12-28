@@ -1762,6 +1762,24 @@ impl City {
 impl Game {
     // -------------------------------------------------------- city helpers
 
+    /// BBG's Housing Boom counts the City Center, the city's other
+    /// working districts and its working Wonders.
+    pub(in crate::game) fn housing_boom(&self, city: &City, effect: Name) -> f64 {
+        if !self.base_ruleset.uses_bbg() {
+            return 0.0;
+        }
+        let amount = self.governor_effect(city.owner, city.id, effect);
+        if amount == 0.0 {
+            return 0.0;
+        }
+        let districts = city
+            .districts
+            .iter()
+            .filter(|&(&name, &pos)| self.district_is_active(city, name, pos))
+            .count();
+        amount * (1 + districts + city.working_wonders().count()) as f64
+    }
+
     /// Shared by the Settler's opening scan and the actual founding. Natural
     /// wonders and Oasis block settlement (`Features.Settlement=false`).
     /// The four fire features in `GranColombia_Maya_Expansion2.xml` also
@@ -2001,6 +2019,7 @@ impl Game {
             s += self.governor_effect(owner, city.id, crate::name!("garrison_strength"));
         }
         s += city_state_bonus;
+        s += self.foreign_governor_effect(city, crate::name!("garrison_strength"));
         s.max(0.0)
     }
 
@@ -2506,6 +2525,7 @@ impl Game {
                 || (!player.is_minor
                     && player.alive
                     && (player.envoys.iter().any(|&(_, n)| n >= 3)
+                        || self.emissary_minor(pid).is_some()
                         || (!player.governor_roster.is_empty()
                             && player
                                 .governor_roster
@@ -5804,6 +5824,21 @@ impl Game {
             self.add_leader_yields(row, city, &mut ys);
         }
         self.expanded_city_yields(city, &mut ys);
+        // BBG Citadel of God attaches to cities, including the post itself,
+        // when their center is within six tiles and they have a Holy Site.
+        if self.base_ruleset.uses_bbg() && !player.governor_roster.is_empty() {
+            if let Some(post) = self.established_governor_city(city.owner, crate::name!("moksha")) {
+                if self.wdist(self.cities[&post].pos, city.pos) <= 6
+                    && self.city_has_district_family(city, crate::name!("holy_site"))
+                {
+                    ys.faith += self.governor_effect(
+                        city.owner,
+                        post,
+                        crate::name!("nearby_holy_site_faith"),
+                    );
+                }
+            }
+        }
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
@@ -6089,6 +6124,14 @@ impl Game {
         ys.food = apply(ys.food, pct.food);
         ys.gold = apply(ys.gold, pct.gold);
         ys.faith = apply(ys.faith, pct.faith);
+        // Patron Saint reads finished Faith, as Menelik's modifier does.
+        if self.base_ruleset.uses_bbg() && est_gov.is_some() {
+            let faith = ys.faith.max(0.0) / 100.0;
+            ys.science += faith
+                * self.governor_effect(city.owner, cid, crate::name!("science_from_faith_pct"));
+            ys.culture += faith
+                * self.governor_effect(city.owner, cid, crate::name!("culture_from_faith_pct"));
+        }
         if let Some(row) = leader {
             let share = self.faith_to_science_and_culture(row, city, ys.faith);
             ys.science += share;
@@ -6739,7 +6782,8 @@ impl Game {
                 if t.improvement.is_some() && !connects_strategic(name.as_str(), spec) {
                     continue;
                 }
-                if (name == fishery_name || name == city_park_name)
+                if (name == city_park_name
+                    || (name == fishery_name && !self.base_ruleset.uses_bbg()))
                     && oc.is_none_or(|city| self.governor_effect(pid, city, name) <= 0.0)
                 {
                     continue;

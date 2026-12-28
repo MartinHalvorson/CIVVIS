@@ -149,6 +149,98 @@ fn seondeok_pays_three_percent_a_title_and_sejong_does_not() {
 }
 
 #[test]
+fn league_mbande_only_rewards_cities_with_a_mbanza() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, capital, second) = two_cities("Kongo", 6);
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let away = g.cities[&second].pos;
+        g.map.tiles.get_mut(&away).unwrap().continent = Some(2);
+        led_by(&mut g, "LEADER_NZINGA_MBANDE");
+        let row = LeaderYields::Nzinga;
+        assert!(!g.pays_for_its_distance(0, away));
+        assert_eq!(percent(&g, row, second), all_six(0.0));
+        assert_eq!(percent(&g, row, capital), all_six(0.0));
+        build(&mut g, second, "neighborhood", 0);
+        assert_eq!(percent(&g, row, second), all_six(0.0));
+        for slot in 1..=2 {
+            build(&mut g, second, "mbanza", slot);
+            assert_eq!(
+                percent(&g, row, second),
+                Yields {
+                    gold: 15.0,
+                    culture: 15.0,
+                    ..Yields::default()
+                }
+            );
+        }
+        led_by(&mut g, "LEADER_MVEMBA");
+        assert_eq!(g.leader_yields(0, row), None);
+    }
+}
+
+#[test]
+fn league_seondeok_needs_assignment_for_comfort_and_establishment_for_science() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, capital, second) = two_cities("Korea", 6);
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        led_by(&mut g, "LEADER_SEONDEOK");
+        let row = LeaderYields::Seondeok;
+        assert_eq!(percent(&g, row, second), all_six(0.0));
+        g.players[0].civics.insert(crate::name!("feudalism"));
+        let titles = g.governor_titles(0);
+        g.apply_tree_completion(0, false, "feudalism", true);
+        g.apply_tree_completion(0, false, "feudalism", false);
+        assert_eq!(g.governor_titles(0), titles + 1);
+        assert_eq!(percent(&g, row, second), all_six(-10.0));
+        assert_eq!(percent(&g, row, capital), all_six(-10.0));
+        g.cities.get_mut(&capital).unwrap().original_owner = 1;
+        assert_eq!(percent(&g, row, capital), all_six(0.0));
+        assert_eq!(g.leader_amenities(&g.cities[&second]), 0.0);
+        build(&mut g, second, "seowon", 1);
+        let library = crate::name!("library");
+        g.cities.get_mut(&second).unwrap().buildings.push(library);
+        let income = |g: &Game| {
+            let mut ys = Yields::default();
+            g.add_building_yields(&g.cities[&second], &mut ys);
+            ys.science
+        };
+        let science = income(&g);
+        assert!(science > 0.0);
+        appoint(&mut g, second, &["researcher", "connoisseur"]);
+        g.sync_governor_cities(0);
+        g.players[0]
+            .governor_roster
+            .get_mut("pingala")
+            .unwrap()
+            .assigned_turn = g.turn;
+        assert_eq!(percent(&g, row, second), all_six(0.0));
+        assert_eq!(g.leader_amenities(&g.cities[&second]), 1.0);
+        assert_eq!(income(&g), science);
+        g.turn += 10;
+        assert!((income(&g) - science * 1.9).abs() < 1e-9);
+        assert_eq!(percent(&g, row, second), all_six(0.0));
+        g.cities.get_mut(&second).unwrap().pop = 20;
+        g.players[0].policies.insert(crate::name!("rationalism"));
+        let stacked = income(&g);
+        led_by(&mut g, "LEADER_SEJONG");
+        assert!(income(&g) > science);
+        assert!((stacked - income(&g) - 0.9 * science).abs() < 1e-9);
+        assert_eq!(g.leader_amenities(&g.cities[&second]), 0.0);
+        assert_eq!(g.leader_yields(0, row), None);
+        g.cities
+            .get_mut(&second)
+            .unwrap()
+            .pillaged_buildings
+            .insert(library);
+        assert_eq!(income(&g), 0.0);
+    }
+}
+
+#[test]
 fn only_the_magnificent_suleiman_is_paid_for_a_golden_age() {
     let (mut g, capital, _) = two_cities("Ottomans", 6);
     let row = LeaderYields::of_civ("Ottomans").unwrap();

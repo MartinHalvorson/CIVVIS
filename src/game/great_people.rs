@@ -591,7 +591,7 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 30] = [
+const LASTING_EFFECTS: [(&str, &str); 32] = [
     ("trade_capacity", "great_person_trade_capacity"),
     (
         "research_lab_production_pct",
@@ -608,6 +608,8 @@ const LASTING_EFFECTS: [(&str, &str); 30] = [
         "great_person:industrial_zone_tourism",
     ),
     ("oil_per_turn", "great_person:oil_per_turn"),
+    ("aluminum_per_turn", "great_person:aluminum_per_turn"),
+    ("uranium_per_turn", "great_person:uranium_per_turn"),
     (
         "strategic_destination_trade_gold",
         "great_person:strategic_destination_trade_gold",
@@ -1385,6 +1387,19 @@ impl Game {
                         continue;
                     }
                     if let Some(dinfo) = dinfo_opt {
+                        if has_governors
+                            && self.base_ruleset.uses_bbg()
+                            && dinfo.family == holy_site_name
+                        {
+                            let extra = self.governor_effect(
+                                pid,
+                                c.id,
+                                crate::name!("holy_site_prophet_points"),
+                            );
+                            if extra != 0.0 {
+                                add_city(gp_kind_slot("prophet"), "prophet", extra);
+                            }
+                        }
                         if dinfo.gpp_len > 0 {
                             let start = dinfo.gpp_start as usize;
                             for &(slot, kind, points) in

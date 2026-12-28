@@ -66,6 +66,26 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("city_siege_immunity", "The city cannot be put under siege"),
     ("city_state_envoys", "Counts as {} Envoy{s} in a city-state"),
     (
+        "trade_route_envoys",
+        "Each Envoy sent to a city-state connected by a trade route adds {} more",
+    ),
+    (
+        "nearby_commercial_district_production_pct",
+        "+{}% Production toward Commercial Hubs and Harbors in your cities within 15 tiles",
+    ),
+    (
+        "nearby_commercial_building_production_pct",
+        "+{}% Production toward City Center, Commercial Hub and Harbor buildings in your cities within 15 tiles",
+    ),
+    (
+        "nearby_levied_unit_strength",
+        "+{} Combat Strength for your levied units within 10 tiles",
+    ),
+    (
+        "suzerain_favor_per_city_state",
+        "Each eligible city-state pays its Suzerain +{} Diplomatic Favor per turn",
+    ),
+    (
         "city_state_envoys_multiplier",
         "Your Envoys in the city-state count double",
     ),
@@ -93,8 +113,16 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "Disasters cannot damage its improvements, buildings and districts",
     ),
     (
+        "district_amenity",
+        "+{} Amenity for each district and Wonder",
+    ),
+    (
         "district_attack_strength_nearby",
         "+{} Combat Strength against defended districts, for units within 10 tiles",
+    ),
+    (
+        "district_housing",
+        "+{} Housing for each district and Wonder",
     ),
     (
         "district_production_pct",
@@ -110,6 +138,10 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "Districts can be bought with Faith",
     ),
     ("fishery", "The city can build Fisheries"),
+    (
+        "floodplain_volcanic_production",
+        "+{} Production on Floodplains and Volcanic Soil",
+    ),
     (
         "foreign_city_loyalty",
         "Cities within 9 tiles that are not yours lose {} Loyalty a turn",
@@ -146,6 +178,14 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     (
         "ignore_foreign_religious_pressure",
         "Religions you did not found put no pressure on the city",
+    ),
+    (
+        "improved_resource_food",
+        "+{} Food on resources with an improvement or a City Center",
+    ),
+    (
+        "improved_resource_production",
+        "+{} Production on resources with an improvement or a City Center",
     ),
     (
         "incoming_foreign_trade_gold",
@@ -216,6 +256,30 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ),
     ("science_pct", "+{}% Science"),
     ("science_per_pop", "+{} Science for each Citizen"),
+    (
+        "science_from_faith_pct",
+        "Science equal to {}% of the city's Faith",
+    ),
+    (
+        "culture_from_faith_pct",
+        "Culture equal to {}% of the city's Faith",
+    ),
+    (
+        "nearby_holy_site_faith",
+        "+{} Faith in your cities with a Holy Site within six tiles of this post",
+    ),
+    (
+        "holy_site_prophet_points",
+        "+{} Great Prophet points from this city's Holy Site",
+    ),
+    (
+        "incoming_trade_culture",
+        "Domestic routes to this city give their origin +{} Culture",
+    ),
+    (
+        "district_purchase_discount_pct",
+        "Purchasing a district costs {}% less",
+    ),
     (
         "settler_no_population",
         "Settlers trained here cost no Population",
