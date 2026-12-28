@@ -41,6 +41,8 @@ class Page(unittest.TestCase):
         self.assertIn("CIVVIS AI fix", intro)
         self.assertIn('href="../battle-civvis-ai-in-civ-6/"', intro)
         self.assertIn("Hot Seat", intro)
+        self.assertIn("does not connect to Civilization VI", intro)
+        self.assertIn('href="../debugger"', intro)
         self.assertIn("<h2>Simulator downloads</h2>", intro)
 
     def test_every_command_is_one_the_program_answers_to_as_typed(self):
