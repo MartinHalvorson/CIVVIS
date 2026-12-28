@@ -3432,7 +3432,11 @@
       counted.replaceChildren(el("b", "", fmt(w.games) + (w.games === 1 ? " game" : " games")));
       const held = BATCHES.filter((b) => w.batches.includes(b.batch));
       const hour = state.window === "hour";
-      if (hour) counted.append(" finished in " + fmt(HOUR.minutes) + " minutes, " + (HOUR.workers ? fmt(HOUR.workers) + " at once, " : "") + "on one " + HOUR.machine + " · build ", build(HOUR.build));
+      if (hour) {
+        const mins = Math.round(Number(HOUR.minutes) * 10) / 10;
+        const minText = Number.isInteger(mins) ? fmt(mins) : mins.toLocaleString("en-US");
+        counted.append(" finished in " + minText + (mins === 1 ? " minute, " : " minutes, ") + (HOUR.workers ? fmt(HOUR.workers) + " at once, " : "") + "on one " + HOUR.machine + " · build ", build(HOUR.build));
+      }
       else if (held.length === 1) counted.append(" · the batch begun " + began(held[0]) + " · build ", build(held[0].commit));
       else counted.append(" · " + fmt(w.batches.length) + " batches · " + days(w.from, w.to));
       const tiles = document.getElementById("perf-tiles");

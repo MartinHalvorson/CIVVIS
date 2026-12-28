@@ -43,11 +43,6 @@ use super::*;
 /// band turn leaves the last city to the ordinary governors.
 pub(crate) const EARLY_SETTLER_FLOOR_CITIES: usize = 6;
 
-/// Under No Barbarians (`g.barb_pid.is_none()`), Settlers face zero barbarian
-/// capture risk while Immortal+ rivals expand to 7-9 cities by turn 60; lift
-/// the opening floor from six to eight cities for planning seats.
-pub(crate) const EARLY_SETTLER_FLOOR_NO_BARBS_CITIES: usize = 8;
-
 /// The longest Settler build, in standard turns, the floor will queue: a
 /// city that needs longer is not where the next city comes from.
 pub(crate) const EARLY_SETTLER_MAX_BUILD: u32 = 24;
@@ -101,14 +96,7 @@ impl AdvancedAi {
         if self.no_city_limit {
             return self.settlement_target(plan).max(1);
         }
-        let major_count = g.players.iter().filter(|p| p.is_major()).count();
-        let base_floor = if self.plays_planning_rules() && g.barb_pid.is_none() && major_count >= 4
-        {
-            EARLY_SETTLER_FLOOR_NO_BARBS_CITIES
-        } else {
-            EARLY_SETTLER_FLOOR_CITIES
-        };
-        base_floor.min(plan.desired_cities.max(1))
+        EARLY_SETTLER_FLOOR_CITIES.min(plan.desired_cities.max(1))
     }
 
     /// Whether the floor still wants the Settler queued in `cid`: the gene is
@@ -266,23 +254,12 @@ impl AdvancedAi {
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let (walkers, queued) = Self::early_settler_census(g, pid);
-        // `no-city-limit`: several Settlers at once. Under No Barbarians with
-        // an unthreatened peaceful empire of 3+ cities and at least one
-        // soldier per city, also allow two Settlers in flight so opening
-        // expansion keeps pace with Immortal+ rivals instead of stalling at
-        // four cities by turn 60.
+        // `no-city-limit`: several Settlers at once. `None` with the gene
+        // off. See `advanced/no_city_limit.rs`.
         let at_major_war = g.at_war_with_a_major(pid);
         let wide = self.no_city_limit_width(g, pid);
-        let no_barbs_pair = wide.is_none()
-            && self.plays_planning_rules()
-            && g.barb_pid.is_none()
-            && n_cities >= 3
-            && !at_major_war
-            && plan.threatened_city.is_none()
-            && self.counts(g, pid).military >= n_cities;
         let full = match wide {
             Some(width) => walkers + queued >= width || n_cities + walkers + queued >= floor,
-            None if no_barbs_pair => walkers + queued >= 2 || n_cities + walkers + queued >= floor,
             None => queued > 0 || walkers > 1 || n_cities + walkers >= floor,
         };
         if n_cities == 0 || full {
@@ -443,11 +420,11 @@ impl AdvancedAi {
 mod tests;
 
 #[cfg(test)]
-mod no_barbarians_expansion_tests {
+mod ancestral_hall_settler_tests {
     use super::*;
 
     #[test]
-    fn no_barbarians_planning_seat_lifts_floor_to_eight_and_respects_ancestral_hall() {
+    fn early_settler_floor_stays_at_six_and_ranks_ancestral_hall_settler_bonus() {
         let mut g = Game::new_full(4, 32, 20, 936_225, 250, 0, false);
         let settler = g
             .player_unit_ids(0)
@@ -456,8 +433,56 @@ mod no_barbarians_expansion_tests {
             .unwrap();
         g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
         let capital = g.player_city_ids(0)[0];
-        g.cities.get_mut(&capital).unwrap().pop = 4;
+        let home = g.cities[&capital].pos;
+        let second_site = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|pos| {
+                !g.rules.is_water(&g.map.tiles[pos])
+                    && (4..=6).contains(&g.wdist(*pos, home))
+                    && g.cities.values().all(|c| g.wdist(c.pos, *pos) >= 4)
+            })
+            .unwrap();
+        let second = g.found_city_for(0, second_site, None);
+        // Explore the map so `has_practical_settle_site` is true on the test fixture.
+        g.players[0].explored.extend(g.map.tiles.keys().copied());
+        for cid in [capital, second] {
+            let c = g.cities.get_mut(&cid).unwrap();
+            c.pop = 4;
+            c.queue.clear();
+        }
+        // Give `capital` 12 Production/t and `second` 10 Production/t + Ancestral
+        // Hall (+50% Settler production -> effective 15 Production/t for Settlers).
+        let cap_base = g.city_yields(capital).production;
+        let sec_base = g.city_yields(second).production;
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            capital,
+            crate::rules::Yields {
+                production: 12.0 - cap_base,
+                ..Default::default()
+            },
+        );
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            second,
+            crate::rules::Yields {
+                production: 10.0 - sec_base,
+                ..Default::default()
+            },
+        );
+        crate::game::install_test_district(&mut g, second, "government_plaza");
+        g.cities
+            .get_mut(&second)
+            .unwrap()
+            .buildings
+            .push(crate::name!("ancestral_hall"));
+        g.board_written();
         g.turn = 20;
+        assert!(
+            g.item_prod_mult(0, second, Some(&AdvancedAi::early_settler_item())) > 1.4,
+            "fixture: Ancestral Hall grants +50% Settler production in second city"
+        );
 
         let mut plan_ai = AdvancedAi::targeting(VictoryTarget::Science);
         plan_ai.enable_early_settler_floor();
@@ -465,24 +490,14 @@ mod no_barbarians_expansion_tests {
         plan.desired_cities = 10;
         assert_eq!(
             plan_ai.early_settler_floor(&g, &plan),
-            EARLY_SETTLER_FLOOR_NO_BARBS_CITIES,
-            "No-Barbarians FFA (4+ majors) planning seat lifts the opening floor to 8"
-        );
-
-        let mut duel = Game::new_full(2, 32, 20, 936_225, 250, 0, false);
-        duel.turn = 20;
-        assert_eq!(
-            plan_ai.early_settler_floor(&duel, &plan),
             EARLY_SETTLER_FLOOR_CITIES,
-            "2-player duel keeps the standard 6-city opening floor"
+            "opening floor stays bounded at 6 even under No Barbarians"
         );
-
-        let mut with_barbs = Game::new_full(4, 32, 20, 936_225, 250, 0, true);
-        with_barbs.turn = 20;
+        plan_ai.claim_early_settler_floor(&mut g, 0, &plan);
         assert_eq!(
-            plan_ai.early_settler_floor(&with_barbs, &plan),
-            EARLY_SETTLER_FLOOR_CITIES,
-            "with Barbarians enabled, opening floor stays at 6"
+            g.cities[&second].queue.first(),
+            Some(&AdvancedAi::early_settler_item()),
+            "Ancestral Hall city's +50% Settler multiplier wins over slightly higher raw production"
         );
     }
 }

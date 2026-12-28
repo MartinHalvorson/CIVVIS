@@ -951,3 +951,24 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
     assert!(!adaptive().strangers_at_a_bonus(&table(false), 0, 6));
     assert!(!adaptive().strangers_at_a_bonus(&table(true), 0, 3));
 }
+
+#[test]
+fn large_no_diplo_bonus_table_opens_on_science_instead_of_religion() {
+    let mut g = opening(10);
+    lobby(&mut g, "science,culture,religious,domination,score");
+    g.difficulty = "immortal".to_string();
+    g.host_observed = Arc::new([(0, 0)].into());
+
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+
+    // If Science is also closed, fall back to Culture before a 10-civ crusade.
+    let mut no_sci = g.clone();
+    lobby(&mut no_sci, "culture,religious,domination,score");
+    assert_eq!(choice(&no_sci), Some(VictoryTarget::Culture));
+
+    // Frozen rival chairs keep the pre-existing opening.
+    let mut frozen = adaptive();
+    frozen.set_rival_rules_frozen();
+    frozen.choose_early_victory(&g, 0);
+    assert_eq!(frozen.victory_target(), Some(VictoryTarget::Religion));
+}

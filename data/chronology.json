@@ -117,14 +117,14 @@
       "major": true,
       "label": "Plays the real Civ VI",
       "title": "CIVVIS takes a seat in the real Civilization VI",
-      "detail": "A mod, and a program beside the game, let CIVVIS play a seat in Firaxis's own Civilization VI. The first game on record lasts 23 turns.",
+      "detail": "A mod, and a program beside the game, let CIVVIS play a seat in Firaxis’s own Civilization VI. The first game on record lasts 23 turns.",
       "sources": [{"kind": "pr", "ref": 541}, {"kind": "ledger", "ref": "lad-7"}]
     },
     {
       "date": "2026-07-30",
       "category": "performance",
       "title": "One game across many cores, the same game",
-      "detail": "The AI's work in one game is shared between the processor's cores, and the game comes out exactly the same.",
+      "detail": "The AI’s work in one game is shared between the processor’s cores, and the game comes out exactly the same.",
       "sources": [{"kind": "pr", "ref": 654}, {"kind": "pr", "ref": 657}]
     },
     {
@@ -252,14 +252,14 @@
       "date": "2026-11-17",
       "category": "features",
       "title": "First hot seat game against a person",
-      "detail": "CIVVIS's main agent plays three seats of a real Civilization VI Hot Seat game against the project owner.",
+      "detail": "CIVVIS’s main agent plays three seats of a real Civilization VI Hot Seat game against the project owner.",
       "sources": [{"kind": "pr", "ref": 5426}]
     },
     {
       "date": "2026-11-18",
       "category": "performance",
       "title": "A self-play game in under two and a half minutes",
-      "detail": "In a batch of 3,862 games played from Nov 15 to Nov 18 the median game takes 139 s, 0.66 s a turn: 4.5 times faster than October's, after dozens of changes that each play the same games in less time.",
+      "detail": "In a batch of 3,862 games played from Nov 15 to Nov 18 the median game takes 139 s, 0.66 s a turn: 4.5 times faster than October’s, after dozens of changes that each play the same games in less time.",
       "sources": [{"kind": "data", "ref": "data/performance/self_play_times.json"}]
     },
     {
@@ -297,7 +297,7 @@
       "date": "2026-11-22",
       "category": "capability",
       "title": "The official benchmark starts",
-      "detail": "One CIVVIS agent against five of the game's AI at Lv 4 to Lv 8, played whenever no tournament is running. Its win rate at each level is the project's primary benchmark.",
+      "detail": "One CIVVIS agent against five of the game’s AI at Lv 4 to Lv 8, played whenever no tournament is running. Its win rate at each level is the project’s primary benchmark.",
       "sources": [{"kind": "ledger", "ref": "civvis-t7-20261122T064905Z"}, {"kind": "data", "ref": "data/tournaments.json"}]
     },
     {
@@ -318,7 +318,7 @@
       "date": "2026-11-23",
       "category": "features",
       "title": "Autosearch",
-      "detail": "The AI Debugger searches for a line of play that meets conditions you set: what you need, must avoid, want and don't want.",
+      "detail": "The AI Debugger searches for a line of play that meets conditions you set: what you need, must avoid, want and don’t want.",
       "sources": [{"kind": "pr", "ref": 5686}, {"kind": "pr", "ref": 5733}]
     },
     {
@@ -362,7 +362,7 @@
       "major": true,
       "label": "Playable in Civ VI",
       "title": "Playable in your own Civilization VI",
-      "detail": "Anyone can play CIVVIS in Hot Seat: a cover hides CIVVIS's turns, you set the game up yourself, and the mod does nothing unless its program is running. The setup steps are published the next day.",
+      "detail": "Anyone can play CIVVIS in Hot Seat: a cover hides CIVVIS’s turns, you set the game up yourself, and the mod does nothing unless its program is running. The setup steps are published the next day.",
       "sources": [{"kind": "pr", "ref": 5943}, {"kind": "pr", "ref": 5944}, {"kind": "pr", "ref": 5997}]
     },
     {
@@ -376,7 +376,7 @@
       "date": "2026-11-27",
       "category": "other",
       "title": "MIT licence",
-      "detail": "CIVVIS's own code goes under the MIT licence, with notices for the work of others it carries and a statement that it is a fan project. It was GPL from Aug 2 until the licence was taken off for review on Nov 25.",
+      "detail": "CIVVIS’s own code goes under the MIT licence, with notices for the work of others it carries and a statement that it is a fan project. It was GPL from Aug 2 until the licence was taken off for review on Nov 25.",
       "sources": [{"kind": "pr", "ref": 5933}, {"kind": "pr", "ref": 899}, {"kind": "pr", "ref": 5830}]
     },
     {
@@ -418,7 +418,7 @@
       "date": "2026-12-15",
       "category": "performance",
       "title": "A self-play game in under ten seconds",
-      "detail": "The median game of the benchmark's hour takes 9.5 s, over 4,099 games of six players. In October it took 630 s.",
+      "detail": "The median game of the benchmark’s hour takes 9.5 s, over 4,099 games of six players. In October it took 630 s.",
       "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
     },
     {
@@ -448,14 +448,14 @@
       "date": "2026-12-20",
       "category": "performance",
       "title": "Ten thousand games an hour",
-      "detail": "The benchmark's hour from 10:00 UTC finishes 10,381 games on one M5 Max, 2.9 a second. The median game takes 5.3 s.",
+      "detail": "The benchmark’s hour from 10:00 UTC finishes 10,381 games on one M5 Max, 2.9 a second. The median game takes 5.3 s.",
       "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
     },
     {
       "date": "2026-12-20",
       "category": "features",
       "title": "On the Steam Workshop",
-      "detail": "Anyone can play CIVVIS's strategies in Civilization VI itself: a public beta, installed through Steam, for single-player games. First called CIVVIS Rivals, it has been CIVVIS AI fix since Dec 22.",
+      "detail": "Anyone can play CIVVIS’s strategies in Civilization VI itself: a public beta, installed through Steam, for single-player games. First called CIVVIS Rivals, it has been CIVVIS AI fix since Dec 22.",
       "sources": [{"kind": "pr", "ref": 8347}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "how to install it"}]
     },
     {
@@ -492,7 +492,7 @@
       "major": true,
       "label": "Full AI on Steam",
       "title": "Full CIVVIS AI planner on Steam Workshop",
-      "detail": "Version 13 of CIVVIS AI fix publishes to the Steam Workshop with CIVVIS's full Single Player planner built in—cities, science, civics, diplomacy, and unit tactics—with no separate desktop app required.",
+      "detail": "Version 13 of CIVVIS AI fix publishes to the Steam Workshop with CIVVIS’s full Single Player planner built in—cities, science, civics, diplomacy, and unit tactics—with no separate desktop app required.",
       "sources": [{"kind": "pr", "ref": 11687}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "how to install it"}]
     }
   ]

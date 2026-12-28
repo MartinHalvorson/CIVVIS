@@ -1,9 +1,16 @@
 # CIVVIS AI fix for Civilization VI
 
-In Single Player, **CIVVIS AI fix** gives each computer opponent a strategy.
-Each turn it uses what that rival can see to choose research, manage cities,
-make deals and move units. Civ VI checks each order. The [planner](CIV6_PLANNER.md)
-runs on your computer. You only need the Workshop subscription.
+**CIVVIS AI fix** replaces Civilization VI's built-in computer opponents in
+Single Player with a full custom, open-source AI engine built and tested across
+millions of simulated games at [civvis.ai](https://civvis.ai).
+
+Unlike ordinary AI mods that only adjust Firaxis's priority tables, CIVVIS
+actually plays each rival's Single Player turn: using only what that rival can
+see (full fog of war), it chooses research and civics, manages cities and
+districts, negotiates fair deals (with optional Quick Deals support), and moves
+and fights with every unit individually. Civ VI validates every order under
+standard rules. The [planner](CIV6_PLANNER.md) runs offline on your computer —
+you only need the Steam Workshop subscription, with no external app required.
 
 ### Version 15 in Single Player
 
@@ -12,8 +19,11 @@ runs on your computer. You only need the Workshop subscription.
 * The trade screen drops one-sided gifts from rivals. Peace deals, alliances
   and Gold for active aid requests can still reach you.
 * The camera follows visible rival movements and combat. It respects your
-  off-turn combat camera setting, Quick Movement and Quick Combat. Rival
-  alerts stay muted during the brief switch at the end of a turn.
+  off-turn combat camera setting, Quick Movement and Quick Combat. Move the
+  map while rivals play and it stops following until you have left the map
+  alone for eight seconds, or closed the city you opened. Attacks on your own
+  units are still shown, as in Civ VI. Rival alerts stay muted during the
+  brief switch at the end of a turn.
 * In Barbarian Clans, anti-cavalry camp defenders stay on guard. The change
   leaves scouts and raiding parties in the field alone.
 

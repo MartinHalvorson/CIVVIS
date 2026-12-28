@@ -168,6 +168,24 @@ class SetupPage(unittest.TestCase):
         self.assertIn("Additional Content → Mods shows your version. From version 12 the default is CIVVIS - civvis.ai lineup. "
                       "In earlier versions it is CIVVIS - Mixed AI Strategies.", tips)
 
+    def test_newcomer_pillars_expectations_and_strategy_roster_are_present(self):
+        hero = said(PAGE.split('id="bt-setup"', 1)[1].split('id="steam-workshop"', 1)[0])
+        for phrase in ("Full AI engine inside Civ VI", "Fair play, zero hidden cheats",
+                       "Purpose-built victory strategies", "fog of war"):
+            self.assertIn(phrase, hero)
+        card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
+        visible = said(card.split('<details class="bt-ai-help">', 1)[0])
+        for note in ("Brief UI hide between turns is normal", "Fair trades & turn speed tips", "Faster CIVVIS turns"):
+            self.assertIn(note, visible)
+        source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
+        deployed = [re.search(r'handle: "(\w+)"', row).group(1)
+                    for row in re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
+                    if "chassis: Chassis::Deployment" in row]
+        self.assertEqual(len(deployed), 8)
+        roster = said(card.split('<ul class="bt-roster">', 1)[1].split("</ul>", 1)[0])
+        for handle in deployed:
+            self.assertIn(handle, roster)
+
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
         tabs = main[main.index('<div class="bt-os" role="tablist"'):]

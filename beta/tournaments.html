@@ -769,6 +769,13 @@
     .res-rates td small { display: block; font-size: 11.5px; }
     .res-rates .res-wide { display: none; }
   }
+  .res-scale-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .res-scale-key span { display: inline-flex; align-items: center; gap: 5px; }
+  .res-scale-swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+  .res-scale-swatch.is-low { background: rgb(220, 38, 38); }
+  .res-scale-swatch.is-par { background: #fff; box-shadow: inset 0 0 0 1px rgba(16, 24, 32, 0.25); }
+  .res-scale-swatch.is-high { background: rgb(22, 101, 52); }
+  .res-scale-swatch.is-few { background: rgba(147, 163, 181, 0.14); box-shadow: inset 0 0 0 1px var(--border-strong); }
   /* This page's own: the room over the benchmark, and at the head's right
      the way to the page it is copied from. */
   .tour-win-rates { margin: 24px 0 0; }
@@ -1305,6 +1312,13 @@
           </div>
         </div>
       </div>
+      <p class="res-scale-key">
+        <span><i class="res-scale-swatch is-low" aria-hidden="true"></i>Below par</span>
+        <span><i class="res-scale-swatch is-par" aria-hidden="true"></i>Par (16.7% in 6P · 50% in 2P)</span>
+        <span><i class="res-scale-swatch is-high" aria-hidden="true"></i>Above par</span>
+        <span><i class="res-scale-swatch is-few" aria-hidden="true"></i>&lt;5 games (unrated)</span>
+        <span>Numbers in ( ) = total games; hover any cell for 95% CI.</span>
+      </p>
     </section>
     <!-- Under it, our win rate against each AI mod the ELO Rankings rate
          (operator 2026-12-15: "please make sure you are updating the website
@@ -1323,6 +1337,13 @@
         <p class="tour-win-rates-more"><a href="../elo-rankings/">ELO Rankings</a></p>
       </header>
       <div id="res-mods"></div>
+      <p class="res-scale-key">
+        <span><i class="res-scale-swatch is-low" aria-hidden="true"></i>Below par</span>
+        <span><i class="res-scale-swatch is-par" aria-hidden="true"></i>Par (16.7% in 6P · 50% in 2P)</span>
+        <span><i class="res-scale-swatch is-high" aria-hidden="true"></i>Above par</span>
+        <span><i class="res-scale-swatch is-few" aria-hidden="true"></i>&lt;5 games (unrated)</span>
+        <span>Numbers in ( ) = total games; hover any cell for 95% CI.</span>
+      </p>
     </section>
   </main>
 
@@ -1425,9 +1446,27 @@
     };
     // A column's day, `11-24` in the record, in words: half the readers of
     // `11-05` take it for 11 May.
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const dayWord = (day) => {
       const m = /(\d{2})-(\d{2})$/.exec(String(day || ""));
-      return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m[1] - 1] + " " + +m[2] : String(day || "");
+      return m ? MONTHS[m[1] - 1] + " " + +m[2] : String(day || "");
+    };
+    const fmtDay = (s) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ""));
+      return m ? MONTHS[+m[2] - 1] + " " + +m[3] + ", " + m[1] : String(s || "");
+    };
+    const fmtStamp = (s) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2})Z?)?/.exec(String(s || ""));
+      if (!m) return String(s || "");
+      const d = MONTHS[+m[2] - 1] + " " + +m[3] + ", " + m[1];
+      return m[4] ? d + ", " + m[4] + " UTC" : d;
+    };
+    const fmtSpan = (a, b) => {
+      const ma = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(a || "")), mb = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(b || ""));
+      if (!ma || !mb) return a === b ? String(a || "") : a + " to " + b;
+      if (ma[1] === mb[1] && ma[2] === mb[2] && ma[3] === mb[3]) return fmtDay(a);
+      const left = MONTHS[+ma[2] - 1] + " " + +ma[3] + (ma[1] === mb[1] ? "" : ", " + ma[1]);
+      return left + " to " + fmtDay(b);
     };
     const isDayGap = (prev, curr) => {
       const parse = (s) => {
@@ -1596,7 +1635,7 @@
       if (benchTable) body.append(benchTable);
       const standingTable = standings(t);
       if (standingTable) body.append(standingTable);
-      body.append(el("p", "tour-meta", [t.conditions, "started " + t.start, over && t.end ? "ended " + t.end : "",
+      body.append(el("p", "tour-meta", [t.conditions, "started " + fmtStamp(t.start), over && t.end ? "ended " + fmtStamp(t.end) : "",
         t.wall ? "wall time " + t.wall : "", t.run ? "run time " + t.run : "", t.note].filter(Boolean).join(" · ")));
       const results = over ? [] : list(t.results);
       if (results.length) {
@@ -1634,7 +1673,7 @@
     const slides = [];
     for (const [t, over] of [...finished.map((t) => [t, true]), ...running.map((t) => [t, false])]) {
       const slide = el("li", "tour-slide" + (over ? "" : " is-running"));
-      const state = over ? "Finished" : t.resting ? "Paused since " + String(t.last).slice(0, 10) : "Being played";
+      const state = over ? "Finished" : t.resting ? "Paused since " + fmtDay(t.last) : "Being played";
       slide.append(el("p", "tour-state", state), series(t, over));
       slide.setAttribute("aria-label", "Tournament " + t.id + ", " + state.toLowerCase());
       reel.append(slide);
@@ -1650,8 +1689,8 @@
       const since = data.elsewhere;
       reelBox.querySelector("[data-sub]").textContent = "In the order they were played, the first on the left"
         + (live.length ? ". The agents are playing " + live.map((t) => "Tournament " + t.id).join(" and ") + " now" : "")
-        + (data.through ? ". Last game finished " + data.through : "")
-        + (!live.length && since ? "; " + plural(since.games, "game", "games") + " outside the tournaments since, through " + since.through : "") + ".";
+        + (data.through ? ". Last game finished " + fmtStamp(data.through) : "")
+        + (!live.length && since ? "; " + plural(since.games, "game", "games") + " outside the tournaments since, through " + fmtStamp(since.through) : "") + ".";
       // The numbered tournaments alone. The benchmark is not one of them, and
       // the table at the foot of the page counts both: this line said "Every
       // tournament so far: 736 games" over that table's 1,539. The last
@@ -1670,7 +1709,7 @@
     if (tested) {
       const modBox = document.getElementById("tour-mod");
       modBox.querySelector("[data-cards]").append(playing(tested));
-      modBox.querySelector("[data-sub]").textContent = (tested.resting ? "Paused; the last game finished " : "The newest games the agents have played; the last finished ") + tested.last
+      modBox.querySelector("[data-sub]").textContent = (tested.resting ? "Paused; the last game finished " : "The newest games the agents have played; the last finished ") + fmtStamp(tested.last)
         + ". They count in no tournament, rating or benchmark on this page.";
       if (tested.resting) document.querySelector(".tour-side").append(modBox);
       modBox.hidden = false;
@@ -1684,7 +1723,7 @@
       benchBox.querySelector("[data-cards]").append(playing(benchmark));
       benchBox.querySelector("[data-sub]").textContent = "Our official benchmark against the Firaxis AI"
         + (benchmark.resting ? ", paused" : ", played whenever no tournament is")
-        + (benchmark.last ? ". Last game finished " + benchmark.last : "") + ".";
+        + (benchmark.last ? ". Last game finished " + fmtStamp(benchmark.last) : "") + ".";
       benchBox.hidden = false;
     }
     // Its categories, under it (operator 2026-11-27: "add a third category
@@ -1708,7 +1747,7 @@
       const rated = (p) => { const rate = 100 * p.wins / p.games; return rate.toFixed(rate && rate < 10 ? 1 : 0) + "%"; };
       const line = (node, p) => {
         const [low, high] = p.range;
-        const name = el("span", "tour-kind-name", p.from === p.to ? p.from : p.from + " to " + p.to);
+        const name = el("span", "tour-kind-name", fmtSpan(p.from, p.to));
         name.append(el("small", "", " " + p.of));
         const track = el("span", "tour-kind-track"), bar = el("span", "tour-kind-bar"), range = el("span", "tour-kind-range");
         bar.style.width = (100 * p.wins / p.games / scale * 100).toFixed(2) + "%";
@@ -1917,6 +1956,11 @@
     else if (chain.length) tile("On by default", num(chain[chain.length - 1].genome.on));
 
     // A moment as a number: "2026-12-04 23:33", or a day alone.
+    const SP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const spDay = (text) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || ""));
+      return m ? SP_MONTHS[+m[2] - 1] + " " + +m[3] + ", " + m[1] : String(text || "");
+    };
     const at = (text) => {
       const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(text || "");
       return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : NaN;
@@ -2099,7 +2143,7 @@
     const marks = box.querySelector("[data-marks]"), early = box.querySelector("[data-early]");
     list(milestones).forEach((mark, i, every) => {
       const li = el("li");
-      const day = el("time", "", mark.date), n = i - every.length + recent.length + 1;
+      const day = el("time", "", spDay(mark.date)), n = i - every.length + recent.length + 1;
       day.dateTime = mark.date;
       if (n > 0) day.prepend(el("span", "sp-n", n), " ");
       li.append(day, el("b", "", mark.title), mark.note || "");
@@ -2534,8 +2578,8 @@
           });
         }
       }
+      document.getElementById("res-counted-tourney").title = "Benchmark snapshot as of " + day(date) + ", " + String(date).slice(0, 4) + ", " + String(time).replace("Z", " UTC");
     }
-    document.getElementById("res-counted-tourney").title = "Benchmark snapshot as of " + String(BENCH.to || "").replace("Z", " UTC");
     section.hidden = false;
   })();
   </script>
@@ -2589,7 +2633,7 @@
     const countedMods = document.getElementById("res-counted-mods");
     countedMods.textContent = count(Number(MODS.games) || 0, "tournament game", "tournament games")
       + " against AI mods rated on the ELO Leaderboard · to " + day(date) + ", " + String(time).replace("Z", " UTC");
-    countedMods.title = "AI mods benchmark snapshot as of " + String(MODS.to || "").replace("Z", " UTC");
+    countedMods.title = "AI mods benchmark snapshot as of " + day(date) + ", " + String(date).slice(0, 4) + ", " + String(time).replace("Z", " UTC");
     const NAMES = ["on", "off", "religion_off", "duel"];
     holder.replaceChildren();
     for (const mod of MODS.mods) {

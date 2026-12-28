@@ -245,10 +245,13 @@
   }
   /* The smallest phones. */
   @container fair-elo (max-width: 339px) {
-    .fair-elo-table { font-size: 11.5px; }
+    .fair-elo-table { font-size: 10.5px; }
     .fair-elo-table th, .fair-elo-table td { padding: 0 1.5px; }
-    .fair-elo-table td.is-sorted.is-value { font-size: 13px; }
-    .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 10px; }
+    .fair-elo-table .is-ident { overflow-wrap: anywhere; }
+    .fair-elo-table .fair-elo-medal { width: 16px; height: 16px; font-size: 9.5px; }
+    .fair-elo-table td.is-value small, .fair-elo-table td.is-sorted.is-value small { font-size: 9.5px; }
+    .fair-elo-table td.is-sorted.is-value { font-size: 12px; }
+    .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 9.5px; }
     .fair-elo-name span { white-space: normal; }
   }
   /* fair-elo: end */

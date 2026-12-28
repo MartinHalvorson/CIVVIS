@@ -141,6 +141,7 @@ impl AdvancedAi {
                 && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
         if religion_campaign_seat
             && g.players[pid].religion.is_some()
+            && !(self.plays_planning_rules() && self.founder_religion_extinct(g, pid))
             && plan.threatened_city.is_none()
         {
             return None;

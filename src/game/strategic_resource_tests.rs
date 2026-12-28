@@ -1,7 +1,15 @@
 use super::*;
 
 fn strategic_game() -> Game {
-    let mut game = Game::new_full(2, 24, 16, 912_447, 120, 0, false);
+    strategic_game_for(crate::setup::BaseRuleset::Civ6)
+}
+
+fn strategic_game_for(base_ruleset: crate::setup::BaseRuleset) -> Game {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 24, 16, 912_447, 120, 0)
+    });
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -23,6 +31,90 @@ fn strategic_game() -> Game {
     }
     game.record_contact(0, 1);
     game
+}
+
+fn supply_rates(game: &Game) -> [f64; 7] {
+    let resources = [
+        "horses", "iron", "niter", "coal", "oil", "aluminum", "uranium",
+    ];
+    let scalar = resources.map(|res| game.strategic_resource_rate(0, res));
+    let batch = game.modeled_strategic_resource_rates_batch(0, &resources.map(Name::new));
+    for (idx, (name, value)) in batch.into_iter().enumerate() {
+        assert_eq!(name.as_str(), resources[idx]);
+        assert_eq!(value, scalar[idx], "{name}");
+    }
+    scalar
+}
+
+#[test]
+fn each_league_building_supplies_only_its_listed_resources() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = strategic_game_for(base);
+        game.players[0].civ = "Rome".into();
+        let id = game.player_city_ids(0)[0];
+        for name in ["encampment", "harbor", "aerodrome", "government_plaza"] {
+            install_test_district(&mut game, id, name);
+        }
+        assert_eq!(supply_rates(&game), [0.; 7]);
+        for (building, amounts) in [
+            ("barracks", [0., 2., 0., 0., 0., 0., 0.]),
+            ("basilikoi_paides", [0., 2., 0., 0., 0., 0., 0.]),
+            ("stable", [2., 0., 0., 0., 0., 0., 0.]),
+            ("ordu", [2., 0., 0., 0., 0., 0., 0.]),
+            ("armory", [0., 0., 2., 0., 0., 0., 0.]),
+            ("military_academy", [0., 0., 0., 0., 2., 0., 0.]),
+            ("shipyard", [0., 0., 0., 1., 0., 0., 0.]),
+            ("seaport", [0., 0., 0., 1., 1., 0., 0.]),
+            ("hangar", [0., 0., 0., 0., 0., 1., 0.]),
+            ("airport", [0., 0., 0., 0., 0., 1., 1.]),
+            ("warlords_throne", [2.; 7]),
+        ] {
+            let mut g = game.clone();
+            let name = Name::new(building);
+            g.cities.get_mut(&id).unwrap().buildings.push(name);
+            let expected = if base.uses_bbg() { amounts } else { [0.; 7] };
+            assert_eq!(supply_rates(&g), expected, "{base:?} {name}");
+            g.cities
+                .get_mut(&id)
+                .unwrap()
+                .pillaged_buildings
+                .insert(name);
+            assert_eq!(supply_rates(&g), [0.; 7], "pillaged {name}");
+        }
+    }
+}
+
+#[test]
+fn free_building_supplies_respect_visibility_and_reach_the_stockpile() {
+    let mut game = strategic_game_for(crate::setup::BaseRuleset::CplPractice);
+    game.players[0].civ = "Rome".into();
+    let id = game.player_city_ids(0)[0];
+    for district in ["aerodrome", "encampment", "government_plaza"] {
+        install_test_district(&mut game, id, district);
+    }
+    game.cities.get_mut(&id).unwrap().buildings.extend([
+        crate::name!("hangar"),
+        crate::name!("airport"),
+        crate::name!("barracks"),
+        crate::name!("warlords_throne"),
+    ]);
+    let all = game.players[0].techs.clone();
+    game.players[0].techs.clear();
+    assert_eq!(supply_rates(&game), [0., 0., 0., 0., 0., 1., 0.]);
+    game.players[0].techs.insert(crate::name!("bronze_working"));
+    assert_eq!(supply_rates(&game), [0., 4., 0., 0., 0., 1., 0.]);
+    game.players[0].techs = all;
+    assert_eq!(supply_rates(&game), [2., 4., 2., 2., 2., 4., 3.]);
+    let iron = crate::name!("iron");
+    game.players[0].strategic_resources.insert(iron, 0.);
+    game.process_strategic_resources(0);
+    assert_eq!(game.strategic_stockpile(0, iron), 4.);
+    assert_eq!(game.strategic_resource_rate(1, "iron"), 0.);
 }
 
 fn resource_tile(game: &Game, pid: usize) -> Pos {

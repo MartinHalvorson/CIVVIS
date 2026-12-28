@@ -91,11 +91,12 @@ impl AdvancedAi {
     }
 
     /// Whether the seat is playing under No Barbarians at Immortal+ (`>= 3`
-    /// difficulty Combat Strength edge for a living major rival) and has
-    /// already met a non-friendly major rival holding at least twice our public
-    /// military power. Shared by [`Self::outgunned_for_opening_archers`] and
-    /// [`Self::opening_archery_goal`] so threatened No-Barbarians seats unlock
-    /// Archery before surprise-war timing instead of delaying it past turn 35.
+    /// difficulty Combat Strength edge for a living major rival) and faces a
+    /// local non-friendly threat: either already at war with a major rival, or
+    /// a met non-friendly major holding at least twice our public military
+    /// power has a charted city or visible land soldier within 10 tiles of one
+    /// of our cities. Distant rivals across a large Pangaea do not force a
+    /// peaceful opening to divert into four Archers.
     pub(super) fn no_barbarians_threatened_for_archery(&self, g: &Game, pid: usize) -> bool {
         if !self.plays_planning_rules() || g.barb_pid.is_some() {
             return false;
@@ -111,15 +112,44 @@ impl AdvancedAi {
         if !outgunned_rung {
             return false;
         }
+        if g.at_war_with_a_major(pid) {
+            return true;
+        }
+        let own_cities: Vec<crate::Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
+        if own_cities.is_empty() {
+            return false;
+        }
         let ours = g.military_power(pid).max(1.0);
+        let visible = g.player_vision_frame(pid);
+        let explored = &g.players[pid].explored;
         g.players.iter().any(|rival| {
-            rival.id != pid
-                && rival.alive
-                && rival.is_major()
-                && g.has_met(pid, rival.id)
-                && !g.are_friends(pid, rival.id)
-                && !g.are_allied(pid, rival.id)
-                && g.military_power(rival.id) >= 2.0 * ours
+            if rival.id == pid
+                || !rival.alive
+                || !rival.is_major()
+                || !g.has_met(pid, rival.id)
+                || g.are_friends(pid, rival.id)
+                || g.are_allied(pid, rival.id)
+                || g.military_power(rival.id) < 2.0 * ours
+            {
+                return false;
+            }
+            let near_city = g.cities.values().any(|city| {
+                city.owner == rival.id
+                    && explored.contains(&city.pos)
+                    && own_cities.iter().any(|own| g.wdist(*own, city.pos) <= 10)
+            });
+            let near_soldier = g.units.values().any(|unit| {
+                unit.owner == rival.id
+                    && g.rules.units[unit.kind].is_land_soldier()
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
+                    && own_cities.iter().any(|own| g.wdist(*own, unit.pos) <= 10)
+            });
+            near_city || near_soldier
         })
     }
 
@@ -366,12 +396,18 @@ mod no_barbarians_and_bbg_tests {
     fn meet_stronger_rival(g: &mut Game) {
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
+        let cap_pos = g.cities[&g.player_city_ids(0)[0]].pos;
         let rival_pos = g
-            .player_unit_ids(1)
-            .into_iter()
-            .next()
-            .map(|uid| g.units[&uid].pos)
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|pos| {
+                !g.rules.is_water(&g.map.tiles[pos]) && (4..=6).contains(&g.wdist(*pos, cap_pos))
+            })
             .unwrap();
+        g.found_city_for(1, rival_pos, None);
+        g.players[0].explored.insert(rival_pos);
         for pos in g.nbrs(rival_pos).into_iter().take(4) {
             if !g.rules.is_water(&g.map.tiles[&pos]) {
                 g.spawn_test_unit("swordsman", 1, pos);

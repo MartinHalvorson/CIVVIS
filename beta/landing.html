@@ -503,6 +503,7 @@
   }
   .start-here svg { grid-row: span 2; width: 24px; height: 24px; color: var(--accent); }
   .start-here a:first-child svg { color: var(--gold); }
+  .start-here a:last-child svg { color: #ff7c80; }
   .start-here span { font-size: 13px; color: #b6c6d9; }
   .start-here a:hover, .start-here a:focus-visible { border-color: var(--accent); background: var(--panel-raised); }
   .start-here a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -526,6 +527,7 @@
      `web/assets/app_debugger.js`. */
   .home-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 26px; }
   .home-games[hidden], .games-tile[hidden] { display: none; }
+  .home-games-sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
   .games-head {
     display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px 86px 76px; align-items: end; gap: 0 16px;
     padding: 0 17px 2px; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
@@ -904,25 +906,25 @@
 
   <main class="shell">
     <p class="intro">
-      We’re building stronger AI opponents for <cite>Civilization VI</cite>. We try strategies in the CIVVIS simulator, then test them against the game’s built-in AI.
+      We’re building smarter, no-cheat AI opponents for <cite>Civilization VI</cite> — trained across millions of fast simulator games, verified in real Civ VI matches, and playable via Steam Workshop.
     </p>
     <span id="intro-read" hidden></span>
 
     <nav class="start-here" aria-label="Try CIVVIS">
       <a href="../">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8v8l6-4z" fill="currentColor" stroke-linejoin="round"/></svg>
-        <b>Watch a simulation</b>
-        <span>AI plays every side in your browser.</span>
+        <b>Watch a live simulation</b>
+        <span>AI plays every civ in your browser — nothing to install.</span>
       </a>
       <a href="../debugger">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5c0 6-12 2-12 9"/></svg>
         <b>Try the AI Debugger</b>
-        <span>Rewind turns and compare strategies.</span>
+        <span>Rewind turns, inspect AI decisions, and branch timelines.</span>
       </a>
       <a href="../battle-civvis-ai-in-civ-6/">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M9 10l2 2 4-4"/></svg>
         <b>Play against CIVVIS in Civ VI</b>
-        <span>Set up a Steam mod or desktop app.</span>
+        <span>Free 1-click Steam Workshop mod — no app needed for Single Player.</span>
       </a>
     </nav>
 
@@ -957,6 +959,13 @@
          The Firaxis Civ 6 AI benchmark win-rate tables moved from here to the
          bottom of Tournaments on 2026-12-13. -->
     <section class="home-games" id="games" aria-label="Games played" hidden>
+      <header class="res-side-head">
+        <div class="res-side-name">
+          <h2 class="res-side-title">Games played: Simulator vs. Civilization VI</h2>
+          <p class="home-games-sub">Fast simulator self-play tests ideas at scale; real Civ VI matches verify strength.</p>
+        </div>
+        <p class="home-bench-more"><a href="../charts/general/">Games over time</a></p>
+      </header>
       <div class="games-head" aria-hidden="true">
         <span>Game mode</span>
         <span>Games</span>
@@ -1023,7 +1032,7 @@
       <a class="games-tile is-hotseat-testing" id="games-hotseat-testing" href="../charts/general/#hotseat-testing" title="Total finished automated Hot Seat testing games in Civilization VI. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</span>
-          <span class="games-tile-desc">Unattended Civilization VI Hot Seat games outside tournaments: Firaxis AI, CIVVIS AI and AI mods at one table.</span>
+          <span class="games-tile-desc">Unattended Civilization VI Hot Seat games with CIVVIS AI, Firaxis AI, and rival AI mods at one table.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1352,7 +1361,7 @@
         timeEl.querySelector(".games-tile-time-val").textContent = under ? "~" + range(middle, middle) : range(low, high);
         if (under) under.textContent = range(low, high);
         timeEl.title = "Half of the games take under " + clock(middle) + ", and " + (nine ? "nine" : "eight") + " in ten take " + clock(low) + " to " + clock(high)
-          + ": " + fmt(took.games) + " games timed, " + (took.from === took.to ? "" : date(took.from) + "–") + date(took.to);
+          + ": " + fmt(took.games) + (took.games === 1 ? " game timed, " : " games timed, ") + (took.from === took.to ? "" : date(took.from) + "–") + date(took.to);
       }
       const videosEl = tile.querySelector("[data-games-videos]");
       if (videosEl) {

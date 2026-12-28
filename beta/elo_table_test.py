@@ -468,6 +468,8 @@ class Drawn(unittest.TestCase):
               return [closed, guide.open, guide.querySelector('p').offsetHeight > 0, guide.scrollWidth <= guide.clientWidth];
             })()""")
             self.assertEqual(read, [True] * 4, page)
+        for phrase in ("+400 Elo", "build date", "real games inside", "Scale of Cheating", "centaur game"):
+            self.assertIn(phrase, FAIR_MARKUP)
 
     def test_home_with_no_record_of_the_games_shows_no_ranking(self):
         # A clone that never fetched the ledger has no verification games:

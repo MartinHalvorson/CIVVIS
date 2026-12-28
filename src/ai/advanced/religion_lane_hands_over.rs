@@ -81,7 +81,9 @@ impl AdvancedAi {
         if !self.religion_lane_hands_over || self.victory_target != Some(VictoryTarget::Religion) {
             return;
         }
-        if !Self::religion_race_lost(g, pid) {
+        let lost = Self::religion_race_lost(g, pid);
+        let extinct = !lost && self.plays_planning_rules() && self.founder_religion_extinct(g, pid);
+        if !lost && !extinct {
             self.religion_race_lost_since = None;
             return;
         }
@@ -93,10 +95,17 @@ impl AdvancedAi {
         let Some(lane) = Self::religion_handover_lane(g) else {
             return;
         };
-        think!(self.journal(), Strategy, Strategy,
-               "Handing the Religion lane to {}", lane.as_str();
-               "religion-lane-hands-over: {} of {} religions founded, host Prophet class exhausted={}; none is ours and no Prophet is pending",
-               g.religions_founded(), g.max_religions(), Self::prophet_class_exhausted(g, pid));
+        if extinct {
+            think!(self.journal(), Strategy, Strategy,
+                   "Handing the extinct Religion lane to {}", lane.as_str();
+                   "religion-lane-hands-over: our founded religion holds 0 of our {} cities and we hold 0 charged spreaders of it",
+                   g.player_city_ids(pid).len());
+        } else {
+            think!(self.journal(), Strategy, Strategy,
+                   "Handing the Religion lane to {}", lane.as_str();
+                   "religion-lane-hands-over: {} of {} religions founded, host Prophet class exhausted={}; none is ours and no Prophet is pending",
+                   g.religions_founded(), g.max_religions(), Self::prophet_class_exhausted(g, pid));
+        }
         self.retarget(lane);
     }
 }

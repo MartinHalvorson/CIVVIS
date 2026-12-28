@@ -4400,12 +4400,13 @@ function strangeResultDraw(fate) {
   const key = `${state.seed}|${fate.how}|${fate.turn}`, me = (state.players || [])[0] || {};
   if (card.dataset.key !== key) {
     const count = value => STRANGE_WHOLE.format(Math.round(+value || 0));
+    const cityCount = Math.round(+me.cities || 0);
     card.className = chip.className = `strange-result ${fate.how}`;
     card.setAttribute("aria-label", `${fate.kicker}: ${fate.title}`);
     card.innerHTML = `<span class="sr-kicker">${fate.kicker}</span>` +
       `<strong class="sr-title">${escapeAttr(fate.title)}</strong>` +
       (fate.verdict ? `<span class="sr-verdict">${escapeAttr(fate.verdict)}</span>` : "") +
-      `<span class="sr-meta">Turn ${fate.turn} · Score ${count(me.score)} · ${count(me.cities)} cities</span>` +
+      `<span class="sr-meta">Turn ${fate.turn} · Score ${count(me.score)} · ${count(cityCount)} ${cityCount === 1 ? "city" : "cities"}</span>` +
       `<div class="sr-actions"><button type="button" data-sr="map">View map</button>` +
       `<button type="button" data-sr="close">Close</button></div>`;
     chip.textContent = `${fate.how === "won" ? "★" : "✕"} ${fate.kicker} · turn ${fate.turn}`;
@@ -5578,9 +5579,10 @@ function debugDrawSearch(bar) {
   let status = "";
   if (search) {
     const seconds = Math.max(.001, ((search.ended ?? performance.now()) - search.began) / 1000);
-    const work = `${search.futures.toLocaleString("en-US")} future${search.futures === 1 ? "" : "s"} · ${search.played.toLocaleString("en-US")} turns`;
+    const work = `${search.futures.toLocaleString("en-US")} future${search.futures === 1 ? "" : "s"} · ${search.played.toLocaleString("en-US")} turn${search.played === 1 ? "" : "s"}`;
+    const rate = Math.round(search.played / seconds);
     if (search.state === "starting") status = `Copying the game to ${search.cores} core${search.cores === 1 ? "" : "s"}…`;
-    else if (search.state === "running") status = `${work} · ${Math.round(search.played / seconds)} turns a second`;
+    else if (search.state === "running") status = `${work} · ${rate} turn${rate === 1 ? "" : "s"} a second`;
     else if (search.state === "done") status = `Done in ${debugSearchNumber(seconds)} s: ${work}. Nothing it tried was better`;
     else if (search.state === "stopped") status = `Stopped after ${debugSearchNumber(seconds)} s: ${work}`;
     else status = `The search could not go on: ${search.note}`;
@@ -11471,7 +11473,7 @@ function tomorrowDraw(measure = true) {
     said = `Seen in loop ${ahead[0].loop}: <b>turn ${ahead[0].turn}</b>, ${escapeAttr(ahead[0].text)}` +
       (ahead.length > 1 ? ` · and ${ahead.length - 1} more ahead` : "");
   } else if (last) said = escapeAttr(`Loop ${last.loop} ended on turn ${last.turn}: ${last.words}`);
-  else said = `Going badly? Jump back to turn ${wake}. What you saw stays marked here`;
+  else said = `Going badly? Jump back to turn ${wake}. What you saw stays marked here.`;
   debugDrawn(bar.querySelector("#tmr-said"), said);
   const jump = bar.querySelector("#tmr-jump");
   debugDrawn(jump, `<span>↺ Jump back</span><small>to turn ${wake}</small>`);
@@ -11702,7 +11704,7 @@ const MONEYBALL_STYLE = `
   .mb-turn { color: #cfe6c4; font-size: 14px; font-variant-numeric: tabular-nums; }
   .mb-turn b { color: #fff; }
   .mb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-left: auto; }
-  .mb-tools label { display: inline-flex; align-items: center; gap: 5px; color: #b7cdb0; font-size: 12px; }
+  .mb-tools label { display: inline-flex; align-items: center; gap: 5px; color: #b7cdb0; font-size: 12px; white-space: nowrap; }
   .mb-tools select, .mb-tools button, .mb-pick, .mb-rows summary {
     font: inherit; font-size: 12px; color: #f3f6ee; background: #16301f; border: 1px solid #2f6a43; border-radius: 4px; padding: 3px 8px; cursor: pointer;
   }
@@ -11721,6 +11723,7 @@ const MONEYBALL_STYLE = `
   .mb-estimate { margin: 0; color: #cfe6c4; font-size: 13px; }
   .mb-estimate b { color: #fff; font-variant-numeric: tabular-nums; }
   .mb-said { margin: 0; min-height: 1.3em; color: #ffd27a; font-size: 12.5px; }
+  .mb-table-wrap { overflow-x: auto; max-width: 100%; }
   .mb-table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
   .mb-table th, .mb-table td { padding: 6px 10px; border-bottom: 1px solid #1f3d2b; text-align: right; white-space: nowrap; }
   .mb-table thead th { position: sticky; top: 0; z-index: 1; background: #0e2218; color: #cfe6c4; font-weight: 700; vertical-align: top; }
@@ -11747,8 +11750,12 @@ const MONEYBALL_STYLE = `
   .mb-over button { margin-left: 10px; }
   @media (max-width: 760px) {
     #moneyball { padding: 10px; }
-    .mb-tools { margin-left: 0; }
+    .mb-tools { margin-left: 0; gap: 5px 6px; }
+    .mb-tools label { gap: 3px; font-size: 11.5px; }
+    .mb-tools select, .mb-tools button, .mb-rows summary { padding: 3px 5px; font-size: 11.5px; }
     .mb-table th, .mb-table td { padding: 5px 6px; }
+    .mb-table thead th:first-child, .mb-table tbody th { position: sticky; left: 0; z-index: 2; background: #0c1d14; }
+    .mb-table thead th:first-child { z-index: 3; background: #0e2218; }
   }
 `;
 
@@ -11986,7 +11993,7 @@ function moneyballMount() {
       <p class="mb-estimate" id="mb-estimate"></p>
       <p class="mb-said" id="mb-said" role="status"></p>
       <div id="mb-over"></div>
-      <table class="mb-table" id="mb-table"></table>
+      <div class="mb-table-wrap"><table class="mb-table" id="mb-table"></table></div>
       <ol class="mb-picks" id="mb-picks"></ol>
     </div>`;
   document.body.appendChild(board);

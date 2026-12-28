@@ -320,7 +320,7 @@ function victoryThreats() {
     const {name, cities, of, needs, leads, founder, help} = faith, whose = founder ? `${founder.civ}'s` : "its founder's";
     nearest.set("faith", {lane: "faith", rival: name, subject: founder?.id, last: leads, passing: true, kicker: "A rival's religion spreads",
       label: leads ? `${name} leads in your civilization` : `${name} is one city from leading in your civilization`,
-      detail: `${cities} of your ${of} cities follow${cities === 1 ? "s" : ""} it. ${leads ? "You now count" : `With ${needs} you count`} toward ${whose} Religious Victory. ${help}`});
+      detail: `${of === 1 ? "Your only city follows it" : `${cities} of your ${of} cities follow${cities === 1 ? "s" : ""} it`}. ${leads ? "You now count" : `With ${needs} you count`} toward ${whose} Religious Victory. ${help}`});
   }
   for (const rival of rivals) {
     const {religious, science, culture, diplomatic, domination} = rival.victories, name = rival.civ;
@@ -378,7 +378,7 @@ function howItWasWon(st, winnerIds) {
   const [faith, following] = [...abroad].sort((a, b) => b[1] - a[1])[0] || [];
   const [did, stop] = ({
     // The one that leads in the player's own cities is the winner's: it leads everywhere.
-    religious: () => [`${their} religion${2 * following > cities.length ? `, ${faith}, leads in every civilization, and in ${following} of your ${cities.length} cities` : " leads in every civilization"}.`,
+    religious: () => [`${their} religion${2 * following > cities.length ? `, ${faith}, leads in every civilization, and ${cities.length === 1 ? "in your city" : `in ${following} of your ${cities.length} cities`}` : " leads in every civilization"}.`,
       "Missionaries of another religion, Inquisitors or a war"],
     science: () => [`${They} finished the space projects, and the expedition reached another star.`,
       "a Spy at the Spaceport, or an army that pillages it"],
