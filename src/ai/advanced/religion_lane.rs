@@ -824,7 +824,7 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) {
-        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
         let park_reserve = if !g.national_park_sites(pid).is_empty() {
             g.naturalist_purchase_cost(pid)
         } else {
@@ -832,7 +832,7 @@ impl AdvancedAi {
         };
         let reserve = match strategy {
             GrandStrategy::Religion => 180.0,
-            GrandStrategy::Culture if self.plays_planning_rules() && has_cold_war => {
+            GrandStrategy::Culture if self.plays_planning_rules() && has_rock_bands => {
                 let band_floor = g
                     .player_city_ids(pid)
                     .into_iter()
@@ -842,7 +842,7 @@ impl AdvancedAi {
                 700.0_f64.max(park_reserve).max(band_floor)
             }
             GrandStrategy::Culture if !g.national_park_sites(pid).is_empty() => park_reserve,
-            GrandStrategy::Culture if has_cold_war => 700.0,
+            GrandStrategy::Culture if has_rock_bands => 700.0,
             _ => 80.0,
         };
         let reserve = reserve

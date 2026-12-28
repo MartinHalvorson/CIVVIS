@@ -130,10 +130,16 @@ impl AdvancedAi {
         {
             return None;
         }
-        // A founded Religion-target seat whose cities are not actively
-        // threatened keeps its Faith for Apostles and Missionaries rather than
-        // diverting its Plaza city into Warlord's Throne / Grand Master's Chapel.
-        if self.active_victory_target(g) == Some(VictoryTarget::Religion)
+        // A founded Religion seat (assigned or adaptive racing Religion) whose
+        // cities are not actively threatened keeps its Faith for Apostles and
+        // Missionaries rather than diverting its Plaza city into Warlord's
+        // Throne / Grand Master's Chapel.
+        let religion_campaign_seat = self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            || (self.plays_planning_rules()
+                && self.victory_target.is_none()
+                && g.victory_conditions.religious
+                && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
+        if religion_campaign_seat
             && g.players[pid].religion.is_some()
             && plan.threatened_city.is_none()
         {

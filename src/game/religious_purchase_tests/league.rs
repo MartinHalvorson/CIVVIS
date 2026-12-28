@@ -151,6 +151,55 @@ fn a_mosque_grants_one_preacher_and_local_charges() {
 }
 
 #[test]
+fn a_preacher_of_no_religion_is_offered_no_order_of_faith() {
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut game, city) = temple(base);
+        // The city lost its religion while the Mosque was being built.
+        let founder = game.players[0].religion.take();
+        let beliefs = std::mem::take(&mut game.players[0].religion_beliefs);
+        game.cities.get_mut(&city).unwrap().pressure.clear();
+        let mosque = crate::name!("mosque");
+        assert!(game.complete_item(0, city, &Item::Building { building: mosque }));
+        let missionary = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|id| game.units[id].kind == "missionary")
+            .unwrap();
+        let home = game.cities[&city].pos;
+        let apostle = game.spawn_test_unit("apostle", 0, home);
+        let offered = |game: &Game| {
+            let acts = game.legal_actions(0);
+            [
+                acts.contains(&Action::Spread { unit: missionary }),
+                acts.contains(&Action::Spread { unit: apostle }),
+                acts.contains(&Action::LaunchInquisition { unit: apostle }),
+                acts.iter()
+                    .any(|act| matches!(act, Action::EvangelizeBelief { .. })),
+            ]
+        };
+        assert_eq!(game.units[&missionary].religion, None);
+        assert_eq!(game.units[&apostle].religion, None);
+        assert_eq!(offered(&game), [false; 4], "{base:?}");
+        for refused in [
+            Action::LaunchInquisition { unit: apostle },
+            Action::EvangelizeBelief {
+                unit: apostle,
+                belief: crate::name!("pagoda"),
+            },
+        ] {
+            assert!(game.apply(0, &refused).is_err(), "{base:?} {refused:?}");
+        }
+        // With the religion of their founder both have all of them.
+        for id in [missionary, apostle] {
+            game.units.get_mut(&id).unwrap().religion = founder.clone();
+        }
+        game.players[0].religion = founder;
+        game.players[0].religion_beliefs = beliefs;
+        assert_eq!(offered(&game), [true; 4], "{base:?}");
+    }
+}
+
+#[test]
 fn meenakshi_grants_apostles_on_crowded_ground_and_faith_on_woods_and_rainforest() {
     for base in RULES {
         let (mut game, city) = temple(base);
