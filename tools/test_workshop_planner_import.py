@@ -11,6 +11,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workshop_planner as planner  # noqa: E402
+from test_workshop_battles import sample_actions, sample_orders  # noqa: E402
 
 HEAD, MODULE, SHARED = "a" * 40, "b" * 64, "c" * 64
 
@@ -35,10 +36,15 @@ class QualifiedPages(unittest.TestCase):
             frames = [h for h, _ in planner.worker.frames(recording, 0)]
             replay[recording.name] = {
                 "workshop:" + name: dict(frames=len(frames), replans=sum(h["frame"] > 0 for h in frames),
-                                         orders=3, by_kind=dict(unit=1, produce=1, order_verified=1))
+                                         orders=3, by_kind=dict(unit=1, produce=1, order_verified=1),
+                                         orders_sha256=sample_orders("workshop:" + name), genome_sha256="b" * 64,
+                                         battle_actions=sample_actions(recording.name))
                 for name in roster}
+        live = {event: {lane: dict(next(iter(rows.values())), orders_sha256=sample_orders(lane))
+                        for lane in set(planner.solo.planner_lanes().values())}
+                for event, rows in replay.items()}
         self.receipt = dict(source="inputs", shared_sha256=SHARED, sha256=planner.checksums(self.pages),
-                            roster=roster, replay=replay)
+                            roster=roster, replay=replay, live_replay=live)
         self.tested = dict(self.receipt, planner_size=planner.footprint(self.pages), lua_cpu_us={"elapsed": 42})
         self.parity = dict(site_commit=HEAD, shared_source_match=True, shared_sha256=SHARED,
                            agents=[dict(name=name) for name in roster], planner_sha256=MODULE)
@@ -49,6 +55,33 @@ class QualifiedPages(unittest.TestCase):
             swap = patch.object(obj, name, value)
             swap.start()
             self.addCleanup(swap.stop)
+
+    def test_decisions_must_distinguish_plans_across_the_recordings(self):
+        # Every build can agree even when two seats use the same strategy.
+        # The deployment settings can also be identical for different plans.
+        names = ["workshop:" + name for name in self.receipt["roster"]]
+        for key, left, right in [
+            ("replay", "workshop:jack", "workshop:foundry"),
+            ("live_replay", "domination", "science"),
+        ]:
+            with self.subTest(key=key):
+                rows = list(self.receipt[key].values())
+                original = rows[-1][right]["orders_sha256"]
+                for row in rows:
+                    row[right]["orders_sha256"] = row[left]["orders_sha256"]
+                with self.assertRaisesRegex(ValueError, "identical orders"):
+                    planner.validate_replay(self.receipt, names)
+                # Just one recording distinguishes the plans.
+                rows[-1][right]["orders_sha256"] = original
+                planner.validate_replay(self.receipt, names)
+
+    def test_ranked_deal_may_only_skip_a_matching_alias(self):
+        names = ["workshop:" + name for name in self.receipt["roster"]]
+        planner.validate_replay(self.receipt, names, require_live=False)
+        opening = self.receipt["replay"][planner.EVENTS[0].name]
+        opening["workshop:forward"]["orders_sha256"] = "f" * 64
+        with self.assertRaisesRegex(ValueError, "ForwardSettle"):
+            planner.validate_replay(self.receipt, names, require_live=False)
 
     def inspect(self, args, **kwargs):
         if args == ["git", "rev-parse", "HEAD"]:
@@ -79,6 +112,13 @@ class QualifiedPages(unittest.TestCase):
             self.assertEqual(planner.certified(), installed)
             self.assertNotIn("lua_cpu_us", installed[1])
 
+    def test_reject_matching_reports_that_no_longer_exercise_the_assault(self):
+        for record in (self.receipt, self.tested):
+            record["replay"][planner.worker.ASSAULT]["workshop:siege"]["battle_actions"] = ["bombardment"]
+        with patch.object(subprocess, "run", side_effect=self.download), self.assertRaisesRegex(ValueError, "melee assault"):
+            planner.from_run(17)
+        self.assertEqual(self.cache.read_bytes(), b"previous build")
+
     def test_reject_the_wrong_run_before_download(self):
         with patch.object(subprocess, "run") as download:
             for bad in (dict(event="pull_request"), dict(path="another.yml"), dict(head_branch="other"),
@@ -99,6 +139,7 @@ class QualifiedPages(unittest.TestCase):
             (self.pages, "CivvisPlanner0000.lua", "changed"),
             (self.pages, "other.lua", "unexpected"),
             (self.receipt, "source", "old"), (first, "frames", 0),
+            (self.receipt, "live_replay", {}), (self.tested, "live_replay", {}),
             (self.tested, "sha256", {}), (self.tested, "planner_size", {}),
             (self.parity, "shared_source_match", False), (self.parity, "site_commit", "another"),
             (self.parity, "shared_sha256", "stale"), (self.parity, "planner_sha256", "another"),

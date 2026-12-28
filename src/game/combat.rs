@@ -587,21 +587,30 @@ impl Game {
     /// by 4.3, 2.0 and 0.0, and gave a city whose walls stood at 85% nothing
     /// where the host takes a tenth of the roll.
     /// The share of a roll `dmg` a city takes behind walls standing at
-    /// `wall` of `max`: `dmg * (1 - wall / max)`, at least 1. See
+    /// `wall` of `max`: the roll less the part the walls hold back, at least
+    /// `COMBAT_MINIMUM_DAMAGE` (1). The library (`ad4a18`) keeps the walls'
+    /// share in 256ths and cuts what they hold back to a whole number. See
     /// [`Game::city_take_damage`].
     pub fn city_damage_through_walls(dmg: i32, wall: i32, max: i32) -> i32 {
         if wall <= 0 || max <= 0 {
             return dmg;
         }
-        let lost = 1.0 - (wall.min(max) as f64 / max as f64);
-        ((dmg as f64 * lost).round() as i32).max(1)
+        let standing = wall.min(max) * 256 / max;
+        (dmg - dmg * standing / 256).max(1)
+    }
+
+    /// What a roll `dmg` takes off the walls, for the share of it (15%, 50% or
+    /// all) such a blow brings: cut to a whole number, and so nothing for a
+    /// weak enough one.
+    pub fn wall_loss(dmg: i32, share: f64) -> i32 {
+        dmg * (share * 100.0).round() as i32 / 100
     }
 
     pub(super) fn city_take_damage(
         &mut self,
         attacker: usize,
         cid: u32,
-        dmg: i32,
+        (dmg, on_walls): (i32, i32),
         wall_mult: f64,
         bypass_walls: bool,
     ) {
@@ -619,8 +628,8 @@ impl Game {
             } else {
                 Self::city_damage_through_walls(dmg, wall, max)
             };
-            c.wall_hp = (wall - ((dmg as f64 * wall_mult).round() as i32).max(1)).max(0);
-            c.hp -= through.max(1);
+            c.wall_hp = (wall - Self::wall_loss(on_walls, wall_mult)).max(0);
+            c.hp -= through;
         } else {
             c.hp -= dmg;
         }

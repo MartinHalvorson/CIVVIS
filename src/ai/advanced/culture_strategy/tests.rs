@@ -3,7 +3,7 @@ use crate::game::{Action, DealItems};
 use std::sync::Arc;
 
 fn board() -> Game {
-    let mut g = Game::new_full(3, 30, 20, 79_214, 250, 0, false);
+    let mut g = Game::new_full(3, 30, 20, 79_217, 250, 0, false);
     for pid in 0..3 {
         g.current = pid;
         let unit = g
@@ -904,6 +904,7 @@ fn culture_open_borders_hygiene_follows_industrial_thresholds() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 5,
     };
     let sci_plan = StrategicPlan {

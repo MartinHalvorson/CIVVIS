@@ -124,8 +124,12 @@ impl Game {
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
         let watch = self.watch(pid, action);
         self.query_memo.action_begins(watch.meanwhile());
+        let may_earn = self.may_earn_a_boost(pid, action);
         let result = self.take(pid, action);
         self.stop_watching(pid, watch, result.is_ok());
+        if result.is_ok() {
+            self.earn_boosts_at_once(pid, may_earn);
+        }
         if self.query_memo.audits_rival_yields.get() {
             self.audit_kept_after(action);
         }
@@ -161,8 +165,10 @@ impl Game {
             | Action::CallSpecialSession { .. }
             | Action::AssignSpy { .. }
             | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. }
             | Action::RejectDeal { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::Denounce { .. }
             | Action::RequestPromise { .. } => Watch::Reaches(ActionReach::UnitOnly),
             Action::Government { .. }
@@ -190,7 +196,10 @@ impl Game {
                 let (others, own) = self.blow_stamps(pid);
                 Watch::Blow { others, own }
             }
-            Action::BuildRailroad { .. } => self.watch_land(pid, None),
+            Action::BuildRailroad { .. }
+            | Action::BuildRoad { .. }
+            | Action::PillageRoad { .. }
+            | Action::RepairRoad { .. } => self.watch_land(pid, None),
             Action::Improve { unit, .. } | Action::RepairImprovement { unit }
                 if self
                     .units

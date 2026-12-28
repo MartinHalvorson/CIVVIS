@@ -738,8 +738,15 @@ class TheRatchet(unittest.TestCase):
         self.assertEqual(verdict, 1)
         lines = said.splitlines()
         # The remedies lead: a reader of a cut-short message still gets them.
-        self.assertEqual([line[:5] for line in lines[:3]], ["FAIL:"] * 3)
-        self.assertIn("gene_screen --genes <tag> --games 6", lines[0])
+        self.assertTrue(lines[0].startswith("FAIL: 1 genes have no evidence"))
+        self.assertIn(": brand-new-gene. ", lines[0])
+        self.assertEqual([line.split()[0] for line in lines[1:4]],
+                         ["cargo", "target/ci/gene_screen", "target/ci/gene_screen"])
+        self.assertIn("--genes brand-new-gene ", lines[2])
+        self.assertIn("--json docs/gene_screens/fires/brand-new-gene.json", lines[3])
+        self.assertIn("tools/gene_fire_waivers.json", lines[4])
+        lines = lines[:1] + lines[5:]
+        self.assertEqual([line[:5] for line in lines[1:3]], ["FAIL:"] * 2)
         self.assertIn("must be deleted", lines[1])
         self.assertIn("`python3 tools/gene_fires.py --prune-proven`", lines[1])
         self.assertIn("give no reason", lines[2])
@@ -762,7 +769,7 @@ class TheRatchet(unittest.TestCase):
         self.assertEqual((len(result.failures), len(result.errors)), (1, 0))
         failure = result.failures[0][1]
         self.assertIn("the repository does not satisfy its own ratchet:\nFAIL: 1 genes have no evidence", failure)
-        self.assertIn("gene_screen --genes <tag> --games 6", failure)
+        self.assertIn("--genes brand-new-gene --start-seed 1", failure)
         self.assertIn("\n  brand-new-gene ", failure)
 
     def test_a_green_ratchet_prints_nothing_into_the_run(self):
@@ -779,15 +786,23 @@ class TheRatchet(unittest.TestCase):
         with mock.patch.object(gene_fires, "waivers", dict):
             with mock.patch.object(
                     gene_fires, "firing_evidence", lambda *_: ({}, [])):
-                with mock.patch("sys.argv", ["gene_fires.py", "--max", "0"]):
-                    self.assertEqual(gene_fires.main(), 1)
+                verdict, said = the_ratchet_run("--max", "0")
+        self.assertEqual(verdict, 1)
+        # Every gene is unproven here. The failure names a few of them.
+        self.assertRegex(said.splitlines()[0], r"^FAIL: \d+ genes .*: \S+(, \S+){4} and \d+ more\. ")
+        self.assertEqual(said.count("--start-seed 1"), 5)
 
     def test_the_report_without_a_ratchet_never_fails(self):
         with mock.patch.object(gene_fires, "waivers", dict):
             with mock.patch.object(
                     gene_fires, "firing_evidence", lambda *_: ({}, [])):
-                with mock.patch("sys.argv", ["gene_fires.py"]):
-                    self.assertEqual(gene_fires.main(), 0)
+                self.assertEqual(the_ratchet_run()[0], 0)
+
+    def test_no_test_of_this_file_prints_a_verdict_into_the_log(self):
+        """Two did, and a red run ended in 1,700 lines that called all 854
+        rules unproven, with the one that was at line 368."""
+        text = Path(__file__).read_text(encoding="utf-8")
+        self.assertEqual(text.count("gene_fires.main" + "()"), 1, "call it through the_ratchet_run")
 
 
 class AgentsAreToldBeforeTheyPush(unittest.TestCase):

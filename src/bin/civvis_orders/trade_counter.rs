@@ -4,6 +4,13 @@
 use super::{IssuedOrder, Readback};
 use serde_json::Value;
 
+fn sent_to(event: &Value, turn: u32, rival: i64) -> bool {
+    event["kind"] == "deal_offer"
+        && event["turn"] == turn
+        && event["target"] == rival
+        && event["submitted"] == true
+}
+
 // CivvisControlAgent emits the base verb after unpacking barter or a GPT cap.
 // The sale arm records a floor, while a purchase names its direction.
 fn submitted(event: &Value, order: &IssuedOrder, turn: u32, rival: i64) -> bool {
@@ -12,18 +19,43 @@ fn submitted(event: &Value, order: &IssuedOrder, turn: u32, rival: i64) -> bool 
     };
     let wire = match (order.kind.as_str(), verb.split_once(';')) {
         ("buy", Some((base @ ("LUXURY_ANY" | "CAPTIVE" | "GREATWORK_ANY"), _))) => base,
+        ("buy", Some((base, terms))) if base.starts_with("RESOURCE_") => {
+            let Some(income) = terms
+                .strip_prefix("GPT_CAP=")
+                .and_then(|v| v.parse::<u32>().ok())
+            else {
+                return false;
+            };
+            let Some((price, cash)) = order.pos else {
+                return false;
+            };
+            if event["ceiling"] != price
+                || event["gold_cap"] != cash
+                || event["gpt_cap"] != income
+                || cash < 0
+                || i64::from(price) != i64::from(cash) + 25 * i64::from(income)
+            {
+                return false;
+            }
+            base
+        }
         _ => verb,
     };
-    event["kind"] == "deal_offer"
-        && event["turn"] == turn
-        && event["target"] == rival
+    sent_to(event, turn, rival)
         && event["verb"] == wire
-        && event["submitted"] == true
         && match order.kind.as_str() {
             "buy" => event["direction"] == "buy",
             "sell" => event["direction"].is_null() && event["floor"].is_number(),
             _ => false,
         }
+}
+
+/// Older replies carry no request verb. An order replayed against this
+/// board may have asked for something else entirely.
+pub(super) fn conflicting_offer(ask: &Readback, rival: i64) -> bool {
+    ask.evidence.iter().any(|event| {
+        sent_to(event, ask.turn, rival) && !submitted(event, ask.order, ask.turn, rival)
+    })
 }
 
 fn crossed(board: &Value, turn: u32, rival: i64) -> bool {
@@ -157,6 +189,36 @@ mod tests {
         assert!(!submitted(&event, &order, 66, 5));
         event["direction"] = json!("buy");
         event["submitted"] = json!(false);
+        assert!(!submitted(&event, &order, 66, 5));
+    }
+
+    #[test]
+    fn a_named_purchase_matches_both_caps_of_the_submitted_bid() {
+        let mut order = IssuedOrder {
+            kind: "buy".into(),
+            verb: Some("RESOURCE_JADE;GPT_CAP=1".into()),
+            pos: Some((51, 26)),
+            ..sale()
+        };
+        let event = json!({"kind":"deal_offer","direction":"buy","submitted":true,
+            "turn":66,"target":5,"verb":"RESOURCE_JADE","ceiling":51,"gold_cap":26,"gpt_cap":1});
+        assert!(submitted(&event, &order, 66, 5));
+        for (field, value) in [
+            ("verb", json!("RESOURCE_AMBER")),
+            ("gold_cap", json!(27)),
+            ("gpt_cap", json!(0)),
+            ("ceiling", json!(50)),
+            ("gpt_cap", Value::Null),
+            ("submitted", json!(false)),
+        ] {
+            let mut changed = event.clone();
+            changed[field] = value;
+            assert!(!submitted(&changed, &order, 66, 5), "{field}");
+        }
+        order.pos = None;
+        assert!(!submitted(&event, &order, 66, 5));
+        order.pos = Some((51, 26));
+        order.verb = Some("RESOURCE_JADE;GPT_CAP=-1".into());
         assert!(!submitted(&event, &order, 66, 5));
     }
 

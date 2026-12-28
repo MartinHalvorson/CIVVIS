@@ -27,6 +27,30 @@ fn mission(game: &mut Game, from: usize, to: usize, kind: &str) {
     );
 }
 
+/// The top bar and the Great People screen print what a turn brings, and the
+/// kinds whose points come in as Faith; the turn must then bring just that.
+#[test]
+fn what_a_seat_is_told_a_turn_brings_is_what_it_brings() {
+    let (mut game, _) = three_majors(774_600);
+    game.players[0].government = Some("monarchy".into());
+    game.players[0].gpp.insert("prophet".into(), 12.0);
+    let told = &crate::obs::observation(&game, 0)["me"];
+    let favor = game.favor_per_turn(0);
+    assert!(favor > 0.0);
+    assert_eq!(
+        told["favor_per_turn"].as_f64(),
+        Some(crate::obs::round1(favor))
+    );
+    assert_eq!(told["gpp_as_faith"], serde_json::json!([]));
+    let before = game.players[0].diplomatic_favor;
+    game.process_diplomacy(0);
+    assert_eq!(game.players[0].diplomatic_favor, before + favor);
+
+    game.players[0].religion = Some("Buddhism".into());
+    let told = &crate::obs::observation(&game, 0)["me"];
+    assert_eq!(told["gpp_as_faith"], serde_json::json!(["prophet"]));
+}
+
 fn build_quarter(game: &mut Game, city: u32) -> Pos {
     let quarter = crate::name!("diplomatic_quarter");
     let site = game.cities[&city]

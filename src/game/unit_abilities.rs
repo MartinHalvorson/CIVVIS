@@ -104,8 +104,7 @@ impl Game {
     }
 
     /// What `u` has whatever it fights, and wherever. It joins its own strength,
-    /// melee and ranged, so an embarked unit defends without it, as it does
-    /// without Oligarchy's.
+    /// melee and ranged.
     #[inline]
     pub(super) fn ability_strength(&self, u: &Unit) -> f64 {
         match self.ability_of(u) {
@@ -207,11 +206,6 @@ impl Game {
         let Some(tile) = self.map.get(ground) else {
             return 0.0;
         };
-        // An embarked unit defends without any of it: 7 of 7 logged blows at a
-        // Digger at sea.
-        if ground == u.pos && self.is_embarked(u) {
-            return 0.0;
-        }
         match ability {
             // `UBOAT_OCEAN_COMBAT`.
             UnitAbility::UBoat if tile.terrain == "ocean" => 10.0,
@@ -303,7 +297,7 @@ impl Game {
     pub(super) fn ability_matchup(&self, u: &Unit, opponent: &Unit, attacking: bool) -> f64 {
         match self.ability_of(u) {
             None => 0.0,
-            Some(ability) => self.ability_strength_against(ability, u, opponent, attacking),
+            Some(ability) => self.ability_strength_against(ability, opponent, attacking),
         }
     }
 
@@ -312,13 +306,9 @@ impl Game {
     fn ability_strength_against(
         &self,
         ability: UnitAbility,
-        u: &Unit,
         opponent: &Unit,
         attacking: bool,
     ) -> f64 {
-        if !attacking && self.is_embarked(u) {
-            return 0.0;
-        }
         match ability {
             // `UNIT_STRONG_WHEN_ATTACKING`.
             UnitAbility::Berserker if attacking => 10.0,
@@ -400,7 +390,7 @@ impl Game {
     /// `UNIT_WEAK_WHEN_DEFENDING`: a Berserker under a melee blow, and not a shot.
     #[inline]
     pub(super) fn ability_struck_in_melee(&self, u: &Unit) -> f64 {
-        if self.ability_of(u) == Some(UnitAbility::Berserker) && !self.is_embarked(u) {
+        if self.ability_of(u) == Some(UnitAbility::Berserker) {
             self.rules.abilities.unit_weak_when_defending
         } else {
             0.0

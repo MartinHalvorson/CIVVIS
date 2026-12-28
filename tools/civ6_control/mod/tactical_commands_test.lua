@@ -17,7 +17,15 @@ local commands = {
 	UNITCOMMAND_PLUNDER_TRADE_ROUTE = { Hash = 103 },
 	UNITCOMMAND_MOVE_JUMP = { Hash = 105 },
 }
-GameInfo = { UnitCommands = commands, UnitOperations = { UNITOPERATION_BUILD_ROUTE = { Hash = 104 } } }
+GameInfo = { UnitCommands = commands, UnitOperations = {
+	UNITOPERATION_BUILD_ROUTE = { Hash = 104 },
+	UNITOPERATION_PILLAGE_ROUTE = { Hash = 106 },
+	UNITOPERATION_REPAIR_ROUTE = { Hash = 107 },
+	UNITOPERATION_REMOVE_IMPROVEMENT = { Hash = 108 },
+}, Improvements = {
+	[0] = { ImprovementType = "IMPROVEMENT_FARM" },
+	[1] = { ImprovementType = "IMPROVEMENT_MINE" },
+} }
 local actor = {
 	GetID = function() return 45 end,
 	GetComponentID = function() return 450 end,
@@ -117,6 +125,48 @@ issue("BUILD_RAILROAD", false, "cannot_BUILD_RAILROAD", 7, 5)
 strict = true
 issue("BUILD_RAILROAD", true, "BUILD_RAILROAD", 7, 5)
 assert(sent.n == 2 and sent[1] == actor and sent[2] == 104)
+-- BUILD_ROUTE offers just one type. A stale railroad request must not
+-- spend a charge. A road request must not silently take the rail offer.
+issue("BUILD_ROAD", false, "no_road_offered", 7, 5)
+for _, name in ipairs({"ROUTE_ANCIENT_ROAD", "ROUTE_MEDIEVAL_ROAD", "ROUTE_INDUSTRIAL_ROAD", "ROUTE_MODERN_ROAD"}) do
+	route = name
+	issue("BUILD_ROAD", true, "BUILD_ROAD", 7, 5)
+	assert(sent.n == 2 and sent[1] == actor and sent[2] == 104)
+end
+issue("BUILD_ROUTE", false, "route_unspecified", 7, 5)
+issue("BUILD_ROAD", false, "road_position_changed", 6, 5)
+issue("BUILD_ROAD", false, "road_position_changed")
+route = "ROUTE_CUSTOM"
+issue("BUILD_ROAD", false, "no_road_offered", 7, 5)
+route = nil
+issue("BUILD_ROAD", false, "no_road_offered", 7, 5)
 UnitOperationResults = {}
+issue("BUILD_ROAD", false, "no_road_operation", 7, 5)
 issue("BUILD_RAILROAD", false, "no_railroad_operation", 7, 5)
+
+local current = 0
+Map = { GetPlot = function(x, y)
+	assert(x == 7 and y == 5)
+	return { GetImprovementType = function() return current end }
+end }
+local remove = "REMOVE_IMPROVEMENT:IMPROVEMENT_FARM"
+for _, work in ipairs({{"PILLAGE_ROUTE", 106}, {"REPAIR_ROUTE", 107}, {remove, 108}}) do
+	local verb, op = work[1], work[2]
+	UnitManager.CanStartOperation = function(unit, hash, params, visible, result)
+		assert(unit == actor and hash == op and params == nil and visible == false and result == false)
+		return strict
+	end
+	issue(verb, false, "work_position_changed", 8, 5)
+	issue(verb, false, "work_position_changed")
+	strict = false
+	issue(verb, false, "cannot_" .. verb, 7, 5)
+	strict = true
+	issue(verb, true, verb, 7, 5)
+	assert(sent.n == 2 and sent[1] == actor and sent[2] == op)
+end
+current = 1
+issue(remove, false, "improvement_changed", 7, 5)
+current = -1
+issue(remove, false, "improvement_changed", 7, 5)
+issue("REMOVE_IMPROVEMENT", false, "improvement_changed", 7, 5)
 print("Tactical unit commands passed")

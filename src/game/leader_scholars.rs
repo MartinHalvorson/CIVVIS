@@ -1,6 +1,6 @@
 //! What four leaders nobody plays by default are given: Saladin the Sultan,
-//! Sejong, Ramses II and Wu Zetian. Only a board read from a live game names
-//! them, as its own seat's leader or a rival's.
+//! Sejong, Ramses II, Wu Zetian and Qin (Unifier). A seat has one of them only
+//! where a live game or the setup names the leader.
 //!
 //! - **Saladin (Sultan)**, `ABILITY_SALADIN_FLANKING_UNITS`: Flanking and
 //!   Support count twice for every unit of his, religious ones too.
@@ -11,6 +11,9 @@
 //! - **Wu Zetian**, `WU_ZETIAN_*`: her Spies at work abroad count a level more,
 //!   an operation that succeeds brings what the city makes that turn in Science,
 //!   Culture and Faith, and Defensive Tactics brings a Spy and room for it.
+//!   Her cities sell Spies for Faith.
+//! - **Qin (Unifier)**, `ABILITY_QIN_MELEE_UNITS`: a melee unit may win over the
+//!   Barbarians beside it, and is gone.
 //!
 //! `docs/FIDELITY.md`, "Five leaders only a live game meets", has the logs.
 
@@ -79,7 +82,14 @@ impl Game {
         self.players[pid].civic_overflow += self.item_cost(item) * pct / 100.0;
     }
 
-    fn led_by_wu_zetian(&self, pid: usize) -> bool {
+    /// `ABILITY_QIN_MELEE_UNITS`: `u` is one of the Unifier's melee units.
+    pub(super) fn wins_over_barbarians(&self, u: &Unit) -> bool {
+        self.rules.units[u.kind].promotion_class == "melee"
+            && self.led_by_observed(u.owner, "China", "LEADER_QIN_ALT")
+    }
+
+    /// Her cities also sell Spies for Faith (`WU_ZETIAN_PURCHASE_SPY`).
+    pub(super) fn led_by_wu_zetian(&self, pid: usize) -> bool {
         self.led_by_observed(pid, "China", "LEADER_WU_ZETIAN")
     }
 

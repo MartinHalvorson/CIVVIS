@@ -4973,6 +4973,9 @@ fn apostles_complete_one_worship_and_one_enhancer_belief_for_the_plan() {
     game.players[0].pantheon = Some("divine_spark".to_string());
     game.players[0].religion_beliefs =
         vec!["divine_spark".into(), "work_ethic".into(), "tithe".into()];
+    // The first Apostle may launch the Inquisition anywhere at home, and would.
+    let counters = &mut game.players[0].counters;
+    counters.insert("inquisition".to_string(), 1);
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
 
     let first = game.spawn_test_unit("apostle", 0, game.cities[&city].pos);
@@ -10594,6 +10597,7 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
             tile.wonder = None;
         }
     }
+    game.map.clear_rivers();
     let settler = game.spawn_test_unit("settler", 0, home);
     let open = |g: &Game, position: Pos| {
         g.map.get(position).is_some_and(|tile| {
@@ -15202,6 +15206,79 @@ fn the_missing_land_eye_claims_one_idle_queue() {
     );
 }
 
+#[test]
+fn idle_land_recon_skips_slow_baby_city_and_keeps_frozen_parity() {
+    let (mut game, capital, home) = empire_with_a_capital(71_127);
+    let second = found_nearby_test_city(&mut game, 0, home);
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let known: Vec<Pos> = game.wdisk(home, 3);
+    game.players[0].explored.clear();
+    game.players[0].explored.extend(known);
+    game.players[0].techs.insert(Name::new("machinery"));
+    game.turn = game.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS) + 10;
+    game.cities.get_mut(&capital).unwrap().queue = vec![Item::Building {
+        building: crate::name!("granary"),
+    }];
+    game.cities.get_mut(&second).unwrap().queue.clear();
+    game.board_written();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+    let skirmisher = Item::Unit {
+        unit: crate::name!("skirmisher"),
+    };
+    let slow_turns = game.item_remaining_cost_for_city(0, second, &skirmisher)
+        / game.city_yields(second).production.max(1.0);
+    let cap = f64::from(game.standard_duration(land_eye_keeps_its_queue::LAND_EYE_MAX_STANDARD));
+    assert!(
+        slow_turns > cap,
+        "fixture: baby city Skirmisher ({slow_turns:.1}t) exceeds cap ({cap:.1}t)"
+    );
+
+    let mut live = AdvancedAi::new();
+    live.enable_live_bridge_universe();
+    let mut live_g = game.clone();
+    live.reserve_idle_land_recon(&mut live_g, 0, &plan);
+    assert!(
+        live_g.cities[&second].queue.is_empty(),
+        "live planning seat refuses to lock a slow baby city on a {slow_turns:.1}-turn Skirmisher"
+    );
+
+    let mut frozen = live.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game.clone();
+    frozen.reserve_idle_land_recon(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&second].queue.first(),
+        Some(&skirmisher),
+        "frozen rival chair preserves uncapped pre-fix idle land recon"
+    );
+
+    let mut fast_g = game;
+    fast_g.cities.get_mut(&capital).unwrap().queue.clear();
+    std::sync::Arc::make_mut(&mut fast_g.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 30.0,
+            ..Default::default()
+        },
+    );
+    fast_g.board_written();
+    live.reserve_idle_land_recon(&mut fast_g, 0, &plan);
+    assert_eq!(
+        fast_g.cities[&capital].queue.first(),
+        Some(&skirmisher),
+        "a fast idle city within LAND_EYE_MAX_STANDARD still reserves the Skirmisher"
+    );
+}
+
 /// Three mutually adjacent land tiles with nothing on them, and a unit with
 /// movement to spare, so a whole loop fits inside one turn.
 fn hex_triangle(game: &crate::game::Game) -> Option<[(i32, i32); 3]> {
@@ -18005,6 +18082,7 @@ fn deal_board() -> Game {
             .unwrap();
         game.found_city_for(pid, game.units[&settler].pos, None);
         game.players[pid].gold = 500.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid].diplomatic_favor = 100.0;
         game.players[pid]
             .civics
@@ -18065,7 +18143,6 @@ fn install_surprise_war(game: &mut Game, attacker: usize, defender: usize, start
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
-            capture_refunds: Vec::new(),
             highlights: Vec::new(),
             theater: Vec::new(),
         },
@@ -18383,6 +18460,7 @@ fn a_live_early_settler_returns_home_after_it_is_pushed_too_far() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     live.remember_early_settler_home(&game, 0, settler);
     game.relocate(settler, far);
     live.settler_targets.insert(settler, remote_target);
@@ -22093,5 +22171,67 @@ fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
     assert_eq!(
         chair.base.legacy_defender_purchases,
         anchor.base.legacy_defender_purchases
+    );
+}
+
+#[test]
+fn scout_is_not_scored_as_a_wartime_or_threatened_defender() {
+    let mut g = Game::new(2, 24, 16, 77_401, 200, 0);
+    let cid = g.found_city_for(0, (6, 8), None);
+    let _enemy_city = g.found_city_for(1, (16, 8), None);
+    g.players[0].techs.insert(crate::name!("archery"));
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_expansion_scales_with_difficulty();
+    let counts = ai.counts(&g, 0);
+    assert_eq!(counts.scouts, 0);
+
+    let scout_item = Item::Unit {
+        unit: crate::name!("scout"),
+    };
+    let archer_item = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    let peace_plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: 1,
+    };
+    assert!(
+        ai.production_value(&g, 0, cid, &scout_item, &peace_plan, &counts) > 0.0,
+        "at peace with no threat, Scout keeps its positive peacetime score"
+    );
+
+    // At major war in Recovery (Live Game 7 p3 T78), Scout must not outscore
+    // real defenders like Archer.
+    g.at_war.insert((0, 1));
+    let war_plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: Some(cid),
+        desired_cities: 4,
+        assessed_turn: 1,
+    };
+    assert_eq!(
+        ai.production_value(&g, 0, cid, &scout_item, &war_plan, &counts),
+        -2_000.0,
+        "planning seat must not score a 10-strength Scout as a wartime defender"
+    );
+    assert!(
+        ai.production_value(&g, 0, cid, &archer_item, &war_plan, &counts) > 0.0,
+        "real ranged defender keeps positive wartime score"
+    );
+
+    // Frozen rival chair preserves pre-fix scoring parity.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.production_value(&g, 0, cid, &scout_item, &war_plan, &counts) > 0.0,
+        "frozen rival chair stays bit-identical"
     );
 }

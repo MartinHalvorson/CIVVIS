@@ -6,7 +6,7 @@ use super::*;
 /// Grassland from edge to edge, two majors who have met and a city-state, all
 /// with Foreign Trade.
 fn plain() -> Game {
-    let mut game = Game::new_full(2, 64, 30, 742_201, 250, 1, false);
+    let mut game = Game::new_full(2, 64, 30, 742_202, 250, 1, false);
     game.units.clear();
     for tile in game.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
@@ -211,6 +211,11 @@ fn railroads_count_like_water_and_roads_do_not() {
     }
     // Three tiles of eleven: 2 x 3 / 11 is 139 of 256.
     assert_eq!(offered(&game, home, far), 3.0 * 139.0 / 256.0);
+    // The way is scored from its second tile on, and to its last.
+    game.map.tiles.get_mut(&at(5)).unwrap().road = 5;
+    assert_eq!(offered(&game, home, far), 3.0 * 139.0 / 256.0);
+    game.map.tiles.get_mut(&at(15)).unwrap().road = 5;
+    assert_eq!(offered(&game, home, far), 3.0 * 186.0 / 256.0);
 }
 
 #[test]

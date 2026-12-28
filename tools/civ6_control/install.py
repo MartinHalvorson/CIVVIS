@@ -31,6 +31,7 @@ Where the mod goes is established by measurement, and there are two places:
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import json
@@ -47,7 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
-from civ6_control import player_mods, rival_mods  # noqa: E402
+from civ6_control import lua_names, player_mods, rival_mods  # noqa: E402
 
 MOD_SOURCE = Path(__file__).resolve().parent / "mod"
 MOD_NAME = "CivvisControl"
@@ -102,18 +103,44 @@ def lua_value(value) -> str:
 # 2ddcd5889: the installed agent (source + settings prelude) reached 1,050,464
 # bytes, and G86 reached turn 1 with every other context loaded and not one
 # agent line: the decider never got a board. The same agent at 1,046,538
-# bytes (G85) loaded; 1,049,809 was never played. The ceiling therefore lies
-# in (1,046,538, 1,049,809] and is presumably 1 MiB. The installer refuses
+# bytes (G85) loaded. 1,049,809 was never played. The exact cutoff between
+# the passing and failing sizes is unknown. The installer refuses
 # anything above the largest size known to load, and the installed copy
 # drops blank lines, comment-only lines and indentation. In December the
 # agent had only 390 bytes left before the test limit. Indentation alone
-# took up about 70 KiB.
+# took up about 70 KiB. On 2026-12-27 it had 150 bytes left again, so the
+# agent also loses trailing comments, the spaces around operators and most
+# of its line ends (`agent_body`): 42 KB. Heroes and later start eras took
+# 16 KB of that the same day, so its local variables have short names too: 35 KB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
-# Consume complete short strings and trailing comments before considering
-# spaces around separators. Keep operators like '..' and '-' out of this
-# pass so it cannot join numerals or turn subtraction into a comment.
-_LUA_SPACING = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|--[^\r\n]*)|[ \t]*([=,;])[ \t]*''')
+# Consume complete short strings, then trailing comments, before considering
+# spaces around operators. Keep '..', '-' and '[' out of this pass so it
+# cannot join numerals, turn subtraction into a comment or open a long string.
+_LUA_SPACING = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|[ \t]*--[^\r\n]*'''
+                          r'''|[ \t]*([=~<>]=|[=,;<>{}()+*/])[ \t]*''')
+_LUA_TIGHT = frozenset("=,;<>{}()+*/")
+# A line end costs two bytes on Windows. Short lines share one up to this
+# length, so a line in an error message still names a place.
+_LUA_LINE = 120
+
+
+def _join_lua_lines(code: str) -> str:
+    """Put short lines of comment-free Lua on one line.
+
+    To Lua a line end is a space, with one exception: a call's '(' may not start
+    a line. Lua refuses such a script, and so does the test that compiles the
+    agent with its lines kept and joined.
+    """
+    lines, end = [], "\n" if code.endswith("\n") else ""
+    for line in filter(None, (part.rstrip(" \t") for part in code.split("\n"))):
+        if lines:
+            gap = "" if lines[-1][-1] in _LUA_TIGHT or line[0] in _LUA_TIGHT else " "
+            if len(lines[-1]) + len(gap) + len(line) <= _LUA_LINE:
+                lines[-1] += gap + line
+                continue
+        lines.append(line)
+    return "\n".join(lines) + end
 
 
 def installed_lua(source: str, *, compact: bool = False) -> str:
@@ -122,20 +149,46 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
     A long bracket, an escaped newline or a whitespace escape can put the
     start of a line inside a string. Leave such files whole. Read CR and LF
     as written, since splitlines() also splits at characters that can be
-    ordinary text inside Lua strings. Only the shared agent body
-    asks to remove extra spaces around separators within code lines.
+    ordinary text inside Lua strings. Only the shared agent body asks for
+    `compact`: no trailing comments, no spaces around operators, short lines
+    joined. Lua compiles the same instructions from it.
     """
     if _LONG_BRACKET.search(source) or "\\z" in source or "\\\n" in source or "\\\r" in source:
         return source
     code = "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
                    if line.strip() and not line.lstrip().startswith("--"))
-    return _LUA_SPACING.sub(lambda m: m[1] or m[2], code) if compact else code
+    if not compact:
+        return code
+    code = _LUA_SPACING.sub(lambda m: m[1] or m[2] or "", code)
+    return code if "\r" in code else _join_lua_lines(code)
+
+
+# Three letters instead of six saved 71,545 bytes on the agent at b99dd89655.
+# tools/civ6_control/lua_names.py looks up a short name from an error message.
+AGENT_NAME_LETTERS = 3
+# Keep the dispatcher's signature and the locals used by the private trial
+# recorder (tools/workshop_dispatch.py). Its trace is inserted after packing.
+AGENT_NAMES_KEPT = frozenset({"applyOrders", "player", "pid", "turn", "rows", "awaiting", "cfg"})
+
+
+@functools.lru_cache(maxsize=1)
+def _short_agent(source: str) -> tuple[str, dict[str, str]]:
+    code, names = lua_names.short_names(source, AGENT_NAME_LETTERS, AGENT_NAMES_KEPT)
+    return installed_lua(code, compact=True), names
+
+
+def _agent_source() -> str:
+    return (MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
 
 
 def agent_body() -> str:
     """Use the same rendered controller for the app, live seats and Workshop."""
-    source = (MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
-    return installed_lua(source, compact=True)
+    return _short_agent(_agent_source())[0]
+
+
+def agent_names() -> dict[str, str]:
+    """What the installed agent's short names stand for: to read its error messages."""
+    return dict(_short_agent(_agent_source())[1])
 
 
 def prelude(config: dict) -> str:
@@ -1308,6 +1361,28 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
     modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))
 
 
+def _person_board_lua(source: str, config: dict) -> str:
+    """Only the Dev Playtesting seat gets the observer's aggregate readers.
+
+    The human context has no agent. Share the two read-only sections with
+    it at install time, without loading the controller or another seat's map.
+    """
+    if str(config.get("HotseatPersonName") or "").strip().lower() == "dev":
+        agent = _agent_source()
+        for name in ("mirror totals", "public totals"):
+            marker = f"-- INSERT {name}"
+            begin, end = f"-- BEGIN {name}\n", f"-- END {name}"
+            if any(text.count(token) != 1 for text, token in (
+                    (source, marker), (agent, begin), (agent, end))):
+                raise ValueError(f"Expected one shared {name} section for Dev Playtesting")
+            start = agent.index(begin) + len(begin)
+            section = agent[start:agent.index(end, start)]
+            if name == "public totals":
+                section += "return publicEmpireStats, publicSuzerainCounts();\n"
+            source = source.replace(marker, section)
+    return installed_lua(source)
+
+
 def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
@@ -1392,7 +1467,7 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
             if not hotseat_person_board_wanted(config):
                 continue
             if src.suffix == ".lua":
-                _write_script(target / src.name, text + installed_lua(src.read_text()))
+                _write_script(target / src.name, text + _person_board_lua(src.read_text(), config))
             else:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_COVER:

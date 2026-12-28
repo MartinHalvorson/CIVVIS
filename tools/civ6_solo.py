@@ -124,6 +124,14 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
     return dict(sorted(goals.items()))
 
 
+def told(agents: dict[int, str], seat: int, no_religion=()) -> str:
+    """Who else of ours plays, as the engine of `seat` hears it: `tourist,jack:me,holy`.
+    One without a victory of its own leaves Religion to another that plays for it
+    (src/strategies.rs, `sit_at`). CivvisSoloEmbedded.lua tells the built-in engine the same."""
+    return ",".join(name + (":no-prophet" if other in no_religion else "") + (":me" if other == seat else "")
+                    for other, name in sorted(agents.items()))
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seats", default="1,2,3,4,5", help="the rivals' seats CIVVIS plays")
@@ -194,13 +202,18 @@ def supports_roster(binary: Path, run_dir: Path, genes: list[str], *, named: boo
 def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: Path,
                   run_dir: Path, log) -> tuple[dict, list[str], dict[str, list[str]]]:
     """The mod settings of a seat the engine plays, its decider's genes, and those
-    a seat of each lane adds. The person's game also carries the roster's
-    shared expansion rule."""
+    a seat of each lane adds."""
+    # Modern named planners supply their own roster settings. The same
+    # session can then load a competition game, whose workers must receive
+    # just the live table's settings. Preserve the older app's fallback.
+    named = (args.person and args.genome == "live" and not args.treatments and args.victory == "civvis"
+             and supports_roster(binary, run_dir, [], named=True))
     table = argparse.Namespace(genome=args.genome)
-    hotseat.live_genome(table, binary, run_dir, log, roster=ROSTER_GENES if args.person else ())
+    hotseat.live_genome(table, binary, run_dir, log, roster=ROSTER_GENES if args.person and not named else ())
     genes = list(dict.fromkeys(table.treatments + args.treatments))
     flags = ["--tag", tag, "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
-             "--civvis-decides", "--civvis-victory", args.victory, "--orders-db", str(orders_db)]
+             "--civvis-decides", "--civvis-victory", args.victory, "--orders-db", str(orders_db),
+             "--wc-join-competitions"]
     for gene in genes:
         flags += ["--civvis-with", gene]
     settings = play.build_parser().parse_args(flags)
@@ -209,11 +222,9 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
         play.apply_tree_mod_arms(settings, hotseat.MOD_ARMS_FILE)
     config = play.build_config(settings)
     if args.person:
-        # Leave explicit experiments on the caller's genome. A named planner
-        # carries the site's ledger and must never inherit the live force lists.
-        named = (args.genome == "live" and not args.treatments and args.victory == "civvis"
-                 and supports_roster(binary, run_dir, [], named=True))
         config["SoloNamed"] = named
+        if named:
+            config["SoloCongressLanes"] = solo.congress_lanes(table.lane_treatments)
         config["SoloRoster"] = named or supports_roster(binary, run_dir, genes)
         if not config["SoloRoster"]:
             log("This decider could not confirm the roster. AI fix will play ForwardSettle and ProdMaxxer.")
@@ -608,9 +619,16 @@ class Table:
                     db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
                                    [(load_id, seat, AGENT_FOR_GOAL[goal])
                                     for seat, goal in plans.items() if goal in RACES.values()])
+        tables = {seat: told(agents, seat, event.get("no_religion", ())) for seat in agents}
+        # Finish selecting and saving the roster before switching workers.
+        # The same goals now take the live lists, including their per-lane rules.
+        if agents and event.get("live_rules") is True:
+            agents = {}
+            self.log(f"CIVVIS experimental tactics by seat {plans}")
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, [] if agents else self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)
+        self.brains.tables = tables
         if agents:
             self.brains.workshop_agents = agents
             self.log(f"civvis.ai deployment planners by seat {agents}")

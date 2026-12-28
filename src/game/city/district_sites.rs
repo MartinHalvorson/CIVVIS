@@ -417,7 +417,8 @@ impl Game {
     /// `excavation_sites` without its empty-Artifact-slot gate: every site
     /// `pid` could dig if a slot stood empty. A planner asking how many
     /// Archaeological Museums the land would fill reads this
-    /// (`culture-digs-every-site`).
+    /// (`culture-digs-every-site`). An enemy's land is left out: a dig there is
+    /// allowed, and no plan to send a civilian for.
     pub(crate) fn excavation_sites_ignoring_slots(&self, pid: usize) -> Vec<(Pos, String)> {
         let enames = ExcavationNames::get();
         let can_dig = self.resource_visible_to(pid, enames.antiquity_site)
@@ -530,6 +531,10 @@ impl Game {
                 if (is_wreck && !can_wreck) || (!is_wreck && !can_dig) {
                     continue;
                 }
+                let owner = self.territory_owner_at(pos);
+                if owner.is_some_and(|owner| self.is_at_war(pid, owner)) {
+                    continue;
+                }
                 if let Some(improvement) = self.excavation_at(pid, pos) {
                     out.push((pos, improvement));
                 }
@@ -557,7 +562,9 @@ impl Game {
     /// these refuse, no plot purchase can help
     /// (`ai/advanced/district_planning.rs`).
     pub(crate) fn city_accepts_new_district_site(&self, city: &City, dname: Name) -> bool {
-        let spec = &self.rules.districts[dname];
+        let Some(spec) = self.rules.districts.get(dname) else {
+            return false;
+        };
         if !spec.buildable || self.leader_never_builds(city.owner, dname) {
             return false;
         }
@@ -1605,7 +1612,10 @@ impl Game {
             return vec![];
         }
         let city = &self.cities[&cid];
-        let spec = &self.rules.districts[dname];
+        // A district this rule set does not have stands nowhere.
+        let Some(spec) = self.rules.districts.get(dname) else {
+            return vec![];
+        };
         let tiles_slice = self.map.tiles.values().as_slice();
         if !self.city_accepts_new_district_site(city, dname) {
             let mut out: Vec<Pos> = city

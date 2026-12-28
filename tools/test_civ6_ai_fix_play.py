@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import gc
 import sqlite3
 import sys
 import tempfile
 import unittest
+import weakref
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -63,6 +65,15 @@ class RulesOfARuleset(unittest.TestCase):
         found = play.rules(self.assets, ruleset, self.content, dlc, modes)
         return {row["ThingType"]: row["Cost"] for row in found.db.execute("SELECT * FROM Things")}
 
+    def test_the_sql_hash_function_does_not_keep_discarded_rules_alive(self) -> None:
+        source = play.Rules()
+        a, b, again = source.db.execute("SELECT Make_Hash('A'), Make_Hash('B'), Make_Hash('A')").fetchone()
+        self.assertEqual((a, b, again), (1 << 32, (1 << 32) + 1, source.hash("A")))
+        discarded = weakref.ref(source)
+        del source
+        gc.collect()
+        self.assertIsNone(discarded())
+
     def test_each_ruleset_gets_its_own_files_in_order(self) -> None:
         self.assertEqual(self.things("RULESET_STANDARD"), {"A": 5, "B": 6, "C": 7, "OURS": 2})
         self.assertEqual(self.things("RULESET_EXPANSION_2"), {"A": 5, "B": 60, "C": 70, "PACK": 1, "OURS": 2})
@@ -109,6 +120,43 @@ class RulesOfARuleset(unittest.TestCase):
         (self.content / "Ours.sql").unlink()
         with self.assertRaisesRegex(ValueError, "not in the build"):
             self.things("RULESET_STANDARD")
+
+
+@unittest.skipUnless(find_spec("lupa"), "needs Lua 5.1")
+class GameInfoTest(unittest.TestCase):
+    def test_games_share_only_the_database_rows(self) -> None:
+        from lupa.lua51 import LuaRuntime
+
+        source = play.Rules()
+        self.addCleanup(source.db.close)
+        source.db.executescript(SCHEMA + """
+            INSERT INTO Eras VALUES ('Ancient', 0), ('Modern', 1);
+            INSERT INTO Things VALUES ('Ship', 'Modern', 120, 0);
+        """)
+        queries = []
+        source.db.set_trace_callback(queries.append)
+        for _ in range(2):
+            lua = LuaRuntime()
+            info = play._table(lua, source, "Things")
+            lua.execute("""
+                local t = ...
+                local ship = t.rows[0]
+                assert(ship.Index == 0 and ship.Cost == 120 and ship.Hidden == false)
+                assert(ship == t.names.Ship and ship == t.hashes[ship.Hash])
+                ship.Cost = 1
+                t.names.Ship = nil
+            """, info)
+        self.assertEqual(sum("SELECT *" in q for q in queries), 1)
+
+        # A new rules file changes the database before the next game.
+        with tempfile.TemporaryDirectory() as folder:
+            sql = Path(folder) / "price.sql"
+            sql.write_text("UPDATE Things SET Cost = 250", encoding="utf-8")
+            source.load(sql, strict=True)
+        lua = LuaRuntime()
+        self.assertEqual(play._table(lua, source, "Things").rows[0].Cost, 250)
+        self.assertTrue(play._table(lua, source, "Eras").names.Modern.Hidden)
+        self.assertIsNone(play._table(lua, source, "Absent"))
 
 
 class Outcome(unittest.TestCase):
@@ -280,7 +328,9 @@ end
             Network = {IsInSession=function() return connected end, IsNetSessionHost=host, IsGameHost=host,
                        GetLocalPlayerID=function() return 0 end}
             Modding = {UpdateParameter=function() end}
-            Locale = {Lookup=function(s) return s end}
+            -- Lua's sort can compare an entry with itself.
+            Locale = {Lookup=function(s) return s end,
+                      Compare=function(a, b) return a == b and 0 or a < b and -1 or 1 end}
             function refresh()
                 menu:Refresh()
                 menu:Refresh()  -- the default lineup can make the bonus picker appear
@@ -306,6 +356,20 @@ end
     def test_picker_visibility_with_the_games_own_parameter_filters(self) -> None:
         lua, numbers = self._setup_menu()
         g = lua.globals()
+
+        # A turn budget must never pick a different set
+        # of tactics. Exercise both switches in Civ VI's
+        # menu and read what the planner will actually get.
+        def check_switches(quick, live):
+            shown = g.refresh()
+            self.assertTrue(shown.CivvisQuickTurns.Visible and shown.CivvisQuickTurns.Enabled)
+            self.assertTrue(shown.CivvisLiveRules.Visible and shown.CivvisLiveRules.Enabled)
+            self.assertIs(shown.CivvisQuickTurns.Value, quick)
+            self.assertIs(shown.CivvisLiveRules.Value, live)
+            self.assertIs(g.settings.CIVVIS_QUICK_TURNS, quick)
+            self.assertIs(g.settings.CIVVIS_LIVE_RULES, live)
+            return shown
+
         values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
         for lobby in ("single", "hotseat", "lan", "internet", "cloud"):
             g.lobby = lobby
@@ -324,7 +388,7 @@ end
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if lobby == "single":
-                            expected.add("CivvisQuickTurns")
+                            expected |= {"CivvisQuickTurns", "CivvisLiveRules"}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
@@ -337,12 +401,11 @@ end
                             self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
-                            quick = params.CivvisQuickTurns
-                            self.assertTrue(quick.Visible and quick.Enabled)
-                            self.assertIs(quick.Value, False)
-                            g.menu.SetParameterValue(g.menu, quick, True)
-                            self.assertIs(g.refresh().CivvisQuickTurns.Value, True)
-                            self.assertIs(g.settings.CIVVIS_QUICK_TURNS, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisQuickTurns, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(True, True).CivvisLiveRules, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(True, False).CivvisQuickTurns, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, False).CivvisLiveRules, True)
+                            check_switches(False, True)
                         if params.CivvisBonuses:
                             self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
                             for value in values:
@@ -362,8 +425,26 @@ end
                         self.assertIsNone(g.settings.CIVVIS_BONUSES)
                         self.assertIsNone(g.settings.CIVVIS_SHOW_STRATEGIES)
                         self.assertIsNone(g.settings.CIVVIS_QUICK_TURNS)
+                        self.assertIsNone(g.settings.CIVVIS_LIVE_RULES)
                     g.settings.WORLD_BUILDER = True
                     self.assertFalse(list(g.refresh()))
+            # The opponents of the tutorial, a scenario or another mod's ruleset are left alone.
+            for rules in ("RULESET_TUTORIAL", "RULESET_SCENARIO_VIKINGS", "RULESET_OF_A_MOD"):
+                g.guest, g.connected = False, False
+                g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers["ERA_ANCIENT"], "RULESET": rules})
+                self.assertFalse(list(g.create()), (lobby, rules))
+                self.assertIsNone(g.settings.CIVVIS_LINEUP)
+                # Another choice on the same screen brings the default back, and the way back clears it.
+                g.settings.RULESET = "RULESET_EXPANSION_2"
+                self.assertIn(which, set(g.refresh()))
+                self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
+                if lobby == "single":
+                    g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLiveRules, False)
+                    check_switches(False, False)
+                g.settings.RULESET = rules
+                self.assertFalse(list(g.refresh()))
+                self.assertIsNone(g.settings.CIVVIS_LINEUP)
+                self.assertIsNone(g.settings.CIVVIS_LIVE_RULES)
 
     def test_exact_openings_use_the_built_files_and_leave_the_default_alone(self) -> None:
         from lupa.lua51 import LuaError
@@ -548,6 +629,19 @@ end)
                 script.write_text(text.replace(right, wrong), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, f"are not the same.*{shown}"):
                     play.same(new, old)
+
+    def test_a_function_the_interface_leaves_behind_shows(self) -> None:
+        with tempfile.TemporaryDirectory() as stage:
+            item = workshop.build_item(Path(stage) / "item")
+            job = next(job for job in play.games(env.assets_dir(), item.resolve())
+                       if job["reload"] and not job["blind"] and job["table"] == "single")
+            self.assertEqual(play._game(job)[1]["problems"], [])
+            script = item / "CivvisReport.lua"
+            text = script.read_text(encoding="utf-8")
+            self.assertEqual(text.count('"Crew", "Settle"'), 1)
+            script.write_text(text.replace('"Crew", "Settle"', '"Settle"'), encoding="utf-8")
+            self.assertEqual([problem.partition(" ")[2] for problem in play._game(job)[1]["problems"]],
+                             ["the interface left CivvisRivalsCrew behind"])
 
     def test_a_save_that_loses_its_strategy_shows(self) -> None:
         some = play.games

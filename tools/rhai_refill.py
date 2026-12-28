@@ -11,12 +11,16 @@ and puts simulated rows beside it:
     python3 tools/live_ledger.py pull                 # once, to have the games
     python3 tools/rhai_refill.py                      # the live table
     python3 tools/rhai_refill.py --rows OUT.jsonl     # and `gene_screen --trace` rows beside it
+    python3 tools/rhai_refill.py --duels              # two-player games instead, Prince to Deity
 
 Games: Deity, six players, the rival mod `rhai-5`, 40 turns or more, logged from
 their start (the selection of `rhai_war_fit.py`; a `<tag>-contN` continuation is
 joined to its game).
 
-**A decade.** The ten turns that end on turn 30, 40 ... 90. For every rival and
+With `--duels`: two players, every level from Prince up, in two tables (Prince
+and King; Emperor and up), each level over its own live curve (`DUEL_ARMY`).
+
+**A decade.** The ten turns that end on turn 30, 40 ... 90 (... 180 in a duel). For every rival and
 decade the tool takes the rival's army ten turns before the decade's end, at its
 end and ten turns after it, and how many of that rival's soldiers our seat
 killed inside the decade. Decades go into bands by that number. The army is
@@ -62,6 +66,13 @@ import rhai_war_fit  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 #: The turns a decade ends on. Ten turns after the last is the last mark every `--trace` row has.
 ENDS = (30, 40, 50, 60, 70, 80, 90)
+#: A duel is still being fought long after the last of them; a `--trace` row marks every ten turns to
+#: turn 100 and every 25 after it, so its later decades exist in the live table alone.
+DUEL_ENDS = tuple(range(30, 190, 10))
+#: The levels of a duel, as `DUEL_ARMY` lists them, and the two tables they go into.
+LEVELS = ("prince", "king", "emperor", "immortal", "deity")
+DUEL_TABLES = (("Prince and King", ("prince", "king")),
+               ("Emperor and up", ("emperor", "immortal", "deity")))
 #: A band of decades: its name and the fewest and most soldiers killed in one (`None`: no most).
 BANDS = (("0", 0, 0), ("1-2", 1, 2), ("3-5", 3, 5), ("6+", 6, None))
 
@@ -74,6 +85,19 @@ def live_curve(source: Path | None = None) -> list[tuple[int, float]]:
         return []
     return [(int(turn), float(army))
             for turn, army in re.findall(r"\((\d+),\s*([\d.]+)\)", block[1])]
+
+
+def duel_curves(source: Path | None = None) -> dict[str, list[tuple[int, float]]]:
+    """The mean army of a live duel rival at each level, as the Rust source has it."""
+    text = (source or REPO / "src" / "rival_war_pace" / "rival_army.rs").read_text()
+    turns = re.search(r"const DUEL_TURNS:[^=]*=\s*\[(.*?)\];", text, re.S)
+    block = re.search(r"const DUEL_ARMY:[^=]*=\s*\[(.*?)\n\];", text, re.S)
+    if not turns or not block:
+        return {}
+    marks = [int(turn) for turn in re.findall(r"\d+", turns[1])]
+    rows = [[float(army) for army in re.findall(r"\d+\.\d*", row)]
+            for row in re.findall(r"\[(.*?)\]", block[1], re.S)]
+    return {level: list(zip(marks, row)) for level, row in zip(LEVELS, rows)}
 
 
 def on_the_line(points: list[tuple[int, float]], turn: int) -> float | None:
@@ -101,11 +125,11 @@ def band_of(killed: int) -> str:
     return BANDS[0][0]
 
 
-def decades(army: dict[int, float], killed_in) -> list[dict]:
+def decades(army: dict[int, float], killed_in, ends: tuple[int, ...] = ENDS) -> list[dict]:
     """One record for each decade whose three army readings exist. `killed_in(start, end)`
     is the soldiers killed on the turns after `start` up to `end`."""
     out = []
-    for end in ENDS:
+    for end in ends:
         before, at, later = army.get(end - 10), army.get(end), army.get(end + 10)
         if not before or not at or not later:
             continue
@@ -114,20 +138,36 @@ def decades(army: dict[int, float], killed_in) -> list[dict]:
     return out
 
 
-def live_games(root: Path, since: str | None = None) -> list[dict]:
+def level_of(name: object) -> str | None:
+    """`DIFFICULTY_KING` or `king` as `LEVELS` has it; `None` below Prince and for no level."""
+    level = str(name or "").lower().replace("difficulty_", "")
+    return level if level in LEVELS else None
+
+
+def wanted_duel(summary: dict) -> bool:
+    """A two-player game against RHAI from Prince up."""
+    return (isinstance(summary, dict) and level_of(summary.get("difficulty")) is not None
+            and "diagnostic" not in summary
+            and rhai_war_fit.MOD in (summary.get("rival_mods") or [])
+            and (summary.get("seat") or {}).get("players") == 2)
+
+
+def live_games(root: Path, since: str | None = None, wanted=rhai_war_fit.wanted) -> list[dict]:
     """Each wanted game: every met rival's army on the first frame of a turn, and the
     turns on which our seat killed one of its soldiers."""
     segments: dict[str, list[tuple[int, Path]]] = defaultdict(list)
+    levels: dict[str, str | None] = {}
     for run in live_ledger.run_dirs(root):
         try:
             summary = json.loads((run / "summary.json").read_text())
         except (OSError, ValueError):
             continue
-        if not rhai_war_fit.wanted(summary) or live_ledger.events_path(run) is None:
+        if not wanted(summary) or live_ledger.events_path(run) is None:
             continue
         match = live_ledger.CONT.match(run.name)
         stem, index = (match["stem"], int(match["index"])) if match else (run.name, 0)
         segments[stem].append((index, run))
+        levels[stem] = level_of(summary.get("difficulty"))
     out = []
     for stem in sorted(segments):
         day = re.search(r"(\d{4})(\d{2})(\d{2})T\d{6}Z", stem)
@@ -149,7 +189,7 @@ def live_games(root: Path, since: str | None = None) -> list[dict]:
         if not turns or max(turns) < 40 or min(turns) > 5:
             continue
         out.append({"tag": stem, "army": {player: series for player, series in army.items()},
-                    "killed": killed, "last": max(turns)})
+                    "killed": killed, "last": max(turns), "level": levels[stem]})
     return out
 
 
@@ -178,13 +218,13 @@ def note(event: dict, army: dict, killed: dict, turns: set) -> None:
             killed[attacker.get("player")][turn] += 1
 
 
-def live_records(games: list[dict]) -> list[dict]:
+def live_records(games: list[dict], ends: tuple[int, ...] = ENDS) -> list[dict]:
     out = []
     for game in games:
         for player, series in game["army"].items():
             kills = game["killed"].get(player, Counter())
             out.extend(decades(series, lambda start, end, kills=kills: sum(
-                count for turn, count in kills.items() if start < turn <= end)))
+                count for turn, count in kills.items() if start < turn <= end), ends))
     return out
 
 
@@ -289,6 +329,47 @@ def print_table(title: str, cells: dict) -> None:
               f"{_pct(cell['short_at']):>4} {_pct(cell['short_later']):>13}")
 
 
+def report_duels(root: Path, rows: list[Path] | None = None, since: str | None = None,
+                 curves: dict[str, list[tuple[int, float]]] | None = None) -> dict:
+    """[`report`] of the two-player games: one table for each of `DUEL_TABLES`. Each decade is
+    divided by its own level's curve first, so levels can share a table."""
+    curves = duel_curves() if curves is None else curves
+    games = live_games(root, since, wanted_duel)
+    read = read_rows(rows) if rows else []
+    out: dict = {"live_games": len(games)}
+    print(f"{len(games)} live duels against RHAI v5" + (f" played from {since} on" if since else "") + ".")
+
+    def over(records: list[dict], level: str) -> list[dict]:
+        points = curves.get(level, [])
+        return [{**record, "before": over_the_curve(points, record["before"], record["end"] - 10),
+                 "at": over_the_curve(points, record["at"], record["end"]),
+                 "later": over_the_curve(points, record["later"], record["end"] + 10)}
+                for record in records]
+
+    for title, levels in DUEL_TABLES:
+        mine = [game for game in games if game["level"] in levels]
+        live = [record for game in mine for record in over(live_records([game], DUEL_ENDS), game["level"])]
+        cell = out[title] = {"live": table(live, [(1, 1.0)]), "live_games": len(mine)}
+        print_table(f"Live, {title}, {len(mine)} duels: the soldiers our seat killed in ten turns, and the"
+                    " rival's army", cell["live"])
+        simulated: list[dict] = []
+        played = uncounted = 0
+        for level in levels:
+            keys = {(row.get("seed"), row.get("game")) for row in read
+                    if row.get("kind") == "game" and level_of(row.get("difficulty")) == level}
+            records, missing = simulated_records(
+                [row for row in read if (row.get("seed"), row.get("game")) in keys])
+            simulated += over(records, level)
+            played, uncounted = played + len(keys), uncounted + missing
+        if played:
+            cell["simulated"], cell["simulated_games"] = table(simulated, [(1, 1.0)]), played
+            print_table(f"Simulated, {title}, {played} duels", cell["simulated"])
+        if uncounted:
+            print(f"  ⚠ {uncounted} rival rows carry no `units_lost_to_seat` (written before 2026-12-26):"
+                  " left out.")
+    return out
+
+
 def report(root: Path, rows: list[Path] | None = None, since: str | None = None,
            curve: list[tuple[int, float]] | None = None) -> dict:
     curve = live_curve() if curve is None else curve
@@ -319,8 +400,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="gene_screen --trace row files to set beside the live table")
     parser.add_argument("--since", help="only live games played from this day on, as 2026-12-23")
     parser.add_argument("--json", type=Path, help="also write the numbers here")
+    parser.add_argument("--duels", action="store_true", help="two-player games, Prince to Deity")
     args = parser.parse_args(argv)
-    numbers = report(args.root, args.rows, args.since)
+    numbers = (report_duels if args.duels else report)(args.root, args.rows, args.since)
     if args.json:
         args.json.write_text(json.dumps(numbers, indent=1, sort_keys=True) + "\n")
     return 0

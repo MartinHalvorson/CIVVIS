@@ -239,6 +239,42 @@ fn the_expansion_pantheon_founds_a_city_and_falls_to_the_next_when_taken() {
     );
 }
 
+/// Before Gathering Storm neither of the two gave a unit, and there the seat
+/// keeps to everybody's order.
+#[test]
+fn the_expansion_pantheon_asks_for_the_free_settler() {
+    use crate::game::GameOptions;
+    use crate::setup::BaseRuleset;
+    for (base_ruleset, belief) in [
+        (BaseRuleset::Civ6, "religious_settlements"),
+        (BaseRuleset::RiseAndFall, "divine_spark"),
+        (BaseRuleset::Standard, "divine_spark"),
+    ] {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset,
+            barbarians: false,
+            ..GameOptions::new(2, 30, 18, 6_101, 200, 0)
+        });
+        game.current = 0;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        game.players[0].faith = 200.0;
+        let mut live = BasicAi::new();
+        live.pursue_religion = true;
+        live.enable_expansion_pantheon();
+        live.research_with_government(&mut game, 0, false, None);
+        assert_eq!(
+            game.players[0].pantheon.as_deref(),
+            Some(belief),
+            "{base_ruleset:?}"
+        );
+    }
+}
+
 /// `BasicAi::fertility_rites_last`: a simulated rival that finds its first
 /// choice taken goes on to Divine Spark and God of the Forge, as live rivals
 /// do, and takes Fertility Rites only when nothing else is left.
@@ -1147,6 +1183,34 @@ fn baseline_diplomacy_skips_an_unmet_major_and_reaches_a_known_one() {
     assert_eq!(game.pending_deals[0].from, 0);
     assert_eq!(game.pending_deals[0].to, 2);
     assert!(game.pending_deals[0].friendship);
+}
+
+/// A losing war is not over because one side has had enough of it.
+#[test]
+fn baseline_diplomacy_offers_peace_and_a_city_state_never_does() {
+    let mut game = Game::new_full(2, 24, 16, 90_735, 120, 1, false);
+    let minor = (0..game.players.len())
+        .find(|&pid| game.players[pid].is_city_state())
+        .unwrap();
+    for (one, other) in [(0, 1), (1, minor)] {
+        game.record_contact(one, other);
+        game.at_war.insert((one, other));
+    }
+    let camp = game.units[&game.player_unit_ids(1)[0]].pos;
+    for _ in 0..6 {
+        game.spawn_test_unit("swordsman", 1, camp);
+    }
+    game.turn = 60;
+
+    game.current = minor;
+    let mut court = BasicAi::new();
+    court.minor = true;
+    court.diplomacy(&mut game, minor);
+    assert!(game.is_at_war(1, minor));
+
+    game.current = 0;
+    BasicAi::new().diplomacy(&mut game, 0);
+    assert!(game.is_at_war(0, 1) && game.peace_offer_waits(0, 1));
 }
 
 /// The single-turn reversal ban cannot see a round trip that takes two
@@ -3625,9 +3689,7 @@ fn the_capital_wants_one_plaza_then_its_tier_buildings() {
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     assert!(BasicAi::plaza_absent(&g, 0), "no Plaza yet");
     assert_eq!(
         BasicAi::plaza_building_item(&g, 0, city),
@@ -3697,9 +3759,7 @@ fn plaza_serves_the_scientist_takes_the_hall_then_the_agency() {
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     let site = g.cities[&city]
         .owned_tiles
         .iter()
@@ -6943,13 +7003,24 @@ fn generic_pathing_does_not_reverse_its_last_step_in_the_same_turn() {
     let unit = game.spawn_test_unit("warrior", 0, start);
     let ai = BasicAi::new();
 
+    // The nearest tile is a dead end, and the road goes round it.
     assert!(ai.step_toward(&mut game, 0, unit, target));
-    assert_eq!(game.units[&unit].pos, trap);
-    assert!(
-        !ai.step_toward(&mut game, 0, unit, target),
-        "the unit should wait instead of spending its next point returning to its source"
-    );
-    assert_eq!(game.units[&unit].pos, trap);
+    let first = game.units[&unit].pos;
+    assert_ne!(first, trap);
+    ai.step_toward(&mut game, 0, unit, target);
+    assert!(![start, trap].contains(&game.units[&unit].pos));
+    // Where there is no road the unit still draws near, and it stays there rather than
+    // spend its next point on the way back.
+    for position in game.nbrs(target) {
+        game.map.tiles.get_mut(&position).unwrap().terrain = crate::name!("mountain");
+    }
+    game.remove_unit(unit);
+    let unit = game.spawn_test_unit("warrior", 0, start);
+    assert!(ai.step_toward(&mut game, 0, unit, target));
+    let near = game.units[&unit].pos;
+    assert_ne!(near, start);
+    ai.step_toward(&mut game, 0, unit, target);
+    assert_ne!(game.units[&unit].pos, start);
 }
 
 #[test]
@@ -11095,7 +11166,7 @@ fn one_queued_spaceport_reserves_the_empire_launch_site() {
         1,
         30,
         20,
-        crate::rng::fixture_seed("SPACEPORT", 324_013),
+        crate::rng::fixture_seed("SPACEPORT", 324_014),
         100,
         0,
         false,

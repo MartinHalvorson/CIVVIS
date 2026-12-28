@@ -50,6 +50,34 @@ fn a_revolt_turns_soldiers_out_and_leaves_the_rest_inside() {
     }
 }
 
+/// Of the buildings in a pillaged district, all 75 that kept their name at a conquest were
+/// pillaged, and all 3 that took the new owner's name for it stood whole.
+#[test]
+fn a_building_that_takes_a_new_name_comes_out_whole() {
+    let (mut game, city) = world();
+    game.players[0].civ = "Rome".into();
+    game.players[1].civ = "Arabia".into();
+    let campus = install_test_district(&mut game, city, "campus");
+    let held = game.cities.get_mut(&city).unwrap();
+    held.buildings = ["library", "monument", "university"]
+        .map(Name::new)
+        .to_vec();
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    game.pillage_every_building(city, crate::name!("campus"), campus);
+
+    game.transfer_city(city, 1, true);
+
+    let held = &game.cities[&city];
+    assert!(game.map.tiles[&campus].pillaged);
+    assert!(held.buildings.contains(&crate::name!("madrasa")));
+    let broken: Vec<&str> = held
+        .pillaged_buildings
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
+    assert_eq!(broken, ["library", "monument"]);
+}
+
 /// The log says "captured" of a conquest alone: a city that rebels is lost to
 /// the Free Cities, and a city-state is not taken "from" itself.
 #[test]
@@ -196,5 +224,50 @@ fn a_city_starts_afresh_with_each_owner() {
         assert_eq!(new.great_person_foreign_route_gold, 0.0);
         assert_eq!((new.keepsakes.housing, new.keepsakes.jeans), (0, 0));
         assert_eq!(new.owned_tiles.len(), before, "it keeps its land");
+    }
+}
+
+/// 24 of 24 logged cities whose owner had Steel stood at 400 as Free Cities, and 66 of
+/// 67 whose owner had not kept the Walls they had. Who takes one in goes by their own
+/// Steel.
+#[test]
+fn a_city_turned_free_keeps_the_urban_defenses_of_its_owner() {
+    for (steel, walls, free) in [
+        (true, false, 400),
+        (true, true, 400),
+        (false, true, 100),
+        (false, false, 0),
+    ] {
+        let (mut game, city) = world();
+        if walls {
+            let held = game.cities.get_mut(&city).unwrap();
+            held.buildings.push(crate::name!("walls"));
+        }
+        if steel {
+            game.players[0].techs.insert(crate::name!("steel"));
+        }
+        let full = game.city_max_wall_hp(&game.cities[&city]);
+        assert_eq!(full, free, "steel {steel}, walls {walls}");
+        game.cities.get_mut(&city).unwrap().wall_hp = (full - 30).max(0);
+
+        game.revolt_to_free_cities(city, 0);
+        let held = &game.cities[&city];
+        assert_eq!(
+            game.city_max_wall_hp(held),
+            free,
+            "steel {steel}, walls {walls}"
+        );
+        // Urban Defenses hand the damage on; bare Walls are as new.
+        assert_eq!(held.wall_hp, if steel { free - 30 } else { free });
+        assert_eq!(
+            game.city_allows_siege_support(city, "battering_ram"),
+            !steel
+        );
+
+        game.transfer_city(city, 1, false);
+        let built = if walls { 100 } else { 0 };
+        let held = &game.cities[&city];
+        assert_eq!(game.city_max_wall_hp(held), built, "player 1 has no Steel");
+        assert_eq!(held.wall_hp, built);
     }
 }

@@ -3,6 +3,21 @@
 These rules apply to every human and automated coding agent in this repository.
 Read [docs/VERSION_CONTROL.md](docs/VERSION_CONTROL.md) before changing files.
 
+## CIVVIS AI fix is live on Steam
+
+The owner [announced the mod on December 27, 2026](https://www.reddit.com/r/CivVI/comments/1yv085f/).
+Players are using it. Steam can update the mod between sessions of the
+same campaign. Check the
+[published version](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201)
+before comparing it with `main`. Keep experiments outside the subscription.
+
+For changes that affect the mod, follow the [Workshop checks](docs/CIV6_WORKSHOP.md#building-and-checking-the-item).
+Before publishing, check setup, difficulty bonuses and a computer turn in a
+new game, then load a save from the published build and play another turn.
+If the game crashes, hangs or refuses a save, hold the update and report
+the build and steps to reproduce. Coordinate any Steam update or
+[rollback](docs/CIV6_WORKSHOP.md#put-the-previous-version-back) with the release owner.
+
 ## The owner writes the root README
 
 Keep `README.md` in the owner's words. Change it only when the owner explicitly

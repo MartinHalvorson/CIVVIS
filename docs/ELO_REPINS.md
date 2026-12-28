@@ -4146,3 +4146,97 @@ corrected engine measures **16,753 decisions /
 `0x76e7_4a12_e748_9a70`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
 stronger play.
+
+## v159 (2026-12-26) — first meetings, boosts at once and Free City claims follow the shipped library
+
+Who has met whom, the moment a Eureka or Inspiration is paid, the quest to clear a camp and
+which civilization a Free City joins are read as the installed game's library reads them. A
+visitor listed them (#10766). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,753 decisions / `0x76e7_4a12_e748_9a70`**. The
+corrected engine measures **17,101 decisions /
+`0x0d9a_b433_9ec5_33c3`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v160 (2026-12-26) — a blow on a city is two rolls, and the World Congress breaks its ties as the library does
+
+The city and its walls each take their own roll of a blow. A civilization that says nothing
+in the World Congress votes A, and level options and targets go the library's way. Free
+Cities stand by each other, defend with their founder's best unit and teach little, and
+Kabul's experience joins the other bonuses. Visitors listed them (#10727, #10766). The rules
+are in `FIDELITY.md`.
+
+The engine before this change measures **17,101 decisions / `0x0d9a_b433_9ec5_33c3`**. The
+corrected engine measures **16,988 decisions /
+`0x38ba_ad2c_12a7_6a7e`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v161 (2026-12-26) — Free Cities raise their own armies
+
+A city that breaks away stands up units of its own every fifth turn, from what its last
+owner could train there, and they are gone when it joins anybody. The Free Cities inherit
+no technology. A city taken from them is not occupied. New cities take the land the game
+gives them, city-states defend with what they have, carbon is counted in whole points, and
+Historic Moments pay when the game pays them. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,988 decisions /
+`0x38ba_ad2c_12a7_6a7e`**. The corrected engine measures **16,856 decisions /
+`0x21f5_3fc5_0f7e_4547`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
+
+## v162 (2026-12-26) — a road is the one of fewest turns
+
+A planned road was the one of fewest tiles, and the common march took the neighbour nearest its
+goal in a straight line. Now both take the road that arrives in the fewest turns, priced as the
+walk will be charged for it. A unit whose next step costs more than it has left today waits on
+its road and keeps its errand; that used to read as "no way there", and it was sent elsewhere.
+Searches for the nearest of many places, dry roads and roads that avoid danger still count
+tiles. The numbers are in `FIDELITY.md`, "The road of fewest turns".
+
+The engine before this change measures **16,856 decisions /
+`0x21f5_3fc5_0f7e_4547`**. The corrected engine measures **16,128 decisions /
+`0x37bb_c9b0_030d_a9c8`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v163 (2026-12-27) — a deal pays from the turn after it is signed
+
+Gold by the turn starts with the next turn of the payer, and a deal is bounded by what the
+payer earns after costs and not by the treasury. A stockpile below its cap takes the whole of
+a delivery, and a damaged or occupied city stays off the table. The rules are in
+`FIDELITY.md`, "What a deal may hold".
+
+The engine before this change measures **16,128 decisions /
+`0x37bb_c9b0_030d_a9c8`**. The corrected engine measures **16,171 decisions /
+`0x85f0_ae91_eab0_a51b`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
+
+## v164 (2026-12-27) — the cap comes after the fuel, and a disaster kills civilians only
+
+A full stockpile stays full while its income covers what the units and the Power Plants burn.
+Floods, storms, eruptions, reactors and fires wound support units, spare those that retreat when
+captured, and take garrison and walls from an Encampment. City-states and Free Cities need no
+Power. A visitor listed them (#11321). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,171 decisions /
+`0x85f0_ae91_eab0_a51b`**. The corrected engine measures **16,322 decisions /
+`0xe430_7440_eb29_4129`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
+
+## v165 (2026-12-27) — sea wonders keep well off the Ice, and starting units arm no city
+
+A sea wonder keeps one hex from Ice for every 256 tiles of the map, 24 at most, and a wonder
+that is a lake stands beside no other lake, so some seeds draw another map. The units a player
+or a city-state starts with, and prisoners, no longer count for the Strength of its cities.
+The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,322 decisions /
+`0xe430_7440_eb29_4129`**. The corrected engine measures **17,869 decisions /
+`0x681a_ad8b_db4c_6418`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.

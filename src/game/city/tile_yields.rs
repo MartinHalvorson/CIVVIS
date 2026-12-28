@@ -69,6 +69,17 @@ impl BuildingTileYields {
         self.breathtaking_adjacent.add(other.breathtaking_adjacent);
         self.charming_adjacent.add(other.charming_adjacent);
     }
+
+    /// Without what it pays for Coast.
+    fn ashore(&self) -> Self {
+        Self {
+            coast_tile: Yields::default(),
+            unimproved_coast_production: 0.0,
+            coastal_resource_production: 0.0,
+            coast_resource_science: 0.0,
+            ..*self
+        }
+    }
 }
 
 /// What a Wonder adds to the tiles of the city it stands in.
@@ -114,6 +125,25 @@ impl WonderTileYields {
         self.rainforest.add(other.rainforest);
         self.tundra.add(other.tundra);
         self.mine_quarry_production += other.mine_quarry_production;
+    }
+
+    /// Without what it pays for Coast.
+    fn ashore(&self) -> Self {
+        Self {
+            coast: Yields::default(),
+            ..*self
+        }
+    }
+
+    /// What it pays for a tile of `terrain`, if it asks for land.
+    pub(super) fn for_land(&self, terrain: Name) -> Yields {
+        if terrain == crate::name!("desert") {
+            self.desert
+        } else if terrain == crate::name!("tundra") {
+            self.tundra
+        } else {
+            Yields::default()
+        }
     }
 }
 
@@ -203,9 +233,7 @@ impl PantheonTileYields {
         } else if improvement == names.plantation {
             yields.culture += self.plantation_culture;
         }
-        let class = resource
-            .and_then(|resource| tables.resource_class.get(resource.id() as usize).copied())
-            .unwrap_or(0);
+        let class = tables.class_of(resource);
         // Religious Idols: a Mine over a bonus or luxury resource.
         if improvement == names.mine && (class == 1 || class == 2) {
             yields.faith += self.resource_mine_faith;
@@ -236,7 +264,10 @@ fn read_row<T: Default>(
 }
 
 /// What the Governors established in a city add to its tiles.
+#[derive(Clone)]
 struct GovernorTileYields {
+    /// Magnus's, in Rise and Fall, for every strategic resource there is to see.
+    strategic_resource_production: f64,
     unimproved_feature_gold: f64,
     renewable_gold: f64,
     /// Liang's, for the Fishery and the City Park.
@@ -245,19 +276,20 @@ struct GovernorTileYields {
 }
 
 /// What a city adds to its tiles, whichever of them it works.
+#[derive(Clone)]
 pub(in crate::game) struct CityTileBonuses {
     neighbors: Arc<AdjYieldNeighborMask>,
     /// With what a card pays for improved strategic resources.
     pantheon: Option<PantheonTileYields>,
     /// Auckland's, on coast and lakes.
-    auckland_production: f64,
+    pub(super) auckland_production: f64,
     governor: Option<GovernorTileYields>,
-    buildings: Option<BuildingTileYields>,
-    wonders: Option<WonderTileYields>,
+    pub(super) buildings: Option<BuildingTileYields>,
+    pub(super) wonders: Option<WonderTileYields>,
     /// What Wonders anywhere in the empire add to its marshes and lakes.
     empire_marsh: Yields,
     empire_lake: Yields,
-    mother_russia: bool,
+    pub(super) mother_russia: bool,
     last_best_west: bool,
     great_mountains: bool,
     leader_land: Option<leader_land::LeaderLand>,
@@ -486,7 +518,7 @@ impl Game {
         if wanted.preserve && !neighbor.pillaged && self.is_a_preserve(neighbor, names) {
             let city = neighbor.owner_city.and_then(|city| self.cities.get(&city));
             let city = city.filter(|city| city.owner == pid);
-            if let Some(row) = city.and_then(|city| self.building_tile_yields(tables, city)) {
+            if let Some(row) = city.and_then(|city| self.building_tile_yields(tables, city, None)) {
                 beside.breathtaking.add(row.breathtaking_adjacent);
                 beside.charming.add(row.charming_adjacent);
             }
@@ -632,6 +664,14 @@ impl Game {
         beside: &Beside,
         yields: &mut Yields,
     ) {
+        let sunk;
+        let bonuses = match city.sunk_land_at(pos, tile) {
+            Some(land) => {
+                sunk = self.bonuses_for_sunk_land(tables, city, bonuses, land, yields);
+                &sunk
+            }
+            None => bonuses,
+        };
         let names = CityYieldNames::get();
         let feature = tables.feature_flag(tile.feature);
         let is_coast_or_lake = tables.terrain_flag(tile.terrain) & WYT_T_COAST_OR_LAKE != 0;
@@ -656,6 +696,12 @@ impl Game {
         }
         if is_coast_or_lake {
             yields.production += bonuses.auckland_production;
+        }
+        if let Some(governor) = &bonuses.governor {
+            if governor.strategic_resource_production != 0.0 && tables.class_of(tile.resource) == 3
+            {
+                yields.production += governor.strategic_resource_production;
+            }
         }
         if let Some(governor) = bonuses.governor.as_ref().filter(|_| !tile.pillaged) {
             if parks::is_unimproved(tile) && tile.feature.is_some() {
@@ -710,7 +756,7 @@ impl Game {
             }
         }
         if bonuses.mother_russia {
-            Self::add_mother_russia_plot(tile, yields);
+            Self::add_mother_russia_plot(tile.terrain, yields);
         }
         if let Some(improvement) = improvement {
             if bonuses.last_best_west {
@@ -814,19 +860,15 @@ impl Game {
         let governor = self.city_has_established_governor(pid, city.id).then(|| {
             let effect = |effect: Name| self.governor_effect(pid, city.id, effect);
             GovernorTileYields {
+                strategic_resource_production: effect(names.strategic_resource_production),
                 unimproved_feature_gold: effect(names.unimproved_feature_gold),
                 renewable_gold: effect(names.renewable_gold),
                 fishery: effect(names.fishery) > 0.0,
                 city_park: effect(names.city_park) > 0.0,
             }
         });
-        let buildings = self.building_tile_yields(tables, city);
-        let mut wonders: Option<WonderTileYields> = None;
-        for (wonder, _) in city.working_wonders() {
-            if let Some(row) = tables.wonder_tile_yields(*wonder) {
-                wonders.get_or_insert_default().add(row);
-            }
-        }
+        let buildings = self.building_tile_yields(tables, city, None);
+        let wonders = Self::wonder_tile_yields_of(tables, city, None);
         let empire = |effect: Name| self.empire_wonder_effect(pid, effect);
         CityTileBonuses {
             neighbors: self.adj_yield_neighbor_mask(tables),
@@ -852,10 +894,33 @@ impl Game {
         }
     }
 
-    fn building_tile_yields(
+    /// What the working Wonders of `city` add to its tiles, those named in `ashore`
+    /// without what they pay for Coast.
+    pub(super) fn wonder_tile_yields_of(
+        tables: &WorkedYieldTables,
+        city: &City,
+        ashore: Option<&BTreeSet<Name>>,
+    ) -> Option<WonderTileYields> {
+        let mut total: Option<WonderTileYields> = None;
+        for (wonder, _) in city.working_wonders() {
+            if let Some(row) = tables.wonder_tile_yields(*wonder) {
+                let total = total.get_or_insert_default();
+                if ashore.is_some_and(|ashore| ashore.contains(wonder)) {
+                    total.add(&row.ashore());
+                } else {
+                    total.add(row);
+                }
+            }
+        }
+        total
+    }
+
+    /// The same of its buildings.
+    pub(super) fn building_tile_yields(
         &self,
         tables: &WorkedYieldTables,
         city: &City,
+        ashore: Option<&BTreeSet<Name>>,
     ) -> Option<BuildingTileYields> {
         let mut total: Option<BuildingTileYields> = None;
         for building in &city.buildings {
@@ -865,7 +930,12 @@ impl Game {
             if !city.pillaged_buildings.contains(building)
                 && self.building_district_is_active(city, building)
             {
-                total.get_or_insert_default().add(row);
+                let total = total.get_or_insert_default();
+                if ashore.is_some_and(|ashore| ashore.contains(building)) {
+                    total.add(&row.ashore());
+                } else {
+                    total.add(row);
+                }
             }
         }
         total

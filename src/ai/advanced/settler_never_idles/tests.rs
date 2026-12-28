@@ -746,6 +746,7 @@ fn an_exhaustion_site_is_founded_on_arrival_where_the_fog_guess_would_refuse_it(
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
         ai.enable_settler_never_idles();
+        ai.disable_settler_turns_home_at_once();
         assert!(ai.frontier_loyalty, "the live seat carries the fog guess");
         ai.settler_targets.insert(settler, site);
         if relaxed {

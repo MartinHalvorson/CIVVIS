@@ -11,6 +11,8 @@ use super::*;
 use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
 
+pub(in crate::game) mod at_once;
+
 #[derive(Clone)]
 enum ParsedBoostTrigger {
     Counter(Box<str>),
@@ -82,6 +84,8 @@ const UF_LAND_MILITARY: u8 = 1 << 1;
 struct CachedBoostRules {
     techs: Vec<ParsedNodeBoost>,
     civics: Vec<ParsedNodeBoost>,
+    /// What finding a second continent boosts.
+    of_a_continent: Vec<Name>,
     by_trigger: crate::fast_map::FastMap<Box<str>, ParsedBoostTrigger>,
     unit_flags: Vec<u8>,
 }
@@ -258,9 +262,16 @@ fn build_cached_boost_rules(rules: &crate::rules::Rules) -> CachedBoostRules {
             unit_flags[u.id() as usize] = f;
         }
     }
+    let of_a_continent = techs
+        .iter()
+        .chain(&civics)
+        .filter(|entry| matches!(entry.trigger, ParsedBoostTrigger::DiscoverContinent))
+        .map(|entry| entry.node)
+        .collect();
     CachedBoostRules {
         techs,
         civics,
+        of_a_continent,
         by_trigger,
         unit_flags,
     }
@@ -530,7 +541,11 @@ impl Game {
     /// beakers in GetResearchProgress stay put (TechTree.lua:1114).
     pub(super) fn grant_eureka(&mut self, pid: usize, tech: Name) {
         if self.eurekas_pay_in_full(pid) {
-            return self.learn_from_eureka(pid, tech);
+            if !self.players[pid].techs.contains(&tech) {
+                self.learn_from_eureka(pid, tech);
+                self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
+            }
+            return;
         }
         // A Eureka pays no more than the technology still asks.
         let left = self.science_left(pid, tech);
@@ -546,6 +561,7 @@ impl Game {
             let worked = bank.get(&tech).copied().unwrap_or(0.0);
             bank.insert(tech, worked + credit);
         }
+        self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
     }
 
     /// Babylon's Enuma Anu Enlil: `EFFECT_ADJUST_TECHNOLOGY_BOOST` 100, "Eurekas
@@ -770,6 +786,7 @@ impl Game {
             let worked = bank.get(&node).copied().unwrap_or(0.0);
             bank.insert(node, worked + credit);
         }
+        self.quest_is_met(pid, "trigger_civic_boost", node.as_str());
     }
 
     /// Civ VI teams do not pool Science. Completing a technology instead
@@ -1280,22 +1297,42 @@ impl Game {
 
     /// Sailing asks for a city on the sea: of the first cities in the logged
     /// games that had water beside them, 117 of 117 by the sea brought the
-    /// Eureka and 2 of 49 by a lake did.
+    /// Eureka and 2 of 49 by a lake did. It has to be founded: a city that
+    /// comes from another player is left out (`58440` in the installed library).
     fn boost_has_coastal_city(&self, pid: usize) -> bool {
         self.cities.with_ids_for_owner(pid, |cids| {
-            (cids.iter())
-                .any(|cid| self.plot_borders(self.cities[cid].pos, |t| self.makes_a_coast(t)))
+            (cids.iter().map(|cid| &self.cities[cid]))
+                .filter(|city| city.original_owner == pid)
+                .any(|city| self.plot_borders(city.pos, |t| self.makes_a_coast(t)))
         })
     }
 
     /// "Meet 3 city-states": contact, by unit or by city, is the condition.
-    /// Seeing the city is only one way to make it.
+    /// Seeing the city is only one way to make it. One that has fallen since
+    /// was met all the same: 10 logged games had the Inspiration with three met
+    /// and two left, and none went without.
     fn boost_met_city_states_count(&self, pid: usize) -> i64 {
-        self.players[pid]
-            .met
+        let met = |minor: &&usize| {
+            (self.players.get(**minor))
+                .is_some_and(|state| state.is_city_state() && !state.is_free_city)
+        };
+        self.players[pid].met.iter().filter(met).count() as i64
+    }
+
+    /// Whether finding a second continent would still boost something: the only boost that
+    /// reads which tiles a player has seen.
+    fn seeks_a_continent(&self, pid: usize) -> bool {
+        let p = &self.players[pid];
+        let has = |node: &Name| {
+            p.techs.contains(node)
+                || p.boosted_techs.contains(node)
+                || p.civics.contains(node)
+                || p.boosted_civics.contains(node)
+        };
+        !cached_boost_rules(&self.rules)
+            .of_a_continent
             .iter()
-            .filter(|&&minor| self.is_living_city_state(minor))
-            .count() as i64
+            .all(has)
     }
 
     fn boost_discovered_continent(&self, pid: usize) -> bool {

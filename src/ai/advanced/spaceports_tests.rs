@@ -47,3 +47,100 @@ fn the_cap_leaves_a_spaceports_own_repair_alone() {
     ai.rebalance_science_spaceport_queues(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&head));
 }
+
+#[test]
+fn space_race_production_schedules_launch_before_rebalance_and_preserves_frozen_parity() {
+    let mut game = Game::new_full(1, 28, 18, 71_009, 250, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    game.current = 0;
+    game.players[0].techs.extend([
+        crate::name!("rocketry"),
+        crate::name!("satellites"),
+        crate::name!("nanotechnology"),
+    ]);
+    game.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    game.players[0]
+        .science_projects
+        .insert("launch_moon_landing".into());
+
+    let pillaged_pad_city = game.found_city_for(0, (4, 6), None);
+    let healthy_pad_city = game.found_city_for(0, (12, 6), None);
+    let third_pad_city = game.found_city_for(0, (20, 6), None);
+
+    let pillaged_pos =
+        crate::game::install_test_district(&mut game, pillaged_pad_city, "spaceport");
+    game.map.tiles.get_mut(&pillaged_pos).unwrap().pillaged = true;
+    crate::game::install_test_district(&mut game, healthy_pad_city, "spaceport");
+
+    let third_site = game.cities[&third_pad_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != game.cities[&third_pad_city].pos && game.map.tiles[p].district.is_none())
+        .unwrap();
+    let third_pad = Item::District {
+        district: crate::name!("spaceport"),
+        pos: third_site,
+    };
+    game.cities.get_mut(&third_pad_city).unwrap().queue = vec![third_pad.clone()];
+    game.board_written();
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: game.turn,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        ai.science_spaceport_target(&game, 0),
+        2,
+        "fixture: target is 2 before launch_mars_colony is queued"
+    );
+
+    // Both standing pads count, including the one awaiting repair.
+    assert!(ai.science_spaceport_retained_cities(&game, 0).is_empty());
+
+    // Planning seat schedules `launch_mars_colony` first (raising target to 3),
+    // so `third_pad_city` keeps its third Spaceport without excess-pad thrash.
+    let mut live = game.clone();
+    ai.space_race_production(&mut live, 0, &plan);
+    assert_eq!(
+        ai.science_spaceport_retained_cities(&live, 0),
+        BTreeSet::from([third_pad_city])
+    );
+    assert_eq!(
+        live.cities[&healthy_pad_city].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("launch_mars_colony")
+        })
+    );
+    assert_eq!(
+        live.cities[&third_pad_city].queue.first(),
+        Some(&third_pad),
+        "planning seat retains third Spaceport once Mars Colony is scheduled"
+    );
+
+    // Frozen rival chair preserves historical rebalance-before-schedule order.
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.space_race_production(&mut frozen_g, 0, &plan);
+    assert_ne!(
+        frozen_g.cities[&third_pad_city].queue.first(),
+        Some(&third_pad),
+        "frozen rival chair preserves pre-fix rebalance-first replacement"
+    );
+}

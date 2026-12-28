@@ -76,11 +76,26 @@ impl Game {
             + self.ground_strength(attacker, target)
             + self.vs_bonus(attacker, defender.owner);
         if self.is_embarked(attacker) && unamphibious {
-            att_base -= 10.0;
-        }
-        let attack = strength_in_a_blow(att_base, attacker.hp);
-        if let Some(afloat) = self.struck_afloat(defender) {
-            return Some((attack, afloat));
+            // All 230 recorded landings with an amphibious penalty had
+            // salt water beside the target, including eight from a lake.
+            // Inland, the turn 90 Pike and Shot Corps kept its +10 vs
+            // cavalry on top of the era's 50 and its +10 formation.
+            // Swap only the base so the usual attack modifiers still apply.
+            let inland_landing = self
+                .map
+                .get(attacker.pos)
+                .is_some_and(|tile| tile.terrain == crate::name!("lake"))
+                && self
+                    .map
+                    .get(target)
+                    .is_some_and(|tile| !self.rules.is_water(tile))
+                && !self.plot_borders(target, |tile| self.makes_a_coast(tile));
+            if inland_landing {
+                att_base += self.embarked_strength_of(attacker.owner)
+                    - self.rules.units[attacker.kind].strength.max(1.0);
+            } else {
+                att_base -= 10.0;
+            }
         }
         let mut def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(did, attacker, false)
@@ -91,7 +106,10 @@ impl Game {
         if self.crosses_river(attacker.pos, target) && !ignores_river {
             def_base += 5.0;
         }
-        Some((attack, strength_in_a_blow(def_base, defender.hp)))
+        Some((
+            strength_in_a_blow(att_base, attacker.hp),
+            strength_in_a_blow(def_base, defender.hp),
+        ))
     }
 
     /// The two strengths `do_ranged` resolves a shot with, `(shooter,
@@ -164,9 +182,6 @@ impl Game {
             + self.ground_strength(aircraft, target)
             + self.vs_bonus(aircraft, defender.owner);
         let attack = air_strike_strength(attack, took_off_with, aircraft.hp);
-        if let Some(afloat) = self.struck_afloat(defender) {
-            return (attack, afloat);
-        }
         let spec = &self.rules.units[defender.kind];
         let own = if spec.anti_air_strength > 0.0 {
             self.anti_air_defense(defender, target)
@@ -245,18 +260,16 @@ impl Game {
         owner: usize,
         from_the_center: bool,
     ) -> f64 {
-        self.struck_afloat(unit).unwrap_or_else(|| {
-            let base = self.unit_strength(unit, true)
-                + self.ranged_defense_bonus(unit, from_the_center)
-                + self.vs_bonus(unit, owner)
-                + self.matchup_bonus_against_player(unit.owner, owner)
-                + self.gdr_siege_bonus(unit)
-                + self.turkish_bombard_strength(unit)
-                + self.ability_facing_district(unit)
-                + self.shells_strength(unit)
-                - self.enemy_beside_penalty(unit);
-            strength_in_a_blow(base, unit.hp) + self.tile_defense_bonus(unit.pos)
-        })
+        let base = self.unit_strength(unit, true)
+            + self.ranged_defense_bonus(unit, from_the_center)
+            + self.vs_bonus(unit, owner)
+            + self.matchup_bonus_against_player(unit.owner, owner)
+            + self.gdr_siege_bonus(unit)
+            + self.turkish_bombard_strength(unit)
+            + self.ability_facing_district(unit)
+            + self.shells_strength(unit)
+            - self.enemy_beside_penalty(unit);
+        strength_in_a_blow(base, unit.hp) + self.tile_defense_bonus(unit.pos)
     }
 
     /// `SHELLS_BONUS_VS_DISTRICTS`. The other promotions with this effect are
@@ -743,8 +756,11 @@ impl Game {
         state.pillaged = true;
         self.set_defending_district_state(cid, state);
         self.map.tiles.get_mut(&target).unwrap().pillaged = true;
-        self.pillage_every_building(cid, state.kind);
-        self.enter_tile(uid, target);
+        self.pillage_every_building(cid, state.kind, target);
+        // As after any fight: a unit we are at peace with may hold the tile.
+        if self.can_stop(uid, target) {
+            self.enter_tile(uid, target);
+        }
     }
 
     pub(in crate::game) fn do_encampment_melee(
@@ -766,19 +782,10 @@ impl Game {
         self.leave_a_battle(target, pid, defender, false);
         let attacker = self.units[&uid].clone();
         let spec = self.rules.units[attacker.kind].clone();
-        let mut attack_base = self.melee_strength_against_district(&attacker, defender, target);
-        if embarked && self.promotion_effect(&attacker, crate::name!("amphibious")) == 0.0 {
-            attack_base -= 10.0;
-        }
-        let mut defense = self.defending_district_strength(cid, target);
-        if self.crosses_river(attacker.pos, target)
-            && !self.unit_ignores_river_combat_penalty(&attacker)
-        {
-            defense += 5.0;
-        }
-        let attack = strength_in_a_blow(attack_base, attacker.hp);
-        let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
+        let (attack, defense) =
+            self.encampment_melee_exchange_strengths(&attacker, cid, target, embarked);
         let received = damage(defense, attack, &self.rules.parameters, &mut self.rng);
+        let dealt = self.blow_on_an_encampment(attack, defense);
         let (ram, tower) = self.siege_support_effects(pid, cid, target, &spec.promotion_class);
         self.defending_district_take_damage(
             cid,
@@ -799,11 +806,11 @@ impl Game {
             return Ok(());
         }
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
-            self.award_initiated_combat_xp(uid, 10.0);
+            self.award_initiated_combat_xp(uid, defender, 10.0);
             self.tally_kill_with(pid, attacker.kind.as_str());
             self.pillage_encampment(uid, cid, target);
         } else {
-            self.award_initiated_combat_xp(uid, 3.0);
+            self.award_initiated_combat_xp(uid, defender, 3.0);
         }
         Ok(())
     }
@@ -812,7 +819,7 @@ impl Game {
     /// Shared by combat and AI equipment selection, including unique walls.
     pub(crate) fn city_allows_siege_support(&self, cid: u32, kind: &str) -> bool {
         let city = &self.cities[&cid];
-        if self.tree_effect(city.owner, "urban_defenses") > 0.0 {
+        if self.has_urban_defenses(city) {
             return false;
         }
         let immunity = match kind {
@@ -881,20 +888,8 @@ impl Game {
         self.leave_a_battle(target, participant.owner, defender, false);
         let attacker = self.units[&uid].clone();
         let spec = self.rules.units[attacker.kind].clone();
-        let attack_base = self.unit_ranged_attack_strength(&attacker)
-            + self.ground_strength(&attacker, target)
-            + self.vs_bonus(&attacker, defender)
-            + self.matchup_bonus_against_player(attacker.owner, defender)
-            + self.promotion_effect(&attacker, crate::name!("ranged_vs_district"))
-            + self.siege_trait_bonus(&attacker)
-            - self.ranged_district_penalty(&attacker);
-        let attack = strength_in_a_blow(attack_base, attacker.hp);
-        let dealt = damage(
-            attack,
-            self.defending_district_strength(cid, target),
-            &self.rules.parameters,
-            &mut self.rng,
-        );
+        let (attack, defense) = self.ranged_encampment_strengths(&attacker, cid, target);
+        let dealt = self.blow_on_an_encampment(attack, defense);
         let share = self.ranged_wall_share(&attacker);
         self.defending_district_take_damage(cid, target, dealt, share, false);
         self.consume_unit_attack(uid);
@@ -910,6 +905,20 @@ impl Game {
             self.award_shot_at_district_xp(uid, defender, target, 3.0);
         }
         Ok(())
+    }
+
+    /// Write what a blow left of `struck` into the picture its attacker's seat
+    /// has of this turn, before the attacker, which fell, takes its sight along.
+    /// With nobody else to see it the picture kept the health of before the
+    /// blow: a Warrior at 49 was drawn at 71. Only what a seat is shown reads it.
+    fn picture_the_struck(&mut self, pid: usize, struck: u32) {
+        if !self.players[pid].turn_units.contains_key(&struck) {
+            return;
+        }
+        if let Some(unit) = self.units.get(&struck).cloned() {
+            let memory = self.players.sight_mut(pid).memory();
+            memory.turn_units.insert(struck, unit);
+        }
     }
 
     pub(in crate::game) fn do_attack(
@@ -1011,7 +1020,11 @@ impl Game {
             self.record_war_unit_participation(&attacker, d.owner);
             self.record_war_unit_participation(&d, attacker.owner);
             let dmg_out = damage(att, ds, &self.rules.parameters, &mut self.rng);
-            let dmg_in = damage(ds, att, &self.rules.parameters, &mut self.rng);
+            let dmg_in = if self.strikes_back(&d) {
+                damage(ds, att, &self.rules.parameters, &mut self.rng)
+            } else {
+                0
+            };
             let (dmg_out, dmg_in) = settle_melee(dmg_out, d.hp, dmg_in, attacker.hp);
             self.apply_unit_damage(uid, did, dmg_out);
             self.apply_unit_damage(did, uid, dmg_in);
@@ -1048,11 +1061,11 @@ impl Game {
             if !d_dead {
                 self.award_unit_combat_xp(did, &attacker, false, false, attacker_dead);
             }
-            // A survivor a Winged Hussar did more damage to than it took is pushed
-            // off its tile.
-            // Cornered, it pays for the retreat it could not make. That can
-            // finish it, so the death is handled by the same path every other
-            // kill takes rather than a second copy of it here.
+            // A survivor a Winged Hussar did more damage to than it took is pushed off its
+            // tile, and the Hussar follows onto it. Cornered, it is struck once more as by
+            // a stronger Hussar, and what that does beyond the first blow is added. The
+            // Hussar then stays where it is, even if the unit falls (`374c4c`).
+            let mut cornered = false;
             if !d_dead
                 && !attacker_dead
                 && dmg_out > dmg_in
@@ -1062,16 +1075,22 @@ impl Game {
                     .copied()
                     .unwrap_or(0.0)
                     > 0.0
-                && !self.force_retreat(did, attacker.pos)
             {
-                self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
+                cornered = !self.force_retreat(did, attacker.pos);
+                if cornered {
+                    let att = att + FORCED_RETREAT_BLOCKED_STRENGTH;
+                    let again = damage(att, ds, &self.rules.parameters, &mut self.rng);
+                    self.apply_unit_damage(uid, did, again - dmg_out);
+                } else if self.can_stop(uid, target) {
+                    self.enter_tile(uid, target);
+                }
             }
+            let d_dead = self.units[&did].hp <= 0;
             let prisoner = (d_dead && !attacker_dead)
                 .then(|| self.takes_prisoner(&attacker, &d))
                 .flatten();
             if d_dead {
-                self.note_underdog_kill(pid, &attacker, &d);
-                self.note_great_person_assisted_kill(pid, &attacker);
+                self.note_kill_moment(pid, &attacker, &d);
                 self.record_kill(pid, Some(&attacker.kind), &d);
                 self.note_barbarian_kill(uid);
                 self.kill_rewards(&attacker, &d);
@@ -1083,8 +1102,8 @@ impl Game {
             }
             if attacker_dead {
                 if self.units.contains_key(&uid) {
-                    self.note_underdog_kill(downer, &d, &attacker);
                     self.record_kill(downer, Some(&d.kind), &attacker);
+                    self.picture_the_struck(pid, did);
                     self.remove_unit(uid);
                     self.on_unit_lost(pid);
                 }
@@ -1095,7 +1114,7 @@ impl Game {
                     let o = &self.units[id];
                     o.owner != pid && self.rules.units[o.kind].class == "military"
                 });
-                if !enemy_military_left {
+                if !enemy_military_left && !cornered {
                     let city_blocks = match city_id {
                         Some(cid) => self.cities.get(&cid).map(|c| c.hp > 0).unwrap_or(false),
                         None => false,
@@ -1118,8 +1137,8 @@ impl Game {
                 self.record_war_city_garrison_participation(cid, attacker.owner);
                 self.record_emergency_attack_on_city(pid, defender);
                 self.leave_a_battle(target, pid, defender, false);
-                let dmg_out = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
                 let dmg_in = damage(cs, att, &self.rules.parameters, &mut self.rng);
+                let dmg_out = blow_on_a_city(att, cs, &self.rules.parameters, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
                 // siege tower: only melee/anti-cavalry pour through the walls
                 let (ram, tower) =
@@ -1137,17 +1156,17 @@ impl Game {
                 }
                 if self.cities[&cid].hp <= 0 {
                     if self.players[pid].is_barbarian {
-                        self.award_initiated_combat_xp(uid, 3.0);
+                        self.award_initiated_combat_xp(uid, defender, 3.0);
                         self.cities.get_mut(&cid).unwrap().hp = 1;
                     } else {
-                        self.award_initiated_combat_xp(uid, 10.0);
+                        self.award_initiated_combat_xp(uid, defender, 10.0);
                         self.tally_kill_with(pid, attacker.kind.as_str());
                         self.capture_city(cid, pid);
                         self.apply_capture_formation_upgrade(pid, uid);
                         self.enter_tile(uid, target);
                     }
                 } else {
-                    self.award_initiated_combat_xp(uid, 3.0);
+                    self.award_initiated_combat_xp(uid, defender, 3.0);
                 }
             } else if self.players[pid].is_barbarian {
                 self.cities.get_mut(&cid).unwrap().hp = 1;
@@ -1164,30 +1183,28 @@ impl Game {
     }
 
     pub(in crate::game) fn enter_tile(&mut self, uid: u32, pos: Pos) {
-        let linked = self
-            .units
-            .get(&uid)
-            .and_then(|unit| unit.linked_to)
-            .filter(|_| self.is_linked_leader(uid));
+        let mut linked = if self.is_linked_leader(uid) {
+            self.formation_of(uid).split_off(1)
+        } else {
+            Vec::new()
+        };
         self.resolve_entered_units(uid, pos);
         // A civilian taken here fills the place of one that came along. The
         // winner goes in all the same: all 22 with a unit linked to them did in
         // 598 live games. The other stays behind, and the link ends.
-        if let Some(peer) = linked.filter(|peer| !self.can_stop(*peer, pos)) {
-            for unit in [uid, peer] {
-                self.units.get_mut(&unit).unwrap().linked_to = None;
+        for &peer in &linked {
+            if !self.can_stop(peer, pos) {
+                self.unlink(peer);
             }
         }
         self.relocate(uid, pos);
-        let linked = linked.filter(|peer| {
+        linked.retain(|peer| {
+            let owner = self.units.get(&uid).map(|unit| unit.owner);
             self.units
-                .get(&uid)
-                .is_some_and(|unit| unit.linked_to == Some(*peer))
-                && self.units.get(peer).is_some_and(|unit| {
-                    unit.linked_to == Some(uid) && unit.owner == self.units[&uid].owner
-                })
+                .get(peer)
+                .is_some_and(|unit| unit.linked_to == Some(uid) && Some(unit.owner) == owner)
         });
-        if let Some(peer) = linked {
+        for &peer in &linked {
             self.relocate(peer, pos);
             let peer_max = self.unit_max_moves(peer);
             self.units.get_mut(&peer).unwrap().moves_left =
@@ -1197,7 +1214,7 @@ impl Game {
         self.units.get_mut(&uid).unwrap().moves_left = self.units[&uid].moves_left.min(unit_max);
         if self.formation_enters_enemy_zoc(uid, pos) {
             self.stop_unit_by_zoc(uid);
-            if let Some(peer) = linked {
+            for peer in linked {
                 self.stop_unit_by_zoc(peer);
             }
         }
@@ -1339,8 +1356,7 @@ impl Game {
                 self.award_unit_combat_xp(did, &attacker, true, false, false);
             }
             if defender_dead {
-                self.note_underdog_kill(pid, &attacker, &defender);
-                self.note_great_person_assisted_kill(pid, &attacker);
+                self.note_kill_moment(pid, &attacker, &defender);
                 self.record_kill(pid, Some(&attacker.kind), &defender);
                 self.note_barbarian_kill(uid);
                 self.kill_rewards(&attacker, &defender);
@@ -1366,7 +1382,7 @@ impl Game {
             self.record_emergency_attack_on_city(pid, defender);
             self.leave_a_battle(target, pid, defender, false);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
-            let dmg = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
+            let dmg = blow_on_a_city(att, cs, &self.rules.parameters, &mut self.rng);
             let mult = self.ranged_wall_share(&self.units[&uid]);
             self.city_take_damage(pid, cid, dmg, mult, false);
             if starting_hp <= 0 {
@@ -1442,6 +1458,39 @@ impl Game {
         unit.owner == pid
             && self.ground_pillage_cost(unit).is_some()
             && self.pillageable_at(pid, unit.pos)
+    }
+
+    /// `UNITOPERATION_PILLAGE_ROUTE` (`bd3ad0`): any unit that pillages wrecks a road too,
+    /// for the same Movement: an enemy's or nobody's, and none that a district stands on.
+    pub(in crate::game) fn can_pillage_road(&self, pid: usize, unit: &Unit) -> bool {
+        let tile = &self.map.tiles[&unit.pos];
+        let spec = &self.rules.units[unit.kind];
+        let price = self.pillage_price(unit).min(self.unit_max_moves(unit.id));
+        unit.owner == pid
+            && spec.class == "military"
+            && spec.domain.as_deref() != Some("air")
+            && !self.is_embarked(unit)
+            && unit.moves_left > 0.0
+            && unit.moves_left + 1e-9 >= price
+            && tile.road > 0
+            && tile.district.is_none()
+            && self.city_at(unit.pos).is_none()
+            && (self.territory_owner_at(unit.pos))
+                .is_none_or(|owner| owner != pid && self.is_at_war(pid, owner))
+    }
+
+    /// It brings no loot, and the road is there to be repaired (`bd3c58`).
+    pub(in crate::game) fn do_pillage_road(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        let unit = self.own_unit(pid, uid)?;
+        if !self.can_pillage_road(pid, &unit) {
+            return Err("the unit cannot pillage a road here".into());
+        }
+        let price = self.pillage_price(&unit);
+        self.map.tiles.get_mut(&unit.pos).unwrap().pillage_road();
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.moves_left = (unit.moves_left - price).max(0.0);
+        unit.acted = true;
+        Ok(())
     }
 
     pub(in crate::game) fn do_pillage(&mut self, pid: usize, uid: u32) -> Result<(), String> {
@@ -1541,8 +1590,7 @@ impl Game {
             || unit.moves_left <= 0.0
             || unit.attacks_left <= 0
             || self.map.get(to).is_none()
-            || self.wdist(unit.pos, to) > spec.moves.floor() as i32
-            || !self.can_air_patrol_at(pid, to)
+            || !self.can_deploy_fighter(&unit, to)
         {
             return Err("aircraft cannot patrol".into());
         }
@@ -1646,7 +1694,10 @@ impl Game {
         target: Pos,
         thermonuclear: bool,
     ) -> Vec<WmdPlatform> {
-        let device_range = self.wmd_spec(thermonuclear).icbm_strike_range;
+        let spec = self.wmd_spec(thermonuclear);
+        let device_range = spec.icbm_strike_range;
+        // Nothing launches from inside its own blast (`be7d98`, `2c9f1c`).
+        let too_near = spec.blast_radius;
         let mut platforms = Vec::new();
         for owned in self
             .cities
@@ -1658,7 +1709,7 @@ impl Game {
                     tile.improvement.as_deref() == Some("missile_silo") && !tile.pillaged
                 });
                 let distance = self.wdist(*position, target);
-                if working_silo && distance <= device_range {
+                if working_silo && distance > too_near && distance <= device_range {
                     platforms.push(WmdPlatform {
                         kind: crate::name!("missile_silo"),
                         from: *position,
@@ -1670,7 +1721,7 @@ impl Game {
         }
         for (uid, from, reach) in self.wmd_carriers(pid, thermonuclear) {
             let distance = self.wdist(from, target);
-            if distance <= reach {
+            if distance > too_near && distance <= reach {
                 platforms.push(WmdPlatform {
                     kind: self.units[&uid].kind,
                     from,
@@ -1696,6 +1747,30 @@ impl Game {
         !self
             .wmd_platforms(pid, None, target, thermonuclear)
             .is_empty()
+    }
+
+    /// Whom a device of `pid`'s going off on `blast` would hit that `pid` is at peace with:
+    /// by their units, their cities or their empty land (`adc710`, asked of every tile).
+    fn peaceful_under_the_blast(&self, pid: usize, blast: &[Pos]) -> BTreeSet<usize> {
+        let peaceful = |owner: &usize| {
+            *owner != pid && !self.players[*owner].is_barbarian && !self.is_at_war(pid, *owner)
+        };
+        blast
+            .iter()
+            .flat_map(|pos| {
+                let units = self.unit_ids_at(*pos).iter();
+                units
+                    .map(|uid| self.units[uid].owner)
+                    .chain(self.territory_owner_at(*pos))
+            })
+            .filter(peaceful)
+            .collect()
+    }
+
+    /// Whether a device of `pid`'s going off on `blast` hits nobody it is at peace with.
+    /// The menu offers those strikes alone, so nobody starts a war by picking from a list.
+    pub(in crate::game) fn blast_spares_the_peaceful(&self, pid: usize, blast: &[Pos]) -> bool {
+        self.peaceful_under_the_blast(pid, blast).is_empty()
     }
 
     /// Launch a stockpiled device. Range, blast radius and fallout duration
@@ -1749,8 +1824,18 @@ impl Game {
             .ok_or_else(|| "target out of ICBM range".to_string())?;
         let platform = carrier.kind.to_string();
         let launched_from = carrier.from;
-        // Nuking a major you are at peace with is not a legal order.
+        // A strike on somebody at peace goes ahead where a surprise war could be declared,
+        // and its launch declares it: the game's confirmation of that war runs the strike
+        // and no declaration of its own (`Base/Assets/UI/WorldInput.lua:2143`,
+        // `DeclareWarPopup.lua:94`). Every one of them is asked about before anything is
+        // spent, so a refused strike leaves the world as it was.
         let blast: Vec<Pos> = self.wdisk(target, spec.blast_radius);
+        let peaceful = self.peaceful_under_the_blast(pid, &blast);
+        for owner in &peaceful {
+            self.may_open_a_surprise_war(pid, *owner).map_err(|why| {
+                format!("cannot nuke a civilization you are at peace with: {why}")
+            })?;
+        }
         let mut targeted_owners = BTreeSet::new();
         for position in &blast {
             let victims = self
@@ -1763,11 +1848,7 @@ impl Game {
                         .map(|c| self.cities[&c].owner),
                 );
             for owner in victims {
-                let victim = &self.players[owner];
-                if owner != pid && !victim.is_barbarian && !self.is_at_war(pid, owner) {
-                    return Err("cannot nuke a civilization you are at peace with".into());
-                }
-                if owner != pid && !victim.is_barbarian {
+                if owner != pid && !self.players[owner].is_barbarian {
                     targeted_owners.insert(owner);
                 }
             }
@@ -1778,8 +1859,20 @@ impl Game {
             .entry(device_key.to_string())
             .or_insert(0) -= 1;
         let launch_unit = carrier.unit.and_then(|uid| self.units.get(&uid).cloned());
+        // Before the flight: guns and fighters fire only at whom they are at war with.
+        // `apply` read whom the blow is struck at when there was no war, and found nobody.
+        let struck_in_peace = self.blow_at(pid, target).is_none();
+        for owner in &peaceful {
+            // An ally of the last one declared on may be in the war already.
+            if !self.is_at_war(pid, *owner) {
+                self.do_declare_war(pid, *owner)?;
+            }
+        }
+        let first_blow = self.blow_at(pid, target).filter(|_| struck_in_peace);
         if !self.device_gets_through(pid, carrier.unit, launched_from, target) {
             self.announce_lost_device(pid, target, thermonuclear, &targeted_owners);
+            self.weary_of_launch(pid, first_blow);
+            self.weary_of_being_struck(pid, first_blow);
             return Ok(());
         }
         bump(&mut self.players[pid], "wmd_strikes");
@@ -1879,6 +1972,8 @@ impl Game {
             let excess = self.chronicle.nuclear_strikes.len() - STRIKES_KEPT;
             self.chronicle.nuclear_strikes_mut().drain(..excess);
         }
+        self.weary_of_launch(pid, first_blow);
+        self.weary_of_being_struck(pid, first_blow);
         // After the strike is on record: it may be what ends the world.
         self.lost_among(stood);
         Ok(())
@@ -2094,6 +2189,71 @@ impl Game {
         Some((self.shot_strength(shooter, attack), self.city_strength(cid)))
     }
 
+    /// [`Self::ranged_city_strengths`] for a shot at the Encampment, or another
+    /// district with a garrison, that stands at `target`.
+    pub(in crate::game) fn ranged_encampment_strengths(
+        &self,
+        shooter: &Unit,
+        cid: u32,
+        target: Pos,
+    ) -> (f64, f64) {
+        let defender = self.cities[&cid].owner;
+        let attack = self.unit_ranged_attack_strength(shooter)
+            + self.ground_strength(shooter, target)
+            + self.vs_bonus(shooter, defender)
+            + self.matchup_bonus_against_player(shooter.owner, defender)
+            + self.promotion_effect(shooter, crate::name!("ranged_vs_district"))
+            + self.siege_trait_bonus(shooter)
+            - self.ranged_district_penalty(shooter);
+        (
+            strength_in_a_blow(attack, shooter.hp),
+            self.defending_district_strength(cid, target),
+        )
+    }
+
+    /// [`Self::city_melee_exchange_strengths`] for a district with a garrison.
+    pub(in crate::game) fn encampment_melee_exchange_strengths(
+        &self,
+        attacker: &Unit,
+        cid: u32,
+        target: Pos,
+        embarked: bool,
+    ) -> (f64, f64) {
+        let defender = self.cities[&cid].owner;
+        let mut attack = self.melee_strength_against_district(attacker, defender, target);
+        if embarked && self.promotion_effect(attacker, crate::name!("amphibious")) == 0.0 {
+            attack -= 10.0;
+        }
+        let mut defense = self.defending_district_strength(cid, target);
+        if self.crosses_river(attacker.pos, target)
+            && !self.unit_ignores_river_combat_penalty(attacker)
+        {
+            defense += 5.0;
+        }
+        (strength_in_a_blow(attack, attacker.hp), defense)
+    }
+
+    /// [`Self::city_unit_strike_strengths`] for a district that strikes by its
+    /// own walls and not by the city's.
+    pub(in crate::game) fn district_unit_strike_strengths(
+        &self,
+        cid: u32,
+        district: &DefendingDistrict,
+        defender: &Unit,
+    ) -> (f64, f64) {
+        let city = &self.cities[&cid];
+        let defense = self.strength_under_city_fire(defender, city.owner, false);
+        let emergency_bonus = self.players[city.owner]
+            .counters
+            .get(&format!("emergency_city_strike_vs:{}", defender.owner))
+            .copied()
+            .unwrap_or(0) as f64;
+        let walls = self.city_max_wall_hp(city);
+        let attack = self.strike_from_behind_walls(cid, district.pos, district.wall_hp, walls)
+            + emergency_bonus;
+        (attack, defense)
+    }
+
     /// City melee strengths shared by the resolver and capture estimates.
     /// Embarked units attack with their land strength and a landing penalty;
     /// their embarked defensive strength is not an attack strength.
@@ -2117,10 +2277,13 @@ impl Game {
 }
 
 #[cfg(test)]
+mod lake_landing_tests;
+
+#[cfg(test)]
 mod closed_border_and_stack_combat_tests {
     use super::*;
 
-    fn flat_combat_game(players: usize) -> Game {
+    pub(super) fn flat_combat_game(players: usize) -> Game {
         let mut game = Game::new_full(players, 24, 18, 19, 250, 0, true);
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);

@@ -755,8 +755,8 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
 
     let mut ordinary_source = game.clone();
     ordinary_source.players[0].governor_roster.clear();
-    game.process_pressure(1);
-    ordinary_source.process_pressure(1);
+    game.process_pressure(0);
+    ordinary_source.process_pressure(0);
     assert_eq!(
         game.cities[&rival].pressure["Our Faith"]
             - ordinary_source.cities[&rival].pressure["Our Faith"],
@@ -768,7 +768,7 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
         .get("Other Faith")
         .copied()
         .unwrap_or(0.0);
-    game.process_pressure(0);
+    game.process_pressure(1);
     assert_eq!(
         game.cities[&city]
             .pressure
@@ -983,6 +983,22 @@ fn unused_great_person_points_are_paid_out_as_faith() {
     game.process_great_people(0);
     assert_eq!(game.players[0].faith, faith_before + scientist);
     assert_eq!(game.players[0].gpp["scientist"], 2.0 * scientist);
+
+    // What a finished project brought is banked at once and paid out as Faith with
+    // the next turn's: on that turn in 160 logged finishes, and in none was it lost.
+    let project = Item::Project {
+        project: crate::name!("campus_research_grants"),
+    };
+    let paid = game.project_completion_gpp_awards(0, "campus_research_grants")["scientist"];
+    let (faith_before, banked) = (game.players[0].faith, game.players[0].gpp["scientist"]);
+    assert!(game.complete_item(0, city, &project));
+    assert_eq!(game.players[0].faith, faith_before);
+    assert_eq!(game.players[0].gpp["scientist"], banked + paid);
+    assert_eq!(game.unused_great_person_faith(0), scientist + paid);
+    game.process_great_people(0);
+    assert_eq!(game.players[0].faith, faith_before + scientist + paid);
+    assert_eq!(game.players[0].gpp["scientist"], banked + paid + scientist);
+    assert_eq!(game.unused_great_person_faith(0), scientist);
 
     // An empire that holds a religion cannot earn another Prophet: the
     // Holy Site's points become Faith too, whatever the host still offers.

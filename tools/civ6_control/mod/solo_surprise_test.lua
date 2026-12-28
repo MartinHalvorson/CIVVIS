@@ -12,6 +12,7 @@ local log, say = {}, print
 print = function(line)
 	if line:find("solo_declaration", 1, true) then log[#log + 1] = line end
 end
+CivvisSolo = { counted = function(turn) return turn end } -- an ordinary start (CivvisSoloSeat.lua)
 assert(loadfile(here .. "/CivvisControlAgent.lua"))()
 local function board(pid, turn)
 	CivvisK.surpriseWars(pid, turn, {

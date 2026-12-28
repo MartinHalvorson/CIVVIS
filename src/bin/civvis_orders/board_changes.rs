@@ -31,15 +31,23 @@ pub(super) fn own_city_at(
     state.cities.iter().find(|c| (c.x, c.y) == pos)
 }
 
+/// Unit numbers are local to the owner. The host omits the owner on
+/// nested rows. Only the separate hostile list carries it on each unit.
+pub(super) fn foreign_units_by_owner(
+    state: &civvis::mirror::StateSnapshot,
+) -> impl Iterator<Item = (i64, &civvis::mirror::StateUnit)> {
+    let rivals = state.rivals.iter().map(|r| (r.player, &r.units));
+    let minors = state.minors.iter().map(|m| (m.player, &m.units));
+    rivals
+        .chain(minors)
+        .flat_map(|(player, army)| army.iter().map(move |unit| (player as i64, unit)))
+        .chain(state.hostiles.iter().map(|unit| (unit.player, unit)))
+}
+
 pub(super) fn foreign_units(
     state: &civvis::mirror::StateSnapshot,
 ) -> impl Iterator<Item = &civvis::mirror::StateUnit> {
-    state
-        .rivals
-        .iter()
-        .flat_map(|r| r.units.iter())
-        .chain(state.minors.iter().flat_map(|m| m.units.iter()))
-        .chain(state.hostiles.iter())
+    foreign_units_by_owner(state).map(|(_, unit)| unit)
 }
 
 pub(super) fn foreign_city_at(
@@ -225,15 +233,13 @@ pub(super) fn target_harmed(
     after: &civvis::mirror::StateSnapshot,
     pos: (i32, i32),
 ) -> bool {
-    let stood: Vec<&civvis::mirror::StateUnit> = foreign_units(before)
-        .filter(|u| (u.x, u.y) == pos)
-        .collect();
-    let unit_harmed = stood.iter().any(|was| {
-        match foreign_units(after).find(|now| now.id == was.id && now.player == was.player) {
-            None => true,
-            Some(now) => now.hp < was.hp,
-        }
-    });
+    let unit_harmed = foreign_units_by_owner(before)
+        .filter(|(_, unit)| (unit.x, unit.y) == pos)
+        .any(|(owner, unit)| {
+            foreign_units_by_owner(after)
+                .find(|(player, now)| *player == owner && now.id == unit.id)
+                .is_none_or(|(_, now)| now.hp < unit.hp)
+        });
     if unit_harmed {
         return true;
     }
@@ -367,8 +373,8 @@ pub(super) fn retreating_civilian_displaced(
     later_states: &[civvis::mirror::StateSnapshot],
     after: &civvis::mirror::StateSnapshot,
 ) -> bool {
-    let retreating: Vec<&civvis::mirror::StateUnit> = foreign_units(before)
-        .filter(|u| (u.x, u.y) == want && retreats_when_captured(u))
+    let retreating: Vec<_> = foreign_units_by_owner(before)
+        .filter(|(_, u)| (u.x, u.y) == want && retreats_when_captured(u))
         .collect();
     if retreating.is_empty() {
         return false;
@@ -383,10 +389,10 @@ pub(super) fn retreating_civilian_displaced(
                 && host_move_postconditions::same_seat(&state.seat, &before.seat)
         })
         .any(|state| {
-            retreating.iter().any(|was| {
-                foreign_units(state)
-                    .find(|now| now.id == was.id && now.player == was.player)
-                    .is_none_or(|now| (now.x, now.y) != want)
+            retreating.iter().any(|(owner, was)| {
+                foreign_units_by_owner(state)
+                    .find(|(player, now)| player == owner && now.id == was.id)
+                    .is_none_or(|(_, now)| (now.x, now.y) != want)
             })
         })
 }
@@ -441,3 +447,7 @@ pub(super) fn finished_project(
         Verdict::Unverifiable
     })
 }
+
+#[cfg(test)]
+#[path = "board_changes/owners_tests.rs"]
+mod owners_tests;

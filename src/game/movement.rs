@@ -2514,9 +2514,20 @@ impl Game {
             MovesCap::Peer(linked.id)
         } else if !is_military || shares {
             MovesCap::Own
+        } else if self.further_passengers(unit).next().is_some() {
+            MovesCap::Slowest
         } else {
             MovesCap::Min(linked.id)
         }
+    }
+
+    /// The Movement of the slowest passenger of `leader` at `pos`.
+    fn slowest_passenger_at(&self, leader: &Unit, pos: Pos) -> f64 {
+        let first = leader.linked_to.into_iter();
+        first
+            .chain(self.further_passengers(leader).map(|unit| unit.id))
+            .map(|peer| self.unit_base_max_moves_at(peer, pos))
+            .fold(f64::INFINITY, f64::min)
     }
 
     #[cfg(test)]
@@ -2535,6 +2546,9 @@ impl Game {
             MovesCap::Min(peer) => self
                 .unit_base_max_moves_at(uid, pos)
                 .min(self.unit_base_max_moves_at(peer, pos)),
+            MovesCap::Slowest => self
+                .unit_base_max_moves_at(uid, pos)
+                .min(self.slowest_passenger_at(&self.units[&uid], pos)),
         }
     }
 
@@ -2631,6 +2645,9 @@ impl Game {
             MovesCap::Min(peer) => self
                 .unit_base_max_moves_for(unit, pos)
                 .min(self.unit_base_max_moves_at(peer, pos)),
+            MovesCap::Slowest => self
+                .unit_base_max_moves_for(unit, pos)
+                .min(self.slowest_passenger_at(unit, pos)),
         }
     }
 
@@ -2669,6 +2686,9 @@ impl Game {
             MovesCap::Min(peer) => self
                 .unit_base_max_moves_for(unit, unit.pos)
                 .min(self.unit_base_max_moves_at(peer, unit.pos)),
+            MovesCap::Slowest => self
+                .unit_base_max_moves_for(unit, unit.pos)
+                .min(self.slowest_passenger_at(unit, unit.pos)),
         }
     }
 
@@ -2710,6 +2730,9 @@ impl Game {
             MovesCap::Min(peer) => self
                 .unit_base_max_moves_for(unit, unit.pos)
                 .min(self.unit_base_max_moves_at(peer, unit.pos)),
+            MovesCap::Slowest => self
+                .unit_base_max_moves_for(unit, unit.pos)
+                .min(self.slowest_passenger_at(unit, unit.pos)),
         }
     }
 
@@ -2749,16 +2772,9 @@ impl Game {
 
         let mut probe = self.clone();
         // A linked support unit shares its leader's tile and movement test.
-        // Rebase both halves so a state frame from before the formation moved
+        // Rebase all of them so a state frame from before the formation moved
         // does not manufacture a false formation mismatch.
-        let mut movers = vec![uid];
-        if let Some(peer) = probe.units[&uid]
-            .linked_to
-            .filter(|peer| probe.units.contains_key(peer))
-        {
-            movers.push(peer);
-        }
-        for mover in movers {
+        for mover in probe.formation_of(uid) {
             probe.relocate(mover, from);
             let attacks = probe.unit_max_attacks(mover);
             let unit = probe.units.get_mut(&mover).expect("checked above");
@@ -2796,6 +2812,9 @@ impl Game {
         }
         let u = &self.units[&uid];
         if u.bonus_moves < 0.0 || tables.unit_moves(u.kind) <= 0.0 {
+            return false;
+        }
+        if self.further_passengers(u).next().is_some() {
             return false;
         }
         if let Some(peer_id) = u.linked_to {
@@ -2910,8 +2929,8 @@ impl Game {
             }
         };
         let cost = pays(u, from_index, from_tile)?;
-        if let Some(peer) = u.linked_to {
-            let peer_unit = &self.units[&peer];
+        let first = u.linked_to.map(|peer| &self.units[&peer]);
+        for peer_unit in first.into_iter().chain(self.further_passengers(u)) {
             let peer_pos = peer_unit.pos;
             if self.wdist_capped(peer_pos, pos, 1) != 1
                 && !self.tunnels_join(peer_unit, peer_pos, pos)
@@ -4250,18 +4269,18 @@ impl Game {
     /// Whether `uid` may stay where it stands though the ground changed hands.
     pub(super) fn may_stay_put(&self, uid: u32) -> bool {
         let unit = &self.units[&uid];
-        let moving: BTreeSet<u32> = std::iter::once(uid).chain(unit.linked_to).collect();
+        let moving: BTreeSet<u32> = self.formation_of(uid).into_iter().collect();
         self.fits_when_displaced(uid, unit.pos, &moving)
     }
 
-    /// The nearest plot that suits `uid` and the unit linked to it.
+    /// The nearest plot that suits `uid` and the units linked to it.
     pub(super) fn nearest_displacement(
         &self,
         uid: u32,
         suits: impl Fn(u32, Pos, &BTreeSet<u32>) -> bool,
     ) -> Option<Pos> {
         let unit = self.units.get(&uid)?;
-        let moving: BTreeSet<u32> = std::iter::once(uid).chain(unit.linked_to).collect();
+        let moving: BTreeSet<u32> = self.formation_of(uid).into_iter().collect();
         let mut nearest: Option<(i32, Pos)> = None;
         for position in self.map.tiles.keys().copied() {
             let here = (self.wdist(unit.pos, position), position);
@@ -4303,13 +4322,13 @@ impl Game {
         }
     }
 
-    /// `can_stop` for a unit and the one linked to it.
+    /// `can_stop` for a unit and those linked to it.
     pub(super) fn pair_can_stop(&self, uid: u32, pos: Pos) -> bool {
-        let peer = self.units.get(&uid).and_then(|unit| unit.linked_to);
-        self.can_stop(uid, pos) && peer.is_none_or(|peer| self.can_stop(peer, pos))
+        self.can_stop(uid, pos)
+            && (self.formation_of(uid).iter()).all(|peer| *peer == uid || self.can_stop(*peer, pos))
     }
 
-    /// `uid` and all that goes where it goes from its tile: the unit linked to
+    /// `uid` and all that goes where it goes from its tile: the units linked to
     /// it, and a carrier's aircraft.
     pub(super) fn company_of(&self, uid: u32) -> Vec<u32> {
         let unit = &self.units[&uid];
@@ -4320,7 +4339,8 @@ impl Game {
             let aboard = carrier
                 && other.owner == unit.owner
                 && self.rules.units[other.kind].domain.as_deref() == Some("air");
-            *id != uid && (unit.linked_to == Some(*id) || aboard)
+            let linked = unit.linked_to == Some(*id) || other.linked_to == Some(uid);
+            *id != uid && (linked || aboard)
         });
         std::iter::once(uid).chain(along).collect()
     }

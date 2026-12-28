@@ -5,6 +5,7 @@
 
 use super::AdvancedAi;
 use crate::game::Game;
+use crate::rules::space_race::reached_mars;
 
 /// `elimination-yields-to-a-launch`: the engine culture clock, in standard
 /// turns (20 live turns at the seat's Online speed), at which an at-war
@@ -43,7 +44,7 @@ impl AdvancedAi {
                 && rival.alive
                 && rival.is_major()
                 && g.is_at_war(pid, rival.id)
-                && (rival.science_projects.contains("launch_mars_colony")
+                && (reached_mars(&rival.science_projects)
                     || rival.science_projects.contains("exoplanet_expedition")
                     || g.culture_turns_to_victory(rival.id).is_some_and(|turns| {
                         (0.0..=clock).contains(&turns)

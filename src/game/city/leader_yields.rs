@@ -1,7 +1,7 @@
 //! What a leader's own trait pays a city: the rows of the shipped database
 //! that adjust a city's yields and belong to one leader or civilization.
 //!
-//! Two hooks in `Game::city_yields_for_training_with_cs`: `add_leader_yields`
+//! Two hooks in `Game::city_yields_for_order_with_cs`: `add_leader_yields`
 //! before the percentages, `add_leader_yield_pct` in their one additive sum.
 //! Ethiopia's Science and Culture come after both, because the host reads the
 //! city's finished Faith (`faith_to_science_and_culture`). A civilization with
@@ -317,8 +317,8 @@ impl Game {
             for &(district, ref positions) in &city.districts.0 {
                 for &at in positions {
                     if self.district_is_active(city, district, at) {
-                        let paid = self.district_yields_for_city(city, district, at, None);
-                        sites.push((id, at, paid.culture));
+                        let beside = self.district_adjacency_for_city(city, district, at);
+                        sites.push((id, at, beside.culture.trunc()));
                     }
                 }
             }

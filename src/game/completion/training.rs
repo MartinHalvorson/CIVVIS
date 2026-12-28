@@ -21,7 +21,7 @@ impl Game {
         };
         let district = family
             .and_then(|family| self.city_active_district_family_position(city, family))
-            .filter(|pos| !self.fallout_at(*pos));
+            .filter(|pos| !self.fallout_at(*pos) && !self.enemy_holds(city.owner, *pos));
         let center = if self.fallout_at(city.pos) {
             kind == crate::name!("builder")
         } else {
@@ -96,6 +96,18 @@ impl Game {
             .copied()
             .chain(beside)
             .find(|pos| self.may_start_at(kind, owner, *pos))
+    }
+
+    /// The tile nearest to `from` that has room for a new `kind`.
+    pub(in crate::game) fn nearest_start(
+        &self,
+        kind: Name,
+        owner: usize,
+        from: Pos,
+    ) -> Option<Pos> {
+        let open = |pos: &Pos| self.may_start_at(kind, owner, *pos);
+        let tiles = self.map.tiles.keys().copied().filter(open);
+        tiles.min_by_key(|pos| (self.wdist(from, *pos), *pos))
     }
 
     /// Put a new `kind` in the first of `places` that has room, or else beside them.

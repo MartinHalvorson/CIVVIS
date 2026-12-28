@@ -624,7 +624,7 @@ fn district_placement(spec: &DistrictSpec) -> Option<&'static str> {
         "vietnam_feature" => "on Woods, Rainforest or Marsh",
         "aqueduct" => "beside the City Center, and beside a river, a Lake, an Oasis or a Mountain",
         "dam" => "on Floodplains where the river runs along two or more sides of the tile",
-        "canal" => "on flat land where it can join two waters, or a water and a City Center",
+        "canal" => "on flat land where it can join two waters, or a water and a City Center, never beside another Canal",
         _ if spec.buildable => "on land",
         _ => return None,
     })
@@ -720,6 +720,13 @@ pub(super) fn district_facts(rules: &Rules, id: &str, spec: &DistrictSpec) -> Fa
         say(
             "Effect",
             "The city can build the space projects that win a Science Victory".to_string(),
+        );
+    }
+    if id == "lavra" {
+        say(
+            "Effect",
+            "A religious unit of the city's religion defends better on or beside it, by its Faith and that of its buildings"
+                .to_string(),
         );
     }
     for line in lines(rules, DISTRICTS, id, &spec.effects) {
@@ -1127,6 +1134,7 @@ mod tests {
         // Its specialists are those of the district it replaces.
         assert_eq!(facts("seowon", "Each specialist"), ["+2 Science"]);
         assert_eq!(facts("dam", "How many"), ["One on each river"]);
+        assert!(facts("lavra", "Effect")[0].starts_with("A religious unit"));
         assert_eq!(
             facts("mine", "Helps"),
             ["+1 Production for an Industrial Zone beside 2 Mines"]
