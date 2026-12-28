@@ -654,6 +654,124 @@ do
 	reset()
 end
 
+-- The Dec 25 and Dec 28 campaign replays plan a Corps with a unit
+-- which still has to move next to its partner. The game applies the two
+-- commands asynchronously. Use the recorded positions and both controllers.
+do
+	local cfg
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then cfg = value; break end
+	end
+	local keys, saved = {"SoloSeat", "SoloNamed", "SoloEmbedded", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}, {}
+	for _, key in ipairs(keys) do saved[key] = rawget(cfg, key) end
+	local oldSolo, oldEnd = rawget(_G, "CivvisSolo"), UI.HasSentTurnComplete
+	local oldApp, oldTurn = rawget(_G, "ExposedMembers"), Game.GetCurrentGameTurn
+	local oldCommand, params, distance = UnitManager.CanStartCommand, UnitCommandTypes, Map.GetPlotDistance
+	local actor, partner, other = 4521986, 3145740, 1966083
+	local mode, asks
+	UnitCommandTypes = { PARAM_UNIT_PLAYER = "player", PARAM_UNIT_ID = "unit" }
+	CivvisSolo = { seat = PID, channel = { emit = function(_, _, line) LOG[#LOG + 1] = line end },
+		person = function() return mode == "human" and PID or 2 end,
+		open = function() return mode ~= "handoff" end }
+	ExposedMembers = { CivvisSoloApp = true }
+	UI.HasSentTurnComplete = function() return mode == "ended" end
+	Game.GetCurrentGameTurn = function() return mode == "later" and 8 or 7 end
+	Map.GetPlotDistance = function(x, y, a, b)
+		local dx, dy = x - math.floor(y/2) - a + math.floor(b/2), y - b
+		return math.max(math.abs(dx), math.abs(dy), math.abs(dx + dy))
+	end
+	UnitManager.CanStartCommand = function(unit, hash, args)
+		if hash ~= "UNITCOMMAND_FORM_CORPS" and hash ~= "UNITCOMMAND_FORM_ARMY" then return oldCommand(unit, hash) end
+		asks = asks + 1
+		local target = host.units[args.unit]
+		return mode ~= "denied" and args.player == PID and args.unit == partner and unit:GetID() == actor
+			and Map.GetPlotDistance(unit:GetX(), unit:GetY(), target.x, target.y) == 1
+	end
+	local positions = {
+		{ "UNIT_SKIRMISHER", 51,13, 53,12, 52,12 },
+		{ "UNIT_IRONCLAD", 21,23, 22,25, 22,24 },
+		{ "UNIT_FIELD_CANNON", 23,6, 24,7, 23,7 },
+		{ "UNIT_CUIRASSIER", 21,4, 22,5, 21,5 },
+		{ "UNIT_CUIRASSIER", 22,5, 21,4, 21,5 },
+		{ "UNIT_CUIRASSIER", 17,13, 19,14, 18,13 },
+	}
+	local function start(case, p, verb)
+		reset()
+		mode, asks, LOG = case, 0, {}
+		local kind, x, y, px, py, tx, ty = (table.unpack or unpack)(p or positions[1])
+		rawset(cfg, "SoloSeat", case ~= "ordinary")
+		rawset(cfg, "SoloEmbedded", case ~= "app" and case ~= "legacy")
+		rawset(cfg, "SoloNamed", case == "app")
+		rawset(cfg, "CivvisDecides", true)
+		rawset(cfg, "Hotseat", true)
+		rawset(cfg, "OrderQueueGraceTicks", 4)
+		host.units[actor] = { id = actor, kind = kind, x = x, y = y, moves = 4 }
+		host.units[partner] = { id = partner, kind = kind, x = px, y = py, moves = 3 }
+		host.units[other] = { id = other, kind = "UNIT_WARRIOR", x = 11, y = 9, moves = 2 }
+		if case == "refused" then host.refuse[partner] = { UNITOPERATION_MOVE_TO = true } end
+		if case == "wrong kind" then host.units[partner].kind = "UNIT_SCOUT" end
+		if case == "far" then tx = tx + 3 end
+		if case == "present" then host.units[partner].x, host.units[partner].y = tx, ty end
+		local orders = { row(actor, verb or "FORM_CORPS", case == "foreign" and 1 or PID, partner),
+			row(other, "MOVE_TO", 11, 10) }
+		if case ~= "present" and case ~= "no walk" then table.insert(orders, 1, row(partner, "MOVE_TO", tx, ty)) end
+		if case == "tail" then table.insert(orders, row(actor, "MOVE_TO", 50, 13)) end
+		applyOrders(player, PID, 7, orders)
+		host.arrive(other)
+	end
+	local function tick() queue.drain(player, PID, 7) end
+	for i, p in ipairs(positions) do
+		for _, controller in ipairs({"embedded", "app"}) do
+			start(controller, p)
+			local label = p[1] .. " " .. i .. " " .. controller
+			check(label .. " holds the merge", asks, 0)
+			check(label .. " waits for the correct unit", field(lastEvent("queue_merge_wait"), "partner"), partner)
+			check(label .. " unrelated movement", ops(other), "UNITOPERATION_MOVE_TO")
+			tick()
+			check(label .. " still walking", asks, 0)
+			host.arrive(partner); tick(); tick()
+			check(label .. " one check", asks, 1)
+			check(label .. " forms once", #host.commands, 1)
+			check(label .. " Corps", host.commands[1] and host.commands[1].command, "UNITCOMMAND_FORM_CORPS")
+			check(label .. " drains", queue.pendingCount(), 0)
+		end
+	end
+	start("embedded", nil, "FORM_ARMY")
+	host.arrive(partner); tick()
+	check("army after landing", host.commands[1] and host.commands[1].command, "UNITCOMMAND_FORM_ARMY")
+	start("present")
+	check("adjacent twins combine immediately", #host.commands, 1)
+	start("denied")
+	host.arrive(partner); tick(); tick()
+	check("host decides the landed merge", asks, 1)
+	check("denied merge sends nothing", #host.commands, 0)
+	for _, case in ipairs({"handoff", "later", "ended", "lost", "replaced", "changed", "drift", "wrong tile", "timeout", "tail"}) do
+		start(case == "tail" and case or "embedded")
+		mode = case
+		if case ~= "timeout" and case ~= "tail" then host.arrive(partner) end
+		if case == "lost" then host.units[partner].gone = true end
+		if case == "replaced" then host.units[partner].id = partner + 65536 end
+		if case == "changed" then host.units[partner].kind = "UNIT_SCOUT" end
+		if case == "drift" then host.units[actor].y = 12 end
+		if case == "wrong tile" then host.units[partner].y = 13 end
+		for _ = 1, 8 do tick() end
+		check(case .. " cannot join", asks, 0)
+		check(case .. " sends no merge", #host.commands, 0)
+		check(case .. " no dependent walk", ops(actor), "")
+		check(case .. " drains", queue.pendingCount(), 0)
+	end
+	for _, case in ipairs({"ordinary", "legacy", "human", "foreign", "wrong kind", "far", "refused", "no walk"}) do
+		start(case)
+		check("no merge wait for " .. case, lastEvent("queue_merge_wait"), nil)
+		check("no merge queue for " .. case, queue.pending[actor], nil)
+	end
+	for _, key in ipairs(keys) do rawset(cfg, key, saved[key]) end
+	UnitManager.CanStartCommand, UnitCommandTypes, Map.GetPlotDistance = oldCommand, params, distance
+	CivvisSolo, UI.HasSentTurnComplete, ExposedMembers, Game.GetCurrentGameTurn = oldSolo, oldEnd, oldApp, oldTurn
+	reset()
+end
+
 -- Quoted path turn indices come from the two exact archived Deity orders.
 -- This fake-host test drives the shipped bridge. It does not model native combat.
 do
@@ -1828,6 +1946,50 @@ host.units[12].gone = true
 queue.drain(player, PID, 7)
 check("gone unit's follow-up refused", queue.pendingCount(), 0)
 check("gone unit named", (lastEvent("orders_queue") or ""):find("unit_gone:12", 1, true) ~= nil, true)
+
+-- A removed Missionary and a later Settler shared the same unit slot on
+-- a v12 turn-180 save. The manager can return the Settler for the old ID.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	local old, fresh = 1638413, 10878989
+	local lookup = UnitManager.GetUnit
+	UnitManager.GetUnit = function(pid, id)
+		if id == old and not host.units[old] then return lookup(pid, fresh) end
+		return lookup(pid, id)
+	end
+	withRivalTurn(config, function(mode)
+		reset()
+		host.units[fresh] = { id = fresh, kind = "UNIT_SETTLER", x = 47, y = 31, moves = 2 }
+		applyOrders(player, PID, 7, { row(old, "MOVE_TO", 46, 31) })
+		check(mode .. " only the ordinary idle Settler hold remains", ops(fresh), "UNITOPERATION_SKIP_TURN")
+		check(mode .. " the stale move has no queue", queue.pendingCount(), 0)
+
+		reset()
+		host.units[fresh] = { id = fresh, kind = "UNIT_SETTLER", x = 47, y = 31, moves = 2 }
+		applyOrders(player, PID, 7, { row(fresh, "MOVE_TO", 46, 31) })
+		check(mode .. " the current Settler still moves", ops(fresh), "UNITOPERATION_MOVE_TO")
+
+		-- A unit of the very same type on the expected tile cannot
+		-- inherit a queued order either.
+		reset()
+		host.units[old] = { id = old, kind = "UNIT_WARRIOR", x = 5, y = 5, moves = 2 }
+		applyOrders(player, PID, 7, { row(old, "MOVE_TO", 6, 5), row(old, "FORTIFY") })
+		check(mode .. " the original can start", ops(old), "UNITOPERATION_MOVE_TO")
+		host.units[old] = nil
+		host.units[fresh] = { id = fresh, kind = "UNIT_WARRIOR", x = 6, y = 5, moves = 1 }
+		for _ = 1, 8 do queue.drain(player, PID, 7) end
+		check(mode .. " replacement receives no tail", ops(fresh), "")
+		check(mode .. " queue closes on replacement", queue.pendingCount(), 0)
+		check(mode .. " refusal names the former unit",
+			(lastEvent("orders_queue") or ""):find("unit_gone:" .. old, 1, true) ~= nil, true)
+	end)
+	UnitManager.GetUnit = lookup
+	reset()
+end
 
 -- 5. A settler's refused found is retried behind its walk and lands.
 reset()

@@ -413,6 +413,14 @@ for every CIVVIS seat. With the default lineup it compares the active draw
 with the save property and requires the same assignments on reload. Only
 aggregate results leave the scratch profiles.
 
+The default needs the game seat to itself. For compatibility checks, add
+`--shared-lab` to run alongside other games in the same Civ VI lab. Each
+launch gets a new numbered home with its own lock. A reload keeps the
+original home locked until it finishes. The usual operator, game, CPU
+and loading checks still apply. Reports mark these runs with
+`"shared_lab": true`. Other games can affect wall time, so use the default
+for isolated timing comparisons.
+
 For a **no-bonus trial**, use at least two rounds with CIVVIS in every
 computer seat. Leave the human at Prince. Stock Prince for a computer
 includes bonuses, so checking that all the players say Prince is insufficient.
@@ -461,12 +469,29 @@ release coverage rejects it. The live subscription and the desktop app
 keep their normal lineup. This isolates one source of information. It
 does not make the initial draw independent or conceal every opponent.
 
+The same trace also reports `replay.plot_memory` by seat. `cold` counts
+plots the planner first heard about while out of sight. `repeated` counts
+later observations made under fog. `changed` counts those whose fields
+differ from the previous packet, excluding the visibility flag.
+`changed_in_fog` counts the subset where the previous packet was also
+out of sight. A change alone cannot establish what a person knew or
+whether a decision depended on the update.
+
+For a stricter private comparison, add `--last-seen` to the command
+above. The lab withholds new details on a tile until the seat sees it
+again. On first contact under fog it keeps only the initial geography,
+including passability, rivers, cliffs and water. Every other field, even
+one added later, requires sight. Each seat keeps its own memory. A
+reload starts with empty memory. The comparison checks these constraints
+against the recorded packets and the host's sight counts. As with
+`--independent-seats`, this requires `--no-bonuses --compare-native`.
+Either experiment can run alone. Release coverage rejects both.
+
 Counts are observations. The same tile can appear on several frames.
 Zero foreign units means the recording did not exercise that check.
-This covers the exported plots' visibility flags and unit sightings.
-It cannot establish whether every value on a remembered tile is current
-or stale, or what other information a strategy receives. A computer
-drives the lab's human seat. Use separate, agreed exhibition games to
+This covers exported plot details and unit sightings. It leaves other
+channels such as city records and public rankings outside this
+check. A computer drives the lab's human seat. Use separate, agreed exhibition games to
 evaluate a challenge against people.
 
 For a fresh game with `--lineup mixed`, `--lineup strong` or `--lineup split`,

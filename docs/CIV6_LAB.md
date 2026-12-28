@@ -113,6 +113,9 @@ pair answers is how much the CIVVIS AI fix controller adds to that common
 base. In the first game it plays slots 1, 2, 4 and 7, counting from zero.
 In the second game RHAI plays all eight slots alone. The two games use
 the same four competition mods and the same rules for both teams.
+By default the host permits recurring gold and reviews income and payments.
+Use `--immediate-gold` for a separate practice series with a more restrictive
+policy for both teams. Keep the two series separate.
 
 The runner hides subscribed Workshop files from the child process. It uses
 the local game's DLC selection in the temporary profile and removes that
@@ -125,19 +128,29 @@ Read `out/cpl/NAME/MAP/civvis/match.json` and its `control` counterpart under
 the lab directory. They record the versions, active mods, settings, controller
 seats, game result and reasons for rejection. The runner also checks the
 gameplay database for difficulty effects, RHAI grants, the 51 eligible
-wonders, six Expanded luxuries and capital yields. The pair check compares the
+wonders, six Expanded luxuries, capital yields and [BBG Default victory
+rules](CPL_VICTORIES.md). It reads back the active
+ruleset, speed, era, map script, size and the natural wonders placed on the
+board. The pair check compares the
 actual board fingerprint, city-states, leaders, teams and starting positions.
-`pair.json` can report outcomes only when both games finish and match.
+`pair.json` reports outcomes only after both games finish, match and pass
+the [conduct checks](CPL_CONDUCT.md). Read `conduct_review` for any side
+that needs attention. Private rules block aid and emergency missions on
+both teams and leave scored World Congress competitions available.
 A short test can pass without a winner. A crash, a setup mismatch or a
 flagged start exits with an error. Keep every attempt, including rejected
 starts, separate from the six-player ladder.
+
+Each game keeps automatic saves under `turns/` next to `match.json`.
+[Check the archive](CPL_CONDUCT.md#turn-saves) before reviewing a game.
+The archives are private. Allow space for two full sets per pair.
 
 These are private, unbroadcast tests. The runner requests simultaneous turns
 and records simultaneous activity separately. In the Mac trials Firaxis
 activated one AI at a time. Single Player lacks the competitive network
 clock. Premier League prohibits automated play in competition.
 
-The host checks BBM placement, starting distances, map edges, fresh water
+The host checks BBM placement, starting distances, map edges, opening housing
 and continents. The [map review](CPL_REMAP.md) looks for enough mutually
 separated sites within seven turns of land travel. It flags a capital dropping
 to one population through turn ten for review. These checks cannot decide

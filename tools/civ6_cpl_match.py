@@ -21,7 +21,7 @@ from contextlib import closing
 from pathlib import Path
 
 import civ6_lab as lab
-from civ6_control import cpl, cpl_draft, cpl_remap, install, rival_fair, rival_mods, rivals
+from civ6_control import cpl, cpl_conduct, cpl_draft, cpl_records, cpl_remap, cpl_victory, install, rival_fair, rival_mods, rivals
 
 TEAMS = tuple(side - 1 for side in cpl_draft.TEAMS)
 SEATS = ",".join(str(i) for i, team in enumerate(TEAMS) if team == 1)
@@ -42,7 +42,7 @@ UNASSISTED = f"""
 DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV'
 AND ModifierId IN ({", ".join(repr(value) for value in STOCK)});
 INSERT INTO GlobalParameters (Name, Value) VALUES ('CIVVIS_CPL_UNASSISTED', '1');
-"""
+""" + cpl_conduct.block_missions(rival_fair.NEVER)
 
 
 def choose(start, selected=None, path=None, seed=None, history=None):
@@ -63,6 +63,8 @@ def setup(start: str, selected: str, preset: dict, draft=None) -> dict:
     game, terrain = preset["Game"], preset["Map"]
     # Apply the event settings after the MPH preset. A private fixture cannot
     # claim to be an official game. There is no interactive draft or cast.
+    # BBG 7.5.1 uses the configuration ID in its lobby but reads the parameter ID
+    # in the gameplay manifest. Verify the resolved rules in database().
     values = dict(MPH_PRESET=cpl.PRESETS["premier"], MPH_OFFICIAL_GAME=False, PRIVATE_GAME=True,
                   KICK_VOTE=False, CITY_STATE_COUNT=12, NO_TEAMS=False, GAME_ALLIES_SHARE_VISIBILITY=True,
                   GAME_NO_GOODY_HUTS=False, GAME_NO_BARBARIANS=True, GAME_REALISM=int(game["GAME_REALISM"]),
@@ -73,7 +75,7 @@ def setup(start: str, selected: str, preset: dict, draft=None) -> dict:
                   NO_TRADING_CAPTIVES=False, ALLIANCE_MILITARY=True, ALLIANCE_ECONOMIC=True,
                   ALLIANCE_CULTURAL=True, ALLIANCE_RELIGIOUS=True, ALLIANCE_RESEARCH=True, CPL_BAN_FORMAT=0,
                   EXCLUDE_NATURAL_WONDERS=game["EXCLUDE_NATURAL_WONDERS"],
-                  BARBS_SETTING=int(game["BARBS_SETTING"]), BBGVictorySpeedSlider=5,
+                  BARBS_SETTING=int(game["BARBS_SETTING"]), BBGVictorySpeedSlider=5, VictoryMasterSlider=5,
                   BBCC_SETTING=int(game["BBCC_SETTING"]), BBCC_SETTING_YIELD=int(game["BBCC_SETTING_YIELD"]),
                   SettlersConfig=-1, RH_AI_CONFIG_MP_COMPAT=2, CIVVIS_BONUSES="difficulty")
     values.update({v: True for v in lab.civ6_play.VICTORY_TYPES})
@@ -95,13 +97,15 @@ def setup(start: str, selected: str, preset: dict, draft=None) -> dict:
 
 
 def observer(control: Path, settings: dict) -> None:
-    install._bench_database(control, "InGameActions", "CivvisCplUnassisted", rival_fair.LOAD_ORDER + 1, UNASSISTED)
+    rules = UNASSISTED + (cpl_records.IMMEDIATE_GOLD if settings.get("ImmediateGold") else "")
+    install._bench_database(control, "InGameActions", "CivvisCplUnassisted", rival_fair.LOAD_ORDER + 1, rules)
     watch = dict(stock=list(STOCK), game=sorted(settings["GameValues"]), map=sorted(settings["MapValues"]),
                  mods=[r.mod_id for r in cpl.RELEASES] + [rival_mods.REGISTRY[RHAI].mod_id, rivals.TRIAL_ID],
                  count=len(TEAMS), marker=rival_fair.MARK, cities=cpl_remap.cities(settings["PracticeMap"]))
     (control / "CplMatch.xml").write_text("<Context>\n</Context>\n")
     script = Path(__file__).with_name("civ6_control") / "cpl_match.lua"
     review = script.with_name("cpl_remap.lua").read_text()
+    review += "\n" + script.with_name("cpl_conduct.lua").read_text()
     (control / "CplMatch.lua").write_text("local config = " + install.lua_value(watch) + "\n" + review + "\n"
                                          + script.read_text())
     path = control / "CivvisControl.modinfo"
@@ -152,6 +156,7 @@ def validate_settings(request: dict, actual: dict, control: bool) -> list[str]:
         expected[f"cheat.{slot}"] = 0
     errors = [f"{key} = {actual.get(key, 'absent')}, expected {value_text(want)}"
               for key, want in expected.items() if actual.get(key) != value_text(want)]
+    errors.extend(cpl_records.board(request, actual))
     for key, lookup in (("phase", "simultaneous"), ("limit", "speed_limit")):
         if not re.fullmatch(r"-?\d+", actual.get(lookup, "")) or actual.get(key) != actual.get(lookup):
             errors.append(f"{key} does not match {lookup}")
@@ -231,7 +236,7 @@ def check_seats(request: dict, actual: dict, events: list[dict], control: bool, 
     return sorted(set(errors))
 
 
-def technical_flags(settings: dict) -> list[str]:
+def technical_flags(settings: dict, report: str = "") -> list[str]:
     """Season 6 technical remap grounds that can be measured at spawn."""
     flags = []
     spacing = settings.get("spacing", "")
@@ -243,7 +248,7 @@ def technical_flags(settings: dict) -> list[str]:
             flags.append(f"slot {slot} within six tiles of a city-state or unknown distance")
         if settings.get(f"rings.{slot}") != "true":
             flags.append(f"check map edge in slot {slot}")
-        if settings.get(f"water.{slot}") != "true":
+        if not cpl_conduct.full_housing(settings, slot, report):
             flags.append(f"check starting housing in slot {slot}")
     for team in (0, 1):
         continents = {settings.get(f"continent.{i}") for i, side in enumerate(TEAMS) if side == team}
@@ -293,7 +298,7 @@ def audit(directory: Path, request: dict, control: bool, build: str, ending: str
             errors.append("bad victory turn")
     elif wins or until == 250 or not ending.startswith("turn ") or last < max(2, until - 1):
         errors.append(f"game did not reach a verified outcome ({ending})")
-    remap = technical_flags(actual) if actual else []
+    remap = technical_flags(actual, report) if actual else []
     reached = max(last, wins[0]["turn"]) if complete and not errors else last
     remap.extend(cpl_remap.flags(actual, report, request["PracticeMap"], reached))
     result = {"format": "private-premier-practice" if "DraftLeaders" in request else "private-map-probe",
@@ -313,7 +318,7 @@ def audit(directory: Path, request: dict, control: bool, build: str, ending: str
     return result
 
 
-def database(path: Path) -> dict:
+def database(path: Path, *, immediate_gold: bool = False) -> dict:
     """Read the host's resolved gameplay rules, after every mod's SQL has run."""
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         def column(query: str) -> set:
@@ -355,7 +360,10 @@ def database(path: Path) -> dict:
                         " OR ResourceType='RESOURCE_CVS_POMEGRANATES'")
         if len(extras) != 6:
             raise ValueError("missing BBG Expanded resource definitions")
-        return dict(stock_disabled=True, eligible_wonders=len(wonders - excluded), roster=cpl_draft.verify_roster(db),
+        return dict(victories=cpl_victory.check(db),
+                    gold_policy=cpl_records.gold_policy(db, immediate_gold),
+                    congress=cpl_conduct.check_missions(db, rival_fair.NEVER),
+                    stock_disabled=True, eligible_wonders=len(wonders - excluded), roster=cpl_draft.verify_roster(db),
                     rhai_disabled=len(active), rhai_absent=sorted(listed - active),
                     expanded_luxuries=sorted(extras), capital_thresholds=cutoff)
 
@@ -380,7 +388,7 @@ def headless_expansion(mods: Path) -> dict:
 
 
 class Match(lab.Game):
-    def __init__(self, number: int, start: str, selected: str, until: int, control: bool, draft=None):
+    def __init__(self, number: int, start: str, selected: str, until: int, control: bool, draft=None, *, immediate_gold=False):
         self.draft = draft
         self.control = control
         self.source = cpl.cache()
@@ -391,6 +399,7 @@ class Match(lab.Game):
         self.side = "control" if control else "civvis"
         self.out = lab.LAB / "out" / "cpl" / start / selected / self.side
         super().__init__(number, self.out, None, until, start=start, setup=setup(start, selected, preset, draft))
+        self.setup["ImmediateGold"] = immediate_gold
         self.label = f"CPL {selected} {self.side}"
         self.build = rivals.build_id(rivals.own_ai()) if not control else ""
         self.checked_start = False
@@ -406,6 +415,8 @@ class Match(lab.Game):
         super().prepare()
         if lab.BROKEN_OFF.is_set():
             return
+        if lab.set_options(self.root / lab.OPTIONS / "UserOptions.txt", cpl_records.SAVES):
+            raise ValueError("the private game lacks autosave options")
         mods = self.root / lab.DOCUMENTS / "Mods"
         self.gameplay = self.root / lab.OPTIONS / "Cache/DebugGameplay.sqlite"
         # No previous game's database can satisfy this run's checks.
@@ -460,7 +471,7 @@ class Match(lab.Game):
                     self.checked_start = True
                     if errors or validate_settings(self.setup, actual, self.control) or check_start(actual):
                         return "rejected settings"
-                    if technical_flags(actual) or cpl_remap.flags(actual, text, self.setup["PracticeMap"], turn):
+                    if technical_flags(actual, text) or cpl_remap.flags(actual, text, self.setup["PracticeMap"], turn):
                         return "technical remap review"
             if not self.checked_start and turn >= 7:
                 return "missing in-game readback"
@@ -469,7 +480,7 @@ class Match(lab.Game):
     def collect(self):
         super().collect()
         try:
-            self.receipt["database"] = database(self.gameplay)
+            self.receipt["database"] = database(self.gameplay, immediate_gold=self.setup["ImmediateGold"])
         except (sqlite3.Error, ValueError, OSError) as exc:
             self.receipt["database_error"] = str(exc)
         (self.out / "inputs.json").write_text(json.dumps(self.receipt, sort_keys=True, indent=2))
@@ -482,10 +493,14 @@ def compare(first: dict, other: dict) -> list[str]:
         errors.append("expected one intervention and one control")
     if any(run["errors"] or run["technical_review"] for run in (first, other)):
         errors.append("one or both games failed validation")
+    for game in (first, other):
+        database = (game.get("inputs") or {}).get("database", {})
+        if database.get("victories", {}).get("profile") != "bbg_default":
+            errors.append(f"unverified BBG Default victory rules for {game['side']}")
     for key in ("requested", "inputs", "opposing_teams_active_together"):
         if first.get(key) != other.get(key) or first.get(key) is None:
             errors.append(f"unverified pair {key}")
-    keys = ["board", "minors", "seed", "sync_seed", "phase", "limit"]
+    keys = ["board", "wonders", "minors", "seed", "sync_seed", "phase", "limit"]
     keys += [f"{part}.{i}" for i in range(len(TEAMS)) for part in ("leader", "start", "team", "expansion")]
     for key in keys:
         value = first["observed"].get(key)
@@ -502,11 +517,28 @@ def run(game: Match) -> dict:
     if not (result["inputs"] or {}).get("database"):
         result["errors"].append("unverified gameplay database")
         result["outcome"] = None
+    result["conduct"] = cpl_conduct.summarize(game.out, result)
+    saves = game.root / lab.DOCUMENTS / "Saves/Single/auto"
+    try:
+        result["turn_saves"] = cpl_records.preserve(saves, game.out, result["last_turn"])
+        if result["turn_saves"]["missing"]:
+            result["conduct"]["incomplete"].append("missing turn saves")
+    except (OSError, ValueError) as error:
+        result["conduct"]["incomplete"].append(f"failed to archive turn saves ({type(error).__name__})")
     (game.out / "match.json").write_text(json.dumps(result, sort_keys=True, indent=2) + "\n")
-    print(json.dumps({k: v for k, v in result.items() if k not in ("requested", "observed", "inputs")}, indent=2))
+    summary = {k: v for k, v in result.items() if k not in ("requested", "observed", "inputs", "conduct")}
+    print(json.dumps(dict(summary, conduct_review=bool(cpl_conduct.pending([result]))), indent=2))
     if result["errors"] or result["technical_review"]:
         raise SystemExit(1)
     return result
+
+
+def paired_report(first, second):
+    errors = compare(first, second)
+    review = cpl_conduct.pending([first, second])
+    outcomes = [first["outcome"], second["outcome"]]
+    return dict(errors=errors, conduct_review=review,
+                outcomes=outcomes if not errors and not review and all(outcomes) else None)
 
 
 def main():
@@ -520,6 +552,8 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--control", action="store_true", help="play only the RHAI baseline")
     mode.add_argument("--pair", action="store_true", help="play both games and compare their actual starts")
+    ap.add_argument("--immediate-gold", action="store_true",
+                    help="optional simulator-style AI policy allowing lump sums only for both sides")
     ap.add_argument("--until", type=int, default=250)
     ap.add_argument("--home", type=int, default=729)
     args = ap.parse_args()
@@ -540,8 +574,12 @@ def main():
         selected, draft = choose(args.start, args.selected, args.draft, args.draft_seed, args.history)
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
-    game = Match(args.home, args.start, selected, args.until, args.control, draft)
-    control = Match(args.home, args.start, selected, args.until, True, draft) if args.pair else None
+    def arm(control):
+        return Match(args.home, args.start, selected, args.until, control, draft,
+                     immediate_gold=args.immediate_gold)
+
+    game = arm(args.control)
+    control = arm(True) if args.pair else None
     if game.out.exists() or (control and control.out.exists()):
         ap.error("this result already exists")
     home = lab.claim_home(args.home)
@@ -553,13 +591,13 @@ def main():
         first = run(game)
         if control:
             second = run(control)
-            errors = compare(first, second)
-            outcomes = [first["outcome"], second["outcome"]]
-            pair = dict(errors=errors, outcomes=outcomes if not errors and all(outcomes) else None)
+            pair = paired_report(first, second)
             (game.out.parent / "pair.json").write_text(json.dumps(pair, indent=2) + "\n")
             print(json.dumps(pair, indent=2))
-            if errors:
+            if pair["errors"] or (args.until == 250 and pair["conduct_review"]):
                 raise SystemExit(1)
+        elif args.until == 250 and cpl_conduct.pending([first]):
+            raise SystemExit(1)
     finally:
         lab.leave_seat()
         home.close()

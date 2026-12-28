@@ -16146,8 +16146,19 @@ local function resolveType(table_, name)
 	return nil, name;
 end
 
-local function liveUnit(pid, id)
-	return try(function() return UnitManager.GetUnit(pid, id); end);
+-- Civ VI can reuse a unit slot. On a turn-180 save, looking up the lost
+-- Missionary 1638413 returned Settler 10878989. Check the whole ID even
+-- if the replacement is the right kind of unit on the expected tile.
+local function liveUnit(pid, id, unreadable)
+	return try(function()
+		local unit = UnitManager.GetUnit(pid, id);
+		if unit and cfg.SoloSeat == true then
+			local current = unit:GetID();
+			if current == nil then return unreadable; end
+			if current ~= tonumber(id) then return nil; end
+		end
+		return unit;
+	end, unreadable);
 end
 
 local function liveCity(player, id)
@@ -32486,21 +32497,28 @@ end;
 -- plot. UnitPanel.lua:416 checks for a partner on the same tile.
 -- Wait for this exact pair at the submitted destination, even if a
 -- move event drops the tower's watch at an intermediate step.
-CivvisQueue.siegeLinkState = function(pid, unit, wait)
+CivvisQueue.partnerState = function(pid, unit, wait)
 	return try(function()
-		local person = CivvisSolo.person();
-		if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
-				or type(person) ~= "number" or person < 0 or person == pid
-				or UI.HasSentTurnComplete() ~= false then return "closed"; end
+		if wait.merge then
+			if Game.GetCurrentGameTurn() ~= wait.turn or not CivvisFrames.activeRival(pid) then return "closed"; end
+			if unitTypeName(unit) ~= wait.kind or unit:GetX() ~= wait.fromX or unit:GetY() ~= wait.fromY then
+				return "changed";
+			end
+		else
+			local person = CivvisSolo.person();
+			if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
+					or type(person) ~= "number" or person < 0 or person == pid
+					or UI.HasSentTurnComplete() ~= false then return "closed"; end
+		end
 		local partner = liveUnit(pid, wait.id);
 		if not partner or unitTypeName(partner) ~= wait.kind then return "missing"; end
-		if unit:GetX() == wait.x and unit:GetY() == wait.y
-				and partner:GetX() == wait.x and partner:GetY() == wait.y then return "ready"; end
+		if partner:GetX() ~= wait.x or partner:GetY() ~= wait.y then return "wait"; end
+		if wait.merge or (unit:GetX() == wait.x and unit:GetY() == wait.y) then return "ready"; end
 		return "wait";
 	end, "unknown");
 end;
 
-CivvisQueue.siegeLinkWait = function(pid, row)
+CivvisQueue.partnerWait = function(pid, turn, row)
 	if cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true or tonumber(row.x) ~= pid then return nil; end
 	return try(function()
 		local id = tonumber(row.y);
@@ -32508,11 +32526,25 @@ CivvisQueue.siegeLinkWait = function(pid, row)
 		local to = walk and walk.expect;
 		if not to or to.capped or walk.opening_verb ~= "MOVE_TO" or #walk.rows > 0
 				or CivvisQueue.departing[id] ~= true then return nil; end
-		local kind = unitTypeName(liveUnit(pid, id));
-		if kind ~= "UNIT_BATTERING_RAM" and kind ~= "UNIT_SIEGE_TOWER" then return nil; end
+		local partner = liveUnit(pid, id);
 		local unit = liveUnit(pid, tonumber(row.subject));
+		if not partner or not unit then return nil; end
+		local kind = unitTypeName(partner);
 		local wait = { id = id, kind = kind, x = to.x, y = to.y };
-		if CivvisQueue.siegeLinkState(pid, unit, wait) ~= "wait" then return nil; end
+		-- Dec 25 campaign T145. One Ironclad requests a Fleet while
+		-- its twin is walking to the adjacent tile. Keep the exact pair
+		-- and the original command. A merge never orders its own walk.
+		if row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY" then
+			local x, y = unit:GetX(), unit:GetY();
+			if kind == "?" or kind ~= unitTypeName(unit)
+					or Map.GetPlotDistance(x, y, partner:GetX(), partner:GetY()) <= 1
+					or Map.GetPlotDistance(x, y, to.x, to.y) ~= 1 then return nil; end
+			wait.merge, wait.turn, wait.fromX, wait.fromY = true, turn, x, y;
+			if CivvisQueue.partnerState(pid, unit, wait) == "wait" then return wait; end
+			return nil;
+		end
+		if kind ~= "UNIT_BATTERING_RAM" and kind ~= "UNIT_SIEGE_TOWER" then return nil; end
+		if CivvisQueue.partnerState(pid, unit, wait) ~= "wait" then return nil; end
 		local x, y = unit:GetX(), unit:GetY();
 		if x == to.x and y == to.y then return wait; end
 		for _, swap in pairs(CivvisQueue.pending) do
@@ -33073,12 +33105,13 @@ CivvisQueue.drain = function(player, pid, turn)
 				end
 				-- The link is this unit's first order. Recheck while paced.
 				-- applyOrder still calls CanStartCommand with the original partner.
-				if ready and entry.siege_link and entry.next == 1 then
-					local status = CivvisQueue.siegeLinkState(pid, unit, entry.siege_link);
+				if ready and entry.partner_wait and entry.next == 1 then
+					local status = CivvisQueue.partnerState(pid, unit, entry.partner_wait);
 					if status ~= "ready" then
 						if status ~= "wait" or entry.wait >= grace then
 							local why = status == "wait" and "timeout" or status;
-							CivvisQueue.refuseRest(subject, entry, "queue_siege_link_" .. why);
+							local prefix = entry.partner_wait.merge and "queue_merge_" or "queue_siege_link_";
+							CivvisQueue.refuseRest(subject, entry, prefix .. why);
 						end
 						ready = false;
 					end
@@ -34431,7 +34464,7 @@ CivvisBoard.lessExposed = function(ax, ay, bx, by, threats, threatReaches)
 end;
 
 CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wantY,
-		threats, threatReaches, shelterOwner, lesser)
+		threats, threatReaches, shelterOwner, lesser, eligible)
 	local candidates, exposed = {}, {};
 	local checked = { [fromX .. ":" .. fromY] = true };
 	local function exposure(x, y)
@@ -34441,6 +34474,7 @@ CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wa
 		local key = x .. ":" .. y;
 		if checked[key] then return; end
 		checked[key] = true;
+		if eligible and not eligible(x, y) then return; end
 		if not CivvisBoard.reachesThisTurn(settler, x, y) then return; end
 		local distance = tonumber(try(function()
 			return Map.GetPlotDistance(x, y, wantX, wantY);
@@ -35493,6 +35527,59 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	end
 end;
 
+-- On turn 181 a galley reached the Missionary before its next turn.
+-- Only redirect an unescorted replan when the same visible ship threatens
+-- both ends of the crossing. Keep any spread, escort or onward orders.
+CivvisBoard.spreaderEscape = function(pid, turn, rows, row, unit, threats, threatReaches)
+	if not CivvisFrames.activeRival(pid) then return; end
+	CivvisK.guard(function()
+		if unit:IsEmbarked() ~= true or unit:GetFormationUnitCount() ~= 1 then return; end
+		local id, fromX, fromY = unit:GetID(), unit:GetX(), unit:GetY();
+		local x, y = tonumber(row.x), tonumber(row.y);
+		local sight = PlayersVisibility[pid];
+		if sight:IsRevealed(x, y) ~= true then return; end
+		local plot = Map.GetPlot(x, y);
+		if (x == fromX and y == fromY) or not plot or plot:IsWater() ~= true then return; end
+		local ship = nil;
+		for _, threat in ipairs(threats) do
+			if CivvisBoard.unitDomain(threat.unit) == "DOMAIN_SEA"
+					and Map.GetPlotDistance(x, y, threat.x, threat.y) == 1
+					and threatReaches(threat, fromX, fromY) then
+				ship = threat;
+				break;
+			end
+		end
+		if not ship or not CivvisBoard.reachesThisTurn(unit, x, y) or CivvisBoard.ownCityShelters(pid, x, y) then return; end
+		for _, other in ipairs(rows) do
+			if other ~= row and other.kind == "unit" then
+				if tonumber(other.subject) == id then return; end
+				if other.verb == "MOVE_TO" and tonumber(other.x) == x and tonumber(other.y) == y then return; end
+			end
+		end
+		for _, guard in Players[pid]:GetUnits():Members() do
+			if guard:GetID() ~= id and CivvisBoard.isCombatEscort(guard)
+					and ((guard:GetX() == fromX and guard:GetY() == fromY)
+						or (guard:GetX() == x and guard:GetY() == y)) then return; end
+		end
+		-- The host can list a tile beyond sight before a clear landing.
+		-- Discard it before ranking, so it cannot crowd out the shore.
+		local hostile = CivvisBoard.hostilePlots(pid);
+		local function landing(lx, ly)
+			return sight:IsVisible(lx, ly) == true
+				and CivvisBoard.closedToShips(lx, ly)
+				and not hostile[lx .. "," .. ly] and CivvisBoard.hostileAdjacent(hostile, lx, ly) == 0;
+		end
+		local escape = CivvisBoard.findSettlerCaptureEscape(
+			unit, fromX, fromY, x, y, threats, threatReaches, pid, nil, landing);
+		if escape == nil then return; end
+		row.x, row.y = escape.x, escape.y;
+		emit("spreader_escaped", {
+			turn = turn, unit = id, from = { fromX, fromY }, want = { x, y }, sent = { escape.x, escape.y },
+			hostile = ship.id, hostile_type = ship.name, hostile_pos = { ship.x, ship.y },
+		});
+	end);
+end;
+
 -- Builders are civilians too.  One live Civ 6 run lost a Builder immediately
 -- after CIVVIS moved it onto `FEATURE_BURNING_FOREST`; there was no combat or
 -- capture callback, and the tile became `FEATURE_BURNT_FOREST` two turns later.
@@ -35716,7 +35803,10 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 				and row._civvis_builder_barbarian_capture_hold ~= true
 				and builderId ~= nil and wantX ~= nil and wantY ~= nil and held[builderId] == nil then
 			local builder = liveUnit(pid, builderId);
-			if builder ~= nil and unitTypeName(builder) == "UNIT_BUILDER" then
+			local kind = builder and unitTypeName(builder);
+			if (kind == "UNIT_MISSIONARY" or kind == "UNIT_APOSTLE") and (tonumber(row.frame) or 0) > 0 then
+				CivvisBoard.spreaderEscape(pid, turn, rows, row, builder, threats, threatReaches);
+			elseif kind == "UNIT_BUILDER" then
 				local fromX = tonumber(try(function() return builder:GetX(); end, nil));
 				local fromY = tonumber(try(function() return builder:GetY(); end, nil));
 				local capped = CivvisBoard.capToTurn(builder, wantX, wantY);
@@ -36307,11 +36397,8 @@ CivvisFrames.formationsSettled = function(pid, turn)
 			-- A later combine can raise the same actor again before this poll.
 			-- Either way the old partner must really disappear; a lookup error
 			-- is not evidence of consumption.
-			local gone = false;
-			if raised then
-				local ok, partner = pcall(function() return UnitManager.GetUnit(pid, formation.partner); end);
-				gone = ok and partner == nil;
-			end
+			-- Use false for an unreadable lookup. Only nil means the old ID is gone.
+			local gone = raised and liveUnit(pid, formation.partner, false) == nil;
 			if gone then pending[key] = nil; else remaining = remaining + 1; end
 		end
 	end
@@ -37142,7 +37229,7 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] and not (visits and row.kind == "delegation") and not CivvisTrade.sessionOrder(row) then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
-			local departureWait, sentryWake, exchange, healBeforeWalk, siegeLink;
+			local departureWait, sentryWake, exchange, healBeforeWalk, partnerWait;
 			local hold = isUnit and CivvisBoard.civilianHoldReason(row);
 			if queueOn and isUnit and firstRun[subject] == nil and not hold then
 				if reciprocalFirsts ~= nil then
@@ -37154,8 +37241,8 @@ local function applyOrders(player, pid, turn, rows)
 						or CivvisQueue.approachWait(player, pid, row, rows, index, ordered, turn);
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
-					elseif row.verb == "ENTER_FORMATION" then
-						siegeLink = CivvisQueue.siegeLinkWait(pid, row);
+					elseif row.verb == "ENTER_FORMATION" or row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY" then
+						partnerWait = CivvisQueue.partnerWait(pid, turn, row);
 					elseif movingGurus and departureWait == nil and row.verb == "MOVE_TO" then
 						healBeforeWalk = CivvisQueue.healBeforeWalk(pid, subject, rows, index, movingGurus);
 					end
@@ -37205,14 +37292,14 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.pending[subject].paced_first = true;
 				firstRun[subject] = {};
 				emit("queue_guru_wait", { turn = turn, unit = subject });
-			elseif sentryWake ~= nil or siegeLink ~= nil then
+			elseif sentryWake ~= nil or partnerWait ~= nil then
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.pending[subject].sentry_wake = sentryWake;
-				CivvisQueue.pending[subject].siege_link = siegeLink;
-				if siegeLink then
-					emit("queue_siege_link_wait", { turn = turn, unit = subject,
-						partner = siegeLink.id, at = { siegeLink.x, siegeLink.y } });
+				CivvisQueue.pending[subject].partner_wait = partnerWait;
+				if partnerWait then
+					emit(partnerWait.merge and "queue_merge_wait" or "queue_siege_link_wait", { turn = turn, unit = subject,
+						partner = partnerWait.id, at = { partnerWait.x, partnerWait.y } });
 				end
 				-- Like a paced first order, a final refusal invalidates its tail.
 				CivvisQueue.pending[subject].paced_first = true;

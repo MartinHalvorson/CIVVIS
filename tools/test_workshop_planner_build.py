@@ -47,14 +47,16 @@ class Build(unittest.TestCase):
             return {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n',
                     "CivvisPlanner0000.lua": "-- page\n"}
 
-        def replay(folder, wasm, recordings, agents, samples, compiled):
+        def replay(folder, wasm, recordings, groups, samples, compiled):
             self.assertEqual(compiled, folder / "replay")
             self.assertTrue(native.is_set() and translated.is_set())
             self.assertEqual((folder / "CivvisPlanner0000.lua").read_bytes(), b"-- page\n")
             self.assertIn('CivvisPlanner.shared="tested"', (folder / "CivvisPlanner.lua").read_text())
             self.assertEqual(recordings, release.EVENTS)
-            samples.update({event.name: dict(seats=agents) for event in recordings})
-            return {event.name: {name: event.name for name in agents} for event in recordings}
+            self.assertEqual(len(groups), jobs)
+            samples.update({event.name: [dict(seats=agents) for agents in groups] for event in recordings})
+            return [{event.name: {name: event.name for name in agents} for event in recordings}
+                    for agents in groups]
 
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(release.shutil, "which", return_value=True), \
@@ -78,7 +80,7 @@ class Build(unittest.TestCase):
             samples = {}
             pages, receipt = release.compile_and_test(jobs, Path(tmp), samples)
             compile_pages.assert_called_once_with(Path(tmp), pages)
-            self.assertEqual(check.call_count, jobs)
+            check.assert_called_once()
             self.assertEqual(receipt["sha256"], release.checksums(pages))
             self.assertEqual(set(samples), {event.name for event in release.EVENTS})
             for rows in samples.values():
@@ -152,8 +154,8 @@ class Replay(unittest.TestCase):
               patch.object(worker, "verify_worker", side_effect=verify),
               patch.object(subprocess, "run", side_effect=lua) as run):
             sample = {}
-            release.replay(Path("."), Path("worker"), (worker.FIXTURE,), plans, sample)
-            sample = sample[worker.FIXTURE.name]
+            release.replay(Path("."), Path("worker"), (worker.FIXTURE,), [plans], sample)
+            sample = sample[worker.FIXTURE.name][0]
             self.assertEqual((reset.call_count, ask.call_count, run.call_count), (2, 6, 1))
             self.assertEqual(sample["seats"][plans[0]]["slowest_turn"], 16)
             self.assertEqual(sample["seats"][plans[1]]["slowest_turn"], 9)
@@ -168,8 +170,63 @@ class Replay(unittest.TestCase):
             for failure in (None, ValueError("order mismatch")):
                 verify.side_effect = failure
                 with self.assertRaisesRegex(ValueError, "order mismatch" if failure else "incomplete"):
-                    release.replay(Path("."), Path("worker"), (worker.FIXTURE,), ["jack"])
+                    release.replay(Path("."), Path("worker"), (worker.FIXTURE,), [["jack"]])
             run.assert_not_called()
+
+    def test_workers_share_games_without_reordering_samples(self):
+        boards = (Path("opening"), Path("short"), Path("long"))
+        groups = [["a"], ["b"]]
+        finished = threading.Event()
+        seen = []
+
+        def record(cases, board, agents, stream):
+            agent, = agents
+            size = {"opening": 1, "long": 30, "short": 20}[board.name]
+            size += 5 if agent == "a" else 0
+            stream.write(f"{agent} {board}".ljust(size).encode())
+            cases.turns = [size]
+            return {agent: board.name}
+
+        def play(cmd, *, cwd, stdin, **kwargs):
+            data = stdin.read()
+            agent, name = data.decode().split()
+            self.assertEqual(cwd, Path("source" if name == "opening" else "compiled"))
+            seen.append((agent, name))
+            if agent == "a" and name == "long":
+                self.assertTrue(finished.wait(timeout=5))
+            if agent == "a" and name == "short":
+                finished.set()
+            return subprocess.CompletedProcess(cmd, 0, f"{len(data)}\n2\n3\n4\n".encode())
+
+        with (patch.object(release._LuaCases, "__enter__", lambda x: x),
+              patch.object(release._LuaCases, "__exit__", lambda *args: None),
+              patch.object(release._LuaCases, "record", record),
+              patch.object(subprocess, "run", side_effect=play)):
+            samples = {}
+            rows = release.replay(Path("source"), Path("worker"), boards, groups, samples, Path("compiled"))
+        self.assertCountEqual(seen, [(agent, event.name) for agent in "ab" for event in boards])
+        self.assertEqual(rows, [{event.name: {agent: event.name} for event in boards} for agent in "ab"])
+        self.assertEqual([row["load"] for row in samples["short"]], [25, 20])
+        self.assertEqual([row["load"] for row in samples["long"]], [35, 30])
+
+    def test_lua_failure_closes_streams_and_never_publishes_partial_timings(self):
+        streams = []
+        samples = {}
+
+        def record(cases, board, agents, stream):
+            streams.append(stream)
+            cases.turns = [12]
+            return {agents[0]: board.name}
+
+        with (patch.object(release._LuaCases, "__enter__", lambda x: x),
+              patch.object(release._LuaCases, "__exit__", lambda *args: None),
+              patch.object(release._LuaCases, "record", record),
+              patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "lua5.1"))):
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.replay(Path("."), Path("worker"), (Path("game"),), [["a"], ["b"]], samples)
+        self.assertEqual(len(streams), 2)
+        self.assertTrue(all(s.closed for s in streams))
+        self.assertEqual(samples, {})
 
     def test_two_recordings_share_wasm_with_fresh_matches_and_lua_processes(self):
         worker = release.worker
@@ -200,12 +257,12 @@ class Replay(unittest.TestCase):
 
             lua.side_effect = read
             samples = {}
-            rows = release.replay(Path("."), Path("worker"), boards, ["jack"], samples, Path("replay"))
+            rows = release.replay(Path("."), Path("worker"), boards, [["jack"]], samples, Path("replay"))
             self.assertEqual((reset.call_count, lua.call_count), (2, 2))
-            self.assertEqual([row["jack"]["frames"] for row in rows.values()], [2, 3])
-            self.assertEqual([sample["load"] for sample in samples.values()], [100, 101])
-            self.assertEqual([sample["loader"] for sample in samples.values()], ["source", "bytecode"])
-            self.assertEqual(samples[boards[1].name]["seats"]["jack"]["slowest_turn"], 15)
+            self.assertEqual([row["jack"]["frames"] for row in rows[0].values()], [2, 3])
+            self.assertEqual([sample[0]["load"] for sample in samples.values()], [100, 101])
+            self.assertEqual([sample[0]["loader"] for sample in samples.values()], ["source", "bytecode"])
+            self.assertEqual(samples[boards[1].name][0]["seats"]["jack"]["slowest_turn"], 15)
 
 
 if __name__ == "__main__":

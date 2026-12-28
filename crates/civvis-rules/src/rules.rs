@@ -359,6 +359,16 @@ pub struct FeaturePlacement {
     /// No neighbour may be one of these. Carries `NoCoast` as `coast`.
     #[serde(default)]
     pub not_adjacent_terrain: Vec<Name>,
+    /// Exact terrain and height exclusions. A bare biome denotes flat
+    /// ground, while suffixes identify hills and mountains.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_adjacent_types: Vec<Name>,
+    /// A coast requirement independent of the adjacent terrain group.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_coast: bool,
+    /// The source hex must touch at least one river edge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_river: bool,
     /// At least one neighbour must carry one of these features (Yosemite wants
     /// Woods, Ik-Kil wants Rainforest).
     #[serde(default)]
@@ -4492,9 +4502,9 @@ macro_rules! overlay_files {
     };
 }
 
-/// The supported portion of BBG Expanded, applied after the BBG overlay.
-pub const CPL_PRACTICE_FILES: [(&str, &str); 2] =
-    overlay_files!("cpl-practice", "resources", "improvements");
+/// Supported BBG Expanded and BBM features, applied after the BBG overlay.
+pub const CPL_PRACTICE_FILES: [(&str, &str); 3] =
+    overlay_files!("cpl-practice", "resources", "improvements", "features");
 
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///

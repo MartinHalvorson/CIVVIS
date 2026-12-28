@@ -134,12 +134,13 @@ class TrialTests(unittest.TestCase):
                   patch.object(w, "tested_files"), patch.object(workshop_live_replay, "instrument") as tap):
                 game.prepare()
             if native:
-                tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=fair, independent=False)
+                tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=fair,
+                                            independent=False, last_seen=False)
             else:
                 tap.assert_not_called()
             w.shutil.rmtree(game.root)
 
-    def test_independent_experiment_requires_both_checks_and_cannot_qualify_a_release(self):
+    def test_experiments_require_both_checks_and_cannot_qualify_a_release(self):
         import workshop_coverage
         import workshop_live_replay
 
@@ -149,8 +150,11 @@ class TrialTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "independent rivals"):
                 w.Trial(stage, "MAPSIZE_TINY", "site", w.RULESETS[0], 3, native=native,
                         no_bonuses=fair, independent_seats=True)
+            with self.assertRaisesRegex(ValueError, "tile memory"):
+                w.Trial(stage, "MAPSIZE_TINY", "site", w.RULESETS[0], 3, native=native,
+                        no_bonuses=fair, last_seen=True)
         game = w.Trial(stage, "MAPSIZE_TINY", "site", w.RULESETS[0], 3, native=worker,
-                       no_bonuses=True, independent_seats=True)
+                       no_bonuses=True, independent_seats=True, last_seen=True)
         mods = game.root / w.lab.DOCUMENTS / "Mods"
         signed = dict(package_sha256="a" * 64, native_sha256="b" * 64)
 
@@ -162,10 +166,12 @@ class TrialTests(unittest.TestCase):
               patch.object(w, "tested_files", return_value=signed.copy()),
               patch.object(workshop_live_replay, "instrument") as tap):
             game.prepare()
-        tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=True, independent=True)
-        self.assertEqual(game.tested, dict(signed, independent_seats=True))
-        with self.assertRaisesRegex(ValueError, "another Workshop package"):
-            workshop_coverage.coverage([dict(tested=game.tested, replay={})], signed, "build")
+        tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=True,
+                                    independent=True, last_seen=True)
+        self.assertEqual(game.tested, dict(signed, independent_seats=True, last_seen=True))
+        for experiment in (game.tested, dict(signed, independent_seats=True), dict(signed, last_seen=True)):
+            with self.assertRaisesRegex(ValueError, "another Workshop package"):
+                workshop_coverage.coverage([dict(tested=experiment, replay={})], signed, "build")
 
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
