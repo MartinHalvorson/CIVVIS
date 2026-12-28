@@ -565,6 +565,12 @@ pub const GENES: &[Gene] = &[
     // it, and the price never noticed. See
     // `AdvancedAi::science_multiplier_payoff`.
     Gene { tag: "science-multiplier-payoff", field: "science_multiplier_payoff", kind: Kind::OptIn, enable: AdvancedAi::enable_science_multiplier_payoff, disable: AdvancedAi::disable_science_multiplier_payoff },
+    // `special-building-effects-price-board-yields`: price dynamic tile,
+    // population, coastal-wonder, and Tourism building effects (Zoo,
+    // Aquarium, Stadium, Shopping Mall, Film Studio, Marae, Prasat,
+    // Aquatics Center, Thermal Bath) in `production_value`. See
+    // `advanced/special_building_effects_price_board_yields.rs`.
+    Gene { tag: "special-building-effects-price-board-yields", field: "special_building_effects_price_board_yields", kind: Kind::OptIn, enable: AdvancedAi::enable_special_building_effects_price_board_yields, disable: AdvancedAi::disable_special_building_effects_price_board_yields },
     // The four victory-lane genes (`advanced/victory_lane.rs`,
     // `docs/VICTORY_GENES.md`) and the competition value they enable. A
     // targeted seat spends about a fifth of the game — and an adaptive one

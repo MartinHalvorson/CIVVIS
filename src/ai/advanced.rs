@@ -8598,6 +8598,12 @@ pub struct AdvancedAi {
     /// Mere proximity and repeated damage cannot indefinitely defer peace.
     /// Opt-in gene `siege-is-progress-3`.
     siege_is_progress_3: bool,
+    /// `special-building-effects-price-board-yields`: price dynamic tile,
+    /// population, coastal, and Tourism building effects in
+    /// `production_value`. See
+    /// `advanced/special_building_effects_price_board_yields.rs`. Off by
+    /// default.
+    special_building_effects_price_board_yields: bool,
     /// The live verification bridge and native standard tournament universe
     /// share this 10–15-city horizon, subject to genuinely viable sites. It
     /// is a production-profile policy rather than a screenable gene, so every
@@ -21908,6 +21914,7 @@ impl AdvancedAi {
                             10.0
                         }
                     + spec.effects.get("tourism").copied().unwrap_or(0.0) * 80.0
+                    + self.special_building_board_bonus(g, pid, cid, spec, plan.strategy)
                     + nobel_peace_favor
                     + wartime_infrastructure_debt
                     + self.culture_floor_building_bonus(g, pid, spec)
@@ -24547,6 +24554,9 @@ mod domination_finish_tests;
 mod siege_standdown_tests;
 
 mod science_scaling;
+/// `special-building-effects-price-board-yields`: see
+/// `advanced/special_building_effects_price_board_yields.rs`.
+mod special_building_effects_price_board_yields;
 
 #[cfg(test)]
 mod science_funnel_census;

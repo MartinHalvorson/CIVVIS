@@ -1258,6 +1258,9 @@ impl AdvancedAi {
         /// [`AdvancedAi::science_multiplier_payoff`]. Opt-in gene
         /// `science-multiplier-payoff`.
         science_multiplier_payoff => enable_science_multiplier_payoff, disable_science_multiplier_payoff;
+        /// Opt-in gene `special-building-effects-price-board-yields`; see
+        /// `advanced/special_building_effects_price_board_yields.rs`.
+        special_building_effects_price_board_yields => enable_special_building_effects_price_board_yields, disable_special_building_effects_price_board_yields;
         /// Credit a Campus plot that reaches the Rationalism adjacency threshold
         /// with the science bonus crossing it unlocks. See
         /// [`AdvancedAi::campus_adjacency_threshold`]. Opt-in gene
