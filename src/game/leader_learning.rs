@@ -31,7 +31,7 @@ impl Game {
     /// `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS`: 100 percent less, which is one part of
     /// the sum. Under Fascism, or against Gandhi, Alexander's people do tire.
     pub(super) fn worlds_end_weariness_reduction_pct(&self, pid: usize) -> f64 {
-        if self.owns_civ_unique(pid, "Macedon") {
+        if self.led_by_default(pid, "Macedon", "LEADER_ALEXANDER") {
             100.0
         } else {
             0.0
@@ -53,7 +53,7 @@ impl Game {
             self.grant_earliest_boosts(pid, eurekas, true);
             self.grant_earliest_boosts(pid, inspirations, false);
         }
-        if wonder {
+        if wonder && self.led_by_default(pid, "Macedon", "LEADER_ALEXANDER") {
             for uid in self.player_unit_ids(pid) {
                 if self.rules.units[self.units[&uid].kind].class == "military" {
                     self.units.get_mut(&uid).unwrap().hp = 100;
@@ -140,3 +140,6 @@ impl Game {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod expanded_tests;
