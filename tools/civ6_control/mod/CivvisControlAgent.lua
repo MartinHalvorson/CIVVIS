@@ -34442,7 +34442,7 @@ end;
 -- cannot detect them. Use the acting seat's sight for movement, captures,
 -- attack reservations and peace decisions, just as on its published board.
 -- WorldInput.lua:1041 checks both the plot and the individual unit.
-CivvisBoard.hostilePlots = function(pid)
+CivvisBoard.hostilePlots = function(pid, counts)
 	local plots = {};
 	local me = try(function() return Players[pid]; end, nil);
 	local diplomacy = nil;
@@ -34461,7 +34461,11 @@ CivvisBoard.hostilePlots = function(pid)
 						if not CivvisBoard.isCombatEscort(unit) then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
-						if x ~= nil and y ~= nil then plots[x .. "," .. y] = true; end
+						if x ~= nil and y ~= nil then
+							local key = x .. "," .. y;
+							plots[key] = true;
+							if counts then counts[key] = (counts[key] or 0) + 1; end
+						end
 					end);
 				end
 			end
@@ -36045,15 +36049,46 @@ CivvisBoard.spreaderEscape = function(pid, turn, rows, row, unit, threats, threa
 		end
 		-- The host can list a tile beyond sight before a clear landing.
 		-- Discard it before ranking, so it cannot crowd out the shore.
-		local hostile = CivvisBoard.hostilePlots(pid);
+		local counts = {};
+		local hostile = CivvisBoard.hostilePlots(pid, counts);
+		local beside = {};
 		local function landing(lx, ly)
-			return not taken[lx .. "," .. ly] and sight:IsVisible(lx, ly) == true
-				and CivvisBoard.closedToShips(lx, ly)
-				and not hostile[lx .. "," .. ly] and CivvisBoard.hostileAdjacent(hostile, lx, ly) == 0;
+			local key = lx .. "," .. ly;
+			if taken[key] or hostile[key] or sight:IsVisible(lx, ly) ~= true
+					or not CivvisBoard.closedToShips(lx, ly) then return false; end
+			if CivvisBoard.hostileAdjacent(hostile, lx, ly) == 0 then return true; end
+			beside[key] = true;
+			return false;
 		end
 		local escape = CivvisBoard.findSettlerCaptureEscape(
 			unit, fromX, fromY, x, y, threats, threatReaches, pid, nil, landing);
 		if escape == nil then return; end
+		-- A line of barbarian galleys at (29..31,16) sent an Apostle
+		-- all the way back to (35,14). Keep that escape unless the
+		-- host can rule out both a path and a raid on a closer shore.
+		if next(beside) and escape.distance > 1 then
+			local galleys = {};
+			for _, other in ipairs(threats) do
+				if other.name == "UNIT_GALLEY" then galleys[other.x .. "," .. other.y] = other; end
+			end
+			local function closer(lx, ly)
+				if not beside[lx .. "," .. ly] then return false; end
+				local adjacent = false;
+				for _, point in ipairs(CivvisBoard.adjacentPlots(lx, ly)) do
+					local key = point.x .. "," .. point.y;
+					if hostile[key] then
+						if counts[key] ~= 1 or not galleys[key] then return false; end
+						local reaches, proof = threatReaches(galleys[key], lx, ly);
+						if reaches or proof ~= "naval_land" then return false; end
+						adjacent = true;
+					end
+				end
+				return adjacent;
+			end
+			local forward = CivvisBoard.findSettlerCaptureEscape(
+				unit, fromX, fromY, x, y, threats, threatReaches, pid, nil, closer);
+			if forward and forward.distance < escape.distance then escape = forward; end
+		end
 		row.x, row.y = escape.x, escape.y;
 		emit("spreader_escaped", {
 			turn = turn, unit = id, from = { fromX, fromY }, want = { x, y }, sent = { escape.x, escape.y },
