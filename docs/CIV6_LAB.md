@@ -97,9 +97,9 @@ Use matching native and Workshop builds and the same checkout throughout.
 After the game, run the comparison with Lua 5.1 available.
 
 ```sh
-python3 tools/civ6_lab_seat.py d1 --bin target/release/civvis_orders --label player --player-profile
+python3 tools/civ6_lab_seat.py d1 --bin ./target/release/civvis_orders --label player --player-profile
 python3 tools/workshop_lab_match.py /path/to/content /path/to/out/seats/d1/player \
-  --bin target/release/civvis_orders
+  --bin ./target/release/civvis_orders
 ```
 
 The comparison reads the compressed game journal, checks the native
