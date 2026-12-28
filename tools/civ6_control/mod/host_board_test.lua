@@ -343,6 +343,135 @@ local function reset()
 	queue.reset(7); board.reset()
 end
 
+-- A galley can reach the current plot and the destination. The shore is out of reach.
+do
+	local frames = rawget(_G, "CivvisFrames")
+	local original, reachable = frames.activeRival, UnitManager.GetReachableMovement
+	UnitManager.GetReachableMovement = function() return {} end
+	local function trial(label, expected, setup)
+		reset()
+		frames.activeRival = function(pid) return pid == PID end
+		local unit = { id = 150, kind = "UNIT_MISSIONARY", x = 4, y = 6, moves = 5, embarked = true }
+		local ship = { id = 151, kind = "UNIT_GALLEY", x = 6, y = 6, moves = 0 }
+		host.units[150] = unit
+		host.barbarians[151] = ship
+		local leg = row(150, "MOVE_TO", 5, 6)
+		leg.frame = 1
+		local rows = { leg }
+		for _, x in ipairs({ 2, 4, 5 }) do
+			terrainPlots[plotIndex(x, 6)] = { IsWater = function() return true end, IsCity = function() return false end }
+			host.paths["150:" .. plotIndex(x, 6)] = { plots = { plotIndex(4, 6), plotIndex(x, 6) }, turns = { 0, 1 } }
+		end
+		terrainPlots[plotIndex(2, 6)] = {
+			IsWater = function() return false end, IsCity = function() return false end,
+			GetDistrictType = function() return -1 end,
+		}
+		if setup then setup(unit, ship, rows) end
+		board.holdVisibleBuilderCaptureLegs(PID, 181, rows)
+		check("embarked " .. label, leg.x .. "," .. leg.y, expected and "2,6" or "5,6")
+		check("embarked notice " .. label, lastEvent("spreader_escaped") ~= nil, expected)
+	end
+	trial("missionary", true)
+	trial("apostle", true, function(u) u.kind = "UNIT_APOSTLE" end)
+	trial("normal controller", false, function() frames.activeRival = original end)
+	trial("opening move", false, function(u, s, rows) rows[1].frame = 0 end)
+	trial("on land", false, function(u) u.embarked = false end)
+	trial("unknown embarkation", false, function(u) u.embarked = nil end)
+	trial("landing", false, function() terrainPlots[plotIndex(5, 6)].IsWater = function() return false end end)
+	trial("destination unknown", false, function() terrainPlots[plotIndex(5, 6)] = nil end)
+	trial("no escape", false, function() host.paths["150:" .. plotIndex(2, 6)] = nil end)
+	trial("escape too late", false, function() host.paths["150:" .. plotIndex(2, 6)].turns[2] = 2 end)
+	trial("unknown path", false, function() host.paths["150:" .. plotIndex(5, 6)] = nil end)
+	trial("long crossing", false, function() host.paths["150:" .. plotIndex(5, 6)].turns[2] = 2 end)
+	trial("fog", false, function() host.hidden["6:6"] = true end)
+	trial("unexplored order", false, function()
+		local blind = PlayersVisibility[PID]
+		blind.IsRevealed = function() return false end
+		host.hidden["5:6"] = true
+		PlayersVisibility[PID] = blind
+	end)
+	PlayersVisibility[PID] = nil
+	trial("undetected", false, function() host.undetected = 151 end)
+	trial("land soldier", false, function(u, s) s.kind = "UNIT_WARRIOR" end)
+	trial("distant ship", false, function(u, s) s.x = 7 end)
+	trial("another raider", false, function()
+		host.barbarians[152] = { id = 152, x = 1, y = 6, kind = "UNIT_GALLEY", moves = 0 }
+	end)
+	trial("landing out of sight", false, function() host.hidden["2:6"] = true end)
+	trial("another water tile", false, function() terrainPlots[plotIndex(2, 6)].IsWater = function() return true end end)
+	trial("unknown coast", false, function() terrainPlots[plotIndex(2, 6)] = nil end)
+	trial("unknown district", false, function() terrainPlots[plotIndex(2, 6)].GetDistrictType = function() return nil end end)
+	trial("land raider", false, function()
+		host.barbarians[152] = { id = 152, x = 1, y = 6, kind = "UNIT_WARRIOR", moves = 0 }
+	end)
+	trial("ship with a land path", false, function()
+		host.paths["151:" .. plotIndex(2, 6)] = { plots = { plotIndex(6, 6), plotIndex(2, 6) }, turns = { 0, 1 } }
+	end)
+	trial("formation", false, function(u) u.formation_count = 2 end)
+	trial("unknown formation", false, function(u) u.formation_unknown = true end)
+	trial("escort at start", false, function()
+		host.units[154] = { id = 154, x = 4, y = 6, kind = "UNIT_GALLEY", moves = 3 }
+	end)
+	trial("escort at end", false, function()
+		host.units[154] = { id = 154, x = 5, y = 6, kind = "UNIT_GALLEY", moves = 3 }
+	end)
+	trial("escort ordered", false, function(u, s, rows)
+		host.units[154] = { id = 154, x = 5, y = 7, kind = "UNIT_GALLEY", moves = 3 }
+		rows[2] = row(154, "MOVE_TO", 5, 6)
+	end)
+	trial("spread this turn", false, function(u, s, rows) rows[2] = row(150, "SPREAD_RELIGION", 5, 7) end)
+	trial("next leg", false, function(u, s, rows) rows[2] = row(150, "MOVE_TO", 5, 7) end)
+	trial("military", false, function(u) u.kind = "UNIT_WARRIOR" end)
+	frames.activeRival, UnitManager.GetReachableMovement = original, reachable
+end
+
+-- Turn 181 of a Single Player upgrade from v12. A galley moved to
+-- the destination, then the Missionary disappeared before its next turn.
+do
+	reset()
+	local frames = rawget(_G, "CivvisFrames")
+	local original, reachable = frames.activeRival, UnitManager.GetReachableMovement
+	frames.activeRival = function(pid) return pid == PID end
+	local unit = 1638413
+	host.units[unit] = { id = unit, kind = "UNIT_MISSIONARY", x = 49, y = 6, moves = 6, embarked = true }
+	for id, p in pairs({ [4521998] = {48, 5}, [1507350] = {49, 8}, [2162720] = {48, 9}, [2883626] = {48, 7} }) do
+		host.barbarians[id] = { id = id, kind = "UNIT_GALLEY", x = p[1], y = p[2], moves = 0 }
+	end
+	local function path(x, y, via)
+		local dest = plotIndex(x, y)
+		host.paths[unit .. ":" .. dest] = { plots = { plotIndex(49, 6), via, dest }, turns = { 1, 1, 1 } }
+		return dest
+	end
+	terrainPlots[plotIndex(49, 6)] = { IsWater = function() return true end }
+	local unsafe = path(47, 5, plotIndex(48, 6))
+	terrainPlots[unsafe] = { IsWater = function() return true end }
+	-- The host on this odd row counts (50,7) as adjacent to (50,8)
+	-- and (51,8). Our fake map normally uses axial neighbors.
+	local adjacent = Map.GetAdjacentPlot
+	Map.GetAdjacentPlot = function(x, y, direction)
+		if y == 7 and (direction == DirectionTypes.DIRECTION_SOUTHWEST or direction == DirectionTypes.DIRECTION_SOUTHEAST) then x = x + 1 end
+		return adjacent(x, y, direction)
+	end
+	local landing = path(50, 7, plotIndex(50, 6))
+	terrainPlots[landing] = {
+		IsWater = function() return false end, IsCity = function() return false end,
+		GetDistrictType = function() return -1 end,
+	}
+	-- The first trial ranked (44,7), then discarded it without
+	-- checking (50,7). Reproduce the hidden tile at the front.
+	local fog = path(44, 7, plotIndex(48, 6))
+	host.hidden["44:7"] = true
+	terrainPlots[fog] = terrainPlots[landing]
+	UnitManager.GetReachableMovement = function() return { fog, unsafe, landing } end
+	local leg = row(unit, "MOVE_TO", 47, 5)
+	leg.frame = 1
+	board.holdVisibleBuilderCaptureLegs(PID, 181, { leg })
+	check("turn 181 disembarks", plotIndex(leg.x, leg.y), landing)
+	check("turn 181 keeps the actor", leg.subject, unit)
+	check("turn 181 keeps the order", leg.verb, "MOVE_TO")
+	frames.activeRival, UnitManager.GetReachableMovement, Map.GetAdjacentPlot = original, reachable, adjacent
+end
+
 -- 1. A same-turn path is not capped.
 reset()
 host.units[10] = { id = 10, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2 }
