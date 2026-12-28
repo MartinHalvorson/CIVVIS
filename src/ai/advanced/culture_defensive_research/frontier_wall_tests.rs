@@ -116,11 +116,12 @@ fn frontier_wall_requires_visible_credible_armored_pair_and_dry_reach() {
         "water",
         "damaged",
         "peace",
-        "immortal",
+        "frozen immortal",
         "slow",
-        "diplomatic",
+        "frozen diplomatic",
     ] {
         let mut control = g.clone();
+        let mut test_ai = ai.clone();
         match case {
             "one" => control.remove_unit(infantry),
             "hidden" => {
@@ -136,17 +137,35 @@ fn frontier_wall_requires_visible_credible_armored_pair_and_dry_reach() {
                 control.cities.get_mut(&frontier).unwrap().wall_hp = 99;
             }
             "peace" => control.at_war.clear(),
-            "immortal" => control.difficulty = "immortal".into(),
+            "frozen immortal" => {
+                control.difficulty = "immortal".into();
+                test_ai.set_rival_rules_frozen();
+            }
             "slow" => quote(&mut control, frontier, &wall(), 5.0),
-            "diplomatic" => control.victory_conditions.diplomatic = true,
+            "frozen diplomatic" => {
+                control.victory_conditions.diplomatic = true;
+                test_ai.set_rival_rules_frozen();
+            }
             _ => unreachable!(),
         }
         assert_eq!(
-            ai.claim_native_duel_frontier_wall(&mut control, 0, None, &BTreeMap::new()),
+            test_ai.claim_native_duel_frontier_wall(&mut control, 0, None, &BTreeMap::new()),
             None,
             "{case}"
         );
     }
+
+    // Live planning seats protect frontier cities against armored threats on
+    // general maps, difficulties, speeds, and victory rules.
+    let mut general = g.clone();
+    general.difficulty = "emperor".into();
+    general.map_script = crate::setup::MapScript::Continents;
+    general.game_speed = crate::setup::GameSpeed::Quick;
+    general.victory_conditions = crate::game::VictoryConditions::default();
+    assert_eq!(
+        ai.claim_native_duel_frontier_wall(&mut general, 0, None, &BTreeMap::new()),
+        Some((frontier, wall()))
+    );
 }
 
 #[test]
