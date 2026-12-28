@@ -1697,13 +1697,24 @@ mod culture_tourism_tests {
         // 2. `wartime_defense_lifeline_goal` requests Ballistics once
         // Metal Casting is known even if Machinery was skipped.
         g.players[0].techs.extend(
-            g.rules.tech_ancestors["metal_casting"]
+            g.rules.tech_ancestors["ballistics"]
                 .iter()
                 .map(|t| Name::new(t)),
         );
         g.players[0].techs.insert(crate::name!("metal_casting"));
         g.players[0].techs.remove(&crate::name!("machinery"));
+        g.players[0]
+            .counters
+            .insert("strongest_ranged_built".to_string(), 40);
         g.cities.get_mut(&home).unwrap().pop = 60;
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            home,
+            crate::rules::Yields {
+                science: 100.0,
+                ..Default::default()
+            },
+        );
+        g.board_written();
         let recovery = StrategicPlan {
             strategy: GrandStrategy::Recovery,
             target_player: Some(1),
