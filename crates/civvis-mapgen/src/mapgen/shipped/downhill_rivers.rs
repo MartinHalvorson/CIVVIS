@@ -91,6 +91,20 @@ struct DownhillRivers<'a> {
 /// `AddRivers`. Each river is given from its source down. A side the script
 /// lays with the sea on its far bank is given like any other.
 pub fn rivers_from_the_hills(grid: Grid, ground: &Ground, rng: &mut Rng) -> Vec<Vec<RiverSide>> {
+    trace(grid, ground, false, rng)
+}
+
+/// The Riverlands variant uses two density passes with no unconditional
+/// mountain sources. Both use the same whole-hex spacing.
+pub(in crate::mapgen) fn riverlands(
+    grid: Grid,
+    ground: &Ground,
+    rng: &mut Rng,
+) -> Vec<Vec<RiverSide>> {
+    trace(grid, ground, true, rng)
+}
+
+fn trace(grid: Grid, ground: &Ground, riverlands: bool, rng: &mut Rng) -> Vec<Vec<RiverSide>> {
     let plots = grid.plots() as usize;
     let (area_of, area_plots) = areas(grid, &|plot| (ground.water(plot), ground.mountain(plot)));
     let mut rivers = DownhillRivers {
@@ -103,13 +117,19 @@ pub fn rivers_from_the_hills(grid: Grid, ground: &Ground, rng: &mut Rng) -> Vec<
         area_plots,
     };
     let mut courses = Vec::new();
-    for pass in 0..4 {
+    let passes = if riverlands { 2 } else { 4 };
+    for pass in 0..passes {
         let halve = if pass < 2 { 1 } else { 2 };
+        let (source_range, sea_range) = if riverlands {
+            (2, 0)
+        } else {
+            (SOURCE_RANGE / halve, SEA_WATER_RANGE / halve)
+        };
         for plot in 0..grid.plots() {
             if ground.water(plot)
-                || !rivers.may_rise(plot, pass, rng)
-                || rivers.water_near(plot, SOURCE_RANGE / halve, true)
-                || rivers.water_near(plot, SEA_WATER_RANGE / halve, false)
+                || !rivers.may_rise(plot, pass, riverlands, rng)
+                || rivers.water_near(plot, source_range, true)
+                || rivers.water_near(plot, sea_range, false)
             {
                 continue;
             }
@@ -142,9 +162,13 @@ impl DownhillRivers<'_> {
     }
 
     /// `passConditions`.
-    fn may_rise(&self, plot: i32, pass: i32, rng: &mut Rng) -> bool {
+    fn may_rise(&self, plot: i32, pass: i32, riverlands: bool, rng: &mut Rng) -> bool {
         let high = self.ground.elevation[plot as usize] >= 3;
         let area = self.area_of[plot as usize];
+        if riverlands {
+            return (pass == 1 || self.ground.elevation[plot as usize] == 3)
+                && self.area_edges[area] <= self.area_plots[area];
+        }
         // `GetRiverEdgeCount() < GetPlotCount() / plotsPerRiverEdge + 1`.
         let short = self.area_edges[area] * PLOTS_PER_RIVER_EDGE
             < self.area_plots[area] + PLOTS_PER_RIVER_EDGE;

@@ -24,6 +24,7 @@ mod lowlands;
 mod mirror_world;
 mod natural_wonders;
 mod portals;
+mod premier;
 mod resources;
 mod rivers;
 mod rows;
@@ -2005,6 +2006,8 @@ pub struct MapOptions {
     /// How many of the majors open at sea ([`crate::rules::CivSpec::starts_at_sea`]).
     /// Their starts are the last of the majors'.
     pub starts_at_sea: usize,
+    /// West side of the uncast 4v4 table, when the lobby has one.
+    pub first_team_west: Option<bool>,
     /// Feature ids omitted by the lobby's natural wonder selection.
     pub excluded_natural_wonders: &'static [&'static str],
 }
@@ -2107,6 +2110,7 @@ pub fn generate_with_script_and_leader_starts(
         ),
         None => (script, topology, poles, num_natural_wonders),
     };
+    let script = premier::terrain(script);
     // Nothing on a battlefield exists to be developed or discovered, so the
     // arena seats no city-states and plants no natural wonders whatever the
     // size profile that reached this call would have asked for.
@@ -2165,8 +2169,16 @@ pub fn generate_with_script_and_leader_starts(
     // land, its hills and mountains and its climate arrive together, the way
     // `GeneratePlotTypes` and `GenerateTerrainTypes` hand them over. See
     // `mapgen/stock.rs`.
-    let mut stock_ground = draws_by_stock_script(script, width, height)
-        .map(|stock| paint_stock_world(&mut wm, stock, poles, options.world_age, rng));
+    let mut stock_ground = draws_by_stock_script(script, width, height).map(|stock| {
+        paint_stock_world(
+            &mut wm,
+            stock,
+            poles,
+            options.world_age,
+            asked_script == MapScript::EastWest,
+            rng,
+        )
+    });
     let mut land = match &blocks {
         Some(plan) => plan.land.clone(),
         None if script.is_fixed_geography() => earth_land_from_cache(&wm, earth.as_ref().unwrap()),
@@ -2388,7 +2400,12 @@ pub fn generate_with_script_and_leader_starts(
     let by_the_script =
         topology == MapTopology::Flat && draws_by_stock_script(script, width, height).is_some();
     let courses = if by_the_script {
-        rivers_by_the_script(&mut wm, table_mountains.as_ref(), rng)
+        rivers_by_the_script(
+            &mut wm,
+            table_mountains.as_ref(),
+            asked_script == MapScript::RichRiverlands,
+            rng,
+        )
     } else {
         let plots: Vec<Pos> = rows
             .south_to_north(&wm)
@@ -2495,7 +2512,18 @@ pub fn generate_with_script_and_leader_starts(
         assign_continents(&mut wm, &land, num_continents);
     }
     if !script.is_battlefield() {
-        resources::place_resources(&mut wm, rules, script, options.start_position, rows, rng);
+        let distribution = match asked_script {
+            MapScript::RichHighlands | MapScript::RichRiverlands => asked_script,
+            _ => script,
+        };
+        resources::place_resources(
+            &mut wm,
+            rules,
+            distribution,
+            options.start_position,
+            rows,
+            rng,
+        );
     }
 
     // --- the arena's own ground, laid over whatever the world passes made of

@@ -1638,14 +1638,16 @@ impl Game {
     /// Stock setup profile governing this world. Exact stock dimensions win;
     /// custom maps fall back to the profile for their major-player count.
     pub fn map_size(&self) -> &'static MapSize {
-        MapSize::from_dimensions(self.map.width, self.map.height).unwrap_or_else(|| {
-            let majors = self
-                .players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count();
-            MapSize::for_players(majors)
-        })
+        self.map_script
+            .size_for_grid(self.map.width, self.map.height)
+            .unwrap_or_else(|| {
+                let majors = self
+                    .players
+                    .iter()
+                    .filter(|player| !player.is_minor && !player.is_barbarian)
+                    .count();
+                MapSize::for_players(majors)
+            })
     }
 
     pub fn max_religions(&self) -> usize {
