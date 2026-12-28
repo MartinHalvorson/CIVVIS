@@ -54,20 +54,26 @@ impl AdvancedAi {
         let mut stock_exchanges = 0usize;
         let mut shipyards = 0usize;
         let mut seaports = 0usize;
+        let has_active = |city: &crate::game::City, family: crate::name::Name| {
+            city.buildings.iter().any(|building| {
+                !city.pillaged_buildings.contains(building)
+                    && g.building_is_family(*building, family)
+            })
+        };
         for city in g.cities.values().filter(|city| city.owner == pid) {
-            if g.city_has_active_building_family(city, crate::name!("workshop")) {
+            if has_active(city, crate::name!("workshop")) {
                 workshops += 1;
             }
-            if g.city_has_active_building_family(city, crate::name!("bank")) {
+            if has_active(city, crate::name!("bank")) {
                 banks += 1;
             }
-            if g.city_has_active_building_family(city, crate::name!("stock_exchange")) {
+            if has_active(city, crate::name!("stock_exchange")) {
                 stock_exchanges += 1;
             }
-            if g.city_has_active_building_family(city, crate::name!("shipyard")) {
+            if has_active(city, crate::name!("shipyard")) {
                 shipyards += 1;
             }
-            if g.city_has_active_building_family(city, crate::name!("seaport")) {
+            if has_active(city, crate::name!("seaport")) {
                 seaports += 1;
             }
         }
