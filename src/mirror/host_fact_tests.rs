@@ -3016,7 +3016,7 @@ const FIRAXIS_KINDS: &str = "\
     UNIT_AMERICAN_P51 UNIT_AMERICAN_ROUGH_RIDER UNIT_ARABIAN_MAMLUK UNIT_AZTEC_EAGLE_WARRIOR \
     UNIT_BRAZILIAN_MINAS_GERAES UNIT_BYZANTINE_DROMON UNIT_BYZANTINE_TAGMA \
     UNIT_COLOMBIAN_LLANERO UNIT_CREE_OKIHTCITAW UNIT_DE_ZEVEN_PROVINCIEN UNIT_DIGGER \
-    UNIT_ENGLISH_REDCOAT UNIT_ENGLISH_SEADOG UNIT_ETHIOPIAN_OROMO_CAVALRY \
+    UNIT_EGYPTIAN_CHARIOT_ARCHER UNIT_ENGLISH_REDCOAT UNIT_ENGLISH_SEADOG UNIT_ETHIOPIAN_OROMO_CAVALRY \
     UNIT_FRENCH_GARDE_IMPERIALE UNIT_GAUL_GAESATAE UNIT_GEORGIAN_KHEVSURETI UNIT_GERMAN_UBOAT \
     UNIT_GREEK_HOPLITE UNIT_HUNGARY_BLACK_ARMY UNIT_HUNGARY_HUSZAR UNIT_INCA_WARAKAQ \
     UNIT_INDONESIAN_JONG UNIT_JAPANESE_SAMURAI UNIT_KHMER_DOMREY UNIT_KONGO_SHIELD_BEARER \
@@ -3035,11 +3035,22 @@ const FIRAXIS_KINDS: &str = "\
     BUILDING_STAVE_CHURCH BUILDING_SUKIENNICE BUILDING_THERMAL_BATH BUILDING_TLACHTLI \
     BUILDING_TSIKHE";
 
+/// Under Standard Rules and Rise and Fall these replace the Heavy Chariot (Units.xml:483).
+/// Gathering Storm, whose rules these are, deletes that row.
+const REPLACES_WITHOUT_GATHERING_STORM: &str = "UNIT_EGYPTIAN_CHARIOT_ARCHER";
+
 #[test]
 fn the_agent_keeps_the_names_of_the_uniques_the_rules_know() {
     let rules = crate::rules::Rules::embedded();
     let mut found = BTreeSet::new();
     for host in FIRAXIS_KINDS.split_whitespace() {
+        if host == REPLACES_WITHOUT_GATHERING_STORM {
+            let name = resolved_civvis_unit_name(&rules, host).expect(host);
+            let unit = &rules.units[name.as_str()];
+            assert!(unit.unique_to.is_some() && unit.replaces.is_none());
+            assert!(unit.ranged_strength > 0.0, "{host} shoots");
+            continue;
+        }
         let replaces = if host.starts_with("UNIT_") {
             resolved_civvis_unit_name(&rules, host)
                 .and_then(|name| Some((rules.units.get(name.as_str())?.replaces?, name)))
