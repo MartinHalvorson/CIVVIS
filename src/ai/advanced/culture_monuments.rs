@@ -113,17 +113,20 @@ enum MonumentClaimLane {
     Culture,
     Science,
     AdaptiveOrDiplomat,
+    Religion,
 }
 
 impl AdvancedAi {
     /// The lane whose Monument claim this seat plays: Culture with
     /// `culture-seat-monuments` (or `-2`), Science with
-    /// `science-seat-monuments`, or adaptive/Diplomatic with
-    /// `adaptive-and-diplomat-monuments`. `None` otherwise.
-    fn culture_monument_lane(&self, g: &Game) -> Option<MonumentClaimLane> {
+    /// `science-seat-monuments`, adaptive/Diplomatic with
+    /// `adaptive-and-diplomat-monuments`, or Religion with
+    /// `religion-seat-claims-monuments`. `None` otherwise.
+    fn culture_monument_lane(&self, g: &Game, pid: usize) -> Option<MonumentClaimLane> {
         if !(self.culture_seat_monuments
             || self.science_seat_monuments
-            || self.adaptive_and_diplomat_monuments)
+            || self.adaptive_and_diplomat_monuments
+            || self.religion_seat_claims_monuments)
         {
             return None;
         }
@@ -134,6 +137,9 @@ impl AdvancedAi {
             Some(VictoryTarget::Science) if self.science_seat_monuments => {
                 Some(MonumentClaimLane::Science)
             }
+            Some(VictoryTarget::Religion) if self.religion_seat_monument_active(g, pid) => {
+                Some(MonumentClaimLane::Religion)
+            }
             _ if self.adaptive_or_diplomat_monument_active(g) => {
                 Some(MonumentClaimLane::AdaptiveOrDiplomat)
             }
@@ -143,8 +149,8 @@ impl AdvancedAi {
 
     /// The Monument `cid` would claim and its build turns: a Culture seat's
     /// unthreatened city of ours with none built, once the second city
-    /// stands, or a Science / adaptive / Diplomatic seat's from its third.
-    /// `None` with the genes off or for another victory target.
+    /// stands, or a Science / adaptive / Diplomatic / Religion seat's from its
+    /// third. `None` with the genes off or for another victory target.
     pub(super) fn culture_monument_item(
         &self,
         g: &Game,
@@ -153,8 +159,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
         let science_like = matches!(
-            self.culture_monument_lane(g)?,
-            MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
+            self.culture_monument_lane(g, pid)?,
+            MonumentClaimLane::Science
+                | MonumentClaimLane::AdaptiveOrDiplomat
+                | MonumentClaimLane::Religion
         );
         let min_cities = if science_like {
             SCIENCE_MONUMENT_MIN_CITIES
@@ -217,12 +225,14 @@ impl AdvancedAi {
     /// `science-seat-monuments`, a Science seat) claims its Monument. Exact
     /// no-op with the genes off or for another target.
     pub(super) fn claim_culture_monuments(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let Some(lane) = self.culture_monument_lane(g) else {
+        let Some(lane) = self.culture_monument_lane(g, pid) else {
             return;
         };
         let science_like = matches!(
             lane,
-            MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
+            MonumentClaimLane::Science
+                | MonumentClaimLane::AdaptiveOrDiplomat
+                | MonumentClaimLane::Religion
         );
         let at_major_war = g.at_war_with_a_major(pid);
         if at_major_war && !science_like {

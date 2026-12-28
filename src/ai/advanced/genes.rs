@@ -1451,6 +1451,10 @@ pub const GENES: &[Gene] = &[
     // and its level-three 10 percent of the ally's science do not. No declared
     // friendship is proposed ahead of it: that cost 3.5 points of score share.
     // See `advanced/research_alliance.rs`.
+    // `religion-seat-claims-monuments`: extend Monument queue claims to the
+    // Religion lane once its religion is founded and three cities stand. See
+    // `advanced/religion_seat_claims_monuments.rs`.
+    Gene { tag: "religion-seat-claims-monuments", field: "religion_seat_claims_monuments", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_claims_monuments, disable: AdvancedAi::disable_religion_seat_claims_monuments },
     Gene { tag: "research-alliance-first", field: "research_alliance_first", kind: Kind::OptIn, enable: AdvancedAi::enable_research_alliance_first, disable: AdvancedAi::disable_research_alliance_first },
     // Every arm of `denial_response_for_pressure` reaches Conquest except
     // Culture, which answers a rival about to win by racing it and has no gene

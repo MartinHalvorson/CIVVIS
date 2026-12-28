@@ -1863,6 +1863,9 @@ impl AdvancedAi {
         /// Theory is still short, and pays a premium for the first route to that
         /// ally while its level still climbs. See
         /// `advanced/research_alliance.rs`. Opt-in gene
+        /// Opt-in gene `religion-seat-claims-monuments`; see
+        /// `advanced/religion_seat_claims_monuments.rs`.
+        religion_seat_claims_monuments => enable_religion_seat_claims_monuments, disable_religion_seat_claims_monuments;
         /// `research-alliance-first`. Filed here rather than under a marker: the
         /// append-point check reads a method line's first identifier.
         research_alliance_first => enable_research_alliance_first, disable_research_alliance_first;

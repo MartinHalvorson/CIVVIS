@@ -7829,6 +7829,10 @@ pub struct AdvancedAi {
     /// The stock alliance desk asks for a Research Alliance, on any turn,
     /// ranked by the partner's science, and holds the slot for it; the first
     /// route to that ally carries a premium while its level still climbs.
+    /// `religion-seat-claims-monuments`: claim Monuments on Religion seats
+    /// once the faith is founded and >= 3 cities stand. See
+    /// `advanced/religion_seat_claims_monuments.rs`. Off by default.
+    religion_seat_claims_monuments: bool,
     /// Opt-in gene `research-alliance-first`; see
     /// `advanced/research_alliance.rs`.
     research_alliance_first: bool,
@@ -11130,12 +11134,15 @@ mod passage_waits_past_the_opening;
 /// `policy-swap-keeps-the-army-paid`: see
 /// `advanced/policy_swap_keeps_the_army_paid.rs`.
 mod policy_swap_keeps_the_army_paid;
-/// The research turn: the tech and civic `AdvancedAi` studies next, and how
-/// it prices them. See `advanced/research.rs`.
-mod research;
 /// The alliance an Emperor handicap cannot deny us: the stock alliance desk
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
+/// `religion-seat-claims-monuments`: see
+/// `advanced/religion_seat_claims_monuments.rs`.
+mod religion_seat_claims_monuments;
+/// The research turn: the tech and civic `AdvancedAi` studies next, and how
+/// it prices them. See `advanced/research.rs`.
+mod research;
 mod research_alliance;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
