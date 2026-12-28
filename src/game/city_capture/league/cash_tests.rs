@@ -41,7 +41,7 @@ fn cash_quotes_on_both_sides_or_no_sale() {
 }
 
 #[test]
-fn repricing_a_stored_quote_cannot_add_a_stream_of_gold_a_city_or_an_early_relic() {
+fn repricing_a_stored_quote_cannot_add_prohibited_terms() {
     let mut g = market();
     g.set_planning_role(PlanningRole::Seat);
     let mut fog = g.player_decision_view(0);
@@ -49,12 +49,13 @@ fn repricing_a_stored_quote_cannot_add_a_stream_of_gold_a_city_or_an_early_relic
     let deals = fog.quick_deals(0);
     let q = &deals[0];
     for give in [true, false] {
-        for term in ["gpt", "city", "relic"] {
+        for term in ["gpt", "city", "spy", "relic"] {
             let (mut offer, mut request) = (q.offer.clone(), q.request.clone());
             let side = if give { &mut offer } else { &mut request };
             match term {
                 "gpt" => side.gold_per_turn = 0.1,
                 "city" => side.cities.push(92),
+                "spy" => side.captured_spies.push(99),
                 _ => {
                     side.great_works.insert("relic".into(), 1);
                 }
@@ -74,6 +75,88 @@ fn repricing_a_stored_quote_cannot_add_a_stream_of_gold_a_city_or_an_early_relic
             .as_deref(),
         Some("trade outside league team terms")
     );
+}
+
+fn prisoner(game: &mut Game) -> u32 {
+    let prison = game.player_city_ids(1)[0];
+    let spy = crate::game::espionage_runtime_tests::spy_with(game, 0, prison, "technologist");
+    let agent = game.spies.get_mut(&spy).unwrap();
+    agent.captured_by = Some(1);
+    agent.ready_turn = u32::MAX;
+    spy
+}
+
+#[test]
+fn a_captured_spy_is_off_the_table_in_both_fresh_and_stored_quotes() {
+    let mut g = market();
+    g.turn = 60;
+    let spy = prisoner(&mut g);
+    let quote = |game: &Game| {
+        game.quick_deals(0)
+            .into_iter()
+            .find(|deal| deal.request.captured_spies == [spy])
+    };
+    let deal = quote(&g).expect("ordinary players can recover this spy");
+    let mut offer = deal.offer;
+    offer.gold += (offer.gold_per_turn * 25.0).ceil();
+    offer.gold_per_turn = 0.0;
+    let trade = Action::Trade {
+        player: 1,
+        offer: Box::new(offer),
+        request: Box::new(deal.request),
+    };
+    // Build this view while the original quote is still available.
+    let fog = g.player_decision_view(0);
+    assert!(fog.has_deal_quotes(0) && quote(&fog).is_some());
+    for mut board in [g, fog] {
+        board.clone().apply(0, &trade).unwrap();
+        board.set_planning_role(PlanningRole::Seat);
+        assert!(quote(&board).is_none());
+        assert_eq!(
+            board.apply(0, &trade).unwrap_err(),
+            "trade outside league team terms"
+        );
+    }
+}
+
+#[test]
+fn a_peace_offer_cannot_exchange_a_prisoner_in_either_direction() {
+    let mut g = market();
+    g.base_ruleset = BaseRuleset::CplPractice;
+    g.at_war.insert(pair(0, 1));
+    g.turn = 30;
+    let spy = prisoner(&mut g);
+    let peace = Action::PeaceTerms {
+        player: 1,
+        offer: Box::default(),
+        request: Box::new(DealItems {
+            captured_spies: vec![spy],
+            ..Default::default()
+        }),
+    };
+    let mut seat = g.clone();
+    seat.set_planning_role(PlanningRole::Seat);
+    assert_eq!(
+        seat.apply(0, &peace).unwrap_err(),
+        "trade outside league team terms"
+    );
+    assert!(seat.pending_deals.is_empty());
+
+    // An ordinary proposal may already be waiting when the recipient plans.
+    g.apply(0, &peace).unwrap();
+    g.current = 1;
+    let deal = g.pending_deals.last().unwrap().id;
+    let accept = Action::AcceptDeal { deal };
+    g.clone().apply(1, &accept).unwrap();
+    g.set_planning_role(PlanningRole::Seat);
+    assert_eq!(
+        g.apply(1, &accept).unwrap_err(),
+        "trade outside league team terms"
+    );
+    assert!(g.is_at_war(0, 1));
+    assert_eq!(g.spies[&spy].captured_by, Some(1));
+    g.apply(1, &Action::RejectDeal { deal }).unwrap();
+    assert!(g.pending_deals.is_empty());
 }
 
 #[test]

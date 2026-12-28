@@ -78,7 +78,7 @@ SKIP_FILES = {"governments.json"}
 # game's two older rule sets change in it, which `Rules::base` embeds. An effect only
 # a league card has is as real as one of the game's, and one nobody reads is as dead.
 SHIPPED_RULES = (REPO / "data", *(REPO / "mods" / name for name in (
-    "better-balanced-game", "rise-and-fall", "standard-rules")))
+    "better-balanced-game", "rise-and-fall", "standard-rules", "cpl-practice")))
 
 
 def rules_files(root: Path | None = None) -> list[Path]:
