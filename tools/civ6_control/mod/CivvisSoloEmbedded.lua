@@ -430,6 +430,8 @@ do
 				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
 					input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
+				-- Acknowledge only a state included in a planner request.
+				return true;
 			end
 			-- Whether a round in which every seat thinks as long as this one
 			-- has on this turn is a long wait: 2.5 seconds of thinking on a

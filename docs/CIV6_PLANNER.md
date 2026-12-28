@@ -504,8 +504,10 @@ one added later, requires sight.
 The setting withholds a foreign city record until the seat sees
 the city. Under fog the planner keeps the whole last sighting while that
 player remains on the board. It will still remember a razed town until
-it sees the site again. Each seat keeps its own memory. A reload starts
-with empty memory.
+it sees the site again. A late export discarded after the seat
+hands off its turn cannot update a city sighting. Only boards accepted
+for planning advance city memory. Each seat keeps its own memory. A
+reload starts with empty memory.
 
 This option also withholds each rival’s exact city count and total
 population. Both can change before the seat has seen even one of that

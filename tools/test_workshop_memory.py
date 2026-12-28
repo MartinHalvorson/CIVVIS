@@ -41,6 +41,11 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "seat"):
             memory.verify({1: [packet(2, PLOT)]}, strict=True)
 
+    def test_filter_precedes_the_acknowledgment_assignment(self):
+        for prefix in ("local sent=", "local accepted = "):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(memory.instrument(prefix + CALL).endswith(prefix + CALL))
+
     def test_refuse_unchecked_or_ambiguous_insertions(self):
         for body in ("", CALL + CALL, CALL.replace("en5(pa2", "en5(other")):
             with self.assertRaisesRegex(ValueError, "tile memory"):
