@@ -1429,6 +1429,26 @@ end
 checkStrongHandoff(false)
 checkStrongHandoff(true)
 
+-- Civ VI plays a round for a rival whose deal is still open, or whose planner rests
+-- after a fault. A save made in that round keeps the goal the planner goes on with.
+local function checkLentRound()
+    local row = world("strong")
+    local saved, shared = row.players[2].properties, row.env.ExposedMembers
+    saved.CivvisRivalsMemory1 = "holy|holy|0|0"
+    shared.CivvisSoloPlans, shared.CivvisAiFixRest = {[2]="holy"}, ",2,"
+    row.turn = 30
+    row:start(2)
+    assert(saved.CivvisRivalsHistory1, "the round itself is played")
+    assert(saved.CivvisRivalsMemory1 == "holy|holy|0|0", saved.CivvisRivalsMemory1)
+    row:load()
+    assert(shared.CivvisRivalsAgent(2, {1,2,3,4,5}) == "holy", "loaded in that round")
+    shared.CivvisSoloPlans, shared.CivvisAiFixRest = {[2]="holy"}, nil
+    row.turn = 31
+    row:start(2)
+    assert(saved.CivvisRivalsMemory1:match("^holy|moonshot|"), "no planner is there to go on with it")
+end
+checkLentRound()
+
 local function checkPhases()
     local war=world("siege")
     war.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}
