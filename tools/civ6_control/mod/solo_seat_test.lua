@@ -529,6 +529,57 @@ do
 	assert(h.camera[2]==5, "ignore a battle outside the person's sight")
 	h.shutdown(); h.camera=nil; move(); assert(not h.camera)
 end
+-- The camera leaves a person who looks around alone. The map glides one tile
+-- a frame to where LookAtPlot sent it, unless `now` asks for a jump.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	local at, goal, city = {11,3}, nil, nil
+	h.shared.Options = {GetUserOption=function() return 1 end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return false end, IsQuickCombat=function() return false end}
+	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
+	local there = {}
+	h.shared.UnitManager.GetUnit=function() return {GetX=function() return there[1] end, GetY=function() return there[2] end} end
+	h.shared.Map = h.shared.Map or {}
+	h.shared.Map.GetPlotDistance = function(a,b,c,d) return math.max(math.abs(a-c), math.abs(b-d)) end
+	h.shared.UI.GetPlotCoordFromWorld = function() return at[1], at[2] end
+	h.shared.UI.GetHeadSelectedCity = function() return city and {GetID=function() return city end} end
+	h.shared.UI.LookAtPlot = function(x,y,_,_,now)
+		h.camera, goal = {x,y}, {x,y}
+		if now then at = {x,y} end
+	end
+	local function frames(seconds)
+		for _=1,seconds*10 do
+			if goal then for i=1,2 do at[i] = at[i] + math.max(-1, math.min(1, goal[i]-at[i])) end end
+			h.frame(.1)
+		end
+	end
+	local function moved(x,y) there, h.camera = {x,y}, nil; fire(h.hooks.move,1,42,x,y); return h.camera ~= nil end
+	local function drag(x,y) goal = nil; at = {x,y}; h.frame(.1) end
+	fire(h.hooks.loaded); h.toFirst(); frames(.2)
+	assert(h.localPlayer==0, "the rival is still thinking")
+	-- Its own way there is no move of the person's, nor is a new place on the way.
+	assert(moved(20,3)); frames(.4); assert(at[1]==15 and moved(12,9)); frames(1)
+	assert(at[1]==12 and at[2]==9 and moved(14,9)); frames(.5)
+	-- The person goes elsewhere: nothing pulls the map back, until it has rested.
+	drag(30,20); assert(not moved(14,9), "the person has just moved the map")
+	frames(5); drag(31,20); frames(5); assert(not moved(14,9), "each move starts the pause again")
+	frames(3.5); assert(moved(14,9), "following goes on after the pause")
+	-- So does a move against the way the map glides.
+	frames(.3); drag(40,20); assert(not moved(14,9), "the person stopped the map on its way")
+	-- Civ VI itself shows them a fight of their own. One between others waits.
+	local function fight(owner) h.camera = nil; fire(h.hooks.attack,{{playerID=1},{playerID=owner},x=5,y=5}); fire(h.hooks.done); return h.camera ~= nil end
+	assert(not fight(2) and fight(0)); frames(4.5)
+	assert(at[1]==5 and not moved(14,9), "the pause has not begun anew"); frames(4); assert(moved(14,9)); frames(1)
+	-- A city opened meanwhile holds the camera for as long as it stays open. (A turn
+	-- of 45 seconds ends by itself: this one is at 35.)
+	city = 7; frames(9); assert(not moved(20,3), "the person looks at a city")
+	city = nil; frames(.1); assert(moved(20,3)); frames(1)
+	-- During the handoff the map stays where the person put it.
+	drag(33,20); h.agent.UI.RequestAction("end")
+	for _=1,12 do h.frame(.1) end
+	assert(h.localPlayer==1 and not moved(14,9)); fire(h.hooks.camera)
+	assert(at[1]==33 and at[2]==20, "the handoff keeps the person's place")
+end
 if staged then print("solo_seat_test: packaged handoffs ok"); return end
 
 -- The seat is marked just before its own turn, and only a seat of ours. Through the
