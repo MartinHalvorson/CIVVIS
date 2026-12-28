@@ -364,9 +364,6 @@ const EVERY_MAP_SCRIPT: [MapScript; 55] = [
     MapScript::Primordial,
     MapScript::TiltedAxis,
     MapScript::Highlands,
-    MapScript::RichHighlands,
-    MapScript::RichRiverlands,
-    MapScript::EastWest,
     MapScript::Fjords,
     MapScript::Islands,
     MapScript::WaterWorld,
@@ -403,6 +400,9 @@ const EVERY_MAP_SCRIPT: [MapScript; 55] = [
     MapScript::DesertStorm,
     MapScript::Fallujah,
     MapScript::Mosul,
+    MapScript::RichHighlands,
+    MapScript::RichRiverlands,
+    MapScript::EastWest,
 ];
 
 /// The list above is discovered from the source, never trusted.

@@ -4,8 +4,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from civ6_control.cpl_draft import MAPS  # noqa: E402
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 
@@ -15,6 +19,7 @@ class LeagueLobby(unittest.TestCase):
     def test_league_start_and_readback(self):
         page = (WEB / "index.html").read_text(encoding="utf-8")
         setup = (WEB / "assets/app_setup.js").read_text(encoding="utf-8")
+        self.assertEqual(json.loads(re.search(r'const LEAGUE_MAPS = (\[.*?\]);', setup)[1]), list(MAPS))
         options = {key: re.findall(r'<option value="([^"]*)"', body)
                    for key, body in re.findall(r'<select id="([^"]+)"[^>]*>(.*?)</select>', page, re.S)}
         # The engine adds its available rulesets when /rules arrives.
@@ -102,7 +107,14 @@ Math.random = () => 0.92;
 startLeagueGame();
 assert.equal(field("gamemode").value, "civ");
 assert.equal(started.seed, 920000000);
-assert.equal(started.map_script, "highlands");
+assert.equal(started.map_script, "tilted_axis");
+for (const [index, expected] of LEAGUE_MAPS.entries()) {
+  Math.random = () => (index + 0.25) / LEAGUE_MAPS.length;
+  startLeagueGame();
+  assert.equal(started.map_script, expected);
+  assert.deepEqual(started.teams, seats);
+}
+Math.random = () => 0.92;
 assert.deepEqual(started.teams, seats);
 field("humanplayers").value = "single";
 field("difficulty").value = "deity";

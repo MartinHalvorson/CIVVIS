@@ -72,6 +72,19 @@ pub struct BaseRulesetSpec {
     pub ruleset: BaseRuleset,
 }
 
+/// The map draft of Premier League Season 6, in the private host's order.
+pub const PREMIER_MAPS: [&str; 9] = [
+    "lakes",
+    "pangaea",
+    "rich_highlands",
+    "continents_islands",
+    "east_west",
+    "primordial",
+    "rich_riverlands",
+    "seven_seas",
+    "tilted_axis",
+];
+
 /// The eight uncast seats and the three omissions in Premier League Season 6.
 pub const PREMIER_TEAMS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
 pub const PREMIER_EXCLUSIONS: &[&str] = &["bermuda_triangle", "matterhorn", "namib_sand_sea"];

@@ -214,6 +214,9 @@ impl GameOptions {
         }
         if self.randomize_civs {
             let mut rng = Rng::new(self.seed ^ 0x4349_5656_4953_4349);
+            if self.first_team_west().is_some() && self.leader_pool == LeaderPool::Civ6 {
+                return self.east_west_roster(rules, &known_civs, &mut rng);
+            }
             seat_civs_randomized(
                 self.players,
                 &self.civs,

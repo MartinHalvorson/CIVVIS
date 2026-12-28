@@ -39,7 +39,11 @@ in `Data/BBS Maps/` and the assignment rules in its `Utility/` folder.
   line. On Standard, they start over 17 columns from the middle. The
   remaining two seats use the front band 5 to 11 columns from the middle.
   Each pair can exchange starts to fit its leader preferences. The map
-  seed determines which side starts in the west.
+  seed determines which side starts in the west. The automatic draw
+  leaves out both Malian leaders. Coastal leaders can only be drawn for
+  the rear. A manual roster keeps the requested choices. The watched
+  league preset requires eligible seats and the scrimmage records any
+  ineligible leader or starting column in its opening review.
 
 The simulator does not reproduce BBM's full sequence of redraws, river
 smoothing, mountain corrections or last-mile yield balancing. Check the

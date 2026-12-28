@@ -93,13 +93,37 @@ fn duel_does_not_inherit_team_rules() {
 
 #[test]
 fn every_practice_map_deals_all_major_seats_under_the_same_settings() {
+    assert_eq!(MAPS.len(), 9);
+    assert!(parse(&format!("{TEAMS} --map highlands")).is_err());
+    assert!(parse("--side-a jack --side-b siege --map highlands").is_ok());
     for map in MAPS {
         let study = parse(&format!("{TEAMS} --map {map} --inspect-starts")).unwrap();
         let report = study.pair(20261228).unwrap();
         assert_eq!(report["map"], map);
+        let (w, h) = if map == "rich_riverlands" {
+            (74, 46)
+        } else {
+            (84, 54)
+        };
+        assert_eq!(report["lobby"]["width"], w);
+        assert_eq!(report["lobby"]["height"], h);
+        if map == "east_west" {
+            assert!(
+                report["starts"]["pl6_review"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|flag| !flag["issue"].as_str().unwrap().starts_with("east_west_")),
+                "{}",
+                report["starts"]["pl6_review"]
+            );
+        }
         let expansion = report["starts"]["expansion"].as_array().unwrap();
         assert_eq!(expansion.len(), 8);
-        let required = if matches!(map, "highlands" | "lakes" | "pangaea" | "seven_seas") {
+        let required = if matches!(
+            map,
+            "rich_highlands" | "rich_riverlands" | "east_west" | "lakes" | "pangaea" | "seven_seas"
+        ) {
             3
         } else {
             2

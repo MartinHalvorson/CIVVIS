@@ -25,6 +25,7 @@ mod mirror_world;
 mod natural_wonders;
 mod portals;
 mod premier;
+pub use premier::band as in_east_west_band;
 mod resources;
 mod rivers;
 mod rows;

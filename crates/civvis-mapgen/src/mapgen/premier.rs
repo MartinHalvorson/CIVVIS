@@ -83,7 +83,7 @@ use super::{hex, starts::start_quality, BTreeMap, BTreeSet, Pos, Rules, WorldMap
 
 /// Standard BBM team bands. At width 84, fronts lie 5 through 11 columns
 /// from the middle. The rear starts lie more than 17 columns out.
-pub(super) fn band(width: i32, x: i32, west: bool, rear: bool) -> bool {
+pub fn band(width: i32, x: i32, west: bool, rear: bool) -> bool {
     let d = if west { width / 2 - x } else { x - width / 2 };
     let limit = |percent| (width * percent + 50) / 100;
     if rear {
