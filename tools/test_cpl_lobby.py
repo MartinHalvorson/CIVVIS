@@ -18,7 +18,7 @@ class LeagueLobby(unittest.TestCase):
         options = {key: re.findall(r'<option value="([^"]*)"', body)
                    for key, body in re.findall(r'<select id="([^"]+)"[^>]*>(.*?)</select>', page, re.S)}
         # The engine adds its available rulesets when /rules arrives.
-        options["baseruleset"].append("bbg")
+        options["baseruleset"].extend(["bbg", "cpl_practice"])
         app = (WEB / "assets/app.js").read_text(encoding="utf-8")
         options["difficulty"] = ["prince", "deity"]
         if '<option value="fair4">' in app:
@@ -76,7 +76,9 @@ assert.equal(started.map_topology, "flat");
 assert.equal(started.future_era, "classic");
 assert.equal(started.leader_pool, "civ6");
 assert.equal(started.map_poles, "poles");
-assert.equal(started.base_ruleset, "bbg");
+assert.equal(started.base_ruleset, "cpl_practice");
+assert.equal(started.spectate, true);
+assert.ok(!("turn_structure" in started));
 assert.equal(started.map_script, "lakes");
 assert.equal(started.game_speed, "online");
 assert.equal(started.start_position, "balanced");
@@ -106,6 +108,7 @@ field("humanplayers").value = "single";
 field("difficulty").value = "deity";
 startLeagueGame();
 assert.equal(started.spectate, false);
+assert.equal(started.base_ruleset, "cpl_practice");
 assert.equal(started.difficulty, "prince");
 assert.equal(started.cheat_levels, 0);
 field("np").value = "2";
@@ -137,7 +140,7 @@ assert.ok(fair.hidden && fair.disabled);
 syncChallengeOption(false);
 assert.ok(!fair.hidden && !fair.disabled);
 started = null;
-field("baseruleset").options.find(o => o.value === "bbg").disabled = true;
+field("baseruleset").options.find(o => o.value === "cpl_practice").disabled = true;
 startLeagueGame();
 assert.equal(started, null);
 assert.match(error.message, /League practice/);

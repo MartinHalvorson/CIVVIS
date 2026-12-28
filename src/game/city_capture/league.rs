@@ -1,4 +1,4 @@
-//! City-state and Special Session restrictions for a simultaneous BBG team game.
+//! City-state and Special Session restrictions for BBG teams and CPL practice.
 //!
 //! The CPL Premier League lets each player keep one conquered city-state
 //! for the entire match. Extra conquests must be razed, which angers every
@@ -13,7 +13,8 @@ const KEPT: &str = "city_states_kept";
 impl Game {
     pub(in crate::game) fn league_team_seat(&self, pid: usize) -> bool {
         self.base_ruleset.uses_bbg()
-            && self.turn_structure == TurnStructure::Simultaneous
+            && (self.turn_structure == TurnStructure::Simultaneous
+                || self.base_ruleset == BaseRuleset::CplPractice)
             && self.players[pid].team.is_some()
             && self.players[pid].is_major()
     }
