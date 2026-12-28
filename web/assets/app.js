@@ -29278,7 +29278,7 @@ function empireBadge(tab) {
     case "trade":
       return Math.max(0, (me.trade_capacity || 0) - (me.routes || []).length);
     case "spies":
-      return new Set([...legalFor("assign_spy"), ...legalFor("promote_spy")].map(act => act.spy)).size;
+      return new Set([...legalFor("assign_spy"), ...legalFor("promote_spy"), ...legalFor("spy_escape")].map(act => act.spy)).size;
     case "era":
       return legalFor("choose_dedication").length ? me.dedication_choices || 1 : 0;
     default: return 0;
@@ -30101,6 +30101,7 @@ function empireGreatPeople() {
   const me = state.me, specs = RULES.great_people || {};
   const recruit = new Map(legalFor("recruit_great_person").map(a => [a.kind, a]));
   const patronise = legalFor("patronize_great_person");
+  const pass = new Map(legalFor("pass_great_person").map(a => [a.kind, a]));
   const kinds = [...new Set([...Object.keys(me.gpp || {}),
     ...recruit.keys(), ...patronise.map(a => a.kind)])].sort();
   // Which named person each kind is offering is a world fact — it depends on
@@ -30143,6 +30144,8 @@ function empireGreatPeople() {
           ? `<div class="empire-meter" style="color:var(--danger)">${escapeAttr(offer.blocked.replace(/^./, c => c.toUpperCase()))}</div>`
           : ""),
       actions: (recruit.has(kind) ? [empireAct(recruit.get(kind), "Recruit", "primary")] : [])
+        .concat(pass.has(kind) && offer ? [empireAct(pass.get(kind), `Pass · ${Math.round(offer.pass)} points`, "",
+          `You give up ${offer.name} for good. The price falls by ${Math.round(offer.pass)} for everyone else, and you keep the rest of your points`)] : [])
         .concat(offers),
     });
   });
@@ -30307,16 +30310,19 @@ function empireSpies() {
   const assign = legalFor("assign_spy");
   const missions = legalFor("spy_mission");
   const promote = legalFor("promote_spy");
+  const escapes = legalFor("spy_escape");
   const cards = mine.map(spy => {
     const there = state.cities.find(city => city.id === spy.city), whose = there && there.owner !== 0 && state.players[there.owner];
     const posted = spy.city === null || spy.city === undefined ? "unposted"
       : cityName(spy.city) + (whose && !whose.is_minor ? ` (${whose.civ})` : "");
+    const flee = escapes.filter(a => a.spy === spy.id);
     const busy = spy.mission
-      ? `Running ${titleCase(spy.mission.kind)} in ${cityName(spy.mission.city)} until turn ${spy.mission.ends}.`
+      ? flee.length ? `Seen during ${titleCase(spy.mission.kind)} in ${cityName(spy.mission.city)}. Choose its way out.`
+        : `Running ${titleCase(spy.mission.kind)} in ${cityName(spy.mission.city)} until turn ${spy.mission.ends}.`
       : spy.captured_by !== null && spy.captured_by !== undefined
         ? `Captured by ${(state.players[spy.captured_by] || {}).civ || "a rival"}.`
         : spy.ready_turn > state.turn ? `In transit until turn ${spy.ready_turn}.` : "Idle.";
-    const actions = spyPosts(assign.filter(a => a.spy === spy.id))
+    const actions = flee.map(spyWayOut).concat(spyPosts(assign.filter(a => a.spy === spy.id)))
       .concat(missions.filter(a => a.spy === spy.id)
         .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
@@ -37923,7 +37929,9 @@ function turnBlockers() {
     out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city's fate",
       button: "Keep city?",
       detail: `A ${legal("refuse_city").length ? "Free City" : "captured city"} is waiting on you.`, act: () => {}});
-  const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
+  // An offer the player cannot take as things stand, for want of the Gold, waits on the
+  // Diplomacy screen until it lapses. It is no question to hold the turn for.
+  const replies = legal("accept_deal");
   if (replies.length)
     out.push({kind: "deal", icon: "✉", tone: "action", label: "Answer a proposal",
       button: "Answer proposal",
@@ -37931,6 +37939,10 @@ function turnBlockers() {
       detail: new Set(replies.map(a => a.deal)).size === 1 ? "A proposal waits for your answer."
         : `${new Set(replies.map(a => a.deal)).size} proposals wait for your answer.`,
       act: () => focusSection("govsec")});
+  if (legal("spy_escape").length)
+    out.push({kind: "spy", icon: "◐", tone: "action", label: "Get your Spy out",
+      button: "Choose escape route",
+      detail: "Your Spy was seen. Choose how it leaves the city.", act: () => openEmpire("spies")});
   if (legal("congress_vote").length)
     out.push({kind: "congress", icon: "⚖", tone: "action", label: "Vote in the Congress",
       button: "World Congress",
@@ -37951,6 +37963,13 @@ function turnBlockers() {
     out.push({kind: "policy", icon: "⚿", tone: "action", label: "Fill your policy slots",
       button: "Choose policies", hint: `${emptyPolicySlots()} empty`,
       detail: "Choose cards for your government's empty slots.", act: () => openEmpire("government")});
+  // The engine recruits for whoever ends the turn without an answer.
+  const people = watchingBattlefield() ? [] : legal("recruit_great_person");
+  if (people.length)
+    out.push({kind: "person", icon: "★", tone: "action", label: "Recruit a Great Person, or pass",
+      button: "Claim Great Person", hint: people.map(act => titleCase(act.kind)).join(", "),
+      detail: "You have the points. Recruit them, or pass and keep most of your points for the next one.",
+      act: () => openEmpire("people")});
   if (!me.research && legal("research").length)
     out.push({kind: "research", icon: "⌬", tone: "action", label: "Choose research",
       button: "Choose research",
@@ -37991,10 +38010,6 @@ function standingNotices() {
   const empire = !watchingBattlefield();
   for (const {lane, rival, last, label, detail} of victoryThreats().filter(threat => !threat.passing))
     out.push({kind: `race:${lane}:${rival}:${last}`, icon: "⚠", tone: "bad", label, detail, act: () => toggleRankingsReport(true)});
-  for (const act of empire ? legal("recruit_great_person") : [])
-    out.push({kind: `gp:${act.kind}`, icon: "★", tone: "good", topic: act.kind,
-      label: `${titleCase(act.kind)} may be recruited`,
-      detail: "A Great Person is yours for the claiming."});
   if (empire && legal("choose_pantheon").length)
     out.push({kind: "pantheon", icon: "☼", tone: "good", topic: "pantheon",
       label: "A pantheon may be founded",
@@ -38279,11 +38294,8 @@ function actionOptionsFor(next) {
   }
   if (kind === "deal") {
     const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
-    const deals = new Map();
-    for (const reply of replies) {
-      if (!deals.has(reply.deal)) deals.set(reply.deal, []);
-      deals.get(reply.deal).push(reply);
-    }
+    const deals = new Map(legalFor("accept_deal").map(reply => [reply.deal, []]));
+    for (const reply of replies) deals.get(reply.deal)?.push(reply);
     let h = "";
     for (const [id, actions] of deals) {
       const pending = (state.pending_deals || []).find(deal => deal.id === id);
@@ -38299,6 +38311,13 @@ function actionOptionsFor(next) {
     return h + actionMore(0, "openDiplomacy()", "Diplomacy");
   }
   if (kind === "congress") return congressBallots();
+  if (kind === "spy") {
+    const ways = legalFor("spy_escape");
+    return ways.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "◐",
+      name: escapeAttr(spyWay(action.by)[0]), note: spyWay(action.by)[1],
+      onclick: `send(${JSON.stringify(action)})`})).join("") +
+      actionMore(0, `openEmpire("spies")`, "Espionage");
+  }
   if (kind === "dedication") {
     const picks = legalFor("choose_dedication");
     return picks.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "✦",
@@ -38367,7 +38386,7 @@ function advanceTurn(force = false) {
   const next = blockers.find(b => b.kind !== "capture");
   if (blockers.some(b => b.kind === "capture")) return;
   // The next step may be on the map or in the corner, under a screen left open.
-  if (next && !force) closeScreens();
+  if (next && !force) { endSitePick(); closeScreens(); }
   if (!force && PHONE_CORNER.matches && cornerAsks(next)) return flashSection(document.getElementById("actionoptions"));
   if (next && !force) { next.act(); drawTurnLoop(); return; }
   sel = null;

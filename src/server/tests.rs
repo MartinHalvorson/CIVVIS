@@ -4303,9 +4303,8 @@ fn browser_reads_a_battlefield_deck_as_ai_tactics() {
     ));
     assert!(EMBEDDED_INDEX.contains("if (!RULES || !state || watchingBattlefield()) return;"));
     assert!(EMBEDDED_INDEX.contains("const empire = !watchingBattlefield();"));
-    assert!(
-        EMBEDDED_INDEX.contains("for (const act of empire ? legal(\"recruit_great_person\") : [])")
-    );
+    assert!(EMBEDDED_INDEX
+        .contains("const people = watchingBattlefield() ? [] : legal(\"recruit_great_person\");"));
     assert!(EMBEDDED_INDEX.contains("if (empire && me.envoys_free > 0)"));
     assert!(EMBEDDED_INDEX.contains(
         "The arena climbs it on its own — the cheapest technology open to it, \
@@ -15720,6 +15719,7 @@ fn browser_covers_every_empire_decision() {
         "evangelize_belief",
         "recruit_great_person",
         "patronize_great_person",
+        "pass_great_person",
         "appoint_governor",
         "assign_governor",
         "reassign_governor",
@@ -15731,6 +15731,7 @@ fn browser_covers_every_empire_decision() {
         "assign_spy",
         "spy_mission",
         "promote_spy",
+        "spy_escape",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(&format!("legalFor(\"{action}\")")),

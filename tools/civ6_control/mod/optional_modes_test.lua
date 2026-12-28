@@ -73,7 +73,7 @@ local function reset()
         opTargets = {}, cityOps = {},
         policies = {}, policySlots = {}, policyUnlocked = {},
         policyObsolete = {}, policyAvailable = {}, policyChanges = {},
-        dramatic = false,
+        dramatic = false, clans = true,
     }
     events = {}
 end
@@ -199,6 +199,7 @@ local function buildEnv()
         end,
         cmdHash = function(name)
             if name == "UNITCOMMAND_SPREAD_DISSENT" then return 601 end
+            if name == "UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE" and world.clans then return 602 end
             return nil
         end,
         operate = function(unit, hash, params)
@@ -391,6 +392,21 @@ world.canPlayerOp["BRIBE_CLAN:" .. camp.index] = true
 world.wars = {}
 world.gold = 250
 check("bribes nearby clan when undefended", K.treatWithClans(me, PID, 63), "bribe")
+
+-- Without the mode the same camp is left alone, and nobody looks for camps.
+world.clans = false
+local looked, asked, sent = 0, 0, #world.playerOps
+local plotAt, canStart = env.Map.GetPlotByIndex, env.UI.CanStartPlayerOperation
+env.Map.GetPlotByIndex = function(...) looked = looked + 1; return plotAt(...) end
+env.UI.CanStartPlayerOperation = function(...) asked = asked + 1; return canStart(...) end
+check("no treaty in a game without the mode", K.treatWithClans(me, PID, 64), nil)
+check("no walk over the map without the mode", looked, 0)
+check("the host is not asked without the mode", asked, 0)
+check("nothing is sent without the mode", #world.playerOps, sent)
+world.clans = true
+check("the same camp is treated with in the mode", K.treatWithClans(me, PID, 65), "bribe")
+check("which walks over the map", looked > 0 and asked > 0, true)
+env.Map.GetPlotByIndex, env.UI.CanStartPlayerOperation = plotAt, canStart
 
 -- 2. Secret Societies units: Vampire Castle & Cultist Spread Dissent
 reset()

@@ -1374,8 +1374,36 @@ that other speeds round to 5 as well is taken, not measured.
 An offer keeps its price while the eras turn, as here. The one thing that moved
 a standing price, 81 times, was a cut of exactly a fifth: somebody passed on the
 person, which the game's text says costs points that "apply as a discount" for
-everyone else. **Not modelled:** passing; a simulated player who does not want a
-person leaves the offer standing.
+everyone else (next section).
+
+### Passing on a Great Person (2026-12-27)
+
+The game asks a person at the board who has earned a Great Person: "You
+have earned a Great Person, and need to choose whether to accept them or pass on
+them", and the turn does not end before the answer. Here every seat recruited as its
+turn began, a person's too, and nobody could pass. Read in the installed library
+(`5f6c38` passes, `5f5394` says who may, `5f5094` who can still have somebody), and
+held against the 265 passes of our own seat in 124 logged games:
+
+| | Library | Logged |
+|---|---|---|
+| Who may pass | whoever has the points and the claim | |
+| What it costs | a fifth of the price, rounded down | 265 of 265 |
+| The price for the others | falls by as much | 159 of the 159 still on offer in the next frame |
+| May the passer have them later | no, neither for points nor by patronage | no patronage price in 3,448 later frames, all with enough points |
+| Who comes next | the most points of those with enough; a computer's seat recruits at once | another person was on offer in the next frame in the other 106 |
+| Nobody left who could have them | the person goes and another is drawn | |
+
+- The computer's seats recruit as before, and never pass.
+- A person's seat is asked: Recruit or Pass, under Empire ▸ Great People, and End Turn
+  says so. A turn ended without an answer recruits, as a forced end of turn does in
+  the live game.
+- The next in line has the first claim until their own turn ends. Nobody else may
+  recruit or patronize that Great Person before.
+- 🟡 Here a person is recruited only when they can be put to use. One who cannot be is
+  not asked about, and may still be passed on.
+- Our own computer player does not pass in a simulated game. In a live one it does
+  (`stranded-scientist-passes-the-claim`).
 
 ### The 10 remaining individuals
 
@@ -1707,7 +1735,8 @@ until the next one or the rival's next government:
 | We say so and the host does not | 11 | 6 |
 
 Past governments are no guide: one in four units of a former Oligarchy had its
-bonus. An embarked unit never has either. `Game::observed_rival_cards` keeps the
+bonus. No preview names either for an embarked unit, but it has both ("A unit at sea keeps
+every bonus"). `Game::observed_rival_cards` keeps the
 cards with the other host facts, because a planning view blanks a rival's own
 deck.
 
@@ -2591,7 +2620,8 @@ How each is read:
   coast, Ocean, continent and territory. Parks, the border a Cossack stands
   beside and most neighbors are the unit's own tile's. "Whose tile a combat row
   asks about" has the list and how each was read.
-- **An embarked unit defends with none of it**, as it does without Oligarchy's.
+- **An embarked unit defends with all of it**, whatever the preview says ("A unit at sea
+  keeps every bonus").
 - **A Carolean fights by the Movement it has before the blow**, so the strengths
   of a melee attack are read before the attack is paid for. Fortifying takes a
   unit's Movement here and not in the host: a Carolean that dug in without
@@ -2682,7 +2712,8 @@ when it was ordered to strike and the tile it struck:
 
 A Digger had its +10 in 49 of 49 previews of a fight on coastal land, 41 of them
 struck, and in none of 39 farther inland or beside a lake. The 7 struck while
-embarked had no bonus of any kind. Defender of the Faith was in 163 strikes from
+embarked had no bonus of any kind in the preview, which leaves out all of theirs ("A unit
+at sea keeps every bonus"). Defender of the Faith was in 163 strikes from
 its owner's land, 62 of them at targets off it.
 
 What changed:
@@ -4783,10 +4814,13 @@ Every hall that filled in the one logged game she led for us far enough:
 | Art Museum | three by two artists | 6 | 18 |
 | Amphitheater (2 slots), three cities | two by one writer | 2 | 4 |
 
-- 🟡 Wonders, the Archaeological Museum and the National History Museum go by
-  the rows alone; no logged game filled one. So does the doubled Faith of the
+- 🟡 That her own Wonders, Archaeological Museum and National History Museum double goes by
+  the rows alone; no logged game of hers filled one. So does the doubled Faith of the
   Relics in Mont St. Michel and St. Basil's Cathedral, which we take on the
   printed 4, before Kandy's or a belief's share.
+- **For everybody else a full Mont St. Michel is not a theme (2026-12-27).** Its two Relics
+  paid Simon Bolivar 8 Faith, 4 each, and under Kandy 12. Three in St. Basil's Cathedral paid
+  Eleanor what her Palace's and Temple's did, 6 each under Kandy.
 - 🟡 Whether a museum that also meets the usual theme pays more than double is
   not known; we pay double.
 - In a simulated game works fill the cities in order, and a city gives its
@@ -8343,8 +8377,10 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   | Amphitheater, Market (0) | | in full, 190 of 190 |
 
   So the row counts for art alone, and where it names no amount a repeat pays
-  nothing. That holds for the National History Museum's four slots as well (🟡 by
-  the row; no log has art twice there). The Hermitage and the Queen's
+  nothing. That holds for the National History Museum's four slots as well: three works by
+  one artist paid 3 Culture there, as one does, in all five logged cities that had them (Lódz,
+  Paris, Knossos, Pokrovka and Lisbon), and music and writing by one hand in full (Seville,
+  Olympia, Hariharalaya). The Hermitage and the Queen's
   Bibliotheque name 3 and 2 and pay every work in full. A simulated game hangs a
   repeat where it pays most. Tourism follows `NonUniquePersonTourism`, 1 or 0, by
   the rows.
@@ -8808,11 +8844,17 @@ comparison over all 37 civilizations agreed on 1,226 other decks. The rest are a
 World Ideology resolution naming that government, the Forbidden City, Kublai Khan's
 own slot, or the turn of a change of government.
 
-No logged Kongo or Poland held a Great Work, so what a Relic, an Artifact and a
-Sculpture pay them, and the Palace's four further slots, follow the shipped rows
-alone. So do the Artist and Musician points and Poland's claims around an Encampment
-and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
-not known; here it adds. A Polish claim that takes a rival's land and converts its
+**Kongo's works are measured (2026-12-27).** Twelve unmodified logged games were
+played as Mvemba a Nzinga. A Relic, an Artifact and a Sculpture each add 2 Food, 2 Production, 1 Faith and
+4 Gold to their city, on 878 of 916 city-turns; the other 38 are one captured city that pays
+as with one Relic more than the export lists. Kandy's half more is taken of a Relic's own
+4 Faith alone (two of them in Mbanza Kongo paid 14, not 15). The Palace holds five works. The
+50% on Artist and Merchant points adds to Classical Republic's 15%: 1.65 fits every turn that
+can tell and 1.725 none.
+
+No logged Poland held a Relic, so what one pays it follows the shipped rows alone. So do
+Poland's claims around an Encampment
+and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. A Polish claim that takes a rival's land and converts its
 city is in "What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 
 ## The Cree's early Trader (2026-12-23)
@@ -8887,12 +8929,27 @@ progress, so the choice of price is not confirmed by a host reading.
 | --- | --- |
 | `TRAIT_MISSIONARY_SPREADS` | a Missionary has 2 more spreads |
 | `TRAIT_ORIGIN_DESTINATION_RELIGIOUS_PRESSURE` | India's own Trade Routes carry twice the pressure, both ways |
-| `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is not at war with India |
+| `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is at war with nobody |
 | `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India |
 
 In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads on 33 of 55 sightings and never above 5 but twice; every other civilization's were at 3 or fewer on 85%.
 
-Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
+**A founder counts while it is at war with nobody (2026-12-27).** The text says a founder "is not currently at war", which CIVVIS took as at war with India. The game asks the founder's own wars, all of them (`9fe3b0`, `91de90`), and India's for its own share. The log names the source ("+10 from peaceful religion founders"), and five games played as Gandhi also list who is at war with whom, as far as he has met them. Of 862 turns the founders' own wars explain 852, and the wars with India alone 582. For example:
+
+| What happened | Paid |
+| --- | --- |
+| two founders at peace with India go to war with each other (`civvis-t12-20261215T004009Z`, turn 103) | 10 to 0 |
+| they make peace (turn 147) | 0 to 10 |
+| India, a founder itself, goes to war with somebody who founded nothing (`civvis-t12-20261213T022652Z`, turn 64) | 10 to 5 |
+| India fights the Free Cities alone (66 turns) | its own 5 every time |
+
+The other ten turns are one stretch in which a founder at peace with everybody on the list was not paid for. The list leaves out city-states and whoever India has not met.
+
+🟡 A war with a city-state alone counts too: the library asks every living player, and no logged Gandhi had such a war. The same question decides Flower Power's half more for a concert's host, which now minds its city-state wars as well.
+
+The Gathering Storm text also promises 1 Diplomatic Favor for each such founder. No row pays it, and on all 1,027 logged turns the game's own list of Favor adds up without it, so CIVVIS pays none.
+
+Double weariness multiplies what policies leave. That reading is the text's.
 
 `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`: a city India owns has the follower belief of every religion with a follower in it, and its majority's other beliefs once. In a live Deity game (2026-12-22) Patna, which holds the Great Lighthouse, was paid Divine Inspiration's 4 Faith by Buddhism on every turn from 92 to 122, whether its majority was Judaism, Buddhism or no one's.
 
@@ -9087,8 +9144,10 @@ Bath, both beside its City Center, and nothing for Stonehenge, which stood
 beside no district. With Castles (`LUDWIG_CULTURE_TOURISM_DISTRICTS`) the same
 Culture is Tourism too: the host ran 2, 4 and then 6 Tourism over the engine as
 the first, second and third such Wonder stood. The trait covers every
-district's Culture adjacency, so a Theater Square's is paid as well; no logged
-Ludwig city had one.
+district's Culture adjacency, a Theater Square's as well. That is measured (2026-12-27): on
+168 turns of 34 logged games the Culture adjacency of his Theater Squares changed and that of
+no other district, and Tourism moved by the same number on 120 of them and by nothing on 2.
+Before Castles it stood still on 72 of 73.
 
 The host pays from the turn the Wonder is placed, and so does the engine since
 "[Every leader replayed](#every-leader-replayed-2026-12-26)".
@@ -9747,8 +9806,17 @@ ours hold no formation of three, because no order of ours asks for one.
 
 🟡 A civilian and a support unit whose soldier is gone go on together there. Here they part.
 
-🟡 The game lets a strike on a civilization at peace go ahead where a surprise war could
-be declared, and asks to declare it first. Here the war has to be declared before.
+**A nuclear strike opens the surprise war by its launch.** Where the strike would change who
+is at war, the game asks to confirm a surprise war, and what the confirmation runs is the strike
+(`WorldInput.lua:2143`, `CombatManager.IsAttackChangeWarState`; `DeclareWarPopup.lua:94`: "WMDs
+and ICBMs, which declare war differently"). CIVVIS refused the strike until the war was
+declared. Now it goes ahead against everybody under the blast on whom a surprise war could be
+declared, and is refused, with nothing spent, if there is one on whom it could not: a friend, an
+ally, a partner in a treaty, somebody not met, Canada. The war is on before the device flies,
+so their guns and fighters may shoot it down.
+
+🟡 The list of legal orders still offers only strikes that open no war, so no CIVVIS player
+starts one by picking from it, and on the page the war is declared first.
 
 🟡 The game disbands without paying anything, and so does CIVVIS.
 
@@ -11763,7 +11831,7 @@ that had been given the game's own list of plots.
 **Flower Power.** The card says "All Civilizations not currently at war receive +100% of
 the Tourism from your Concerts". Its row says 50, and the game (`91de90`) adds it to what
 the host of the concert receives, if that host is at war with no other living
-civilization. 18 of 41 concerts on Wonders under the card started from 1,500, and 1 of
+civilization or city-state. 18 of 41 concerts on Wonders under the card started from 1,500, and 1 of
 703 without it. CIVVIS sent half to every civilization at peace with the band's owner
 and nothing more to the host.
 
@@ -12401,19 +12469,38 @@ the full price: 35 Gold on t84 where he paid 2. So a card that saves upkeep, a
 disbanded unit and an upgrade were all priced on Gold he does not pay. The AI
 now asks `Game::unit_maintenance_discount`, which has cards and leader both.
 
+**Caesar's Gold is measured (2026-12-27).** Eight logged games were played as him, all at
+Online speed, where the 300, 500 and 700 are 150, 250 and 350:
+
+| What he took | Paid |
+| --- | --- |
+| six conquered cities, with Steel (`civvis-t12-20261214T030002Z`, turns 182 to 216) | 350 each |
+| a camp without Metal Casting, and one with it (`civvis-t12-20261215T181913Z`, turns 54 and 134) | 175 and 275, of which 25 are the camp's own |
+| a Free City that joined by its Loyalty (`civvis-t12-20261214T030002Z`, turn 96) | nothing |
+| Bologna, which Stamford Raffles annexed (`civvis-t12-20261215T181913Z`, turn 189) | nothing |
+
+It is 700 with Steel and not 900, as the 200 of Metal Casting is for a player without Steel
+(`REQUIRES_PLAYER_HAS_NO_STEEL`). His fights with Barbarians list "+5 Advantage vs.
+Barbarians", and +10 with Discipline.
+
+**The Varangian Harald's levies are measured (2026-12-27).** All 27 levies of three games cost
+a quarter of what the army's units cost to build at the game's speed
+(`civvis-t11-20261213T120847Z` has 12 of them; Online speed, 20 to 100 Gold).
+
+**Victoria's soldier and Trade Route are measured (2026-12-27).** In four games five cities
+were founded as the first on a continent not her home's. Each brought one Trade Route and one
+melee unit on its own tile at once: a Musketman with Gunpowder, a Man-at-Arms before it. One
+Man-at-Arms came to a player with no Iron at all, so the resource is not asked for. A
+conquered city brings neither (Mikisiw-Wacîhk, `civvis-20261102T142440Z`, turn 181: its Trade
+Route is its Market's). Gathering Storm deletes the base game's rows, which gave a unit in
+every such city.
+
 **From the rows and the text alone,** as no logged game shows them:
 
-- his levies at 75% off, added to the Foreign Ministry's 50%, and the Faith,
-  Science and Culture for a levied unit's kill;
-- Caesar's Gold and Combat Strength, for no logged game was played as him. The
-  Gold is paid at the game's speed, as a camp's own is. It is 700 with Steel, not
-  900: the 200 of Metal Casting is for a player without Steel
-  (`REQUIRES_PLAYER_HAS_NO_STEEL`);
-- Victoria's melee unit and Trade Route for the first city on each foreign
-  continent. Gathering Storm deletes the base game's rows, which gave a unit in
-  every such city;
-- "the strongest" unit. We take the highest Combat or Ranged Strength among the
-  units whose technology or civic is in, without asking for its resource.
+- the Faith, Science and Culture for a levied unit's kill;
+- the ship of Victoria's Royal Navy Dockyard;
+- "the strongest" unit, where more than one class would do. We take the highest Combat or
+  Ranged Strength among the units whose technology or civic is in.
 
 **Harald's raids were on both Haralds.** Raiding with melee ships, and Science
 and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
@@ -12801,26 +12888,54 @@ captured or killed a Spy without an escape first.
 
 **The escape.** A second roll must reach `ESPIONAGE_ESCAPE_BASE_CHANCE` (10), less one
 for each level gained and four for Ace Driver, and four more when the police wait at the
-way out the Spy took (`ae5ae0` in the shipped library). They pick one finished exit of
-the city, each as often as 5 less its `Districts.TravelTime`: City Center 1, Commercial
-Hub 2, Harbor 3, Aerodrome 4 (`ae7d54`). So they always wait where there is only a City
-Center. The two rolls just short of the needed one are captured and the rest killed. A
-Counterspy changes nothing: the game passes none.
+way out the Spy took (`ae5ae0` in the shipped library). The two rolls just short of the
+needed one are captured and the rest killed. A Counterspy changes nothing: the game passes
+none.
 
-Until 2026-12-26 a fresh Spy needed 11 everywhere, which is what the mixture looks like
-over all cities. Rival Spies caught after a failed mission in our own cities, whose
-exits we know, in 101 games without a mod that favours the computer players' Spies:
+**Where the police wait (2026-12-27).** They go through the rows of `Districts` and pick one
+that the city has finished, each as often as 5 less its `TravelTime` (`ae7d54`): City Center
+1, Commercial Hub 2, Harbor 3, Aerodrome 4. "Has" is `HasDistrict` with replacements
+(`2e0b8c`, `6c3df8`), and that works both ways: a plain Commercial Hub also answers to the
+Suguba's row, and a plain Harbor to the Royal Navy Dockyard's and the Cothon's. So a
+Commercial Hub weighs 4 and a Harbor 9 (a Dockyard or a Cothon 6, for neither replaces the
+other), but a Spy only meets the police in the one row it leaves by. On foot it meets them always where there is only a City Center, 1 time in 5 beside
+a Commercial Hub and 1 in 18 where all four stand. CIVVIS counted each district once.
 
-| Exits | Spies | Escaped | This rule, leaving by the City Center | 11 everywhere |
-|---|---:|---:|---:|---:|
-| City Center alone | 32 | 8 | 7.0 | 18.0 |
-| and a Commercial Hub | 117 | 74 | 68.5 | 73.7 |
-| others | 55 | 33 | 35.5 | 33.7 |
-| all | 204 | 115 | 111.0 | 125.4 |
+**The way out is the player's to choose (2026-12-27).** The turn cannot end before a
+detected Spy has been told how to leave the city (`EspionageEscape.lua`): by plane from
+the Aerodrome, by boat from the Harbor, in a vehicle from the Commercial Hub or on foot
+from the City Center, whichever are finished, pillaged or not. The Spy is home after the
+`TravelTime` of the way it took: 1, 2, 3 or 4 turns, which game speed does not shorten
+(426 of 510 of our own Spies, which always go on foot, took exactly 4). The popup says that
+on foot is always the safest.
 
-The way out is the player's to choose, and a nearer one brings the Spy home sooner. 🟡
-Here every Spy leaves by the City Center, which the police watch least. It is home after
-the four turns of its `TravelTime` (426 of 510), and game speed does not shorten it.
+A computer player's Spy takes any of the city's four districts at random, and one that is
+still being built is as good to it (`b04898`, "Spy EscapeRoute"). The police never wait there.
+
+Failed missions of rival Spies in our own cities, whose exits we know, in 3,967 games without
+a mod that changes rules. In brackets, how well each idea explains them (log-likelihood, less
+negative is better):
+
+| Finished exits | Spies | Escaped | This rule | On foot, each district once | At random, each district once |
+|---|---:|---:|---:|---:|---:|
+| City Center alone | 320 | 78 | 72.5 | 72.5 | 72.5 |
+| the same, with another being built | 48 | 27 | 22.2 | 11.0 | 22.2 |
+| and a Commercial Hub | 627 | 356 | 353.8 | 344.2 | 296.2 |
+| and a Harbor | 42 | 31 | 25.3 | 24.3 | 19.5 |
+| all | 1,262 | 626 | 612.7 (-782.4) | 601.0 (-797.8) | 539.0 (-799.7) |
+
+Our own Spies leave on foot. Of 138 seen in a city with a City Center alone 32 got away,
+where the rule expects 31.5, and of 265 in a city with more exits 165, where it expects 171.0.
+
+CIVVIS sent every Spy out on foot. Now a person is asked, in the corner beside the End
+Turn button and on the Espionage screen (`Action::SpyEscape`, `game/espionage/way_out.rs`),
+and learns at once whether the Spy got away. With one way out there is nothing to ask, and a
+turn that ends without an answer sends the Spy out on foot.
+
+A mission that succeeds gives the Spy its level at once (`ae75a8`, called by each
+mission's end), so it has the level when it runs. Siphon Funds, Steal Tech Boost and
+Great Work Heist give it after the escape (`ae7fa8`). CIVVIS let every Spy run at its old
+level.
 
 **A city-state takes no prisoners.** Where the roll says captured, in the mission or in
 the escape, and the city is a city-state's, the game kills the Spy instead (`2d97d4`,
@@ -14845,8 +14960,15 @@ defender alone, so a support unit linked to it stood a tile away and still
 linked. The two now go together to a tile that takes both (`Game::force_retreat`). A
 Hussar that is hurt more than it hurts pushes nobody ("Six more rules of a fight").
 
-**Where it goes, and what follows (2026-12-26).** No logged game has a push, so this is
-the library's word alone (`374c4c`):
+**Where it goes, and what follows (2026-12-26).** This is the library's word (`374c4c`), and
+the logs agree (2026-12-27). In 1,900 logged games a Hussar hurt a unit more than it was hurt
+31 times without killing it. It stood on the unit's tile afterwards 27 times, and in the other
+four it was out of sight or gone. Of the 25 units still in sight after those 27, 20 had gone
+straight away from it. Two went to the clockwise neighbour, past a Mountain and past a
+soldier, one of them with the other neighbour free. Three went to that other one, two of them
+with soldiers on both tiles before it. One unit with soldiers on all three stayed. After six
+more that hurt the Hussar at least as much it had not moved in five, and is out of sight in one. How hard a cornered unit is hit is the
+library's word alone:
 
 | | The library | CIVVIS had |
 |---|---|---|
@@ -15083,11 +15205,38 @@ strikes that named it were off by exactly that figure for 428 Jet Bombers, 235 B
 Giant Death Robots, 6 Missile Cruisers and 5 Artillery, and right for none. It now counts
 in Ranged, Bombard and Anti-Air Strength too (`unpaid_fuel_strength`).
 
-**An embarked unit fights with its era's Strength and nothing else.** Of 2,253 logged
-fights with an embarked defender, in 150 games, every one named at most its wounds and its
-player's fuel: a Corps or an Army has its 10 or 17 inside the base, and terrain, Support,
-matchups, leaders, cards and Visibility never count. The simulator added all of those, and
-not the fuel. A city's own shot at one follows the same rule here, which no preview shows.
+**A unit at sea keeps every bonus (2026-12-27).** It has its player's era Strength in place
+of its kind's own, and all the rest as on land: cards, promotions, its own ability, Support, terrain, leader
+and difficulty. This section said until today that it has nothing else, from 2,253 previews
+that name only its wounds and its player's fuel. The preview is wrong and the fight is not.
+`0xad5998` works out what a fighter brings and also writes the preview's lines. For an
+embarked unit it prints "Adjusted base strength when embarked" and stops, but only when it
+was given lines to write (`0xad5c94`). A real fight (`0x370b14`) gives it none, and it goes on
+to add everything.
+
+The damage shows it. The Strength of our embarked units behind 576 hits by Barbarians, less
+the era's, a Corps' and the wounds', in games without a mod that changes rules (least
+squares):
+
+| The unit has | Shot at | Struck by a ship |
+|---|---:|---:|
+| nothing of these | 0.8 ± 0.3 | -1.0 ± 0.4 |
+| Tortoise (+10 against shots) | 9.9 ± 0.9 | 3 fights |
+| Discipline (+5 against Barbarians) | 3.5 ± 0.9 | 3 fights |
+| a Reef under it (+3) | 2.2 ± 0.9 | 3.6 ± 1.6 |
+| each unit of ours beside it (Support, +2 in melee) | 0.9 ± 0.4 | 1.9 ± 0.7 |
+
+On Deity the computer players' embarked units took what a Strength 4.8 ± 0.3 above the
+preview's would, over 380 of our attacks: their difficulty bonus is 4.
+
+**A unit at sea does not strike back (2026-12-27).** In melee the game skips the defender's
+blow if it is embarked (`0x370bc8`). In 330 logged games 639 of 640 such attacks on our units
+cost the attacker nothing, and the last was on a Giant Death Robot, which fights in water as
+on land. CIVVIS let the unit strike back. `Game::strikes_back` says who does.
+
+**Not changed:** the controllers still count on a blow back when they weigh such an attack,
+and on a live board the planner still takes the host's preview for what an embarked enemy
+brings.
 
 **Not measured:** fights between aircraft, which still have none of these but the two
 cards.
@@ -15235,6 +15384,14 @@ one-turn jump shows it. Jumps with one project of the class running:
 | Patronage, more points | 7 | 7 | 0 |
 | Pingala's Grants in that city | 18 | 15 | 2 at twice |
 
+**They are the turn's points in every way** (2026-12-27). Once a class has nobody left, its
+points turn into Faith, and the award with them: it is in the Faith the game shows for the
+turn on which the project ends, and in the bank on the next. After 226 logged finishes of a
+class we could no longer earn, the bank grew on the next turn by the whole rate 160 times,
+by more 22 times, by less 43 times (as when Faith is spent), and by the rate without the
+award never. CIVVIS banked the points and paid no Faith. They count toward the World's Fair too, as all points
+do (library `993280` adds the turn's points in one sum).
+
 What a player holds steps by the same amount in 128,802 of 129,899 readings. Not known: a
 project finished while Patronage stops the class. None is logged, and it still pays none.
 
@@ -15329,3 +15486,24 @@ once for a tile and strikes every unit there that it is about.
   district on the tile has any (`648884`, `648690`), not which one it is.
 - 🟢 The damage is the lower bound plus a roll of the difference, so the upper bound itself
   never comes up. Fires had this already.
+
+## A city-state's luxuries count for a Monopoly as they lie (2026-12-27)
+
+In the Monopolies and Corporations mode an empire's copies of a luxury are its own and those
+of the city-states it is Suzerain of. The library counts the two differently (`1c5030`):
+
+| whose land | a copy counts when | library |
+|---|---|---|
+| the empire's | it is seen and worked: a finished district or City Center on it, or an improvement for it that is not pillaged | `306ae0`, `306c70` |
+| its city-states' | the city-state or its Suzerain sees it | `307580`, `307e30` |
+
+CIVVIS asked for the improvement in both, so a Suzerain was short of every luxury its
+city-states had not worked yet. Every luxury is seen from the first turn, so a city-state's
+copies all count now. The same count tells who controls no copy, for the Tourism.
+
+- 🟡 A visitor reported that the Suzerain needs a copy of its own first. The library's count
+  asks nothing of the kind. The report screen
+  (`GlobalResourcePopup_KublaiKhanVietnam_MODE.lua`) lists a luxury only for a player who has
+  one to trade, and that may be what was seen.
+- 🟡 The land an Industry and a Corporation ask for is still counted worked, a city-state's
+  too (`controlled_resource_count`). The library's check of it has not been read.

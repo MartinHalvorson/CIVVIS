@@ -3293,6 +3293,10 @@ const siphon = spyMissionRow({mission: "siphon_funds", target: [3, 5], turns: 4,
 has(siphon, "72% to succeed · 4 turns."); has(siphon, "Steals the Gold");
 has(spyMissionRow({mission: "counterspy", target: [3, 4], turns: 8, odds: null}), "Counterspy: Campus</button>");
 has(spyMissionRow({mission: "counterspy", target: [3, 5], turns: 8, odds: null}), "<b>8 turns.</b>");
+// A Spy that was seen says each way out and the turns home by it.
+has(spyWay("city_center")[1], "4 turns"); has(spyWay("aerodrome")[1], "1 turn");
+if (spyWay("aerodrome")[1].includes("1 turns")) throw new Error("one turn is a turn");
+has(spyWayOut({type: "spy_escape", spy: 3, by: "harbor"}), spyWay("harbor")[0]);
 // Who pays whom, from this seat, whoever wrote the offer.
 eq(dealWords({give_gold: 50}), "you pay them 50 Gold", "our offer");
 eq(dealWords({give_gold: 50}, true), "they pay you 50 Gold", "a rival's offer");

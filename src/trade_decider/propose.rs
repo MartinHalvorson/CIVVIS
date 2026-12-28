@@ -320,7 +320,13 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
     if partner.open_borders != Some(true) && partner.enforces_borders != Some(false) {
         let worth = position.value_of_getting(&Item::OpenBorders, Some(partner));
         if worth > 0.0 {
-            if partner.open_borders_granted != Some(true) {
+            // Mutual passage requires both sides to enforce closed borders
+            // (Early Empire): offering our own Open Borders before we have
+            // Early Empire fails host validation (`deal_item_refused:OPEN_BORDERS`)
+            // and blocks the Gold purchase candidate below.
+            if partner.open_borders_granted != Some(true)
+                && position.enforces_borders != Some(false)
+            {
                 out.push(Terms {
                     give: vec![open_borders()],
                     get: vec![open_borders()],
@@ -497,7 +503,10 @@ impl EngineOffer {
             })
         };
         match self {
-            Self::GrantPassage(floor) if partner.open_borders_granted == Some(false) => {
+            Self::GrantPassage(floor)
+                if partner.open_borders_granted == Some(false)
+                    && position.enforces_borders != Some(false) =>
+            {
                 sell(open_borders(), *floor)
             }
             Self::SellGreatWork {

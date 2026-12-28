@@ -212,7 +212,8 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
     hotseat.live_genome(table, binary, run_dir, log, roster=ROSTER_GENES if args.person and not named else ())
     genes = list(dict.fromkeys(table.treatments + args.treatments))
     flags = ["--tag", tag, "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
-             "--civvis-decides", "--civvis-victory", args.victory, "--orders-db", str(orders_db)]
+             "--civvis-decides", "--civvis-victory", args.victory, "--orders-db", str(orders_db),
+             "--wc-join-competitions"]
     for gene in genes:
         flags += ["--civvis-with", gene]
     settings = play.build_parser().parse_args(flags)
