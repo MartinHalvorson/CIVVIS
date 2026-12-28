@@ -40,7 +40,7 @@ fn league_plantations_add_production_only_off_hills_and_while_intact() {
         g.base_ruleset = base;
         g.rules = crate::rules::Rules::base(base);
         let pos = g.nbrs(CENTER)[0];
-        let mut plot = g.map.tiles[&pos].clone();
+        let mut plot = g.map.tiles[&pos];
         plot.resource = Some(crate::name!("citrus"));
         for hills in [true, false] {
             plot.hills = hills;
