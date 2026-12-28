@@ -207,7 +207,7 @@ impl<'a, 'b> Shop<'a, 'b> {
             buyer,
             cid,
             city,
-            menu: Menu::of(buyer.game, buyer.pid, cid).for_sale(),
+            menu: Menu::of(buyer.game, buyer.pid, cid),
             preaches: OnceCell::new(),
             has_jesuit_education: OnceCell::new(),
             district_discount: OnceCell::new(),

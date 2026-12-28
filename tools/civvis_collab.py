@@ -5179,7 +5179,9 @@ def start_task(args: argparse.Namespace) -> int:
               "somebody, which is public for good once pushed; it now commits as the "
               "fleet account (this clone only; the machine's own identity is untouched)")
     install_push_guard(root)
-    report = refresh_repository(root, wait_seconds=30.0)
+    # The task needs a fresh origin/main and the usual safeguards on main.
+    # Only manual and scheduled refreshes need to inspect every agent's files.
+    report = refresh_repository(root, wait_seconds=30.0, check_other_changes=False)
     dirty_main = report.get("main_dirty")
     failure = (
         report.get("fetch_error")
@@ -6184,9 +6186,10 @@ def branch_distances(repo: Path, origin_main: str) -> Dict[str, Tuple[int, int]]
     return distances
 
 
-def worktree_freshness(repo: Path, origin_main: str) -> List[Dict[str, Any]]:
-    """Every worktree of this clone: its commit, whether it is dirty, and how
-    far it is from `origin_main`.
+def worktree_freshness(repo: Path, origin_main: str, *, check_other_changes: bool = True) -> List[Dict[str, Any]]:
+    """Every worktree's commit and distance from `origin_main`. On task start,
+    check for local changes only on main and in the calling worktree. An
+    unexamined tree has no `dirty` field. Never copy an older verdict.
 
     ★ ONE QUESTION FOR ALL OF THEM, NOT THREE FOR EACH. This asked git for the
     commit, the status and the distance of every worktree in turn: 97 of them
@@ -6207,7 +6210,8 @@ def worktree_freshness(repo: Path, origin_main: str) -> List[Dict[str, Any]]:
             row["prunable"] = True
             return row
         row["head"] = registration.get("HEAD") or git(path, "rev-parse", "HEAD")
-        row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
+        if check_other_changes or path == repo or ref == f"refs/heads/{DEFAULT_BRANCH}":
+            row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
         if ref in distances:
             row["ahead"], row["behind"] = distances[ref]
         else:
@@ -6792,7 +6796,7 @@ def clean_stale_packs(common: Path) -> int:
 
 
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
-                       scheduled: bool = False) -> Dict[str, Any]:
+                       scheduled: bool = False, check_other_changes: bool = True) -> Dict[str, Any]:
     root = repo_root(repo)
     # A full drive can prevent creation of refresh.lock itself. Recover before
     # asking for a new file, and even when the server is unreachable.
@@ -6836,7 +6840,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
                 report["main_dirty"] = {"path": str(error.path), "files": error.files}
             except CommandError as error:
                 report["main_update_error"] = str(error)
-            report["worktrees"] = worktree_freshness(root, origin_main)
+            report["worktrees"] = worktree_freshness(root, origin_main, check_other_changes=check_other_changes)
             refresh_managed_worker(root)
             # The guard heals here too, so a checkout that predates it cannot
             # leave an older guard installed for longer than one interval, and
@@ -6912,10 +6916,10 @@ def print_refresh_report(report: Dict[str, Any]) -> None:
         if row.get("prunable"):
             detail = "prunable"
         else:
-            detail = (
-                f"ahead {row.get('ahead', 0)}, behind {row.get('behind', 0)}, "
-                f"{'dirty' if row.get('dirty') else 'clean'}"
-            )
+            files = "files not checked"
+            if "dirty" in row:
+                files = "dirty" if row["dirty"] else "clean"
+            detail = f"ahead {row.get('ahead', 0)}, behind {row.get('behind', 0)}, {files}"
         print(f"  {row.get('branch', 'detached')}: {detail} ({row.get('path', '')})")
 
 

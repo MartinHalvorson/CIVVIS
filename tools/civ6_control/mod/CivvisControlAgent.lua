@@ -11792,6 +11792,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 				and pendingCaptureId == try(function() return city:GetID(); end, nil))
 				and try(function() return city:GetJustConqueredFrom(); end, nil) or nil,
 			original_owner = try(function() return city:GetOriginalOwner(); end, nil),
+			-- Whose it was before this war took it, while it counts as occupied
+			-- (`CityBannerManager.lua:1423`, `RazeCity_Expansion2.lua:30`): a
+			-- garrison there brings 8 Loyalty a turn, and none once it is ceded.
+			occupied_from = try(function()
+				return city:IsOccupied() and city:GetOwnerBeforeOccupation() or nil;
+			end, nil),
 			-- The NAME, not the hash. See `productionName`: shipping the raw hash
 			-- meant the mirror never knew what any city was already building, so
 			-- CIVVIS re-decided production every turn blind to work in progress.
@@ -12441,6 +12447,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 							-- WorldRankings.lua:1842-1848 counts original capitals and founders.
 							original_capital = try(function() return city:IsOriginalCapital(); end, nil),
 							original_owner = try(function() return city:GetOriginalOwner(); end, nil),
+							occupied_from = try(function()
+								return city:IsOccupied() and city:GetOwnerBeforeOccupation() or nil;
+							end, nil),
 							-- Defence is on the city banner when the city is
 							-- visible, so this is information a human has.
 							ranged_strength = cityRangedStrength(pid, city),
@@ -13011,6 +13020,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 							-- WorldRankings.lua:1842-1848 counts original capitals and founders.
 							original_capital = try(function() return city:IsOriginalCapital(); end, nil),
 							original_owner = try(function() return city:GetOriginalOwner(); end, nil),
+							occupied_from = try(function()
+								return city:IsOccupied() and city:GetOwnerBeforeOccupation() or nil;
+							end, nil),
 							ranged_strength = cityRangedStrength(pid, city),
 							defense = strength, damage = damage,
 							max_damage = maxDamage,
@@ -14599,6 +14611,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 					ours = { member = member, target = tonumber(crisis.TargetID) == pid,
 					         score = ourScore, tier = ourTier },
 					goals = goals, score_sources = sources,
+					-- `target_city` as the city's own row spells it, so the board can find it.
+					target_city_name = try(function() return Locale.Lookup(crisis.TargetCityName); end, nil),
 				};
 			end
 			return out;
@@ -14771,7 +14785,7 @@ end
 -- sweep keeps its cadence (including changes outside our delta signature)
 -- and re-primes `known`. `TileDelta = false` withholds the deltas.
 -- One bare global table (200-local ceiling).
-CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, currentHealth = {}, districtParent = {} };
+CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, districtParent = {} };
 CivvisTiles.improvementOwners = {};
 CivvisTiles.archaeologicalSites = {};
 
@@ -14842,11 +14856,13 @@ end
 -- Gathering Storm CityBannerManager.lua:2800 asks GetImprovementOwner, not
 -- GetOwner: an Airstrip can stand outside any city's territory. Refresh only
 -- in sight; a change hidden by fog must not reveal its new owner.
-CivvisTiles.improvementOwner = function(plot, pid, x, y)
-	local kind = try(function() return plot:GetImprovementType(); end, -1);
+CivvisTiles.improvementOwner = function(plot, pid, x, y, observed)
+	local kind = observed and observed.improvement or try(function() return plot:GetImprovementType(); end, -1);
 	if type(kind) ~= "number" or kind < 0 then return nil; end
 	local key = pid .. ":" .. x .. ":" .. y .. ":" .. kind;
-	if try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false) then
+	local visible = observed and observed.visible;
+	if not observed then visible = try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false); end
+	if visible then
 		local owner = try(function() return plot:GetImprovementOwner(); end, nil);
 		if type(owner) == "number" and owner >= 0 and owner % 1 == 0 then
 			CivvisTiles.improvementOwners[key] = owner;
@@ -14894,15 +14910,15 @@ end
 -- treats an already-bombed Campus as another profitable bombing mission.
 -- Shipped WorldBuilderPlayerEditor.lua:732 reads `pDistrict:IsPillaged()`.
 -- Only refresh district damage in sight; fog retains the last observation.
-function CivvisTiles.pillageState(plot, pid, x, y)
+function CivvisTiles.pillageState(plot, pid, x, y, observed)
     return try(function()
-        if plot:GetImprovementType() >= 0 then
+        if (observed and observed.improvement or plot:GetImprovementType()) >= 0 then
             return plot:IsImprovementPillaged() and true or nil;
         end
-        local kind = plot:GetDistrictType();
+        local kind = observed and observed.district or plot:GetDistrictType();
         if kind == nil or kind < 0 then return nil; end
         local key = pid .. ":" .. x .. ":" .. y .. ":" .. kind;
-        if PlayersVisibility[pid]:IsVisible(x, y) then
+        if (observed and observed.visible) or (not observed and PlayersVisibility[pid]:IsVisible(x, y)) then
             local district = CityManager.GetDistrictAt(x, y);
             if district ~= nil then
                 local pillaged = try(function() return district:IsPillaged(); end, nil);
@@ -14988,9 +15004,7 @@ function CivvisTiles.healthState(plot, pid, x, y)
     end, nil);
 end
 
-function CivvisTiles.healthMark(plot, pid, x, y)
-    local health = CivvisTiles.healthState(plot, pid, x, y);
-    CivvisTiles.currentHealth[pid .. ":" .. x .. ":" .. y] = health;
+function CivvisTiles.healthMark(health)
     if health == nil then return "?"; end
     return tostring(health.damage) .. ":" .. tostring(health.max_damage) .. ":"
         .. tostring(health.wall_damage) .. ":" .. tostring(health.max_wall_damage);
@@ -15195,9 +15209,9 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 
 	-- PlotToolTip.lua:661 names our purchase city; foreign plots name only
 	-- an observed district parent. Keep this field in both payload and delta.
-	CivvisTiles.owningCity = function(plot, ownerID)
+	CivvisTiles.owningCity = function(plot, ownerID, observed)
 		return try(function()
-			if plot:GetOwner() ~= ownerID then
+			if (observed and observed.owner or plot:GetOwner()) ~= ownerID then
 				return CivvisTiles.parentState and CivvisTiles.parentState(plot, ownerID) or nil;
 			end
 			if CivvisTiles.districtParent ~= nil and next(CivvisTiles.districtParent) ~= nil then
@@ -15264,13 +15278,37 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						end, nil);
 					end
 					shared.lake = CivvisTiles.lakeState(plot);
-					shared.city = CivvisTiles.owningCity(plot, pid);
+					-- A successful -1 means there is no district. An accessor
+					-- failure also defaults to -1, so keep the separate reads
+					-- when the batch failed. Losing a district forgets its
+					-- previous parent and defenses even in the fog.
+					local observed = batchScalars and shared;
+					local noDistrict = observed and shared.district == -1;
+					if noDistrict then
+						if next(CivvisTiles.districtParent) or next(CivvisTiles.districtHealth) then
+							local key = pid .. ":" .. x .. ":" .. y;
+							CivvisTiles.districtParent[key] = nil;
+							CivvisTiles.districtHealth[key] = nil;
+						end
+						shared.health = nil;
+					else
+						shared.health = CivvisTiles.healthState(plot, pid, x, y);
+					end
+					if noDistrict and shared.owner ~= pid then
+						shared.city = nil;
+					else
+						shared.city = CivvisTiles.owningCity(plot, pid, observed);
+					end
 					shared.flooded = CivvisTiles.floodState(plot, "IsFlooded");
 					shared.submerged = CivvisTiles.floodState(plot, "IsSubmerged");
 					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, pid, x, y, turn, shared.visible);
-					shared.improvementOwner = CivvisTiles.improvementOwner(plot, pid, x, y);
-					shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y);
-					local healthMark = CivvisTiles.healthMark(plot, pid, x, y);
+					if noDistrict and shared.improvement == -1 then
+						shared.improvementOwner, shared.pillaged = nil, nil;
+					else
+						shared.improvementOwner = CivvisTiles.improvementOwner(plot, pid, x, y, observed);
+						shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y, observed);
+					end
+					local healthMark = CivvisTiles.healthMark(shared.health);
 					shared.complete = try(function()
 						local district = CityManager.GetDistrictAt(x, y);
 						if district == nil then return nil; end
@@ -15284,19 +15322,19 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						.. tostring(shared.city) .. ":"
 						.. tostring(shared.flooded) .. ":"
 						.. tostring(shared.submerged) .. ":"
-						.. (shared.fallout or 0) .. ":"
+						.. (shared.fallout or "0") .. ":"
 						.. (shared.improvement or -1) .. ":"
 						.. tostring(shared.improvementOwner) .. ":"
-						.. (shared.pillaged and 1 or 0) .. ":"
+						.. (shared.pillaged and "1:" or "0:")
 						.. healthMark .. ":"
 						.. (shared.route or -1) .. ":"
-						.. (shared.routePillaged and 1 or 0) .. ":"
+						.. (shared.routePillaged and "1:" or "0:")
 						.. (shared.district or -1) .. ":"
-						.. (shared.complete and 1 or 0) .. ":"
+						.. (shared.complete and "1:" or "0:")
 						.. (shared.wonder or -1) .. ":"
-						.. (shared.appeal or 0) .. ":"
-						.. (shared.park and 1 or 0) .. ":"
-						.. (shared.visible and 1 or 0);
+						.. (shared.appeal or "0") .. ":"
+						.. (shared.park and "1:" or "0:")
+						.. (shared.visible and "1" or "0");
 				end
 				local key = y * width + x;
 				-- A dig consumes a resource without changing owner, terrain or
@@ -15467,7 +15505,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 							local row = GameInfo.Districts[kind];
 							return row and row.DistrictType or nil;
 						end, nil),
-						dh = CivvisTiles.currentHealth[pid .. ":" .. x .. ":" .. y],
+						dh = shared.health,
 						-- ★★★★ ...AND WHETHER IT IS FINISHED. `GetDistrictType` answers
 						-- for a district the moment it is PLACED, and a placed
 						-- district is not adjacent to anything until it is built:
@@ -25037,6 +25075,19 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			if currentCost > cap + 0.000001 then
 				emit("plot_refused", { turn = turn, x = x, y = y, reason = "price_changed", cost = currentCost, cap = cap });
 				return false, "plot_price_changed";
+			end
+			-- On an Information Era start, Portugal bought two 150 Gold plots in
+			-- successive frames. The second left 16 against 20.4023 net upkeep.
+			-- Read the current balance and rate again (Expansion2 TopPanel.lua,
+			-- lines 140-141). A policy or a new city can change either mid-turn.
+			if currentCost > 0 and cfg.CivvisDecides == true and CivvisFrames.watchesSoloOrders() and try(function()
+				local treasury = player:GetTreasury();
+				local balance = treasury:GetGoldBalance();
+				local net = treasury:GetGoldYield() - treasury:GetTotalMaintenance();
+				return balance >= 0 and net > -math.huge and net < 0 and balance - currentCost + net < 0;
+			end, false) then
+				emit("plot_refused", { turn = turn, x = x, y = y, reason = "upkeep", cost = currentCost });
+				return false, "plot_upkeep";
 			end
 		end
 		local ok = CivvisK.attempt(function()

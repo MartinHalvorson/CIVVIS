@@ -7365,8 +7365,9 @@ pub struct City {
     pub ruined: BTreeSet<Name>,
     #[serde(default)]
     pub districts: Districts,
-    /// The Production each finished district was placed at, at this game's speed.
-    /// Repairing one costs a quarter of it. A district that is not listed, as on a
+    /// The Production each kind of finished district was placed at, at this game's
+    /// speed. The city's next one of the kind costs the same, and repairing one a
+    /// quarter of it. A district that is not listed, as on a
     /// live board or in an older save, is repaired at its bare price.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub district_prices: Vec<(Name, f64)>,
@@ -17087,9 +17088,9 @@ impl Game {
                 break;
             }
         }
-        let nxt = match nxt {
-            Some(x) if x != self.current => x,
-            _ => return,
+        // The last player alive, playing on past its victory, follows itself.
+        let Some(nxt) = nxt else {
+            return;
         };
         let wrapped = nxt <= self.current;
         // This is a player-turn boundary, not a world-turn boundary. Ground

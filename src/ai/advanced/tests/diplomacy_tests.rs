@@ -3075,3 +3075,105 @@ fn diplomacy_seat_protects_favor_from_bilateral_sales() {
         );
     }
 }
+
+#[test]
+fn senior_spy_runs_gain_sources_before_risky_missions_in_fresh_city() {
+    let mut base = Game::new_full(2, 24, 16, 109, 250, 0, false);
+    let cities: Vec<u32> = (0..2)
+        .map(|pid| {
+            let settler = base
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|unit| base.units[unit].kind == "settler")
+                .unwrap();
+            base.found_city_for(pid, base.units[&settler].pos, None)
+        })
+        .collect();
+    let target = cities[1];
+    install_ai_test_district(&mut base, target, "campus");
+    install_ai_test_district(&mut base, target, "spaceport");
+    base.players[1].techs.insert(crate::name!("writing"));
+    base.turn = 140;
+    let spy = base.next_id;
+    base.next_id += 1;
+    base.spies.insert(
+        spy,
+        crate::game::Spy {
+            id: spy,
+            owner: 0,
+            level: 2,
+            promotions: ["technologist".to_string(), "disguise".to_string()]
+                .into_iter()
+                .collect(),
+            city: Some(target),
+            ready_turn: base.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: Some(1),
+        target_city: Some(target),
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: base.turn,
+    };
+
+    // 1. Live Level 2 Spy without active sources runs Gain Sources first.
+    let mut live_game = base.clone();
+    AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut live_game, 0, &plan);
+    assert_eq!(
+        live_game.spies[&spy]
+            .mission
+            .as_ref()
+            .map(|mission| mission.kind.as_str()),
+        Some("gain_sources"),
+        "Level 2+ Spy should gain sources (+2 effective levels) before risky operations in a fresh city"
+    );
+
+    // 2. Frozen rivals preserve the historical skip past level 2.
+    let mut frozen_game = base.clone();
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.rival_rules_frozen = true;
+    frozen.advanced_spies(&mut frozen_game, 0, &plan);
+    assert_eq!(
+        frozen_game.spies[&spy]
+            .mission
+            .as_ref()
+            .map(|mission| mission.kind.as_str()),
+        Some("steal_tech_boost"),
+        "frozen rivals keep the historical skip of Gain Sources at level 2+"
+    );
+
+    // 3. Once Mars Colony is launched, urgent Disrupt Rocketry skips Gain Sources.
+    let mut urgent_game = base.clone();
+    urgent_game.players[1]
+        .science_projects
+        .insert("launch_mars_colony".to_string());
+    AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut urgent_game, 0, &plan);
+    assert_eq!(
+        urgent_game.spies[&spy]
+            .mission
+            .as_ref()
+            .map(|mission| mission.kind.as_str()),
+        Some("disrupt_rocketry"),
+        "urgent post-Mars Disrupt Rocketry must not delay for Gain Sources"
+    );
+
+    // 4. With active sources already established, the Spy runs the risky mission immediately.
+    let mut sourced_game = base;
+    sourced_game.spies.get_mut(&spy).unwrap().sources_city = Some(target);
+    sourced_game.spies.get_mut(&spy).unwrap().sources_until = sourced_game.turn + 24;
+    AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut sourced_game, 0, &plan);
+    assert_eq!(
+        sourced_game.spies[&spy]
+            .mission
+            .as_ref()
+            .map(|mission| mission.kind.as_str()),
+        Some("steal_tech_boost"),
+        "once sources are active, the Spy runs its primary offensive mission"
+    );
+}

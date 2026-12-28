@@ -614,6 +614,11 @@ impl AdvancedAi {
             enemies.contains(&g.units[&other].owner)
                 && (!combatants_only || g.rules.units[g.units[&other].kind].class == "military")
         };
+        let land_force = self.plays_planning_rules()
+            && !units.is_empty()
+            && units
+                .iter()
+                .all(|uid| g.rules.units[g.units[uid].kind].domain.as_deref() != Some("sea"));
         let mut targets = BTreeSet::new();
         for uid in units {
             let unit = &g.units[uid];
@@ -627,6 +632,9 @@ impl AdvancedAi {
                 1
             };
             for pos in g.wdisk(unit.pos, radius) {
+                if land_force && g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)) {
+                    continue;
+                }
                 let visible_enemy = if self.battlefront_observation {
                     g.sees(&visible, pos)
                         && (g
@@ -1046,8 +1054,6 @@ impl AdvancedAi {
             let u = &g.units[&uid];
             (u.pos, u.kind, u.hp)
         };
-        let prefer_dry =
-            self.base.come_ashore && g.rules.units[unit_kind].domain.as_deref() != Some("sea");
         let role = Self::force_role(g, uid);
         let spec = &g.rules.units[unit_kind];
         let target = match group.posture {
@@ -1058,6 +1064,11 @@ impl AdvancedAi {
             ForcePosture::Engage => group.focus_target.unwrap_or(group.objective),
             ForcePosture::Advance => group.objective,
         };
+        let prefer_dry = g.rules.units[unit_kind].domain.as_deref() != Some("sea")
+            && (self.base.come_ashore
+                || (self.plays_planning_rules()
+                    && !g.is_embarked(&g.units[&uid])
+                    && g.same_dry_landmass(upos, target)));
         // The kill planner prices move-and-fire. Do not turn a declined
         // exchange into a free fort shot by advancing the same shooter
         // without firing. Keep explicit city assaults and home defense on

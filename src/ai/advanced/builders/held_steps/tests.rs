@@ -88,3 +88,45 @@ fn the_retry_respects_reservations_visibility_movement_and_danger() {
     assert!(!ai.work_after_held_step(&mut g, 0, uid, PLAN, &HashSet::new()));
     assert_eq!(g.units[&uid].pos, HOME);
 }
+
+#[test]
+fn held_builder_redirects_during_distant_major_war_and_avoids_nearby_enemy() {
+    let (mut g, mut ai, uid) = scenario();
+    g.at_war.extend([(0, 1), (1, 0)]);
+    hold(&mut ai, &g, uid, ID, EAST);
+
+    // Frozen rivals keep the legacy major-war bailout.
+    let mut frozen_g = g.clone();
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(!frozen.work_after_held_step(&mut frozen_g, 0, uid, PLAN, &HashSet::new()));
+
+    // With no major-war soldier threatening WEST, live planning redirects there.
+    let mut safe_g = g.clone();
+    assert!(ai
+        .clone()
+        .work_after_held_step(&mut safe_g, 0, uid, PLAN, &HashSet::new()));
+    assert_eq!(safe_g.units[&uid].pos, WEST);
+
+    // A visible major-war soldier within reach of WEST still blocks the redirect.
+    let mut danger_g = g.clone();
+    danger_g.spawn_test_unit("warrior", 1, (3, 5));
+    assert!(!ai.work_after_held_step(&mut danger_g, 0, uid, PLAN, &HashSet::new()));
+    assert_eq!(danger_g.units[&uid].pos, HOME);
+}
+
+#[test]
+fn held_builder_falls_back_to_safe_unworked_tile_when_no_worked_tile_is_free() {
+    let (mut g, mut ai, uid) = scenario();
+    let city = g.city_at(HOME).unwrap();
+    // Only EAST is worked; WEST is owned and observed but unworked.
+    Arc::make_mut(&mut g.observed_city_worked_tiles).insert(city, vec![EAST]);
+    hold(&mut ai, &g, uid, ID, EAST);
+
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(!frozen.work_after_held_step(&mut g.clone(), 0, uid, PLAN, &HashSet::new()));
+
+    assert!(ai.work_after_held_step(&mut g, 0, uid, PLAN, &HashSet::new()));
+    assert_eq!(g.units[&uid].pos, WEST);
+}
