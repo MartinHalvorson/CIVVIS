@@ -16,7 +16,7 @@ In Single Player, each rival gets a strategy. One might build Campuses and race 
 [b]CIVVIS competition tactics[/b] is on by default. Uncheck it for the civvis.ai strategy settings. Larger games can take longer. Try Faster CIVVIS turns in Advanced Setup.
 
 [h2]What changed in version 15[/h2]
-In Single Player, rivals wait before asking for friendship and stop leaving one-sided gifts on the trade screen. The camera follows visible rival moves and attacks when enabled. In Barbarian Clans, spearmen guard their camps.
+In Single Player, rivals wait before asking for friendship and stop leaving one-sided gifts on the trade screen. The camera follows visible rival moves and attacks when enabled, and stops while you look around the map yourself. In Barbarian Clans, spearmen guard their camps.
 
 [h2]Compatibility[/h2]
 Standard Rules, Rise and Fall and Gathering Storm. Use one major AI overhaul at a time. Keep the mod enabled when loading a save. Start a new game to change opponents or bonuses.

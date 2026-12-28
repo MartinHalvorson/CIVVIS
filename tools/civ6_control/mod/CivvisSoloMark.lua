@@ -122,6 +122,34 @@ local function keepMap()
 	pcall(UI.LookAtPlot, view.x, view.y, view.zoom, 0.0, true);
 	view.moving = false;
 end
+-- The camera follows the rivals only while the person leaves the map alone:
+-- they may be looking around their empire (#11799). No event says who moved
+-- it, so watch the tile it is over while a rival thinks. On its way to where
+-- we or CameraManager sent it, it never gets farther from there. Any other
+-- move is the person's. Following waits until they have let the map rest for
+-- PAUSE seconds, and while a city they opened meanwhile stays selected.
+local gaze = { left = 0, PAUSE = 8 };
+function gaze.watch(open, dt)
+	gaze.left = math.max(0, gaze.left - dt);
+	if type(open) ~= "table" or Game.GetLocalPlayer() ~= open.person or (view and not view.back) then
+		gaze.x = nil;
+		return;
+	end
+	local wx, wy = UI.GetMapLookAtWorldTarget();
+	local x, y = UI.GetPlotCoordFromWorld(wx, wy);
+	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
+	local id = city and city:GetID();
+	if id ~= gaze.city then gaze.opened = id ~= nil and gaze.x ~= nil; end
+	gaze.city = id;
+	if gaze.x and x and (x ~= gaze.x or y ~= gaze.y) then
+		local goal, far = gaze.goal, Map.GetPlotDistance;
+		-- The last tile may be off by one, for the tilt of the camera.
+		if not goal or far(x, y, goal.x, goal.y) > math.max(1, far(gaze.x, gaze.y, goal.x, goal.y)) then
+			gaze.left, gaze.goal = gaze.PAUSE, nil;
+		end
+	end
+	gaze.x, gaze.y = x, y;
+end
 -- PlotInfo.lua:507-522,667-687 draws both layers for the local player,
 -- independently of WorldViewControls and the observer. Remember actual
 -- visibility, which can differ from the saved preference in a city lens.
@@ -290,7 +318,7 @@ local thisMark = X.CivvisSoloMark;
 -- instead. Never trust the temporary local player's visibility.
 if cfg.RequireHarness == true then
 	local fighting = false;
-	local function follow(owner, x, y, unitID, visible)
+	local function follow(owner, x, y, unitID, visible, own)
 		local open = X.CivvisSoloOpen;
 		if not thisMark or X.CivvisSoloMark ~= thisMark or not open or owner ~= open.seat
 				or not (X.CivvisSoloSeats or listed)[owner] or GameConfiguration.IsAnyMultiplayer() then return; end
@@ -312,6 +340,10 @@ if cfg.RequireHarness == true then
 			if UserConfiguration.IsQuickCombat() then return; end
 			fighting = true;
 		end
+		-- CameraManager shows the person a fight of their own all the same.
+		pcall(gaze.watch, open, 0);
+		if not own and (gaze.left > 0 or gaze.opened) then return; end
+		gaze.goal = { x = x, y = y };
 		if view and not view.back then
 			view.x, view.y = x, y;
 			keepMap();
@@ -326,7 +358,9 @@ if cfg.RequireHarness == true then
 	end
 	if Events.CombatVisBegin and Events.CombatVisEnd then
 		Events.CombatVisBegin.Add(function(members)
-			if members and members[1] then pcall(follow, members[1].playerID, members.x, members.y); end
+			if not members or not members[1] then return; end
+			local own = members[2] ~= nil and members[2].playerID == Game.GetLocalObserver();
+			pcall(follow, members[1].playerID, members.x, members.y, nil, nil, own);
 		end);
 		Events.CombatVisEnd.Add(function() fighting = false; end);
 	end
@@ -987,6 +1021,7 @@ ContextPtr:SetUpdate(function(dt)
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open, dt);
+	if cfg.RequireHarness == true then pcall(gaze.watch, open, dt); end
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
 		pcall(shut);

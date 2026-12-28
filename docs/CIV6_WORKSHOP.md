@@ -12,8 +12,11 @@ runs on your computer. You only need the Workshop subscription.
 * The trade screen drops one-sided gifts from rivals. Peace deals, alliances
   and Gold for active aid requests can still reach you.
 * The camera follows visible rival movements and combat. It respects your
-  off-turn combat camera setting, Quick Movement and Quick Combat. Rival
-  alerts stay muted during the brief switch at the end of a turn.
+  off-turn combat camera setting, Quick Movement and Quick Combat. Move the
+  map while rivals play and it stops following until you have left the map
+  alone for eight seconds, or closed the city you opened. Attacks on your own
+  units are still shown, as in Civ VI. Rival alerts stay muted during the
+  brief switch at the end of a turn.
 * In Barbarian Clans, anti-cavalry camp defenders stay on guard. The change
   leaves scouts and raiding parties in the field alone.
 
