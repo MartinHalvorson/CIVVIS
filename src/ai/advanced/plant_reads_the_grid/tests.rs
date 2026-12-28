@@ -304,3 +304,126 @@ fn coal_power_plant_prices_industrial_zone_adjacency_production() {
     );
     assert_eq!(priced.production, expected_adj);
 }
+
+#[test]
+fn oversubscribed_coal_plant_still_credits_oil_and_nuclear_for_dark_cities_with_frozen_parity() {
+    let (mut g, mut ai, first, second) = board();
+    ai.enable_industrial_zone_claims_the_factory();
+    // Place a standing Coal Power Plant in `second` covering both `first`
+    // (demand 5 -> 2 Coal) and `second` (demand 3 -> 1 Coal), with only 40
+    // Coal banked (2.0/turn): `first` takes all 2 Coal, leaving `second` dark.
+    let site = g.cities[&second]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| {
+            g.map.tiles[pos].district.is_none()
+                && !g.rules.is_water(&g.map.tiles[pos])
+                && g.rules.is_passable(&g.map.tiles[pos])
+        })
+        .unwrap();
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), site);
+    g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("industrial_zone"));
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .buildings
+        .push(crate::name!("coal_power_plant"));
+    stock(&mut g, "coal", 40.0);
+    stock(&mut g, "oil", 40.0);
+
+    // Planning seat sees `second` is still dark: Oil and Nuclear plants earn
+    // credit for lighting it, while a redundant Coal plant earns nothing.
+    assert_eq!(
+        credit(&ai, &g, first, "coal_power_plant"),
+        Yields::default(),
+        "oversubscribed Coal cannot fuel a second Coal plant"
+    );
+    assert_eq!(
+        credit(&ai, &g, first, "oil_power_plant").science,
+        5.0,
+        "Oil plant credits the dark Lab left unpowered by scarce Coal"
+    );
+    let (claimed, reach) = ai
+        .grid_plant_claim(&g, 0, first)
+        .expect("grid claim picks Oil plant for dark city");
+    assert_eq!(
+        claimed,
+        Item::Building {
+            building: crate::name!("oil_power_plant"),
+        }
+    );
+    assert_eq!(reach, 1);
+
+    // With Uranium stocked instead of Oil, Nuclear Power Plant lights it.
+    stock(&mut g, "oil", 0.0);
+    stock(&mut g, "uranium", 20.0);
+    assert_eq!(
+        credit(&ai, &g, first, "nuclear_power_plant").science,
+        5.0,
+        "Nuclear plant credits the dark Lab left unpowered by scarce Coal"
+    );
+    let (claimed, _) = ai
+        .grid_plant_claim(&g, 0, first)
+        .expect("grid claim picks Nuclear plant when Uranium is stocked");
+    assert_eq!(
+        claimed,
+        Item::Building {
+            building: crate::name!("nuclear_power_plant"),
+        }
+    );
+
+    // With neither Oil nor Uranium available and Coal already oversubscribed,
+    // `factory_claim_item` must not fall back to claiming another Coal plant.
+    stock(&mut g, "uranium", 0.0);
+    let third_pos = g
+        .map
+        .tiles
+        .iter()
+        .find(|(pos, tile)| {
+            g.wdist(g.cities[&first].pos, **pos) > 7
+                && g.wdist(g.cities[&second].pos, **pos) > 7
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && tile.owner_city.is_none()
+        })
+        .map(|(p, _)| *p)
+        .unwrap();
+    g.found_city_for(0, third_pos, None);
+    g.cities
+        .get_mut(&first)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    std::sync::Arc::make_mut(&mut g.host_buildable).insert(
+        first,
+        std::collections::BTreeMap::from([(
+            Game::production_block_key(&Item::Building {
+                building: crate::name!("coal_power_plant"),
+            }),
+            crate::game::HostMenuEntry {
+                cost: Some(150.0),
+                turns: Some(5.0),
+            },
+        )]),
+    );
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.factory_claim_item(&g, 0, first, &plan).is_none(),
+        "planning seat does not fall back to claiming an oversubscribed Coal plant"
+    );
+
+    // Frozen rival chair preserves the pre-fix read.
+    stock(&mut g, "oil", 40.0);
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        credit(&frozen, &g, first, "oil_power_plant"),
+        Yields::default(),
+        "frozen rival preserves pre-fix standing-plant exclusion"
+    );
+}

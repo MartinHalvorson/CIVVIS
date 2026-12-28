@@ -1021,8 +1021,27 @@ impl AdvancedAi {
                 .iter()
                 .any(|city| g.city_allows_siege_support(city.id, kind))
         };
+        let siege_range = spec
+            .effects
+            .get("adjacent_siege_range")
+            .copied()
+            .unwrap_or(0.0);
         if is_breach
             && (!super::super::siege_support::has_attackers(g, pid) || !useful_breach(unit))
+        {
+            return -10_000.0;
+        }
+        // Offensive wall-breach and siege-range support units (Rams, Towers,
+        // Observation Balloons, Drones) do not defend a homeland in Recovery,
+        // and range-support balloons should not displace peacetime Science,
+        // Culture, or Expansion builds just because an idle siege gun stands at
+        // home. Anti-air (handled above) and field healers stay eligible.
+        if self.plays_planning_rules()
+            && (is_breach || siege_range > 0.0)
+            && (plan.strategy == GrandStrategy::Recovery
+                || (siege_range > 0.0
+                    && plan.strategy != GrandStrategy::Conquest
+                    && target_cities.is_empty()))
         {
             return -10_000.0;
         }
@@ -1071,13 +1090,7 @@ impl AdvancedAi {
             })
             .count();
         let max_range_support = if counts.siege >= 4 { 2 } else { 1 };
-        if (spec
-            .effects
-            .get("adjacent_siege_range")
-            .copied()
-            .unwrap_or(0.0)
-            > 0.0
-            && range_support_count >= max_range_support)
+        if (siege_range > 0.0 && range_support_count >= max_range_support)
             || (spec.effects.get("adjacent_heal").copied().unwrap_or(0.0) > 0.0
                 && has_capability("adjacent_heal"))
             || (is_breach
@@ -1097,11 +1110,6 @@ impl AdvancedAi {
             "siege_tower" => 800.0,
             _ => 0.0,
         };
-        let siege_range = spec
-            .effects
-            .get("adjacent_siege_range")
-            .copied()
-            .unwrap_or(0.0);
         let siege_bombard = spec
             .effects
             .get("adjacent_siege_bombard")
