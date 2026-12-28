@@ -246,16 +246,38 @@ mod tests {
         g.players[0]
             .civics
             .insert(crate::name!("political_philosophy"));
-        g.cities.get_mut(&c1).unwrap().pop = 10;
-        g.cities.get_mut(&c1).unwrap().queue.clear();
+        crate::game::install_test_district(&mut g, c1, "industrial_zone");
+        {
+            let cap = g.cities.get_mut(&c1).unwrap();
+            cap.pop = 12;
+            cap.buildings.extend([
+                crate::name!("workshop"),
+                crate::name!("factory"),
+                crate::name!("water_mill"),
+            ]);
+            cap.queue.clear();
+        }
         g.cities.get_mut(&c2).unwrap().queue.clear();
         g.cities.get_mut(&c3).unwrap().queue.clear();
-        let site = g.nbrs(p1)[0];
+        let nbrs = g.nbrs(p1);
+        let site = nbrs[0];
         if let Some(tile) = g.map.tiles.get_mut(&site) {
             tile.terrain = crate::name!("grassland");
             tile.hills = false;
             tile.feature = None;
             tile.owner_city = Some(c1);
+        }
+        for &mpos in nbrs.iter().skip(1) {
+            let Some(tile) = g.map.tiles.get_mut(&mpos) else {
+                continue;
+            };
+            if tile.district.is_none() {
+                tile.terrain = crate::name!("plains");
+                tile.hills = true;
+                tile.feature = None;
+                tile.improvement = Some(crate::name!("mine"));
+                tile.owner_city = Some(c1);
+            }
         }
         g.board_written();
 
