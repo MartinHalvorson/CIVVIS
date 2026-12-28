@@ -421,6 +421,52 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Once growth ends, only the jobs, their score and the time to four
+/// matter. Leave the running yields and growth clock in the beam.
+struct FinishedGrowth {
+    selected: [usize; SETTLEMENT_FORECAST_POPULATION],
+    selected_len: usize,
+    accumulated: f64,
+    reached_four_at: Option<f64>,
+}
+
+impl FinishedGrowth {
+    #[inline]
+    fn consider(
+        best: &mut Option<Self>,
+        parent: &SettlementForecastState,
+        last: Option<usize>,
+        accumulated: f64,
+    ) {
+        if best
+            .as_ref()
+            .is_some_and(|kept| kept.accumulated.total_cmp(&accumulated).is_gt())
+        {
+            return;
+        }
+        let mut selected = parent.selected;
+        let mut len = parent.selected_len;
+        if let Some(index) = last {
+            selected[len] = index;
+            len += 1;
+        }
+        // max_by picked the lexicographically first job list on a tied
+        // score, and the later arrival for identical lists.
+        if best.as_ref().is_some_and(|kept| {
+            kept.accumulated.total_cmp(&accumulated).is_eq()
+                && kept.selected[..kept.selected_len] < selected[..len]
+        }) {
+            return;
+        }
+        *best = Some(Self {
+            selected,
+            selected_len: len,
+            accumulated,
+            reached_four_at: (len == SETTLEMENT_FORECAST_POPULATION).then_some(parent.elapsed),
+        });
+    }
+}
+
 /// Compact summary of the settlement growth forecast for the hot static-value
 /// path without allocating `worked: Vec<SettlementWorkTile>`.
 #[derive(Clone, Copy, Default)]
@@ -856,35 +902,9 @@ impl AdvancedAi {
                 total: center,
                 elapsed: 0.0,
                 accumulated: 0.0,
-                reached_population: 0,
-                reached_four_at: None,
             },
         ));
-        // The best finished state so far, by the order `Iterator::max_by`
-        // would pick it from every finished state in the order they finish
-        // (a later equal one wins), without keeping the others.
-        let mut best: Option<SettlementForecastState> = None;
-        let mut best_acc = f64::NEG_INFINITY;
-        #[inline]
-        fn finish(
-            best: &mut Option<SettlementForecastState>,
-            best_acc: &mut f64,
-            state: SettlementForecastState,
-        ) {
-            let keep = best.as_ref().is_some_and(|kept| {
-                kept.accumulated
-                    .total_cmp(&state.accumulated)
-                    .then_with(|| {
-                        state.selected[..state.selected_len]
-                            .cmp(&kept.selected[..kept.selected_len])
-                    })
-                    .is_gt()
-            });
-            if !keep {
-                *best_acc = state.accumulated;
-                *best = Some(state);
-            }
-        }
+        let mut best = None;
 
         // Stop at the last job. Another expansion with no candidates would
         // drain the entire beam, losing even the free center. The final
@@ -903,7 +923,7 @@ impl AdvancedAi {
                 fast_keys.clear();
                 for (parent_i, (selected_mask, state)) in prev_beam.iter_mut().enumerate() {
                     if state.elapsed >= horizon - 1e-9 {
-                        finish(&mut best, &mut best_acc, *state);
+                        FinishedGrowth::consider(&mut best, state, None, state.accumulated);
                         continue;
                     }
                     if state.elapsed + 1e-9 < ring_two_at && candidates[population - 1].ring == 2 {
@@ -933,17 +953,7 @@ impl AdvancedAi {
                             total.add(tile.yields);
                             let output = Self::settlement_output_value(total, population);
                             let acc = state.accumulated + remaining * output;
-                            if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
-                                let mut branch = *state;
-                                branch.selected[branch.selected_len] = index;
-                                branch.selected_len += 1;
-                                branch.total = total;
-                                branch.reached_population = population;
-                                branch.reached_four_at = Some(branch.elapsed);
-                                branch.accumulated = acc;
-                                branch.elapsed = horizon;
-                                finish(&mut best, &mut best_acc, branch);
-                            }
+                            FinishedGrowth::consider(&mut best, state, Some(index), acc);
                         }
                         continue;
                     }
@@ -977,15 +987,8 @@ impl AdvancedAi {
                                 sel[3] as u8,
                             ]);
                             fast_keys.push((rank, sel_pack, parent_i as u16, index as u16));
-                        } else if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
-                            let mut branch = *state;
-                            branch.selected[branch.selected_len] = index;
-                            branch.selected_len += 1;
-                            branch.total = total;
-                            branch.reached_population = population;
-                            branch.accumulated = acc;
-                            branch.elapsed = elapsed;
-                            finish(&mut best, &mut best_acc, branch);
+                        } else {
+                            FinishedGrowth::consider(&mut best, state, Some(index), acc);
                         }
                     }
                 }
@@ -1005,14 +1008,14 @@ impl AdvancedAi {
                 }
                 sort_small_by(fast_keys, &mut key_order);
                 for &(_, _, parent_i, tile_i) in fast_keys.iter() {
-                    let (selected_mask, state) = prev_beam[parent_i as usize];
                     let index = tile_i as usize;
+                    beam.push(prev_beam[parent_i as usize]);
+                    let (selected_mask, state) = beam.last_mut().unwrap();
+                    *selected_mask |= 1u32 << index;
                     let remaining = (horizon - state.elapsed).max(0.0);
-                    let tile = &candidates[index];
-                    let mut total = state.total;
-                    total.add(tile.yields);
-                    let output = Self::settlement_output_value(total, population);
-                    let surplus = total.food - 2.0 * population as f64;
+                    state.total.add(candidates[index].yields);
+                    let output = Self::settlement_output_value(state.total, population);
+                    let surplus = state.total.food - 2.0 * population as f64;
                     let growth_rate = surplus.max(0.0) * housing_mult;
                     let growth_turns = if growth_rate > 1e-9 {
                         growth_cost / growth_rate
@@ -1020,16 +1023,10 @@ impl AdvancedAi {
                         f64::INFINITY
                     };
                     let duration = growth_turns.min(remaining);
-                    let acc = state.accumulated + duration * output;
-                    let elapsed = state.elapsed + duration;
-                    let mut branch = state;
-                    branch.selected[branch.selected_len] = index;
-                    branch.selected_len += 1;
-                    branch.total = total;
-                    branch.reached_population = population;
-                    branch.accumulated = acc;
-                    branch.elapsed = elapsed;
-                    beam.push((selected_mask | (1u32 << index), branch));
+                    state.selected[state.selected_len] = index;
+                    state.selected_len += 1;
+                    state.accumulated += duration * output;
+                    state.elapsed += duration;
                 }
                 continue;
             }
@@ -1037,7 +1034,7 @@ impl AdvancedAi {
             next_keys.clear();
             for (_, mut state) in beam.drain(..) {
                 if state.elapsed >= horizon - 1e-9 {
-                    finish(&mut best, &mut best_acc, state);
+                    FinishedGrowth::consider(&mut best, &state, None, state.accumulated);
                     continue;
                 }
                 // In ring order the next job can only be in ring two once
@@ -1063,17 +1060,7 @@ impl AdvancedAi {
                         total.add(tile.yields);
                         let output = Self::settlement_output_value(total, population);
                         let acc = state.accumulated + remaining * output;
-                        if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
-                            let mut branch = state;
-                            branch.selected[branch.selected_len] = index;
-                            branch.selected_len += 1;
-                            branch.total = total;
-                            branch.reached_population = population;
-                            branch.reached_four_at = Some(branch.elapsed);
-                            branch.accumulated = acc;
-                            branch.elapsed = horizon;
-                            finish(&mut best, &mut best_acc, branch);
-                        }
+                        FinishedGrowth::consider(&mut best, &state, Some(index), acc);
                         continue;
                     }
                     let mut total = state.total;
@@ -1094,7 +1081,6 @@ impl AdvancedAi {
                         branch.selected[branch.selected_len] = index;
                         branch.selected_len += 1;
                         branch.total = total;
-                        branch.reached_population = population;
                         branch.accumulated = acc;
                         branch.elapsed = elapsed;
                         let rank = Self::settlement_forecast_rank_with_output(
@@ -1113,15 +1099,8 @@ impl AdvancedAi {
                         let state_idx = next_states.len() as u16;
                         next_states.push((0, branch));
                         next_keys.push((rank, sel_pack, state_idx));
-                    } else if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
-                        let mut branch = state;
-                        branch.selected[branch.selected_len] = index;
-                        branch.selected_len += 1;
-                        branch.total = total;
-                        branch.reached_population = population;
-                        branch.accumulated = acc;
-                        branch.elapsed = elapsed;
-                        finish(&mut best, &mut best_acc, branch);
+                    } else {
+                        FinishedGrowth::consider(&mut best, &state, Some(index), acc);
                     }
                 }
             }
@@ -1163,11 +1142,9 @@ impl AdvancedAi {
             }
         }
         for (_, mut state) in beam.drain(..) {
-            let output =
-                Self::settlement_output_value(state.total, state.reached_population.max(1));
+            let output = Self::settlement_output_value(state.total, state.selected_len.max(1));
             state.accumulated += (horizon - state.elapsed).max(0.0) * output;
-            state.elapsed = horizon;
-            finish(&mut best, &mut best_acc, state);
+            FinishedGrowth::consider(&mut best, &state, None, state.accumulated);
         }
         let Some(best) = best else {
             return SettlementGrowthSummary::default();
@@ -1189,7 +1166,7 @@ impl AdvancedAi {
                 worked.push(tile);
             }
         }
-        let reached_population = best.reached_population.max(1);
+        let reached_population = best.selected_len.max(1);
         let growth_failure = SETTLEMENT_FORECAST_POPULATION.saturating_sub(reached_population);
         SettlementGrowthSummary {
             // Convert the forty-turn output integral back to the scale used by
@@ -3659,6 +3636,8 @@ impl SettlementAtlas {
 
 #[cfg(test)]
 mod atlas_keeping_tests;
+#[cfg(test)]
+mod finish_tests;
 #[cfg(test)]
 mod founding_yields_tests;
 #[cfg(test)]

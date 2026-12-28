@@ -900,8 +900,6 @@ struct SettlementForecastState {
     total: Yields,
     elapsed: f64,
     accumulated: f64,
-    reached_population: usize,
-    reached_four_at: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
