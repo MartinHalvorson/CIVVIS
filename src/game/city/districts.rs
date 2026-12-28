@@ -43,14 +43,7 @@ impl Game {
     ) -> f64 {
         let city = &self.cities[&cid];
         let mut strength = self.militia_or_garrison_strength(city, pos);
-        if wall_hp > 0 && !city.buildings.is_empty() {
-            strength += 3.0
-                * city
-                    .buildings
-                    .iter()
-                    .filter(|building| self.rules.is_wall(**building))
-                    .count() as f64;
-        }
+        strength += self.standing_wall_strength(city, wall_hp);
         strength += 2.0 * self.city_defense_district_count(city) as f64;
         strength += self.tile_defense_bonus(pos);
         if self.city_has_palace(city) {

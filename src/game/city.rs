@@ -1835,7 +1835,7 @@ impl Game {
         !self.is_seen_to_be_anothers(u.owner, u.pos)
     }
 
-    /// Gathering Storm grants 100 HP of Outer Defenses per wall level.
+    /// The City's Outer Defense hit points, including any Urban Defenses from Steel.
     pub fn city_max_wall_hp(&self, city: &City) -> i32 {
         if let Some(max) = self.observed_city_max_wall_hp.get(&city.id) {
             return (*max).max(0);
@@ -1864,6 +1864,36 @@ impl Game {
             .iter()
             .map(|building| self.rules.buildings[building].outer_defense)
             .sum()
+    }
+
+    /// A standing wall protects the Center and each defending district with
+    /// Buildings.OuterDefenseStrength. Each tier gives three in Gathering Storm.
+    /// BBG changes two tiers and grants major leaders one adjustment per city
+    /// with Ancient Walls (including a replacement), independent of Bastions.
+    fn standing_wall_strength(&self, city: &City, wall_hp: i32) -> f64 {
+        if wall_hp <= 0 {
+            return 0.0;
+        }
+        let mut strength = 0.0;
+        let mut adjustment = 0.0;
+        for &building in &city.buildings {
+            let Some(spec) = self.rules.buildings.get_interned(building) else {
+                continue;
+            };
+            if spec.is_wall() {
+                strength += spec
+                    .effects
+                    .get_name(crate::name!("outer_defense_strength"))
+                    .unwrap_or(3.0);
+                if let Some(amount) = spec.effects.get_name(crate::name!("major_wall_defense")) {
+                    adjustment = amount;
+                }
+            }
+        }
+        if self.players[city.owner].is_major() {
+            strength += adjustment;
+        }
+        strength
     }
 
     pub(super) fn grant_urban_defenses(&mut self, pid: usize) {
@@ -1996,15 +2026,7 @@ impl Game {
         let player = &self.players[owner];
         let city_state_bonus = self.city_state_envoy_strength(owner);
         let mut s = self.militia_or_garrison_strength(city, city.pos);
-        if city.wall_hp > 0 {
-            // +3 combat strength per standing wall level (Civ 6)
-            s += 3.0
-                * city
-                    .buildings
-                    .iter()
-                    .filter(|building| self.rules.is_wall(**building))
-                    .count() as f64;
-        }
+        s += self.standing_wall_strength(city, city.wall_hp);
         s += 2.0 * self.city_defense_district_count(city) as f64;
         if self.city_has_palace(city) {
             s += 3.0;

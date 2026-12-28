@@ -4,7 +4,9 @@
 //! world, including its civilizations, city-states and random stream.
 
 use civvis::ai::{Ai, BasicAi};
-use civvis::game::{DuelTrades, Game, GameOptions, LeaderPool, VictoryConditions};
+use civvis::game::{
+    premier_expansion as expansion, DuelTrades, Game, GameOptions, LeaderPool, VictoryConditions,
+};
 use civvis::setup::{
     BaseRuleset, GameSpeed, MapScript, MapSize, MapTopology, StartPosition, TurnStructure, WorldAge,
 };
@@ -13,7 +15,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 mod duel;
-mod expansion;
 mod resources;
 mod starts;
 #[cfg(test)]
