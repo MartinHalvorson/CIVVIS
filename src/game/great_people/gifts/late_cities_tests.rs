@@ -140,6 +140,14 @@ fn a_pillaged_district_ends_the_gift_for_cities_founded_later() {
     ] {
         let (mut game, home, _) = board();
         equip(&mut game, home);
+        let kind = game.rules.great_people[person].kind.clone();
+        let earlier: Vec<String> = (game.rules.great_people.iter())
+            .filter(|(other, spec)| spec.kind == kind && other.as_str() != person)
+            .map(|(other, _)| other.to_string())
+            .collect();
+        game.retired_great_people.extend(earlier);
+        let cost = game.gp_cost(0, &kind);
+        game.players[0].gpp.insert(kind, cost);
         super::tests::retire(&mut game, person);
         let at = *(game.cities[&home].districts)
             .get(Name::new(district))
