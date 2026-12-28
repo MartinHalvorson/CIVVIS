@@ -99,6 +99,7 @@ struct BuildingTourismRow {
 #[derive(Clone, Copy, Default)]
 struct ImpTourismRow {
     appeal_tourism: f64,
+    gold_tourism: f64,
     tourism: f64,
     after_flight: f64,
     faith_after_flight: f64,
@@ -258,6 +259,7 @@ impl TourismRuleTables {
             let eff = &spec.effects;
             let s = imp.as_str();
             let appeal_tourism = eff.get("appeal_tourism").copied().unwrap_or(0.0);
+            let gold_tourism = eff.get("gold_tourism").copied().unwrap_or(0.0);
             let tourism = eff.get("tourism").copied().unwrap_or(0.0);
             let after_flight = eff.get("tourism_after_flight").copied().unwrap_or(0.0);
             let faith_after_flight = eff
@@ -274,6 +276,7 @@ impl TourismRuleTables {
                 "wind_farm" | "solar_farm" | "offshore_wind_farm" | "geothermal_plant"
             );
             let any_direct_tourism = appeal_tourism != 0.0
+                || gold_tourism != 0.0
                 || tourism != 0.0
                 || after_flight != 0.0
                 || faith_after_flight != 0.0
@@ -289,6 +292,7 @@ impl TourismRuleTables {
                         imp_slot[imp.id() as usize] = slot;
                         improvements.push(ImpTourismRow {
                             appeal_tourism,
+                            gold_tourism,
                             tourism,
                             after_flight,
                             faith_after_flight,
@@ -1518,6 +1522,7 @@ impl Game {
     fn great_work_slots_uncached(&self, pid: usize) -> Vec<(u32, String)> {
         let names = TourismNames::get();
         let mut slots = Vec::new();
+        let arena_writing = self.arena_writing_slots(pid);
         let market_writing = if self.observed_leader_types.is_empty() {
             0
         } else {
@@ -1560,6 +1565,12 @@ impl Game {
                                     (*count).max(0) as usize,
                                 ));
                             }
+                        }
+                        if arena_writing > 0 && city.buildings.contains(&crate::name!("arena")) {
+                            slots.extend(std::iter::repeat_n(
+                                (city.id, "writing".to_owned()),
+                                arena_writing,
+                            ));
                         }
                         if market_writing > 0 && city.buildings.contains(&names.market) {
                             slots.extend(std::iter::repeat_n(
@@ -2142,17 +2153,9 @@ impl Game {
         self.city_tourism(pid).iter().map(CityTourism::total).sum()
     }
 
-    /// Shipped per-work Tourism: writings 2 (4 before Gathering Storm), works of
-    /// art 2, artifacts 3, music 4, relics 8.
+    /// Per-work Tourism before modifiers and theming.
     pub(super) fn printed_work_tourism(&self, kind: &str) -> f64 {
-        match kind {
-            "writing" => self.rules.parameters.great_work_of_writing,
-            "art" | "religious_art" => 2.0,
-            "artifact" => 3.0,
-            "music" | "any" => 4.0,
-            "relic" => 8.0,
-            _ => 0.0,
-        }
+        self.rules.parameters.great_work(kind).tourism
     }
 
     pub(super) fn great_work_tourism(&self, pid: usize, kind: &str) -> f64 {
@@ -2164,7 +2167,7 @@ impl Game {
         let heritage = || self.policy_effect(pid, crate::name!("art_artifact_tourism_pct"));
         let own = match kind {
             "writing" => self.tree_effect(pid, "writing_tourism_pct"),
-            "art" | "religious_art" => heritage(),
+            "art" | "religious_art" => heritage() + self.tree_effect(pid, "art_tourism_pct"),
             // Mary Leakey and Heritage Tourism add up: 3, 9 or 12.
             "artifact" => {
                 heritage() + self.great_person_bonus(pid, "great_person:artifact_tourism_pct")
@@ -2235,7 +2238,9 @@ impl Game {
         pieces.push(GreatWorkPiece {
             made,
             // Before Gathering Storm every writing pays what its best ones do.
-            doubles_tourism: piece.doubles_tourism && (kind != "writing" || writing < 4.0),
+            doubles_tourism: self.rules.parameters.great_work_rates.is_none()
+                && piece.doubles_tourism
+                && (kind != "writing" || writing < 4.0),
             ..piece
         });
     }
@@ -2372,6 +2377,9 @@ mod housed_works_tests;
 
 #[cfg(test)]
 mod only_what_it_has_tests;
+
+#[cfg(test)]
+mod premier;
 
 #[cfg(test)]
 mod sundiata_market_slots_tests;

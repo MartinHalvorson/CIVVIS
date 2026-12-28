@@ -66,7 +66,19 @@ fn the_same_seats_get_the_same_map_and_opposite_agents() {
     assert!(agents[..8].iter().all(|ai| ai.uses_player_observation()));
     let report = study.pair(game.seed).unwrap();
     assert_eq!(report["ruleset"], "cpl_practice");
+    assert_eq!(report["rules_fingerprint"], game.rules.source_fingerprint());
     assert!(game.rules.resources.contains_key("p0k_maple"));
+    let balances = report["opening_balances"].as_array().unwrap();
+    assert_eq!(balances.len(), 20);
+    for (i, row) in balances.iter().enumerate() {
+        assert_eq!(
+            *row,
+            json!({
+                "seat": i, "city_state": i >= 8, "gold": 5.0, "faith": 0.0,
+                "land": if i < 8 { 1 } else { 2 }, "naval": 0,
+            })
+        );
+    }
     assert_eq!(report["teams"], json!(SEATS));
     assert_eq!(report["max_turns"], 250);
     assert_eq!(report["lobby"]["world_age"], "new");
@@ -82,6 +94,7 @@ fn the_same_seats_get_the_same_map_and_opposite_agents() {
 fn duel_does_not_inherit_team_rules() {
     let duel = parse("--side-a jack --side-b siege --inspect-starts --map pangaea").unwrap();
     let report = duel.pair(6).unwrap();
+    assert!(report.get("opening_balances").is_none());
     assert_eq!(report["format"], "duel_practice");
     assert_eq!(report["ruleset"], "bbg");
     assert!(report["starts"].get("expansion").is_none());

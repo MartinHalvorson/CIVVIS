@@ -129,3 +129,49 @@ fn a_colossal_head_pairs_woods_and_rainforest_apart() {
     g.players[0].civics.insert(crate::name!("humanism"));
     assert_eq!(gain(&g), 4.0);
 }
+
+#[test]
+fn league_improvements_have_distinct_terrain_spacing_and_appeal() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let league = rules.uses_bbg();
+        let (mut g, plot, near) = plot_with("farm");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let spec = &g.rules.improvements;
+        for name in ["mission", "ziggurat", "nubian_pyramid"] {
+            assert_eq!(spec[name].same_adjacent_valid, !league, "{name}");
+        }
+        assert_eq!(spec["city_park"].one_per_city, league);
+        assert_eq!(spec["nubian_pyramid"].one_per_city, league);
+
+        g.map.tiles.get_mut(&plot).unwrap().improvement = None;
+        g.players[0].civ = "Australia".into();
+        g.players[0].civics.insert(crate::name!("guilds"));
+        let offers = |g: &Game, job: &str| g.valid_improvements(0, plot).contains(&Name::new(job));
+        assert!(offers(&g, "outback_station"));
+        let bare = g.tile_appeal(near[0]);
+        improve(&mut g, plot, "outback_station");
+        assert_eq!(g.tile_appeal(near[0]) - bare, i32::from(league));
+        let t = g.map.tiles.get_mut(&plot).unwrap();
+        t.improvement = None;
+        t.hills = true;
+        assert_eq!(offers(&g, "outback_station"), league);
+
+        g.players[0].civ = "Nubia".into();
+        g.players[0].techs.insert(crate::name!("masonry"));
+        g.players[0].civics.insert(crate::name!("craftsmanship"));
+        assert!(!offers(&g, "nubian_pyramid"));
+        g.map.tiles.get_mut(&plot).unwrap().hills = false;
+        assert_eq!(offers(&g, "nubian_pyramid"), league);
+        g.map.tiles.get_mut(&plot).unwrap().terrain = crate::name!("desert");
+        g.map.tiles.get_mut(&plot).unwrap().hills = true;
+        assert!(offers(&g, "nubian_pyramid"));
+        improve(&mut g, near[0], "nubian_pyramid");
+        assert_eq!(offers(&g, "nubian_pyramid"), !league);
+    }
+}

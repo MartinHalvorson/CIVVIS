@@ -17,8 +17,10 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import elo_page
+import general_page
 import home_rankings as ranks
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -545,6 +547,94 @@ class Verified(unittest.TestCase):
         self.assertIsNone(none_on["continents6"])
         # Unnamed by the roster, an agent is its id.
         self.assertEqual(none_on["continents6_no_diplo"]["agents"][0]["name"], "holy")
+
+
+class HotSeat(unittest.TestCase):
+    @staticmethod
+    def row(**changes):
+        return {"tag": "ffa-20261227T140000Z", "at": "2026-12-27T14:00:00Z",
+                "players": 6, "map": "Continents.lua", "map_size": "MAPSIZE_SMALL", "speed": "GAMESPEED_QUICK",
+                "difficulty": "DIFFICULTY_PRINCE", "rival_difficulty": "DIFFICULTY_EMPEROR",
+                "civvis_seats": 3, "agents": ["holy", "siege", "tourist"], "firaxis_seats": 3,
+                "free_for_all": True, "free_for_all_teams": list(range(6)),
+                "rival_mods": ["rhai-5"], "rival_mods_active": ["rhai-5"], "rival_mods_in_saves": ["rhai-5"],
+                "rival_mods_match_saves": True, "rival_saves_checked": 2,
+                "victories_off": [], "result_kind": "victory", "victory": "VICTORY_RELIGIOUS",
+                "winner": "holy", **changes}
+
+    def test_the_rivals_get_emperor_and_only_the_winner_gets_a_win(self):
+        won = elo_page.hotseat_game(self.row())
+        ai = ("mod", "rhai-5", 6)
+        self.assertEqual(elo_page.table_of(won), ([(("agent", "holy", 0), 1), (("agent", "siege", 0), 1),
+                                                    (("agent", "tourist", 0), 1), (ai, 3)], ("agent", "holy", 0)))
+        lost = elo_page.hotseat_game(self.row(winner="firaxis", at="2026-12-28T01:00:00Z"))
+        self.assertEqual(lost["winner"], ai)
+        eliminated = elo_page.hotseat_game(self.row(winner="firaxis", result_kind="defeat", victory="elimination"))
+        self.assertEqual(eliminated["winner"], ai)
+        old = elo_page.hotseat_game(self.row(at="2026-11-01T00:00:00Z"))
+        self.assertNotIn("hotseat", elo_page.verified([won])["continents6"])  # no path to the anchor
+        anchor = Verified.games("holy", 4, 1, 6, table="on")
+        fits = elo_page.verified([*anchor, old, won, lost])
+        self.assertEqual(fits["continents6"]["rated"], 8)
+        board = elo_page.scoreboard(fits)
+        self.assertEqual(board["columns"][0]["hotseat"], [
+            {"opponent": "Lv 6 (Emperor) RHAI v5.222 Beta", "speed": "Quick", "ours": 3, "theirs": 3,
+             "games": 2, "wins": 1}])
+        self.assertTrue(all("hotseat" not in c for c in board["columns"][1:]))
+        scores = {r["id"]: r for r in board["rows"] if r.get("elo", {}).get("continents6") and r["kind"] != "level"}
+        self.assertEqual({k: (v["cheat"], v["elo"]["continents6"]["wins"], v["elo"]["continents6"]["games"])
+                          for k, v in scores.items()}, {"holy": (0, 2, 8), "tourist": (0, 0, 2),
+                                                       "siege": (0, 0, 2), "rhai-5": (3, 1, 2)})
+        self.assertGreater(elo_page.verified([*anchor, lost])["continents6"]["mods"][0]["elo"],
+                           elo_page.verified([*anchor, won])["continents6"]["mods"][0]["elo"])
+
+    def test_shared_prince_stock_and_other_setups(self):
+        row = self.row(speed=elo_page.ONLINE)
+        del row["rival_difficulty"]
+        self.assertEqual(elo_page.hotseat_game(row)["seats"][-1], (("mod", "rhai-5", 4), 3))
+        del row["rival_mods"]
+        row.update(rival_mods_active=[], rival_mods_in_saves=[], winner="firaxis", victory="VICTORY_SCORE")
+        for off, name in [([], "on"), (["VICTORY_DIPLOMATIC"], "off"),
+                          (["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"], "religion_off")]:
+            game = elo_page.hotseat_game({**row, "victories_off": off})
+            self.assertEqual((game["table"], game["winner"]), (name, ("level", 4)))
+        row.update(players=2, map="Pangaea.lua", map_size="MAPSIZE_DUEL", free_for_all_teams=[0, 1],
+                   civvis_seats=1, firaxis_seats=1, agents=["siege"],
+                   victories_off=["VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC", "VICTORY_TECHNOLOGY", "VICTORY_CULTURE"])
+        self.assertEqual(elo_page.hotseat_game(row)["table"], "duel")
+        self.assertIsNone(elo_page.hotseat_game({**row, "victories_off": []}))
+
+    def test_unverified_mismatched_and_unrated_games_stay_out(self):
+        for change in [
+            {"free_for_all": None}, {"free_for_all_teams": [0, 0, 1, 2, 3, 4]}, {"free_for_all_teams": [0, 1]},
+            {"rival_mods_active": None}, {"rival_mods_match_saves": False}, {"rival_mods_match_saves": None},
+            {"rival_saves_checked": 0}, {"rival_mods_in_saves": []}, {"rival_mods": ["rhai-5-fair"]},
+            {"difficulty": "DIFFICULTY_SETTLER"}, {"rival_difficulty": "DIFFICULTY_UNKNOWN"},
+            {"seat_cheat_levels": {"1": 2}}, {"firaxis_cheat_levels": {"4": 3}},
+            {"setup_fault": "mod mismatch"}, {"person_seat": 0}, {"person": "dev"},
+            {"civvis_seats": 0}, {"firaxis_seats": 0}, {"agents": ["holy", "jack", "missing"]},
+            {"agents": ["holy"]}, {"players": 10}, {"map": "Pangaea.lua"}, {"map_size": "MAPSIZE_LARGE"},
+            {"speed": "GAMESPEED_EPIC"}, {"victories_off": None}, {"victories_off": ["VICTORY_CULTURE"]},
+            {"diplomatic": False}, {"winner": "firaxis", "result_kind": "defeat"},
+            {"victories_off": ["VICTORY_RELIGIOUS"]}, {"winner": "swing"}, {"winner": "civvis"},
+            {"at": "bad"}, {"result_kind": "time"}, {"result_kind": "defeat"},
+        ]:
+            with self.subTest(change=change):
+                self.assertIsNone(elo_page.hotseat_game(self.row(**change)))
+        for mods in [["unknown"], ["rhai-5", "rhai"]]:
+            self.assertIsNone(elo_page.hotseat_game(self.row(rival_mods=mods, rival_mods_active=mods, rival_mods_in_saves=mods)))
+
+    def test_record_reads_the_testing_file_once_per_game_across_both_ledgers(self):
+        first = self.row()
+        entries = [first, first, self.row(tag="other-tag"), self.row(tag=first["tag"] + "-cont1", at="2026-12-27T15:00:00Z"),
+                   self.row(tag="void", at="2026-12-27T16:00:00Z"), self.row(tag="tournament", at="2026-12-27T17:00:00Z")]
+        with patch.object(general_page, "ledger_jsonl", return_value=entries) as ledger, \
+                patch.object(ranks, "void_games", return_value={"void"}):
+            games = elo_page.hotseat_games(ROOT, [{"tag": "tournament-cont2", "outcome": "win"}])
+            ledger.assert_called_once_with(ROOT, general_page.HOTSEAT_TESTING_REF)
+            self.assertEqual(games, [elo_page.hotseat_game(first)])
+        with patch.object(general_page, "ledger_jsonl", return_value=None):
+            self.assertEqual(elo_page.hotseat_games(ROOT, []), [])
 
 
 class Scoreboard(unittest.TestCase):
@@ -1115,7 +1205,7 @@ class Scoreboard(unittest.TestCase):
     def test_the_record_carries_it_beside_the_reading_it_is_drawn_from(self):
         source = elo_page.record.__code__.co_names
         self.assertIn("scoreboard", source)
-        for reader in ("mod_games", "table_games", "official_games"):
+        for reader in ("mod_games", "table_games", "hotseat_games", "official_games"):
             self.assertIn(reader, source)
 
 

@@ -28,7 +28,7 @@ enum LeaderComfort {
     Indonesia,
     /// Abraham Lincoln: +2 Amenities from an Industrial Zone.
     Lincoln,
-    /// Land Down Under: +3 Housing in a city on the coast.
+    /// Land Down Under: +3 Housing on the coast. BBG also rewards Appeal.
     Australia,
 }
 
@@ -141,12 +141,20 @@ impl Game {
     /// The Amenities `city` has for its civilization and leader.
     #[inline]
     pub(super) fn leader_amenities(&self, city: &City) -> f64 {
+        if let Some(amenities) = self.batey_policy_amenities(city) {
+            return amenities;
+        }
+        if self.league_seondeok(city.owner) {
+            return f64::from(u8::from(self.city_governor_active(city.owner, city.id)));
+        }
         let Some(row) = self.leader_comfort(city.owner) else {
             return 0.0;
         };
         match row {
             LeaderComfort::Maya => self.luxuries_beside(city.pos) as f64,
-            LeaderComfort::Kupe => f64::from(u8::from(self.city_has_palace(city))),
+            LeaderComfort::Kupe => f64::from(u8::from(
+                self.city_has_palace(city) && !self.kupe_opens_on_land(city.owner),
+            )),
             LeaderComfort::Khmer => self
                 .active_districts_of(city, crate::name!("aqueduct"))
                 .count() as f64,
@@ -171,8 +179,23 @@ impl Game {
                     .active_districts_of(city, crate::name!("industrial_zone"))
                     .count() as f64
             }
+            LeaderComfort::Australia if self.appeal_gives_amenities(city.owner) => {
+                // BBG's two modifiers each have only a minimum and stack at 4 Appeal.
+                match self.tile_appeal(city.pos) {
+                    4.. => 2.0,
+                    2..=3 => 1.0,
+                    _ => 0.0,
+                }
+            }
             LeaderComfort::Australia => 0.0,
         }
+    }
+
+    fn appeal_gives_amenities(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.players[pid]
+                .civics
+                .contains(&crate::name!("early_empire"))
     }
 
     /// [`Game::leader_amenities`] of a city `pid` founds at `site`, or `None`
@@ -185,7 +208,11 @@ impl Game {
     ) -> Option<f64> {
         match self.leader_comfort(pid) {
             Some(LeaderComfort::Maya) => Some(self.luxuries_beside(site) as f64),
-            Some(LeaderComfort::Kupe) => Some(f64::from(u8::from(is_palace))),
+            // Owner-wide Appeal modifiers only take effect on the settled plot.
+            Some(LeaderComfort::Australia) if self.appeal_gives_amenities(pid) => None,
+            Some(LeaderComfort::Kupe) => Some(f64::from(u8::from(
+                is_palace && !self.kupe_opens_on_land(pid),
+            ))),
             // It may begin with followers of the founder's religion.
             Some(LeaderComfort::India) if self.players[pid].religion.is_some() => None,
             _ => Some(0.0),

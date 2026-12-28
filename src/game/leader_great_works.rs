@@ -4,7 +4,8 @@
 //! Kongo (`TRAIT_CIVILIZATION_NKISI`, both of its leaders): every Relic,
 //! Artifact and Sculpture pays 2 Food, 2 Production, 4 Gold and 1 Faith beside
 //! what its kind pays; the Palace has four more slots for any Great Work; and
-//! Great Artist, Merchant and Musician points come 50% faster.
+//! Great Artist, Merchant and Musician points come 50% faster. In the league,
+//! works pay 2 Faith and Writers get the bonus. Only Mbande keeps the Merchant bonus.
 //!
 //! Poland (`TRAIT_LEADER_LITHUANIAN_UNION`,
 //! `TRAIT_CIVILIZATION_GOLDEN_LIBERTY`): every Relic pays 2 Culture, 2 Faith and
@@ -30,8 +31,7 @@ impl Game {
         self.has_ability(pid, "nkisi")
     }
 
-    /// Poland. Jadwiga is its one leader, so her trait goes with the
-    /// civilization's.
+    /// Both leaders of Poland share the policy slot and culture bombs.
     fn golden_liberty(&self, pid: usize) -> bool {
         self.has_ability(pid, "golden_liberty")
     }
@@ -62,7 +62,20 @@ impl Game {
 
     /// The percentage `kind`'s Great Person points gain from the trait.
     pub(super) fn leader_great_person_pct(&self, pid: usize, kind: &str) -> f64 {
-        if matches!(kind, "artist" | "merchant" | "musician") && self.nkisi(pid) {
+        let league = self.base_ruleset.uses_bbg();
+        let applies = match kind {
+            "artist" | "musician" => true,
+            "writer" => league,
+            "merchant" => {
+                !league
+                    || self
+                        .observed_leader_types
+                        .get(&pid)
+                        .is_some_and(|leader| leader == "LEADER_NZINGA_MBANDE")
+            }
+            _ => false,
+        };
+        if applies && self.nkisi(pid) {
             NKISI_POINTS_PCT
         } else {
             0.0
@@ -97,9 +110,13 @@ impl Game {
             pays.food += 2.0 * count;
             pays.production += 2.0 * count;
             pays.gold += 4.0 * count;
-            pays.faith += count;
+            pays.faith += if self.base_ruleset.uses_bbg() {
+                2.0 * count
+            } else {
+                count
+            };
         }
-        if of("relic") > 0 && self.golden_liberty(pid) {
+        if of("relic") > 0 && self.led_by_default(pid, "Poland", "LEADER_JADWIGA") {
             let relics = of("relic") as f64;
             pays.culture += 2.0 * relics;
             pays.faith += 2.0 * relics;
@@ -132,9 +149,12 @@ impl Game {
     pub(super) fn leader_claims_land_around(&self, pid: usize, what: &str) -> bool {
         match what {
             "encampment" | "fort" => self.golden_liberty(pid),
-            "fishing_boats" => self.has_ability(pid, "mana"),
+            "fishing_boats" => !self.base_ruleset.uses_bbg() && self.has_ability(pid, "mana"),
             "pasture" => self.has_ability(pid, "outback_stations"),
-            "mine" => self.has_ability(pid, "hallstatt_culture"),
+            "mine" => {
+                self.has_ability(pid, "hallstatt_culture")
+                    && !self.expanded_leader_is(pid, "LEADER_SUK_VERCINGETORIX_DLC")
+            }
             // `TRAIT_HARBOR_CULTURE_BOMB`, `TRAIT_HOLY_SITE_CULTURE_BOMB`.
             "harbor" => self.has_ability(pid, "grootscheepsvaart"),
             "holy_site" => self.has_ability(pid, "baray"),

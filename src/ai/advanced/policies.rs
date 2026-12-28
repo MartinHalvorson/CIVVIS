@@ -154,7 +154,11 @@ impl PolicyRulesTable {
 
 mod bastions;
 mod deck;
+#[cfg(test)]
+mod fire_is_born_tests;
 mod governor_placement;
+#[cfg(test)]
+mod league_vizier_tests;
 mod legacy_seat;
 mod measured;
 #[path = "native_duel_limes.rs"]
@@ -576,6 +580,22 @@ impl AdvancedAi {
         governor: &str,
     ) -> &'static [&'static str] {
         match governor {
+            // BBG keeps the Firaxis identifiers and changes their benefits.
+            // Industrialist spares the population spent on a Settler.
+            "magnus" if g.base_ruleset.uses_bbg() => &[
+                "industrialist",
+                "provision",
+                "surplus_logistics",
+                "black_marketeer",
+                "vertical_integration",
+            ],
+            "pingala" if g.base_ruleset.uses_bbg() => &[
+                "researcher",
+                "grants",
+                "campus_buildings",
+                "space_initiative",
+                "domestic_trade",
+            ],
             // Either of the first two opens the way to Grants; the other can wait.
             "pingala" if !Self::pingala_pays_by_citizen(g) => {
                 if strategy == GrandStrategy::Culture {
@@ -617,6 +637,13 @@ impl AdvancedAi {
                 "industrialist",
                 "vertical_integration",
             ],
+            "liang" if g.base_ruleset.uses_bbg() => &[
+                "agriculture",
+                "reinforced_materials",
+                "zoning_commissioner",
+                "water_works",
+                "parks_and_recreation",
+            ],
             "liang" => &[
                 "infrastructure",
                 "zoning_commissioner",
@@ -635,6 +662,22 @@ impl AdvancedAi {
                 "curator",
                 "foreign_exchange",
             ],
+            // Under BBG, the training route saves resources and grants
+            // a promotion. The garrison route gives the extra city strike.
+            "victor" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Conquest => &[
+                "defense_logistics",
+                "arms_race_proponent",
+                "garrison_commander",
+                "embrasure",
+                "air_defense_initiative",
+            ],
+            "victor" if g.base_ruleset.uses_bbg() => &[
+                "garrison_commander",
+                "embrasure",
+                "defense_logistics",
+                "arms_race_proponent",
+                "air_defense_initiative",
+            ],
             "victor" => &[
                 "garrison_commander",
                 "defense_logistics",
@@ -643,12 +686,47 @@ impl AdvancedAi {
                 "air_defense_initiative",
                 "arms_race_proponent",
             ],
+            "moksha" if g.base_ruleset.uses_bbg() => &[
+                "citadel_of_god",
+                "connoisseur",
+                "patron_saint",
+                "divine_architect",
+                "curator",
+            ],
             "moksha" => &[
                 "grand_inquisitor",
                 "laying_on_of_hands",
                 "citadel_of_god",
                 "patron_saint",
                 "divine_architect",
+            ],
+            "ibrahim" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Conquest => &[
+                "serasker",
+                "capou_agha",
+                "grand_vizier",
+                "head_falconer",
+                "khass_oda_bashi",
+            ],
+            "ibrahim" if g.base_ruleset.uses_bbg() => &[
+                "head_falconer",
+                "khass_oda_bashi",
+                "grand_vizier",
+                "serasker",
+                "capou_agha",
+            ],
+            "fire_is_born" => &[
+                "waka_outpost",
+                "peten_expedition",
+                "fall_of_jaguar_paw",
+                "assault_on_uaxactun",
+                "overseer_of_kings",
+            ],
+            "amani" if g.base_ruleset.uses_bbg() => &[
+                "affluence",
+                "foreign_investor",
+                "puppeteer",
+                "negotiator",
+                "local_informants",
             ],
             "amani" => &[
                 "emissary",
@@ -680,8 +758,8 @@ impl AdvancedAi {
             .into_iter()
             .filter(|city| !occupied.contains(city))
             .collect();
-        if governor == "amani" {
-            // Those she may be sent to: met, revealed and at peace with us.
+        if matches!(governor, "amani" | "fire_is_born") {
+            // The city-states they know, have seen and are at peace with.
             candidates.extend(
                 g.players
                     .iter()
@@ -753,6 +831,7 @@ impl AdvancedAi {
                                     * 180.0
                                 + self.magnus_vertical_integration_bonus(g, pid, city_id, has_vi)
                         }
+                        "ibrahim" => yields.production * 10.0 + city.pop as f64 * 8.0,
                         "liang" => yields.production * 10.0 + city.owned_tiles.len() as f64 * 2.0,
                         "reyna" => city.pop as f64 * 8.0 + yields.gold * 13.0 + commercial * 150.0,
                         "victor" => {
@@ -780,14 +859,14 @@ impl AdvancedAi {
                                 + holy * 180.0
                                 + (g.players[pid].holy_city == Some(city_id)) as i32 as f64 * 220.0
                         }
-                        "amani" if !own => self.amani_city_state_placement_score(
+                        "amani" | "fire_is_born" if !own => self.amani_city_state_placement_score(
                             g,
                             pid,
                             city.owner,
                             has_puppeteer,
                             plan.strategy,
                         ),
-                        "amani" => (100.0 - city.loyalty).max(0.0) * 5.0,
+                        "amani" | "fire_is_born" => (100.0 - city.loyalty).max(0.0) * 5.0,
                         _ => 0.0,
                     }
             };
@@ -841,8 +920,23 @@ impl AdvancedAi {
 
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
+        let mut priority = std::borrow::Cow::Borrowed(Self::governor_priority(strategy));
+        if g.base_ruleset.uses_bbg() && g.may_have_governor(pid, crate::name!("ibrahim")) {
+            // Suleiman can combine Pasha's military production with
+            // Serasker and Capou Agha in the first three titles.
+            let slot = usize::from(strategy != GrandStrategy::Conquest);
+            priority.to_mut().insert(slot, "ibrahim");
+        }
+        if g.base_ruleset == crate::setup::BaseRuleset::CplPractice
+            && g.may_have_governor(pid, crate::name!("fire_is_born"))
+        {
+            // Both Governors bring two Envoys. Prefer the one who can
+            // establish in three turns, keeping both posts available.
+            if let Some(slot) = priority.iter().position(|&name| name == "amani") {
+                priority.to_mut().insert(slot, "fire_is_born");
+            }
+        }
         while g.governor_titles_available(pid) > 0 {
-            let priority = Self::governor_priority(strategy);
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's
             // two-promotion foundation before adapting the roster, otherwise

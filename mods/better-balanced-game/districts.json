@@ -26,20 +26,55 @@
         "culture": 1
       }
     },
+    "amenity": null,
     "cost": 20,
     "plunder_amount": 40
   },
   "campus": {
     "adjacency": {
+      "eyjafjallajokull": {
+        "science": 1
+      },
+      "kilimanjaro": {
+        "science": 1
+      },
+      "matterhorn": {
+        "science": 1
+      },
+      "mount_everest": {
+        "science": 1
+      },
+      "mount_roraima": {
+        "science": 1
+      },
       "neighborhood": {
         "science": 1
+      },
+      "nubian_pyramid": {
+        "science": 1
+      },
+      "torres_del_paine": {
+        "science": 1
+      },
+      "vesuvius": {
+        "science": 1
+      },
+      "yosemite": {
+        "science": 1
+      },
+      "zhangye_danxia": {
+        "science": 1
       }
+    },
+    "citizen_yields": {
+      "science": 3
     },
     "plunder_amount": 20
   },
   "canal": {
     "cost": 36,
-    "plunder_amount": 40
+    "plunder_amount": 40,
+    "tech": "buttress"
   },
   "commercial_hub": {
     "adjacency": {
@@ -47,6 +82,9 @@
         "gold": 2
       },
       "neighborhood": {
+        "gold": 1
+      },
+      "nubian_pyramid": {
         "gold": 1
       },
       "river": {
@@ -77,6 +115,14 @@
   "diplomatic_quarter": {
     "plunder_amount": 20
   },
+  "encampment": {
+    "citizen_yields": {
+      "production": 2
+    }
+  },
+  "entertainment_complex": {
+    "amenity": 2
+  },
   "government_plaza": {
     "plunder_amount": 20
   },
@@ -97,7 +143,13 @@
     "adjacency": {
       "neighborhood": {
         "gold": 1
+      },
+      "nubian_pyramid": {
+        "gold": 1
       }
+    },
+    "citizen_yields": {
+      "gold": 3
     },
     "plunder_amount": 40
   },
@@ -108,7 +160,13 @@
     "adjacency": {
       "neighborhood": {
         "faith": 1
+      },
+      "nubian_pyramid": {
+        "faith": 1
       }
+    },
+    "citizen_yields": {
+      "faith": 3
     },
     "plunder_amount": 20
   },
@@ -119,7 +177,13 @@
     "adjacency": {
       "neighborhood": {
         "production": 1
+      },
+      "nubian_pyramid": {
+        "production": 1
       }
+    },
+    "citizen_yields": {
+      "production": 3
     },
     "plunder_amount": 20
   },
@@ -130,6 +194,9 @@
       }
     },
     "cost": 30,
+    "great_person_points": {
+      "prophet": 1
+    },
     "plunder_amount": 20
   },
   "mbanza": {
@@ -153,6 +220,7 @@
       }
     },
     "cost": 30,
+    "housing": 1,
     "plunder_amount": 20
   },
   "oppidum": {
@@ -173,6 +241,9 @@
       }
     },
     "cost": 30,
+    "great_person_points": {
+      "admiral": 1
+    },
     "plunder_amount": 40
   },
   "seowon": {
@@ -193,6 +264,10 @@
         "science": 1
       }
     },
+    "citizen_yields": {
+      "food": 1,
+      "science": 3
+    },
     "cost": 30,
     "plunder_amount": 20
   },
@@ -208,6 +283,9 @@
         "gold": 1
       },
       "neighborhood": {
+        "gold": 1
+      },
+      "oasis": {
         "gold": 1
       },
       "river": {
@@ -227,7 +305,13 @@
     "adjacency": {
       "neighborhood": {
         "culture": 1
+      },
+      "nubian_pyramid": {
+        "culture": 1
       }
+    },
+    "citizen_yields": {
+      "culture": 3
     },
     "plunder_amount": 20
   }

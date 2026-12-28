@@ -22,7 +22,7 @@ from contextlib import closing
 from pathlib import Path
 
 import civ6_lab as lab
-from civ6_control import cpl, cpl_board, cpl_conduct, cpl_draft, cpl_records, cpl_remap, cpl_victory, install, rival_fair, rival_mods, rivals
+from civ6_control import cpl, cpl_art, cpl_board, cpl_conduct, cpl_draft, cpl_provenance, cpl_records, cpl_remap, cpl_rhai, cpl_victory, install, rival_fair, rival_mods, rivals
 
 TEAMS = tuple(side - 1 for side in cpl_draft.TEAMS)
 SEATS = ",".join(str(i) for i, team in enumerate(TEAMS) if team == 1)
@@ -108,11 +108,19 @@ def setup(start: str, selected: str, preset: dict, draft=None, *, stock=False) -
                 RivalMods=[] if stock else [RHAI], GameValues=values, MapValues=maps)
 
 
-def observer(control: Path, settings: dict) -> None:
+def observer(control: Path, settings: dict, *, runner: str | None = None) -> None:
     rules = (EMPTY_SET if settings["RivalMods"] == [] else "") + UNASSISTED
     rules += (cpl_records.IMMEDIATE_GOLD if settings.get("ImmediateGold") else "")
+    if settings.get("DomesticAmani"):
+        rules += cpl_records.DOMESTIC_AMANI
+    shared = settings.get("RhaiBalance")
+    if shared != (cpl_rhai.PROFILE if settings["RivalMods"] == [RHAI] else None):
+        raise ValueError("unknown Premier RHAI rule profile")
+    if shared:
+        rules += cpl_rhai.sql()
     install._bench_database(control, "InGameActions", "CivvisCplUnassisted", rival_fair.LOAD_ORDER + 1, rules)
-    watch = dict(stock=list(STOCK), game=sorted(settings["GameValues"]), map=sorted(settings["MapValues"]),
+    watch = dict(runner=runner or cpl_provenance.fingerprint(), shared=bool(shared),
+                 stock=list(STOCK), game=sorted(settings["GameValues"]), map=sorted(settings["MapValues"]),
                  mods=[r.mod_id for r in cpl.RELEASES] + [rival_mods.REGISTRY[RHAI].mod_id, rivals.TRIAL_ID],
                  count=len(TEAMS), marker=rival_fair.MARK, cities=cpl_remap.cities(settings["PracticeMap"]))
     (control / "CplMatch.xml").write_text("<Context>\n</Context>\n")
@@ -165,6 +173,13 @@ def validate_settings(request: dict, actual: dict, control: bool) -> list[str]:
                 "active." + rival_mods.REGISTRY[RHAI].mod_id: rhai, "active." + rivals.TRIAL_ID: not control}
     if request.get("CaptureGrid"):
         expected["grid"] = "v1"
+    if "RhaiBalance" in request or "rhai_balance" in actual:
+        if not rhai or request.get("RhaiBalance") != cpl_rhai.PROFILE:
+            return ["unexpected Premier RHAI balance profile"]
+        expected.update(rhai_balance=cpl_rhai.PROFILE, min_war_turns=10, fuel_penalty=20)
+    if "DomesticAmani" in request or "amani_city_states" in actual:
+        expected["amani_city_states"] = int(not request.get("DomesticAmani"))
+
     expected.update({"active." + mod.mod_id: True for mod in cpl.RELEASES})
     for section in ("Game", "Map"):
         expected.update({section.lower() + "." + k: v for k, v in request[section + "Values"].items()})
@@ -342,7 +357,8 @@ def audit(directory: Path, request: dict, control: bool, build: str, ending: str
     return result
 
 
-def database(path: Path, *, immediate_gold: bool = False, stock: bool = False) -> dict:
+def database(path: Path, *, immediate_gold: bool = False, stock: bool = False,
+             domestic_amani: bool = False, require_balance: bool = False) -> dict:
     """Read the host's resolved gameplay rules, after every mod's SQL has run."""
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         def column(query: str) -> set:
@@ -393,7 +409,13 @@ def database(path: Path, *, immediate_gold: bool = False, stock: bool = False) -
                 raise ValueError("BBG Expanded resources missing. Its required Julius Caesar DLC is absent "
                                  "from this game, even if the launcher found the files.")
             raise ValueError("wrong BBG Expanded resource definitions")
-        return dict(victories=cpl_victory.check(db),
+        shared = {}
+        if require_balance or db.execute("SELECT 1 FROM GlobalParameters WHERE Name=?", (cpl_rhai.MARK,)).fetchone():
+            if stock:
+                raise ValueError("RHAI rules present in a stock match")
+            shared["rhai_balance"] = cpl_rhai.check(db)
+        return dict(victories=cpl_victory.check(db), **shared,
+                    **cpl_records.amani_policy(db, domestic_amani),
                     gold_policy=cpl_records.gold_policy(db, immediate_gold),
                     congress=cpl_conduct.check_missions(db, rival_fair.NEVER),
                     stock_disabled=True, eligible_wonders=len(wonders - excluded), roster=cpl_draft.verify_roster(db),
@@ -402,28 +424,34 @@ def database(path: Path, *, immediate_gold: bool = False, stock: bool = False) -
                     expanded_luxuries=sorted(extras), capital_thresholds=cutoff)
 
 
-def headless_expansion(mods: Path) -> dict:
+def headless_expansion(mods: Path, *, owl=False) -> dict:
     """Avoid a Mac renderer crash in an offscreen lab. Keep all gameplay actions."""
     info = mods / "BetterBalancedGameExpanded/BBGExpanded.modinfo"
     tree = ET.parse(info)
     counts = {}
+    ingame = []
     for tag in ("FrontEndActions", "InGameActions"):
         actions = tree.find(tag)
         if actions is None:
             raise ValueError(f"missing {tag} in BBG Expanded")
         art = actions.findall("UpdateArt")
         counts[tag] = len(art)
+        if tag == "InGameActions":
+            ingame = art
         for action in art:
             actions.remove(action)
     if counts != {"FrontEndActions": 16, "InGameActions": 20}:
         raise ValueError("unexpected BBG Expanded art manifest")
+    if owl:
+        cpl_art.register(info.parent, tree, ingame)
+        counts["InGameActions"] -= 1
     tree.write(info, encoding="utf-8", xml_declaration=True)
     return counts
 
 
 class Match(lab.Game):
     def __init__(self, number: int, start: str, selected: str, until: int, control: bool, draft=None, *,
-                 immediate_gold=False, stock=False):
+                 immediate_gold=False, stock=False, domestic_amani=False):
         self.draft = draft
         self.control = control
         self.source = cpl.cache()
@@ -435,8 +463,14 @@ class Match(lab.Game):
         self.out = lab.LAB / "out" / "cpl" / start / selected / self.side
         super().__init__(number, self.out, None, until, start=start, setup=setup(start, selected, preset, draft, stock=stock))
         self.setup["ImmediateGold"] = immediate_gold
+        if not stock:
+            self.setup["RhaiBalance"] = cpl_rhai.PROFILE
+        if domestic_amani:
+            self.setup["DomesticAmani"] = True
         self.setup["CaptureGrid"] = True
         self.label = f"CPL {selected} {self.side}"
+        if domestic_amani:
+            self.label += " (domestic Amani)"
         self.build = rivals.build_id(rivals.own_ai()) if not control else ""
         self.checked_start = False
         self.limit_s = 900 + 25 * until
@@ -460,13 +494,15 @@ class Match(lab.Game):
         self.receipt = cpl.stage(self.source, mods)
         self.receipt.update(draft=self.draft, practice_vote_policy="all_no")
         self.receipt["host"] = lab.installed_version(lab.env.install_dir() / "Civ6.app")
-        self.receipt["skipped_expansion_art_actions"] = headless_expansion(mods)
+        owl = cpl_art.OWL in self.setup.get("DraftLeaders", ())
+        self.receipt["skipped_expansion_art_actions"] = headless_expansion(mods, owl=owl)
         if self.setup["RivalMods"]:
             rival = rival_mods.REGISTRY[RHAI]
             self.receipt["rhai"] = dict(id=rival.mod_id, digest=rival.digest, release=rival.release)
         rival_mods.sync(mods, self.setup["RivalMods"], trial=not self.control)
         control = mods / "CivvisControl"
-        observer(control, self.setup)
+        self.receipt["runner"] = cpl_provenance.fingerprint()
+        observer(control, self.setup, runner=self.receipt["runner"])
 
     def _play(self, place):
         # Use the installed game's own offline DLC selection for this same
@@ -506,6 +542,8 @@ class Match(lab.Game):
                 actual, _, errors = observed(text)
                 if turn >= 3 and "complete" in actual:
                     self.checked_start = True
+                    if actual.get("runner") != self.receipt["runner"]:
+                        return "unverified runner"
                     if errors or validate_settings(self.setup, actual, self.control) or check_start(actual):
                         return "rejected settings"
                     if technical_flags(actual, text) or cpl_remap.flags(actual, text, self.setup["PracticeMap"], turn):
@@ -518,7 +556,9 @@ class Match(lab.Game):
         super().collect()
         try:
             self.receipt["database"] = database(
-                self.gameplay, immediate_gold=self.setup["ImmediateGold"], stock=self.setup["RivalMods"] == [])
+                self.gameplay, immediate_gold=self.setup["ImmediateGold"], stock=self.setup["RivalMods"] == [],
+                domestic_amani=self.setup.get("DomesticAmani", False),
+                require_balance=self.setup["RivalMods"] == [RHAI])
         except (sqlite3.Error, ValueError, OSError) as exc:
             self.receipt["database_error"] = str(exc)
         (self.out / "inputs.json").write_text(json.dumps(self.receipt, sort_keys=True, indent=2))
@@ -535,6 +575,16 @@ def compare(first: dict, other: dict) -> list[str]:
         database = (game.get("inputs") or {}).get("database", {})
         if database.get("victories", {}).get("profile") != "bbg_default":
             errors.append(f"unverified BBG Default victory rules for {game['side']}")
+        shared = game.get("requested", {}).get("RhaiBalance")
+        if shared is not None or "rhai_balance" in database or "rhai_balance" in game["observed"]:
+            if (shared != cpl_rhai.PROFILE or game["requested"].get("RivalMods") != [RHAI]
+                    or database.get("rhai_balance") != cpl_rhai.receipt()
+                    or game["observed"].get("rhai_balance") != shared):
+                errors.append(f"unverified shared rules for {game['side']}")
+        domestic = game.get("requested", {}).get("DomesticAmani", False)
+        if (type(domestic) is not bool or database.get("amani_policy") != ("domestic" if domestic else None)
+                or (domestic and game["observed"].get("amani_city_states") != "0")):
+            errors.append(f"unverified Amani policy for {game['side']}")
     for key in ("requested", "inputs", "opposing_teams_active_together"):
         if first.get(key) != other.get(key) or first.get(key) is None:
             errors.append(f"unverified pair {key}")
@@ -555,12 +605,18 @@ def run(game: Match) -> dict:
     ending = game.play()
     result = audit(game.out, game.setup, game.control, game.build, ending, game.until)
     result["inputs"] = getattr(game, "receipt", None)
+    runner = (result["inputs"] or {}).get("runner")
+    if not runner or runner != result["observed"].get("runner") or runner != cpl_provenance.fingerprint():
+        result["errors"].append("unverified runner or scripts changed during play")
+        result["outcome"] = None
     if not (result["inputs"] or {}).get("database"):
         why = (result["inputs"] or {}).get("database_error")
         result["errors"].append("unverified gameplay database" + (f" ({why})" if why else ""))
         result["outcome"] = None
     try:
         result["opening"] = cpl_board.archive(game.out, result)
+        if result["opening"]["format"] != cpl_board.DEPLOYED:
+            raise ValueError("no turn-one armies observed")
     except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
         result["errors"].append(f"unverified opening grid ({exc})")
         result["outcome"] = None
@@ -584,7 +640,8 @@ def paired_report(first, second):
     errors = compare(first, second)
     review = cpl_conduct.pending([first, second])
     outcomes = [first["outcome"], second["outcome"]]
-    return dict(errors=errors, conduct_review=review,
+    profile = {"amani_policy": "domestic"} if first.get("requested", {}).get("DomesticAmani") else {}
+    return dict(**profile, errors=errors, conduct_review=review,
                 outcomes=outcomes if not errors and not review and all(outcomes) else None)
 
 
@@ -604,6 +661,8 @@ def main():
     ap.add_argument("--immediate-gold", action="store_true",
                     help="optional simulator-style AI policy allowing lump sums only for both sides")
     ap.add_argument("--until", type=int, default=250)
+    ap.add_argument("--domestic-amani", action="store_true",
+                    help="separate restricted practice, Amani can only serve at home on both teams")
     ap.add_argument("--home", type=int, default=729)
     args = ap.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,44}", args.start):
@@ -625,7 +684,7 @@ def main():
         ap.error(str(exc))
     def arm(control):
         return Match(args.home, args.start, selected, args.until, control, draft,
-                     immediate_gold=args.immediate_gold, stock=args.stock)
+                     immediate_gold=args.immediate_gold, stock=args.stock, domestic_amani=args.domestic_amani)
 
     game = arm(args.control)
     control = arm(True) if args.pair else None

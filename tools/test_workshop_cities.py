@@ -93,7 +93,12 @@ local function play(as, send, pressure)
     seat = as
     local c = {id=7,x=1,y=2,faiths={{pressure=pressure}},future=pressure}
     local group = {player=2, cities=send and {c} or {}}
-    tell("state",{turn=3,run="embedded-p"..seat,minors={group},rivals={{player=0, cities={}}}})
+    local totals = {city_count=5,population=33,wonder_count=1}
+    tell("state",{turn=3,run="embedded-p"..seat,minors={group},public_stats={population=4},
+        rivals={{player=0,cities={},public_stats=totals}}})
+    local public = last.rivals[1].public_stats
+    assert(not public.city_count and not public.population and public.wonder_count==1)
+    assert(last.public_stats.population==4 and totals.population==33)
     return last.minors[1].cities[1]
 end
 local first=play(1,true,4)

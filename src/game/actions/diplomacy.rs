@@ -841,6 +841,7 @@ impl Game {
             || self.players[pid].is_minor
             || self.players[pid].is_barbarian
             || !give_gold.is_finite()
+            || self.duel_bars_payment([give_gold, give_gpt, request_gold, request_gpt])
             || !give_gpt.is_finite()
             || !request_gold.is_finite()
             || !request_gpt.is_finite()
@@ -934,6 +935,7 @@ impl Game {
         request: &DealItems,
     ) -> Result<(), String> {
         self.peace_is_open(from, to)?;
+        self.check_league_terms(from, offer, request)?;
         if offer.open_borders || request.open_borders {
             return Err("Open Borders are not for a civilization at war".into());
         }
@@ -1104,6 +1106,8 @@ impl Game {
             return self.mission_price(deal.from, deal.to, kind).map(|_| ());
         }
         let TradeTerms { offer, request, .. } = terms;
+        // The other party may have sent the proposal outside league planning.
+        self.check_league_terms(deal.to, offer, request)?;
         if deal.peace {
             return self.peace_terms_hold(deal.from, deal.to, offer, request);
         }
@@ -1142,6 +1146,12 @@ impl Game {
     pub(in crate::game) fn deal_still_stands(&self, deal: &DiplomaticDeal) -> Result<(), String> {
         if deal.expires < self.turn
             || !deal.give_gold.is_finite()
+            || self.duel_bars_payment([
+                deal.give_gold,
+                deal.give_gpt,
+                deal.request_gold,
+                deal.request_gpt,
+            ])
             || !deal.give_gpt.is_finite()
             || !deal.request_gold.is_finite()
             || !deal.request_gpt.is_finite()
@@ -1775,10 +1785,13 @@ impl Game {
             + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
+            + self.emissary_favor(pid)
+            + self.amani_plaza_bonus(pid, crate::name!("favor_per_plaza_tier"))
             + alliance_favor
             + buildings
             + self.foreign_mission_favor(pid)
             + self.tourism_favor(pid)
+            + self.diplomat_favor(pid)
             + self.policy_effect(pid, crate::name!("diplomatic_favor_per_turn"))
             + self.policy_effect(pid, crate::name!("favor_per_broadcast_center"))
                 * self
@@ -1816,6 +1829,9 @@ impl Game {
 
     /// Whether the game's setup lets the two sign a friendship or an alliance.
     pub(in crate::game) fn pacts_open(&self, pid: usize, other: usize) -> bool {
+        if self.no_duel_pacts && matches!((pid, other), (0, 1) | (1, 0)) {
+            return false;
+        }
         let barred = |seat| self.seats_without_pacts.contains(&seat);
         !(barred(pid) && barred(other))
     }

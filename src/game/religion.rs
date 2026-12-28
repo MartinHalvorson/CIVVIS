@@ -541,6 +541,7 @@ impl Game {
         let player = &self.players[pid];
         match player.religion.as_deref() {
             Some(religion) => self.religion_belief_effect(religion, effect),
+            None if self.base_ruleset.uses_bbg() => 0.0,
             None => (player.borrowed_beliefs.iter())
                 .map(|&belief| self.belief_effect(belief, effect))
                 .sum(),
@@ -1509,8 +1510,8 @@ impl Game {
         let defender = &self.units[&defender_id];
         let (att, def) = self.theological_attack_and_defense(attacker, defender, target);
         Some((
-            expected_damage(att, def),
-            expected_damage(def, att),
+            self.expected_damage(att, def),
+            self.expected_damage(def, att),
             defender.hp,
         ))
     }
@@ -1530,8 +1531,8 @@ impl Game {
         probe.pos = at;
         let def = self.theological_defense(self.units.get(&uid)?, &probe, at);
         Some((
-            expected_damage(att, def),
-            expected_damage(def, att),
+            self.expected_damage(att, def),
+            self.expected_damage(def, att),
             probe.hp,
         ))
     }
@@ -1566,7 +1567,9 @@ impl Game {
     /// path once, none of 41 adjacent attacks by a unit short of the movement
     /// to enter the plot landed, and 5 of 71 by an embarked unit at a target
     /// on the water did. Each failure spent the unit's turn. An embarked unit
-    /// can still fight onto land.
+    /// can still fight onto land, and one on land onto the water if it may
+    /// embark: 244 of 289 such attacks with a path landed in 1,500 live games,
+    /// all by a civilization with Shipbuilding (2026-12-28).
     pub(crate) fn theological_target_open(&self, uid: u32, target: Pos) -> bool {
         if self.rival_apostle_passes(uid, target) {
             return false;
@@ -1592,6 +1595,7 @@ impl Game {
                             && self.closed_borders.contains(&target)))
             });
         !water_fight
+            && self.unit_can_traverse(uid, target)
             && self
                 .city_at(target)
                 .is_none_or(|city| self.cities[&city].owner == unit.owner)

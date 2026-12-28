@@ -49,7 +49,7 @@ use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
 use super::AdvancedAi;
-use crate::game::{expected_damage, Action, Game};
+use crate::game::{Action, Game};
 use crate::Pos;
 
 /// Planned damage over the target's hit points before a shooter is spared
@@ -142,13 +142,13 @@ impl AdvancedAi {
                 let Some((att, def)) = g.ranged_strike_strengths(unit, *defender, target) else {
                     continue;
                 };
-                expected_damage(att, def)
+                g.expected_damage(att, def)
             } else {
                 let Some((att, def)) = g.melee_exchange_strengths(unit, *defender) else {
                     continue;
                 };
-                let dealt = expected_damage(att, def);
-                let taken = expected_damage(def, att);
+                let dealt = g.expected_damage(att, def);
+                let taken = g.expected_damage(def, att);
                 if taken >= f64::from(attacker.hp) && dealt < f64::from(g.units[defender].hp) {
                     continue;
                 }

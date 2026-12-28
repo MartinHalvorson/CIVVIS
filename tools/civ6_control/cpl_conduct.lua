@@ -57,10 +57,41 @@ local function suzerain(id)
     if not minor:IsAlive() then return "gone" end
     local owner = minor:GetInfluence():GetSuzerain()
     if owner == -1 then return "none" end
-    return PlayerConfigurations[owner]:GetCivilizationTypeName()
+    return PlayerConfigurations[owner]:GetCivilizationTypeName() .. ":" .. tostring(owner)
+end
+
+-- The UI identifies a religion by its actual atlas tile. Its displayed
+-- name may be customized and is not proof that its icon is distinct.
+local function faith(turn, count)
+    local religion, icons = Game.GetReligion(), {}
+    for _, founded in ipairs(religion:GetReligions()) do
+        local index = founded.Religion
+        local row = GameInfo.Religions[index]
+        if not row.Pantheon and religion:HasBeenFounded(index) then
+            -- Base/Assets/UI/ReligionScreen.lua SIZE_RELIGION_ICON_SMALL.
+            -- Icons_Religions.xml ships 22, 50 and 100. Size 32 has no atlas.
+            local x, y, sheet = IconManager:FindIconAtlas("ICON_" .. row.ReligionType, 22)
+            assert(type(sheet) == "string" and #sheet > 0 and x and y)
+            local key = sheet:lower():gsub(".", function(ch) return string.format("%02x", string.byte(ch)) end)
+            icons[#icons + 1] = founded.Founder .. "=" .. row.ReligionType .. "@" .. x .. ":" .. y .. ":" .. key
+        end
+    end
+    table.sort(icons)
+    local states = {}
+    for seat = 0, count - 1 do
+        local ok, state = pcall(function()
+            local player = Players[seat]
+            if not player:IsAlive() then return "g" end
+            return player:GetReligion():CanCreatePantheon() and "y" or "."
+        end)
+        states[seat + 1] = ok and state or "x"
+    end
+    return "CPLFAITH " .. turn .. " " .. table.concat(states) .. " "
+        .. (#icons > 0 and table.concat(icons, ",") or "-")
 end
 
 function CplConduct.watch(starts, count, emit)
+    emit("CIVVISCPL religion_icons=1")
     local capitals = {}
     for id, plot in pairs(starts) do
         capitals[#capitals + 1] = {id=id, name=PlayerConfigurations[id]:GetCivilizationTypeName(),
@@ -74,8 +105,25 @@ function CplConduct.watch(starts, count, emit)
         if not event or not event.Add then return end
         event.Add(function(owner, id)
             changes = changes + 1
-            emit("CPLCITY " .. Game.GetCurrentGameTurn() .. " " .. kind .. " " ..
-                 tostring(owner) .. " " .. tostring(id))
+            local line = "CPLCITY " .. Game.GetCurrentGameTurn() .. " " .. kind .. " " ..
+                         tostring(owner) .. " " .. tostring(id)
+            -- A minor can destroy a major's city without transferring a
+            -- city-state or causing Firaxis to open Cultural_Identity.csv.
+            -- Check all original plots in the callback, between turn samples.
+            if kind == "removed" and type(owner) == "number" and owner >= 0 and owner < count then
+                local intact = {}
+                for _, minor in ipairs(capitals) do
+                    local ok, current = pcall(holding, minor)
+                    if ok and current == tostring(minor.id) then
+                        intact[#intact + 1] = minor.name .. "=" .. current
+                    end
+                end
+                if #intact == #capitals and #capitals > 0 then
+                    table.sort(intact)
+                    line = line .. " " .. table.concat(intact, ",")
+                end
+            end
+            emit(line)
         end)
         observers = observers + 1
     end
@@ -99,6 +147,44 @@ function CplConduct.watch(starts, count, emit)
             if snapshot then snapshot[#snapshot + 1] = minor.name .. "=" .. current end
         end
     end
+    -- The stock governor panel uses (city owner, city ID, player, governor
+    -- index). Governors.csv supplies only a civilization for the player.
+    -- A draft can give the same civilization to two different leaders.
+    local governorHooks, assignments = 0, 0
+    local function assignment(kind, cityOwner, cityID, owner, index)
+        local info = GameInfo.Governors[index]
+        local city = CityManager.GetCity(cityOwner, cityID)
+        local actor = PlayerConfigurations[owner]:GetCivilizationTypeName() .. ":" .. tostring(owner)
+        local target = city and city:GetName():gsub("%s", "_") or "unknown"
+        return table.concat({"CPLGOV", Game.GetCurrentGameTurn(), kind, actor, info.Name,
+            cityOwner, cityID, target}, " ")
+    end
+    local function observeGovernor(event, kind)
+        if not event or not event.Add then return end
+        event.Add(function(...)
+            assignments = assignments + 1
+            local ok, line = pcall(assignment, kind, ...)
+            emit(ok and line or "CPLGOV " .. Game.GetCurrentGameTurn() .. " unknown")
+            survey(nil)
+        end)
+        governorHooks = governorHooks + 1
+    end
+    observeGovernor(Events.GovernorAssigned, "assigned")
+    observeGovernor(Events.GovernorEjected, "ejected")
+    -- Amani's destination, establishment and influence at the turn boundary
+    -- are independent of callback order within the preceding turn.
+    local function amani(slot)
+        local player = Players[slot]
+        if not player:IsAlive() then return "gone" end
+        local info = GameInfo.Governors["GOVERNOR_THE_AMBASSADOR"]
+        local governor = player:GetGovernors():GetGovernor(info.Hash)
+        if not governor then return "none" end
+        local city = governor:GetAssignedCity()
+        if not city then return "unassigned" end
+        local owner = city:GetOwner()
+        local tokens = owner >= count and Players[owner]:GetInfluence():GetTokensReceived(slot) or 0
+        return table.concat({owner, city:GetID(), governor:IsEstablished() and 1 or 0, tokens}, ":")
+    end
     local function track(event)
         if not event or not event.Add then return end
         event.Add(function() survey(nil) end)
@@ -106,7 +192,7 @@ function CplConduct.watch(starts, count, emit)
     end
     track(Events.InfluenceChanged)
     track(Events.InfluenceGiven)
-    track(Events.GovernorAssigned)
+    if Events.GovernorAssigned and Events.GovernorAssigned.Add then hooks = hooks + 1 end
     track(Events.GovernorChanged)
     local function review()
         local turn = Game.GetCurrentGameTurn()
@@ -115,6 +201,18 @@ function CplConduct.watch(starts, count, emit)
         -- Keep all readings from this turn in the same write.
         local batch = {"CPLWATCH " .. turn .. " " .. observers .. " " .. changes}
         local function note(line) batch[#batch + 1] = line end
+        local okFaith, devotion = pcall(faith, turn, count)
+        note(okFaith and devotion or "CPLFAITH " .. turn .. " unknown")
+        if not okFaith then
+            note("CPLFAITHERROR " .. turn .. " " .. tostring(devotion):gsub("[\r\n]", " "))
+        end
+        local seats = {}
+        for slot = 0, count - 1 do
+            local ok, state = pcall(amani, slot)
+            seats[#seats + 1] = PlayerConfigurations[slot]:GetCivilizationTypeName()
+                .. ":" .. slot .. "=" .. (ok and state or "unknown")
+        end
+        note("CPLCOURT " .. turn .. " " .. governorHooks .. " " .. assignments .. " " .. table.concat(seats, ","))
         local envoys = {}
         survey(envoys)
         table.sort(envoys)

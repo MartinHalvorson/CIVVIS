@@ -1,6 +1,10 @@
-//! Resolve the 4v4 East-West roles before assigning the map's major sites.
+//! Resolve East-West roles and balance the coasts of a 4v4 practice map.
 use super::*;
 use crate::setup::PREMIER_TEAMS;
+
+pub(super) mod coast;
+mod deploy;
+pub(super) mod sites;
 
 impl GameOptions {
     /// The first two picks on each side are in the rear. All slots are zero based.

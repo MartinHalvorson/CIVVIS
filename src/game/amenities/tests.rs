@@ -658,6 +658,50 @@ fn two_cities_on_grass(sites: [Pos; 2]) -> (Game, [u32; 2]) {
 }
 
 #[test]
+fn league_golf_courses_count_one_nearby_complex_and_gain_housing_earlier() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, [id, _]) = two_cities_on_grass([(10, 10), (25, 10)]);
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        g.players[0].civ = "Scotland".into();
+        let site = (11, 10);
+        let course = crate::name!("golf_course");
+        let housing = |g: &Game| g.city_housing_sources_uncached(&g.cities[&id]).improvements;
+        let local = |g: &Game| g.city_local_amenities_uncached(&g.cities[&id]);
+        let bare = local(&g);
+        let league = rules.uses_bbg();
+        let bonus = g.unique_improvement_clauses(0, site, course);
+        assert_eq!(bonus.gold, if league { 1. } else { 0. });
+        assert_eq!(bonus.culture, 1.);
+        g.map.tiles.get_mut(&site).unwrap().improvement = Some(course);
+        assert_eq!(local(&g) - bare, if league { 1 } else { 2 });
+        g.players[0].civics.insert(crate::name!("guilds"));
+        assert_eq!(local(&g) - bare, 2);
+        for pos in [(12, 10), (11, 11)] {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.district = Some(crate::name!("entertainment_complex"));
+            assert_eq!(local(&g) - bare, if league { 3 } else { 2 });
+        }
+        for pos in [(12, 10), (11, 11)] {
+            g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+        }
+        assert_eq!(local(&g) - bare, 2);
+        assert_eq!(housing(&g), 0.);
+        g.players[0].civics.insert(crate::name!("urbanization"));
+        assert_eq!(housing(&g), if league { 1. } else { 0. });
+        g.players[0].civics.insert(crate::name!("globalization"));
+        assert_eq!(housing(&g), 1.);
+        g.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert_eq!((local(&g), housing(&g)), (bare, 0.));
+    }
+}
+
+#[test]
 fn the_temple_of_artemis_pays_the_city_that_owns_the_camp() {
     let (mut game, [host, rival]) = two_cities_on_grass([(10, 10), (15, 10)]);
     let temple = crate::name!("temple_artemis");

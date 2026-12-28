@@ -195,6 +195,7 @@ impl<'a> UnitReadback<'a> {
                     None => Verdict::Unverifiable,
                 }
             }
+            "IMPROVE" if self.work_did_not_start() => Verdict::Unverifiable,
             "IMPROVE"
             | "DESIGNATE_PARK"
             | "EXCAVATE"
@@ -422,7 +423,9 @@ impl<'a> UnitReadback<'a> {
                 refusal = None;
             }
         }
-        if combat_evidence(evidence, turn, id, pos) || (by_air && harmed && refusal.is_none()) {
+        if combat_evidence(evidence, turn, id, pos)
+            || (by_air && refusal.is_none() && (harmed || self.city_hit_before_healing()))
+        {
             return Verdict::Verified;
         }
         // The host kept the blow in reserve, or logged an air fight without its target.
@@ -481,6 +484,9 @@ impl<'a> UnitReadback<'a> {
         }
         let Some(to) = walk.pos else { return false };
         let Some(was) = self.was else { return false };
+        if self.op == "IMPROVE" && (self.all.order.pos != Some(to) || hex(was) == to) {
+            return false;
+        }
         let mut rejected = self
             .events("order_refused")
             .filter(|e| e["issued_frame"] == before.frame);
@@ -489,7 +495,10 @@ impl<'a> UnitReadback<'a> {
         };
         event["ctx"] == "agent"
             && event["verb"] == "MOVE_TO"
-            && event["why"] == "move_no_path"
+            && (event["why"] == "move_no_path"
+                || (self.op == "IMPROVE"
+                    && was.kind == "UNIT_BUILDER"
+                    && event["why"] == "builder_barbarian_capture_hold"))
             && event["unit_kind"] == was.kind
             && event["issued_want"] == serde_json::json!(to)
             && event["after_fallback"] != true
@@ -563,10 +572,54 @@ impl<'a> UnitReadback<'a> {
             .then_some(refused)
     }
 
+    /// A city can heal before the next turn's readback. At Brundisium
+    /// the same Jet Fighter took the city from 20 HP to zero three turns
+    /// running. All three mornings it was back at 20 HP, which grounded
+    /// the plane against this target for ten turns.
+    fn city_hit_before_healing(&self) -> bool {
+        let Readback {
+            order,
+            before,
+            turn,
+            ..
+        } = *self.all;
+        let Some(at) = order.pos else {
+            return false;
+        };
+        let (Some(city), Some(owner)) = (
+            foreign_city_at(before, at),
+            foreign_city_owner_at(before, at),
+        ) else {
+            return false;
+        };
+        // One plane's spent attack and a different unit's damage cannot
+        // establish which shot landed. Keep the existing verdict if shared.
+        if before.turn != turn || !unseen_fights::lone_shot(self.all, self.id, at) {
+            return false;
+        }
+        self.spent_sortie(|state| {
+            foreign_city_owner_at(state, at) == Some(owner)
+                && foreign_city_at(state, at).is_some_and(|now| {
+                    now.id == city.id
+                        && (now.damage > city.damage || now.wall_damage > city.wall_damage)
+                })
+        })
+    }
+
     /// AirPillage and AirStrike both cross as AIR_ATTACK. A raid may take
     /// out a building without pillaging its district. With no defender's HP
     /// to check, spending the attack proves neither damage nor refusal.
     fn spent_terrain_sortie(&self) -> bool {
+        let Some(pos) = self.all.order.pos else {
+            return false;
+        };
+        let before = self.all.before;
+        foreign_city_at(before, pos).is_none()
+            && !foreign_units(before).any(|unit| hex(unit) == pos)
+            && self.spent_sortie(|_| true)
+    }
+
+    fn spent_sortie(&self, observed: impl Fn(&civvis::mirror::StateSnapshot) -> bool) -> bool {
         let Readback {
             order,
             turn,
@@ -581,11 +634,6 @@ impl<'a> UnitReadback<'a> {
         let Some(attacks) = plane.attacks_remaining.filter(|&n| n > 0) else {
             return false;
         };
-        if foreign_city_at(before, pos).is_some()
-            || foreign_units(before).any(|unit| hex(unit) == pos)
-        {
-            return false;
-        }
         // Two launches cannot share the evidence of one spent attack.
         let mut launches = evidence.iter().filter(|event| {
             event["kind"] == "strike" && event["turn"] == turn && event["unit"] == self.id
@@ -610,6 +658,7 @@ impl<'a> UnitReadback<'a> {
                             .attacks_remaining
                             .is_some_and(|n| (0..attacks).contains(&n))
                 })
+                && observed(state)
         })
     }
 
@@ -677,19 +726,62 @@ impl<'a> UnitReadback<'a> {
         }
     }
 
+    /// The host abandoned the follow-up before it tried the improvement.
+    /// A dropped walk says nothing about whether the host would accept
+    /// that job. A second request for the same work may have succeeded.
+    fn work_did_not_start(&self) -> bool {
+        let Some(site) = self.all.order.pos else {
+            return false;
+        };
+        // A Builder held back from a barbarian has no walk to finish.
+        // Its queue records just the refusal of the original move.
+        let dropped = self.events("queue_follow_up_unlanded").any(|event| {
+            event["next_verb"] == self.all.verb()
+                && event["want"][0] == site.0
+                && event["want"][1] == site.1
+        });
+        (dropped || self.cancelled_after_move())
+            && self
+                .all
+                .later
+                .same_turn_orders
+                .iter()
+                .filter(|o| *o == self.all.order)
+                .count()
+                == 1
+    }
+
     /// Whether the plot, the unit's charges or the host's log shows the work done. A unit
     /// that spends its last charge is used up.
     fn worked_the_land(&self) -> bool {
         self.spent(|unit| unit.build_charges)
             || self.was.is_some_and(|unit| {
-                let plot = self.all.tiles.plot(hex(unit));
+                let start = hex(unit);
+                if self.op == "IMPROVE" && !self.arg.is_empty() {
+                    // The turn 192 Builder left a Turtles reef with boats
+                    // for another one. The original boats prove nothing
+                    // about the site named in the plan.
+                    if let Some(site) = self.all.order.pos.filter(|&p| p != start) {
+                        let turn = self.all.turn;
+                        let tiles = self.all.tiles;
+                        let fresh = tiles
+                            .plot_later_in_turn(site, turn, self.all.before.frame)
+                            .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)));
+                        return fresh.is_some_and(|plot| plot.im.as_deref() == Some(self.arg))
+                            || self
+                                .all
+                                .events("improved")
+                                .any(|e| event_hex(e) == Some(site) && e["im"] == self.arg);
+                    }
+                }
+                let plot = self.all.tiles.plot(start);
                 let built = plot.and_then(|plot| plot.im.as_deref());
                 let wanted = match self.op {
                     "IMPROVE" if !self.arg.is_empty() => Some(self.arg),
                     "DESIGNATE_PARK" => Some("IMPROVEMENT_NATIONAL_PARK"),
                     _ => None,
                 };
-                (wanted.is_some() && built == wanted) || self.improved(hex(unit))
+                (wanted.is_some() && built == wanted) || self.improved(start)
             })
             || (self.op == "EXCAVATE" && self.artifact_found())
             || (self.op == "IMPROVE" && !self.arg.is_empty() && self.old_improvement_cleared())
@@ -717,6 +809,9 @@ impl<'a> UnitReadback<'a> {
         started.any(|event| {
             event["want"].as_str() == Some(self.arg)
                 && event_hex(event).is_some_and(|site| {
+                    if self.all.order.pos.is_some_and(|target| target != site) {
+                        return false;
+                    }
                     let old = event["previous"].as_str();
                     let plot = self.all.tiles.plot(site);
                     plot.is_none_or(|plot| old.is_none_or(|old| plot.im.as_deref() != Some(old)))

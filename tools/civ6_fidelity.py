@@ -1031,6 +1031,7 @@ def project_units(database: Database) -> dict[str, dict]:
             "strength": number(row.get("Combat")),
             "ranged_strength": number(row.get("RangedCombat")),
             "bombard_strength": number(row.get("Bombard")),
+            "anti_air_strength": number(row.get("AntiAirCombat")),
             "range": number(row.get("Range")),
             # One CIVVIS field covers four game columns: builders spend build
             # charges, religious units spend spread charges, gurus spend heal
@@ -1097,6 +1098,7 @@ def plunder(row: dict) -> list:
 # `Improvement_Tourism.TourismSource` -> the effect that pays it in improvements.json.
 TOURISM_EFFECTS = {
     "appeal": "appeal_tourism",
+    "gold": "gold_tourism",
     "faith": "faith_tourism_after_flight",
     "food": "food_tourism_after_flight",
 }
@@ -1568,6 +1570,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             # their +0.5, Seasteads 4 for their +2.
             "plunder": plunder(row),
             "tourism_from": tourism.get(name, "").removeprefix("culture"),
+            "min_appeal": number(row.get("MinimumAppeal"), -100),
             "housing": number(row.get("Housing")),
             "terrain": bases,
             "feature": valid_features,
@@ -1662,6 +1665,7 @@ def boost_spec(row) -> dict | None:
         "MEET_X_CITY_STATES": "met_city_states",
         "HAVE_X_WONDERS": "wonders",
         "HAVE_X_LAND_UNITS": "land_units",
+        "LAND_UNIT_LEVEL": "land_unit_level",
         "HAVE_ALLIANCE_LEVEL_X": "alliance_level",
         "HAVE_X_CITIES_FOLLOWING_YOUR_RELIGION": "religion_cities",
         "HAVE_X_GREAT_PEOPLE": "great_people",
@@ -1677,6 +1681,12 @@ def boost_spec(row) -> dict | None:
     if cls in counted:
         return {"trigger": counted[cls], "count": n}
     if cls == "HAVE_X_BUILDINGS":
+        # BBG Base/base.sql changes Steel's trigger but leaves the zero
+        # from the stock unit-and-mine requirement in NumItems. The new
+        # LOC_BOOST_TRIGGER_STEEL asks for one set of Renaissance Walls.
+        if (n == 0 and row.get("TechnologyType") == "TECH_STEEL"
+                and row.get("BuildingType") == "BUILDING_STAR_FORT"):
+            n = 1
         return {
             "trigger": f"building:{named(row['BuildingType'], 'BUILDING_', BUILDING_ALIASES)}",
             "count": n,
@@ -2345,8 +2355,7 @@ def ours_great_people() -> dict[str, dict]:
 # CIVVIS names the adjacency source; the game names the column that matched.
 ADJACENCY_FEATURES = {
     "jungle": "rainforest",
-    "barrier_reef": "great_barrier_reef",
-    "everest": "mount_everest",
+    **FEATURE_ALIASES,
 }
 ADJACENCY_DISTRICTS = {
     "government": "government_plaza",
@@ -2759,6 +2768,7 @@ UNIT_DEFAULTS = {
     "strength": 0,
     "ranged_strength": 0,
     "bombard_strength": 0,
+    "anti_air_strength": 0,
     "range": 0,
     "charges": 0,
     "zone_of_control": False,
@@ -2780,7 +2790,7 @@ UNIT_DEFAULTS = {
 # fails `--check` until it is projected above or given a reason here.
 UNIT_COLUMNS_PROJECTED = {
     "UnitType", "Cost", "Maintenance", "BaseMoves", "BaseSightRange", "Combat",
-    "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
+    "RangedCombat", "Bombard", "AntiAirCombat", "Range", "BuildCharges", "SpreadCharges",
     "ReligiousHealCharges", "ParkCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
     "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
     "PrereqTech", "PrereqCivic", "StrategicResource",
@@ -2794,7 +2804,7 @@ UNIT_COLUMNS_NOT_AUDITED = {
     # Carried in data/units.json under the name shown; not compared here.
     "Domain": "units.json domain", "PromotionClass": "units.json promotion_class",
     "PrereqDistrict": "units.json requires_district",
-    "TraitType": "units.json unique_to", "AntiAirCombat": "units.json anti_air_strength",
+    "TraitType": "units.json unique_to",
     "ObsoleteTech": "soft obsolescence; the Mandatory column closes the menu",
     "ObsoleteCivic": "soft obsolescence; the Mandatory column closes the menu",
     "MandatoryObsoleteCivic": "no shipped unit sets it",
@@ -3255,6 +3265,8 @@ def ours_improvements() -> dict[str, dict]:
         row = {
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "plunder": ours_plunder(entry),
+            # The stock Resort has a site check even without a field in the base file.
+            "min_appeal": entry.get("min_appeal", 4 if name == "seaside_resort" else -100),
             "tourism_from": next(
                 (source for source, effect in TOURISM_EFFECTS.items() if entry.get("effects", {}).get(effect)), ""
             ),

@@ -44,6 +44,151 @@ fn near(have: f64, want: f64, what: &str) {
     assert!((have - want).abs() < 1e-6, "{what}: {have} is not {want}");
 }
 
+fn neighborhood_plot(base: BaseRuleset) -> (Game, u32, Pos) {
+    let (mut g, city) = holder("public_transport");
+    g.base_ruleset = base;
+    g.rules = Rules::base(base);
+    g.players[0].civ = "Rome".into();
+    g.players[0].civics.insert(crate::name!("urbanization"));
+    let plot = g.district_sites(city, crate::name!("neighborhood"))[0];
+    g.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("farm"));
+    let center = g.cities[&city].pos;
+    for pos in g.nbrs(plot).into_iter().filter(|&p| p != center).take(3) {
+        g.map.tiles.get_mut(&pos).unwrap().feature = Some(crate::name!("forest"));
+    }
+    assert_eq!(g.tile_appeal(plot), 3);
+    (g, city, plot)
+}
+
+#[test]
+fn premier_blocks_only_the_public_transport_farm_placement() {
+    let district = crate::name!("neighborhood");
+    for (base, turn, team) in [
+        (BaseRuleset::CplPractice, TurnStructure::Sequential, None),
+        (BaseRuleset::CplPractice, TurnStructure::Sequential, Some(0)),
+        (BaseRuleset::Bbg, TurnStructure::Simultaneous, Some(0)),
+    ] {
+        let (mut g, city, pos) = neighborhood_plot(base);
+        g.turn_structure = turn;
+        g.players[0].team = team;
+        let item = Item::District { district, pos };
+        let gold = g.players[0].gold;
+        for as_seat in [false, true] {
+            let mut table = g.clone();
+            if as_seat {
+                table.set_planning_role(PlanningRole::Seat);
+            }
+            let sites = table.district_sites(city, district);
+            assert!(!sites.is_empty());
+            let mut alternate = table.clone();
+            assert!(alternate.complete_item(
+                0,
+                city,
+                &Item::District {
+                    district,
+                    pos: sites[0]
+                }
+            ));
+            assert_eq!(alternate.players[0].gold, gold);
+            assert!(!sites.contains(&pos));
+            assert!(!table.can_produce(0, city, &item));
+            let menu = table.producible_items(0, city);
+            assert!(!menu.contains(&item));
+            assert!(menu
+                .iter()
+                .any(|it| matches!(it, Item::District {district: d, ..} if *d == district)));
+            assert!(table
+                .apply(
+                    0,
+                    &Action::Produce {
+                        city,
+                        item: item.clone()
+                    }
+                )
+                .is_err());
+            assert!(!table.complete_item(0, city, &item));
+            assert_eq!(
+                table.map.tiles[&pos].improvement,
+                Some(crate::name!("farm"))
+            );
+            assert_eq!(table.players[0].gold, gold);
+            // A host offer can be legal to the game and still violate the
+            // league rule. It must not widen to unoffered sites either.
+            Arc::make_mut(&mut Arc::make_mut(&mut table.host).host_district_sites)
+                .entry(city)
+                .or_default()
+                .entry(district)
+                .or_default()
+                .insert(pos);
+            assert!(table.district_sites(city, district).is_empty());
+        }
+        let mut inactive = g.clone();
+        inactive.players[0].anarchy_turns = 1;
+        assert!(inactive.district_sites(city, district).contains(&pos));
+        assert!(inactive.complete_item(0, city, &item));
+        assert_eq!(inactive.players[0].gold, gold);
+        g.players[0].policies.clear();
+        assert!(g.place_district_foundation(0, city, "neighborhood", pos));
+        g.players[0]
+            .policies
+            .insert(crate::name!("public_transport"));
+        assert!(
+            g.complete_item(0, city, &item),
+            "a legal foundation can finish"
+        );
+        assert_eq!(g.players[0].gold, gold);
+    }
+}
+
+#[test]
+fn outside_premier_only_bbg_pays_for_replacing_the_farm_and_only_once() {
+    for base in [BaseRuleset::Civ6, BaseRuleset::Bbg] {
+        let (mut g, city, pos) = neighborhood_plot(base);
+        let district = crate::name!("neighborhood");
+        let item = Item::District { district, pos };
+        let gold = g.players[0].gold;
+        let paid = gold + if base == BaseRuleset::Bbg { 150.0 } else { 0.0 };
+        let mut purchase = g.clone();
+        assert!(purchase.complete_item(0, city, &item));
+        assert_eq!(purchase.players[0].gold, paid);
+        for _ in 0..2 {
+            assert!(g.place_district_foundation(0, city, "neighborhood", pos));
+            assert_eq!(g.players[0].gold, paid);
+        }
+        assert!(g.complete_item(0, city, &item));
+        assert_eq!(g.players[0].gold, paid);
+    }
+}
+
+#[test]
+fn the_four_naval_cards_each_accelerate_the_expanded_jahazi_once() {
+    for card in [
+        "maritime_industries",
+        "naval_guilds",
+        "press_gangs",
+        "international_waters",
+    ] {
+        let extra = gain(
+            card,
+            |g, _| {
+                g.base_ruleset = BaseRuleset::CplPractice;
+                g.rules = Rules::base(g.base_ruleset);
+                g.players[0].civ = "Swahili".into();
+            },
+            |g, city| {
+                g.item_prod_mult(
+                    0,
+                    city,
+                    Some(&Item::Unit {
+                        unit: crate::name!("jahazi"),
+                    }),
+                )
+            },
+        );
+        near(extra, 1., card);
+    }
+}
+
 #[test]
 fn a_production_card_names_classes_and_eras() {
     let faster = |card: &str, unit: &str| {

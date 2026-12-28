@@ -1028,12 +1028,33 @@ against the rivals rated there (`cross: true`), moving nobody else and adding
 nothing to that column's game count; native games in that setup take
 precedence once played.
 
-**Where the games come from.** `elo_page.record` adds three readers to the
+**Where the games come from.** `elo_page.record` adds four readers to the
 benchmark's: `mod_games` (the conductor's T12 series, read by its tags since
 no tournament the site lists holds them; a game's mod is its run summary's
 `rival_mods`), `table_games` (a tournament whose definition counts wins
-`by_player`, from each run's `by_player`), and `official_games` (the people's
-record). A person's game gets onto that record five ways
+`by_player`, from each run's `by_player`), `hotseat_games` (unattended
+free-for-alls) and `official_games` (the people's record).
+
+**Hot Seat results.** A game from `hotseat_testing.jsonl` counts once when
+it has a winner, every seat played independently and the rival mods requested,
+reported by the game and found in the saves agree. CIVVIS plays at Prince.
+The rivals play at `rival_difficulty` when recorded, otherwise at the shared
+difficulty. The file identifies bonus overrides by slot but does not link
+slots to strategies, so games with those overrides stay out. A tournament
+result takes precedence over a second filing of the same game.
+
+Six-player Continents includes Online and Quick games with the column's
+victories enabled. A duel still requires Online speed and the duel settings.
+Open **Hot Seat results** to see wins by rival, difficulty, speed and seat
+count within the same 30-day window. If three CIVVIS strategies face three
+copies of a mod, each strategy competes for itself. Only the winning strategy
+gets a win. The mod has three chances to win that game. **Compare ratings**
+shows the players with and without bonuses together, ranked by the full
+column, including single-player games. A link can open that comparison
+directly with the column key, as in
+[All victories](https://civvis.ai/charts/elo-rankings/?compare=continents6#elo-leaderboard).
+
+A person's game gets onto the people's record five ways
 (`tools/people_elo.py`): a hot seat table with Firaxis AI seats records
 itself; `record <run_dir> --name dev` records a single player run CIVVIS
 closed out for them (a centaur game, with `--handover-turn`), the run's lane
@@ -1059,8 +1080,8 @@ takeover takes it from the person's run (the turn it ended at); a single
 player run CIVVIS closed out, and a game entered by hand, say it with
 `--handover-turn`, and `people_elo.py` refuses a centaur game without one.
 The same person handing the same agent the game at another turn is another
-centaur, another row. All four categories are Online games
-(`research_page.rate_table`), so today every centaur's turn is as played.
+centaur, another row. The people's record uses Online games in all four
+categories, so today every centaur's turn is as played.
 
 **Dev, from the games Dev left unfinished.** Operator 2026-12-08: "dev elo
 should be based on the partial games we have that are fully commanded by the

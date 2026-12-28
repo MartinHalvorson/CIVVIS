@@ -106,6 +106,10 @@ pub(super) struct GameSer {
     decided: Option<Decided>,
     #[serde(default)]
     victory_conditions: VictoryConditions,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    no_duel_pacts: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    duel_trades: Option<super::DuelTrades>,
     #[serde(default)]
     mercy_rule: Option<f64>,
     #[serde(default)]
@@ -429,6 +433,8 @@ impl From<GameSer> for Game {
             victory_type: s.victory_type,
             decided: s.decided,
             victory_conditions: s.victory_conditions,
+            no_duel_pacts: s.no_duel_pacts,
+            duel_trades: s.duel_trades,
             mercy_rule: s.mercy_rule,
             mercy_evaluator: None,
             mercy_lanes: s.mercy_lanes,
@@ -608,9 +614,10 @@ fn saved_rules(s: &GameSer) -> Arc<Rules> {
     }
     let majors = s.players.iter().filter(|player| player.is_major());
     let civs: Vec<String> = majors.map(|player| player.civ.clone()).collect();
-    if civs
-        .iter()
-        .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+    if !(s.base_ruleset == BaseRuleset::CplPractice && s.leader_pool == LeaderPool::Civ6)
+        && civs
+            .iter()
+            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
     {
         leader_roster::install_neutral_identities(Rules::edit(&mut rules), &civs);
     }
@@ -769,6 +776,8 @@ impl From<Game> for GameSer {
             victory_type: g.victory_type,
             decided: g.decided,
             victory_conditions: g.victory_conditions,
+            no_duel_pacts: g.no_duel_pacts,
+            duel_trades: g.duel_trades,
             mercy_rule: g.mercy_rule,
             mercy_lanes: g.mercy_lanes,
             required_victory_types: g.required_victory_types,

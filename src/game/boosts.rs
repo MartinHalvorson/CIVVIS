@@ -24,6 +24,7 @@ enum ParsedBoostTrigger {
     TotalPop,
     Units,
     LandUnits,
+    LandUnitLevel,
     Corps,
     Armies,
     CoastalCity,
@@ -118,6 +119,7 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
         "total_pop" => ParsedBoostTrigger::TotalPop,
         "units" => ParsedBoostTrigger::Units,
         "land_units" => ParsedBoostTrigger::LandUnits,
+        "land_unit_level" => ParsedBoostTrigger::LandUnitLevel,
         "corps" => ParsedBoostTrigger::Corps,
         "armies" => ParsedBoostTrigger::Armies,
         "coastal_city" => ParsedBoostTrigger::CoastalCity,
@@ -561,6 +563,7 @@ impl Game {
             let worked = bank.get(&tech).copied().unwrap_or(0.0);
             bank.insert(tech, worked + credit);
         }
+        self.kinich_eureka(pid);
         self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
     }
 
@@ -707,6 +710,14 @@ impl Game {
             } else {
                 amounts.trait_civic_boost
             };
+        }
+        // The BBG Geneva bonus is on Eurekas at the time they fire, in or out of war.
+        if techs
+            && self.base_ruleset.uses_bbg()
+            && self.player_can_have_cs_bonus(pid)
+            && self.grants_city_state_unique_bonus(pid, "Geneva")
+        {
+            bonus += 5.0;
         }
         // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
         // add ten percentage points in the age when the boost is earned.
@@ -875,13 +886,21 @@ impl Game {
         if first {
             if !technology {
                 self.retire_civic_policies(pid, node);
+                if node == "code_of_laws" {
+                    self.caesar_adopts_code_of_laws(pid);
+                }
             }
             self.players[pid].envoys_free +=
                 effects.get("free_envoys").copied().unwrap_or(0.0) as i64;
+            let hwarang = !technology
+                && node == "feudalism"
+                && self.league_seondeok(pid)
+                && !self.host_gives_to(pid);
             *self.players[pid]
                 .counters
                 .entry("district_governor_titles".to_string())
-                .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
+                .or_insert(0) +=
+                effects.get("governor_titles").copied().unwrap_or(0.0) as i64 + i64::from(hwarang);
             if technology {
                 if node == "castles" {
                     self.castles_bring_a_spy(pid);
@@ -1035,6 +1054,7 @@ impl Game {
                 cache.ensure_units(self, pid, unit_flags);
                 (cache.military_units, n)
             }
+            ParsedBoostTrigger::LandUnitLevel => (self.land_unit_promotions(pid, unit_flags), n),
             ParsedBoostTrigger::LandUnits => {
                 cache.ensure_units(self, pid, unit_flags);
                 (cache.land_military_units, n)
@@ -1288,6 +1308,18 @@ impl Game {
             "musketman" => tech(crate::name!("square_rigging")),
             "knight" => tech(crate::name!("military_science")),
             "quadrireme" => civic(crate::name!("naval_tradition")),
+            // BBG awards Guidance Systems for a kill by a Fighter. Stock
+            // counts a fallen Fighter separately in record_kill.
+            "fighter" => {
+                let node = crate::name!("guidance_systems");
+                tech(node)
+                    && self
+                        .rules
+                        .techs
+                        .get_interned(node)
+                        .and_then(|spec| spec.boost.as_ref())
+                        .is_some_and(|boost| boost.trigger == "kill_with:fighter")
+            }
             _ => false,
         };
         if pending {
@@ -1571,6 +1603,29 @@ impl Game {
         })
     }
 
+    /// BBG's LOC_BOOST_TRIGGER_NATIONALISM counts promotions on one land
+    /// combat unit or Spy. A fresh soldier already displays level one.
+    fn land_unit_promotions(&self, pid: usize, unit_flags: &[u8]) -> i64 {
+        self.units.with_owner_ids(pid, |uids| {
+            uids.iter()
+                .map(|uid| &self.units[uid])
+                .filter(|unit| {
+                    unit_flags
+                        .get(unit.kind.id() as usize)
+                        .is_some_and(|flags| flags & UF_LAND_MILITARY != 0)
+                })
+                .map(|unit| unit.promotions.len())
+                .chain(
+                    self.spies
+                        .values()
+                        .filter(|spy| spy.owner == pid)
+                        .map(|spy| spy.promotions.len()),
+                )
+                .max()
+                .unwrap_or(0) as i64
+        })
+    }
+
     fn boost_progress_single(
         &self,
         pid: usize,
@@ -1647,6 +1702,7 @@ impl Game {
                 }),
                 n,
             ),
+            ParsedBoostTrigger::LandUnitLevel => (self.land_unit_promotions(pid, unit_flags), n),
             ParsedBoostTrigger::LandUnits => (
                 self.units.with_owner_ids(pid, |uids| {
                     uids.iter()

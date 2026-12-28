@@ -1699,7 +1699,10 @@ impl Game {
                 }
             }
         }
-        if p.governor_roster.is_empty() && p.governors.len() < self.governor_titles(pid) {
+        if p.governor_roster.is_empty()
+            && !self.rules.governors.is_empty()
+            && p.governors.len() < self.governor_titles(pid)
+        {
             for cid in self.player_city_ids(pid) {
                 if !p.governors.contains(&cid) {
                     acts.push(Action::AssignGovernor { city: cid });

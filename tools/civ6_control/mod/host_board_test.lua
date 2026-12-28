@@ -122,6 +122,11 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 				return { UnitType = name, Combat = 20, RangedCombat = 25, Range = 1,
 					BaseMoves = 3, Domain = "DOMAIN_SEA", PromotionClass = "PROMOTION_CLASS_NAVAL_RANGED" }
 			end
+			if name == "UNIT_MISSIONARY" or name == "UNIT_APOSTLE" or name == "UNIT_GURU" or name == "UNIT_INQUISITOR" then
+				return { UnitType = name, Combat = 0, RangedCombat = 0, ReligiousStrength = 100,
+					FormationClass = "FORMATION_CLASS_CIVILIAN" }
+			end
+
 			if name == "UNIT_SETTLER" or name == "UNIT_BUILDER" or name == "UNIT_TRADER" then
 				return { UnitType = name, Combat = 0, RangedCombat = 0 }
 			end
@@ -184,6 +189,7 @@ local function unitObject(u)
 		GetID = function() return u.id end,
 		GetX = function() return u.x end,
 		GetY = function() return u.y end,
+		GetBuildCharges = function() return u.charges end,
 		GetMovesRemaining = function() return u.moves end,
 		GetMaxMoves = function() return u.max_moves end,
 		GetExperience = function() return { GetLevel = function() return u.level end } end,
@@ -419,9 +425,168 @@ do
 		host.units[154] = { id = 154, x = 5, y = 7, kind = "UNIT_GALLEY", moves = 3 }
 		rows[2] = row(154, "MOVE_TO", 5, 6)
 	end)
+	-- A safe landing can be empty when the orders arrive, yet be taken
+	-- by a friendly unit by the time the game starts this walk.
+	local function coming(kind, first)
+		return function(_, _, rows)
+			host.units[154] = { id = 154, x = 2, y = 7, kind = kind, moves = 3 }
+			table.insert(rows, first and 1 or 2, row(154, "MOVE_TO", 2, 6))
+		end
+	end
+	trial("an Apostle is coming", false, coming("UNIT_APOSTLE", true))
+	trial("a later Guru wants the shore", false, coming("UNIT_GURU", false))
+	trial("an Inquisitor is already there", false, function()
+		host.units[154] = { id = 154, x = 2, y = 6, kind = "UNIT_INQUISITOR", moves = 0 }
+	end)
+	trial("a Warrior can share", true, coming("UNIT_WARRIOR", true))
+	trial("a Trader can share", true, coming("UNIT_TRADER", false))
+	trial("a different plot is free", true, function(u, s, rows)
+		coming("UNIT_MISSIONARY", false)(u, s, rows)
+		rows[2].y = 5
+	end)
+	trial("a later non-movement order", true, function(u, s, rows)
+		coming("UNIT_APOSTLE", false)(u, s, rows)
+		rows[2].verb = "SPREAD_RELIGION"
+	end)
+
 	trial("spread this turn", false, function(u, s, rows) rows[2] = row(150, "SPREAD_RELIGION", 5, 7) end)
 	trial("next leg", false, function(u, s, rows) rows[2] = row(150, "MOVE_TO", 5, 7) end)
 	trial("military", false, function(u) u.kind = "UNIT_WARRIOR" end)
+	frames.activeRival, UnitManager.GetReachableMovement = original, reachable
+end
+
+-- A real fishing order from (48,30) to (48,27) went ashore on (47,29).
+-- The separate path to (49,28) stayed at sea via (48,29).
+do
+	local frames = rawget(_G, "CivvisFrames")
+	local active, atIndex, adjacent = frames.activeRival, Map.GetPlotByIndex, Map.GetAdjacentPlot
+	local info, arg = rawget(GameInfo, "Improvements"), UnitOperationTypes.PARAM_IMPROVEMENT_TYPE
+	UnitOperationTypes.PARAM_IMPROVEMENT_TYPE = "work"
+	rawset(GameInfo, "Improvements", { IMPROVEMENT_FISHING_BOATS = { Hash = 9 } })
+	Map.GetPlotByIndex = function(id) return terrainPlots[id] or atIndex(id) end
+	-- On the real odd row, (49,28) is adjacent to (48,27).
+	Map.GetAdjacentPlot = function(x, y, direction)
+		if x == 48 and y == 27 and direction == DirectionTypes.DIRECTION_SOUTHWEST then return atIndex(2849) end
+		return adjacent(x, y, direction)
+	end
+	local id, fish = 10289187, "IMPROVE:IMPROVEMENT_FISHING_BOATS"
+	local function setup()
+		reset()
+		frames.activeRival = function(p) return p == PID end
+		local u = { id = id, kind = "UNIT_BUILDER", x = 48, y = 30, moves = 7, embarked = true, charges = 1 }
+		host.units[id] = u
+		for _, idx in ipairs({3048, 2947, 2948, 2848, 2849, 2748}) do
+			local plot = atIndex(idx)
+			plot.IsWater = function() return idx ~= 2947 end
+			plot.GetOwner = function() return PID end
+			plot.IsImpassable = function() return false end
+			plot.GetImprovementType = function() return -1 end
+			terrainPlots[idx] = plot
+		end
+		host.paths[id..":2748"] = {plots={3048,2947,2848,2748}, turns={0,1,1,1}}
+		host.paths[id..":2848"] = {plots={3048,2947,2848}, turns={0,1,1}}
+		host.paths[id..":2849"] = {plots={3048,2948,2849}, turns={0,1,1}}
+		return { row(id, "MOVE_TO", 48, 27), row(id, fish, 48, 27) }, u
+	end
+	local first = "UNITOPERATION_MOVE_TO@49,28"
+	local sent = first..";UNITOPERATION_MOVE_TO@48,27"
+	local function land()
+		host.arrive(id)
+		for i = 1, 5 do queue.drain(player, PID, 7) end
+	end
+	local rows = setup()
+	applyOrders(player, PID, 7, rows)
+	check("fishing boats stay embarked", ops(id), first)
+	check("water route keeps work tile", rows[2].y, 27)
+	check("water approach named", lastEvent("fishing_approach") ~= nil, true)
+	host.paths[id..":2748"] = {plots={2849,2748},turns={0,1}}
+	land()
+	check("last sea step after arriving", ops(id), sent)
+	land()
+	check("build only on the actual resource", ops(id), sent..";UNITOPERATION_BUILD_IMPROVEMENT@48,27")
+	rows = setup()
+	applyOrders(player, PID, 7, rows)
+	host.paths[id..":2748"] = {plots={2849,2748},turns={0,2}}
+	land()
+	check("no work after changed path", ops(id), first)
+	local function regular(name, change)
+		local acts, u = setup()
+		change(acts, u)
+		applyOrders(player, PID, 7, acts)
+		check(name, ops(id), "UNITOPERATION_MOVE_TO@48,27")
+	end
+	regular("leave control seats alone", function() frames.activeRival = active end)
+	regular("normal water route", function() host.paths[id..":2748"].plots[2] = 2948 end)
+	regular("no Fishing Boats order", function(list) list[2] = nil end)
+	regular("another improvement", function(list) list[2].verb = "IMPROVE:IMPROVEMENT_MINE" end)
+	regular("other work tile", function(list) list[2].x = 47 end)
+	regular("other worker", function(list) list[2].subject = 18 end)
+	regular("not embarked", function(_,u) u.embarked = false end)
+	regular("escorted", function(_,u) u.formation_count = 2 end)
+	regular("no charges", function(_,u) u.charges = 0 end)
+	regular("no spare move", function(_,u) u.moves = 3 end)
+	regular("fogged early step", function() host.hidden["48:29"] = true end)
+	regular("unowned last step", function() terrainPlots[2748].GetOwner = function() return -1 end end)
+	regular("occupied approach", function() host.units[1] = {id=1,x=49,y=28,moves=1,kind="UNIT_BUILDER"} end)
+	regular("reserved approach", function(list) list[3] = row(1,"MOVE_TO",49,28) end)
+	regular("second path also lands", function() host.paths[id..":2849"].plots[2] = 2947 end)
+	regular("later path", function() host.paths[id..":2849"].turns[3] = 2 end)
+	regular("missing path", function() host.paths[id..":2849"] = nil end)
+	regular("missing water data", function() terrainPlots[2948].IsWater = nil end)
+	check("missing water data is a normal fallback", lastEvent("agent_error"), nil)
+	regular("unseen first shore", function() host.hidden["47:29"] = true end)
+	regular("unseen destination", function() host.hidden["48:27"] = true end)
+	regular("impassable approach", function() terrainPlots[2849].IsImpassable = function() return true end end)
+	regular("impassable route", function() terrainPlots[2948].IsImpassable = function() return true end end)
+	regular("unclaimed route", function() terrainPlots[2948].GetOwner = function() return 3 end end)
+	regular("missing direct plots", function() host.paths[id..":2748"].plots = nil end)
+	regular("missing approach plots", function() host.paths[id..":2849"].plots = nil end)
+	regular("no charge readback", function(_,u) u.charges = nil end)
+	regular("occupied sea step", function() host.units[1] = {id=1,x=48,y=29,moves=1,kind="UNIT_BUILDER"} end)
+	regular("reserved sea step", function(list) list[3] = row(1,"MOVE_TO",48,29) end)
+	local danger = board.hostilePlots
+	for _, key in ipairs({"48,29","49,28","48,27","49,29"}) do
+		regular("threat along route "..key, function() board.hostilePlots = function() return { [key] = true } end end)
+	end
+	board.hostilePlots = danger
+	frames.activeRival, Map.GetPlotByIndex, Map.GetAdjacentPlot = active, atIndex, adjacent
+	UnitOperationTypes.PARAM_IMPROVEMENT_TYPE = arg
+	rawset(GameInfo, "Improvements", info)
+end
+
+-- Turn 186. Two Apostles fled different galleys toward a third
+-- Apostle's destination. All three paths looked clear in isolation.
+do
+	reset()
+	local frames = rawget(_G, "CivvisFrames")
+	local original, reachable = frames.activeRival, UnitManager.GetReachableMovement
+	frames.activeRival = function(pid) return pid == PID end
+	local one, two, third = 4915216, 7995430, 6619163
+	local a, b, c = row(one, "MOVE_TO", 32, 21), row(two, "MOVE_TO", 32, 19), row(third, "MOVE_TO", 36, 18)
+	a.frame, b.frame, c.frame = 1, 1, 1
+	host.barbarians[6160424] = {id = 6160424, x = 33, y = 22, kind = "UNIT_GALLEY", moves = 0}
+	host.barbarians[3014658] = {id = 3014658, x = 33, y = 18, kind = "UNIT_GALLEY", moves = 0}
+	host.units[third] = {id = third, x = 35, y = 18, kind = "UNIT_APOSTLE", moves = 3}
+	local shore = { plotIndex(36, 18), plotIndex(36, 19), plotIndex(35, 14) }
+	for _, index in ipairs(shore) do
+		terrainPlots[index] = { IsWater = function() return false end,
+			IsCity = function() return false end, GetDistrictType = function() return -1 end }
+	end
+	UnitManager.GetReachableMovement = function() return shore end
+	for _, leg in ipairs({a, b}) do
+		local id, y = leg.subject, leg == a and 21 or 20
+		local origin, want = plotIndex(33, y), plotIndex(leg.x, leg.y)
+		host.units[id] = { id = id, kind = "UNIT_APOSTLE", x = 33, y = y, moves = id == one and 5 or 6, embarked = true }
+		terrainPlots[origin] = { IsWater = function() return true end }
+		terrainPlots[want] = terrainPlots[origin]
+		for _, dest in ipairs({want, unpack(shore)}) do
+			host.paths[id .. ":" .. dest] = { plots = {origin, dest}, turns = {0, 1} }
+		end
+	end
+	board.holdVisibleBuilderCaptureLegs(PID, 186, {a, c, b})
+	check("retain the planned landing", plotIndex(c.x, c.y), shore[1])
+	check("first retreat leaves the intended tile free", plotIndex(a.x, a.y), shore[2])
+	check("second retreat also avoids the first", plotIndex(b.x, b.y), shore[3])
 	frames.activeRival, UnitManager.GetReachableMovement = original, reachable
 end
 
@@ -1483,6 +1648,43 @@ check("visible combat no-overwrite: setter stays out of capture leg", ops(49), "
 check("visible combat no-overwrite: guard keeps its supplied route", ops(50), "UNITOPERATION_MOVE_TO@3,1")
 check("visible combat no-overwrite: no rescue is synthesized", lastEvent("settler_barbarian_combat_guard_rescue"), nil)
 check("visible combat no-overwrite: rescue counter stays zero", has(lastEvent("orders"), '"settler_barbarian_combat_guard_rescued":0'), true)
+
+-- Two identical views. A road beyond the civilian's sight changes only
+-- the host's answer for a visible Warrior three tiles from the destination.
+for _, kind in ipairs({ "UNIT_SETTLER", "UNIT_BUILDER" }) do
+	local function approach(road, hidden, distance)
+		reset()
+		host.units[51] = { id = 51, kind = kind, x = 1, y = 1, moves = 2 }
+		local raider = 2 + distance
+		host.barbarians[102] = { id = 102, kind = "UNIT_WARRIOR", x = raider, y = 1, moves = 0 }
+		host.paths["51:" .. plotIndex(2, 1)] = {
+			plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+		if hidden then host.hidden[hidden .. ":1"] = true end
+		if road then
+			local path = { plots = {}, turns = {} }
+			for x = raider, 2, -1 do
+				path.plots[#path.plots + 1] = plotIndex(x, 1)
+				path.turns[#path.turns + 1] = x == raider and 0 or 1
+			end
+			host.paths["102:" .. plotIndex(2, 1)] = path
+		end
+		applyOrders(player, PID, 7, { row(51, "MOVE_TO", 2, 1) })
+		return ops(51)
+	end
+	local absent = approach(false, 4, 3)
+	check(kind .. " out of ordinary reach", absent, "UNITOPERATION_MOVE_TO@2,1")
+	check(kind .. " unseen road cannot change the decision", approach(true, 4, 3), absent)
+	check(kind .. " any unseen intermediate step makes a route unproven", approach(true, 3, 3), absent)
+	check(kind .. " visible road still protects the civilian", approach(true, nil, 3), "")
+	check(kind .. " normal movement range still protects through fog", approach(true, 3, 2), "")
+	local locate = Map.GetPlotByIndex
+	Map.GetPlotByIndex = function(index)
+		if index == plotIndex(4, 1) then return nil end
+		return locate(index)
+	end
+	check(kind .. " no evidence from a missing intermediate plot", approach(true, nil, 3), absent)
+	Map.GetPlotByIndex = locate
+end
 
 -- A combat unit can capture from more than one plot away on its next turn.
 -- The live horse-archer loss at t43 used this geometry: the staggered-hex

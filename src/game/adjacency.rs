@@ -83,10 +83,9 @@ impl Game {
             .iter()
             .find(|(_, spec)| {
                 spec.replaces == Some(family)
-                    && spec
-                        .unique_to
-                        .as_deref()
-                        .is_some_and(|civ| self.owns_civ_unique(pid, civ))
+                    && spec.unique_to.as_deref().is_some_and(|civ| {
+                        self.owns_civ_unique(pid, civ) && self.structure_owner_eligible(pid, civ)
+                    })
             })
             .map_or(family, |(name, _)| *name)
     }
@@ -98,16 +97,21 @@ impl Game {
     /// the settlement path wants only those, the city calculator wants all.
     pub fn plannable_districts(&self, pid: usize, adjacency_only: bool) -> Vec<Name> {
         let civ = self.players[pid].civ.as_str();
+        let eligible = self.structure_owner_eligible(pid, civ);
         self.rules
             .districts
             .iter()
             .filter(|(name, spec)| {
                 spec.buildable
                     && (!adjacency_only || !spec.adjacency.is_empty())
-                    && spec.unique_to.as_ref().is_none_or(|unique| unique == civ)
+                    && spec
+                        .unique_to
+                        .as_ref()
+                        .is_none_or(|unique| unique == civ && eligible)
                     && !self.rules.districts.values().any(|candidate| {
                         candidate.replaces == Some(**name)
                             && candidate.unique_to.as_deref() == Some(civ)
+                            && eligible
                     })
             })
             .map(|(name, _)| *name)
