@@ -53,8 +53,9 @@ impl Game {
             yields.faith += 1.0;
         } else if pos != city.pos {
             yields.production += 1.0;
-        } else if city.districts.contains_key(crate::name!("lavra"))
-            && self.city_has_active_building_family(city, crate::name!("temple"))
+        } else if city.districts.iter().any(|(&district, &at)| {
+            district == crate::name!("lavra") && self.district_is_active(city, district, at)
+        }) && self.city_has_active_building_family(city, crate::name!("temple"))
         {
             yields.food += 1.0;
         }
