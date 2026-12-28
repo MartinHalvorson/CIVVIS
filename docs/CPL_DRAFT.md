@@ -43,13 +43,18 @@ the supplied bans and their application, leaving their origin unverified.
 
 ## Check the roster
 
-The roster comes from the Gathering Storm lobby with BBG Expanded 2.1.
-Some leaders only load gameplay records when selected. The coast test uses
-the active civilization's terrain bias. Swahili's conditional coast row is
-in `Suk_Al_Hasan_Civilizations.sql` at line 105. With both debug databases in
-the same private cache, set `CIVVIS_CPL_DATABASE` to the path of
-`DebugGameplay.sqlite` and run `python3 -m unittest tools/test_civ6_cpl_draft.py`.
-This checks the selectable lobby pool and loaded coast biases.
+The complete Gathering Storm lobby with BBG Expanded 2.1 on the private host
+has 89 leaders, 18 with a coast bias. The runner writes the three lobby
+domain fields from `SetupParameters.xml` before hosting. This lets conditional
+DLC and the subsequent BBG edits load. In particular, BBG's
+`sql/BBG_Expanded/TainoAnacaona.sql` removes the original Taino coast bias.
+
+The host checks the full playable leader set and coastal identities in the
+resolved gameplay database. With both debug databases in the same private
+cache, set `CIVVIS_CPL_DATABASE` to the path of `DebugGameplay.sqlite` and run
+`python3 -m unittest tools/test_civ6_cpl_draft.py` for a separate comparison
+against the available lobby entries. A partial installation or a roster
+change requires review.
 
 This tool covers an uncast private regular season draft. A transcript alone
 cannot establish timing, human agreement, the map actually loaded by the
