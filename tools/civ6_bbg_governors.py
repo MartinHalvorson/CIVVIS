@@ -111,10 +111,10 @@ def effects(db, title, *, expanded):
         # The reconstructed stock database can retain XML booleans.
         args = {key: {"true": "1", "false": "0"}.get(str(val), str(val))
                 for key, val in args.items()}
+        if not owner and moksha.collect(db, title, kind, subject, args, cardinal):
+            continue
         if merchant is not None:
             reyna.collect(merchant, result, kind, owner, subject, args)
-            continue
-        if not owner and moksha.collect(db, title, kind, subject, args, cardinal):
             continue
         raw = args.pop("Amount", None)
         key = kind, tuple(sorted(args.items()))
