@@ -1136,6 +1136,23 @@ do
 		lone("awake")
 		check(mode .. " no hold outside CIVVIS control", queue.pendingCount(), 0)
 		rawset(config, "CivvisDecides", true)
+		-- A three-tick extension still named 205 walks that all moved
+		-- later in the same turn, including walks observed at tick eight.
+		rawset(config, "WatchLandTicks", nil)
+		lone("awake")
+		local firstReads = reads
+		for _ = 3, 10 do queue.drain(player, PID, 7) end
+		check(mode .. " busy turn can outlast the landing probe", queue.pendingCount(), 1)
+		check(mode .. " busy turn does not rescan", reads, firstReads)
+		check(mode .. " no failure in the middle of the batch", lastEvent("move_noop"), nil)
+		host.arrive(156)
+		queue.drain(player, PID, 7)
+		check(mode .. " a busy turn releases on arrival", queue.pendingCount(), 0)
+		check(mode .. " delayed move executed once", ops(156), "UNITOPERATION_MOVE_TO")
+		lone("hold")
+		for _ = 3, 13 do queue.drain(player, PID, 7) end
+		check(mode .. " default cannot outlive the grace", queue.pendingCount(), 0)
+		check(mode .. " default timeout has a reason", field(lastEvent("move_noop"), "ticks"), 13)
 		rawset(config, "WatchLandTicks", 50)
 		lone("awake")
 		for _ = 3, 12 do queue.drain(player, PID, 7) end

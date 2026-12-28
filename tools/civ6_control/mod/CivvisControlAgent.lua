@@ -34204,7 +34204,10 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 		-- A watch with no follow-up otherwise releases the replan immediately.
 		-- On turn 210 that sent an AT Crew a second move from its old plot
 		-- and tried to merge a Machine Gun that was already leaving.
-		local ticks = tonumber(cfg.WatchLandTicks) or CivvisQueue.WATCH_LAND_TICKS;
+		-- A busy turn can take more than eight drains to publish those
+		-- moves. Use the same grace as an accepted leg with a follow-up.
+		-- An explicit landing limit can shorten or disable the hold.
+		local ticks = tonumber(cfg.WatchLandTicks) or grace;
 		if ticks > 0 and entry.solo_due == nil and entry.land_feasible ~= true
 				and entry.opening_verb == "MOVE_TO" and cfg.CivvisDecides == true
 				and CivvisFrames.activeRival(pid) then
