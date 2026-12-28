@@ -55,10 +55,19 @@ def plans(roster: dict[str, str], sql: str, lanes: dict[str, str]) -> list[str]:
 
 
 def fingerprint(paths: list[Path]) -> str:
+    """Match the release host's path order and Git text line endings on Windows."""
     digest = hashlib.sha256()
-    for file in sorted(set(paths)):
+    # Windows Path ordering folds case. The original POSIX receipt compares
+    # components, so sorting by the joined string would also change it.
+    for file in sorted(set(paths), key=lambda path: path.parts):
         key = file.relative_to(ROOT).as_posix().encode()
-        digest.update(key + b"\0" + hashlib.sha256(file.read_bytes()).digest())
+        data = file.read_bytes()
+        # Only text inputs may have been converted by core.autocrlf. The
+        # worker's inputs also include images, which must match byte for byte.
+        if file.suffix in {".rs", ".toml", ".lock", ".py", ".lua", ".sql", ".json",
+                           ".jsonl", ".txt", ".md", ".html", ".js"}:
+            data = data.replace(b"\r\n", b"\n")
+        digest.update(key + b"\0" + hashlib.sha256(data).digest())
     return digest.hexdigest()
 
 
