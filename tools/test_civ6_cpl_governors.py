@@ -1,126 +1,68 @@
-"""Distinguish governors assigned by two opponents of the same civilization."""
+"""Keep the simulator governor trees in step with both Premier and BBG."""
 
-import sys
-import tempfile
-import unittest
+from contextlib import closing
+import json
+import os
 from pathlib import Path
+import sqlite3
+import sys
+import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from civ6_control import cpl_conduct, cpl_draft, cpl_events  # noqa: E402
-from civ6_control.cpl_governors import AMANI, VICTOR  # noqa: E402
+import civ6_bbg_governors as governors  # noqa: E402
+import civ6_bbg_overlay as bbg  # noqa: E402
 
-KOREA = "CIVILIZATION_KOREA"
-FIRST, OTHER = KOREA + ":1", KOREA + ":5"
-CITY, AWAY = "LOC_CITY_NAME_CAHOKIA", "LOC_CITY_NAME_GENEVA"
-MINOR = "CIVILIZATION_CAHOKIA"
+DATABASE = os.environ.get("CIVVIS_CPL_DATABASE")
+OVERLAY = json.loads((bbg.OUT / "governors.json").read_text(encoding="utf-8"))
 
 
-class GovernorTests(unittest.TestCase):
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name)
-        self.review = cpl_conduct.Review(self.path)
-        self.court = self.review.court
-        self.leaders = list(cpl_draft.CIVILIZATIONS)[:8]
-        self.leaders[1], self.leaders[5] = "LEADER_SEJONG", "LEADER_SEONDEOK"
-        self.observed = {f"leader.{i}": leader for i, leader in enumerate(self.leaders)}
-        self.roster = [f"{cpl_draft.CIVILIZATIONS[l]}:{i}" for i, l in enumerate(self.leaders)]
-        self.rows = ["Turn, EventType, GovernorName, Owner, City"]
+class GovernorTrees(unittest.TestCase):
+    def test_bbg_removes_the_stock_rewards_and_dependencies(self):
+        for name in ("pingala", "magnus"):
+            self.assertEqual(OVERLAY[name]["establish_turns"], 4)
+        pingala = OVERLAY["pingala"]
+        self.assertIsNone(pingala["effects"]["culture_pct"])
+        titles = pingala["promotions"]
+        self.assertIsNone(titles["connoisseur"])
+        self.assertIsNone(titles["curator"])
+        self.assertIsNone(titles["grants"]["requires"])
+        self.assertEqual(titles["space_initiative"]["requires"], ["campus_buildings", "domestic_trade"])
+        magnus = OVERLAY["magnus"]["promotions"]
+        self.assertIsNone(magnus["provision"]["effects"]["settler_no_population"])
+        self.assertEqual(magnus["industrialist"]["effects"]["settler_no_population"], 1)
+        self.assertIsNone(magnus["black_marketeer"]["effects"]["strategic_resource_discount_pct"])
 
-    def snapshot(self, turn, count):
-        seats = ",".join(k + "=none" for k in self.roster)
-        self.court.read(f"CPLCOURT {turn} 2 {count} {seats}".split(), self.review)
+    def test_an_international_or_conditional_route_is_not_a_domestic_reward(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("""
+                CREATE TABLE GovernorPromotionModifiers (GovernorPromotionType, ModifierId);
+                CREATE TABLE Modifiers (ModifierId, ModifierType, OwnerRequirementSetId, SubjectRequirementSetId);
+                CREATE TABLE ModifierArguments (ModifierId, Name, Value);
+                INSERT INTO GovernorPromotionModifiers VALUES ('trade','bonus');
+                INSERT INTO Modifiers VALUES
+                    ('bonus','MODIFIER_SINGLE_CITY_ADJUST_TRADE_ROUTE_YIELD_TO_OTHERS',NULL,NULL);
+                INSERT INTO ModifierArguments VALUES
+                    ('bonus','Domestic','true'),('bonus','Amount',3),('bonus','YieldType','YIELD_SCIENCE');
+            """)
+            self.assertEqual(governors.effects(db, "trade", expanded=False), {"incoming_trade_science": 3})
+            db.execute("UPDATE Modifiers SET SubjectRequirementSetId='extra'")
+            with self.assertRaisesRegex(ValueError, "unsupported"):
+                governors.effects(db, "trade", expanded=False)
+            db.execute("UPDATE Modifiers SET SubjectRequirementSetId=NULL")
+            db.execute("UPDATE ModifierArguments SET Value='0' WHERE Name='Domestic'")
+            with self.assertRaisesRegex(ValueError, "unsupported"):
+                governors.effects(db, "trade", expanded=False)
+            db.execute("UPDATE ModifierArguments SET Value='1' WHERE Name='Domestic'")
+            db.execute("DELETE FROM ModifierArguments WHERE Name='Amount'")
+            with self.assertRaisesRegex(ValueError, "missing Amount"):
+                governors.effects(db, "trade", expanded=False)
 
-    def assigned(self, seat, turn, city, name=AMANI):
-        self.court.read(f"CPLGOV {turn} assigned {seat} {name} 19 65536 {city}".split(), self.review)
-        self.rows.append(f"{turn}, Governor Assigned, {name}, {KOREA}, {city}")
-
-    def check(self, last):
-        self.court.check(self.review, last, self.observed)
-        (self.path / "Governors.csv").write_text("\n".join(self.rows) + "\n")
-        cpl_events.governors(self.review, {CITY: MINOR})
-        self.assertFalse(any(self.court.moves.values()))
-
-    def test_crossing_paths_do_not_create_a_return(self):
-        self.snapshot(2, 0)
-        self.assigned(FIRST, 2, CITY)
-        self.assigned(OTHER, 2, AWAY)
-        self.snapshot(3, 2)
-        self.assigned(OTHER, 3, CITY)
-        self.check(3)
-        self.assertEqual(self.review.counts["quick_amani_returns"], 0)
-        self.assertFalse(self.review.flags or self.review.incomplete)
-
-    def test_same_turn_suzerainty_loss_belongs_to_the_right_player(self):
-        self.snapshot(2, 0)
-        self.assigned(FIRST, 2, CITY)
-        self.assigned(OTHER, 2, CITY)
-        self.snapshot(3, 2)
-        for seat in (FIRST, OTHER):
-            self.assigned(seat, 3, AWAY)
-        self.snapshot(4, 4)
-        for seat in (FIRST, OTHER):
-            self.assigned(seat, 4, CITY)
-        self.review.suzerainty.turns = {3: {MINOR: OTHER}, 4: {MINOR: OTHER}}
-        self.review.suzerainty.changes[3, MINOR] = [(OTHER, "none"), ("none", OTHER)]
-        self.check(4)
-        self.assertFalse(self.review.incomplete)
-        self.assertEqual(self.review.counts["quick_amani_returns"], 2)
-        self.assertEqual(len(self.review.flags), 1)
-        self.assertIn(OTHER, self.review.flags[0])
-
-    def test_cahokia_the_other_korean_leader_lost_suzerainty(self):
-        # Reproduce the turn 109 and 110 order from a private Seven Seas game.
-        self.snapshot(2, 0)
-        self.assigned(FIRST, 2, CITY)
-        self.snapshot(3, 1)
-        self.assigned(FIRST, 3, AWAY)
-        self.snapshot(4, 2)
-        self.assigned(FIRST, 4, CITY)
-        self.review.suzerainty.turns = {3: {MINOR: OTHER}, 4: {MINOR: "none"}}
-        self.review.suzerainty.changes[3, MINOR] = [(OTHER, "none")]
-        self.check(4)
-        self.assertEqual(self.review.counts["quick_amani_returns"], 1)
-        self.assertFalse(self.review.flags or self.review.incomplete)
-
-    def test_explicit_victor_departure_and_ejection_are_preserved(self):
-        self.snapshot(2, 0)
-        self.assigned(FIRST, 2, CITY, VICTOR)
-        self.court.read(f"CPLGOV 2 ejected {FIRST} {VICTOR} 1 65536 {CITY}".split(), self.review)
-        self.rows.append(f"2, Governor Unassigned, {VICTOR}, {KOREA}, {CITY}")
-        self.assigned(FIRST, 2, CITY, VICTOR)
-        self.snapshot(3, 3)
-        self.check(3)
-        self.assertEqual(self.review.counts["governor_ejections"], 1)
-        self.assertIn(FIRST, self.review.flags[0])
-        self.assertFalse(self.review.incomplete)
-
-    def test_silent_callback_or_corrupt_snapshot_cannot_clear_review(self):
-        self.snapshot(2, 1)
-        self.snapshot(2, 1)
-        self.court.read("CPLGOV 2 unknown".split(), self.review)
-        self.court.read("CPLCOURT 3 2 1 unknown".split(), self.review)
-        self.rows.append(f"2, Governor Assigned, {AMANI}, {KOREA}, {CITY}")
-        self.check(3)
-        self.assertTrue({"governor event count", "governor snapshot", "governor callback",
-                         "Amani status", "governor coverage", "unresolved governor seat"}
-                        <= self.review.incomplete)
-
-    def test_seat_must_match_both_suzerainty_observations_and_the_draft(self):
-        self.snapshot(2, 0)
-        self.observed["leader.5"] = self.leaders[2]
-        self.review.suzerainty.turns[2] = {MINOR: KOREA}
-        self.check(2)
-        self.assertIn("governor roster differs from draft", self.review.incomplete)
-        self.assertIn("suzerain seat", self.review.incomplete)
-
-    def test_old_ambiguous_governors_stay_under_review(self):
-        self.rows.append(f"2, Governor Assigned, {AMANI}, {KOREA}, {CITY}")
-        self.check(2)
-        self.assertIn("duplicate civilization without governor seats", self.review.incomplete)
-
-    def test_stripped_snapshots_are_detected_from_suzerain_seats(self):
-        self.review.suzerainty.turns[2] = {MINOR: FIRST}
-        self.check(2)
-        self.assertIn("governor coverage", self.review.incomplete)
+    @unittest.skipUnless(DATABASE, "requires the private Premier gameplay database")
+    def test_the_resolved_host_gives_each_title_the_same_rewards(self):
+        uri = Path(DATABASE).resolve().as_uri() + "?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            projected = governors.project(db, expanded=True)
+        stock = bbg.fidelity.load_ours("governors")
+        for name, row in projected.items():
+            with self.subTest(governor=name):
+                self.assertEqual(bbg.overlay_of(stock[name], stock[name] | row), OVERLAY[name])
