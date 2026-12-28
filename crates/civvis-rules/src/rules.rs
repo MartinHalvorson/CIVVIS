@@ -4520,6 +4520,7 @@ pub const CPL_PRACTICE_FILES: &[(&str, &str)] = &overlay_files!(
     "districts",
     "buildings",
     "features",
+    "units",
     "civs",
     "parameters",
     "civics",
