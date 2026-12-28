@@ -30101,6 +30101,7 @@ function empireGreatPeople() {
   const me = state.me, specs = RULES.great_people || {};
   const recruit = new Map(legalFor("recruit_great_person").map(a => [a.kind, a]));
   const patronise = legalFor("patronize_great_person");
+  const pass = new Map(legalFor("pass_great_person").map(a => [a.kind, a]));
   const kinds = [...new Set([...Object.keys(me.gpp || {}),
     ...recruit.keys(), ...patronise.map(a => a.kind)])].sort();
   // Which named person each kind is offering is a world fact — it depends on
@@ -30143,6 +30144,8 @@ function empireGreatPeople() {
           ? `<div class="empire-meter" style="color:var(--danger)">${escapeAttr(offer.blocked.replace(/^./, c => c.toUpperCase()))}</div>`
           : ""),
       actions: (recruit.has(kind) ? [empireAct(recruit.get(kind), "Recruit", "primary")] : [])
+        .concat(pass.has(kind) && offer ? [empireAct(pass.get(kind), `Pass · ${Math.round(offer.pass)} points`, "",
+          `You give up ${offer.name} for good. The price falls by ${Math.round(offer.pass)} for everyone else, and you keep the rest of your points`)] : [])
         .concat(offers),
     });
   });
@@ -37926,7 +37929,9 @@ function turnBlockers() {
     out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city's fate",
       button: "Keep city?",
       detail: `A ${legal("refuse_city").length ? "Free City" : "captured city"} is waiting on you.`, act: () => {}});
-  const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
+  // An offer the player cannot take as things stand, for want of the Gold, waits on the
+  // Diplomacy screen until it lapses. It is no question to hold the turn for.
+  const replies = legal("accept_deal");
   if (replies.length)
     out.push({kind: "deal", icon: "✉", tone: "action", label: "Answer a proposal",
       button: "Answer proposal",
@@ -37958,6 +37963,13 @@ function turnBlockers() {
     out.push({kind: "policy", icon: "⚿", tone: "action", label: "Fill your policy slots",
       button: "Choose policies", hint: `${emptyPolicySlots()} empty`,
       detail: "Choose cards for your government's empty slots.", act: () => openEmpire("government")});
+  // The engine recruits for whoever ends the turn without an answer.
+  const people = watchingBattlefield() ? [] : legal("recruit_great_person");
+  if (people.length)
+    out.push({kind: "person", icon: "★", tone: "action", label: "Recruit a Great Person, or pass",
+      button: "Claim Great Person", hint: people.map(act => titleCase(act.kind)).join(", "),
+      detail: "You have the points. Recruit them, or pass and keep most of your points for the next one.",
+      act: () => openEmpire("people")});
   if (!me.research && legal("research").length)
     out.push({kind: "research", icon: "⌬", tone: "action", label: "Choose research",
       button: "Choose research",
@@ -37998,10 +38010,6 @@ function standingNotices() {
   const empire = !watchingBattlefield();
   for (const {lane, rival, last, label, detail} of victoryThreats().filter(threat => !threat.passing))
     out.push({kind: `race:${lane}:${rival}:${last}`, icon: "⚠", tone: "bad", label, detail, act: () => toggleRankingsReport(true)});
-  for (const act of empire ? legal("recruit_great_person") : [])
-    out.push({kind: `gp:${act.kind}`, icon: "★", tone: "good", topic: act.kind,
-      label: `${titleCase(act.kind)} may be recruited`,
-      detail: "A Great Person is yours for the claiming."});
   if (empire && legal("choose_pantheon").length)
     out.push({kind: "pantheon", icon: "☼", tone: "good", topic: "pantheon",
       label: "A pantheon may be founded",
@@ -38286,11 +38294,8 @@ function actionOptionsFor(next) {
   }
   if (kind === "deal") {
     const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
-    const deals = new Map();
-    for (const reply of replies) {
-      if (!deals.has(reply.deal)) deals.set(reply.deal, []);
-      deals.get(reply.deal).push(reply);
-    }
+    const deals = new Map(legalFor("accept_deal").map(reply => [reply.deal, []]));
+    for (const reply of replies) deals.get(reply.deal)?.push(reply);
     let h = "";
     for (const [id, actions] of deals) {
       const pending = (state.pending_deals || []).find(deal => deal.id === id);
@@ -38381,7 +38386,7 @@ function advanceTurn(force = false) {
   const next = blockers.find(b => b.kind !== "capture");
   if (blockers.some(b => b.kind === "capture")) return;
   // The next step may be on the map or in the corner, under a screen left open.
-  if (next && !force) closeScreens();
+  if (next && !force) { endSitePick(); closeScreens(); }
   if (!force && PHONE_CORNER.matches && cornerAsks(next)) return flashSection(document.getElementById("actionoptions"));
   if (next && !force) { next.act(); drawTurnLoop(); return; }
   sel = null;

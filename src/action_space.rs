@@ -79,6 +79,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::LevyMilitary { .. } => "levy_military",
         Action::RecruitGreatPerson { .. } => "recruit_great_person",
         Action::PatronizeGreatPerson { .. } => "patronize_great_person",
+        Action::PassGreatPerson { .. } => "pass_great_person",
         Action::ChoosePantheon { .. } => "choose_pantheon",
         Action::ChooseSecretSociety { .. } => "choose_secret_society",
         Action::AssignGovernor { .. } => "assign_governor",
