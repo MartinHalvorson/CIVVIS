@@ -116,3 +116,61 @@ UnitManager.CanStartOperation = function() error('older build') end
 assert(held() == nil, 'no operation reading is not a denial')
 
 print('trade route refusal: movement on the event, request unchanged')
+
+-- A missing shortlist alone says nothing about a Trader's alternatives.
+-- Keep the actual chooser walk under test, including a collision between
+-- two players' city ids and an unreadable yield for a real offer.
+local function place(id)
+    return {GetID=function() return id end, GetX=function() return id end, GetY=function() return 2 end}
+end
+local function empire(who, cities)
+    return {GetID=function() return who end, GetCities=function()
+        return {Members=function() return ipairs(cities) end}
+    end}
+end
+local ours, theirs = empire(0, {place(8)}), empire(1, {place(8), place(10)})
+local capacity = 1
+ours.GetTrade = function() return {GetOutgoingRouteCapacity=function() return capacity end,
+    GetInternationalYieldModifier=function() return 1 end} end
+local answers, quote, revealed
+local manager = {
+    CanStartRoute=function(_,pid,origin,other,dest)
+        assert(pid==0 and origin==8 and other==1)
+        if answers[dest]=='error' then error('chooser unavailable') end
+        return answers[dest]
+    end,
+    CalculateOriginYieldsFromPotentialRoute=function() return quote end,
+    CalculateOriginYieldsFromPath=function() end, CalculateOriginYieldsFromModifiers=function() end,
+}
+Game.GetTradeManager=function() return manager end
+Game.GetPlayers=function() return {ours,theirs} end
+PlayersVisibility={[0]={IsRevealed=function() return revealed end}}
+YieldTypes={FOOD=0}
+local function survey()
+    local towns={{id=8},{id=9}}
+    local offers = CivvisK.routeOptions(ours,0,towns,{})
+    assert(towns[2].no_trade_route==nil)
+    return towns[1].no_trade_route,offers
+end
+answers, revealed = {[8]=false,[10]=false},true
+assert(survey()==true,'all known pairs were explicitly rejected')
+revealed=false
+assert(survey()==nil,'no known destinations must reveal nothing')
+revealed=true
+local sight=PlayersVisibility
+PlayersVisibility=nil
+assert(survey()==nil,'no sight record cannot establish a known foreign city')
+PlayersVisibility=sight
+answers[10]='error'
+assert(survey()==nil,'a failed chooser cannot certify an empty menu')
+answers[10]=nil
+assert(survey()==nil,'a missing answer is not an empty chooser')
+answers[10]=true
+assert(survey()==nil,'an offer without a yield is still a choice')
+quote={3}
+local empty, menu=survey()
+assert(empty==nil and #menu==1 and menu[1].dest==10 and menu[1].yields.food==3)
+answers[10]=false
+capacity=0
+assert(survey()==nil,'a full slot means the chooser was not read')
+print('trade offers: direct refusals only, independent of shortlist, visibility and capacity checked')
