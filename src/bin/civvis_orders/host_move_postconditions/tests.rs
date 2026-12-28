@@ -264,6 +264,82 @@ fn callback_reaches(rows: &[Value]) -> bool {
     arrival_log(rows).reached(&pending, &pending.orders[0], &pending.orders)
 }
 
+#[test]
+fn normal_solo_poll_dates_a_walk_before_a_melee_advance() {
+    // Turn 184: the Cuirassier walked one tile and took the next by melee.
+    // The replan already saw the advance, not the first move's destination.
+    let mut sent = fixture((8, 27), (8, 28));
+    sent.before.seat.computer = true;
+    sent.before.units[0].kind = "UNIT_CUIRASSIER".into();
+    sent.orders.push(IssuedOrder {
+        kind: "unit".into(),
+        subject: Some(131073),
+        verb: Some("ATTACK".into()),
+        pos: Some((8, 29)),
+    });
+    let mut rows = vec![
+        ledger_seat(),
+        json!({"kind":"state","ctx":"agent","run":"test","turn":2,"frame":0}),
+        json!({"kind":"orders_dispatch","ctx":"agent","run":"test","turn":2,"frame":0,"seen":2}),
+        json!({"kind":"host_move","ctx":"agent","run":"test","turn":2,"unit":131073,
+            "unit_kind":"UNIT_CUIRASSIER","from_x":8,"from_y":27,"x":8,"y":28,
+            "locally_visible":true,"state_change":false}),
+        json!({"kind":"strike","ctx":"agent","run":"test","turn":2,"unit":131073,
+            "unit_kind":"UNIT_CUIRASSIER","unit_x":8,"unit_y":28,"x":8,"y":29,"verb":"ATTACK"}),
+        json!({"kind":"state","ctx":"agent","run":"test","turn":2,"frame":1}),
+    ];
+    rows[0]["computer"] = json!(true);
+    let reached =
+        |events: &[Value]| arrival_log(events).reached(&sent, &sent.orders[0], &sent.orders);
+    assert!(reached(&rows));
+    for i in [0, 1, 2, 3] {
+        let mut missing = rows.clone();
+        missing.remove(i);
+        assert!(!reached(&missing));
+    }
+    rows.swap(2, 3);
+    assert!(!reached(&rows));
+}
+
+#[test]
+fn dispatch_needs_an_answer_for_the_same_computer_board() {
+    let mut seat = ledger_seat();
+    seat["computer"] = json!(true);
+    let mut board = wake(0);
+    board["kind"] = json!("state");
+    let mut dispatch = wake(0);
+    dispatch["kind"] = json!("orders_dispatch");
+    dispatch["seen"] = json!(1);
+    let good = [seat.clone(), board.clone(), dispatch.clone(), callback()];
+    assert!(callback_reaches(&good));
+    for (field, value) in [
+        ("frame", json!(1)),
+        ("turn", json!(3)),
+        ("run", json!("other")),
+        ("ctx", json!("observer")),
+        ("seen", json!(0)),
+        ("seen", json!(-1)),
+        ("seen", Value::Null),
+    ] {
+        let mut changed = good.clone();
+        changed[2][field] = value;
+        assert!(!callback_reaches(&changed));
+    }
+    assert!(!callback_reaches(&[
+        ledger_seat(),
+        board.clone(),
+        dispatch.clone(),
+        callback()
+    ]));
+    assert!(!callback_reaches(&[
+        seat.clone(),
+        board,
+        seat,
+        dispatch,
+        callback()
+    ]));
+}
+
 fn raid() -> (PendingOrders, Vec<Value>) {
     let mut sent = fixture((15, 7), (16, 6));
     sent.orders.push(IssuedOrder {
