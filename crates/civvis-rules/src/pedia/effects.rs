@@ -20,6 +20,7 @@ const WORDS: &[(&str, &str)] = &[
     ("free_trader", "A free Trader"),
     ("free_great_prophet", "A free Great Prophet, or an Apostle if you already have a religion"),
     ("apostles", "{} free Apostle{s}"),
+    ("missionaries", "{} free Missionar{ies}"),
     ("gurus", "{} free Guru{s}"),
     ("free_warrior_monks", "{} free Warrior Monk{s}"),
     ("free_archers", "{} free Archer{s}"),
@@ -217,6 +218,11 @@ const REQUIREMENTS: &[(&str, &str)] = &[
 /// sentence, "+2 Food, +1 Production, +2 Gold on each Desert tile …".
 const PLACES: &[(&str, &str)] = &[
     ("empire_marsh", "on each Marsh in your empire"),
+    ("empire_shrine", "from each Shrine in your empire"),
+    (
+        "empire_woods_rainforest",
+        "on each Woods and Rainforest tile in your empire",
+    ),
     ("empire_lake", "on each Lake tile in your empire"),
     ("city_floodplain", "on each Floodplains tile in this city"),
     ("city_coast", "on each Coast tile in this city"),
@@ -273,6 +279,7 @@ const PLACES: &[(&str, &str)] = &[
         "on each unimproved Coast and Lake tile in this city",
     ),
     ("coastal_resource", "on each sea resource in this city"),
+    ("visible_resource", "on each visible resource in this city"),
     ("coast_resource", "on each sea resource in this city"),
     ("reef", "on each Reef in this city"),
     (

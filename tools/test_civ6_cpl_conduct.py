@@ -137,6 +137,26 @@ class ReviewTests(unittest.TestCase):
                 self.add("DiplomacyDeals.log", f", Enacting Deal Item ID 3, from player 2, to player 5, type {kind}, x")
         self.assertEqual(len(self.report()["review"]), 3)
 
+    def test_capture_terms_and_spies_can_have_localized_names(self):
+        self.add("DiplomacyDeals.log", "Turn 109, Enacting Deal id 1148 for player 4 and 6")
+        for kind, value in (("Peace", ""), ("LOC_CITY_NAME_SHEN_DU Ceded", "CITY"),
+                            ("LOC_TEST", "CAPTIVE"), ("UNIT_SPY", ""), ("Gold", "YIELD_GOLD")):
+            self.add("DiplomacyDeals.log", ", Enacting Deal Item ID 4, from player 4, to player 6, "
+                     f"type {kind}, subType 1 (), value type {value}, amount 0, duration 0")
+        flags = self.report()["review"]
+        self.assertEqual(flags, ["turn 109 check city cession between seats 4 and 6",
+                                 "turn 109 spy transfer between seats 4 and 6"])
+
+    def test_second_religion_by_same_seat_and_removed_icons_require_review(self):
+        self.add("Game_Religion.csv", "4, 1, Found Religion, RELIGION_A")
+        self.add("Game_Religion.csv", "5, 1, Found Religion, RELIGION_B")
+        self.observed["religion_icons"] = "1"
+        self.write("match.json", json.dumps(self.game))
+        report = self.report()
+        self.assertIn("religion coverage", report["incomplete"])
+        self.assertIn("religion icons", report["unverified"])
+        self.assertIn("turn 5 seat 1 founded a second religion", report["review"])
+
     def test_wrong_lobby_blocks_audit(self):
         self.observed["team.1"] = "0"
         self.assertTrue(conduct.summarize(self.path, self.game)["incomplete"])

@@ -92,6 +92,29 @@ pub(super) struct TradingPostRouteCtx {
 const CULTURAL_DOMINANCE_ROUTE_GOLD: f64 = 4.0;
 
 impl Game {
+    /// These Governor grants last only while Reyna holds a post. The
+    /// Harbormaster check uses the buildings of that city alone.
+    fn reyna_trade_capacity(&self, pid: usize) -> i64 {
+        if !self.base_ruleset.uses_bbg() || self.players[pid].governor_roster.is_empty() {
+            return 0;
+        }
+        let Some(cid) = self.established_governor_city(pid, crate::name!("reyna")) else {
+            return 0;
+        };
+        let mut slots = self.governor_effect(pid, cid, crate::name!("trade_route_capacity"));
+        let both = self.governor_effect(pid, cid, crate::name!("market_lighthouse_capacity"));
+        if both > 0.0 {
+            let city = &self.cities[&cid];
+            let names = TradeRouteNames::get();
+            if self.city_has_active_building_family(city, names.market)
+                && self.city_has_active_building_family(city, names.lighthouse)
+            {
+                slots += both;
+            }
+        }
+        slots as i64
+    }
+
     /// Foreign Trade, leader abilities and trade buildings grant route slots.
     /// Commercial Hubs and Harbors unlock their respective trade building.
     pub fn trade_capacity(&self, pid: usize) -> i64 {
@@ -122,6 +145,7 @@ impl Game {
             0
         };
         let leader_routes = contacts
+            + self.reyna_trade_capacity(pid)
             + self.golden_age_trade_routes(pid)
             + self.pax_britannica_trade_routes(pid)
             + self.satrapies_trade_routes(pid)
@@ -278,6 +302,21 @@ impl Game {
             // here so a preview and the origin's food budget see it too.
             if !self.players[city.owner].governor_roster.is_empty() {
                 ys.food += self.governor_effect(city.owner, city.id, names.incoming_trade_food);
+                ys.production += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_production"),
+                );
+                ys.science += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_science"),
+                );
+                ys.culture += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_culture"),
+                );
             }
         } else {
             ys.gold += 3.0;
@@ -296,7 +335,9 @@ impl Game {
                     } else {
                         ys.science += 1.0;
                     }
-                } else if fam == names.holy_site {
+                } else if fam == names.holy_site
+                    || (self.base_ruleset.uses_bbg() && fam == crate::name!("preserve"))
+                {
                     if domestic {
                         ys.food += 1.0;
                     } else {
@@ -310,7 +351,10 @@ impl Game {
                     }
                 } else if fam == names.entertainment_complex || fam == names.water_park {
                     ys.food += 1.0;
-                } else if fam == names.encampment || fam == names.industrial_zone {
+                } else if fam == names.encampment
+                    || fam == names.industrial_zone
+                    || (self.base_ruleset.uses_bbg() && fam == crate::name!("aerodrome"))
+                {
                     ys.production += 1.0;
                 } else if fam == names.commercial_hub || fam == names.harbor {
                     if domestic {
@@ -458,12 +502,13 @@ impl Game {
     /// Gold to that city's outgoing international routes.
     #[cfg(test)]
     pub(super) fn trading_dome_origin_route_gold(&self, origin: u32) -> f64 {
-        self.trading_dome_origin_route_gold_for_city(&self.cities[&origin])
+        self.trading_dome_origin_yields(&self.cities[&origin]).0
     }
 
-    pub(super) fn trading_dome_origin_route_gold_for_city(&self, city: &City) -> f64 {
+    /// Gold and Faith from one scan of the unpillaged Trading Domes.
+    pub(super) fn trading_dome_origin_yields(&self, city: &City) -> (f64, f64) {
         if !self.trading_dome_stands() {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let dome = TradeRouteNames::get().trading_dome;
         let tiles = self.map.tiles.values().as_slice();
@@ -481,14 +526,22 @@ impl Game {
             })
             .count();
         if count == 0 {
-            return 0.0;
+            return (0.0, 0.0);
         }
-        count as f64
+        if self.base_ruleset.uses_bbg() {
+            return if self.grants_city_state_unique_bonus(city.owner, "Samarkand") {
+                (2.0 * count as f64, count as f64)
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        let gold = count as f64
             * self.rules.improvements[dome]
                 .effects
                 .get("international_trade_gold_at_origin")
                 .copied()
-                .unwrap_or(0.0)
+                .unwrap_or(0.0);
+        (gold, 0.0)
     }
 
     /// Whether `pid` may start a route between the two cities, and if not, why.

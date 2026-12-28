@@ -2757,6 +2757,8 @@ else
 			if not CivvisHarness.live() or operatorHolds() or CivvisHotseatScreen.personTurn() then return; end
 			local pid = Game.GetLocalPlayer();
 			if pid < 0 or (after and after.player ~= pid) then return; end
+			local open = ExposedMembers.CivvisSoloOpen;
+			if type(open) == "table" and open.borrowed == true then return; end
 			local ledger = ExposedMembers.CivvisEventLocks;
 			if not ledger or ledger.count ~= 1 or ledger.overflow ~= 0 then return; end
 			local lock = ledger.held[id];

@@ -6,8 +6,12 @@ const HOME: Pos = (4, 4);
 const NEXT: Pos = (5, 4);
 
 fn board(leader: &str) -> (Game, u32) {
+    board_in(leader, BaseRuleset::CplPractice)
+}
+
+fn board_in(leader: &str, base_ruleset: BaseRuleset) -> (Game, u32) {
     let mut game = Game::new_with(GameOptions {
-        base_ruleset: BaseRuleset::CplPractice,
+        base_ruleset,
         randomize_civs: true,
         civs: vec![leader.to_string(), "LEADER_TRAJAN".to_string()],
         barbarians: false,
@@ -137,6 +141,78 @@ fn only_lady_six_sky_pays_for_settling_far_from_home() {
     ] {
         let (g, _) = board(leader);
         assert!(g.has_ability(0, "mayab"));
-        assert_eq!(g.pays_for_its_distance(0, (12, 4)), loses, "{leader}");
+        assert_eq!(g.may_lose_food(0, (12, 4)), loses, "{leader}");
+    }
+}
+
+#[test]
+fn a_macedonian_conquest_restarts_one_ten_turn_production_bonus_for_the_empire() {
+    for (rules, leader, speed) in [
+        (
+            BaseRuleset::CplPractice,
+            "LEADER_JFD_OLYMPIAS",
+            GameSpeed::Online,
+        ),
+        (
+            BaseRuleset::CplPractice,
+            "LEADER_ALEXANDER",
+            GameSpeed::Online,
+        ),
+        (BaseRuleset::Bbg, "LEADER_ALEXANDER", GameSpeed::Standard),
+        (BaseRuleset::Civ6, "LEADER_ALEXANDER", GameSpeed::Standard),
+        (
+            BaseRuleset::CplPractice,
+            "LEADER_JADWIGA",
+            GameSpeed::Online,
+        ),
+    ] {
+        let (mut g, home) = board_in(leader, rules);
+        g.game_speed = speed;
+        let next = g.found_city_for(0, (5, 13), None);
+        let first = g.found_city_for(1, (12, 4), None);
+        let second = g.found_city_for(1, (12, 13), None);
+        let gift = g.found_city_for(1, (18, 13), None);
+        let eligible = rules.uses_bbg() && leader != "LEADER_JADWIGA";
+        let check = |g: &Game, active| {
+            assert_eq!(g.macedon_conquest_active(0), active, "{leader}");
+            assert!(!g.macedon_conquest_active(1));
+            let mut baseline = g.clone();
+            baseline.players[0]
+                .counters
+                .remove("macedon_conquest_until");
+            for id in [home, next] {
+                // Vary only the input. Production from the Palace and
+                // other flat sources receives the same percentage.
+                let output = |g: &Game, production| {
+                    let input = Yields {
+                        production,
+                        ..Yields::default()
+                    };
+                    g.city_yields_from_palace(id, input, false).production
+                };
+                let gain = |g: &Game| output(g, 200.0) - output(g, 100.0);
+                let actual = gain(g) - gain(&baseline);
+                let expected = if active { 20.0 } else { 0.0 };
+                assert!(
+                    (actual - expected).abs() < 0.01,
+                    "{leader} turn {}: {actual}",
+                    g.turn
+                );
+            }
+        };
+        g.turn = 29;
+        g.transfer_city(gift, 0, false);
+        check(&g, false);
+        g.turn = 30;
+        g.transfer_city(first, 0, true);
+        check(&g, eligible);
+        g.turn = 37;
+        g.transfer_city(second, 0, true);
+        check(&g, eligible);
+        let mut reloaded: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+        reloaded.turn = 46;
+        check(&reloaded, eligible);
+        reloaded.turn = 47;
+        check(&reloaded, false);
     }
 }

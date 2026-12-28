@@ -1,7 +1,7 @@
 //! Where a Governor may be posted, and what Ibrahim does in the cities of
 //! others.
 //!
-//! - `Governors.AssignCityState`: Amani and Ibrahim may be sent to a
+//! - `Governors.AssignCityState`: Amani, Ibrahim and Premier's Fire Is Born may be sent to a
 //!   city-state, `Governors_XP2.AssignToMajor`: Ibrahim alone to the Capital of
 //!   another major civilization. The game's chooser lists those the player has
 //!   met, and refuses a city whose place is not revealed
@@ -18,7 +18,11 @@
 
 use super::*;
 
+mod fire_is_born;
 mod league;
+
+#[cfg(test)]
+mod league_vizier;
 
 /// `PLOT_10_TILES_AWAY_MAX_REQUIREMENTS`.
 const SERASKER_RANGE: i32 = 10;
@@ -26,10 +30,26 @@ const SERASKER_RANGE: i32 = 10;
 /// A Governor who may leave the player's own cities.
 #[inline]
 pub(in crate::game) fn goes_abroad(governor: Name) -> bool {
-    governor == crate::name!("amani") || governor == crate::name!("ibrahim")
+    governor == crate::name!("amani")
+        || governor == crate::name!("ibrahim")
+        || governor == crate::name!("fire_is_born")
 }
 
 impl Game {
+    /// An office in a city-state belongs to the sending civilization.
+    /// Count the effects of its established visitors in addition to any
+    /// domestic Governor. Both the Emissary and BBG Amani can serve there.
+    pub(in crate::game) fn foreign_governor_effect(&self, city: &City, effect: Name) -> f64 {
+        if !self.base_ruleset.uses_bbg() || !self.players[city.owner].is_city_state() {
+            return 0.0;
+        }
+        self.players
+            .iter()
+            .filter(|p| p.alive && p.is_major() && !p.governor_roster.is_empty())
+            .map(|p| self.governor_effect(p.id, city.id, effect))
+            .sum()
+    }
+
     /// Whether the player's leader is the Suleiman whose trait brings Ibrahim
     /// and a Governor title with Gunpowder.
     pub(in crate::game) fn suleiman_leads(&self, pid: usize) -> bool {
@@ -45,7 +65,12 @@ impl Game {
         self.rules
             .governors
             .get_interned(governor)
-            .is_some_and(|spec| spec.unique_to.is_none() || self.suleiman_leads(pid))
+            .is_some_and(|spec| match spec.unique_to.as_deref() {
+                None => true,
+                Some("Ottomans") => self.suleiman_leads(pid),
+                Some("Teotihuacan") => self.expanded_leader_is(pid, "LEADER_LIME_TEO_OWL"),
+                _ => false,
+            })
     }
 
     /// Whether `governor` holds office in a city of `host`, another player.
@@ -58,6 +83,9 @@ impl Game {
 
     /// Whether `pid` may send `governor` to city `cid` now.
     pub(crate) fn may_post_governor(&self, pid: usize, governor: Name, cid: u32) -> bool {
+        if governor == crate::name!("fire_is_born") && !self.may_have_governor(pid, governor) {
+            return false;
+        }
         let Some(city) = self.cities.get(&cid) else {
             return false;
         };
@@ -115,6 +143,35 @@ impl Game {
         }
     }
 
+    /// A Governor leaves the city-state that war has reached, and waits without a post for
+    /// the next one. In 25 of 25 recorded wars that came through a Suzerain, Amani was out of
+    /// the city by the next look, established or not, and free to go elsewhere at once
+    /// (`docs/FIDELITY.md`, "Governors in the courts of others").
+    pub(in crate::game) fn recall_governors_from_enemies(&mut self) {
+        if self.at_war.is_empty() {
+            return;
+        }
+        // The Envoys that Amani counted for go with her, so the city-state may have
+        // another Suzerain now, and another war.
+        while let Some((pid, city)) = self.a_governor_among_enemies() {
+            self.governors_leave(pid, city);
+        }
+    }
+
+    fn a_governor_among_enemies(&self) -> Option<(usize, u32)> {
+        self.players.iter().find_map(|player| {
+            let mut posts = (player.governor_roster.values()).filter_map(|state| state.city);
+            let city = posts.find(|&city| {
+                self.cities.owner_of(city).is_some_and(|host| {
+                    host != player.id
+                        && self.players[host].is_city_state()
+                        && self.is_at_war(player.id, host)
+                })
+            })?;
+            Some((player.id, city))
+        })
+    }
+
     /// The turns `governor` is still credited with on coming back to `city`.
     pub(in crate::game) fn turns_known_there(&self, pid: usize, governor: &str, city: u32) -> u32 {
         let forgotten = self.players[pid]
@@ -153,6 +210,20 @@ impl Game {
     /// Serasker's strength for `unit`, attacking a City Center or an
     /// Encampment from where it stands.
     pub(in crate::game) fn serasker_strength(&self, unit: &Unit) -> f64 {
+        self.vizier_field(unit, crate::name!("district_attack_strength_nearby"))
+    }
+
+    /// BBG assigns both Capou Agha and Serasker to the same ten-tile
+    /// radius, including the city center. The unit's owner supplies the
+    /// Governor, even when posted in another civilization's Capital.
+    pub(in crate::game) fn vizier_movement(&self, unit: &Unit) -> f64 {
+        if !self.base_ruleset.uses_bbg() || !self.players[unit.owner].civ.starts_with('O') {
+            return 0.0;
+        }
+        self.vizier_field(unit, crate::name!("nearby_unit_movement"))
+    }
+
+    fn vizier_field(&self, unit: &Unit, effect: Name) -> f64 {
         let vizier = crate::name!("ibrahim");
         let roster = &self.players[unit.owner].governor_roster;
         if roster.is_empty() || roster.get_interned(vizier).is_none() {
@@ -163,10 +234,7 @@ impl Game {
                 let seat = self.cities[seat].pos;
                 self.wdist_capped(seat, unit.pos, SERASKER_RANGE) <= SERASKER_RANGE
             })
-            .map_or(0.0, |seat| {
-                let effect = crate::name!("district_attack_strength_nearby");
-                self.governor_effect(unit.owner, seat, effect)
-            })
+            .map_or(0.0, |seat| self.governor_effect(unit.owner, seat, effect))
     }
 }
 

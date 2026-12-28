@@ -2881,6 +2881,21 @@ pub struct Seat {
     /// The actual ruleset reported by the seat. Older logs may omit it.
     #[serde(default)]
     pub ruleset: Option<String>,
+    /// Better Balanced Game (BBG) mod is active on this seat's game.
+    #[serde(default)]
+    pub bbg: Option<bool>,
+    /// Barbarians are disabled in lobby setup (`GAME_NO_BARBARIANS`).
+    #[serde(default)]
+    pub no_barbarians: Option<bool>,
+    /// League trade restrictions (`NO_TRADING_*`, `ALLIANCE_MILITARY=0`).
+    #[serde(default)]
+    pub no_trading_gold: Option<bool>,
+    #[serde(default)]
+    pub no_trading_strategics: Option<bool>,
+    #[serde(default)]
+    pub no_trading_favor: Option<bool>,
+    #[serde(default)]
+    pub no_military_alliance: Option<bool>,
     /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
     /// it the difficulty's bonuses. Every other seat we play is a person's.
     #[serde(default)]
@@ -3203,6 +3218,19 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Governor promotions introduced or renamed by Better Balanced Game
+/// (`sql/XP1/Governors_XP1_or_XP2.sql`, `sql/XP2/Governors.sql`).
+const BBG_GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
+    ("agriculture", "BBG_AGRICULTURE_PROMOTION"),
+    ("negotiator", "BBG_GOVERNOR_PROMOTION_NEGOTIATOR"),
+    (
+        "campus_buildings",
+        "BBG_GOVERNOR_PROMOTION_EDUCATOR_CAMPUS_BUILDING_YIELDS",
+    ),
+    ("domestic_trade", "BBG_GOVERNOR_PROMOTION_EDUCATOR_TRADE"),
+    ("foreign_exchange", "BBG_GOVERNOR_PROMOTION_MANAGER"),
+];
+
 const GOVERNOR_BASE_PROMOTION_TYPES: &[(&str, &str)] = &[
     ("amani", "GOVERNOR_PROMOTION_AMBASSADOR_MESSENGER"),
     ("ibrahim", "GOVERNOR_PROMOTION_PASHA"),
@@ -3232,19 +3260,36 @@ pub fn civ6_governor_name(civvis: &str) -> Option<&'static str> {
         .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
 }
 
-/// Translate Firaxis's Governor promotion ids into CIVVIS's promotion keys.
+/// Translate Firaxis's or BBG's Governor promotion ids into CIVVIS's promotion keys.
 pub fn civvis_governor_promotion(civ6: &str) -> Option<&'static str> {
     let civ6 = civ6.trim();
+    BBG_GOVERNOR_PROMOTION_TYPES
+        .iter()
+        .chain(GOVERNOR_PROMOTION_TYPES.iter())
+        .find_map(|(ours, host)| (*host == civ6).then_some(*ours))
+}
+
+/// Translate a CIVVIS promotion key into the exact database type for `ruleset`.
+pub fn civ6_governor_promotion_for_ruleset(
+    ruleset: BaseRuleset,
+    civvis: &str,
+) -> Option<&'static str> {
+    if ruleset.uses_bbg() {
+        if let Some(host) = BBG_GOVERNOR_PROMOTION_TYPES
+            .iter()
+            .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
+        {
+            return Some(host);
+        }
+    }
     GOVERNOR_PROMOTION_TYPES
         .iter()
-        .find_map(|(ours, host)| (*host == civ6).then_some(*ours))
+        .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
 }
 
 /// Translate a CIVVIS promotion key into the exact Firaxis database type.
 pub fn civ6_governor_promotion(civvis: &str) -> Option<&'static str> {
-    GOVERNOR_PROMOTION_TYPES
-        .iter()
-        .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
+    civ6_governor_promotion_for_ruleset(BaseRuleset::Civ6, civvis)
 }
 
 /// Firaxis exposes each Governor's intrinsic appointment ability through the
@@ -3435,6 +3480,7 @@ const UNIT_KEYS: &[&str] = &[
     "spy_city",
     "concert_plots",
     "patrol_plots",
+    "patrol_base",
 ];
 
 const PUBLIC_STATS_KEYS: &[&str] = &[
@@ -9172,7 +9218,8 @@ pub fn rebuild_from_state(
             dropped.push(format!("{}@{},{}:untranslatable", u.kind, u.x, u.y));
             return None;
         };
-        let pos = crate::hex::offset_to_axial(u.x, u.y);
+        let (pos, station) =
+            air_deployment::positions(game, u, owner == 0 && state.seat.moves_at_turn_start);
         // ★★★★★ A LAND UNIT ON A COAST TILE IS EMBARKED, NOT ABSENT.
         //
         // This used to refuse every unit standing on water, and the cost was total:
@@ -9207,6 +9254,8 @@ pub fn rebuild_from_state(
         let progress = observed_unit_progress(&game.rules, u, unmapped);
         if let Some(unit) = game.units.get_mut(&uid) {
             apply_unit_observation(unit, u, progress);
+            unit.air_patrol = station.is_some();
+            unit.air_patrol_pos = station;
         }
         Some(uid)
     };
@@ -10490,7 +10539,8 @@ impl LiveMirror {
             if !snapshot.is_revealed((unit.x, unit.y)) {
                 continue;
             }
-            let pos = crate::hex::offset_to_axial(unit.x, unit.y);
+            let (pos, station) =
+                air_deployment::positions(&self.game, unit, state.seat.moves_at_turn_start);
             match self.uid_of.get(&unit.id).copied() {
                 Some(uid) if self.game.units.contains_key(&uid) => {
                     if self.game.units[&uid].pos != pos {
@@ -10511,6 +10561,8 @@ impl LiveMirror {
                     record_host_unit_facts(&mut self.game, uid, unit);
                     if let Some(live) = self.game.units.get_mut(&uid) {
                         apply_unit_observation(live, unit, progress);
+                        live.air_patrol = station.is_some();
+                        live.air_patrol_pos = station;
                         // ★★★★★ REFRESH THE TURN FROM REALITY, DO NOT SIMULATE IT.
                         //
                         // `take_turn` spends a unit's movement, and on a persistent
@@ -10609,6 +10661,8 @@ impl LiveMirror {
                     let siege_moved = siege_unit_has_moved(&self.game, uid, allowance);
                     if let Some(live) = self.game.units.get_mut(&uid) {
                         apply_unit_observation(live, unit, progress);
+                        live.air_patrol = station.is_some();
+                        live.air_patrol_pos = station;
                         live.moves_left = allowance;
                         live.acted = false;
                         live.attacks_left = if state.seat.moves_at_turn_start {

@@ -1070,7 +1070,7 @@
               and drawn three times: all games, then only the AI&#8217;s wins, then only CIVVIS&#8217;s wins.
               All three are shares of the same games, so the second and third add up to the first.
               The win rate over them counts every finished game: one CIVVIS lost by elimination or conceded early is a loss, and has no victory to draw.
-              AI mods are those the ELO Rankings rate, one to a game; the win rates by level at the top of the page leave their games out.
+              AI mods are those ELO Rankings rates, one to a game; the win rates by level at the top of the page leave their games out.
               The key under a title gives each victory&#8217;s share of that chart&#8217;s own games.
             </p>
             </details>
@@ -1738,10 +1738,28 @@
         const beaten = rows.findIndex((row) => wilson(cell(row, at).wins, cell(row, at).games)[0] <= 0.5);
         const best = rows[(beaten < 0 ? rows.length : beaten) - 1], top = rows[rows.length - 1], c = cell(top, at);
         const named = ({ level }) => "Lv " + level + (RUNGS[level] ? " " + RUNGS[level] : "");
-        return { most: !best ? "most at no level" : best === top ? "most at every level" : "most up to " + named(best), top: pct(c.wins / c.games) + " against " + named(top) };
+        // Contiguous higher levels below `top` where CIVVIS won over half in a
+        // small sample whose 95% CI still crosses 50%, so the summary does not
+        // appear to contradict a visible 78% or 80% row right below it.
+        const maybe = [];
+        if (beaten >= 0) {
+          for (let i = beaten; i < rows.length - 1; i++) {
+            const m = cell(rows[i], at);
+            if (m.games >= MIN_GAMES && m.wins > m.games / 2) maybe.push(rows[i].level);
+            else break;
+          }
+        }
+        const extra = !maybe.length ? ""
+          : maybe.length === 1 ? " (>50% at Lv " + maybe[0] + ", small sample)"
+          : " (>50% at Lv " + maybe[0] + "\u2013" + maybe[maybe.length - 1] + ", small samples)";
+        const reach = !best ? "at no level" : best === top ? "at every level" : "up to " + named(best);
+        return { reach: reach + extra, top: pct(c.wins / c.games) + " against " + named(top) };
       });
-      node.replaceChildren(el("b", "", (days[at] ? "In the last " + days[at] + " days" : "In all its games") + ", CIVVIS won " + said[0].most.replace("most", "most games") + ", and " + said[0].top + "."),
-        " With the Diplomatic victory off, it won " + said[1].most + ", and " + said[1].top.replace(/ Lv \d+ (?=\S)/, " ") + ".");
+      node.title = "A level counts as clearly beaten when its 95% Wilson confidence interval stays above 50% at that level and every lower level.";
+      node.replaceChildren(
+        el("b", "", (days[at] ? "In the last " + days[at] + " days" : "In all its games") + ", CIVVIS clearly won most games (95% CI) " + said[0].reach + ", and " + said[0].top + "."),
+        " With Diplomatic off: " + said[1].reach + ", and " + said[1].top.replace(/ Lv \d+ (?=\S)/, " ") + "."
+      );
     };
     const drawRates = () => {
       document.getElementById("res-side-tourney").hidden = !BENCH;

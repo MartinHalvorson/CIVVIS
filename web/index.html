@@ -3357,10 +3357,13 @@
     .final-standings tr > :first-child { left: 0; }
     /* A pixel past the edge: at a part of a pixel the held column is painted
        short of it, and what passes under showed there as slivers of figures. */
-    .final-standings tr > :last-child { right: -1px; border-left: 1px solid #d7b66a55; }
+    .final-standings tr > :last-child { right: -1px; padding-left: 6px; border-left: 1px solid #d7b66a55; box-shadow: -8px 0 10px -6px #000000e0; }
     .final-standings thead tr > :is(:first-child, :last-child) { z-index: 2; }
     /* Square, or the cells passing under show at the box's round corners. */
     .final-standings tr.final-winner > :is(:first-child, :last-child) { border-radius: 0; background: #221e13; }
+    .final-standings tr.final-winner > :last-child {
+      box-shadow: -8px 0 10px -6px #000000e0, inset -1.5px 0 0 var(--gold-bright), inset 0 1.5px 0 var(--gold-bright), inset 0 -1.5px 0 var(--gold-bright);
+    }
     /* What passes under a held cell must not show through a fallen one. */
     .final-standings tr.final-dead > :is(:first-child, :last-child) { opacity: 1; }
     .final-standings tr.final-dead > :is(:first-child, :last-child) > * { opacity: .55; }
@@ -6045,6 +6048,10 @@
   /* 68px holds a civilization's name and its mark: a row that cannot say whose
      it is says nothing. The table scrolls sideways for the rest. */
   #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
+  /* When the standings scroll sideways with the corner close button visible,
+     keep the scroll viewport clear of it so column headings do not sit under ✕. */
+  #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: calc(var(--hud-close-gutter) + 4px); }
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: 0; }
   #maparea.player-hud-tiny #playerhud .ribbon-stat b { font-size: var(--type-label); }
   @media (max-width: 720px) {
     #playerhud { --hud-ident-min: 21px; }
@@ -7044,7 +7051,7 @@
   }
   .fd-create-head { display: flex; align-items: center; gap: 16px; }
   .fd-create-head h2 { margin: 0; font: 600 30px/1 Georgia, "Times New Roman", serif; color: var(--gold-bright); }
-  .fd-back { background: none; border: 1px solid #36504680; color: #cfdad5; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  .fd-back { flex: none; white-space: nowrap; background: none; border: 1px solid #36504680; color: #cfdad5; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
   .fd-back:hover, .fd-back:focus-visible { border-color: var(--gold); color: var(--gold-bright); outline: none; }
   #fd-search { margin-left: auto; width: min(280px, 40vw); padding: 9px 12px; border-radius: 8px;
     color: #edf3f0; background: #0c1a16; border: 1px solid #36504680; }
@@ -7062,7 +7069,7 @@
   .fd-leader.on { border-color: var(--gold-bright); background: #1b2a1f; box-shadow: inset 0 0 0 1px var(--gold-bright); }
   .fd-leader-text { display: flex; flex-direction: column; min-width: 0; }
   .fd-leader-text b { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .fd-leader-text small { font-size: 12px; color: #a9bbb4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fd-leader-text small { font-size: 12px; line-height: 1.22; color: #a9bbb4; }
   .fd-empty { grid-column: 1 / -1; color: #a9bbb4; margin: 12px 4px; }
   .fd-crest {
     flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
@@ -7145,9 +7152,14 @@
   @media (max-width: 760px) {
     #frontdoor { background: #050b09e6; }
     .fd-menu { padding: 24px; width: 100%; }
-    .fd-create { padding: 14px; overflow-y: auto; grid-template-rows: auto auto auto; }
-    .fd-create-body { grid-template-columns: minmax(0, 1fr); }
-    #fd-leaders { max-height: 42vh; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    .fd-create { display: flex; flex-direction: column; padding: 14px; overflow-y: auto; gap: 12px; }
+    .fd-create-head { flex: none; flex-wrap: wrap; gap: 10px 12px; }
+    .fd-create-head h2 { font-size: 22px; }
+    #fd-search { flex: 1 1 100%; width: 100%; margin-left: 0; }
+    .fd-create-body { display: flex; flex-direction: column; flex: none; gap: 14px; min-height: auto; }
+    .fd-side { flex: none; overflow: visible; padding-right: 0; }
+    .fd-create-foot { flex: none; padding-bottom: 6px; }
+    #fd-leaders { flex: none; max-height: 38vh; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   }
   @media (prefers-reduced-motion: reduce) {
     .fd-menu, .fd-create, .fd-pause, .fd-begin-card, .moment { animation: none; }

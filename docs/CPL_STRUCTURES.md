@@ -38,6 +38,54 @@ four have active international trade modifiers. Royal Tomb Science starts
 at zero and remembers each Admiral recruited while Ahiram held that city.
 Dido keeps the standard Library.
 
+## Movement, combat and purchases
+
+Theodoric's Melee, Ranged, Anti-Cavalry, Siege and Recon units get one
+extra movement point when starting within six tiles of a working Hlaiw.
+Distance is measured from its Holy Site. Overlapping sites count once.
+
+Trisong's units gain five strength when defending a friendly Dzong. Training
+a land unit in a city with a Dzong, an Encampment and a worship building
+grants enough experience for a promotion. This uses the normal training
+rules, including the cap on multiple sources of free promotions.
+
+Tibet can spend Faith on eligible buildings in a district bordering a
+mountain. The twelve district families include Holy Sites, Preserves
+and Diplomatic Quarters. They exclude the City Center and Government
+Plaza. The mountain must border the district itself. The Dzong's 10%
+discount applies to Faith as well as Gold. A supplied host purchase
+menu remains authoritative. The inactive Dzong construction callback
+grants no Governor title.
+
+## District adjacency
+
+A working Nubian Pyramid adds one point per neighboring tile to a Campus,
+Holy Site, Theater Square, Industrial Zone, Harbor or Commercial Hub. The
+Suguba gets one Gold per adjacent Oasis. These rules name individual
+districts. Replacements have their own adjacency rows.
+
+Nine natural wonders each add one Campus Science per neighboring tile in
+BBG. The Premier database adds seven more, plus two Campus Science per
+tile of Old Faithful and Bioluminescent Bay and two Commercial Hub Gold
+per tile of Salar de Uyuni. The [map exclusions](CPL_WONDERS.md) still
+apply. A named adjacency and a generic natural-wonder adjacency have
+separate requirements and appear separately in the district breakdown.
+
+## One improvement of each limited type per city
+
+The [Premier rules](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
+also prohibit combining two limited improvements by founding a city.
+The private Premier database lists City Park, Golf Course, Ice Hockey Rink,
+Nubian Pyramid and Open-Air Museum. This is a limit per type. Different
+types may coexist.
+
+In team practice, the simulator checks the plots a new city would take.
+Pillaged improvements still count. The City Center clears its own plot,
+and nearby plots that stay with another city do not count. If extra land
+could create a duplicate, the check uses the same border selection as
+founding. It applies to settler planning and final orders. It does not
+intercept orders in the Firaxis game.
+
 ## Verify a resolved private game
 
 Keep the gameplay database outside the checkout. The checks open it

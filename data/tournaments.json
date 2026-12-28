@@ -157,6 +157,9 @@
     "8": "Level, Victory Type & ELO Benchmarking: Lv 4-8, four victory kinds, 2P duels",
     "9": "Top Non-Cheating AI Mods, wins by player"
   },
+  "ideas": {
+    "5": "Repeat 50-game Lv 8 Deity series (ended at 49 when Tournament 6 began; planned with two CIVVIS agents, played with one), with Diplomatic victory switched off for the second half (games 26–49)."
+  },
   "hyperparameters": {
     "1": {
       "Games": "10",

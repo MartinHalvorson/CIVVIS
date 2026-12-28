@@ -228,6 +228,9 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
     settings = _embedded_settings() if embedded else None
     context = (install.MOD_SOURCE / f"{install.SOLO_MARK}.xml").read_text(encoding="utf-8")
     live, adapter = _source(f"{install.SOLO_LIVE}.lua"), _source(f"{install.SOLO_SEAT}.lua")
+    if embedded:
+        # Only this item can play the selected tactics without the app.
+        live += "CivvisSoloBeat.hasPlanner = true;\n"
     files = {f"{install.SOLO_NOTIFICATIONS}.lua": _source(f"{install.SOLO_NOTIFICATIONS}.lua"),
              f"{install.SOLO_TURNS}.lua": _source(f"{install.SOLO_TURNS}.lua"),
              f"{install.SOLO_TURNS}.sql": (install.MOD_SOURCE / f"{install.SOLO_TURNS}.sql").read_text(encoding="utf-8"),

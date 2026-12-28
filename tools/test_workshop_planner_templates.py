@@ -4,7 +4,6 @@ import re
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
@@ -43,12 +42,13 @@ class Templates(unittest.TestCase):
                 code += b"\x0b" + bench.i32(value) + b"\xad\x0f"
             roots.append(module.add(bench.ROOT, bench.I64, [], code))
         binary = bench.finish(module)
-        text = "".join(planner.render(binary).values())
-        self.assertEqual(text.count("]={0,1,1}"), 1)
-        self.assertEqual(text.count("]={0,1,0}"), 1)
         inputs = [(0, (root + 1).to_bytes(4, "little") + n.to_bytes(4, "little") + bytes(24))
                   for root in roots for n in (0, 1, 2, 3, 2**32 - 1)]
-        self.assertNotIn("trap", bench.compare(binary, inputs))
+        replies, pages = bench.compare_pages(binary, inputs)
+        text = "".join(pages.values())
+        self.assertEqual(text.count("]={0,1,1}"), 1)
+        self.assertEqual(text.count("]={0,1,0}"), 1)
+        self.assertNotIn("trap", replies)
 
     @bench.TOOLS
     def test_chunks_share_code_without_mixing_constants_or_frame_slots(self):
@@ -140,13 +140,13 @@ class Templates(unittest.TestCase):
         root = module.add(bench.ROOT, bench.I64, [],
                           bench.get(0) + b"\x10" + bench.leb(write) + bench.get(0) + b"\xad")
         binary = bench.finish(module)
-        page = next(iter(planner.render(binary).values()))
+        inputs = [(0, (root + 1).to_bytes(4, "little") + n.to_bytes(4, "little") + bytes(24))
+                  for n in (0, 12, 0, 24, 0)]
+        replies, pages = bench.compare_pages(binary, inputs)
+        page = next(iter(pages.values()))
         body = page.split(f"F[{write}]=function(", 1)[1].split(f"F[{root}]=", 1)[0]
         self.assertEqual(body.splitlines().count("return"), 1)
         self.assertFalse(body.endswith("return\nend\n"))
-        inputs = [(0, (root + 1).to_bytes(4, "little") + n.to_bytes(4, "little") + bytes(24))
-                  for n in (0, 12, 0, 24, 0)]
-        replies = bench.compare(binary, inputs)
         self.assertNotIn("trap", replies)
         self.assertEqual(len(set(replies)), len(inputs))
 
@@ -166,14 +166,13 @@ class Templates(unittest.TestCase):
             roots.append(module.add(bench.ROOT, bench.I64, [], code))
         binary = bench.finish(module)
         size = 48000
-        with patch.object(planner, "MAX_SOURCE", size):
-            pages = list(planner.render(binary).values())[:-1]
+        inputs = [(i % 2, (i + 1).to_bytes(4, "little") + bench.DATA.to_bytes(4, "little") + bytes(24))
+                  for i in roots]
+        replies, payload = bench.compare_pages(binary, inputs + [(1, bytes(32)), (0, bytes(32))], page=size)
+        pages = list(payload.values())[:-1]
         self.assertTrue(all(len(page) <= size for page in pages))
         self.assertIn(f"D.make{roots[0]}=function(", pages[0])
         self.assertTrue(any(re.search(rf"F\[{roots[-1]}\]=D.make{roots[0]}\(", page) for page in pages[1:]))
-        inputs = [(i % 2, (i + 1).to_bytes(4, "little") + bench.DATA.to_bytes(4, "little") + bytes(24))
-                  for i in roots]
-        replies = bench.compare(binary, inputs + [(1, bytes(32)), (0, bytes(32))], page=size)
         self.assertNotIn("trap", replies)
         self.assertNotEqual(replies[-1], replies[-2])
 

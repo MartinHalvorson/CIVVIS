@@ -15,11 +15,18 @@
 use super::*;
 use crate::leaders::{self, Leader};
 
+mod league_minor_sites;
 mod premier;
 
 /// A resolved world, the major starts in lobby order and the starting
 /// locations of the named city-states.
-type PremierLayout = (WorldMap, Vec<Pos>, Vec<(Pos, String)>);
+type RecordedForces = Vec<Vec<(Name, Pos)>>;
+type PremierLayout = (
+    WorldMap,
+    Vec<Pos>,
+    Vec<(Pos, String)>,
+    Option<RecordedForces>,
+);
 
 impl Game {
     /// Match the generated game's construction order. Resolve a recorded
@@ -33,16 +40,25 @@ impl Game {
         if leaders.len() != 8 || leaders.iter().any(|(i, l)| majors[*i] != l.civ) {
             return Err("a drafted leader was replaced".into());
         }
-        let (map, starts, minors) = layout(&rules)?;
+        let (map, starts, minors, armies) = layout(&rules)?;
         let mut rng = Rng::new(options.seed);
         let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
         let mut game = options.empty_board(rules, map, rng);
         game.moon_deposits = moon_deposits.into();
         game.forest_at_start = game.forest_tiles();
         game.name_the_leaders(leaders, &majors);
-        game.deploy_majors(&options, &majors, &starts);
-        for (pos, name) in minors {
-            game.deploy_city_state(pos, name);
+        game.create_majors(&options, &majors);
+        if let Some(troops) = armies {
+            game.recorded_deployment(&starts, minors, &troops)?;
+        } else {
+            game.deploy_majors(&options, &starts);
+            for (pos, name) in minors {
+                if options.premier_first_settlers() {
+                    game.deal_premier_minor(pos, name);
+                } else {
+                    game.deploy_city_state(pos, name);
+                }
+            }
         }
         Ok(game.finish_opening(&options))
     }
@@ -97,7 +113,7 @@ impl Game {
         let stationed = options.players.min(starts.len());
         let (major_starts, minor_starts) = starts.split_at_mut(stationed);
         g.name_the_leaders(leaders, &majors);
-        g.seat_the_majors(&options, &majors, major_starts);
+        g.seat_the_majors(&options, &majors, major_starts, minor_starts);
         g.seat_the_city_states(&options, &city_states, major_starts, minor_starts);
         g.finish_opening(&options)
     }
@@ -416,6 +432,8 @@ impl GameOptions {
             victory_type: None,
             decided: None,
             victory_conditions: self.victory_conditions,
+            no_duel_pacts: false,
+            duel_trades: None,
             mercy_rule: self.mercy_rule,
             mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: Vec::new(),
@@ -510,7 +528,13 @@ impl Game {
 
     /// Gives every major its seat and its start: a Settler and soldiers, or on an
     /// arena its side of the battle.
-    fn seat_the_majors(&mut self, options: &GameOptions, majors: &[String], starts: &mut [Pos]) {
+    fn seat_the_majors(
+        &mut self,
+        options: &GameOptions,
+        majors: &[String],
+        starts: &mut [Pos],
+        minors: &[Pos],
+    ) {
         let script = options.map_script;
         // Civilization VI decides *which* start a civilization is given from
         // its shipped StartBias rows. Reorder the major sites to honour them
@@ -527,18 +551,29 @@ impl Game {
                 premier::assign_lines(&self.rules, &self.map, starts, majors, &mut rng);
             } else {
                 mapgen::assign_starts_by_bias(&self.rules, &self.map, starts, majors, &mut rng);
+                premier::sites::balance(self, options, majors, starts, minors);
             }
         }
-        self.deploy_majors(options, majors, starts);
+        self.create_majors(options, majors);
+        // The imported Premier layout already has its verified river edges.
+        // Balance only a generated map, before any unit can see it.
+        premier::coast::balance(self, options, starts);
+        if options.premier_minor_spacing() && options.start_position == StartPosition::Balanced {
+            mapgen::balance_premier_resources(&mut self.map, &self.rules, starts, self.seed);
+        }
+        self.deploy_majors(options, starts);
     }
 
-    fn deploy_majors(&mut self, options: &GameOptions, majors: &[String], starts: &[Pos]) {
-        let script = options.map_script;
+    fn create_majors(&mut self, options: &GameOptions, majors: &[String]) {
         for (seat, civ) in majors.iter().take(options.players).enumerate() {
             let mut player = Player::new(seat, civ, false);
             player.team = options.teams.get(seat).copied().flatten();
             self.players.push(player);
         }
+    }
+
+    fn deploy_majors(&mut self, options: &GameOptions, starts: &[Pos]) {
+        let script = options.map_script;
         for (seat, &pos) in starts.iter().enumerate() {
             if script.is_battlefield() {
                 self.deploy_an_arena_side(options, seat, pos);
@@ -652,18 +687,33 @@ impl Game {
             let mut rng = self.rng.clone();
             mapgen::assign_city_states_by_bias(&self.rules, &self.map, starts, &seating, &mut rng);
         }
-        for &pos in starts.iter() {
+        let premier = options.premier_minor_spacing();
+        let settlers = options.premier_first_settlers();
+        // A Settler reserves the same site as its future city, but owns no tiles.
+        let mut reserved = major_starts.to_vec();
+        for (index, &pos) in starts.iter().enumerate() {
             if self.players.len() - options.players >= wanted {
                 break;
             }
             // A spawn the generator had to pack in beside a neighbour is
             // relocated rather than abandoned; dropping it silently produced
             // games with a third of the city-states that were asked for.
-            let Some(pos) = self.city_state_site(pos, major_starts) else {
+            let Some(pos) = self.city_state_site(pos, &reserved) else {
                 continue;
             };
+            let pos = if premier {
+                let pending = [&reserved[major_starts.len()..], &starts[index + 1..]].concat();
+                self.premier_minor_site(pos, major_starts, &pending)
+            } else {
+                pos
+            };
             let name = seating[self.players.len() - options.players].clone();
-            self.deploy_city_state(pos, name);
+            if settlers {
+                self.deal_premier_minor(pos, name);
+                reserved.push(pos);
+            } else {
+                self.deploy_city_state(pos, name);
+            }
         }
     }
 

@@ -3,7 +3,9 @@
 //! In the host a Great General is a unit, and gives +5 Combat Strength to its
 //! owner's land units within two tiles; a Great Admiral does it for ships. Each
 //! helps the units of its own era and the next (`AOE_CLASSICAL_REQUIREMENTS`
-//! names Classical and Medieval). Gran Colombia's Comandante Generals help land
+//! names Classical and Medieval). BBG also grants Modern commanders an
+//! Information-era reach and lets every General lead Warrior Monks and
+//! Nihangs. Gran Colombia's Comandante Generals help land
 //! units of every era, and their +5 is another ability, so it adds to a
 //! General's; two Generals are one +5.
 //!
@@ -19,9 +21,9 @@ pub(super) mod field;
 /// Whom a commander helps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Leads {
-    /// Great General: land units of this era and the next.
+    /// Great General of this era, leading land units.
     Land(usize),
-    /// Great Admiral: ships of this era and the next.
+    /// Great Admiral of this era, leading ships.
     Sea(usize),
     /// Comandante General: every land unit.
     EveryLandUnit,
@@ -97,10 +99,29 @@ impl Game {
         if u.kind == "giant_death_robot" {
             return (None, false);
         }
-        let domain = self.rules.units[u.kind].domain.as_deref();
+        let spec = &self.rules.units[u.kind];
+        let domain = spec.domain.as_deref();
+        let league = self.base_ruleset.uses_bbg();
         let of_era = |era: usize| {
+            const MODERN: usize = 5;
+            const INFORMATION: usize = 7;
+            if league {
+                // Both abilities require a tagged combat class. In particular,
+                // a Mobile SAM is Information era but has only support tags.
+                if spec.class != "military" {
+                    return false;
+                }
+                // The seven AOE era sets, Classical through Information,
+                // accept these two classes independently of their unlock.
+                if (1..=INFORMATION).contains(&era)
+                    && matches!(u.kind.as_str(), "warrior_monk" | "nihang")
+                {
+                    return true;
+                }
+            }
+            // AOE_MODERN_REQUIREMENTS is shared by land and sea.
             let unit = self.unit_era(u.kind.as_str());
-            unit == era || unit == era + 1
+            unit == era || unit == era + 1 || (league && era == MODERN && unit == INFORMATION)
         };
         let (mut great, mut comandante) = (None, false);
         for commander in self.great_commanders.iter() {

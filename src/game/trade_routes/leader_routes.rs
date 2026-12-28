@@ -15,8 +15,8 @@ use super::*;
 /// The traits with a row, some of them for one leader of the civilization.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RouteTrait {
-    /// Treasure Fleet: 3 Gold, 2 Faith and 1 Production, three times that
-    /// between continents.
+    /// Treasure Fleet: 3 Gold, 2 Faith and 1 Production. Across continents
+    /// stock triples this. BBG doubles only the international bonus.
     TreasureFleet,
     /// Satrapies pays Persia's domestic routes, with leader bonuses in the league.
     Satrapies,
@@ -34,8 +34,8 @@ enum RouteTrait {
     Wilhelmina,
     /// Pachacuti: a Food at home for each Mountain of the origin.
     Pachacuti,
-    /// Tokugawa: at home a Culture, a Science and 2 Gold for each specialty
-    /// district of the destination; a quarter less of all six yields abroad.
+    /// Tokugawa earns domestic yields per specialty district of the destination.
+    /// He earns a quarter less of all six yields abroad.
     Tokugawa,
     /// Elizabeth: 3 Gold from a city-state for each specialty district of the
     /// origin.
@@ -248,7 +248,15 @@ impl Game {
                     |city: &City| self.map.get(city.pos).and_then(|tile| tile.continent);
                 // A continent the board does not know is not another one.
                 let share = match (continent(origin), continent(dest)) {
-                    (Some(from), Some(to)) if from != to => 3.0,
+                    (Some(from), Some(to)) if from != to => {
+                        if !self.base_ruleset.uses_bbg() {
+                            3.0
+                        } else if domestic {
+                            1.0
+                        } else {
+                            2.0
+                        }
+                    }
                     _ => 1.0,
                 };
                 route.gold += 3.0 * share;
@@ -290,9 +298,19 @@ impl Game {
             }
             RouteTrait::Tokugawa if domestic => {
                 let districts = self.city_specialty_district_count(dest) as f64;
-                route.culture += districts;
-                route.science += districts;
-                route.gold += 2.0 * districts;
+                if self.base_ruleset.uses_bbg() {
+                    // LP/Tokugawa.sql removes Gold. Only the first two of
+                    // its four additional modifiers are actually attached.
+                    let sender = &self.players[origin.owner];
+                    let educated = sender.techs.contains(&crate::name!("education"));
+                    let humanist = sender.civics.contains(&crate::name!("humanism"));
+                    route.science += districts * if educated { 1.0 } else { 0.5 };
+                    route.culture += districts * if humanist { 1.0 } else { 0.5 };
+                } else {
+                    route.culture += districts;
+                    route.science += districts;
+                    route.gold += 2.0 * districts;
+                }
             }
             RouteTrait::Elizabeth if self.players[dest.owner].is_minor => {
                 route.gold += 3.0 * self.city_specialty_district_count(origin) as f64;

@@ -855,9 +855,12 @@ pub struct UnitSpec {
     /// Base pressure from one Spread Religion charge.
     #[serde(default)]
     pub religious_spread: f64,
-    /// Religious units are faith-purchased in a city containing this building.
+    /// A building the city must have for training or purchase.
     #[serde(default)]
     pub requires_building: Option<Name>,
+    /// Also require one of these building families when the list is nonempty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires_any_buildings: Vec<Name>,
     #[serde(default)]
     pub requires_district: Option<Name>,
     /// Improvements this specialist can construct (builders use the whole
@@ -1251,6 +1254,15 @@ pub struct GreatPersonBoostTargets {
     pub inspirations: usize,
 }
 
+/// Where a retired commander's free unit is mustered when the modifier
+/// names a city instead of using the commander's tile.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GreatPersonUnitSite {
+    Capital,
+    NearestCity,
+}
+
 /// What a Great Person hands over that an amount alone cannot name.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1261,6 +1273,9 @@ pub struct GreatPersonGifts {
     pub unit: Option<Name>,
     /// The newest unit of a promotion class the owner can train.
     pub unit_class: Option<String>,
+    /// Without a named site a commander gives the unit where they retire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit_site: Option<GreatPersonUnitSite>,
     /// Whether that unit has its first promotion earned.
     pub unit_promoted: bool,
     /// Movement that unit has beyond others of its kind.
@@ -1304,6 +1319,9 @@ pub struct CityKeepsakes {
     pub loyalty: i16,
     /// Appeal of every tile the city owns.
     pub appeal: i16,
+    /// Gold on Breathtaking plots worked by this city.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub breathtaking_gold: i16,
     /// Specialty districts beyond what the population allows.
     pub district_slots: i16,
     /// Production each regional building of its Industrial Zone also provides.
@@ -1481,6 +1499,7 @@ impl CityKeepsakes {
         self.amenities += other.amenities;
         self.loyalty += other.loyalty;
         self.appeal += other.appeal;
+        self.breathtaking_gold += other.breathtaking_gold;
         self.district_slots += other.district_slots;
         self.industry_production += other.industry_production;
         self.industry_reach += other.industry_reach;
@@ -1525,6 +1544,7 @@ impl CityKeepsakes {
             .map(|&field| u64::from(field as u16))
             .chain(sent_home)
             .chain([waiting])
+            .chain((self.breathtaking_gold != 0).then_some(self.breathtaking_gold as u64))
             .fold(1, |stamp: u64, field| {
                 stamp
                     .wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -4515,11 +4535,13 @@ macro_rules! overlay_files {
 /// Supported BBG Expanded and BBM features, applied after the BBG overlay.
 pub const CPL_PRACTICE_FILES: &[(&str, &str)] = &overlay_files!(
     "cpl-practice",
+    "governors",
     "resources",
     "improvements",
     "districts",
     "buildings",
     "features",
+    "units",
     "civs",
     "parameters",
     "civics",
@@ -4539,13 +4561,14 @@ pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] =
 /// The numbers of Better Balanced Game, embedded from
 /// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
 /// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = overlay_files!(
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 25] = overlay_files!(
     "better-balanced-game",
     "abilities",
     "beliefs",
     "buildings",
     "civics",
     "civs",
+    "dedications",
     "disasters",
     "districts",
     "features",
@@ -4687,6 +4710,25 @@ impl From<RuleSheet> for Rules {
 }
 
 impl Rules {
+    /// BBG moves the Railroad to Scientific Theory and removes its Coal cost.
+    pub fn railroad_iron_only(&self) -> bool {
+        self.techs.get("scientific_theory").is_some_and(|tech| {
+            tech.effects
+                .get("railroad_iron_only")
+                .copied()
+                .unwrap_or(0.)
+                > 0.
+        })
+    }
+
+    pub fn railroad_tech(&self) -> Name {
+        if self.railroad_iron_only() {
+            crate::name!("scientific_theory")
+        } else {
+            crate::name!("steam_power")
+        }
+    }
+
     /// The rules held here, to be changed.
     ///
     /// The holder gets rules of their own: nobody else who holds these sees the

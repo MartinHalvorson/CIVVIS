@@ -103,6 +103,31 @@ fn a_spanish_route_pays_three_times_as_much_between_continents() {
     assert_eq!(extra(&g, abroad, home), Yields::default());
 }
 
+#[test]
+fn league_spain_doubles_only_foreign_routes_to_a_known_other_continent() {
+    use crate::setup::BaseRuleset;
+    for ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, home, second, abroad) = three_cities("Spain");
+        g.base_ruleset = ruleset;
+        g.rules = crate::rules::Rules::base(ruleset);
+        let one = pays(0.0, 1.0, 3.0, 0.0, 0.0, 2.0);
+        let two = pays(0.0, 2.0, 6.0, 0.0, 0.0, 4.0);
+        let plain = pays(0.0, 3.0, 8.0, 1.0, 0.0, 0.0);
+        for known in [Some(1), Some(2), None] {
+            for city in [second, abroad] {
+                let pos = g.cities[&city].pos;
+                g.map.tiles.get_mut(&pos).unwrap().continent = known;
+            }
+            assert_eq!(added(&g, home, second, plain), one);
+            assert_eq!(
+                added(&g, home, abroad, plain),
+                if known == Some(2) { two } else { one }
+            );
+            assert_eq!(added(&g, abroad, home, plain), Yields::default());
+        }
+    }
+}
+
 /// Pasargadae to Mashhad, t29 of Nader Shah's: 2 Gold and 1 Culture.
 #[test]
 fn a_persian_route_at_home_pays_gold_and_culture() {
@@ -176,6 +201,45 @@ fn tokugawa_is_paid_for_districts_at_home_and_loses_a_quarter_abroad() {
         added(&g, home, abroad, plain),
         pays(0.0, 0.0, -2.0, -1.0, 0.0, 0.0)
     );
+}
+
+#[test]
+fn league_tokugawa_earns_science_and_culture_in_two_stages_without_gold() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, home, second, abroad) = three_cities("Japan");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        build(
+            &mut g,
+            second,
+            &["campus", "harbor", "holy_site", "aqueduct"],
+        );
+        assert_eq!(extra(&g, home, second), Yields::default());
+        led_by(&mut g, 0, "LEADER_TOKUGAWA");
+        assert_eq!(extra(&g, second, home), Yields::default());
+        let verify = |g: &Game, science, culture| {
+            assert_eq!(
+                extra(g, home, second),
+                pays(0., 0., 0., science, culture, 0.)
+            );
+        };
+        verify(&g, 1.5, 1.5);
+        g.players[0].techs.insert(crate::name!("education"));
+        verify(&g, 3., 1.5);
+        g.players[0].civics.insert(crate::name!("humanism"));
+        verify(&g, 3., 3.);
+        g.players[0].techs.insert(crate::name!("chemistry"));
+        g.players[0].techs.insert(crate::name!("radio"));
+        verify(&g, 3., 3.);
+        let plain = pays(0., 0., 8., 4., 0., 0.);
+        assert_eq!(
+            added(&g, home, abroad, plain),
+            pays(0., 0., -2., -1., 0., 0.)
+        );
+        led_by(&mut g, 0, "LEADER_HOJO");
+        assert_eq!(extra(&g, home, second), Yields::default());
+    }
 }
 
 #[test]

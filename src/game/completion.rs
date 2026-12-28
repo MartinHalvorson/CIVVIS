@@ -477,11 +477,13 @@ impl Game {
         let allied_promotion = spec.class == "military"
             && !spec.promotion_class.is_empty()
             && self.alliance_partner(city.owner, "military", 3).is_some();
+        let dzong_promotion =
+            matches!(spec.domain.as_deref(), None | Some("land")) && self.trains_at_dzong(city);
         let unit = self.units.get_mut(&uid).unwrap();
         if spec.earns_xp {
             unit.xp_bonus_pct += xp_pct;
         }
-        if spec.earns_xp && (embrasure_promotion || allied_promotion) {
+        if spec.earns_xp && (embrasure_promotion || allied_promotion || dzong_promotion) {
             // A free promotion is represented by exactly enough XP to expose
             // the first promotion choice. max() prevents free-promotion
             // effects from stacking with one another.
@@ -619,10 +621,16 @@ impl Game {
         self.count_a_unit_given_to_a_city(kind, owner, pos);
         if spec.class == "religious" {
             let city = self.city_at(pos).map(|city| &self.cities[&city]);
-            let faith = city.filter(|city| city.owner == owner);
-            if let Some(faith) = faith.and_then(|city| self.city_religion(city)) {
-                let faith = Some(faith.to_string());
-                self.units.get_mut(&given).unwrap().religion = faith;
+            if let Some(city) = city.filter(|city| city.owner == owner) {
+                let cid = city.id;
+                if let Some(faith) = self.city_religion(city).map(str::to_owned) {
+                    self.units.get_mut(&given).unwrap().religion = Some(faith);
+                }
+                // League Mosque and Meenakshi grants can arrive beside an
+                // occupied center. The source city still supplies the charges.
+                if self.base_ruleset.uses_bbg() && self.units[&given].pos != pos {
+                    self.give_spread_charges_of(cid, given);
+                }
             }
         }
         Some(given)

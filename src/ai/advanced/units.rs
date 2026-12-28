@@ -132,6 +132,17 @@ impl AdvancedAi {
         if unit.owner != pid || unit.kind != "trader" || unit.moves_left > 0.0 {
             return false;
         }
+        // A purchase forecast has zero movement too, but cannot start a
+        // route or consume its slot before the host gives the Trader an ID.
+        if pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && g.host_unit_facts
+                .get(&uid)
+                .and_then(|u| u.civ6_id)
+                .is_none()
+        {
+            return false;
+        }
         let current = unit.pos;
         let Some(origin) = g.city_at(current).filter(|cid| g.cities[cid].owner == pid) else {
             return false;
@@ -830,7 +841,7 @@ impl AdvancedAi {
             .base
             .enemy_attack_envelopes_for_tile_speculative(after, pid, unit.pos);
         let incoming = BasicAi::incoming_damage(after, pid, uid, unit.pos, &envelopes);
-        incoming.total * crate::ai::COMBAT_ROLL_MAX < f64::from(unit.hp)
+        incoming.total * after.combat_roll_max() < f64::from(unit.hp)
     }
 
     /// Spend one immediate, positive kill per unit before either tactical
@@ -1130,7 +1141,7 @@ impl AdvancedAi {
                     .or_else(|| self.forward_airfield_engineer_step(g, pid, uid, plan))
                     .unwrap_or_else(|| self.base.military_engineer_step(g, pid, uid)),
                 "naturalist" => self.base.naturalist_step(g, pid, uid),
-                "great_general" | "great_admiral" | "comandante_general" => {
+                "great_general" | "great_admiral" | "comandante_general" | "great_diplomat" => {
                     self.base.commander_step(g, pid, uid)
                 }
                 // `culture-digs-every-site`: see `advanced/culture_digs_every_site.rs`.

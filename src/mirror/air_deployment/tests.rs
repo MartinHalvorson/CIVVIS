@@ -138,3 +138,90 @@ fn two_fighters_cannot_deploy_to_the_same_station_in_one_plan() {
     offered(&live, &patrol(first, FAR), true);
     live.game.apply(0, &patrol(first, FAR)).unwrap();
 }
+
+// Turn 198, Germany. The fighter's flag moved to (43,21). Bremen still
+// assigned its only slot to that fighter when the bomber tried to rebase.
+const BREMEN: i32 = 22 * WIDTH + 37;
+
+fn deployed() -> (Snapshot, StateSnapshot) {
+    let (tiles, mut state) = board(None);
+    state.seat.moves_at_turn_start = true;
+    state.cities[0].x = 37;
+    state.cities[0].y = 22;
+    state.units = serde_json::from_value(json!([
+        {"id":10879028,"kind":"UNIT_JET_FIGHTER","class":"PROMOTION_CLASS_AIR_FIGHTER",
+         "x":43,"y":21,"moves":0,"activity":"intercept","patrol_base":BREMEN},
+        {"id":9633826,"kind":"UNIT_BOMBER","class":"PROMOTION_CLASS_AIR_BOMBER",
+         "x":37,"y":26,"moves":10,"activity":"awake"}
+    ]))
+    .unwrap();
+    (tiles, state)
+}
+
+fn check_base(live: &LiveMirror, occupied: bool) {
+    let bomber = live.uid_of[&9633826];
+    let fighter = &live.game.units[&live.uid_of[&10879028]];
+    let base = offset_to_axial(37, 22);
+    let station = offset_to_axial(43, 21);
+    assert_eq!(fighter.pos, if occupied { base } else { station });
+    assert_eq!(fighter.air_patrol_pos, occupied.then_some(station));
+    assert_eq!(fighter.air_patrol, occupied);
+    let order = Action::AirRebase {
+        unit: bomber,
+        to: base,
+    };
+    assert_eq!(
+        live.game.legal_doctrine_actions(0, bomber).contains(&order),
+        !occupied
+    );
+    assert_eq!(live.game.legal_actions(0).contains(&order), !occupied);
+}
+
+#[test]
+fn deployed_fighter_still_takes_the_only_slot_on_a_replan() {
+    let (tiles, state) = deployed();
+    let mut live = LiveMirror::new(&tiles, &state, 2, 1, 650, 0);
+    check_base(&live, true);
+    let mut earlier = state.clone();
+    earlier.units[0].patrol_base = None;
+    live.sync(&tiles, &earlier, 0);
+    check_base(&live, false);
+    live.sync(&tiles, &state, 0);
+    check_base(&live, true);
+    let mut first = earlier;
+    first.units.remove(0);
+    let mut fresh = LiveMirror::new(&tiles, &first, 2, 1, 650, 0);
+    fresh.sync(&tiles, &state, 0);
+    check_base(&fresh, true);
+}
+
+#[test]
+fn need_a_spent_intercepting_fighter_and_a_known_friendly_base() {
+    let (tiles, mut state) = deployed();
+    let mut live = LiveMirror::new(&tiles, &state, 2, 1, 650, 0);
+    let original = state.units[0].clone();
+    for index in [
+        None,
+        Some(-1),
+        Some(38 * WIDTH),
+        Some(0),
+        Some(9 * WIDTH + 12),
+    ] {
+        state.units[0].patrol_base = index;
+        live.sync(&tiles, &state, 0);
+        check_base(&live, false);
+    }
+    for change in 0..6 {
+        state.units[0] = original.clone();
+        match change {
+            0 => state.units[0].moves = -1.0,
+            1 => state.units[0].moves = 10.0,
+            2 => state.units[0].activity = Some("awake".into()),
+            3 => state.units[0].class = Some("PROMOTION_CLASS_AIR_BOMBER".into()),
+            4 => state.units[0].patrol_plots = Some(vec![NEAR]),
+            _ => state.seat.moves_at_turn_start = false,
+        }
+        live.sync(&tiles, &state, 0);
+        check_base(&live, false);
+    }
+}

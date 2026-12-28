@@ -52,6 +52,7 @@ local function snapshot()
         end
         Automation.Log("CIVVISCPL " .. key .. "=" .. tostring(value) .. "\n")
     end
+    note("runner", function() return config.runner end)
     for _, key in ipairs(config.game) do
         note("game." .. key, function() return GameConfiguration.GetValue(key) end)
     end
@@ -99,6 +100,19 @@ local function snapshot()
         return "v1"
     end)
     note("unassisted", function() return GameInfo.GlobalParameters.CIVVIS_CPL_UNASSISTED.Value end)
+    if config.shared then
+        note("rhai_balance", function() return GameInfo.GlobalParameters.CIVVIS_CPL_SHARED_RULES.Value end)
+        note("min_war_turns", function() return GameInfo.GlobalParameters.DIPLOMACY_WAR_MIN_TURNS.Value end)
+        note("fuel_penalty", function()
+            return GameInfo.GlobalParameters.COMBAT_STRENGTH_REDUCTION_INSUFFICIENT_FUEL.Value
+        end)
+    end
+    note("amani_city_states", function()
+        local flag = GameInfo.Governors.GOVERNOR_THE_AMBASSADOR.AssignCityState
+        if flag == true or flag == 1 then return 1 end
+        if flag == false or flag == 0 then return 0 end
+        return "missing"
+    end)
     note("stock_modifiers", function()
         local count = 0
         for row in GameInfo.TraitModifiers() do
@@ -137,6 +151,11 @@ local function snapshot()
         end
         return entries
     end)
+    local function army(id)
+        note("army." .. id, function() return recordCplArmy(Players[id]) end)
+    end
+    for id = 0, config.count - 1 do army(id) end
+    for id in pairs(minorStarts()) do army(id) end
     CplConduct.watch(minorStarts(), config.count, function(line) Automation.Log(line .. "\n") end)
     local occupied = {}
     for _, plot in pairs(minorStarts()) do occupied[#occupied + 1] = plot end

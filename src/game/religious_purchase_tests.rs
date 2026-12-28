@@ -4,6 +4,8 @@
 use super::{Action, Game, Pos};
 use crate::name::Name;
 
+mod league;
+
 fn founded_two_cities() -> (Game, u32) {
     let mut game = Game::new_full(2, 30, 18, 4_242, 200, 0, false);
     for pid in 0..2 {

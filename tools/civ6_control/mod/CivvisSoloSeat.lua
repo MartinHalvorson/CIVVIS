@@ -272,6 +272,27 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
 			return false, "friendship_cooldown";
 		end
+		-- The planner estimates whether the other leader will say yes. When
+		-- asking a person, use OUR opinion of them and the game's contact
+		-- date (DiplomacyRibbon.lua), including after a save is loaded.
+		local ok, ready = pcall(function()
+			local met = diplomacy:GetMetTurn(to);
+			local speed = GameInfo.GameSpeeds and GameConfiguration.GetGameSpeedType
+				and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()];
+			local wait = math.max(5, math.ceil(8 * (speed and speed.CostMultiplier or 100) / 100));
+			if not met or met < 0 or turn - met < wait or diplomacy:IsAtWarWith(to) then return false; end
+			local ai = Players[CivvisSolo.seat]:GetDiplomaticAI();
+			local state = GameInfo.DiplomaticStates[ai:GetDiplomaticStateIndex(to)];
+			return state and state.StateType == "DIPLO_STATE_FRIENDLY";
+		end);
+		if not ok or not ready then return false, "friendship_not_ready"; end
+		-- Space out different leaders too. Only a request the person
+		-- actually heard starts this clock (CivvisSoloMark.lua).
+		for seat, heard in pairs(wooed) do
+			if seat ~= CivvisSolo.seat and turn >= heard.turn and turn - heard.turn < 5 then
+				return false, "friendship_cooldown";
+			end
+		end
 		if diplomacy:IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true) ~= true then
 			return false, "friendship_not_offered";
 		end
@@ -321,6 +342,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				CivvisSolo.act(to, "SET_EMBASSY", "DIPLOACTION_RESIDENT_EMBASSY");
 				return;
 			end
+			if kind == "DECLARE_FRIEND" and to == CivvisSolo.person() then CivvisSolo.befriend(to); return; end
 			if kind == "DECLARE_FRIEND" and CivvisSolo.fellow(to) then CivvisSolo.pact(to); return; end
 			if kind == "MAKE_DEAL" then
 				-- Answered at once: the agent has one session at a time, and turned down
@@ -434,9 +456,25 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 		end,
 	});
+	-- A rejected or deferred quote must not leave free goods on the
+	-- working table when the person next opens the leader screen.
+	function CivvisSolo.humanOffer(to, items)
+		if CivvisSolo.isPeaceDeal(items) or CivvisSolo.isAllianceDeal(items) then return true; end
+		local aid = #items > 0;
+		for _, term in ipairs(items) do
+			if term.from == to then return true; end
+			aid = aid and term.kind == DealItemTypes.GOLD and (term.duration or 0) == 0 and (term.amount or 0) > 0;
+		end
+		return aid and CivvisSolo.aidTarget(to);
+	end
 	function CivvisSolo.say(to, kind, agreed)
 		local deal = kind == "MAKE_DEAL" or kind == "ACCEPTED";
 		local items = deal and ExposedMembers.CivvisSoloTerms(CivvisSolo.seat, to, agreed) or nil;
+		if kind == "MAKE_DEAL" and to == CivvisSolo.person() then
+			-- Delivery rebuilds the validated copy next turn, never this draft.
+			CivvisSolo.shipped.DealManager.ClearWorkingDeal(DealDirection.OUTGOING, CivvisSolo.seat, to);
+			if not items or not CivvisSolo.humanOffer(to, items) then return; end
+		end
 		if deal and not items then return; end
 		local asks = ExposedMembers.CivvisSoloAsks;
 		if type(asks) ~= "table" then asks = {}; ExposedMembers.CivvisSoloAsks = asks; end

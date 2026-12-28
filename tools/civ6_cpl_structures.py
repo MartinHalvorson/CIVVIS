@@ -65,6 +65,36 @@ def project(db):
     if (found["LEADER_BUILDING_LIME_PHOE_AHIRAM_TOMB"] != "LEADER_LIME_PHOE_AHIRAM"
             or found["IMPROVEMENT_CVS_ANACAONA_UI"] != "LEADER_CVS_ANACAONA"):
         raise ValueError("unexpected leader unlock")
+    result["districts"].update(wonder_adjacencies(db))
+    return result
+
+
+def wonder_adjacencies(db):
+    """The extra natural wonders also affect ordinary districts on the Premier board."""
+    import civ6_cpl_wonders as wonders
+    import civ6_fidelity as fidelity
+
+    added = {k for k, spec in read(MOD / "features.json").items() if spec.get("natural_wonder")}
+    result = {}
+    for row in db.execute("""
+            SELECT d.DistrictType, y.* FROM District_Adjacencies d
+            JOIN Adjacency_YieldChanges y ON y.ID=d.YieldChangeId
+            JOIN Features f ON f.FeatureType=y.AdjacentFeature
+            WHERE f.NaturalWonder AND y.YieldType GLOB 'YIELD_*'
+            """):
+        feature = wonders.name(row["AdjacentFeature"])
+        if feature not in added:
+            continue
+        if (any(row[k] for k in ("PrereqTech", "PrereqCivic", "ObsoleteTech", "ObsoleteCivic"))
+                or db.execute("SELECT 1 FROM ExcludedAdjacencies WHERE YieldChangeId=?", (row["ID"],)).fetchone()):
+            raise ValueError(f"conditional wonder adjacency {row['ID']}")
+        district = fidelity.slug(row["DistrictType"], "DISTRICT_")
+        adjacent = result.setdefault(district, {"adjacency": {}})["adjacency"]
+        amounts = adjacent.setdefault(feature, {})
+        kind = key(row["YieldType"])
+        if kind in amounts:
+            raise ValueError(f"repeated wonder adjacency {row['ID']}")
+        amounts[kind] = row["YieldChange"] / row["TilesRequired"]
     return result
 
 

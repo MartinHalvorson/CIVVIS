@@ -10,14 +10,12 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_fidelity import slug  # noqa: E402
+from civ6_cpl_units import BOATS, NAMES  # noqa: E402
+import civ6_bbg_overlay as overlay  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = os.environ.get("CIVVIS_CPL_DATABASE")
-ALIASES = {
-    "UNIT_PHOENICIA_BIREME": "bireme", "UNIT_CVS_TAINO_UU": "macana",
-    "UNIT_LIME_THULE_DOGSLED": "dogsled_hunter", "UNIT_MER_GRENZER": "grenzer",
-    "UNIT_DLV_COG": "cog", "UNIT_SUK_TIBET_RTA_PA": "rta_pa",
-}
+ALIASES = BOATS | {"UNIT_" + key: unit for key, unit in NAMES.items()}
 
 
 def unit_name(host):
@@ -26,6 +24,15 @@ def unit_name(host):
 
 @unittest.skipUnless(DATABASE, "requires a private CPL gameplay database")
 class LeagueClasses(unittest.TestCase):
+    def test_only_before_the_owners_political_philosophy(self):
+        path = Path(DATABASE)
+        tables = overlay.fidelity.load_cache_database(path).tables
+        self.assertTrue(overlay.political_philosophy_matches(tables, path))
+        modifier = tables["Modifiers"][("BBG_OLIGARCHY_UNIT_BASE_STRENGTH_REDUCER",)]
+        modifier["SubjectRequirementSetId"] = modifier["OwnerRequirementSetId"]
+        modifier["OwnerRequirementSetId"] = None
+        self.assertFalse(overlay.political_philosophy_matches(tables, path))
+
     def test_tag_equivalence_on_every_military_unit_in_the_simulator(self):
         rows = {}
         for layer in ("data", "mods/better-balanced-game", "mods/cpl-practice"):
@@ -37,16 +44,33 @@ class LeagueClasses(unittest.TestCase):
         uri = Path(DATABASE).resolve().as_uri() + "?mode=ro&immutable=1"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             def tagged(ability):
+                key = ability if ability.startswith("BBG_") else "BBG_ABILITY_" + ability
                 return {unit_name(unit) for unit, in db.execute("""
                     SELECT DISTINCT u.Type FROM TypeTags u JOIN TypeTags t USING (Tag)
                     JOIN UnitAbilities a ON a.UnitAbilityType=t.Type
                     JOIN UnitAbilityModifiers m USING (UnitAbilityType)
                     WHERE t.Type=? AND a.Inactive=0 AND u.Type GLOB 'UNIT_*'
-                    """, ("BBG_ABILITY_" + ability,))}
+                    """, (key,))}
 
             def classes(*names):
                 return {k for k, row in units.items() if row.get("promotion_class") in names}
 
+            self.assertEqual(tagged("ARTILLERY_DEFENSIBLE_DISTRICTS"), classes("siege"))
+            self.assertEqual(list(db.execute("""
+                SELECT m.ModifierType, m.OwnerRequirementSetId, r.RequirementType, r.Inverse,
+                       amount.Name, amount.Value
+                FROM UnitAbilityModifiers a JOIN Modifiers m USING (ModifierId)
+                JOIN ModifierArguments amount USING (ModifierId)
+                LEFT JOIN RequirementSetRequirements rs ON rs.RequirementSetId=m.SubjectRequirementSetId
+                LEFT JOIN Requirements r ON r.RequirementId=rs.RequirementId
+                WHERE a.UnitAbilityType='BBG_ABILITY_ARTILLERY_DEFENSIBLE_DISTRICTS'
+                """)), [("MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", None,
+                         "REQUIREMENT_OPPONENT_IS_DISTRICT", 0, "Amount", "5")])
+            # Jahazi shares the Naval Melee tag, but is an unarmed support.
+            self.assertEqual(rows["jahazi"]["class"], "support")
+            self.assertEqual(tagged("BBG_OLIGARCHY_UNIT_BASE_STRENGTH_REDUCER_ABILITY"),
+                             classes("melee", "anti_cavalry", "naval_melee", "warrior_monk", "nihang")
+                             | {"macana", "jahazi"})
             heavy = classes("heavy_cavalry") - {"war_cart"}
             self.assertEqual(tagged("HEAVY_CAVALRY_BONUS_VS_MELEE") & units.keys(), heavy)
             self.assertEqual(tagged("SUPPORT_NAVAL_MELEE") & units.keys(), classes("naval_melee"))
