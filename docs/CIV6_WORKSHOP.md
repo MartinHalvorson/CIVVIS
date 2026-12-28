@@ -688,6 +688,15 @@ exact installation and all four comparisons to pass. Even then
 fresh logs to verify what the game loaded, and the isolated game check
 above to verify real orders and handoffs.
 
+When the draw comparison finishes, `approved_vs_site.deals` counts every
+tested seed and player count. Each entry in `deal_differences` gives the
+seed, number of seats and both lineups in seat order. If `same_opponents`
+is true, the same strategies took different seats. Otherwise at least one
+strategy changed. An empty list means every tested draw matched. If a
+request fails before the comparison finishes, the list is absent and
+`deals_match` stays null. The release check still stops on the first
+mismatch.
+
 ### Check the desktop downloads against the same planner
 
 Use the checkout that built the release, with the trusted inputs from the

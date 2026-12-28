@@ -42784,7 +42784,9 @@ function CivvisSelfPlay.begin()
 	end
 	CivvisSelfPlay.begun = true;
 	CivvisSelfPlay.seat = pid;
-	local limit = tonumber(cfg.MaxTurns) or 0;
+	-- A game using the speed's own turn limit must leave MaxTurns unset.
+	-- Give autoplay a separate horizon so it keeps all seats after turn one.
+	local limit = tonumber(cfg.FiraxisSelfPlayTurns or cfg.MaxTurns) or 0;
 	-- 0 is the manager's "no turn limit" (Automation_StandardTests.lua:325).
 	local turns = limit > 0 and (limit + 10) or 0;
 	local observe = cfg.FiraxisSelfPlayObserve == "none" and -1 or pid;

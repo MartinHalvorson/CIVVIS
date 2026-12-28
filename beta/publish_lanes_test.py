@@ -835,6 +835,48 @@ class Lanes(unittest.TestCase):
 
 
 class Script(unittest.TestCase):
+    def test_engine_parts_are_reused_only_if_the_lane_copy_decodes_exactly(self):
+        publish = (BETA / "publish.sh").read_text(encoding="utf-8")
+        start = publish.index("pack_engine_part() {")
+        function = publish[start:publish.index("\n}", start) + 2]
+        # A copy stands in for brotli. Corruption, stale content and a decoder
+        # failing after writing all the right bytes must each force a repack.
+        script = r"""
+set -euo pipefail
+brotli() {
+    if [ "$1" = -d ]; then
+        cat "$3"
+        return "$decode"
+    fi
+    echo "$*" >> packed
+    cp "$7" "$6"
+}
+engine_cache="engine cache"
+commit_ref=stable
+decode=0
+mkdir "$engine_cache"
+file="lane part.wasm"
+printf 'first' > "$file"
+pack_engine_part "$file"
+rm "$file.br"
+pack_engine_part "$file"
+cmp "$file.br" "$file"
+test "$(wc -l < packed)" -eq 1
+printf 'other' > "$file"
+pack_engine_part "$file"
+cmp "$file.br" "$file"
+test "$(wc -l < packed)" -eq 2
+decode=1
+pack_engine_part "$file"
+test "$(wc -l < packed)" -eq 3
+decode=0
+commit_ref=""
+pack_engine_part "$file"
+test "$(wc -l < packed)" -eq 4
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["bash", "-c", function + script], cwd=directory, check=True)
+
     def test_the_engine_is_compressed_while_the_pages_are_made(self):
         # The slowest file to compress, on one core: started last, it was
         # most of a minute at the end of each lane with nothing beside it.

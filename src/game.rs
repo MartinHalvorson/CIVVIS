@@ -12988,14 +12988,15 @@ impl Game {
 
     /// The factor on `project`'s cost for `pid`: `ai_space_project_cost_pct`
     /// over 100 for a space race project (the four launches and the laser
-    /// stations) built by a handicapped AI major, else 1. Always 1 when the option is unset, which every live game
-    /// and every save written before it is.
+    /// stations) built by a handicapped AI major, times what the seat was dealt
+    /// (`rival_space_prices`), else 1. Always 1 when the option is unset, which
+    /// every live game and every save written before it is.
     pub fn space_project_cost_scale(&self, pid: usize, project: &str) -> f64 {
         match self.ai_space_project_cost_pct {
             Some(pct)
                 if Self::is_space_race_project(project) && self.calibrated_rival_seat(pid) =>
             {
-                f64::from(pct) / 100.0
+                f64::from(pct) / 100.0 * self.dealt_space_price(pid, project)
             }
             _ => 1.0,
         }
@@ -17396,6 +17397,7 @@ mod government_deck;
 #[cfg(test)]
 mod district_mechanics;
 mod rival_luxury_sales;
+mod rival_space_prices;
 mod rival_yield_curve;
 pub use rival_yield_curve::RivalYieldCurve;
 
