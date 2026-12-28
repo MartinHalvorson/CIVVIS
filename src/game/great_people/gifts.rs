@@ -13,6 +13,8 @@ use crate::rules::{CityKeepsakes, GreatPersonBuildingYields, GreatPersonGifts, G
 #[cfg(test)]
 mod late_cities_tests;
 #[cfg(test)]
+mod retirements_tests;
+#[cfg(test)]
 pub(in crate::game) mod tests;
 
 impl Game {
@@ -67,6 +69,11 @@ impl Game {
         self.players[pid].research_overflow += self.game_speed.scale(sites);
         for _ in 0..effect("relics") as usize {
             self.grant_great_work(pid, "relic", spec.era, &spec.name);
+        }
+        let points = effect("diplomatic_victory_points") as i64;
+        if points != 0 {
+            self.players[pid].dvp += points;
+            self.tally_dvp(pid, "great_person", points);
         }
         let titles = effect("governor_titles") as i64;
         if titles != 0 {

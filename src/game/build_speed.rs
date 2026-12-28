@@ -371,6 +371,9 @@ impl BuildSpeed<'_> {
         let game = self.game;
         let family = game.district_family_of_building(building);
         let is_wall = game.rules.is_wall(building);
+        if building == crate::name!("research_lab") {
+            self.add_great_people("great_person:research_lab_production_pct");
+        }
         self.add(
             self.industry()
                 .map_or(0.0, |made| made.building_production_pct),

@@ -1,11 +1,47 @@
 {
+  "alan_turing": {
+    "boost_targets": {
+      "grant_if_boosted": true
+    }
+  },
+  "alfred_nobel": {
+    "effects": {
+      "diplomatic_victory_points": 1
+    }
+  },
+  "alvar_aalto": {
+    "gifts": {
+      "keeps": {
+        "breathtaking_gold": 2
+      }
+    }
+  },
   "dandara": {
     "charges": 1
+  },
+  "dmitri_mendeleev": {
+    "effects": {
+      "research_lab_production_pct": 50
+    }
   },
   "dwight_eisenhower": {
     "gifts": {
       "every_city": {
         "military_unit_production_pct": 15
+      }
+    }
+  },
+  "euclid": {
+    "boost_targets": {
+      "eras": null
+    },
+    "effects": {
+      "tech_boosts": 1
+    },
+    "gifts": {
+      "district": "campus",
+      "keeps": {
+        "district_slots": 1
       }
     }
   },
@@ -51,7 +87,16 @@
     }
   },
   "mimar_sinan": {
-    "charges": 2
+    "charges": 2,
+    "effects": {
+      "industrial_zone_culture_bomb": null
+    },
+    "gifts": {
+      "keeps": {
+        "amenities": 1,
+        "housing": 1
+      }
+    }
   },
   "raja_todar_mal": {
     "cost": 120,
@@ -59,6 +104,11 @@
       "domestic_route_gold_per_specialty_pct": 100
     },
     "era": 2
+  },
+  "sarah_breedlove": {
+    "effects": {
+      "trade_capacity": 1
+    }
   },
   "tupac_amaru": {
     "gifts": {
