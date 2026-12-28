@@ -19,7 +19,7 @@
 //! The deal rides on the yield curve ([`super::RivalYieldCurve::space_deal`]),
 //! because a seat plans on a view with a seed of its own: read from
 //! `Game::seed`, the price a rival plans with would not be the one it pays.
-use super::rival_yield_curve::LEVELS;
+use super::rival_yield_curve::level;
 use super::Game;
 use crate::rules::space_race::LAUNCHES;
 
@@ -39,11 +39,8 @@ impl Game {
         };
         let launch = LAUNCHES.iter().position(|&launch| launch == project);
         let place = launch.unwrap_or(LAUNCHES.len() + usize::from(project.starts_with("lagrange")));
-        let mut draw = u64::from(deal) << 16 | (pid as u64) << 8 | place as u64;
-        draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        let level = LEVELS[((draw ^ (draw >> 31)) % LEVELS.len() as u64) as usize];
+        let draw = u64::from(deal) << 16 | (pid as u64) << 8 | place as u64;
         let kind = if launch.is_some() { 1.0 } else { STATION_PRICE };
-        kind * crate::math::exp(level * SPREAD)
+        kind * crate::math::exp(level(draw) * SPREAD)
     }
 }
