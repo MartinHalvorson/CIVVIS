@@ -17,7 +17,6 @@
 use super::deck::{plan_cards, Deck, Outlook};
 use super::*;
 use crate::ai::{measured_worth, DECK_GROWTH_FOOD_SHARE};
-use crate::setup::BaseRuleset;
 
 /// The plan's own yield counts double, and what a treasury holds for less.
 const OWN_YIELD: f64 = 2.0;
@@ -30,7 +29,7 @@ const INFLUENCE: f64 = 1.5;
 impl AdvancedAi {
     /// Measures the cards that `outearns_the_claim` compares.
     pub(super) fn measure_the_league_deck(&self, g: &mut Game, now: &Outlook, deck: &mut Deck) {
-        if g.base_ruleset != BaseRuleset::Bbg {
+        if !g.base_ruleset.uses_bbg() {
             return;
         }
         let mut cards: Vec<Name> = g.players[now.pid]

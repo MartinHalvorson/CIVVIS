@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 mod abilities;
+mod cpl;
 mod future_technology;
 mod parameters;
 pub mod space_race;
@@ -513,6 +514,10 @@ pub struct ResourceSpec {
     /// (Wheat, Rice, Maize, Bananas), None when either form works.
     #[serde(default)]
     pub hills: Option<bool>,
+    /// Some resources have different lists of valid ground on hills
+    /// and flats. An omitted list reuses terrain for both elevations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hill_terrain: Option<Vec<Name>>,
     /// The shipped Resource_Harvests row: only these bonus resources can be
     /// harvested by a Builder, for this yield, from this technology on.
     #[serde(default)]
@@ -4487,6 +4492,10 @@ macro_rules! overlay_files {
     };
 }
 
+/// The supported portion of BBG Expanded, applied after the BBG overlay.
+pub const CPL_PRACTICE_FILES: [(&str, &str); 2] =
+    overlay_files!("cpl-practice", "resources", "improvements");
+
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///
 /// It is embedded from `mods/modified-future-era/` rather than copied into
@@ -4775,7 +4784,9 @@ impl Rules {
         use crate::setup::BaseRuleset;
         let overlay: Option<(&str, &[(&str, &str)])> = match base_ruleset {
             BaseRuleset::Civ6 => None,
-            BaseRuleset::Bbg => Some(("Better Balanced Game", &BETTER_BALANCED_GAME_FILES)),
+            BaseRuleset::Bbg | BaseRuleset::CplPractice => {
+                Some(("Better Balanced Game", &BETTER_BALANCED_GAME_FILES))
+            }
             BaseRuleset::RiseAndFall => Some(("Rise and Fall", &RISE_AND_FALL_FILES)),
             BaseRuleset::Standard => Some(("the base game", &STANDARD_RULES_FILES)),
         };
@@ -4788,6 +4799,9 @@ impl Rules {
                 let mut values = Rules::active_values();
                 if let Some((what, files)) = overlay {
                     merge_embedded(&mut values, what, files);
+                }
+                if base_ruleset == BaseRuleset::CplPractice {
+                    merge_embedded(&mut values, "CPL practice", &CPL_PRACTICE_FILES);
                 }
                 if modified {
                     merge_embedded(
