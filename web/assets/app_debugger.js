@@ -216,6 +216,8 @@ const DEBUG_BAR_STYLE = `
     border: 1px solid #4d685f; background: #0a1512f2; box-shadow: var(--shadow);
   }
   #debugbar.dbg-stacked .dbg-note:empty { display: none; }
+  #debugbar.dbg-stacked.dbg-modal-open .dbg-note { display: none; }
+  #debugbar .dbg-lane.dbg-has-travel-short .dbg-by b { visibility: hidden; }
 
   /* The timeline is the top of the box: a rail as long as the game. A split
      keeps the one rail up to the turn it was branched on, and from there it
@@ -1814,6 +1816,14 @@ function debugBuildBar() {
   document.body.appendChild(bar);
   debugBar = bar;
   debugSearchWire(bar);
+  const modals = ["empire", "diplomacy", "cityscreen", "pedia", "tree", "trade"]
+    .map(id => document.getElementById(id)).filter(Boolean);
+  if (modals.length && typeof MutationObserver === "function") {
+    const syncModalOpen = () => bar.classList.toggle("dbg-modal-open", modals.some(el => el.classList.contains("open")));
+    const watchModals = new MutationObserver(syncModalOpen);
+    for (const el of modals) watchModals.observe(el, {attributes: true, attributeFilter: ["class"]});
+    syncModalOpen();
+  }
   for (const box of bar.querySelectorAll(".dbg-lane")) {
     const part = name => box.querySelector(`.dbg-${name}`);
     debugLanes[box.dataset.dbgLane] = {box, input: box.querySelector("input"), ruler: part("ruler"),
@@ -2358,6 +2368,15 @@ function debugDrawLane(key, model) {
   for (const era of (model.name ? model.eras : model.under) || [])
     blocks.push([along(era.turn) + 2, along(era.turn) + 6 + debugNameWidth(debugEraName(era))]);
   if (half && tree.forked) blocks.push([along(tree.turn), along(tree.turn) + DEBUG_TREE.run]);
+  const callTravel = !!(lane.travel && !debugTravelKnown && model.travel);
+  const travelNoRoom = travel > 0 && travel < 150;
+  const travelShort = travel > 0 && travel < 570;
+  if (callTravel && !travelNoRoom && !travelShort && travel > 0) {
+    const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
+    const mid = Math.max(120, Math.min(travel - 120, centre / 100 * travel));
+    blocks.push([mid - 96, mid + 96]);
+  }
+  lane.box.classList.toggle("dbg-has-travel-short", callTravel && !travelNoRoom && travelShort);
   debugDrawn(lane.by, debugStretchMarkup(model, at, travel, blocks.sort((one, other) => one[0] - other[0]), model.free !== false));
   lane.box.classList.toggle("dbg-thinned", !!model.kept);
   const kept = model.kept ? `${lo}:${hi}:${model.turns.join()}` : "";
@@ -2476,7 +2495,11 @@ function debugTravelLearnt() {
   const call = (debugLanes[""] || {}).travel;
   if (!call || call.hidden) return;
   call.classList.add("dbg-travel-gone");
-  setTimeout(() => { call.hidden = true; call.classList.remove("dbg-travel-gone"); }, 400);
+  setTimeout(() => {
+    call.hidden = true;
+    call.classList.remove("dbg-travel-gone");
+    if (debugLanes[""] && debugLanes[""].box) debugLanes[""].box.classList.remove("dbg-has-travel-short");
+  }, 400);
 }
 // The words on the tools are for a box with room for them: when the tools at
 // either end wrap past two rows, or have so little room that they stand over
@@ -5539,8 +5562,10 @@ function debugDrawSearch(bar) {
     listed.dataset.drawn = drawnLists;
     listed.innerHTML = debugSearchListsHtml(lists, locked);
   }
-  offer("dbg-search-turns", DEBUG_SEARCH_TURNS.map(ahead =>
-    [ahead, from === null ? `${ahead} turns on` : `turn ${from + ahead} · ${ahead} turns on`]), turns);
+  offer("dbg-search-turns", DEBUG_SEARCH_TURNS.map(ahead => {
+    const span = `${ahead === 1 ? "1 turn" : `${ahead} turns`} on`;
+    return [ahead, from === null ? span : `turn ${from + ahead} · ${span}`];
+  }), turns);
   offer("dbg-search-cores", cores.offered.map(held =>
     [held.share, held.count === 1 ? `1 of ${cores.all} cores` : `${held.count} of ${cores.all} cores · ${held.word}`]),
     live ? (cores.offered.find(held => held.count === search.cores) || cores.picked).share : cores.picked.share);
@@ -8651,14 +8676,15 @@ function strangeFate(letter) {
     : sight.done ? `No wars ahead${brief ? ` · ${brief}` : ""}` : reach > 0 ? `No war in the next ${turns(reach)}` : "";
   const last = sight.done ? sight.turn : limit;
   const share = sight.done ? 1 : last && last > sight.from ? Math.max(0, Math.min(1, (sight.turn - sight.from) / (last - sight.from))) : 0;
-  const pace = sight.pace > 0 ? ` at ${(1000 / sight.pace).toFixed(sight.pace > 100 ? 1 : 0)} turns a second` : "";
+  const rate = sight.pace > 0 ? (1000 / sight.pace).toFixed(sight.pace > 100 ? 1 : 0) : "";
+  const pace = rate ? ` at ${rate === "1" || rate === "1.0" ? "1 turn" : `${rate} turns`} a second` : "";
   const path = "On current path,";
   const said = head.replace(/^[☢☮] /, "");
   const title = [`World ${strangeName(letter)}: ${path.toLowerCase()} ${said.charAt(0).toLowerCase()}${said.slice(1)}`,
     ...sight.seen.filter(seen => seen.kind === "nuclear" && seen.turn >= turn).slice(0, 6).map(seen => `☢ Turn ${seen.turn}: ${seen.text}`),
     ...(coming.length > 0 ? coming.slice(0, 8).map(seen => `⚔ Turn ${seen.turn}: ${seen.text}`)
       : [sight.done ? "No wars ahead" : wars]),
-    ...(coming.length > 8 ? [`⚔ and ${coming.length - 8} more wars`] : []),
+    ...(coming.length > 8 ? [coming.length - 8 === 1 ? "⚔ and 1 more war" : `⚔ and ${coming.length - 8} more wars`] : []),
     ...(over ? [`${over}${sight.victory ? ` (${titleCase(String(sight.victory))})` : ""}`] : []),
     sight.done ? `Its future is played to the end of the game, turn ${sight.turn}${typeof sight.took === "number" ? `, in ${(sight.took / 1000).toFixed(1)} s` : ""}`
       : `Its future is played to turn ${sight.turn}${limit ? ` of ${limit}` : ""}${pace}, and is being played on`]
@@ -11954,7 +11980,7 @@ function moneyballNumber(value) {
 function moneyballHow(dealt) {
   if (moneyball.picks.length > 1) return "";
   return `Each column is an AI player strategy, ${moneyball.set.names ? "named at its head" : "its name hidden"}, and shows your empire ` +
-    `after it has played your next ${dealt.turns} turns. Pick one to play those turns for real, then pick again, until somebody wins.` +
+    `after it has played your next ${dealt.turns === 1 ? "turn" : `${dealt.turns} turns`}. Pick one to play those turns for real, then pick again, until somebody wins.` +
     (moneyballGroups(dealt.columns).some(group => group.letters.length > 1) ? " Letters joined by = come out the same after those turns." : "");
 }
 // How long the game will likely go: where the columns' futures end, the
@@ -12630,7 +12656,7 @@ function frontsRead() {
         fronts.quiet.set(record.id, turn);
         frontsSay({turn, a, b, kind: "quiet", text: !struck && record.last === null
           ? `${A} and ${B} are at war, but no blow has been struck yet.`
-          : `Quiet between ${A} and ${B}: no fighting for ${idle} turns.`});
+          : `Quiet between ${A} and ${B}: no fighting for ${idle === 1 ? "1 turn" : `${idle} turns`}.`});
       }
     }
   }
@@ -12697,7 +12723,7 @@ function frontsRead() {
     if (telling && then && turn - then[0] >= 8 && then[1] >= FRONTS_ARMS_LEAST && player.military - then[1] >= FRONTS_ARMS_LEAST &&
         player.military / then[1] - 1 >= FRONTS_ARMS_GROWTH && (said === undefined || turn - said >= FRONTS_ARMS_EVERY)) {
       fronts.armsSaid.set(player.id, turn);
-      frontsSay({turn, a: player.id, b: null, kind: "arms", text: `${civPossessive(player.civ)} army has grown ${Math.round((player.military / then[1] - 1) * 100)}% in ${turn - then[0]} turns.`});
+      frontsSay({turn, a: player.id, b: null, kind: "arms", text: `${civPossessive(player.civ)} army has grown ${Math.round((player.military / then[1] - 1) * 100)}% in ${turn - then[0] === 1 ? "1 turn" : `${turn - then[0]} turns`}.`});
     }
   }
 
