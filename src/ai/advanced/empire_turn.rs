@@ -713,6 +713,9 @@ impl AdvancedAi {
                 // or Temple, before the general purchase pass. Exact no-op while
                 // the gene is off. See `advanced/culture_faith_sources.rs`.
                 self.buy_culture_shrine(g, pid, plan);
+                // `holy-site-gold-buys-religion-shrines`: buy Shrines/Temples
+                // with surplus Gold on Religion seats. Exact no-op when off.
+                self.buy_religion_shrine_with_gold(g, pid, plan);
                 // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
                 // near the Spaceport once Royal Society stands. Exact no-op while
                 // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
@@ -1184,6 +1187,9 @@ impl AdvancedAi {
         // while the gene is off. See
         // `advanced/faith_bank_raises_the_chapel.rs`.
         self.claim_queue_for_the_chapel(g, pid, plan);
+        // `holy-site-gold-buys-religion-shrines`: idle-queue Shrine/Temple
+        // fallback on standing Holy Sites. Exact no-op when off.
+        self.claim_religion_shrine_building(g, pid, plan);
         self.claim_capital_campus(g, pid, plan);
         self.reserve_higher_level_investment(g, pid, plan);
         self.reserve_idle_entertainment_path_for_widespread_crisis(g, pid, plan);

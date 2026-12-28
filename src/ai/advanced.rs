@@ -9843,6 +9843,9 @@ mod phantom_capture;
 
 /// `holdout-keeps-the-faith-war`: see `advanced/holdout_faith_war.rs`.
 mod holdout_faith_war;
+/// `holy-site-gold-buys-religion-shrines`: see
+/// `advanced/holy_site_gold_buys_religion_shrines.rs`.
+mod holy_site_gold_buys_religion_shrines;
 
 /// A Builder cleans a contaminated City Center. See
 /// `advanced/clean_the_city_center.rs`.

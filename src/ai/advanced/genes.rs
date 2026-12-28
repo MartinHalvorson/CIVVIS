@@ -3801,6 +3801,10 @@ pub const GENES: &[Gene] = &[
     // A Culture seat's culture claims pass it at peace. Opt-in; see
     // `advanced/culture_past_the_deterrent.rs`.
     Gene { tag: "culture-seat-builds-past-the-deterrent", field: "culture_seat_builds_past_the_deterrent", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_seat_builds_past_the_deterrent, disable: AdvancedAi::disable_culture_seat_builds_past_the_deterrent },
+    // `holy-site-gold-buys-religion-shrines`: Religion seats Gold-buy Shrines
+    // and Temples on standing Holy Sites and claim them on idle safe queues.
+    // See `advanced/holy_site_gold_buys_religion_shrines.rs`.
+    Gene { tag: "holy-site-gold-buys-religion-shrines", field: "holy_site_gold_buys_religion_shrines", kind: Kind::OptIn, enable: AdvancedAi::enable_holy_site_gold_buys_religion_shrines, disable: AdvancedAi::disable_holy_site_gold_buys_religion_shrines },
     // Live Deity Kristina 11-10: no Artifact dug before t182 in six games with a
     // median four own Antiquity Sites; one Museum, an Archaeologist behind the
     // claims, a digger that idled beside a site. Carries
