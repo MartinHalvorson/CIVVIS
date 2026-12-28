@@ -24,7 +24,7 @@ fn board() -> (Game, u32, Item) {
     game.players[0].techs.insert(crate::name!("mining"));
     for cid in game.player_city_ids(0) {
         let center = game.cities[&cid].pos;
-        for position in game.cities[&cid].owned_tiles.to_vec() {
+        for &position in &game.cities[&cid].owned_tiles {
             let tile = game.map.tiles.get_mut(&position).unwrap();
             if position == center
                 || position == site
