@@ -625,8 +625,11 @@ class ThePlans(unittest.TestCase):
             self.assertEqual(len(through["playing"]), interpretability_page.THROUGH, name)
             self.assertEqual(set(through["posture"]), set(interpretability_page.POSTURES), name)
             # Every seat, but for the one in thousands knocked out before its
-            # first city stood: it counts for the turns it lived.
-            self.assertLessEqual(counted["seats"] - through["playing"][0], max(1, counted["seats"] / 1000), name)
+            # first city stood: it counts for the turns it lived. A plan in one
+            # set of victories has some 2,500 seats, so chance alone gives a
+            # few of the 24 such groups three or four of them: until 2026-12-27
+            # one in a thousand was the most, and 4 of 16 batches were refused.
+            self.assertLessEqual(counted["seats"] - through["playing"][0], 6 + counted["seats"] / 1000, name)
             self.assertTrue(all(0 < playing <= counted["seats"] for playing in through["playing"]), name)
             for part, playing in enumerate(through["playing"]):
                 self.assertAlmostEqual(sum(through["posture"][p][part] for p in interpretability_page.POSTURES), playing, delta=0.5)

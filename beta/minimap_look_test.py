@@ -12,7 +12,7 @@ import subprocess
 import unittest
 
 ASSETS = Path(__file__).resolve().parents[1] / "web" / "assets"
-FILES = {name: (ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_setup.js")}
+FILES = {name: (ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_camera.js", "app_setup.js")}
 
 
 def function(file, name):
@@ -37,7 +37,7 @@ SOURCE = "\n".join([
     "class ImageData { constructor(width, height) { Object.assign(this, {width, height, data:new Uint8ClampedArray(4 * width * height)}); } }",
     between("app.js", "const dot3 =", "const cross3 ="),
     between("app.js", "const cross3 =", ";\n") + ";",
-    "const AZIMUTHAL_MINI_WORLD_SHARE = .8;", function("app.js", "azimuthalRectWorldShare"),
+    "const AZIMUTHAL_MINI_WORLD_SHARE = .8;", function("app_camera.js", "azimuthalRectWorldShare"),
     between("app.js", "const AZIMUTHAL_MINI_SQUARE_HALF =", "function azimuthalMiniProjection("),
     "function planetViewBasis(camera) { return camera.basis; }",
     *(function("app.js", name) for name in (

@@ -140,7 +140,8 @@ fn a_kept_monopoly_census_is_walked_again_exactly_where_its_inputs_moved() {
 /// Monopolies and city-states find Suzerains.
 #[test]
 fn a_kept_monopoly_census_answers_as_a_fresh_one_through_a_played_game() {
-    let mut game = Game::new_with(GameOptions::new(4, 32, 22, 90_002, 400, 4));
+    let seed = crate::rng::fixture_seed("MONOPOLYCENSUS", 90_003);
+    let mut game = Game::new_with(GameOptions::new(4, 32, 22, seed, 400, 4));
     game.game_modes.insert("monopolies".to_owned());
     let mut ais = AdvancedAi::fleet(&game);
     let (mut held, mut patrons) = (0, 0);
@@ -161,6 +162,70 @@ fn a_kept_monopoly_census_answers_as_a_fresh_one_through_a_played_game() {
     }
     assert!(patrons > 0, "some city-state found a Suzerain");
     assert!(held > 0, "some seat held a Monopoly");
+}
+
+/// A city-state's copies count for its Suzerain as they lie, with no improvement on them
+/// (`1c5030`); a major's own copy, and its rivals', count only once they are worked.
+#[test]
+fn a_city_states_copies_count_for_its_suzerain_unimproved() {
+    let mut game = Game::new_full(2, 28, 18, 91_704, 300, 0, false);
+    game.game_modes.insert("monopolies".to_owned());
+    let minor = city_state_unique_tests::add_city_state(&mut game, "Zanzibar");
+    let mut homes = Vec::new();
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        homes.push(game.found_city_for(pid, game.units[&settler].pos, None));
+    }
+    let free = (game.map.tiles.keys().copied())
+        .find(|&at| {
+            let land = |at: &Pos| game.map.tiles[at].owner_city.is_none();
+            !game.rules.is_water(&game.map.tiles[&at]) && game.wdisk(at, 3).iter().all(land)
+        })
+        .expect("open land for a city-state");
+    homes.push(game.found_city_for(minor, free, None));
+    for tile in game.map.tiles.values_mut() {
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let wine = crate::name!("wine");
+    let beside = |game: &Game, city: u32| {
+        let tiles = game.cities[&city].owned_tiles.iter().copied();
+        let bare = |at: &Pos| game.city_at(*at).is_none() && !game.map.tiles[at].submerged;
+        tiles.filter(bare).collect::<Vec<Pos>>()
+    };
+    let theirs = beside(&game, homes[2])[..3].to_vec();
+    let ours = beside(&game, homes[0])[0];
+    let rivals = beside(&game, homes[1])[0];
+    for at in theirs.iter().chain([&ours, &rivals]) {
+        game.map.tiles.get_mut(at).unwrap().resource = Some(wine);
+    }
+    assert!(
+        after_an_action(&game).held[0].is_empty(),
+        "not their Suzerain"
+    );
+
+    city_state_unique_tests::make_suzerain(&mut game, 0, minor);
+    game.board_written();
+    assert_eq!(game.suzerain_of(minor), Some(0));
+    let unworked = after_an_action(&game);
+    assert_eq!(census(&unworked), fresh(&game));
+    assert_eq!(
+        unworked.held[0],
+        vec![(wine, 5, 3)],
+        "without a copy of its own"
+    );
+    assert!(unworked.held[1].is_empty() && unworked.held[minor].len() == 1);
+
+    // Its own fourth copy is one of the five only when it is worked.
+    game.map.tiles.get_mut(&ours).unwrap().improvement = Some(crate::name!("plantation"));
+    assert_eq!(after_an_action(&game).held[0], vec![(wine, 5, 4)]);
+    // Land the sea has taken is not in the world's count, so it is in nobody's.
+    game.map.tiles.get_mut(&theirs[0]).unwrap().submerged = true;
+    assert_eq!(after_an_action(&game).held[0], vec![(wine, 4, 3)]);
 }
 
 /// A Builder stopped by a zone of control is refused before anything is forgotten.

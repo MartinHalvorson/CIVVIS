@@ -1,5 +1,8 @@
 use super::files::{file, index_with_app_instance};
-use super::http::{control_request_line, request_path, viewer_path, RequestSender};
+use super::http::{
+    control_request_line, no_port, page_of_the_site, request_path, respond_elsewhere, viewer_path,
+    RequestSender,
+};
 use super::router::painted_frame;
 use super::{
     automatic_successor_seed, chronicle_world_events, final_countdown_ms, held_frame,
@@ -233,8 +236,8 @@ fn a_players_own_city_plates_count_the_turns() {
         .expect("end of the city plate")
         .0;
     assert!(plate.contains("const counted = !SPEC && c.owner === 0 && Boolean(c.yields);"));
-    assert!(plate.contains("Math.ceil((c.growth_need - c.food) / surplus)"));
-    assert!(plate.contains("turnsFor(c.queue_cost, c.yields.production || 0, c.production || 0)"));
+    assert!(plate.contains("const growth = cityGrowth(c);"));
+    assert!(plate.contains("const turns = buildTurns(c);"));
     assert_eq!(plate.matches("bannerTurns(").count(), 2);
 }
 
@@ -303,6 +306,88 @@ fn a_repair_or_a_product_is_an_order_the_page_can_show() {
         },
     };
     assert!(super::offered_cost(&session.game, &warrior).is_none());
+
+    // One whose price has risen above the ruleset's is quoted: each Settler
+    // costs more than the last, and the page read 40 Production of a sixth.
+    let settler = Action::Produce {
+        city,
+        item: crate::game::Item::Unit {
+            unit: crate::name::Name::new("settler"),
+        },
+    };
+    assert!(super::offered_cost(&session.game, &settler).is_none());
+    session.game.players[0]
+        .counters
+        .insert("trained:settler".into(), 3);
+    let listed = session.game.base_item_cost(&crate::game::Item::Unit {
+        unit: crate::name::Name::new("settler"),
+    });
+    let listed = session.game.game_speed.scale(listed);
+    assert!(super::offered_cost(&session.game, &settler).is_some_and(|cost| cost > listed));
+
+    // A build half done says so, and one that a policy hurries says how much:
+    // both shorten the turns the page gives it.
+    let crate::game::Action::Produce {
+        item: ref train, ..
+    } = settler
+    else {
+        unreachable!("the Settler is an order to produce");
+    };
+    session.game.players[0].policies.clear();
+    let (done, plain) = super::offered_work(&session.game, city, train);
+    assert_eq!((done, plain), (0.0, 1.0));
+    session.game.players[0]
+        .policies
+        .insert(crate::name::Name::new("colonization"));
+    let head = session.game.cities.get_mut(&city).expect("the city");
+    head.queue = vec![train.clone()];
+    head.production = 12.0;
+    let (done, hurried) = super::offered_work(&session.game, city, train);
+    assert_eq!((done, hurried), (12.0, 1.5));
+
+    // A unit that takes a resource says how much, until it has been paid.
+    let swordsman = crate::game::Action::Produce {
+        city,
+        item: crate::game::Item::Unit {
+            unit: crate::name::Name::new("swordsman"),
+        },
+    };
+    let crate::game::Action::Produce { ref item, .. } = swordsman else {
+        unreachable!("the Swordsman is an order to produce");
+    };
+    let asked = session.game.unit_resource_cost(city, item);
+    assert!(asked > 0.0);
+    assert_eq!(session.game.resource_still_to_pay(&swordsman), asked);
+    assert_eq!(session.game.resource_still_to_pay(&settler), 0.0);
+
+    // The trees are priced on the page by era, and come out as the engine's.
+    for world_era in [0, 3] {
+        session.game.world_era = world_era;
+        let [techs, civics] = session.game.study_price_changes();
+        let priced = |cost: f64, change: f64| {
+            let speed = f64::from(session.game.game_speed.cost_percent());
+            (cost * speed * (100.0 + change) / 10_000.0).floor()
+        };
+        for (name, spec) in &session.game.rules.techs {
+            assert_eq!(
+                priced(spec.cost, techs[spec.era]),
+                session.game.tech_cost(name)
+            );
+        }
+        for (name, spec) in &session.game.rules.civics {
+            assert_eq!(
+                priced(spec.cost, civics[spec.era]),
+                session.game.civic_cost(name)
+            );
+        }
+    }
+
+    // What a city grows on is sent, which is less than the Food it makes.
+    let seen = crate::obs::observation(&session.game, 0);
+    let home = &seen["cities"][0];
+    let made = home["yields"]["food"].as_f64().expect("the Food it makes");
+    let left = home["food_surplus"].as_f64().expect("the Food it grows on");
+    assert!(left < made, "{left} of {made}");
 
     // The page names, files, prices and describes both without the ruleset.
     for taught in [
@@ -4218,9 +4303,8 @@ fn browser_reads_a_battlefield_deck_as_ai_tactics() {
     ));
     assert!(EMBEDDED_INDEX.contains("if (!RULES || !state || watchingBattlefield()) return;"));
     assert!(EMBEDDED_INDEX.contains("const empire = !watchingBattlefield();"));
-    assert!(
-        EMBEDDED_INDEX.contains("for (const act of empire ? legal(\"recruit_great_person\") : [])")
-    );
+    assert!(EMBEDDED_INDEX
+        .contains("const people = watchingBattlefield() ? [] : legal(\"recruit_great_person\");"));
     assert!(EMBEDDED_INDEX.contains("if (empire && me.envoys_free > 0)"));
     assert!(EMBEDDED_INDEX.contains(
         "The arena climbs it on its own — the cheapest technology open to it, \
@@ -4605,7 +4689,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 28] = [
+const UNSENT: [&str; 27] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4623,7 +4707,6 @@ const UNSENT: [&str; 28] = [
     "home_museum",
     "host_embarked",
     "levied_from",
-    "levied_until",
     "occupied_from",
     "product_capacity",
     "production_cost",
@@ -8389,6 +8472,10 @@ fn hovering_a_target_forecasts_the_blow_through_every_build() {
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("router.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/forecast\""));
+    // A city's purchase menu asks its own question in each of the three too.
+    assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("../../beta/shim.js").contains("\"/shop\""));
     // Only a strike the seat could order is asked about.
     let client = EMBEDDED_APP_JS
         .split_once("async function showForecastAt(pos) {")
@@ -8443,7 +8530,11 @@ fn a_phone_keeps_the_map() {
     assert!(
         EMBEDDED_INDEX.contains("body.civ6-frame #actionoptions, body.civ6-frame .action-eyebrow")
     );
-    assert!(EMBEDDED_INDEX.contains("white-space: nowrap; overflow: auto hidden;"));
+    // Every order of a unit is in view: a row that scrolled sideways had
+    // Skip and Explore past the edge, and nothing said so.
+    assert!(EMBEDDED_INDEX.contains("max-height: 42vh; overflow: hidden auto;"));
+    // What floats over the map stands clear of them, however many there are.
+    assert_eq!(EMBEDDED_INDEX.matches("var(--above-unit)").count(), 5);
 }
 
 #[test]
@@ -10268,6 +10359,82 @@ fn the_simulators_pages_route_to_the_embedded_page() {
     }
     assert!(viewer_path(request_path("/edge-of-tomorrow?instance=9232")));
     assert!(!viewer_path("/doctor-strange-2"));
+}
+
+/// The downloaded program shows the site's menu and has none of its other
+/// pages: "Home", every chart and the logo itself answered with a line of
+/// JSON until 2026-12-26.
+#[test]
+fn every_link_of_the_page_leads_to_a_page() {
+    let links: std::collections::BTreeSet<&str> = EMBEDDED_INDEX
+        .split("href=\"/")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('"').map(|(link, _)| link))
+        .collect();
+    assert!(links.contains("home") && links.contains("charts/general"));
+    for link in links {
+        let path = format!("/{link}");
+        let path = request_path(&path);
+        assert!(
+            viewer_path(path) || file(path).is_some() || page_of_the_site(path).is_some(),
+            "{path} is a dead end in the program"
+        );
+    }
+    for (asked, address) in [
+        ("/home", "https://civvis.ai/home"),
+        ("/home/", "https://civvis.ai/home"),
+        ("/charts/", "https://civvis.ai/charts"),
+        (
+            "/charts/elo-rankings/",
+            "https://civvis.ai/charts/elo-rankings",
+        ),
+    ] {
+        assert_eq!(page_of_the_site(asked).as_deref(), Some(address));
+    }
+    // What the program answers itself, and what is no page anywhere.
+    for other in [
+        "/",
+        "/debugger",
+        "/state",
+        "/saves",
+        "/homes",
+        "/charts//evil.example",
+        "/charts/../state",
+        "/charts/a\r\nSet-Cookie:b",
+        "//evil.example/home",
+        "home",
+    ] {
+        assert_eq!(page_of_the_site(other), None, "{other:?}");
+    }
+
+    let door = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let mut asking = TcpStream::connect(door.local_addr().unwrap()).unwrap();
+    let (mut answering, _) = door.accept().unwrap();
+    assert!(respond_elsewhere(&mut answering, "https://civvis.ai/home"));
+    drop(answering);
+    let mut said = String::new();
+    asking.read_to_string(&mut said).unwrap();
+    assert!(said.starts_with("HTTP/1.1 302 Found\r\nLocation: https://civvis.ai/home\r\n"));
+    assert!(said.ends_with("\r\n\r\n"), "a whole answer: {said:?}");
+}
+
+/// Starting the program twice is no crash: the second one says where the
+/// first is and how to have both.
+#[test]
+fn a_port_in_use_says_where_the_other_one_is() {
+    let first = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let port = first.local_addr().unwrap().port();
+    let refused = TcpListener::bind(("127.0.0.1", port)).expect_err("it is taken");
+    let said = no_port(port, &refused);
+    assert!(
+        said.contains(&format!("http://127.0.0.1:{port}/\n")),
+        "{said}"
+    );
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(!no_port(80, &denied).contains("in use"));
+    let taken = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+    assert!(no_port(8765, &taken).ends_with("civvis play --port 8766"));
+    assert!(no_port(u16::MAX, &taken).ends_with("civvis play --port 8765"));
 }
 
 /// A file of the page is served as what it is, and only by its own address:
@@ -12192,6 +12359,7 @@ fn browser_lets_the_player_conduct_diplomacy() {
         "make_peace",
         "denounce",
         "propose_deal",
+        "peace_terms",
         "send_delegation",
         "send_embassy",
         "propose_joint_war",
@@ -12228,7 +12396,7 @@ fn browser_has_a_city_screen_that_can_spend() {
         "function drawCityScreen()",
         "function openCityScreen(id)",
         "function sendFromCity(action)",
-        "function itemNote(item)",
+        "function itemNote(item, takes = 0)",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(piece),
@@ -12464,6 +12632,56 @@ fn a_human_finale_counts_itself_down_to_the_next_game() {
         EMBEDDED_INDEX.contains("cancelFinaleCountdown();\n  // Name the only non-human caller.")
     );
     assert!(EMBEDDED_INDEX.contains("startNewSimulation(\"finale_countdown\");"));
+}
+
+/// A reload keeps who a person chose to play against, from every place a save
+/// is written: the page's own, one kept on disk by name, and a debugger pane's.
+/// Each used to seat the house fleet over the choice.
+#[test]
+fn a_reloaded_game_keeps_the_rivals_a_person_chose() {
+    let mut played = Session::new(current());
+    played
+        .start_new_game(&json!({
+            "seed": 11, "spectate": false, "force": true, "rival_strategy": "siege",
+        }))
+        .expect("a registered agent can be seated");
+    let reload = |save: Value| {
+        let mut other = Session::new(current());
+        crate::routes::load_uploaded(&mut other, &json!({"game": save})).expect("it loads");
+        other
+    };
+
+    let mut text = Vec::new();
+    assert!(crate::routes::save(&played, &mut text));
+    let save: Value = serde_json::from_slice(&text).expect("it is JSON");
+    assert_eq!(save["rivals"], json!("siege"));
+    let again = reload(save.clone());
+    assert_eq!(again.rival_strategy_name(), Some("siege"));
+    assert_eq!(again.seated_strategy_name(0), Some("player"));
+    assert_eq!(again.seated_strategy_name(1), Some("siege"));
+
+    let file = std::env::temp_dir().join(format!("civvis-rivals-{}.json", std::process::id()));
+    super::write_save(&played, &file).expect("the save is written");
+    let kept = std::fs::read(&file).expect("the save is there");
+    std::fs::remove_file(&file).expect("the save is ours to remove");
+    let kept = crate::protocol::saved_from(serde_json::from_slice(&kept).unwrap()).unwrap();
+    let resumed = Session::from_save(current(), kept);
+    assert_eq!(resumed.rival_strategy_name(), Some("siege"));
+
+    // A save from before the choice was kept, and one that names an agent
+    // this build no longer has, both open on the house fleet and say so.
+    let mut older = save.clone();
+    older.as_object_mut().unwrap().remove("rivals");
+    assert_eq!(reload(older).rival_strategy_name(), None);
+    let mut retired = save;
+    retired["rivals"] = json!("nobody");
+    assert_eq!(reload(retired).rival_strategy_name(), None);
+
+    // The house fleet has no name to write.
+    let mut text = Vec::new();
+    assert!(crate::routes::save(&Session::new(current()), &mut text));
+    let save: Value = serde_json::from_slice(&text).expect("it is JSON");
+    assert!(save.get("rivals").is_none());
 }
 
 /// A person chooses who they play against. The choice is one of the
@@ -15501,6 +15719,7 @@ fn browser_covers_every_empire_decision() {
         "evangelize_belief",
         "recruit_great_person",
         "patronize_great_person",
+        "pass_great_person",
         "appoint_governor",
         "assign_governor",
         "reassign_governor",
@@ -15512,6 +15731,7 @@ fn browser_covers_every_empire_decision() {
         "assign_spy",
         "spy_mission",
         "promote_spy",
+        "spy_escape",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(&format!("legalFor(\"{action}\")")),
@@ -16310,6 +16530,7 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),
         ("app_frontdoor.js", EMBEDDED_APP_FRONTDOOR_JS),
+        ("app_touch.js", super::EMBEDDED_APP_TOUCH_JS),
         ("app_debugger.js", super::EMBEDDED_APP_DEBUGGER_JS),
     ];
     let mut seen = std::collections::HashMap::new();

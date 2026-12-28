@@ -32,6 +32,19 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+The tutorial, the scenarios and the rulesets of other mods keep their own
+opponents. Their screens show none of these choices and the CIVVIS report stays
+away, whatever a saved game says. Up to version 12 CIVVIS played there too: in a
+scenario choose **Firaxis (original AI)**, and for the tutorial switch the mod
+off under **Additional Content → Mods**.
+
+New Single Player games use **CIVVIS competition tactics**. Rivals
+keep their victory goals and use the [competition settings](CIV6_PLANNER.md)
+for economic and military decisions. A domination rival with a strong
+army can go to war earlier. Uncheck **CIVVIS competition tactics**
+in **Single Player → Advanced Setup** for the civvis.ai settings.
+**Faster CIVVIS turns** works independently.
+
 In Single Player or Hot Seat, check **Show CIVVIS strategies** below
 **Choose AI** to identify opponents as you meet them. Hover over a leader
 portrait at the top right. Below the usual name you’ll see a line like
@@ -41,7 +54,9 @@ its immediate goal. **CIVVIS open playbooks** controls recent decisions
 separately. Leave the box unchecked for the usual tooltips.
 
 Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
-Single Player, **CIVVIS active** confirms the built-in planner answered.
+Single Player, **CIVVIS active** confirms that the game received the
+built-in planner's orders for a rival. Civ VI can decline individual orders.
+**Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
 can take longer to play. For faster planning in Gathering Storm, the
 [optional desktop app](#the-full-engine-in-single-player) runs the same
@@ -94,7 +109,7 @@ After a turn, hover over the confirmed level in **Reports → Global →
 CIVVIS AI fix**. The display reads what opponents received. A version 9
 Prince save still shows **Prince / Firaxis bonuses**. Keep the mod enabled
 on reload. Start a new game to change levels. The picker stays hidden for
-**Firaxis (original AI)**, WorldBuilder and custom scenario rulesets.
+**Firaxis (original AI)**, WorldBuilder, scenarios and other rulesets.
 Single Player works with or without the companion app.
 
 **Still on the original Steam version 8?** Open **Single Player** in the
@@ -115,7 +130,10 @@ continuing a save that uses it.
 
 For **Multiplayer → Hot Seat**, leave at least one slot set to **Computer**.
 The same **Choose AI** and **CIVVIS bonuses** settings apply to computer
-opponents. Pass the game between human players as usual.
+opponents. The [local scripts](#strategy-priorities-and-fallback-behavior)
+set priorities and give selected orders, such as choosing research and
+moving Settlers. Civ VI handles combat. The mod runs its full battle
+planner only in Single Player. Pass the game between human players as usual.
 
 **Network play is experimental.** In a new LAN, Internet, cross-play or
 Play by Cloud game, the host opens game options and changes **Choose AI**
@@ -137,6 +155,7 @@ Civ VI warns you when another civilization nears a Culture Victory, but has
 no such warning for the other victories. In a game with CIVVIS opponents you
 get a notification when:
 
+- a foreign religion leads in a third of the civilizations, then in two thirds
 - a foreign religion leads in your civilization, or is one city short of it
 - a foreign religion leads in every civilization but one
 - a rival needs two more launches for a Science Victory, then one, and when
@@ -163,6 +182,7 @@ No logs or additional downloads are needed.
 | --- | --- |
 | CIVVIS ready | The planner is waiting for its first turn. |
 | CIVVIS active | The built-in planner has sent orders this session. |
+| CIVVIS partial | One opponent's turn went by without the planner. Civ VI plays that opponent with the Workshop priorities until the planner comes back for it, and the others keep theirs. Nothing to do. |
 | CIVVIS app | A desktop controller was already running when the game loaded. |
 | CIVVIS stopped | Hover for details. Civ VI is giving orders with the Workshop priorities. Reload your save to retry. |
 | AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new game. |
@@ -217,10 +237,15 @@ remove their specialists. A rival who cannot recruit a Prophet can swap
 with an eligible rival.
 
 JackOfAllTrades and ForwardSettle share one place because they use the
-same planner. On a normal six-player start, an adaptive player in the last
-computer slot opens for Diplomacy, one in the preceding slot can compete
-for a Prophet, and earlier slots favor Culture. Table size, later starts,
-short clocks and disabled victories can change that opening.
+same planner. In Single Player it hears which strategies the other rivals
+drew. It leaves Religion to HolyRoller and then plays for Culture, and no
+rival but HolyRoller founds a religion
+([details](#the-full-engine-in-single-player)). The priority scripts,
+which play in multiplayer and after a fault, go by the computer slot
+instead: on a normal six-player start the last one opens for Diplomacy, the
+preceding one can compete for a Prophet, and earlier slots favor Culture.
+Table size, later starts, short clocks and disabled victories can change
+that opening.
 
 The save keeps the draw by slot. A returning civilization gets the same
 strategy even if a Workshop update changes the ratings. **Mixed AI
@@ -456,8 +481,10 @@ friend or an ally gets any loan that pays.
 What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
 rival makes you stay as the game has them. A war, an alliance, a city or a
 Corporation's Product has no price here, so the game decides, as long as the
-rest of the deal costs the rival little. Deals made through the mod Quick
-Deals go straight to the game's AI.
+rest of the deal costs the rival little and does not disguise underpriced goods.
+When the optional mod Quick Deals is installed, CIVVIS rivals are quoted with
+the same valuation across Sale, Purchase and Exchange and routed through Details
+for review while stock Firaxis rivals keep their native behavior.
 
 ### Research, cards and envoys
 
@@ -557,7 +584,7 @@ the companion download. Neither command launches Civ VI or logs into Steam.
 
 ```sh
 node tools/workshop_parity.mjs --release civvis.wasm ~/AI-fix-stage/content
-node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Resources/civvis_orders ~/AI-fix-stage/content
+node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Frameworks/civvis_orders ~/AI-fix-stage/content
 ```
 
 The check compares the picker with the website's named players, reads
@@ -570,12 +597,23 @@ enabled setting unchanged. A change only to the real-game adapter or the
 website's presentation can leave the shared ID unchanged.
 
 When you provide a companion with `--release`, the check also runs that
-executable and the staged Lua pages on both the opening and midgame
-recordings. Each deployment strategy starts fresh on each recording.
+executable and the staged Lua pages on every qualification recording,
+including the two battles. Each strategy starts fresh on each recording.
 The check compares every ordered action and replan, including unit IDs,
 city IDs and destinations. The report’s `app_replay` section gives counts
 by strategy and recording. This can take several minutes. It covers
 these recorded decisions only. The browser-only command omits this step.
+
+Matching orders alone could let a broken planner pass if every build
+stopped attacking. The [planner build](CIV6_PLANNER.md#what-the-build-checks)
+also checks the `battle_actions` in both `replay` and `live_replay`.
+Every strategy must fire from a city and a ranged unit at visible enemies
+on the turn 101 recording and its Rise and Fall and Standard Rules variants.
+SiegeTheDay and the experimental Domination profile must also declare war
+on the rival who becomes an enemy between observations, using an available
+form of declaration. In the second battle every strategy must order both
+bombardment and a melee attack on the last enemy city. These checks apply
+to those recordings only. They cannot confirm that an attack landed.
 
 Use `--release` before publishing. It requires both source identities
 and stops on a missing revision, a different fingerprint, a missing
@@ -585,6 +623,70 @@ A null `shared_source_match` means that the sources are unverified.
 A match identifies the common source before browser optimizations.
 It cannot establish identical outcomes in two different games. Also
 check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on-macos).
+After a release, [compare the installed item with the live site](#check-the-installed-item-after-a-website-update).
+
+### Compare a longer game
+
+Use a trusted local stage and an uninterrupted recording of one seat to
+test decisions that depend on earlier turns. This runs the native program
+and the actual staged Lua pages. It works without Steam or a running game.
+
+```sh
+python3 tools/workshop_campaign.py ~/AI-fix-stage/content target/release/civvis_orders RUN/events.jsonl
+```
+
+By default this tests the entire picker and each distinct experimental
+profile offered by the package. For a quicker check, add
+`--plan workshop:siege --plan domination` to compare SiegeTheDay and
+its experimental settings with their respective native decisions. Add
+`--wasm OUT.wasm` if you kept the decision module used to generate the
+Lua. The check verifies its ID and compares every reply byte as well.
+
+The input may be gzip compressed (`events.jsonl.gz`). Some older runs
+logged the seat setup after the first board. For those use `--late-seat`.
+The replay moves only that setup row in a temporary copy, requires the
+same run ID and reports `seat_moved`. Keep the JSON alongside the
+release evidence. It includes the recording digest, the tested files'
+digests and each strategy's settings and order digests. Later boards
+still reflect the recorded game, so this cannot measure a win rate.
+
+### Check the installed item after a website update
+
+Keep a trusted copy of the approved release. After a later deployment,
+compare that copy with both Steam's installed files and the public browser
+module. This reads the download in place. It never opens Steam or Civ VI,
+changes the subscription or executes scripts from the installed folder.
+
+```sh
+python3 tools/workshop_status.py STAGE/content --public-steam
+python3 tools/workshop_status.py STAGE --installed ITEM_FOLDER --site-wasm civvis.wasm
+python3 tools/workshop_status.py STAGE/upload-BUILD.json
+```
+
+The default folder is Steam's macOS copy of item 3859997201. Pass
+`--installed` for another library. The default site is the current
+public `civvis.wasm`. With `--site-wasm` the result covers only the supplied
+artifact. Use trusted inputs. The command runs the approved planner on a
+temporary copy with Lua 5.1 and reads the browser module with Node.js.
+The site's stamped commit must be available in the local Git clone.
+
+Use `--public-steam` after publishing. It compares Steam's public manifest
+ID and item size with the installed entry in `appworkshop_289070.acf`
+and checks the size on disk. It reads the entry for this library's
+installed files even if Steam already lists a newer download. A stale
+or unconfirmed installation fails this check. Omit the option to compare
+the local files without contacting Steam.
+
+`installed.exact` compares every filename and SHA-256. A completed upload
+receipt suffices for this check, including version 12. To compare the
+planner, supply the release directory or its `content` folder.
+`approved_vs_site` separates the picker, enabled settings, tested deals
+and shared source fingerprint. A null field means unverified. Version 12
+and earlier have no built-in planner to compare. Exit zero requires an
+exact installation and all four comparisons to pass. Even then
+`gameplay` is `not_checked`. Use `workshop.py check-subscription` with
+fresh logs to verify what the game loaded, and the isolated game check
+above to verify real orders and handoffs.
 
 ### Publish the existing item
 
@@ -1166,6 +1268,70 @@ One makes the table no slower, two do. It rarely wins by conquest (3%) and chang
 when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
 Online) it declared war on two rivals (t84, t91), took two city-states, had the most
 cities (14) and won the game on Science at turn 137.
+
+**One rival runs the crusade.** JackOfAllTrades and ForwardSettle are assigned no victory, and
+an engine sees only what a player in its seat sees. At first it took the other rivals for
+strangers and opened on the race that a single seat wins most often. Above Prince that is
+Religion, which HolyRoller already plays for, and two crusades stand in each other's way. Set
+to JackOfAllTrades, all five rivals ran one. A game loaded after its first tenth lost even that
+plan. Now the mod and the app name the table to each engine, in seat order and with its own
+seat marked: `tourist,jack:me,holy` (`sit_at` in `src/strategies.rs`). From that every engine
+works out the same deal (`src/ai/advanced/a_race_each.rs`):
+
+- An assigned victory stays. An adaptive rival opens as before, unless another plays for
+  Religion. Then it plays for Culture, beside one other at most, and otherwise for Science.
+  Diplomacy comes last, because Civilization VI casts every rival's votes in the World
+  Congress itself.
+- If a rival plays for Religion, the others found none and leave it the Great Prophets. They
+  answer the person's religion at once: no friendship with its founder and a soldier at home
+  for each city while its Missionaries are near. Once a first city or another civilization has
+  turned, a rival with those Missionaries at its cities goes to war against them.
+- A rival that is alone at the table plays as before. Only a civilization that can recruit a
+  Great Prophet plays for Religion.
+
+The list comes from the save, so a loaded game goes on with the same deal. What a person plays
+for is not in it.
+
+Simulated games chose this (2026-12-27): six players, Online, Continents and Pangaea, five
+rivals by the rules of the mod on the same maps and seats, 320 games a row. The sixth seat
+stood in for the person, in half the games with two bonus steps more than Deity's rivals (one
+more than Prince's), in half with none. The weak one never won. The turn is the mean of the
+rivals' victories against it.
+
+| JackOfAllTrades opens on | Founders | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---|---:|---:|---:|---:|
+| as before (Religion, on Prince Culture) | everybody | 40 of 80 | 113 | 32 of 80 | 123 |
+| Science | everybody | 22 | 96 | 31 | 127 |
+| Culture | everybody | 20 | 92 | 32 | 123 |
+| Science | one rival | 18 | 85 | 15 | 110 |
+| **Culture** | **one rival** | **16** | **84** | **18** | **109** |
+
+Another 1,280 games on 160 new maps a level confirmed it, 320 to a row. By then the simulator
+spread religions by the game's own functions (#11334):
+
+| | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---:|---:|---:|---:|
+| as before | 34 of 80 | 112 | 26 of 80 | 120 |
+| Culture, one founder | 16 | 82 | 12 | 105 |
+| **and they answer the person's religion** | **3** | **81** | **2** | **106** |
+| the same by the rules of civvis.ai | 2 | 83 | 0 | 105 |
+
+A strong stand-in that played for Religion itself won 20 of its 32 games while nobody answered
+it, and 1 of 32 since. The last row also lets a strategy leave a lost race, as on civvis.ai. It
+was no stronger, so inside Civilization VI a rival keeps its strategy.
+
+The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
+126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
+fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn
+50 and 19 to 39 at turn 75, against 13 to 27 and 21 to 45 in four of five simulated games by the
+old rule, and one of them ended that way on turn 100. For Prince there is no such game yet.
+
+The stand-in defends itself late. If it has a religion it keeps Inquisitors at home, but its
+soldiers meet a rival's Missionaries only once everybody else is converted. A person can begin
+sooner: a notice tells them when a rival's religion has reached a third of the civilizations
+(in half the games 42 turns or more before the end on Deity, 53 on Prince) and again at two
+thirds. A religion of their own, soldiers against Missionaries or a war hold it up, and
+Religious Victory can be switched off in Advanced Setup.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's

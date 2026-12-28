@@ -87,6 +87,19 @@ const POST_PEACE_KEEP_TURNS: f64 = 2.0;
 /// post-peace Tier-2 Medieval Walls (since Ancient Walls already stand).
 const POST_PEACE_MEDIEVAL_KEEP_TURNS: f64 = 3.0;
 
+/// Minimum rival-to-us power ratio during an active post-peace defense hold
+/// at which peacetime discretionary Gold buys reserve defender Gold while
+/// land soldiers trail city count.
+const POST_PEACE_GOLD_RESERVE_RATIO: f64 = 2.0;
+
+/// Cap on the number of missing garrison defenders reserved in Gold during an
+/// outmatched post-peace defense hold.
+const POST_PEACE_GOLD_RESERVE_MAX_DEFENDERS: usize = 2;
+
+/// Fallback Gold-per-Production unit purchase rate when the host quotes none
+/// because a soldier occupies the City Center.
+const POST_PEACE_DEFENDER_GOLD_PER_PROD: f64 = 4.0;
+
 impl AdvancedAi {
     /// Start-of-turn observation: open a ten-turn post-peace hold whenever a
     /// war against a stronger or routed major ends in peace, and track ongoing
@@ -238,6 +251,87 @@ impl AdvancedAi {
     pub(crate) fn post_peace_holds_extra_settlers(&self, g: &Game, pid: usize) -> bool {
         g.player_city_ids(pid).len() >= POST_PEACE_SETTLER_MIN_CITIES
             && self.post_peace_defense_hold_threat(g, pid).is_some()
+    }
+
+    /// Whether `item` is a land defender queued during an active 10-turn
+    /// post-peace defense hold (`claim_post_peace_defense_hold` Pass 2).
+    /// Planning-seat peacetime claims check this so Builder, Granary, Plaza,
+    /// Shrine, Campus, and Royal Society passes do not evict garrison
+    /// defenders while a stronger neighbor sits under a 10-turn peace treaty
+    /// (Game 2 `p1` Puteoli t231 25x ping-pong; Game 3 `p2` Cairo t50-51 &
+    /// t76-77 vs Khmer). Legacy and frozen rivals stay bit-identical.
+    pub(super) fn post_peace_defender_holds(&self, g: &Game, pid: usize, item: &Item) -> bool {
+        self.plays_planning_rules()
+            && matches!(item, Item::Unit { unit } if Self::deterrence_land_unit(g, unit))
+            && self.post_peace_defense_hold_threat(g, pid).is_some()
+    }
+
+    /// Gold kept ahead of peacetime discretionary buyers (idle-route Trader,
+    /// border tile, backlog Builder, Campus library) while an active 10-turn
+    /// post-peace defense hold faces a `>= 2x` stronger neighbor and land
+    /// soldiers trail our city count. Prevents routed survivors from spending
+    /// their last defender treasury on peacetime investments right before the
+    /// peace treaty expires (Series 3 Game 5 `p4` Handan t163: 205 Gold spent
+    /// on a Trader at 19 vs 1,511 power with zero garrison, eliminated t171).
+    /// Zero on frozen/legacy seats (`!plays_planning_rules()`), at war, once
+    /// every city has garrison cover, or when power is not outgunned 2:1.
+    pub(in crate::ai::advanced) fn post_peace_defender_gold_reserve(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> f64 {
+        if !self.plays_planning_rules()
+            || self.base.minor
+            || self.base.barb
+            || g.at_war_with_a_major(pid)
+        {
+            return 0.0;
+        }
+        let Some((_, threat_power)) = self.post_peace_defense_hold_threat(g, pid) else {
+            return 0.0;
+        };
+        let my_power = g.military_power(pid);
+        if threat_power < my_power.max(1.0) * POST_PEACE_GOLD_RESERVE_RATIO {
+            return 0.0;
+        }
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return 0.0;
+        }
+        let land_soldiers = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| {
+                g.rules
+                    .units
+                    .get(g.units[uid].kind)
+                    .is_some_and(crate::rules::UnitSpec::is_land_soldier)
+            })
+            .count();
+        let missing = cities.len().saturating_sub(land_soldiers);
+        if missing == 0 {
+            return 0.0;
+        }
+        let cheapest = cities
+            .iter()
+            .flat_map(|&cid| {
+                g.rules
+                    .units
+                    .keys()
+                    .filter(move |name| Self::capital_defender_kind(g, pid, cid, **name))
+                    .map(move |name| {
+                        g.unit_purchase_cost(pid, cid, name.as_str(), "gold")
+                            .unwrap_or_else(|| {
+                                POST_PEACE_DEFENDER_GOLD_PER_PROD
+                                    * g.item_cost_for(pid, &Item::Unit { unit: *name })
+                            })
+                    })
+            })
+            .filter(|price| price.is_finite() && *price > 0.0)
+            .min_by(f64::total_cmp);
+        cheapest.map_or(0.0, |price| {
+            price * missing.min(POST_PEACE_GOLD_RESERVE_MAX_DEFENDERS) as f64
+        })
     }
 
     /// Whether a seat in an active post-peace defense hold against a stronger

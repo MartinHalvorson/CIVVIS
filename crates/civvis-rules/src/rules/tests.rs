@@ -751,9 +751,17 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // attacks twice a turn.
     // 2026-12-26: RHAI v5's extra Strategic resources for its AI seats, as
     // runtime attachments (`rhai5_strategics*`).
+    // 2026-12-26: Warrior Monks go by the city's religion, and the Hansa and the
+    // Acropolis count the districts their rows name and no replacement.
+    // 2026-12-26: the Send Aid project carries 200 Gold for whoever asked for it.
+    // 2026-12-27: Disguise takes the time to settle in off a Spy's trip abroad.
+    // 2026-12-27, words only: Seduction, Surveillance, three Dedications, Kabul, Persia
+    // and Sweden say what the week's rules made of them.
+    // 2026-12-27: Persia's words say that its better roads are those on its land.
+    // 2026-12-27, words only: Gandhi is paid for founders that are at war with nobody.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2db058999587e9bc"
+        "fnv1a64:0c2c9a809fdeb8c1"
     );
 }
 
@@ -1809,6 +1817,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
         ["EMERGENCY_SEND_AID", "EMERGENCY_SEND_MILITARY_AID"]
     );
     assert_eq!(aid.competition_score, 200.0);
+    assert_eq!(aid.gold_to_the_target, 200.0);
     assert!(aid.repeatable);
     for (project, power_plant) in [
         ("decommission_coal_power_plant", "coal_power_plant"),

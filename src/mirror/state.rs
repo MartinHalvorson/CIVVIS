@@ -337,6 +337,10 @@ pub struct StateWorkedPlot {
 pub struct StateGreatWork {
     #[serde(default, rename = "type")]
     pub kind: String,
+    /// GetGreatWorkInSlot, the value the deal screen uses to identify
+    /// the instance. Old recordings only know the GreatWorks row.
+    #[serde(default)]
+    pub instance: Option<u32>,
     #[serde(default)]
     pub object: String,
     #[serde(default)]
@@ -923,6 +927,10 @@ pub struct StateUnit {
     /// An empty list is authoritative; missing means the API was not read.
     #[serde(default)]
     pub concert_plots: Option<Vec<StateActivationPlot>>,
+    /// A fighter's actual Deploy destinations as row-major host plot indices.
+    /// An empty menu rules out a patrol. Older observations omit the field.
+    #[serde(default)]
+    pub patrol_plots: Option<Vec<i32>>,
     #[serde(default)]
     pub id: i64,
     /// ★★★★★ `type` IS AN ALIAS AND IT WAS MISSING, SO EVERY BARBARIAN WAS DROPPED.
@@ -1001,6 +1009,10 @@ pub struct StateUnit {
     /// question on its own — keep it for fidelity checks and diagnostics.
     #[serde(default = "unknown_strength")]
     pub moves: f64,
+    /// On this board an awake Trader with movement is unready and the host
+    /// denies both starting a route and changing its origin.
+    #[serde(default)]
+    pub trader_held: bool,
     /// Where a multi-turn host path will carry this unit at the start of its
     /// NEXT turn (`UnitManager.GetQueuedDestination`), in offset coordinates.
     /// A unit with one enters the next turn having already spent movement on
@@ -1020,10 +1032,8 @@ pub struct StateUnit {
     #[serde(default)]
     pub attacks_remaining: Option<i32>,
     /// The unit's live range (`Unit:GetRange()`, `Panels/UnitPanel.lua:2250`).
-    /// For an aircraft this is the operational range from the plot it stands
-    /// on, which is its base — a Civilization VI aircraft sits on its
-    /// airfield, city or carrier between sorties, so `x`/`y` name the base and
-    /// this names how far `AIR_ATTACK`, `REBASE` and `PATROL` reach from it.
+    /// A fighter on intercept can be away from its base. The Deploy menu
+    /// above tells us where it can patrol next, independently of strike range.
     /// Exported for the seat's own units; absent on an older export.
     #[serde(default)]
     pub range: Option<i32>,
@@ -1169,6 +1179,10 @@ pub struct StateUnit {
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateGreatPerson {
+    /// The host-validated Industry reserved for this exact Great Merchant.
+    /// Older controllers and ordinary recruits leave it unset.
+    #[serde(default)]
+    pub corporation_site: Option<[i32; 2]>,
     #[serde(default)]
     pub individual: Option<String>,
     #[serde(default)]
@@ -1281,6 +1295,15 @@ pub struct StateGreatPersonOffer {
     /// host object name until the mirror translates it to a CIVVIS work kind.
     #[serde(default)]
     pub required_great_work: Option<String>,
+    /// Firaxis Gold patronage quote for the local player. Civ VI reports
+    /// `i32::MAX` (`2147483647`) once the player has already passed this
+    /// individual and can neither pass nor recruit them again.
+    #[serde(default)]
+    pub patron_gold: Option<f64>,
+    /// Firaxis Faith patronage quote for the local player (`i32::MAX` once
+    /// already passed).
+    #[serde(default)]
+    pub patron_faith: Option<f64>,
 }
 
 /// One founded religion as the host's Religion screen lists it: its type, the
@@ -1948,29 +1971,43 @@ where
     D: serde::Deserializer<'de>,
     T: serde::Deserialize<'de>,
 {
-    #[derive(serde::Deserialize)]
-    #[serde(untagged)]
-    enum MapOrSequence<T> {
-        Map(BTreeMap<String, T>),
+    /// Asked for whatever is there, so that a board is not first kept as a
+    /// tree of its own to find out which of the three it is.
+    struct MapOrSequence<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: serde::Deserialize<'de>> serde::de::Visitor<'de> for MapOrSequence<T> {
+        type Value = Option<BTreeMap<String, T>>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a map, an empty list or null")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut entries: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut map = BTreeMap::new();
+            while let Some((key, value)) = entries.next_entry()? {
+                map.insert(key, value);
+            }
+            Ok(Some(map))
+        }
+
         /// Only ever empty in practice; a populated array has no key to carry.
-        ///
-        /// The payload is never read, and rustc offers to replace it with `()`
-        /// to say so. **Taking that suggestion puts the outage above back.**
-        /// In an untagged enum the field's *type* is the matcher: only
-        /// `Vec<_>` accepts a JSON array, and `()` accepts `null` — which the
-        /// `Null` variant below already claims. Change it and `[]` matches no
-        /// variant, the whole `StateSnapshot` fails, and the board is lost
-        /// again. The field earns its place by its type, not its value.
-        #[allow(dead_code)]
-        Sequence(Vec<serde_json::Value>),
-        Null,
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut items: A,
+        ) -> Result<Self::Value, A::Error> {
+            while items.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(Some(BTreeMap::new()))
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
     }
 
-    Ok(match MapOrSequence::deserialize(deserializer)? {
-        MapOrSequence::Map(map) => Some(map),
-        MapOrSequence::Sequence(_) => Some(BTreeMap::new()),
-        MapOrSequence::Null => None,
-    })
+    deserializer.deserialize_any(MapOrSequence(std::marker::PhantomData))
 }
 
 /// One native cost/progress quote for an unfinished technology.
@@ -2070,6 +2107,10 @@ pub struct StateSnapshot {
     pub civic: Option<String>,
     #[serde(default)]
     pub civic_progress: f64,
+    /// Complete revealed prerequisite lists from the host's active civic graph.
+    /// Missing on older exporters; hidden future/shuffled nodes are never inferred.
+    #[serde(default)]
+    pub civic_tree: Option<Vec<StateCivicTreeRow>>,
     /// Civ 6 type name of the government in force, e.g. `GOVERNMENT_OLIGARCHY`.
     ///
     /// ⚠ Nothing carried this and the consequence was not silent, only unread: 62
@@ -2252,6 +2293,10 @@ pub struct StateSnapshot {
     /// `None` means unavailable rather than an authoritative zero.
     #[serde(default)]
     pub favor: Option<f64>,
+    /// Price of an enabled disaster aid proposal for this seat on its opening
+    /// board. A disaster or an active competition alone gives no such offer.
+    #[serde(default)]
+    pub request_aid_cost: Option<f64>,
     /// 🔴🔴🔴 THE DIPLOMATIC STANDING THE SEAT IS SHOWN AND THE TRACKER NEVER SAW.
     ///
     /// [`StateRival`] is met-gated, so `players[*].dvp` only ever carried the
@@ -2359,6 +2404,9 @@ pub struct StateSnapshot {
     /// this empire alone.
     #[serde(default)]
     pub world_era: Option<i64>,
+    /// The game has its winner and goes on: somebody pressed "One more turn".
+    #[serde(default)]
+    pub played_on: Option<bool>,
     /// The turn `world_era` was first read on. Not exported: `era_history`
     /// reads it off the event log.
     #[serde(skip)]
@@ -2596,6 +2644,10 @@ pub struct StateSnapshot {
     /// their gift in one city.
     #[serde(default)]
     pub great_people_used_at: Vec<(String, crate::Pos)>,
+    /// Where Kenzo Tange acted, once for every charge, with the districts that
+    /// were finished then, AXIAL.
+    #[serde(default)]
+    pub tourist_districts: Vec<(crate::Pos, std::collections::BTreeSet<crate::Pos>)>,
     /// Which of them each city of ours came too late for, by its place, AXIAL:
     /// a city taken after Newton was used never gets his Science.
     #[serde(default)]

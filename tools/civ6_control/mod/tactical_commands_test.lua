@@ -10,13 +10,22 @@ Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function
 UnitCommandTypes = { PARAM_X = "command_x", PARAM_Y = "command_y" }
 UnitOperationTypes = { PARAM_X = "op_x", PARAM_Y = "op_y" }
 UnitOperationResults = { ROUTE_TYPE = "route" }
+OperationResultsTypes = { NO_TARGETS = 15 }
 local commands = {
 	UNITCOMMAND_PRIORITY_TARGET = { Hash = 101 },
 	UNITCOMMAND_PARADROP = { Hash = 102 },
 	UNITCOMMAND_PLUNDER_TRADE_ROUTE = { Hash = 103 },
 	UNITCOMMAND_MOVE_JUMP = { Hash = 105 },
 }
-GameInfo = { UnitCommands = commands, UnitOperations = { UNITOPERATION_BUILD_ROUTE = { Hash = 104 } } }
+GameInfo = { UnitCommands = commands, UnitOperations = {
+	UNITOPERATION_BUILD_ROUTE = { Hash = 104 },
+	UNITOPERATION_PILLAGE_ROUTE = { Hash = 106 },
+	UNITOPERATION_REPAIR_ROUTE = { Hash = 107 },
+	UNITOPERATION_REMOVE_IMPROVEMENT = { Hash = 108 },
+}, Improvements = {
+	[0] = { ImprovementType = "IMPROVEMENT_FARM" },
+	[1] = { ImprovementType = "IMPROVEMENT_MINE" },
+} }
 local actor = {
 	GetID = function() return 45 end,
 	GetComponentID = function() return 450 end,
@@ -89,22 +98,75 @@ assert(CivvisQueue.isStrike({ verb = "PRIORITY_TARGET" }))
 
 -- UnitPanel_Expansion2.lua:161. BUILD_ROUTE can also spend a charge
 -- building an ordinary road. Only act on a positive railroad offer.
-local route, strict = "ROUTE_ANCIENT_ROAD", true
+local route, strict, available = "ROUTE_ANCIENT_ROAD", true, true
 UnitManager.CanStartOperation = function(...)
-	local unit, hash, empty, want, loose = ...
+	local unit, hash, empty, visible, results = ...
 	assert(unit == actor and hash == 104 and empty == nil)
-	if select("#", ...) == 4 and want == true then return true, {route = route} end
-	return select("#", ...) == 5 and want == false and loose == false and strict
+	-- On a real Engineer with Steam Power the visibility query returns
+	-- true, nil. Only the availability query reports the actual route.
+	if select("#", ...) == 4 and visible == true then return true, nil end
+	assert(select("#", ...) == 5 and visible == false)
+	if results == OperationResultsTypes.NO_TARGETS then
+		return available, route and {route = route}
+	end
+	return results == false and strict
 end
 UnitManager.RequestOperation = function(...) sent = { n = select("#", ...), ... } end
 issue("BUILD_RAILROAD", false, "no_railroad_offered", 7, 5)
+route = nil
+issue("BUILD_RAILROAD", false, "no_railroad_offered", 7, 5)
 route = "ROUTE_RAILROAD"
+available = false
+issue("BUILD_RAILROAD", false, "no_railroad_offered", 7, 5)
+available = true
 issue("BUILD_RAILROAD", false, "railroad_position_changed", 6, 5)
 strict = false
 issue("BUILD_RAILROAD", false, "cannot_BUILD_RAILROAD", 7, 5)
 strict = true
 issue("BUILD_RAILROAD", true, "BUILD_RAILROAD", 7, 5)
 assert(sent.n == 2 and sent[1] == actor and sent[2] == 104)
+-- BUILD_ROUTE offers just one type. A stale railroad request must not
+-- spend a charge. A road request must not silently take the rail offer.
+issue("BUILD_ROAD", false, "no_road_offered", 7, 5)
+for _, name in ipairs({"ROUTE_ANCIENT_ROAD", "ROUTE_MEDIEVAL_ROAD", "ROUTE_INDUSTRIAL_ROAD", "ROUTE_MODERN_ROAD"}) do
+	route = name
+	issue("BUILD_ROAD", true, "BUILD_ROAD", 7, 5)
+	assert(sent.n == 2 and sent[1] == actor and sent[2] == 104)
+end
+issue("BUILD_ROUTE", false, "route_unspecified", 7, 5)
+issue("BUILD_ROAD", false, "road_position_changed", 6, 5)
+issue("BUILD_ROAD", false, "road_position_changed")
+route = "ROUTE_CUSTOM"
+issue("BUILD_ROAD", false, "no_road_offered", 7, 5)
+route = nil
+issue("BUILD_ROAD", false, "no_road_offered", 7, 5)
 UnitOperationResults = {}
+issue("BUILD_ROAD", false, "no_road_operation", 7, 5)
 issue("BUILD_RAILROAD", false, "no_railroad_operation", 7, 5)
+
+local current = 0
+Map = { GetPlot = function(x, y)
+	assert(x == 7 and y == 5)
+	return { GetImprovementType = function() return current end }
+end }
+local remove = "REMOVE_IMPROVEMENT:IMPROVEMENT_FARM"
+for _, work in ipairs({{"PILLAGE_ROUTE", 106}, {"REPAIR_ROUTE", 107}, {remove, 108}}) do
+	local verb, op = work[1], work[2]
+	UnitManager.CanStartOperation = function(unit, hash, params, visible, result)
+		assert(unit == actor and hash == op and params == nil and visible == false and result == false)
+		return strict
+	end
+	issue(verb, false, "work_position_changed", 8, 5)
+	issue(verb, false, "work_position_changed")
+	strict = false
+	issue(verb, false, "cannot_" .. verb, 7, 5)
+	strict = true
+	issue(verb, true, verb, 7, 5)
+	assert(sent.n == 2 and sent[1] == actor and sent[2] == op)
+end
+current = 1
+issue(remove, false, "improvement_changed", 7, 5)
+current = -1
+issue(remove, false, "improvement_changed", 7, 5)
+issue("REMOVE_IMPROVEMENT", false, "improvement_changed", 7, 5)
 print("Tactical unit commands passed")

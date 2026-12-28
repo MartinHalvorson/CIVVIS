@@ -54,7 +54,7 @@ fn it_is_opt_in() {
 }
 
 #[test]
-fn a_culture_or_science_seat_turns_on_a_neighbour_with_half_its_army() {
+fn a_culture_or_science_seat_turns_on_a_weaker_neighbour() {
     for lane in [VictoryTarget::Culture, VictoryTarget::Science] {
         let (mut g, mut ai) = board(lane);
         ai.take_the_weak_neighbour(&g, 0);
@@ -79,8 +79,8 @@ fn every_other_seat_keeps_its_lane() {
     };
     stays("a Religion seat", VictoryTarget::Religion, |_| {});
     stays("too early", VictoryTarget::Culture, |g| g.turn -= 1);
-    stays("under twice its army", VictoryTarget::Culture, |g| {
-        power(g, [199.0, 100.0, 400.0]);
+    stays("too even a match", VictoryTarget::Culture, |g| {
+        power(g, [149.0, 100.0, 400.0]);
     });
     stays("a friend", VictoryTarget::Culture, |g| {
         let until = g.turn + 30;
@@ -130,7 +130,7 @@ fn it_goes_back_when_the_campaign_goes_nowhere() {
 }
 
 #[test]
-fn a_science_seat_with_rocketry_neither_leaves_nor_arms_and_goes_back() {
+fn a_science_seat_with_rocketry_does_not_leave_and_goes_back() {
     let rocketry = |g: &mut Game| {
         g.players[0].techs.insert(crate::name!("rocketry"));
     };
@@ -138,9 +138,6 @@ fn a_science_seat_with_rocketry_neither_leaves_nor_arms_and_goes_back() {
     rocketry(&mut g);
     ai.take_the_weak_neighbour(&g, 0);
     assert_eq!(aim(&ai), (Some(VictoryTarget::Science), None), "it stays");
-    power(&mut g, [180.0, 100.0, 400.0]);
-    ai.take_the_weak_neighbour(&g, 0);
-    assert_eq!(ai.soldiers_for_the_neighbour(), None, "and does not arm");
 
     let (mut g, mut ai) = board(VictoryTarget::Science);
     ai.take_the_weak_neighbour(&g, 0);
@@ -254,38 +251,13 @@ fn a_war_they_declared_is_not_offered_peace_during_the_campaign() {
 }
 
 #[test]
-fn a_seat_close_to_the_edge_arms_for_the_neighbour() {
-    let arms = |lane, turn: u32, ours: f64| {
-        let (mut g, mut ai) = board(lane);
-        g.turn = g.standard_duration(turn);
-        power(&mut g, [ours, 100.0, 400.0]);
-        ai.take_the_weak_neighbour(&g, 0);
-        ai.soldiers_for_the_neighbour().is_some()
-    };
-    let (from, until) = ARMING_TURNS;
+fn it_leaves_from_one_and_a_half_times_the_neighbours_army() {
     for lane in [VictoryTarget::Culture, VictoryTarget::Science] {
-        assert!(arms(lane, from, 170.0));
-        assert!(arms(lane, until, 199.0));
-        assert!(!arms(lane, until, 169.0), "too far from the edge");
-        assert!(!arms(lane, until, 200.0), "it attacks instead");
-        assert!(!arms(lane, from - 3, 170.0), "too early");
-        assert!(!arms(lane, until + 3, 170.0), "too late");
+        for (ours, leaves) in [(149.0, false), (150.0, true), (199.0, true)] {
+            let (mut g, mut ai) = board(lane);
+            power(&mut g, [ours, 100.0, 400.0]);
+            ai.take_the_weak_neighbour(&g, 0);
+            assert_eq!(aim(&ai) == CAMPAIGN, leaves, "{ours} against 100");
+        }
     }
-    assert!(!arms(VictoryTarget::Religion, from, 170.0));
-}
-
-#[test]
-fn arming_ends_with_a_war_or_the_gene() {
-    let (mut g, mut ai) = board(VictoryTarget::Culture);
-    power(&mut g, [180.0, 100.0, 400.0]);
-    ai.take_the_weak_neighbour(&g, 0);
-    assert_eq!(ai.soldiers_for_the_neighbour(), Some(ARMING_SOLDIERS));
-    g.at_war.insert((0, 2));
-    ai.take_the_weak_neighbour(&g, 0);
-    assert_eq!(ai.soldiers_for_the_neighbour(), None);
-    let (mut g, mut ai) = board(VictoryTarget::Culture);
-    power(&mut g, [180.0, 100.0, 400.0]);
-    ai.disable_lane_takes_the_weak_neighbour();
-    ai.take_the_weak_neighbour(&g, 0);
-    assert_eq!(ai.soldiers_for_the_neighbour(), None);
 }

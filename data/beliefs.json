@@ -41,7 +41,7 @@
     "feed_the_world": {"note":"Shrines and Temples each provide +3 Food and +2 Housing","effects":{"shrine_food":3,"temple_food":3,"shrine_housing":2,"temple_housing":2}},
     "jesuit_education": {"note":"Campus and Theater Square buildings can be bought with Faith","effects":{"faith_purchase_science_culture_buildings":1}},
     "religious_community": {"note":"+2 Gold on each Trade Route to another civilization or a city-state if the city it starts from has a Holy Site, and +2 more for each building in it","effects":{"trade_gold_per_holy_building":2}},
-    "warrior_monks": {"note":"The founder can buy Warrior Monks with Faith, and each Holy Site the founder finishes takes the tiles beside it for its city (a Culture Bomb)","effects":{"warrior_monk_purchase":1,"holy_site_culture_bomb":1}},
+    "warrior_monks": {"note":"Cities that follow this religion can buy Warrior Monks with Faith if they have a Temple, whoever owns them. Each Holy Site the founder finishes takes the tiles beside it for its city (a Culture Bomb)","effects":{"warrior_monks_in_city":1,"holy_site_culture_bomb":1}},
     "zen_meditation": {"note":"+1 Amenity in cities with two or more specialty districts","effects":{"amenity_two_specialty":1}},
     "divine_inspiration": {"note":"+4 Faith from each wonder","effects":{"wonder_faith":4}},
     "reliquaries": {"note":"Relics give 3 times their Faith and Tourism","effects":{"relic_faith_pct":200,"relic_tourism_pct":200}}

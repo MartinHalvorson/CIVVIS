@@ -3,6 +3,21 @@
 These rules apply to every human and automated coding agent in this repository.
 Read [docs/VERSION_CONTROL.md](docs/VERSION_CONTROL.md) before changing files.
 
+## CIVVIS AI fix is live on Steam
+
+The owner [announced the mod on December 27, 2026](https://www.reddit.com/r/CivVI/comments/1yv085f/).
+Players are using it. Steam can update the mod between sessions of the
+same campaign. Check the
+[published version](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201)
+before comparing it with `main`. Keep experiments outside the subscription.
+
+For changes that affect the mod, follow the [Workshop checks](docs/CIV6_WORKSHOP.md#building-and-checking-the-item).
+Before publishing, check setup, difficulty bonuses and a computer turn in a
+new game, then load a save from the published build and play another turn.
+If the game crashes, hangs or refuses a save, hold the update and report
+the build and steps to reproduce. Coordinate any Steam update or
+[rollback](docs/CIV6_WORKSHOP.md#put-the-previous-version-back) with the release owner.
+
 ## The owner writes the root README
 
 Keep `README.md` in the owner's words. Change it only when the owner explicitly
@@ -268,6 +283,18 @@ green; something simply asserts a fact that nothing verifies.
   A change that adds a rule, off by default, is compared the same way: the
   tool sees that NEW carries a rule OLD does not, plays every game on a fixed
   list and leaves the rule's name and count out of what it compares.
+- **A new rule is pushed with its record that it fires.** The gate runs
+  `python3 tools/gene_fires.py --max 0`, which is red for a rule in the
+  registry that no screen has shown to change a game, whatever else the push
+  holds, and the gate's other jobs compile and test all the same. In six hours
+  of 2026-12-26 that check failed 47 of the 80 red gate runs; in 36 of them
+  nothing else failed, and those took 15.7 of the gate's 89.1 runner-hours
+  while the last job of a run waited four minutes for a runner, twelve by the
+  evening (`python3 tools/ci_runners.py gate` counts it again). The record
+  needs the local build the rule's own test needs: make it
+  (`docs/GENE_SCREEN.md`, "And since 2026-08-23 a gate says so") before the
+  first push that has the rule in the registry. The pre-push hook names a rule
+  that lacks it and the commands that make it; the push goes on.
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
   `python3 tools/compare_deciders.py OLD NEW`, then again with

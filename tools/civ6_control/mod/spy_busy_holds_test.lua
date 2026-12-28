@@ -28,6 +28,7 @@ local function fixture(roster, queue, turn)
         awaiting = {frame = 0}, gpHandled = {}, CivvisBoard = {escortHolds = {}}, rows = {},
         Game = {GetCurrentGameTurn = function() return turn; end},
         GameInfo = {Units = {UNIT_SPY = {Index = 10}}}, OP = {},
+        CivvisK = {turnHere = function(named) return named; end},
         UnitManager = {GetActivityType = function(unit) return unit.activity; end},
         ActivityTypes = {ACTIVITY_OPERATION = 5},
         try = function(fn, fallback)

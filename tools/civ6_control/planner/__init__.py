@@ -1,6 +1,7 @@
 """Ahead-of-time compilation of the in-memory CIVVIS decision module to Lua 5.1."""
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 from itertools import pairwise
 import re
@@ -42,11 +43,14 @@ v11 q6 q5 v12 v13 v14 t0 q7 s2 v15 v16 q8 v17 v18""".split()
 _REGISTERS = {prefix + str(n): prefix + suffix
               for prefix in "qstvw" for n, suffix in enumerate(ascii_letters, 10)}
 _REGISTERS.update(zip(_FREQUENT, "loqstuvw_ijkCEHIKQRSTUVXYZabcdefg", strict=True))
-# Lua 5.1 folds these two powers exactly when it compiles the page. Leave
+# Lua 5.1 folds these powers exactly when it compiles the page. Leave
 # decimal fractions and the base of any other exponentiation alone.
-_SHORT = _CALLS | _REGISTERS | {"2147483648": "2^31", "4294967296": "2^32"}
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:2147483648|4294967296)\b(?!\.|\s*\^))")
+_POWERS = {str(1 << n): f"2^{n}" for n in (16, 24, 31, 32)}
+_SHORT = _CALLS | _REGISTERS | _POWERS
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
+_WORD_SLOT = re.compile(r"m\[\(([qstuvw]\d+|r\[\d+\])\+(\d+)\)/4\]")
+_OPERAND = re.compile(r"(?<=[,(])\(([\w\[\]+*/%^-]+)\)(?=[,)])")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
 # Lua reads up to three decimal digits after a backslash. Only pad a numeric
@@ -62,36 +66,74 @@ def _literal(data: bytes) -> str:
                    for b, following in pairwise(data + b"\0"))
 
 
+def _quoted(data: bytes) -> str:
+    """JSON needs far fewer escapes inside single quotes than double quotes."""
+    text = _literal(data)
+    if data.count(b'"') > data.count(b"'"):
+        # Every double quote has exactly one added backslash. Any preceding
+        # literal backslashes already have their own escapes.
+        return "'" + text.replace(r'\"', '"').replace("'", r"\'") + "'"
+    return '"' + text + '"'
+
+
 # The initialized heap contains long stretches of zeroes and ones, and many
 # little-endian words holding small numbers. Give each a printable two-byte
 # spelling. A literal tilde has its own entry so even a string of codes is
 # unambiguous. Keep the table and the encoder on the same list of bytes.
-_RUN = re.compile(rb"\x00{2,63}|\xff{2,17}|[\x01-\x0f]\x00{3}|~")
-_BLOCKS = ([bytes(n) for n in range(2, 64)] + [b"\xff" * n for n in range(2, 18)]
-           + [bytes([n, 0, 0, 0]) for n in range(1, 16)] + [b"~"])
-_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, range(33, 127), strict=True)}
+# Reserve long runs first. Most other runs fit in 32 zero bytes or eight
+# 0xff bytes, leaving space for four-byte integers through 51. Skip both
+# characters that need escaping even in the most common codes.
+_RUN = re.compile(rb"\xff{64}|\xff{16}|\x00{64}|\x00{2,32}|\xff{2,8}|[\x01-\x33]\x00{3}|~")
+_BLOCKS = ([b"\xff" * 64, b"\xff" * 16, bytes(64)]
+           + [bytes(n) for n in range(2, 33)] + [b"\xff" * n for n in range(2, 9)]
+           + [n.to_bytes(4, "little") for n in range(1, 52)] + [b"~"])
+_CODES = [c for c in range(32, 127) if c not in b'"\\']
+_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, _CODES, strict=True)}
 
 
 def _image(m: Module):
     """Expand the packed strings once while loading the pages. Every seat uses the same image."""
     ready = False
+    # The engine has thousands of little segments. Keep each batch in write
+    # order, starting at an absolute byte address followed by signed deltas.
+    # Bound both the constructor and the size of the fragment on a Lua page.
+    batch = []
+    previous = size = 0
     for pos, data in m.data:
         for i in range(0, len(data), 8192):
             piece = data[i:i+8192]
             packed = _RUN.sub(lambda match: _PACK[match[0]], piece)
-            if len(packed) >= len(piece):
-                yield f'M.init({pos+i},"{_literal(piece)}")\n'
+            plain = len(packed) >= len(piece)
+            if batch and (plain or len(batch) >= 256 or size >= MAX_SOURCE // 4):
+                yield "M.packed{" + ",".join(batch) + "}\n"
+                batch.clear()
+                previous = size = 0
+            if plain:
+                yield f"M.init({pos+i},{_quoted(piece)})\n"
                 continue
             if not ready:
                 entries = ",".join(f'["{_literal(code[1:])}"]="{_literal(block)}"'
                                    for block, code in _PACK.items())
-                yield (f"do\nlocal runs={{{entries}}}\n"
-                       'function M.packed(a,s) M.init(a,(s:gsub("~(.)",runs))) end\nend\n')
+                yield (f"do\nlocal runs={{{entries}}}\n" + """function M.packed(parts)
+    local a=0
+    for i=1,#parts,2 do
+        a=a+parts[i]
+        M.init(a,(parts[i+1]:gsub("~(.)",runs)))
+    end
+end
+end
+""")
                 ready = True
-            yield f'M.packed({pos+i},"{_literal(packed)}")\n'
+            entry = f"{pos+i-previous},{_quoted(packed)}"
+            batch.append(entry)
+            size += len(entry) + 1
+            previous = pos + i
+    if batch:
+        yield "M.packed{" + ",".join(batch) + "}\n"
 
 
-# Functions with a hand-written form in Natives.lua, by the end of the symbol
+# Functions with a hand-written form in Natives.lua, or in Tape.lua for the
+# long one that most modules have no use for, by the end of the symbol
 # in the module's name section and their signature. A build without names, or a
 # library that changed its mind, simply keeps the compiled form.
 I = b"\x7f"
@@ -105,6 +147,7 @@ NATIVE = {
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
                      (I, I)),
+    "json_tape": (re.compile(r"6mirror9json_tape3lay$"), (I * 6, I)),
 }
 # These hand what they do not expect to the compiled original.
 WRAPPED = {"ignore_value"}
@@ -129,16 +172,41 @@ def _ungroup(match: re.Match[str]) -> str:
     return match[0]
 
 
+def _word_slot(match: re.Match[str]) -> str:
+    # Both the wasm32 address and its immediate offset are whole bytes.
+    # Division by four is exact even if their sum goes past the memory.
+    register, offset = match.groups()
+    words, tail = divmod(int(offset), 4)
+    return match[0] if tail else f"m[{register}/4+{words}]"
+
+
 def _shorten(code: str) -> str:
+    code = _WORD_SLOT.sub(_word_slot, code)
     code = _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+    # A complete arithmetic argument is already delimited. Keep grouping
+    # around calls and varargs, which may yield multiple results.
+    code = _OPERAND.sub(r"\1", code)
     return _ASSIGN.sub(_ungroup, code)
 
 
-def _chunks(m: Module):
+def _links(m: Module):
+    """One compact run of function and signature numbers per contiguous span."""
+    run = []
+    start = 0
+    for slot, index in sorted(m.table.items()):
+        # Bound each constructor independently of the number of table entries.
+        if run and (slot != start + len(run) or len(run) >= 1024):
+            yield f"D.link({start},{{{','.join(run)}}})\n"
+            run.clear()
+        if not run:
+            start = slot
+        run.append(f"{index},{m.type_ids[m.signatures[index]]}")
+    if run:
+        yield f"D.link({start},{{{','.join(run)}}})\n"
+
+
+def _functions(m: Module):
     own = natives(m)
-    yield from _image(m)
-    for i, j in m.table.items():
-        yield f"D.targets[{i}]={j}\nD.signatures[{i}]={m.type_ids[m.signatures[j]]}\n"
     # Rust emits many identical helpers. A body refers to functions by
     # absolute index and receives the seat's memory as its first argument.
     # Share its Lua closure while retaining every index for indirect calls.
@@ -164,10 +232,47 @@ def _chunks(m: Module):
             yield f"F[{i}]=D.X.{own[i]}(F[{i}])\n"
 
 
+_FUNCTION = re.compile(r"\bF\[(\d+)\]")
+
+
+def _chunks(m: Module):
+    yield from _image(m)
+    if len(m.code) <= 10:
+        yield from _functions(m)
+    else:
+        # Give the most frequent direct calls the shortest private slots.
+        # Keep zero out of the hot set (Lua arrays start at one), and leave
+        # the loader's exports and the indirect call table at their Wasm IDs.
+        fixed = set(m.exports.values()) | set(m.table.values())
+        slots = [i for i in range(1, len(m.code)) if i not in fixed]
+        parts = list(_functions(m))
+        uses = Counter(int(i) for part in parts for i in _FUNCTION.findall(part))
+        ranked = sorted(slots, key=uses.get, reverse=True)
+        names = {str(i): f"F[{slot}]" for i, slot in zip(ranked, slots) if i != slot}
+        # Rewrite definitions, aliases, wrappers and calls together, before
+        # template sharing can turn a function number into a parameter.
+        for part in parts:
+            yield _FUNCTION.sub(lambda m: names.get(m[1], m[0]), part)
+    # Finalize aliases and native wrappers before resolving any indirect call.
+    yield from _links(m)
+
+
+def _compact(code: str) -> str:
+    """Compact generated code after choosing which functions share a body."""
+    if '"' in code or "'" in code or "[[" in code or "--" in code:
+        return code
+    # These delimiters already separate tokens. Keep whitespace between names
+    # and numerals (e.g. 0 then) and the final newline of each fragment so
+    # that search_helpers can still recognize standalone native bindings.
+    code = code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+    return code[:-1].replace(")\n", ")").replace("]\n", "]") + code[-1:]
+
+
 def _pages(m: Module):
     footer = "D.pages=D.pages+1\n"
     current, size = [BIND], len(BIND) + len(footer)
     for chunk in share_bodies(_chunks(m), MAX_SOURCE - size):
+        chunk = _compact(chunk)
         if len(chunk) + len(BIND) + len(footer) > MAX_SOURCE:
             raise ValueError(f"single fragment exceeds Lua page size: {chunk[:64]!r}")
         if size + len(chunk) > MAX_SOURCE:
@@ -183,6 +288,11 @@ def render(binary: bytes) -> dict[str, str]:
     """Compile only the local build's validated wasm, never a subscriber-supplied module."""
     subprocess.run(["node", "-e", 'new WebAssembly.Module(require("fs").readFileSync(0))'],
                    input=binary, check=True)
+    return _render_validated(binary)
+
+
+def _render_validated(binary: bytes) -> dict[str, str]:
+    """Translate bytes already accepted by WebAssembly.Module in this build or reference test."""
     m = Module.read(binary)
     abi = {"input": (b"\x7f", b"\x7f"), "decide": (b"\x7f", b"\x7f"), "output_len": (b"", b"\x7f")}
     for name, sig in abi.items():
@@ -208,7 +318,14 @@ end
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
-CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,targets=targets,signatures=signatures,pages=0}}
+{(HERE / "Tape.lua").read_text(encoding="utf-8") if "json_tape" in natives(m).values() else ""}
+CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
+function CivvisPlannerImage.link(slot,entries)
+    for k=1,#entries,2 do
+        targets[slot],signatures[slot]=F[entries[k]],entries[k+1]
+        slot=slot+1
+    end
+end
 {includes}
 local loaded=CivvisPlannerImage.pages
 CivvisPlannerImage=nil

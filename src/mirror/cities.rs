@@ -565,15 +565,57 @@ pub(super) fn apply_observed_city_infrastructure(
     }
 }
 
-/// A city at work on its own City Center is repairing it: no city builds a
-/// second one.
-pub(super) fn center_work_is_a_repair(item: crate::game::Item) -> crate::game::Item {
+/// A city at work on its own City Center, a completed pillaged district, or a
+/// pillaged building is repairing it, not building a second one.
+///
+/// Firaxis exports in-progress repairs under their underlying `DISTRICT_*` or
+/// `BUILDING_*` type name. Leaving them as `Item::District` / `Item::Building`
+/// made `pillaged-districts-repair-first` re-order the active repair every
+/// sub-frame and let Great Person activation resume displace a pillaged
+/// building repair (Series 3 Game 5 `Hariharalaya` t128-129 7x ping-pong).
+pub(super) fn pillaged_work_is_a_repair(
+    rules: &crate::rules::Rules,
+    city: &StateCity,
+    item: crate::game::Item,
+) -> crate::game::Item {
     match item {
         crate::game::Item::District { district, pos }
-            if district == crate::name!("city_center") =>
+            if district == crate::name!("city_center")
+                || city.districts.iter().any(|d| {
+                    d.complete && d.pillaged && crate::hex::offset_to_axial(d.x, d.y) == pos
+                }) =>
         {
             crate::game::Item::Repair {
                 repair: crate::name!("district"),
+                pos,
+            }
+        }
+        crate::game::Item::Building { building }
+            if city.pillaged_buildings.as_deref().is_some_and(|list| {
+                list.iter().any(|civ6| {
+                    civvis_node_name(&rules.buildings, civ6, "BUILDING_")
+                        .is_some_and(|name| name == building.as_str())
+                })
+            }) =>
+        {
+            let city_center = crate::hex::offset_to_axial(city.x, city.y);
+            let pos = match rules.buildings.get(building).and_then(|spec| spec.district) {
+                Some(family) if family != "city_center" => city
+                    .districts
+                    .iter()
+                    .find(|d| {
+                        civvis_node_name(&rules.districts, &d.kind, "DISTRICT_").is_some_and(
+                            |name| {
+                                rules.district_family_of(crate::name::Name::new(&name)) == family
+                            },
+                        )
+                    })
+                    .map(|d| crate::hex::offset_to_axial(d.x, d.y))
+                    .unwrap_or(city_center),
+                _ => city_center,
+            };
+            crate::game::Item::Repair {
+                repair: building,
                 pos,
             }
         }
@@ -768,10 +810,26 @@ pub(super) fn apply_observed_city_economy(
             })
             .collect();
         by_id.sort_by_key_shared(|(cid, _)| cid.unwrap_or(u32::MAX));
+        let products = game.game_mode("monopolies");
         for (cid, city) in by_id {
+            if products {
+                if let Some(id) = cid.filter(|id| !game.cities[id].products.is_empty()) {
+                    game.cities.get_mut(&id).unwrap().products.clear();
+                }
+            }
             for work in city.great_works.as_deref().unwrap_or_default() {
                 if !seen.insert(work.kind.clone()) {
                     continue;
+                }
+                if products && work.object == "GREATWORKOBJECT_PRODUCT" {
+                    if let (Some(id), Some(resource)) = (cid, product_resource(&game.rules, work)) {
+                        game.cities
+                            .get_mut(&id)
+                            .unwrap()
+                            .products
+                            .push(resource.to_string());
+                        continue;
+                    }
                 }
                 match great_work_kind(&work.object) {
                     Some(kind) => {
@@ -831,6 +889,9 @@ pub(super) fn apply_observed_city_economy(
     // foundation and wonder plots (specialists, imported separately) and for
     // any plot the mirror lacks. An export older than the field leaves the map
     // empty and everything below exactly as it was.
+    let mut told = Vec::new();
+    // All of them are priced on the board as it stands.
+    let kept = game.query_memo();
     for observed in &state.cities {
         let pos = crate::hex::offset_to_axial(observed.x, observed.y);
         let Some(_cid) = game.city_at(pos) else {
@@ -863,9 +924,7 @@ pub(super) fn apply_observed_city_economy(
             // / 1 Production floor, and the host's own centre figure already
             // sits at or above that floor, so raw + correction = host survives
             // the floor unchanged.
-            let model = game.modeled_tile_yields(pos);
-            Arc::make_mut(&mut game.observed_tile_yield_adjustments)
-                .insert(pos, delta(host, model));
+            told.push((pos, delta(host, game.modeled_tile_yields(pos))));
         }
         for plot in observed.worked.iter().flatten() {
             let Some(host) = plot.yields.filter(finite) else {
@@ -885,11 +944,11 @@ pub(super) fn apply_observed_city_economy(
             {
                 continue;
             }
-            let model = game.modeled_tile_yields(plot_pos);
-            Arc::make_mut(&mut game.observed_tile_yield_adjustments)
-                .insert(plot_pos, delta(host, model));
+            told.push((plot_pos, delta(host, game.modeled_tile_yields(plot_pos))));
         }
     }
+    drop(kept);
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).extend(told);
 
     // ...and the same correction for every OTHER plot the sweep read, which is
     // the set a Builder, a Settler and the citizen governor are choosing

@@ -613,3 +613,57 @@ fn multi_front_siege_redirect_rescues_secondary_bleeding_city() {
         "secondary bleeding city also switches to defense during multi-front siege"
     );
 }
+
+#[test]
+fn live_emergency_defense_fallback_skips_siege_engines_and_preserves_sim_parity() {
+    let mut game = Game::new_full(2, 24, 16, 44_339, 250, 0, false);
+    let cid = found_test_city(&mut game, 0);
+    let catapult = Action::Buy {
+        city: cid,
+        unit: crate::name!("catapult"),
+        formation: 0,
+        currency: "gold".to_string(),
+    };
+    let archer = Action::Buy {
+        city: cid,
+        unit: crate::name!("archer"),
+        formation: 0,
+        currency: "gold".to_string(),
+    };
+    let purchases = vec![catapult.clone(), archer.clone()];
+
+    // Simulated boards (`host_observed.is_empty()`) remain bit-identical.
+    let sim = AdvancedAi::best_affordable_emergency_land_buy(&game, &purchases, cid, "gold", 20.0);
+    assert_eq!(
+        sim.map(|(_, item)| item),
+        Some(Item::Unit {
+            unit: crate::name!("catapult"),
+        }),
+        "empty host_observed preserves pre-fix simulated behavior"
+    );
+
+    // On live boards (`!host_observed.is_empty()`), siege engines (-17 CS vs
+    // land units, cannot move and fire) are excluded so emergency Gold/Faith
+    // buys a real ranged/melee defender instead.
+    let cpos = game.cities[&cid].pos;
+    game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([cpos]));
+    let live = AdvancedAi::best_affordable_emergency_land_buy(&game, &purchases, cid, "gold", 20.0);
+    assert_eq!(
+        live.map(|(_, item)| item),
+        Some(Item::Unit {
+            unit: crate::name!("archer"),
+        }),
+        "live emergency fallback picks Archer over Catapult"
+    );
+    assert!(
+        AdvancedAi::best_affordable_emergency_land_buy(&game, &[catapult], cid, "gold", 20.0)
+            .is_none(),
+        "live emergency fallback refuses a siege-only offer"
+    );
+
+    // Frozen rivals and legacy AI never enter the fallback path (`!plays_planning_rules()`).
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.plays_planning_rules());
+    assert!(!AdvancedAi::legacy().plays_planning_rules());
+}

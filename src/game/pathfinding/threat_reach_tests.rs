@@ -534,3 +534,56 @@ fn a_second_ask_walks_back_on_the_parents_the_first_kept() {
     );
     assert!(kept > 0, "some unit walked back and kept its parents");
 }
+
+/// A unit with all its movement may take one step, whatever it costs. A Great General two
+/// tiles off gives it one Movement more than it has left, so it may no longer: also when he
+/// comes up behind a mountain, where the flood tries nothing. In 2 of 260 whole games a
+/// kept answer still offered the step (2026-12-27).
+#[test]
+fn a_kept_reachable_answer_ends_when_a_general_comes_up_behind_a_mountain() {
+    let (mut game, center, far) = plains_game(91_370);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    let around = game.nbrs(center);
+    let way_out = around[0];
+    for &pos in &around {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        if pos == way_out {
+            tile.hills = true;
+            tile.feature = Some(crate::name!("forest"));
+        } else {
+            tile.terrain = crate::name!("mountain");
+        }
+    }
+    let behind = *(game.wdisk(center, 2).iter())
+        .find(|&&pos| game.wdist(pos, center) == 2 && game.wdist(pos, way_out) == 3)
+        .expect("a tile behind a mountain");
+    let swordsman = game.spawn_test_unit("swordsman", 0, center);
+    let general = game.spawn_test_unit("great_general", 0, far);
+    Arc::make_mut(&mut game.great_commanders).push(GreatCommander {
+        owner: 0,
+        pos: far,
+        leads: Leads::Land(1),
+        unit: Some(general),
+        person: None,
+    });
+    let moves = game.unit_max_moves(swordsman);
+    game.units.get_mut(&swordsman).unwrap().moves_left = moves;
+    game.board_written();
+
+    assert_eq!(game.reachable(swordsman), [way_out], "the one step it has");
+    let threat = game.threat_reach(swordsman);
+    for (at, reachable) in [(behind, vec![]), (far, vec![way_out])] {
+        game.relocate(general, at);
+        assert_eq!(
+            game.reachable(swordsman),
+            reachable,
+            "the General at {at:?}"
+        );
+        // A copy has nothing kept.
+        let fresh = game.clone();
+        assert_eq!(game.threat_reach(swordsman), fresh.threat_reach(swordsman));
+    }
+    assert_eq!(game.threat_reach(swordsman), threat);
+}

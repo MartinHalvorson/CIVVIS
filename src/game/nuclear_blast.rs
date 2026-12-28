@@ -197,6 +197,7 @@ impl Game {
             city.hp = 0;
             city.center_pillaged = true;
             city.last_attacked = turn;
+            self.scatter_aircraft_from(position);
         }
     }
 

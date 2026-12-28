@@ -210,3 +210,48 @@ fn a_save_keeps_who_he_is_and_a_rival_out_of_sight_sees_no_general() {
     assert_eq!(game.player_decision_view(0).great_commanders.len(), 1);
     assert!(game.player_decision_view(1).great_commanders.is_empty());
 }
+
+/// An Admiral who needs a tile without a soldier is only kept from it by a ship.
+#[test]
+fn only_a_ship_keeps_an_admiral_from_retiring() {
+    let (mut game, city, _) = recruited("themistocles");
+    let home = game.cities[&city].pos;
+    let sea = meadow(&mut game, home, 4);
+    game.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+    game.board_written();
+    let admiral = game.rules.great_people["themistocles"].clone();
+    assert!(game.retires_at(0, &admiral, sea));
+    let warrior = game.spawn_test_unit("warrior", 0, sea);
+    assert!(game.retires_at(0, &admiral, sea));
+    game.remove_unit(warrior);
+    game.spawn_test_unit("galley", 0, sea);
+    assert!(!game.retires_at(0, &admiral, sea));
+}
+
+/// With every tile about their port taken, a new Admiral starts on the nearest free water.
+#[test]
+fn a_new_admiral_joins_no_other_civilian() {
+    let game = Game::new_full(1, 32, 20, 95_019, 250, 0, false);
+    let (mut game, city) = offer_in(game, "themistocles", &[]);
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let home = game.cities[&city].pos;
+    for near in game.wdisk(home, 4) {
+        let tile = game.map.tiles.get_mut(&near).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    game.map.tiles.get_mut(&home).unwrap().terrain = crate::name!("grassland");
+    game.board_written();
+    for near in game.wdisk(home, 1) {
+        game.spawn_test_unit("builder", 0, near);
+    }
+    recruit(&mut game, "themistocles");
+    let admiral = commander(&game, "themistocles").unwrap();
+    let at = game.units[&admiral].pos;
+    assert_eq!(game.unit_ids_at(at), [admiral]);
+    assert_eq!(game.wdist(home, at), 2);
+}

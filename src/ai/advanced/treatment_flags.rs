@@ -462,6 +462,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
+        /// is the second Plaza building on every lane while the Diplomatic
+        /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
+        every_plaza_seats_the_ministry => enable_every_plaza_seats_the_ministry, disable_every_plaza_seats_the_ministry;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.
@@ -799,11 +803,21 @@ impl AdvancedAi {
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
         queue_production_cards => enable_queue_production_cards, disable_queue_production_cards;
+        /// Opt-in gene `racer-names-the-likely-winner`: a racing seat that
+        /// cannot win World Leader casts its free vote for the likely winner;
+        /// see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and
+        /// `advanced/diplomacy/live_world_leader.rs`.
+        racer_names_the_likely_winner => enable_racer_names_the_likely_winner, disable_racer_names_the_likely_winner;
         /// Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the
         /// Congress points spends its Favor on every resolution and repeats
         /// the vote that won one before; see `CivvisRacerIdleVotes` in
         /// `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`.
         racer_spends_its_idle_favor => enable_racer_spends_its_idle_favor, disable_racer_spends_its_idle_favor;
+        /// Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic
+        /// Victory a racing seat votes against itself only from 19 points;
+        /// see `CivvisRacerBraces` in `CivvisControlAgent.lua` and
+        /// `advanced/diplomacy/live_world_leader.rs`.
+        racer_wastes_no_late_ballot => enable_racer_wastes_no_late_ballot, disable_racer_wastes_no_late_ballot;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;
@@ -945,6 +959,10 @@ impl AdvancedAi {
         /// A Spy waiting in a space racer's city steals from it at good odds.
         /// See `advanced/racer_spies_steal.rs`.
         racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
+        /// Opt-in gene `research-parks-at-boost-line`: park an in-progress
+        /// Technology or Civic at its boost line when its boost is visibly
+        /// imminent; see `advanced/research_parks_at_boost_line.rs`.
+        research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
@@ -1231,6 +1249,9 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
+        /// already within two tiles of an unwalled campaign objective.
+        vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
     }
 
     toggles! {

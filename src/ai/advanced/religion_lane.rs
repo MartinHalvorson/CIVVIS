@@ -193,6 +193,9 @@ impl AdvancedAi {
     /// Kongo is exempt: Taxis pays it for everyone else's religion, so its
     /// faith economy does not depend on founding one.
     pub(super) fn religion_race_closed_for(&self, g: &Game, pid: usize) -> bool {
+        if self.leaves_the_prophets(g, pid) {
+            return true;
+        }
         self.religion_race_is_closed
             && g.religions_founded() >= g.max_religions()
             && g.players[pid].religion.is_none()
@@ -203,7 +206,7 @@ impl AdvancedAi {
 
     pub(super) fn prophet_race_open_for(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        if player.religion.is_some() {
+        if player.religion.is_some() || self.leaves_the_prophets(g, pid) {
             return false;
         }
         if player.prophet_pending {
@@ -447,6 +450,13 @@ impl AdvancedAi {
     /// buys Missionaries of an adopted non-threat majority faith, which the
     /// engine now assigns from the purchase city (stock rule).
     pub(super) fn religious_defense(&mut self, g: &mut Game, pid: usize, threat: &str) {
+        // See `culture_bank_holds_counterweight` (`advanced/culture_band_bank.rs`).
+        // Check before the founder branch too, or a Culture seat that founded a
+        // religion drains its Rock Band Faith on Missionaries and Inquisitors
+        // even when `threat` is short of match point.
+        if self.culture_bank_holds_counterweight(g, pid, threat) {
+            return;
+        }
         // See `counterweight_faithless` (`counterweight-defends-the-diplomat`):
         // a Diplomatic founder whose faith holds none of our cities defends
         // with the counterweight.
@@ -460,10 +470,6 @@ impl AdvancedAi {
         // See `counterweight_cap` (`counterweight-spends-the-bank`).
         let cap = self.counterweight_cap(g, pid, threat, shipped);
         if defenders >= cap {
-            return;
-        }
-        // See `culture_bank_holds_counterweight` (`advanced/culture_band_bank.rs`).
-        if self.culture_bank_holds_counterweight(g, pid, threat) {
             return;
         }
         for cid in g.player_city_ids(pid) {

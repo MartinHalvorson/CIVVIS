@@ -57,6 +57,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           # For a PR we compare GitHub's merge with its first parent.
           # A manual run can have either parent order and needs ancestry.

@@ -182,6 +182,19 @@
 //! scale the odds from there. `python3 tools/rhai_war_fit.py` reads the ledger
 //! again, prints these tables and puts the fit beside the constants here.
 //!
+//! **A duel has its own clock (2026-12-27).** The fit above is of six-player
+//! games, whose quiet years, turns 76 to 150, a duel does not have. In 64 live
+//! duels against RHAI v5 (4,487 turns met and free to declare, 112 wars) those
+//! turns read +0.18, standard error 0.23, where six players read -0.80. And the
+//! duels rolled a fifth of that fit, so their wars came from the chair's own
+//! AI, which opens most of them by turn 110 and few after: on 48 maps a King
+//! chair opened none in turns 110-139, where live v5 opened 30 per 1,000 turns
+//! of peace. So with two civilizations the chair rolls [`rhai_duel_logit`],
+//! fitted on the 64 duels, and only that roll opens a war on the seat: its AI's
+//! own declarations are held ([`hold_own_wars`]). `--rival-war-pace 120`, which
+//! every duel command passes, plays the fit as it stands
+//! ([`RHAI_DUEL_FITTED_PCT`]).
+//!
 //! **And it fights the other chairs (2026-12-24).** Live, a rival our seat had
 //! met was at war with another major on 21% of its turns in turns 46-59, on 50%
 //! in 80-99 and on 69% in 120-150, and 1 of 89 was eliminated by turn 150. The
@@ -196,6 +209,7 @@
 //! two such wars in three end with the city taken.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
 use crate::game::{Action, DiplomaticDeal, Game, Item};
@@ -351,6 +365,16 @@ const RHAI_MIDDLE_TURNS: (u32, u32) = (76, 150);
 /// every profile and saved command line passes.
 pub const RHAI_FITTED_PCT: f64 = 560.0;
 
+/// [`rhai_duel_logit`] once the seat has seen a city of the rival's. On a duel
+/// map every such city that came with a war stood within [`RHAI_NEAR_TILES`].
+const RHAI_DUEL_SEEN: f64 = -3.99;
+/// [`rhai_duel_logit`] before that.
+const RHAI_DUEL_UNSEEN: f64 = -5.63;
+/// [`RHAI_SOLDIERS`] in a duel (standard error 0.41).
+const RHAI_DUEL_SOLDIERS: f64 = 1.23;
+/// [`RHAI_FITTED_PCT`] in a duel: what its commands have passed since 12-22.
+pub const RHAI_DUEL_FITTED_PCT: f64 = 120.0;
+
 /// Live, per band of [`BOND_BANDS`]: the chance that two RHAI rivals at peace
 /// went to war with each other on the next turn (0/69, 10/742, 52/2870,
 /// 92/5177, 110/4532 and 43/1508 pair-turns, 43 six-player Deity games).
@@ -424,8 +448,17 @@ pub struct PacedSeat {
     /// when, and those of them this one declared on.
     rival_wars: BTreeMap<usize, u32>,
     rivals_attacked: BTreeSet<usize>,
+    /// [`Pace::live_army`]: the chairs this one has offered peace this turn.
+    rivals_asked: BTreeSet<usize>,
+    /// [`Pace::opening`]: the measured seats whose own declaration this chair
+    /// is answering, for as long as that war runs. See
+    /// [`PacedSeat::answer_the_seats_wars`].
+    answered: BTreeSet<usize>,
     /// [`Pace::live_army`]: the city-state this chair went to war to take.
     prey: Option<usize>,
+    /// [`Pace::live_army`]: what this chair is short of the live army for the
+    /// soldiers the measured seats killed. See [`rival_army::Losses`].
+    pub losses: rival_army::Losses,
     /// Friendships, alliances and pacts the knob turned down or withdrew.
     pub refused: u32,
     /// Wall builds `--rival-walls` turned into a soldier.
@@ -458,7 +491,10 @@ impl PacedSeat {
             at_war_since: BTreeMap::new(),
             rival_wars: BTreeMap::new(),
             rivals_attacked: BTreeSet::new(),
+            rivals_asked: BTreeSet::new(),
+            answered: BTreeSet::new(),
             prey: None,
+            losses: rival_army::Losses::default(),
             refused: 0,
             vetoed_walls: 0,
             footing: None,
@@ -624,17 +660,21 @@ impl PacedSeat {
 
     /// The wars between RHAI's chairs, at the live rate (see the module): peace
     /// from [`RHAI_PAIR_WAR_MIN_TURNS`] on, war by [`RHAI_PAIR_WAR`], and no
-    /// bond or peace of their own making.
+    /// bond or peace of their own making. The later chair signs what the earlier
+    /// one offers on the same turn.
     fn fight_the_rivals(&mut self, g: &mut Game, pid: usize, pace: &Pace) {
-        let offers: Vec<u32> = g
+        let offers: Vec<(u32, bool)> = g
             .pending_deals
             .iter()
             .filter(|deal| deal.to == pid && pace.between_chairs(deal))
-            .map(|deal| deal.id)
+            .map(|deal| (deal.id, deal.peace))
             .collect();
-        for deal in offers {
-            let _ = g.apply(pid, &Action::RejectDeal { deal });
+        for (deal, peace) in offers {
+            if !peace || g.apply(pid, &Action::AcceptDeal { deal }).is_err() {
+                let _ = g.apply(pid, &Action::RejectDeal { deal });
+            }
         }
+        self.rivals_asked.clear();
         for other in 0..g.players.len() {
             let player = &g.players[other];
             if other == pid
@@ -653,7 +693,8 @@ impl PacedSeat {
                     && g.turn >= since + RHAI_PAIR_WAR_MIN_TURNS
                     && keyed_roll(pace.seed, g.turn, pid, other, PAIR_PEACE_SALT) < RHAI_PAIR_PEACE
                 {
-                    let _ = g.apply(pid, &Action::MakePeace { player: other });
+                    let _ = g.apply(pid, &Action::offer_peace(other));
+                    self.rivals_asked.insert(other);
                 }
                 continue;
             }
@@ -719,6 +760,28 @@ impl PacedSeat {
         }
     }
 
+    /// A war a measured seat opened on this chair puts the chair on the same
+    /// footing as one the chair opened. Until 2026-12-26 only the chair's own
+    /// declarations did, so a seat that raided a calibrated rival was answered
+    /// from the rival's drawn lane, and a rule that opens a war screened better
+    /// than it would play. The game's war record says who declared.
+    fn answer_the_seats_wars(&mut self, g: &Game, pid: usize, pace: &Pace) {
+        self.answered.retain(|&seat| g.is_at_war(pid, seat));
+        for &seat in &pace.targets {
+            if self.answered.contains(&seat) || !g.is_at_war(pid, seat) {
+                continue;
+            }
+            let opened_by_the_seat = g
+                .wars
+                .values()
+                .any(|war| war.aggressor == seat && war.defender == pid);
+            if opened_by_the_seat {
+                self.answered.insert(seat);
+                self.take_war_footing(g.turn);
+            }
+        }
+    }
+
     /// Drop the drawn lane for the war just declared. See the module.
     fn take_war_footing(&mut self, turn: u32) {
         if self.footing.is_none() {
@@ -779,14 +842,23 @@ impl Ai for PacedSeat {
             }
             if pace.live_army {
                 // Ahead of the army: it leaves a city alone that trains a unit.
+                // Six at Deity and every duel from Prince up have a live curve.
+                rival_cities::keep(g, pid);
+                if let Some(cap) = rival_cities::filmed_cap(g, pid) {
+                    self.ai.set_rival_city_cap(cap);
+                }
                 if rival_cities::follows(g) {
-                    rival_cities::keep(g, pid);
                     rival_eras::keep(g, pid, pace.seed, &pace.targets);
                     // Ahead of the army: it trains what the chair can build.
                     rival_arms::keep(g, pid, pace.seed);
                 }
-                rival_army::keep(g, pid, pace.seed);
+                rival_army::keep(g, pid, pace.seed, &mut self.losses, &pace.targets);
                 rival_wonders::keep(g, pid, &pace.targets);
+            }
+            // A measured seat's own declaration is answered on the same
+            // footing. See `answer_the_seats_wars`.
+            if pace.opening {
+                self.answer_the_seats_wars(g, pid, &pace);
             }
             // The war footing ends on its clock or at peace with every seat
             // the knob declared on; the drawn lane returns.
@@ -795,6 +867,7 @@ impl Ai for PacedSeat {
                     .declared
                     .iter()
                     .any(|&(_, _, target)| g.is_at_war(pid, target))
+                    || self.answered.iter().any(|&seat| g.is_at_war(pid, seat))
                     || self.hunts(g, pid)
                     || self
                         .rivals_attacked
@@ -843,6 +916,9 @@ impl Ai for PacedSeat {
                     }
                 }
             }
+            if pace.live_army && pace.pct > 0 && rival_army::is_a_duel(g) {
+                hold_own_wars(g, pid, &pace.targets);
+            }
         }
         Ai::take_turn(&mut self.ai, g, pid);
         // The chair's turn has ended here (`AdvancedAi::take_turn` sends
@@ -861,8 +937,11 @@ impl Ai for PacedSeat {
             });
             self.refused += (before - g.pending_deals.len()) as u32;
             if pace.live_army && pace.pct > 0 {
-                g.pending_deals
-                    .retain(|deal| !(deal.from == pid && pace.between_chairs(deal)));
+                let asked = &self.rivals_asked;
+                g.pending_deals.retain(|deal| {
+                    !(deal.from == pid && pace.between_chairs(deal))
+                        || (deal.peace && asked.contains(&deal.to))
+                });
             }
             // The rate is of the seat's own offers: the chair sues for none.
             if pace.peace_rate.is_some() {
@@ -1065,8 +1144,16 @@ pub fn rhai_turn_chance(
     }
     let (_, soldiers, _) = reach(g, rival, target, true)?;
     let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
-    let logit = rhai_logit(nearest_seen_city(g, rival, target), soldiers, also, g.turn)
-        + crate::math::ln(f64::from(pct) / RHAI_FITTED_PCT);
+    let nearest = nearest_seen_city(g, rival, target);
+    let (logit, fitted) = if rival_army::is_a_duel(g) {
+        (
+            rhai_duel_logit(nearest.is_some(), soldiers),
+            RHAI_DUEL_FITTED_PCT,
+        )
+    } else {
+        (rhai_logit(nearest, soldiers, also, g.turn), RHAI_FITTED_PCT)
+    };
+    let logit = logit + crate::math::ln(f64::from(pct) / fitted);
     Some(1.0 / (1.0 + crate::math::exp(-logit)))
 }
 
@@ -1090,6 +1177,27 @@ pub fn rhai_logit(nearest_seen: Option<i32>, soldiers: f64, also: bool, turn: u3
         logit += RHAI_MIDDLE;
     }
     logit
+}
+
+/// [`rhai_logit`] in a game of two civilizations: `seen` says whether the seat
+/// has seen a city of the rival's. No turn is quieter than another. See the
+/// module.
+pub fn rhai_duel_logit(seen: bool, soldiers: f64) -> f64 {
+    let base = if seen {
+        RHAI_DUEL_SEEN
+    } else {
+        RHAI_DUEL_UNSEEN
+    };
+    base + RHAI_DUEL_SOLDIERS * soldiers.min(SOLDIER_CAP as f64) / SOLDIER_CAP as f64
+}
+
+/// In a duel the clock alone opens the chair's wars on the measured seats: for
+/// this turn the chair `pid`'s own AI may not declare one.
+fn hold_own_wars(g: &mut Game, pid: usize, targets: &[usize]) {
+    let turn = g.turn;
+    let blocks = Arc::make_mut(&mut Arc::make_mut(&mut g.host).host_war_blocks);
+    blocks.retain(|&(by, _, on)| by != pid || on == turn);
+    blocks.extend(targets.iter().map(|&target| (pid, target, turn)));
 }
 
 /// Tiles from the nearest city of `rival`'s that `target` has seen (its tile
@@ -1379,6 +1487,36 @@ mod tests {
             PacedSeat::new(AdvancedAi::new(), Some(pace.clone())),
             pace,
         )
+    }
+
+    /// A war the measured seat opened puts the chair on its war footing, at
+    /// Deity; one the chair opened is left to the roll that declared it, and
+    /// a rung below Deity keeps the lane.
+    #[test]
+    fn a_war_the_seat_opened_is_answered_on_the_war_footing() {
+        let (mut g, mut chair, pace) = bonded(40, true, 7);
+        chair.answer_the_seats_wars(&g, 1, &pace);
+        assert!(chair.footing.is_none(), "no war, no footing");
+        g.current = 0;
+        g.apply(0, &Action::DeclareWar { player: 1 })
+            .expect("the seat may declare");
+        g.current = 1;
+        chair.answer_the_seats_wars(&g, 1, &pace);
+        assert!(chair.answered.contains(&0));
+        assert_eq!(
+            chair.footing.map(|(_, until)| until),
+            Some(40 + WAR_FOOTING_TURNS)
+        );
+
+        let (mut g, mut chair, pace) = bonded(40, true, 7);
+        g.apply(1, &Action::DeclareWar { player: 0 })
+            .expect("the chair may declare");
+        chair.answer_the_seats_wars(&g, 1, &pace);
+        assert!(
+            chair.answered.is_empty(),
+            "the chair's own war is not an answer"
+        );
+        assert!(chair.footing.is_none());
     }
 
     fn friendship_from(g: &mut Game, from: usize, to: usize) {
@@ -1681,7 +1819,7 @@ mod tests {
 
     #[test]
     fn an_rhai_chair_reads_only_the_cities_our_seat_has_seen() {
-        let mut g = Game::new_full(2, 40, 30, 44_800_004, 250, 0, false);
+        let mut g = Game::new_full(3, 40, 30, 44_800_004, 250, 0, false);
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
         for pid in [0, 1] {
@@ -1745,10 +1883,57 @@ mod tests {
     }
 
     #[test]
+    fn a_duel_chair_opens_wars_on_its_own_clock_alone() {
+        let chance = |logit: f64| 1.0 / (1.0 + crate::math::exp(-logit));
+        // Live v5 opened 14 to 30 wars per 1,000 turns of peace in a duel.
+        assert!((0.0180..0.0184).contains(&chance(rhai_duel_logit(true, 0.0))));
+        assert!((0.058..0.062).contains(&chance(rhai_duel_logit(true, 4.0))));
+        assert!((0.0035..0.0037).contains(&chance(rhai_duel_logit(false, 0.0))));
+
+        let mut g = Game::new_full(2, 40, 30, 44_800_005, 250, 0, false);
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: a settler");
+        g.current = 0;
+        g.apply(0, &Action::FoundCity { unit: settler })
+            .expect("fixture: a city");
+        let seen = nearest_seen_city(&g, 1, 0).is_some();
+        let (_, soldiers, _) = reach(&g, 1, 0, true).expect("met and at peace");
+        let fit = chance(rhai_duel_logit(seen, soldiers as f64 / RHAI_SOLDIERS_SEEN));
+        for turn in [40, 100, 200] {
+            g.turn = turn;
+            let rolled = rhai_turn_chance(&g, 1, 0, 120, false).expect("met and at peace");
+            assert!(
+                (rolled - fit).abs() < 1e-12,
+                "turn {turn}: {rolled} v {fit}"
+            );
+        }
+
+        // The roll comes first; after it the chair's own AI may open none, on
+        // this turn only, and the seat may still declare on the chair.
+        g.turn = 100;
+        let declares = |g: &Game, by: usize, on: usize| {
+            let mut board = g.clone();
+            board.current = by;
+            board.apply(by, &Action::DeclareWar { player: on }).is_ok()
+        };
+        assert!(declares(&g, 1, 0));
+        hold_own_wars(&mut g, 1, &[0]);
+        assert!(!declares(&g, 1, 0));
+        assert!(declares(&g, 0, 1));
+        g.turn += 1;
+        assert!(declares(&g, 1, 0));
+    }
+
+    #[test]
     fn an_rhai_chair_counts_three_of_its_soldiers_as_one() {
         // The chairs keep three soldiers in our sight near our cities for
         // each one a live rival keeps, so three of theirs are the fit's one.
-        let mut g = Game::new_full(2, 40, 30, 44_800_005, 250, 0, false);
+        let mut g = Game::new_full(3, 40, 30, 44_800_005, 250, 0, false);
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
         for pid in [0, 1] {
@@ -1830,11 +2015,18 @@ mod tests {
         assert!(g.pending_deals.is_empty(), "chairs strike no bond");
         assert!(!g.is_at_war(1, 2), "no war in the first 30 turns");
 
+        let (_, mut other, _) = bonded(30, true, 3);
         let mut war = Vec::new();
         for turn in 31..=250 {
             g.turn = turn;
             seat.fight_the_rivals(&mut g, 1, &pace);
             assert!(!g.is_at_war(1, 0), "the measured seat is not its business");
+            if g.peace_offer_waits(1, 2) {
+                assert!(g.is_at_war(1, 2), "an offer ends nothing by itself");
+                g.current = 2;
+                other.fight_the_rivals(&mut g, 2, &pace);
+                g.current = 1;
+            }
             if g.is_at_war(1, 2) {
                 war.push(turn);
                 assert!(seat.footing.is_some(), "it attacks where it declares");

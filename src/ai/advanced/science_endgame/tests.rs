@@ -1,9 +1,23 @@
 use super::*;
+use crate::game::GameOptions;
+use crate::rules::space_race::SPACE_RACE;
+use crate::setup::BaseRuleset;
 use crate::{rules::Yields, Pos};
 use std::sync::Arc;
 
 fn board() -> (Game, u32, u32) {
-    let mut g = Game::new(2, 24, 16, 71, 0, 0);
+    let (mut g, first, second) = board_of(BaseRuleset::Civ6);
+    let launched = &mut g.players[0].science_projects;
+    launched.extend(SPACE_RACE.into_iter().map(str::to_owned));
+    (g, first, second)
+}
+
+/// Two cities of ours with a Spaceport each, and nothing launched yet.
+fn board_of(base_ruleset: BaseRuleset) -> (Game, u32, u32) {
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset,
+        ..GameOptions::new(2, 24, 16, 71, 0, 0)
+    });
     g.victory_conditions = crate::game::VictoryConditions::parse("science").unwrap();
     let mut cities = Vec::new();
     for pid in 0..2 {
@@ -22,9 +36,6 @@ fn board() -> (Game, u32, u32) {
     g.players[0].civics = g.rules.civics.keys().copied().collect();
     // Two Lagrange stations at 30 Aluminum each.
     aluminum(&mut g, 60.0);
-    g.players[0]
-        .science_projects
-        .extend(LAUNCHES.into_iter().map(str::to_owned));
     for &city in &cities {
         g.cities.get_mut(&city).unwrap().pop = 12;
         pad(&mut g, city);
@@ -118,6 +129,60 @@ fn all_pads_start_lasers_in_one_pass_and_keep_invested_terrestrial_work() {
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LASERS[0])));
     assert_eq!(g.cities[&b].queue.first(), Some(&terrestrial));
     assert_eq!(g.cities[&b].production, 100.0);
+}
+
+/// The colony of the older rule sets goes up in three parts that do not wait
+/// for each other: every pad works on one of its own.
+#[test]
+fn the_parts_of_a_colony_go_up_side_by_side() {
+    for base in [BaseRuleset::RiseAndFall, BaseRuleset::Standard] {
+        let (mut g, first, second) = board_of(base);
+        // The first city is much the faster one: it has the first choice.
+        production(&mut g, first, 150.0);
+        let ai = AdvancedAi::new();
+        let head = |g: &Game, city: u32| match g.cities[&city].queue.first() {
+            Some(Item::Project { project }) => project.as_str().to_string(),
+            other => format!("{other:?}"),
+        };
+        let launched = |g: &mut Game, names: &[&str]| {
+            let done = names.iter().map(|name| name.to_string());
+            g.players[0].science_projects.extend(done);
+        };
+        // The satellite and the Moon come one after the other, on one pad.
+        assert_eq!(AdvancedAi::open_launches(&g, 0), ["launch_earth_satellite"]);
+        launched(&mut g, &["launch_earth_satellite"]);
+        assert_eq!(AdvancedAi::open_launches(&g, 0), ["launch_moon_landing"]);
+        launched(&mut g, &["launch_moon_landing"]);
+        // The parts we have the technology for are open together.
+        let parts = MARS_PARTS;
+        assert_eq!(AdvancedAi::open_launches(&g, 0), parts);
+        g.players[0].techs.remove(&crate::name!("nuclear_fusion"));
+        assert_eq!(AdvancedAi::open_launches(&g, 0), parts[..2]);
+        for tech in ["robotics", "nanotechnology"] {
+            g.players[0].techs.remove(&Name::new(tech));
+        }
+        assert_eq!(AdvancedAi::open_launches(&g, 0), parts[..1], "the next one");
+        g.players[0].techs = g.rules.techs.keys().copied().collect();
+
+        assert!(ai.schedule_science_endgame(&mut g, 0));
+        let started = [head(&g, first), head(&g, second)];
+        assert_eq!(started, [parts[0], parts[1]], "{base:?}");
+        // The same again changes nothing. With a part up, its pad starts the
+        // one that waits and leaves the slower city what it has begun.
+        ai.schedule_science_endgame(&mut g, 0);
+        assert_eq!([head(&g, first), head(&g, second)], started);
+        launched(&mut g, &parts[..1]);
+        g.cities.get_mut(&first).unwrap().queue.clear();
+        assert!(ai.schedule_science_endgame(&mut g, 0));
+        assert_eq!([head(&g, first), head(&g, second)], [parts[2], parts[1]]);
+        assert_eq!(AdvancedAi::science_drive_desired_pads(&g, 0), 2);
+        // Only the last part goes over to the city that has it up sooner.
+        launched(&mut g, &parts[2..]);
+        g.cities.get_mut(&first).unwrap().queue.clear();
+        assert!(ai.schedule_science_endgame(&mut g, 0));
+        assert_eq!(head(&g, first), parts[1], "{base:?}");
+        assert_ne!(head(&g, second), parts[1], "{base:?}");
+    }
 }
 
 #[test]
@@ -853,4 +918,66 @@ fn science_research_runs_ahead_of_launch_construction() {
         g.players[0].techs.insert(Name::new(tech));
     }
     assert_eq!(ai.science_endgame_research_goal(&g, 0), None);
+}
+
+#[test]
+fn besieged_pad_keeps_active_siege_defense_ahead_of_laser_station() {
+    let (mut g, a, b) = board();
+    // Place an enemy at war beside city `a` and damage its walls so
+    // `besieged_city_item` is active (Game 4 p3 Xi'an t257-259).
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    let a_pos = g.cities[&a].pos;
+    g.cities
+        .get_mut(&a)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    g.cities.get_mut(&a).unwrap().wall_hp = 20;
+    g.cities.get_mut(&a).unwrap().hp = 120;
+    let enemy_pos = g
+        .nbrs(a_pos)
+        .into_iter()
+        .find(|p| {
+            g.map
+                .get(*p)
+                .is_some_and(|t| !g.rules.is_water(t) && g.rules.is_passable(t))
+        })
+        .unwrap();
+    g.spawn_unit("modern_armor", 1, enemy_pos);
+    let repair_walls = project("repair_outer_defenses");
+    g.cities.get_mut(&a).unwrap().queue = vec![repair_walls.clone()];
+
+    // Planning seat preserves the besieged city's active defense while safe
+    // pad `b` still launches its laser station.
+    let mut planning = AdvancedAi::targeting(VictoryTarget::Science);
+    planning.enable_defence_holds_under_fire();
+    planning.science_production(&mut g, 0);
+    assert_eq!(g.cities[&a].queue.first(), Some(&repair_walls));
+    assert!(
+        matches!(
+            g.cities[&b].queue.first(),
+            Some(Item::Project { project }) if LASERS.contains(&project.as_str())
+        ),
+        "safe pad should still build laser station, got {:?}",
+        g.cities[&b].queue.first()
+    );
+
+    // Frozen/legacy seat retains its historical laser overwrite behavior.
+    let mut frozen_g = g.clone();
+    frozen_g.cities.get_mut(&a).unwrap().queue = vec![repair_walls];
+    let mut frozen = AdvancedAi::legacy();
+    frozen.victory_target = Some(VictoryTarget::Science);
+    frozen.victory_planning = true;
+    frozen.rival_rules_frozen = true;
+    frozen.science_production(&mut frozen_g, 0);
+    assert!(
+        matches!(
+            frozen_g.cities[&a].queue.first(),
+            Some(Item::Project { project }) if LASERS.contains(&project.as_str())
+        ),
+        "frozen seat should keep historical behavior, got {:?}",
+        frozen_g.cities[&a].queue.first()
+    );
 }

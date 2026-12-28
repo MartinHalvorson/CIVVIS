@@ -34,12 +34,15 @@
 //! silently comes back empty would put the simulator on ground that does not
 //! exist, which is a worse failure than any of those.
 use crate::name_set::NameSet;
+use crate::rules::space_race::LAUNCHES;
+use crate::setup::BaseRuleset;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::Deserialize;
 
+mod air_deployment;
 mod air_fog_targets;
 mod band_closed_hosts;
 mod band_concert_history;
@@ -50,6 +53,7 @@ pub use board_menu::{board_menu, board_shop, MenuEntry};
 mod board_numbers;
 pub use board_numbers::{board_numbers, BoardNumber, BOARD_NUMBERS};
 mod capital_identity;
+mod captured_wonders;
 mod cities;
 use cities::*;
 mod city_power;
@@ -74,26 +78,34 @@ mod emergencies;
 mod great_commanders;
 mod great_people_used;
 mod host_deaths;
+mod kept_ground;
 mod laser_power;
 mod native_builder_denials;
 mod native_city_rules;
-use native_city_rules::NativeCityRules;
+mod odd_rows;
 mod plot_index;
 mod previewed_cards;
+mod products;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
+pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
+#[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+mod json_tape;
 mod religion_state;
 mod research_tree;
 pub use research_tree::StateResearchTreeRow;
+mod civic_tree;
+pub use civic_tree::StateCivicTreeRow;
 mod rivals;
 pub(crate) use rivals::*;
 mod seat;
 pub(crate) use seat::*;
 mod settlement_loyalty;
 mod spy_posting;
+mod stand_ins;
 mod state;
 pub use state::*;
 mod strategic_income;
@@ -465,17 +477,18 @@ pub struct Snapshot {
     pub turn: u32,
     pub width: i32,
     pub height: i32,
-    revealed: plot_index::PlotIndex,
-    /// The turn and frame each plot's record was written. `revealed` accumulates and
-    /// never forgets, so a plot last exported forty turns ago still sits in it
-    /// looking exactly like one exported this turn — fine for terrain, which
-    /// does not change, and wrong for anything read as the host's CURRENT
-    /// answer. [`apply_observed_plot_yields`] uses this to refuse a stale
-    /// reading rather than pay a tile what it paid before the sweep that
+    /// Every plot ever exported, with the turn and frame its record was written.
+    /// This accumulates and never forgets, so a plot last exported forty turns ago
+    /// still sits in it looking exactly like one exported this turn — fine for
+    /// terrain, which does not change, and wrong for anything read as the host's
+    /// CURRENT answer. [`apply_observed_plot_yields`] uses the turn to refuse a
+    /// stale reading rather than pay a tile what it paid before the sweep that
     /// dropped it.
-    stamped: BTreeMap<(i32, i32), (u32, u32)>,
+    revealed: plot_index::PlotIndex,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
+    // Plot names temporarily missing from a captured city on this turn.
+    transfers: Vec<captured_wonders::Transfer>,
 }
 
 impl Snapshot {
@@ -515,9 +528,21 @@ impl Snapshot {
     fn merge_plots(&mut self, chunk: &TilesChunk, frame: u32) {
         self.width = self.width.max(chunk.width);
         self.height = self.height.max(chunk.height);
+        self.transfers
+            .retain(|transfer| transfer.turn == chunk.turn);
         for plot in &chunk.plots {
-            self.revealed.insert((plot.x, plot.y), plot.clone());
-            self.stamped.insert((plot.x, plot.y), (chunk.turn, frame));
+            if let Some(city) = plot.oc {
+                if plot.wo.is_none()
+                    && plot.vis
+                    && plot.dc == Some(true)
+                    && plot.d.as_deref() == Some("DISTRICT_WONDER")
+                {
+                    self.remember_transfer(plot, city, chunk.turn);
+                }
+            }
+            let written = (chunk.turn, frame);
+            self.revealed
+                .insert((plot.x, plot.y), plot.clone(), written);
         }
     }
 
@@ -526,9 +551,9 @@ impl Snapshot {
     /// sweep was missed by it — a truncated chunk, a dropped line — and what it
     /// says about the host right now is a guess.
     pub fn is_current(&self, pos: (i32, i32)) -> bool {
-        self.stamped
-            .get(&pos)
-            .is_some_and(|&(turn, _)| turn >= self.turn)
+        self.revealed
+            .known(&pos)
+            .is_some_and(|known| known.written().0 >= self.turn)
     }
 
     pub fn plot(&self, pos: (i32, i32)) -> Option<&Plot> {
@@ -538,48 +563,45 @@ impl Snapshot {
     /// A plot observation new enough to be evidence for an intervening order.
     /// Unlike `plot`, a cached observation from an earlier turn is not proof.
     pub fn plot_observed_since(&self, pos: (i32, i32), turn: u32) -> Option<&Plot> {
-        self.stamped
-            .get(&pos)
-            .filter(|&&(observed, _)| observed >= turn)
-            .and_then(|_| self.plot(pos))
+        self.revealed
+            .known(&pos)
+            .filter(|known| known.written().0 >= turn)
+            .map(plot_index::Known::plot)
     }
 
     /// Only a later board of this same turn can witness a change before
     /// rollover. An unstamped opening sweep always has frame zero.
     pub fn plot_later_in_turn(&self, pos: (i32, i32), turn: u32, frame: u32) -> Option<&Plot> {
-        let &(observed, board) = self.stamped.get(&pos)?;
-        if observed == turn && board > frame {
-            self.plot(pos)
-        } else {
-            None
-        }
+        self.revealed
+            .known(&pos)
+            .filter(|known| known.written().0 == turn && known.written().1 > frame)
+            .map(plot_index::Known::plot)
     }
 
     /// Record a finished improvement (an `improved` event) on an already revealed
     /// plot. Returns false when the plot is not revealed; the event says nothing
     /// about terrain, so it cannot reveal one.
     pub fn set_improvement(&mut self, pos: (i32, i32), im: &str) -> bool {
-        match self.revealed.get_mut(&pos) {
-            Some(plot) => {
-                if plot.im.as_deref() != Some(im) {
-                    plot.io = None;
-                    // This completion rewrites the type, without a matching
-                    // observation of that improvement's pillage state.
-                    if let Some(stamp) = self.stamped.get_mut(&pos) {
-                        stamp.1 = 0;
-                    }
-                }
-                plot.im = Some(im.to_string());
-                // ⚠ AND THE PLOT'S YIELD READING GOES WITH IT. The tuple was
-                // measured before this improvement existed; keeping it would
-                // make the host-to-model correction below cancel the very Farm
-                // that was just finished, because the model has it and the
-                // reading does not. The next sweep brings a matching pair.
-                plot.yl = None;
-                true
-            }
-            None => false,
+        let Some(plot) = self.revealed.get_mut(&pos) else {
+            return false;
+        };
+        let new = plot.im.as_deref() != Some(im);
+        if new {
+            plot.io = None;
         }
+        plot.im = Some(im.to_string());
+        // ⚠ AND THE PLOT'S YIELD READING GOES WITH IT. The tuple was
+        // measured before this improvement existed; keeping it would
+        // make the host-to-model correction below cancel the very Farm
+        // that was just finished, because the model has it and the
+        // reading does not. The next sweep brings a matching pair.
+        plot.yl = None;
+        // This completion rewrites the type, without a matching
+        // observation of that improvement's pillage state.
+        if let Some(written) = self.revealed.written_mut(&pos).filter(|_| new) {
+            written.1 = 0;
+        }
+        true
     }
 
     /// Every plot this seat has revealed, in offset coordinates.
@@ -589,6 +611,12 @@ impl Snapshot {
     /// shape of the bug that cost an hour once already.
     pub fn revealed_positions(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
         self.revealed.keys().copied()
+    }
+
+    /// Whether the map reaches this far. A board has no tile for a plot past its
+    /// edge, whatever the row that names it says.
+    pub(crate) fn has_place(&self, (x, y): (i32, i32)) -> bool {
+        (0..self.width.max(1)).contains(&x) && (0..self.height.max(1)).contains(&y)
     }
 
     pub fn revealed_count(&self) -> usize {
@@ -704,7 +732,7 @@ pub fn snapshot_from_events_at(
     }
     let mut keep = generation.is_some();
     for &(start, end) in &head[done..] {
-        if let Ok(chunk) = serde_json::from_str::<TilesChunk>(&raw[start..end]) {
+        if let Some(chunk) = tiles_chunk(&raw[start..end]) {
             if !chunk.plots.is_empty() {
                 if turn.is_none_or(|limit| chunk.turn <= limit) {
                     merge_chunk(&mut snapshot, &raw[start..end], &chunk);
@@ -739,7 +767,7 @@ pub fn snapshot_from_events_at(
         if !same_board {
             continue;
         }
-        if let Ok(chunk) = serde_json::from_str::<TilesChunk>(line) {
+        if let Some(chunk) = tiles_chunk(line) {
             if !chunk.plots.is_empty() && turn.is_none_or(|limit| chunk.turn <= limit) {
                 merge_chunk(&mut snapshot, line, &chunk);
             }
@@ -748,13 +776,29 @@ pub fn snapshot_from_events_at(
     apply_finished_improvements(&raw, turn, state_start, &mut snapshot);
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
     // Avoid indexing concert callbacks until a board can use them.
-    if let Some(((start, end), (board_turn, _))) = selected {
+    if let Some(((start, end), (board_turn, frame))) = selected {
+        snapshot.confirm_transfers(&raw, start, board_turn, frame);
         let board = &raw.as_bytes()[start..end];
         if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
     }
     Ok(snapshot)
+}
+
+fn tiles_chunk(line: &str) -> Option<TilesChunk> {
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    if let Some(chunk) = json_tape::read(line) {
+        return Some(chunk);
+    }
+    let chunk = serde_json::from_str(line)
+        .ok()
+        .or_else(|| Some(odd_rows::read(line, "tiles")?.0));
+    #[cfg(test)]
+    if let Some(read) = json_tape::read::<TilesChunk>(line) {
+        assert_eq!(format!("{:?}", Some(read)), format!("{chunk:?}"));
+    }
+    chunk
 }
 
 /// The merged tiles up to some `tiles` line of the log `read_events` holds:
@@ -993,6 +1037,7 @@ struct EventsRead {
     deaths: host_deaths::Kept,
     people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
+    previews: previewed_cards::Kept,
     prizes: Option<competition_prizes::Kept>,
     dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
@@ -1099,6 +1144,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
+                previews: Default::default(),
                 prizes: None,
                 dedications: Default::default(),
                 requested_state: None,
@@ -1225,6 +1271,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
+            previews: Default::default(),
             prizes: None,
             dedications: Default::default(),
             requested_state: None,
@@ -1662,7 +1709,10 @@ fn latest_state_line(raw: &str, turn: Option<u32>) -> Option<usize> {
 
 /// The byte range of the state record [`state_from_events`] selects, and its
 /// `(turn, frame)`; found among the lines naming `"state"` only.
-fn latest_state_range(raw: &str, turn: Option<u32>) -> Option<((usize, usize), (u32, u32))> {
+pub(crate) fn latest_state_range(
+    raw: &str,
+    turn: Option<u32>,
+) -> Option<((usize, usize), (u32, u32))> {
     let Some(turn) = turn else {
         return latest_state_range_bounded(raw);
     };
@@ -1828,6 +1878,7 @@ fn latest_state_range_scan(raw: &str, turn: Option<u32>) -> Option<((usize, usiz
     best.map(|(turn, range, frame)| (range, (turn, frame)))
 }
 
+/// What decides on which untouched board a snapshot is laid.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct NativeBaseKey {
     players: usize,
@@ -1835,7 +1886,22 @@ struct NativeBaseKey {
     height: i32,
     seed: u64,
     city_states: usize,
-    city_rules: NativeCityRules,
+    base_ruleset: BaseRuleset,
+    walled: bool,
+}
+
+impl NativeBaseKey {
+    fn of(snapshot: &Snapshot, players: usize, seed: u64, city_states: usize, seat: &Seat) -> Self {
+        NativeBaseKey {
+            players: players.max(2),
+            width: snapshot.width.max(1),
+            height: snapshot.height.max(1),
+            seed,
+            city_states,
+            base_ruleset: seat.base_ruleset(),
+            walled: seat.walled,
+        }
+    }
 }
 
 thread_local! {
@@ -1857,32 +1923,18 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    native_base_game_with_rules(
-        players,
-        width,
-        height,
-        seed,
-        city_states,
-        NativeCityRules::Current,
-    )
-}
-
-fn native_base_game_with_rules(
-    players: usize,
-    width: i32,
-    height: i32,
-    seed: u64,
-    city_states: usize,
-    city_rules: NativeCityRules,
-) -> crate::game::Game {
-    let key = NativeBaseKey {
+    native_base_game_for(NativeBaseKey {
         players: players.max(2),
         width: width.max(1),
         height: height.max(1),
         seed,
         city_states,
-        city_rules,
-    };
+        base_ruleset: BaseRuleset::Civ6,
+        walled: false,
+    })
+}
+
+fn native_base_game_for(key: NativeBaseKey) -> crate::game::Game {
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
         if let Some((previous, game)) = cached.as_ref() {
@@ -1890,35 +1942,16 @@ fn native_base_game_with_rules(
                 return game.clone_for_native_rebuild();
             }
         }
-        let change = |rules: &mut crate::rules::RuleSheet| {
-            rules.enable_unknown_terrain();
-            key.city_rules.apply(rules);
-        };
-        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-        let mut game = {
-            let mut game = crate::game::Game::new(
-                key.players,
-                key.width,
-                key.height,
-                key.seed,
-                500,
-                key.city_states,
-            );
-            change(game.edit_rules());
-            game
-        };
-        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-        let mut game = crate::game::Game::empty_mirror(
-            crate::game::GameOptions::new(
-                key.players,
-                key.width,
-                key.height,
-                key.seed,
-                500,
-                key.city_states,
-            ),
-            change,
+        let mut options = crate::game::GameOptions::new(
+            key.players,
+            key.width,
+            key.height,
+            key.seed,
+            500,
+            key.city_states,
         );
+        options.base_ruleset = key.base_ruleset;
+        let mut game = crate::game::Game::empty_mirror(options);
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -1929,6 +1962,9 @@ fn native_base_game_with_rules(
         game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
         // The host holds the competitions.
         game.native_competitions = false;
+        if key.walled {
+            game.map = game.map.walled();
+        }
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result
@@ -1952,14 +1988,9 @@ fn native_base_game_with_rules(
 /// is what the export says and what the operator sees on screen; conversion happens
 /// here, at the boundary, once.
 ///
-/// A generated map arrives full of terrain the seat has never laid eyes on. Left
-/// alone, that terrain is a map generator's invention presented as knowledge, and
-/// anything reading tile yields — `settle_value` reads them directly, with no
-/// visibility filter, because CIVVIS stores no per-player revealed map — would be
-/// planning on ground that does not exist. Every undisclosed coordinate is therefore
-/// rewritten to the zero-yield, impassable `unknown` terrain. [`grow_frontier`] may
-/// separately mark a bounded ring as provisionally traversable; that planning prior
-/// never turns the underlying tile into invented land or water.
+/// Every undisclosed coordinate starts as zero-yield, impassable `unknown`
+/// terrain. [`grow_frontier`] may separately mark a bounded ring as provisionally
+/// traversable. The underlying tile stays unknown until the seat sees it.
 pub fn rebuild_game(snapshot: &Snapshot, players: usize, seed: u64) -> crate::game::Game {
     rebuild_game_with_city_states(snapshot, players, seed, 0)
 }
@@ -1970,47 +2001,19 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    rebuild_game_with_rules(
-        snapshot,
-        players,
-        seed,
-        city_states,
-        NativeCityRules::Current,
-    )
-}
-
-fn rebuild_game_with_rules(
-    snapshot: &Snapshot,
-    players: usize,
-    seed: u64,
-    city_states: usize,
-    city_rules: NativeCityRules,
-) -> crate::game::Game {
-    let mut game = rebuild_ground(snapshot, players, seed, city_states, city_rules);
+    let key = NativeBaseKey::of(snapshot, players, seed, city_states, &Seat::default());
+    let mut game = native_base_game_for(key);
+    board::lay_terrain(&mut game, snapshot, true);
     apply_tile_memory(&mut game, snapshot);
     game
 }
 
-/// The board of [`rebuild_game`] before the seat remembers any of it.
-fn rebuild_ground(
-    snapshot: &Snapshot,
-    players: usize,
-    seed: u64,
-    city_states: usize,
-    city_rules: NativeCityRules,
-) -> crate::game::Game {
-    let mut game = native_base_game_with_rules(
-        players,
-        snapshot.width,
-        snapshot.height,
-        seed,
-        city_states,
-        city_rules,
-    );
-    // The embedded template is blank, see `Game::empty_mirror`.
-    let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
-    board::lay_terrain(&mut game, snapshot, blank);
-    game
+/// A fresh board always has unknown ground. KeptGround reuses that board
+/// on the next look, so release the template while it owns the map.
+fn board_without_cities(key: NativeBaseKey) -> (crate::game::Game, bool) {
+    let game = native_base_game_for(key);
+    NATIVE_BASE_GAME.take();
+    (game, true)
 }
 
 /// Re-take the seat's city memory from the board as it stands now.
@@ -2875,8 +2878,17 @@ pub struct Seat {
     pub computer: bool,
     #[serde(default)]
     pub speed: String,
+    /// The era the game opened in, `ERA_INFORMATION`: what it gives lasts all game long
+    /// (`step_start_era`). An older mod names none, which reads as the Ancient era.
+    #[serde(default)]
+    pub start_era: Option<String>,
     #[serde(default)]
     pub map: String,
+    /// The map ends in the east and in the west (`Map.IsWrapX`), as on Inland Sea,
+    /// Tilted Axis and the maps of Europe, East Asia and the Mediterranean. Every
+    /// other one closes on itself, and so does one whose export does not say.
+    #[serde(default)]
+    pub walled: bool,
     #[serde(default)]
     pub size: String,
     /// Optional game modes the running host reports as enabled. Older
@@ -2931,6 +2943,18 @@ pub struct Seat {
     pub plot_swap: bool,
 }
 
+impl Seat {
+    /// The width at which the way east comes round again, for [`crate::hex::wdistance`]
+    /// over the host's own plots: the map's, or never on a map that ends there.
+    pub fn lap(&self, width: i32) -> i32 {
+        if self.walled {
+            i32::MAX
+        } else {
+            width
+        }
+    }
+}
+
 /// See [`Seat::victories`]. Each checkbox is independently optional so one
 /// refused `IsVictoryEnabled` read cannot switch the other five off.
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
@@ -2976,11 +3000,22 @@ fn civvis_game_speed(civ6: &str) -> Option<GameSpeed> {
 ///
 /// ★ `civvis play --mirror` used to rebuild every board with a literal 250, which
 /// is Online's limit alone, so a Standard game's page read TURN n/250.
+///
+/// A game can go on after its last turn, and one without a limit has none. A
+/// player who takes it for over builds nothing that has to pay for itself: a
+/// recorded game set to end on turn 40 and played to 130 had no Holy Sites, no
+/// Theater Squares and no Commercial Hubs, thirteen of those with the limit
+/// ahead. So there is always a fifth of the speed's turns to go once the limit
+/// has passed, and at least that where the host reports no limit.
 pub fn host_turn_limit(state: &StateSnapshot) -> Option<u32> {
-    u32::try_from(state.seat.max_turns)
+    let stock = civvis_game_speed(&state.seat.speed).map(GameSpeed::turn_limit);
+    let set = u32::try_from(state.seat.max_turns)
         .ok()
-        .filter(|turns| *turns > 0)
-        .or_else(|| civvis_game_speed(&state.seat.speed).map(GameSpeed::turn_limit))
+        .filter(|turns| *turns > 0);
+    let limit = set.or(stock)?;
+    let more = state.turn.saturating_add(stock.unwrap_or(limit) / 5);
+    let ended = set.is_none_or(|limit| state.turn > limit);
+    Some(if ended { limit.max(more) } else { limit })
 }
 
 /// Civilization VI emits `DIFFICULTY_SETTLER`; CIVVIS uses the rules key `settler`.
@@ -2991,6 +3026,12 @@ fn civvis_difficulty(civ6: &str) -> Option<String> {
         .unwrap_or(civ6.trim())
         .to_ascii_lowercase();
     (!id.is_empty()).then_some(id)
+}
+
+/// Civilization VI emits `ERA_INFORMATION`; CIVVIS's setup names it `information`.
+fn civvis_start_era(civ6: &str) -> Option<usize> {
+    let id = civ6.trim().strip_prefix("ERA_").unwrap_or(civ6.trim());
+    crate::setup::start_era_from_id(&id.to_ascii_lowercase())
 }
 
 /// Civilization VI exports its selected map file, for example `Continents.lua`.
@@ -3052,6 +3093,16 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
         "GOVERNOR_PROMOTION_AMBASSADOR_FOREIGN_INVESTOR",
     ),
     ("puppeteer", "GOVERNOR_PROMOTION_AMBASSADOR_PUPPETEER"),
+    // From here to Foreign Exchange: titles that only Rise and Fall has.
+    ("prestige", "GOVERNOR_PROMOTION_AMBASSADOR_PRESTIGE"),
+    ("promoter", "GOVERNOR_PROMOTION_AMBASSADOR_PROMOTER"),
+    ("infrastructure", "GOVERNOR_PROMOTION_INFRASTRUCTURE"),
+    ("architect", "GOVERNOR_PROMOTION_ARCHITECT"),
+    ("security_expert", "GOVERNOR_PROMOTION_SECURITY_EXPERT"),
+    (
+        "foreign_exchange",
+        "GOVERNOR_PROMOTION_MERCHANT_FOREIGN_EXCHANGE",
+    ),
     (
         "zoning_commissioner",
         "GOVERNOR_PROMOTION_ZONING_COMMISSIONER",
@@ -3333,6 +3384,7 @@ const UNIT_KEYS: &[&str] = &[
     "levy",
     "player",
     "moves",
+    "trader_held",
     "xp",
     "level",
     "rock_band_level",
@@ -3371,6 +3423,7 @@ const UNIT_KEYS: &[&str] = &[
     "spy_mission_targets",
     "spy_city",
     "concert_plots",
+    "patrol_plots",
 ];
 
 const PUBLIC_STATS_KEYS: &[&str] = &[
@@ -3535,7 +3588,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "kind", "event", "run", "ctx", "turn", "frame", "t", "utc", "techs", "civics", "research",
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
         "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
-        "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "government", "used_governments",
+        "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "civic_tree", "government", "used_governments",
         "pantheon", "taken_pantheons",
         "founded_religion", "founded_religions", "religion_beliefs",
         "holy_city", "inquisition_launched",
@@ -3544,7 +3597,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "unit_maintenance_total", "building_maintenance_total", "district_maintenance_total",
         "faith", "faith_per_turn",
         "faith_sources", "science",
-        "culture", "public_stats", "score", "dvp", "favor", "congress_dvp",
+        "culture", "public_stats", "score", "dvp", "favor", "request_aid_cost", "congress_dvp",
         "spy_capacity", "spies_travelling", "spies_captured",
         // Consumed since the stockpile import (`seat.strategic_resources`) and
         // absent here until 2026-08-26, so every live state record filed a
@@ -3553,7 +3606,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "luxury_counts",
         "strategic_resource_income",
         "foreign_tourists", "domestic_tourists",
-        "culture_turns_to_victory",
+        "culture_turns_to_victory", "culture_tourists_required",
         "tourism_per_turn",
         "cities_following_religion",
         "military",
@@ -3573,7 +3626,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // (`CivvisLedger.momentCensus`, 2026-11-13). Read by the analysis
         // tools; the mirror does not consume it.
         "historic_moments",
-        "golden_age_threshold", "world_era", "era_countdown", "dark_age", "golden_age",
+        "golden_age_threshold", "world_era", "played_on", "era_countdown", "dark_age", "golden_age",
         "heroic_golden_age", "dedications", "dedication_choices", "resolutions",
         "attitude_rules",
         "congress_turns_left",
@@ -3687,6 +3740,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "temperature",
         "co2_total",
         "co2_ours",
+        "co2_surcharge_pct",
         "sea_level_turns",
         "tiles_flooded",
         "storm_pct",
@@ -3902,13 +3956,25 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     // companion's schema-gap diagnostics. Decode directly on the common path.
     // Retain the normal decoder for old recordings with duplicate keys.
     #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-    if let Ok(state) = serde_json::from_str::<StateSnapshot>(line) {
+    if let Some(state) = json_tape::read(line) {
         return Ok(state);
     }
 
     let value: serde_json::Value = serde_json::from_str(line)?;
-    let schema_gaps = state_schema_gaps(&value);
-    let mut state: StateSnapshot = serde_json::from_value(value)?;
+    let mut schema_gaps = state_schema_gaps(&value);
+    let mut state = match serde_json::from_value::<StateSnapshot>(value) {
+        Ok(state) => state,
+        Err(error) => {
+            let (state, odd) = odd_rows::read::<StateSnapshot>(line, "state").ok_or(error)?;
+            schema_gaps.extend(odd.iter().map(|name| format!("schema:odd state.{name}")));
+            state
+        }
+    };
+    // What the Workshop's planner reads instead is the same, in every test.
+    #[cfg(test)]
+    if let Some(read) = json_tape::read::<StateSnapshot>(line) {
+        assert_eq!(format!("{read:?}"), format!("{state:?}"));
+    }
     state.schema_gaps = schema_gaps;
     Ok(state)
 }
@@ -3952,7 +4018,12 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     if let Some(seat) = line_ranges_containing_rc(&raw, "\"seat\"")
         .iter()
         .rev()
-        .filter_map(|&(start, end)| serde_json::from_str::<Seat>(&raw[start..end]).ok())
+        .filter_map(|&(start, end)| {
+            let line = &raw[start..end];
+            serde_json::from_str::<Seat>(line)
+                .ok()
+                .or_else(|| Some(odd_rows::read(line, "seat")?.0))
+        })
         .find(|seat| !seat.civ.is_empty())
     {
         state.seat = seat;
@@ -4002,15 +4073,9 @@ fn blocked_policies_from(
         .collect()
 }
 
-/// Translate the completed one-time projects from Civilization VI's project
-/// table into the milestones CIVVIS models.
-///
-/// Civilization VI's base game represents the Mars launch as three independent
-/// parts, whereas Gathering Storm replaces those with `PROJECT_LAUNCH_MARS_BASE`.
-/// CIVVIS deliberately models one Mars-colony milestone, so base-game parts only
-/// count once *all* three are complete. Treating one part as the whole colony
-/// would make a nearly finished science victory look terminal; ignoring the three
-/// parts makes the base game perpetually retry a finished program.
+/// The completed one-time projects of Civilization VI's project table that
+/// CIVVIS keeps, under its names: the launches of the space race and the two
+/// great weapons.
 ///
 /// `None` preserves a persistent mirror built by an older control mod. An empty
 /// vector is instead an authoritative statement that no milestones are complete.
@@ -4018,73 +4083,26 @@ fn completed_strategic_projects(
     civ6_projects: Option<&[String]>,
     unmapped: &mut Vec<String>,
 ) -> Option<BTreeSet<String>> {
-    let civ6_projects = civ6_projects?;
-    let reported: BTreeSet<&str> = civ6_projects.iter().map(String::as_str).collect();
     let mut completed = BTreeSet::new();
-
-    let known = |project: &str| {
-        matches!(
-            project,
-            "PROJECT_MANHATTAN_PROJECT"
-                | "manhattan_project"
-                | "PROJECT_OPERATION_IVY"
-                | "operation_ivy"
-                | "PROJECT_LAUNCH_EARTH_SATELLITE"
-                | "launch_earth_satellite"
-                | "PROJECT_LAUNCH_MOON_LANDING"
-                | "launch_moon_landing"
-                | "PROJECT_LAUNCH_MARS_BASE"
-                | "PROJECT_LAUNCH_MARS_REACTOR"
-                | "PROJECT_LAUNCH_MARS_HABITATION"
-                | "PROJECT_LAUNCH_MARS_HYDROPONICS"
-                | "launch_mars_colony"
-                | "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"
-                | "exoplanet_expedition"
-        )
-    };
-    for project in civ6_projects {
-        if !known(project) {
-            let issue = format!("science_project:{project}");
-            if !unmapped.contains(&issue) {
-                unmapped.push(issue);
-            }
+    for project in civ6_projects? {
+        // A saved board may carry our own name.
+        let name = match project.strip_prefix("PROJECT_") {
+            Some("LAUNCH_MARS_BASE") => "launch_mars_colony".to_string(),
+            Some("LAUNCH_EXOPLANET_EXPEDITION") => "exoplanet_expedition".to_string(),
+            Some(name) => name.to_ascii_lowercase(),
+            None => project.clone(),
+        };
+        if LAUNCHES.contains(&name.as_str())
+            || matches!(name.as_str(), "manhattan_project" | "operation_ivy")
+        {
+            completed.insert(name);
+            continue;
+        }
+        let issue = format!("science_project:{project}");
+        if !unmapped.contains(&issue) {
+            unmapped.push(issue);
         }
     }
-
-    for (civ6, civvis) in [
-        ("PROJECT_MANHATTAN_PROJECT", "manhattan_project"),
-        ("manhattan_project", "manhattan_project"),
-        ("PROJECT_OPERATION_IVY", "operation_ivy"),
-        ("operation_ivy", "operation_ivy"),
-        ("PROJECT_LAUNCH_EARTH_SATELLITE", "launch_earth_satellite"),
-        ("launch_earth_satellite", "launch_earth_satellite"),
-        ("PROJECT_LAUNCH_MOON_LANDING", "launch_moon_landing"),
-        ("launch_moon_landing", "launch_moon_landing"),
-        (
-            "PROJECT_LAUNCH_EXOPLANET_EXPEDITION",
-            "exoplanet_expedition",
-        ),
-        ("exoplanet_expedition", "exoplanet_expedition"),
-    ] {
-        if reported.contains(civ6) {
-            completed.insert(civvis.to_string());
-        }
-    }
-
-    let base_game_mars = [
-        "PROJECT_LAUNCH_MARS_REACTOR",
-        "PROJECT_LAUNCH_MARS_HABITATION",
-        "PROJECT_LAUNCH_MARS_HYDROPONICS",
-    ];
-    if reported.contains("PROJECT_LAUNCH_MARS_BASE")
-        || reported.contains("launch_mars_colony")
-        || base_game_mars
-            .iter()
-            .all(|project| reported.contains(project))
-    {
-        completed.insert("launch_mars_colony".to_string());
-    }
-
     Some(completed)
 }
 
@@ -4138,6 +4156,7 @@ fn apply_host_research(
     }
     apply_research_quotes(game, state, unmapped);
     research_tree::apply(game, state, unmapped);
+    civic_tree::apply(game, state, unmapped);
 }
 
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.
@@ -4307,20 +4326,28 @@ fn civvis_node_name<T>(
     // `government_plaza` and nothing else; if two entries shared the stem this refuses
     // rather than picking one, because a confident wrong translation is what this
     // whole file exists to prevent. The boundary check stops `dam` matching `damascus`.
-    let mut matches = table
-        .keys()
-        .filter(|known| {
-            known
-                .as_str()
-                .strip_prefix(base.as_str())
-                .is_some_and(|rest| rest.starts_with('_'))
-        })
-        .map(|known| known.as_str().to_string());
+    let mut stem = base;
+    stem.push('_');
+    let mut matches = table.keys_beginning(&stem);
     let only = matches.next()?;
-    if matches.next().is_some() {
-        return None;
+    matches.next().is_none().then(|| only.to_string())
+}
+
+/// [`civvis_node_name`] for a name out of a list of all that a city can make. It
+/// says of what kind it is, and no table holds the name of another kind.
+fn named_as<T>(
+    table: &crate::specmap::SpecMap<T>,
+    civ6: &str,
+    prefix: &'static str,
+) -> Option<String> {
+    let other_kind = ["UNIT_", "BUILDING_", "DISTRICT_", "PROJECT_"]
+        .iter()
+        .any(|kind| *kind != prefix && civ6.starts_with(kind));
+    if other_kind {
+        None
+    } else {
+        civvis_node_name(table, civ6, prefix)
     }
-    Some(only)
 }
 
 /// What a reconstruction produced, including what it could NOT translate.
@@ -4447,7 +4474,8 @@ pub(crate) fn civvis_improvement_name(civ6: &str) -> String {
 /// `UNIT_MAPUCHE_MALON_RAIDER` sitting two tiles from the final city, dropped as
 /// untranslatable — the army that took the empire was invisible on the board.
 /// An approximation understates a unique's strength and says so in
-/// `dropped_units`; absence said nothing at all.
+/// `dropped_units`; absence said nothing at all. When the export tells the unit's
+/// strength, `stand_ins::of_class` comes first and finds the nearest one.
 ///
 /// Candidates are ordered and the first one the LOADED ruleset has wins, so a
 /// trimmed ruleset cannot make this invent a unit kind it does not model.
@@ -4636,7 +4664,8 @@ const GREAT_PERSON_UNIQUES: &[&str] = &["UNIT_COMANDANTE_GENERAL"];
 /// seat that has revealed 51 plots sees a 51-tile island, so it has nowhere to settle,
 /// nowhere to explore, and nothing worth building but soldiers. Measured: revealed
 /// plots crawled 25 -> 150 over 104 turns, `met` stopped at 2, and ZERO rival cities
-/// were ever seen.
+/// were ever seen. On run bisect1-114111Z the empire was still ONE city at turn 34,
+/// with 33 production orders, every one of them a Warrior.
 ///
 /// The bounded flag means only "it is reasonable to try going there." The tile remains
 /// `unknown`, carries no yields, and makes no land/water claim; both land and naval
@@ -5407,6 +5436,13 @@ fn host_menus_from(
 ) -> HostMenus {
     let reading = |value: f64| (value.is_finite() && value >= 0.0).then_some(value);
     let mut out = HostMenus::default();
+    // Every city is offered much the same, so a row is translated once.
+    let mut keys = crate::fast_map::FastMap::<(&str, Option<u8>), Option<String>>::default();
+    let mut key_of = |row, formation| {
+        keys.entry((row, formation))
+            .or_insert_with(|| host_production_key(rules, row, formation))
+            .clone()
+    };
     for (cid, civ6_id) in city_ids {
         let Some(city) = cities.iter().find(|city| city.id == *civ6_id) else {
             continue;
@@ -5420,7 +5456,7 @@ fn host_menus_from(
             let mut plots: BTreeMap<crate::name::Name, BTreeSet<crate::Pos>> = BTreeMap::new();
             let mut saved = BTreeMap::new();
             for row in menu {
-                let Some(key) = host_production_key(rules, &row.t, row.f) else {
+                let Some(key) = key_of(&row.t, row.f) else {
                     continue;
                 };
                 // Saved work on a paused unit, building or project. A district's
@@ -5495,7 +5531,7 @@ fn host_menus_from(
             let translated: BTreeMap<String, crate::game::HostPurchaseEntry> = menu
                 .iter()
                 .filter_map(|row| {
-                    host_production_key(rules, &row.t, None).map(|key| {
+                    key_of(&row.t, None).map(|key| {
                         (
                             key,
                             crate::game::HostPurchaseEntry {
@@ -5512,11 +5548,27 @@ fn host_menus_from(
     out
 }
 
+/// Whether the board has the plot that queued work is to stand on. Work without one
+/// is left out: whoever reads the queue takes the tile for granted.
+fn queued_on_the_board(map: &crate::world::WorldMap, item: &crate::game::Item) -> bool {
+    use crate::game::Item;
+    match item {
+        Item::District { pos, .. } | Item::Wonder { pos, .. } | Item::Repair { pos, .. } => {
+            map.tiles.contains_key(pos)
+        }
+        _ => true,
+    }
+}
+
 /// The queue behind the head, translated. A district row has no plot until it
 /// is the head (`ProductionHelper.lua`: "invalid coordinates for everything
 /// but the head node"), so it needs one of the city's placed districts to name
 /// it and is otherwise dropped rather than planted on invented ground.
-fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::game::Item> {
+fn host_queue_tail(
+    rules: &crate::rules::Rules,
+    map: &crate::world::WorldMap,
+    city: &StateCity,
+) -> Vec<crate::game::Item> {
     let centre = Some(crate::hex::offset_to_axial(city.x, city.y));
     city.queue
         .as_deref()
@@ -5524,16 +5576,19 @@ fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::
         .iter()
         .filter_map(|row| {
             let item = civvis_production_item(rules, Some(&row.t), &city.districts, centre)?;
-            Some(match (center_work_is_a_repair(item), row.f) {
-                (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
-                    crate::game::Item::Formation {
-                        unit,
-                        formation: tier,
+            Some(
+                match (pillaged_work_is_a_repair(rules, city, item), row.f) {
+                    (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
+                        crate::game::Item::Formation {
+                            unit,
+                            formation: tier,
+                        }
                     }
-                }
-                (item, _) => item,
-            })
+                    (item, _) => item,
+                },
+            )
         })
+        .filter(|item| queued_on_the_board(map, item))
         .collect()
 }
 
@@ -5664,6 +5719,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
     }
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
     let exported = unit.concert_plots.is_some()
+        || unit.patrol_plots.is_some()
         || (unit.kind == "UNIT_ROCK_BAND" && unit.rock_band_level.is_some())
         || unit.upgrade_to.is_some()
         || unit.upgrade_cost.is_some()
@@ -5781,10 +5837,12 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 live.kind,
             )
         });
+    let fighter_deployment = air_deployment::observe(game, uid, unit);
     Arc::make_mut(&mut game.host_unit_facts).insert(
         uid,
         crate::game::HostUnitFacts {
             civ6_id: Some(unit.id),
+            fighter_deployment,
             concert_plots: unit.concert_plots.as_ref().map(|plots| {
                 plots
                     .iter()
@@ -6746,21 +6804,25 @@ fn civvis_production_item(
     if civ6.is_empty() {
         return None;
     }
-    if let Some(name) = civvis_node_name(&rules.units, civ6, "UNIT_") {
+    if let Some(name) = named_as(&rules.units, civ6, "UNIT_") {
         return Some(crate::game::Item::Unit {
             unit: crate::name::Name::new(&name),
         });
     }
-    if let Some(name) = civvis_node_name(&rules.buildings, civ6, "BUILDING_") {
+    if let Some(name) = named_as(&rules.buildings, civ6, "BUILDING_") {
         return Some(crate::game::Item::Building {
             building: crate::name::Name::new(&name),
         });
     }
-    if let Some(name) = civvis_node_name(&rules.wonders, civ6, "BUILDING_") {
+    if let Some(name) = named_as(&rules.wonders, civ6, "BUILDING_") {
         return Some(crate::game::Item::Wonder {
             wonder: crate::name::Name::new(&name),
             pos: centre.unwrap_or((0, 0)),
         });
+    }
+    if let Some(resource) = civ6.strip_prefix("PROJECT_CREATE_CORPORATION_PRODUCT_") {
+        let product = products::luxury(rules, resource)?;
+        return Some(crate::game::Item::Product { product });
     }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
@@ -6788,7 +6850,7 @@ fn civvis_production_item(
     if let Some(name) = project_alias
         .filter(|name| rules.projects.contains_key(name))
         .map(str::to_string)
-        .or_else(|| civvis_node_name(&rules.projects, civ6, "PROJECT_"))
+        .or_else(|| named_as(&rules.projects, civ6, "PROJECT_"))
     {
         return Some(crate::game::Item::Project {
             project: crate::name::Name::new(&name),
@@ -6808,10 +6870,11 @@ fn civvis_production_item(
     // Nothing is invented here: Civilization VI assigns the plot when the district
     // is placed, and the export now carries it. Still None when the plot is absent,
     // because refusing to guess was never the wrong half.
-    if let Some(name) = civvis_node_name(&rules.districts, civ6, "DISTRICT_") {
+    if let Some(name) = named_as(&rules.districts, civ6, "DISTRICT_") {
         let plot = districts
             .iter()
-            .find(|d| d.kind.eq_ignore_ascii_case(civ6))
+            .find(|d| d.kind.eq_ignore_ascii_case(civ6) && (!d.complete || d.pillaged))
+            .or_else(|| districts.iter().find(|d| d.kind.eq_ignore_ascii_case(civ6)))
             .map(|d| crate::hex::offset_to_axial(d.x, d.y))?;
         return Some(crate::game::Item::District {
             district: crate::name::Name::new(&name),
@@ -7363,7 +7426,8 @@ fn art_object(object: &str) -> Option<crate::name::Name> {
     }
 }
 
-fn great_work_kind(object: &str) -> Option<&'static str> {
+/// The inventory class an observed Great Work counts toward in a trade.
+pub fn great_work_kind(object: &str) -> Option<&'static str> {
     match object {
         "GREATWORKOBJECT_WRITING" => Some("writing"),
         "GREATWORKOBJECT_LANDSCAPE" | "GREATWORKOBJECT_PORTRAIT" | "GREATWORKOBJECT_SCULPTURE" => {
@@ -7617,7 +7681,7 @@ pub(crate) struct HostStepCtx<'a> {
     /// rebuild path.
     skip_terrain: bool,
     /// [`HostPass::laid`].
-    laid: Option<u64>,
+    laid: Option<&'a kept_ground::Laid>,
     /// [`Mirror::last_treasury`], differenced by the sync-only derived income
     /// fallback. A throwaway on the rebuild path, which has no predecessor.
     last_treasury: &'a mut Option<(u32, f64)>,
@@ -7631,7 +7695,7 @@ static NO_HOST_SEATS: std::collections::BTreeMap<usize, usize> = std::collection
 
 /// The constants of one host-state pass, fixed before the first step runs.
 #[derive(Clone, Copy)]
-pub(crate) struct HostPass {
+pub(crate) struct HostPass<'a> {
     mode: MirrorMode,
     /// The horizon the rebuild was asked for. Unused on the sync path, which
     /// never rewrites it.
@@ -7640,9 +7704,9 @@ pub(crate) struct HostPass {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
-    /// Where the map's write history stood when the rebuild had laid the ground and
-    /// grown its frontier. The board phase restores what was written since.
-    laid: Option<u64>,
+    /// The ground as the rebuild had it before it placed anything. The board phase
+    /// restores what was written since.
+    laid: Option<&'a kept_ground::Laid>,
 }
 
 impl<'a> HostStepCtx<'a> {
@@ -7654,7 +7718,7 @@ impl<'a> HostStepCtx<'a> {
         state: &'a StateSnapshot,
         unmapped: &'a mut Vec<String>,
         last_treasury: &'a mut Option<(u32, f64)>,
-        pass: HostPass,
+        pass: HostPass<'a>,
     ) -> Self {
         HostStepCtx {
             mode: pass.mode,
@@ -7771,6 +7835,10 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
     (
         HostPhase::Board,
         &[
+            // After every city is planted, which would else be given what a city
+            // founded now brings, and before the steps that compare the board
+            // with the host's own numbers.
+            ("start_era", REBUILD, step_start_era),
             // ⚠ The trade routes are restored BEFORE the terrain passes on the
             // sync and after `city_memory` on the rebuild. Kept where each pass
             // had them.
@@ -7896,6 +7964,15 @@ fn step_game_speed(ctx: &mut HostStepCtx<'_>) {
         // mathematical one depending on which path reads it first.
         ctx.game.speed = speed.id().to_string();
         ctx.game.game_speed = speed;
+    }
+}
+
+/// What a later start gives a civilization lasts all game long: housing, Amenities and
+/// growth, cheaper districts, and buildings with every city it founds.
+fn step_start_era(ctx: &mut HostStepCtx<'_>) {
+    let named = ctx.state.seat.start_era.as_deref();
+    if let Some(era) = named.and_then(civvis_start_era) {
+        ctx.game.start_era = era;
     }
 }
 
@@ -8037,6 +8114,20 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
     //
     // The sync never rewrites it: the horizon is the reconstruction's answer.
     ctx.game.max_turns = ctx.max_turns;
+    // "One more turn" has no end at all. The winner of a Domination victory still
+    // holds every original Capital, so the first unit lost on this board would crown
+    // it again and refuse the rest of the turn's orders ("game over"). Nobody asks
+    // the board who won: `Indefinite` refuses every crown.
+    if ctx.state.played_on == Some(true) {
+        ctx.game.decided = Some(crate::game::Decided {
+            winner: 0,
+            victory_type: String::new(),
+            mercy_lanes: Vec::new(),
+            turn: ctx.state.turn,
+            mode: crate::game::PlayOnMode::Indefinite,
+            earlier: Vec::new(),
+        });
+    }
 }
 
 fn step_host_gold(ctx: &mut HostStepCtx<'_>) {
@@ -8095,9 +8186,34 @@ fn step_host_competitions(ctx: &mut HostStepCtx<'_>) {
     apply_host_competitions(ctx.game, ctx.state);
 }
 
+/// The only Special Session a live seat can ask for is its own disaster aid.
+/// The host accepts a player and a discussion type. It supplies no request
+/// number or city. Keep this local id separate from simulated emergencies.
+pub const HOST_AID_REQUEST: u32 = u32::MAX;
+
 fn step_diplomatic_favor(ctx: &mut HostStepCtx<'_>) {
+    let pending = &mut ctx.game.pending_emergencies;
+    pending.retain(|p| p.id != HOST_AID_REQUEST);
     if let Some(favor) = ctx.state.favor.filter(|favor| favor.is_finite()) {
         ctx.game.players[0].diplomatic_favor = favor;
+        if ctx.state.frame == 0
+            && ctx.state.request_aid_cost == Some(crate::game::SPECIAL_SESSION_FAVOR)
+        {
+            // Let requests_open_to and the strategy decide if we can pay.
+            // Never carry an old menu onto a new board or a combat replan.
+            pending.push(crate::game::EmergencyProposal {
+                id: HOST_AID_REQUEST,
+                kind: "send_aid".into(),
+                target: 0,
+                city: 0,
+                original_owner: 0,
+                eligible: BTreeSet::new(),
+                requested: ctx.state.turn,
+                religion: None,
+                called_by: None,
+                taken_from: None,
+            });
+        }
     }
 }
 
@@ -8433,23 +8549,12 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
-    let mut game = rebuild_ground(
-        snapshot,
-        players.max(2),
-        seed,
-        state.seat.city_states.max(
-            state
-                .minors
-                .iter()
-                .filter(|minor| minor.is_city_state())
-                .count(),
-        ),
-        NativeCityRules::for_seat(&state.seat),
-    );
-    // Keep the generated minor player slots, but none of their generated cities
-    // or territory describes the Firaxis world being mirrored.
-    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-    game.clear_mirror_cities();
+    let listed = (state.minors.iter())
+        .filter(|minor| minor.is_city_state())
+        .count();
+    let city_states = state.seat.city_states.max(listed);
+    let key = NativeBaseKey::of(snapshot, players, seed, city_states, &state.seat);
+    let (mut game, laid) = kept_ground::board_on(key, snapshot, frontier_depth);
 
     // ⚠ ONE ORDERED STEP LIST, WALKED BY BOTH PASSES. Everything this function
     // and `Mirror::sync` apply from the host state lives in `HOST_STATE_STEPS`,
@@ -8463,7 +8568,7 @@ pub fn rebuild_from_state(
         // The bisect switch belongs to the sync path; a rebuild always applies
         // terrain.
         skip_terrain: false,
-        laid: None,
+        laid: Some(&laid),
     };
     // A rebuild has no predecessor to difference a treasury against, so the
     // derived-income fallback has nothing to keep and this is never read back.
@@ -8546,25 +8651,6 @@ pub fn rebuild_from_state(
         Some(game.place_city(owner, pos, banner(c)))
     };
 
-    // ★★★★★ THE FRONTIER RING — without it CIVVIS believes it lives on a tiny island.
-    //
-    // `rebuild_game` makes every unrevealed plot explicit UNKNOWN. That is honest but
-    // intentionally impassable until this separate prior marks the bounded frontier
-    // as worth probing. Without the prior, now that CIVVIS is the DECIDER,
-    // a seat that has revealed 51 plots sees a 51-tile island: nowhere to expand,
-    // nowhere to explore, nothing to build but soldiers.
-    //
-    // Measured on run bisect1-114111Z: `desired_cities = 3`, and at turn 34 the empire
-    // was still ONE city with 33 production orders, every one of them a Warrior.
-    //
-    // A bounded traversability assumption lets expansion and exploration aim OUTWARD
-    // without assigning land, water, yields, or a continent underneath. An order the
-    // real terrain cannot support is refused by Civilization VI and counted.
-    grow_frontier(&mut game, snapshot, frontier_depth);
-    let pass = HostPass {
-        laid: Some(game.map.tiles.start_history()),
-        ..pass
-    };
     // The seat's memory of the ground and the cities is written whole in the board
     // phase (`tile_memory`, `city_memory`).
     game.hold_the_memory(true);
@@ -8775,7 +8861,8 @@ pub fn rebuild_from_state(
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&game_rules, city, item))
+                .filter(|item| queued_on_the_board(&game.map, item))
                 {
                     if built.queue.is_empty() {
                         built.queue.push(item);
@@ -8783,7 +8870,7 @@ pub fn rebuild_from_state(
                 }
                 // The queue behind the head, so a Settler two places back reads
                 // as coming rather than as absent.
-                for queued in host_queue_tail(&game.rules, city) {
+                for queued in host_queue_tail(&game.rules, &game.map, city) {
                     if !built.queue.contains(&queued) {
                         built.queue.push(queued);
                     }
@@ -8869,7 +8956,7 @@ pub fn rebuild_from_state(
                 }
                 apply_pillaged_buildings(&game.rules, built, city);
             }
-            apply_observed_city_infrastructure(&mut game, cid, city, &mut unmapped);
+            snapshot.apply_own_infrastructure(state, &mut game, cid, city, &mut unmapped);
         }
     }
 
@@ -8948,7 +9035,9 @@ pub fn rebuild_from_state(
             // instead of leaving an invisible army at the gates.
             if !game.rules.units.contains_key(&name) {
                 if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-                    if let Some(rep) = class_representative(class, &game.rules) {
+                    let rep = stand_ins::of_class(&game.rules, class, u.combat, u.ranged)
+                        .or_else(|| class_representative(class, &game.rules));
+                    if let Some(rep) = rep {
                         let label = class
                             .strip_prefix("PROMOTION_CLASS_")
                             .unwrap_or(class)
@@ -8959,6 +9048,16 @@ pub fn rebuild_from_state(
                         ));
                         name = rep.to_string();
                     }
+                }
+            }
+            // Neither, but it fights: a zombie, a vampire. See `stand_ins`.
+            if !game.rules.units.contains_key(&name) {
+                if let Some(rep) = stand_ins::by_strength(&game.rules, u.combat, u.ranged) {
+                    dropped.push(format!(
+                        "{}@{},{}:approximated_as_{rep}_by_strength",
+                        u.kind, u.x, u.y
+                    ));
+                    name = rep.to_string();
                 }
             }
         }
@@ -9042,8 +9141,8 @@ pub fn rebuild_from_state(
     }
 
     // Firaxis exposes formation membership as a count rather than a partner id. Its
-    // stacking rules make the partner unambiguous for the two-member formations
-    // CIVVIS creates: both members are on the same plot and report count > 1. Carry
+    // stacking rules make the partners unambiguous: all members are on the same plot
+    // and report count > 1. Carry
     // that observed state into the fresh mirror so the agent moves the escort next
     // turn instead of issuing LinkUnits forever.
     let uid_of_host = unit_ids
@@ -9060,7 +9159,7 @@ pub fn rebuild_from_state(
         if game.units[&first_uid].linked_to.is_some() {
             continue;
         }
-        let partner = state.units[index + 1..].iter().find_map(|second| {
+        let partners = state.units[index + 1..].iter().filter_map(|second| {
             if second.formation_count <= 1 || (second.x, second.y) != (first.x, first.y) {
                 return None;
             }
@@ -9070,10 +9169,11 @@ pub fn rebuild_from_state(
                 .is_none()
                 .then_some(second_uid)
         });
-        if let Some(second_uid) = partner {
-            game.units.get_mut(&first_uid).unwrap().linked_to = Some(second_uid);
-            game.units.get_mut(&second_uid).unwrap().linked_to = Some(first_uid);
-        }
+        let others = first.formation_count as usize - 1;
+        let party: Vec<u32> = std::iter::once(first_uid)
+            .chain(partners.take(others))
+            .collect();
+        game.bind_formation(&party);
     }
 
     // `state.rivals` is met-gated, so use each rival's original Firaxis id to
@@ -10398,7 +10498,11 @@ impl LiveMirror {
                     if water {
                         continue;
                     }
+                    // The host pays for its own quests, and its next reading of them
+                    // is applied below.
+                    let asked = std::mem::take(&mut self.game.players[0].quests);
                     let uid = self.game.spawn_unit(&name, 0, pos);
+                    self.game.players[0].quests = asked;
                     self.uid_of.insert(unit.id, uid);
                     self.civ6_of.insert(uid, unit.id);
                     record_host_unit_facts(&mut self.game, uid, unit);
@@ -10539,10 +10643,17 @@ impl LiveMirror {
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair);
+                .map(|item| pillaged_work_is_a_repair(&self.game.rules, city, item))
+                .filter(|item| queued_on_the_board(&self.game.map, item));
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
-                apply_observed_city_infrastructure(&mut self.game, *cid, city, &mut self.unmapped);
+                snapshot.apply_own_infrastructure(
+                    state,
+                    &mut self.game,
+                    *cid,
+                    city,
+                    &mut self.unmapped,
+                );
                 if let Some(live) = self.game.cities.get_mut(cid) {
                     if city.pop > 0 {
                         live.pop = city.pop;
@@ -10568,7 +10679,7 @@ impl LiveMirror {
                     if let Some(item) = queued {
                         live.queue.push(item);
                     }
-                    for queued in host_queue_tail(&self.game.rules, city) {
+                    for queued in host_queue_tail(&self.game.rules, &self.game.map, city) {
                         if !live.queue.contains(&queued) {
                             live.queue.push(queued);
                         }
@@ -10590,6 +10701,12 @@ impl LiveMirror {
                         if let Some(name) =
                             civvis_node_name(&self.game.rules.buildings, civ6, "BUILDING_")
                         {
+                            // As on rebuild, city_has_palace pays the capital
+                            // once. Listing it again adds a second Palace to
+                            // the policy forecast after the first refresh.
+                            if name == "palace" {
+                                continue;
+                            }
                             let named = crate::name::Name::new(&name);
                             if !live.buildings.contains(&named) {
                                 live.buildings.push(named);
@@ -11018,6 +11135,9 @@ mod tests;
 mod transient_refusal_tests;
 
 #[cfg(test)]
+mod node_names_tests;
+
+#[cfg(test)]
 mod host_fact_tests;
 
 #[cfg(test)]
@@ -11050,6 +11170,9 @@ mod native_levy_tests;
 
 #[cfg(test)]
 mod ruined_center_tests;
+
+#[cfg(test)]
+mod palace_sync_tests;
 
 #[cfg(test)]
 mod flood_state_tests;
@@ -11088,6 +11211,9 @@ mod improvement_owner_tests;
 
 #[cfg(test)]
 mod native_base_game_tests;
+
+#[cfg(test)]
+mod walled_map_tests;
 
 #[cfg(test)]
 mod native_strike_scan_tests;

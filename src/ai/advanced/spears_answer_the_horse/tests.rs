@@ -341,3 +341,63 @@ fn spears_answer_the_horse_requires_a_local_hostile_contact() {
         .spear_for_local_horse(&g, 0, cid, &selected, Some(&selected))
         .is_none());
 }
+
+#[test]
+fn spear_defense_holds_pike_and_shot_against_cavalry_and_keeps_frozen_parity() {
+    let (mut g, mut ai, cid, _) = fixture();
+    // Unlock Pike and Shot (55 str) alongside Cuirassier (64 str) so
+    // production_value scores pike_and_shot at -2000 (Game 4 p5 Thessalonica t231).
+    g.players[0].techs.extend([
+        crate::name!("metal_casting"),
+        crate::name!("ballistics"),
+        crate::name!("iron_working"),
+        crate::name!("military_tactics"),
+    ]);
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), 40.0);
+    g.replace_host_menus(BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let pike_and_shot = unit("pike_and_shot");
+    let cuirassier = unit("cuirassier");
+    assert!(g.can_produce(0, cid, &pike_and_shot));
+    assert!(g.can_produce(0, cid, &cuirassier));
+    g.cities.get_mut(&cid).unwrap().queue = vec![pike_and_shot.clone()];
+    g.board_written();
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: Some(cid),
+        desired_cities: 2,
+        assessed_turn: g.turn,
+    };
+    let counts = ai.counts(&g, 0);
+    assert!(
+        ai.production_value(&g, 0, cid, &pike_and_shot, &plan, &counts) <= -1_000.0,
+        "fixture: routine production_value vetoes pike_and_shot against cuirassier"
+    );
+    assert!(
+        ai.spear_defense_holds(&g, 0, cid, &plan, &pike_and_shot),
+        "planning seat holds pike_and_shot against visible nearby cavalry"
+    );
+    assert!(
+        !ai.spear_defense_holds(&g, 0, cid, &plan, &unit("spearman")),
+        "obsolete spearman is not held when pike_and_shot is buildable"
+    );
+
+    let mut held_game = g.clone();
+    ai.advanced_production(&mut held_game, 0, &plan);
+    assert_eq!(
+        held_game.cities[&cid].queue.first(),
+        Some(&pike_and_shot),
+        "advanced_production keeps pike_and_shot instead of ping-ponging"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.spear_defense_holds(&g, 0, cid, &plan, &pike_and_shot),
+        "frozen rival keeps legacy parity"
+    );
+}
