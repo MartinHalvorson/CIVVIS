@@ -294,6 +294,15 @@ impl Game {
             .map(|(name, _)| *name)
             .collect();
         city.buildings = buildings.map(|(name, _)| *name).collect();
+        // Each kind keeps the price it was placed at, under its new owner's name for it.
+        let paid = std::mem::take(&mut city.district_prices);
+        for (old, price) in paid {
+            let at = city.districts.get(old);
+            let new = (estate.districts.iter()).find(|(_, position)| at == Some(position));
+            if let Some((new, _)) = new {
+                city.district_prices.push((*new, price));
+            }
+        }
         city.districts.clear();
         for (district, position) in &estate.districts {
             city.districts.insert(*district, *position);
