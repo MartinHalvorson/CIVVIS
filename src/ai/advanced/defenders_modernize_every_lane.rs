@@ -114,6 +114,7 @@ mod tests {
         g.players[0]
             .strategic_resources
             .insert(crate::name!("iron"), 40.0);
+        g.units.retain(|_, u| u.owner != 0 || u.kind == "settler");
         let uid = g.spawn_unit("warrior", 0, center);
         g.players[0].gold = 1000.0;
         g.board_written();
