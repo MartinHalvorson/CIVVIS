@@ -3260,6 +3260,7 @@ impl Game {
             seat.alive
                 && seat.is_major()
                 && (seat.envoys.iter().any(|&(_, envoys)| envoys >= 3)
+                    || self.emissary_minor(pid).is_some()
                     || seat
                         .governor_roster
                         .get_interned(crate::name!("amani"))

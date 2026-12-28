@@ -1628,16 +1628,24 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         stock.tables, modded.tables, fidelity.load_ours
     )
     left_out.discard(("BELIEF_WARRIOR_MONKS", MONKS_CITY))  # Checked above.
-    parts = {
-        **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
-    }
+    parts = ability_values.league_card_parts(modded.tables)
     problems += [
         f"{card} {modifier}: nothing of ours says it"
-        for card, modifier in sorted(left_out) if modifier not in parts
+        for card, modifier in sorted(left_out - parts)
     ]
     problems += [
-        f"{modifier} is carried" for modifier in parts.keys() - {name for _, name in left_out}
+        f"{card} no longer has {modifier}" for card, modifier in sorted(parts - left_out)
     ]
+    if ("POLICY_PUBLIC_TRANSPORT", "PUBLICTRANSPORT_FARMREPLACEGOLD") in parts & left_out:
+        transport = ours.file("policies")["public_transport"]
+        transport["effects"]["farm_replacement_gold_per_appeal"] = 50
+        transport["note"] += (
+            " A Neighborhood replacing a Farm earns 50 Gold per point of positive Appeal."
+            " Premier League games prohibit this placement."
+        )
+        written["Public Transport"] = 1
+    else:
+        problems.append("Public Transport has a different Farm replacement rule")
 
     # Read the result again the way the audit reads the shipped files.
     shipped_reader = fidelity.load_ours
@@ -1663,7 +1671,6 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     report += [f"  {table}: {count}" for table, count in written.items()]
     report += [f"not carried, {why}: {', '.join(rows)}" for why, rows in left.items()]
     report += [f"new in {table}: {', '.join(rows)}" for table, rows in new_rows.items()]
-    report += [f"left out of a card, {name}: {why}" for name, why in parts.items()]
     report += [f"carried by its amount alone, {path}: {why}" for path, why in STILL_DIFFERENT.items()]
     report.append(modifier_report(stock.tables, modded.tables))
     return files, report, problems
