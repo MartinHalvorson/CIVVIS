@@ -685,7 +685,10 @@ local offers, telling, showing, hearer = {}, {}, nil, nil;
 local function say(seat, ask)
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items);
-		if not (ok and laid) then return false; end
+		if not (ok and laid) then
+			pcall(DealManager.ClearWorkingDeal, DealDirection.OUTGOING, seat, ask.to);
+			return false;
+		end
 		DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, seat, ask.to);
 	else
 		DiplomacyManager.RequestSession(seat, ask.to, ask.kind);
