@@ -672,3 +672,5 @@ civvis-t12-20261228T201808Z -> science c6nd DIFFICULTY_PRINCE rhai-5-fair
 civvis-t12-20261228T204141Z -> science c6nd DIFFICULTY_PRINCE rhai-fair
 civvis-t12-20261228T205550Z -> domination duel DIFFICULTY_PRINCE rhai-5
 civvis-t12-20261228T210915Z -> domination duel DIFFICULTY_EMPEROR rhai-5
+civvis-t12-20261228T211855Z -> religious c6nd DIFFICULTY_DEITY
+civvis-t11-20261228T212820Z -> science c6ndr DIFFICULTY_EMPEROR rhai-5
