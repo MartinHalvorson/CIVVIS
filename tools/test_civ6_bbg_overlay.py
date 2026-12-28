@@ -367,6 +367,46 @@ class WrittenOurWay(unittest.TestCase):
             }},
         })
 
+    def test_the_league_raider_replaces_the_courser_and_only_keeps_the_new_grants(self):
+        unit, ability = "UNIT_MAPUCHE_MALON_RAIDER", "ABILITY_MAPUCHE_MALON_RAIDER"
+        promotion, movement = "BBG_MALON_RAIDER_FREE_PROMOTION", "BBG_MALON_MOV_FLAT_TERRAIN"
+        tables = {
+            "TypeTags": {(key, "CLASS_MAPUCHE_MALON_RAIDER"): {} for key in (unit, ability)},
+            "UnitAbilityModifiers": {(ability, key): {} for key in (movement, promotion)},
+            "Modifiers": {
+                (movement,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_MOVEMENT",
+                              "SubjectRequirementSetId": "flat"},
+                (promotion,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_GRANT_EXPERIENCE"},
+            },
+            "ModifierArguments": {
+                (movement, "Amount"): {"Value": "1"}, (promotion, "Amount"): {"Value": "-1"},
+            },
+            "Requirements": {("hills",): {"RequirementType": "REQUIREMENT_PLOT_IS_HILLS", "Inverse": "1"}},
+            "RequirementSetRequirements": {
+                ("flat", "hills"): {"RequirementSetId": "flat", "RequirementId": "hills"},
+            },
+            "RequirementArguments": {}, "RequirementSets": {},
+        }
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "units.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.execute("CREATE TABLE UnitReplaces (CivUniqueUnitType, ReplacesUnitType)")
+                db.execute("CREATE TABLE UnitAbilities (UnitAbilityType, Inactive)")
+                db.execute("INSERT INTO UnitAbilities VALUES (?, 0)", (ability,))
+                db.commit()
+                self.assertFalse(overlay.malon_raider_matches(tables, path))
+                db.execute("INSERT INTO UnitReplaces VALUES (?, 'UNIT_COURSER')", (unit,))
+                db.commit()
+            finally:
+                db.close()
+            self.assertTrue(overlay.malon_raider_matches(tables, path))
+            tables["UnitAbilityModifiers"][ability, "MALON_RAIDER_LESS_MOVEMENT_PILLAGE"] = {}
+            self.assertFalse(overlay.malon_raider_matches(tables, path))
+            del tables["UnitAbilityModifiers"][ability, "MALON_RAIDER_LESS_MOVEMENT_PILLAGE"]
+            tables["Requirements"]["hills",]["Inverse"] = "0"
+            self.assertFalse(overlay.malon_raider_matches(tables, path))
+
     def test_marshes_and_both_wonders_have_to_pay_both_yields(self):
         features = ("FEATURE_MARSH", "FEATURE_PANTANAL", "FEATURE_UBSUNUR_HOLLOW")
         tables = {

@@ -21,7 +21,7 @@ const ELIZABETH_PCT: f64 = 100.0;
 
 /// A city-state's Traders cannot be plundered on water while its Suzerain is
 /// their owner.
-const SAFE_AT_SEA: &str = "Mogadishu";
+const MOGADISHU: &str = "Mogadishu";
 
 impl Game {
     /// Where a route's Trader stands now, its two cities included. It takes its
@@ -58,7 +58,9 @@ impl Game {
             .map
             .get(pos)
             .is_some_and(|tile| self.rules.is_water(tile));
-        if at_sea && self.grants_city_state_unique_bonus(owner, SAFE_AT_SEA) {
+        if (at_sea || self.base_ruleset.uses_bbg())
+            && self.grants_city_state_unique_bonus(owner, MOGADISHU)
+        {
             return true;
         }
         // `BIREME_GRANT_TRADER_IMMUNITY` at sea, `MANDEKALU_GRANT_TRADER_IMMUNITY`

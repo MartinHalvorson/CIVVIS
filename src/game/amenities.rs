@@ -661,7 +661,12 @@ impl Game {
         let holdings = self.holdings(pid);
         let mut kinds = holdings.luxuries();
         if self.grants_city_state_unique_bonus(pid, "Zanzibar") {
-            kinds.extend([names.cinnamon, names.cloves]);
+            kinds.insert(names.cinnamon);
+            if !self.base_ruleset.uses_bbg()
+                || self.players[pid].techs.contains(&crate::name!("banking"))
+            {
+                kinds.insert(names.cloves);
+            }
         }
         if self.grants_city_state_unique_bonus(pid, "Buenos Aires") {
             kinds.extend(holdings.bonus_resources());
