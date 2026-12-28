@@ -660,6 +660,22 @@ impl AdvancedAi {
                 "curator",
                 "foreign_exchange",
             ],
+            // Under BBG, the training route saves resources and grants
+            // a promotion. The garrison route gives the extra city strike.
+            "victor" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Conquest => &[
+                "defense_logistics",
+                "arms_race_proponent",
+                "garrison_commander",
+                "embrasure",
+                "air_defense_initiative",
+            ],
+            "victor" if g.base_ruleset.uses_bbg() => &[
+                "garrison_commander",
+                "embrasure",
+                "defense_logistics",
+                "arms_race_proponent",
+                "air_defense_initiative",
+            ],
             "victor" => &[
                 "garrison_commander",
                 "defense_logistics",

@@ -51,6 +51,7 @@ import civ6_ability_values as ability_values  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
+import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
@@ -456,6 +457,11 @@ NOTES = {
         ),
     ],
     "civs/Macedon": [
+        (
+            "one for its Theater Square.",
+            "one for its Theater Square. Each conquest gives every city 20% more Production "
+            "for ten turns, refreshing the duration.",
+        ),
         (
             "with a World Wonder.",
             "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
@@ -1468,6 +1474,29 @@ def leader_beliefs_match(tables: dict) -> bool:
     }
 
 
+def macedon_matches(tables: dict, path: Path) -> bool:
+    """BBG uses a hidden token for a timed, empire-wide production modifier."""
+    trait = "TRAIT_CIVILIZATION_HELLENISTIC_FUSION"
+    modifier = trait + "_PRODUCTION_MODIFIER"
+    token = "BBG_DUMMY_RESOURCE_MACEDON"
+    owners = {owner for owner, key in tables["TraitModifiers"] if key == modifier}
+    if owners != {trait}:
+        return False
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        civs = list(db.execute("SELECT CivilizationType FROM CivilizationTraits WHERE TraitType=?", (trait,)))
+        if civs != [("CIVILIZATION_MACEDON",)]:
+            return False
+        if db.execute("SELECT Frequency FROM Resources WHERE ResourceType=?", (token,)).fetchone() != (0,):
+            return False
+    return ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER",
+        "once": ("0", "0"), "to what": None,
+        "for whom": (None, (("REQUIREMENT_PLAYER_HAS_RESOURCE_OWNED", "0",
+                             (("ResourceType", token),), None),)),
+        "arguments": [("Amount", "20"), ("YieldType", "YIELD_PRODUCTION")],
+    }
+
+
 def hwarang_matches(tables: dict) -> bool:
     """Assignment suffices for the Amenity. The Science grants require establishment."""
     civic = (None, (("REQUIREMENT_PLAYER_HAS_CIVIC", "0", (("CivicType", "CIVIC_FEUDALISM"),), None),))
@@ -1729,6 +1758,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Tamar has different envoy income")
     if not leader_beliefs_match(modded.tables):
         problems.append("Philip or Mvemba has different religion modifiers")
+    if not macedon_matches(modded.tables, modded_path):
+        problems.append("Macedonian conquest grants differ from the engine")
     if not nkisi_rewards_match(modded.tables):
         problems.append("Kongo has different Great Work or Great Person rewards")
     if not hwarang_matches(modded.tables):
@@ -1818,12 +1849,22 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
             elif table == "UnitProductionCards":
                 for entry in added:
                     ours.write(table, entry, "classes", after[entry]["classes"])
+            elif table == "Resources" and added == ["bbg_dummy_resource_macedon"]:
+                # The timed grant checked above uses a player counter. The
+                # token itself should never be placed on the map.
+                pass
             else:
                 new_rows[table] = added
         for entry in sorted(set(before) - set(after)):
             if ours.remove(table, entry):
                 written[table] = written.get(table, 0) + 1
 
+    try:
+        added = retirements.project(modded_path, ours.file("great_people"))
+    except ValueError as error:
+        problems.append(str(error))
+    else:
+        written["GreatPeople"] = written.get("GreatPeople", 0) + added
     written["Improvement modifiers"] = grants_written
     problems += [
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
