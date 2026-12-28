@@ -280,8 +280,9 @@ impl AdvancedAi {
             // dozens of turns loses visitors that cannot be recovered by an
             // equivalent late-game yield. Treat it as a durable strategic
             // yield so builders seek tourist sites as soon as they unlock.
-            let tourism =
-                spec.effects.get("tourism").copied().unwrap_or(0.0) + from_appeal("appeal_tourism");
+            let tourism = spec.effects.get("tourism").copied().unwrap_or(0.0)
+                + from_appeal("appeal_tourism")
+                + yields.gold * spec.effects.get("gold_tourism").copied().unwrap_or(0.0);
             value += tourism * 35.0;
         }
         // `sweden-builds-open-air-museums`: the museum's Culture and Tourism,
@@ -840,7 +841,7 @@ impl AdvancedAi {
         if tile.improvement != Some(crate::name!("farm"))
             || tile.pillaged
             || tile.resource.is_some()
-            || tile.hills
+            || (tile.hills && g.rules.improvements.get("seaside_resort")?.requires_flat)
             || tile.flooded
             || tile.submerged
             || tile.drought
@@ -870,7 +871,13 @@ impl AdvancedAi {
             return None;
         }
         let appeal = g.tile_appeal(pos);
-        (appeal >= 4).then_some(appeal)
+        (appeal
+            >= g.rules
+                .improvements
+                .get("seaside_resort")?
+                .min_appeal
+                .unwrap_or(4))
+        .then_some(appeal)
     }
 
     pub(super) fn advanced_builder_step_unfiltered(

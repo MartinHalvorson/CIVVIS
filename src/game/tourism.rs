@@ -99,6 +99,7 @@ struct BuildingTourismRow {
 #[derive(Clone, Copy, Default)]
 struct ImpTourismRow {
     appeal_tourism: f64,
+    gold_tourism: f64,
     tourism: f64,
     after_flight: f64,
     faith_after_flight: f64,
@@ -258,6 +259,7 @@ impl TourismRuleTables {
             let eff = &spec.effects;
             let s = imp.as_str();
             let appeal_tourism = eff.get("appeal_tourism").copied().unwrap_or(0.0);
+            let gold_tourism = eff.get("gold_tourism").copied().unwrap_or(0.0);
             let tourism = eff.get("tourism").copied().unwrap_or(0.0);
             let after_flight = eff.get("tourism_after_flight").copied().unwrap_or(0.0);
             let faith_after_flight = eff
@@ -274,6 +276,7 @@ impl TourismRuleTables {
                 "wind_farm" | "solar_farm" | "offshore_wind_farm" | "geothermal_plant"
             );
             let any_direct_tourism = appeal_tourism != 0.0
+                || gold_tourism != 0.0
                 || tourism != 0.0
                 || after_flight != 0.0
                 || faith_after_flight != 0.0
@@ -289,6 +292,7 @@ impl TourismRuleTables {
                         imp_slot[imp.id() as usize] = slot;
                         improvements.push(ImpTourismRow {
                             appeal_tourism,
+                            gold_tourism,
                             tourism,
                             after_flight,
                             faith_after_flight,

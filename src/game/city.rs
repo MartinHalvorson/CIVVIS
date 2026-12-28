@@ -6697,7 +6697,7 @@ impl Game {
                 }
                 if name == seaside_resort_name {
                     let appeal = *cached_appeal.get_or_insert_with(|| self.tile_appeal(pos));
-                    if appeal < 4
+                    if appeal < spec.min_appeal.unwrap_or(4)
                         || !nbrs!()
                             .iter()
                             .any(|&idx| self.makes_a_coast(&map_tiles[idx as usize]))

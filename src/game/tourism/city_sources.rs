@@ -403,7 +403,7 @@ impl<'a> Attractions<'a> {
                 continue;
             };
             // Pillaged, it has no yields left to pay from. Its Appeal it has still, and a Seaside
-            // Resort goes on paying it.
+            // Resort that pays from Appeal goes on paying it.
             if tile.pillaged && row.appeal_tourism == 0.0 {
                 continue;
             }
@@ -462,6 +462,10 @@ impl<'a> Attractions<'a> {
         }
         if !improved.tile.pillaged {
             tourism += row.tourism;
+            // BBG Seaside Resorts draw from their Gold without a Flight requirement.
+            if row.gold_tourism != 0.0 {
+                tourism += improved.gain(|yields| yields.gold) * row.gold_tourism;
+            }
             if self.has_flight {
                 tourism += row.after_flight;
                 if row.faith_after_flight != 0.0 || row.food_after_flight != 0.0 {
