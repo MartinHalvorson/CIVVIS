@@ -1,5 +1,6 @@
-//! Mother Russia: Tundra pays Russia a Faith and a Production, and a new
-//! Russian city opens with five tiles beyond its first ring.
+//! Mother Russia gives new cities five tiles beyond the first ring.
+//! Tundra normally pays one Faith and one Production. League games keep
+//! the Production outside city centers and feed qualifying centers.
 //!
 //! The shipped rows, `Base/Assets/Gameplay/Data/Civilizations.xml`:
 //! `TRAIT_INCREASED_TUNDRA_{FAITH,PRODUCTION}` and their `_HILLS_` pair
@@ -37,12 +38,27 @@ impl Game {
 
     /// What Mother Russia adds to `yields`, the pay of a plot of hers of that `terrain`.
     /// The caller has checked the civilization.
-    pub(super) fn add_mother_russia_plot(terrain: Name, yields: &mut Yields) {
+    pub(super) fn add_mother_russia_plot(
+        &self,
+        city: &City,
+        pos: Pos,
+        terrain: Name,
+        yields: &mut Yields,
+    ) {
         if terrain != crate::name!("tundra") {
             return;
         }
-        yields.production += 1.0;
-        yields.faith += 1.0;
+        if !self.base_ruleset.uses_bbg() {
+            yields.production += 1.0;
+            yields.faith += 1.0;
+        } else if pos != city.pos {
+            yields.production += 1.0;
+        } else if city.districts.iter().any(|(&district, &at)| {
+            district == crate::name!("lavra") && self.district_is_active(city, district, at)
+        }) && self.city_has_active_building_family(city, crate::name!("temple"))
+        {
+            yields.food += 1.0;
+        }
     }
 
     /// How many tiles beside its center a new city of `owner` opens with.

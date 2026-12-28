@@ -806,7 +806,7 @@ impl Game {
             }
         }
         if bonuses.mother_russia {
-            Self::add_mother_russia_plot(tile.terrain, yields);
+            self.add_mother_russia_plot(city, pos, tile.terrain, yields);
         }
         if let Some(improvement) = improvement {
             if bonuses.last_best_west {

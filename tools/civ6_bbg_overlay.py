@@ -1601,6 +1601,36 @@ def japanese_gold_matches(tables: dict, path: Path) -> bool:
     return True
 
 
+def mother_russia_matches(tables: dict) -> bool:
+    """Check both Tundra terrains and the league city-center exception."""
+    plot = "MODIFIER_PLAYER_ADJUST_PLOT_YIELD"
+    expected = {}
+    for hills in ("", "_HILLS"):
+        terrain = ("REQUIREMENT_PLOT_TERRAIN_TYPE_MATCHES", "0", (("TerrainType", "TERRAIN_TUNDRA" + hills),), None)
+        center = (("DistrictType", "DISTRICT_CITY_CENTER"),)
+        expected["TRAIT_INCREASED_TUNDRA" + hills + "_PRODUCTION"] = ("PRODUCTION", (
+            ("REQUIREMENT_PLOT_DISTRICT_TYPE_MATCHES", "1", center, None),
+            terrain,
+        ))
+        expected["BBG_TOUNDRA" + hills + "_CITY_LAVRA_FOOD"] = ("FOOD", (
+            ("REQUIREMENT_CITY_HAS_BUILDING", "0", (("BuildingType", "BUILDING_TEMPLE"),), None),
+            ("REQUIREMENT_CITY_HAS_DISTRICT", "0", (("DistrictType", "DISTRICT_LAVRA"),), None),
+            ("REQUIREMENT_PLOT_DISTRICT_TYPE_MATCHES", "0", center, None),
+            terrain,
+        ))
+    attached = {
+        key for trait, key in tables["TraitModifiers"] if trait == "TRAIT_CIVILIZATION_MOTHER_RUSSIA"
+        and tables["Modifiers"].get((key,), {}).get("ModifierType") == plot
+    }
+    return attached == expected.keys() and all(
+        ability_values.circumstances(tables, key, set()) == {
+            "type": plot, "once": ("0", "0"), "for whom": None,
+            "to what": ("REQUIREMENTSET_TEST_ALL", tests),
+            "arguments": [("Amount", "1"), ("YieldType", "YIELD_" + kind)],
+        } for key, (kind, tests) in expected.items()
+    )
+
+
 def cossack_matches(db, tables: dict) -> bool:
     """Russia.sql moves the border test from the target to the unit's owner."""
     modifier = "COSSACK_LOCAL_COMBAT"
@@ -1922,6 +1952,26 @@ def nkisi_rewards_match(tables: dict) -> bool:
     return True
 
 
+def powered_building_income(db, buildings: dict) -> int:
+    """Power supplements base yields. Powered Amenities use a separate table."""
+    yields = {"powered_" + name for name in ("food", "production", "gold", "science", "culture", "faith")}
+    printed = {
+        (name, key): amount for name, spec in buildings.items()
+        for key, amount in spec.get("effects", {}).items() if key in yields
+    }
+    active = {
+        (fidelity.slug(host, "BUILDING_"), "powered_" + name.removeprefix("YIELD_").lower()): amount
+        for host, name, amount in db.execute("""
+            SELECT BuildingType, YieldType, YieldChange FROM Building_YieldChangesBonusWithPower
+        """)
+    }
+    if active.keys() != printed.keys():
+        raise ValueError(f"Powered building yields changed shape: {sorted(active.keys() ^ printed.keys())}")
+    for (name, key), amount in active.items():
+        buildings[name]["effects"][key] = amount
+    return sum(amount != printed[key] for key, amount in active.items())
+
+
 def plantation_and_railroad_match(tables: dict, path: Path) -> bool:
     """The league grants Production to non-hill Plantations and changes the Railroad unlock and cost."""
     bonus = "BBG_PLANTATION_PROD_FLAT_TILE"
@@ -2229,6 +2279,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("League construction, Treasure Fleet or Nobel Prize modifiers changed")
     if not mana_matches(modded.tables):
         problems.append("Kupe has different opening, navigation or plot bonuses")
+    if not mother_russia_matches(modded.tables):
+        problems.append("Russia's Tundra plots or city centers use different yields")
     if not coastal_economies_match(modded.tables):
         problems.append("Gitarja's coastal Faith or Australia's Appeal and Pasture bonuses changed")
     if not envoy_faith_matches(modded.tables):
@@ -2398,6 +2450,10 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
             problems.append("Cossack local combat has a different owner or territory test")
         try:
             military.advancement(db, ours.file("units"))
+        except ValueError as error:
+            problems.append(str(error))
+        try:
+            written["Powered building yields"] = powered_building_income(db, ours.file("buildings"))
         except ValueError as error:
             problems.append(str(error))
         if wall_defense_matches(db, modded.tables):

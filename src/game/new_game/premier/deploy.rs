@@ -22,18 +22,27 @@ impl Game {
         }
         for (pos, name) in minors {
             let pid = self.players.len();
-            let soldiers = &armies[pid];
+            let (soldiers, founder) = match armies[pid].as_slice() {
+                [a, b] => ([a, b], false),
+                [a, b, (kind, at)] if *kind == "settler" && *at == pos => ([a, b], true),
+                _ => return Err("unexpected city-state opening".into()),
+            };
             if soldiers.iter().any(|(kind, _)| *kind != "warrior") {
                 return Err("unexpected city-state soldier".into());
             }
             self.players.push(Player::new(pid, &name, true));
-            let city = self.found_city_for(pid, pos, Some(name));
+            let city = (!founder).then(|| self.found_city_for(pid, pos, Some(name)));
             self.arming_no_city(pid, |g| {
+                if founder {
+                    g.deal_minor_settler(pid, pos);
+                }
                 for (kind, plot) in soldiers {
                     g.spawn_unit(kind, pid, *plot);
                 }
             });
-            self.grant_starting_buildings(city);
+            if let Some(cid) = city {
+                self.grant_starting_buildings(cid);
+            }
         }
         Ok(())
     }
