@@ -459,6 +459,19 @@ To run the whole suite yourself all the same (GitHub is down, or the change
 is to the build itself):
 
 ```bash
+python3 tools/harness_share.py --only src
+```
+
+That is every test of the library, built with the light settings `--changed`
+uses. From nothing the build took 674 s of processor time on
+`mbp-m5-pro-64`, where a plain `cargo test --profile ci --lib` took 1,853
+(2026-12-27, the same tree). All 11,673 tests passed with either, and running
+them took 291 s. Builds are the largest load on a shared fleet Mac: games and
+self-play wait while they run.
+
+To test the binaries as well, or a build at the optimisation the release has:
+
+```bash
 CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
@@ -573,10 +586,9 @@ notice later. Run this from the task worktree:
 python3 tools/civvis_collab.py ship
 ```
 
-`ship` is the completion boundary. It merges the latest `main` once (it
-compiles nothing here: `rust-warnings` says within minutes whether the merged
-result builds), pushes the finished commit, marks the PR ready, arms squash auto-merge, and waits for `cargo-test` and
-`collaboration-policy`. While the gate runs it deliberately **leaves the head
+`ship` is the completion boundary. It merges the latest `main` when needed,
+pushes the finished commit, marks the PR ready and waits for the required
+checks before arming squash auto-merge. While the gate runs it **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run
 merges even when the head trails `main` by a few commits, and the gate on
@@ -587,12 +599,22 @@ killed 58 of 133 cargo-test runs (44%). It looks every ten seconds at first and
 less often the longer it has waited, up to once a minute, because every
 computer's requests come out of one hourly allowance; when GitHub says that is
 used up, `ship` asks again every five minutes instead of stopping. `ship`
-refreshes the head in exactly
-two cases: GitHub reports a real conflict (resolved by a local merge, then
-revalidation), or the branch has fallen `STALE_BASE_LIMIT` (150) commits
-behind, where a merge would be a tree no CI run has approximated. It never
-invents a summary, checks validation boxes, resolves conflicts, or accepts a
-failed gate.
+refreshes a running head only for a Git conflict or a branch that has
+fallen `STALE_BASE_LIMIT` (150) commits behind.
+
+Once the checks pass, `ship` looks for a Rust change that Git can merge
+cleanly even though the combination can break the build. In #10740 one
+branch listed every field of `Tile` in a pattern. In #10743 another added a
+field to `Tile`. Both passed independently. When both sides changed the
+same Rust file, `ship` reads which revision of `main` the gate actually
+tested. If one side edited a struct or enum and the other changed an
+explicit use of that type, `ship` takes in the untested change and runs
+the gate on both together. It recognizes type names in Git hunk headers
+and uses such as `Tile {` and `Kind::` on changed lines. It uses the
+branch point when the gate did not record its base. This catches some
+combinations within one file. The build on `main` still checks the full
+result. `ship` never invents a summary, checks validation boxes, resolves
+conflicts, or accepts a failed gate.
 
 Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
 of it once it is ready, with the same function, and refuses in a few seconds what
@@ -743,7 +765,10 @@ at opt-level 1, which is a minute and a half sooner (below; on `main`,
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on and without
 optimisation (`CARGO_PROFILE_CI_OPT_LEVEL: "0"`: 123 s against 318 on one
-runner, though the tests themselves take 32 s and not 5); `rust-warnings`
+runner, though the tests themselves take 32 s and not 5). It also runs the
+tests of the crates under `crates/`, and those it does optimise, as the
+library's unit tests are (level 1; the shipping level on `main`): the map tests
+take six times as long without. `rust-warnings`
 compiles every target without that feature and holds the crate at zero
 compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
@@ -845,6 +870,13 @@ pull requests on 2026-12-24.) Both jobs run them through
 `.github/actions/site-checks`, and what follows holds wherever they ran; a
 failure is read in `cargo-test`'s log then.
 
+A pull request that changes what publishes civvis.ai (a script in `beta/`, or
+the publish workflow) also gets `site-rehearsal`: the publish itself, both
+lanes with their real engines, checked in a browser, with nothing sent. `ship`
+waits for it where it was started. It takes about eleven minutes, and it fails
+while `main` cannot be published either; `.github/workflows/site-rehearsal.yml`
+says what it caught and what to do then.
+
 `published-build`, the site's own check (a compile of the browser engine
 and every test in `beta/`), holds a pull request in its own way. That last
 step waits for it and holds it to a pass, with one way out: a failure that
@@ -881,6 +913,13 @@ time and eleven later pull requests merged through it. Every pull request
 is held, a change to tooling too: the site's tests import from `tools/` and
 read files there. For a change to documents or tooling that is three minutes
 where the gate took one.
+
+`control-mod`, the Lua checks and tests of the Steam mod, is held the same way
+and takes a minute. It runs every `tools/civ6_control/mod/*_test.lua`, whatever
+the ones before said, and names those that failed. It was advisory until
+2026-12-27, when a pull request merged with it red for its own change (#11468):
+the job ended at that failure, so for 14 minutes the mod tests after it in the
+alphabet ran for nobody.
 
 When the second line is yours, `why` prints the tests that failed.
 `beta/run_tests.py` has already run each failed test a second time by
@@ -928,6 +967,12 @@ passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
 not measured. `tools/engine_change.py` decides both, and says how to have a
 change measured again.
 
+`wasm-qualify`, which only a change near the engine's boundary gets (the
+workflow lists the files), lets drafts off in the same way: marking the pull
+request ready starts it and `ship` waits for it. To have a draft built, run
+`gh workflow run wasm-qualify.yml --ref <its branch>`, or begin its title with
+`Experiment`.
+
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which
 `tools/ci_merged_base.py` reads. That is the baseline `paired-cost` races
@@ -948,6 +993,13 @@ change to `src/` does. The list is `READ_BY_RUST` in that script, and
 name, less what they only cite (`CITED` in `tools/test_ci_checkouts.py`), so an
 `include_str!` of a new document adds its line in the same pull request: the
 test prints the line.
+
+The same rule applies to the seven release and queue workflows listed in
+`RELEASE_AND_QUEUE_WORKFLOWS`. Editing a checkout or an upload there still
+runs the repository, site and mod checks, plus the companion build or site
+rehearsal when their paths match. Rust sources, build inputs, the merge
+gate workflows and unknown paths still trigger the full Rust suite, even
+in the same change. The audit above covers those seven workflow files too.
 
 `published-build` hands the tests in `beta/` the list of paths a pull request
 changes (`CIVVIS_CHANGED_PATHS`). A test that plays one self-contained page
@@ -1047,13 +1099,16 @@ the wait is cut off, `tools/hosted_games.py fetch` with the
   for as few as the games need, ten at most, and lets three batches go at a
   time. When its build is done a batch gets what is free beyond ten runners
   for the gate. In a busy hour that is nothing, and it gets the fewest that
-  finish within 40 minutes: one, for up to that much play. The batches under
-  way may need ten between them; one that needs more waits, an hour at most.
+  finish within 100 minutes: one, for up to that much play. The batches under
+  way may need five between them; one that needs more waits, two hours at most.
+  The workflow asks the same again before it hands out runners, so a batch
+  started by an older copy of the tool waits there, forty minutes at most.
   Do not start the workflow (`games-manual-only.yml`) around it.
 - Only the games are the same: the times on the rows are the runner's, and
   runners differ by a third. A question about speed goes to one machine.
 - Play a test there, not self-play for the ledger, which has its own hosts
-  and publisher.
+  and publisher. An Elo run may go there too (`tools/elo_run.py play --hosted`,
+  docs/ELO.md): it sends one batch at a time, each of what one runner plays.
 
 ### Quality and queue hygiene
 
@@ -1090,6 +1145,12 @@ after creation and becomes overdue at six hours. Further pushes do not reset
 the clock. Ship useful work through `ship` and review obsolete work for
 closure. The timer never merges, closes or edits a PR. It closes its own issue
 when the queue clears and reopens it when the next PR needs review.
+
+The same issue lists the open reports from people, by number: those from the
+site's form (`from-site`) and those written with somebody's own account. The
+form files through the owner's account, and GitHub tells nobody of what they
+did themselves, so the workflow answers each new one once; that comment is how
+the owner hears of it.
 
 Both `cargo-test` and `collaboration-policy` are required checks. The latter
 rejects ambiguous branch names, missing or mismatched machine/agent identity,
@@ -1288,18 +1349,17 @@ each by a different guard.
 
 ## A fault that only `main` has
 
-`README.md` is edited on `main` directly, with no pull request and so no
-check. Two tests read it: the licence and trademark notice it must end with
-(`tools/test_third_party_notices.py`, in the required policy check) and the
-setup section's anchors (`beta/battle_page_test.py`, in `published-build`).
-A pull request is held to them only when it changes `README.md` or the
-test's own file; an edit on `main` that dropped either used to fail every
-open pull request (48 times on 2026-12-13). `main` is held to both on every
-push, the policy run of other pull requests warns `main is broken`, and
+When the owner edits the root `README.md` directly on `main`, two tests check
+the result on push. `tools/test_third_party_notices.py` checks the closing
+licence and trademark notice. `beta/battle_page_test.py` checks the setup
+links and anchors. Each test runs on pull requests that change `README.md`
+or the test itself. A missing notice or anchor on `main` used to fail
+unrelated pull requests (48 times on 2026-12-13). Those pull requests
+now get a warning that `main is broken`, and
 `python3 tools/civvis_collab.py start` ends with a `note: main is red` line
-while it is. If you see that line and no open pull request repairs it, the
-repair is a task of its own: restore what the test asks for and nothing
-else, and leave the wording of the README as its owner wrote it.
+while it is. If a check flags the README, preserve the owner's text and
+report the problem. Only an explicit request from the owner authorizes a
+README change. Record it in the [ownership block](collaboration-policy.md).
 
 A test may be scoped this way only when the file it reads is changed on
 `main` outside a pull request; `tools/test_no_personal_information.py`,

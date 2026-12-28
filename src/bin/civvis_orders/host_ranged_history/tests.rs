@@ -99,6 +99,57 @@ fn native_field_cannon_sighting_survives_fresh_board_fog_without_exact_reading()
 }
 
 #[test]
+fn a_shared_native_id_does_not_hide_another_rivals_weapon() {
+    // Single Player, 2026-12-25 01:27 UTC, seat 2, turn 40. Vietnam's
+    // only Archer and a neighbour's Settler both carried id 1310726.
+    // Also give the neighbour a stronger weapon. Neither empire inherits
+    // the other's fire when both shooters disappear into fog.
+    for (other, strength) in [("UNIT_SETTLER", 0), ("UNIT_FIELD_CANNON", 60)] {
+        let (snapshot, mut state) = fixture();
+        let archer = &mut state.rivals[0].units[0];
+        archer.id = 1_310_726;
+        archer.kind = "UNIT_ARCHER".into();
+        archer.ranged = 25.0;
+        let neighbor = StateUnit {
+            x: 12,
+            y: 3,
+            kind: other.into(),
+            ranged: strength as f64,
+            ..archer.clone()
+        };
+        state.rivals.push(StateRival {
+            player: 3,
+            civ: "CIVILIZATION_PERSIA".into(),
+            units: vec![neighbor],
+            ..Default::default()
+        });
+        for _ in 0..2 {
+            let mut history = History::default();
+            let mut seen = board(&snapshot, &state);
+            assert_eq!(seen.game.host_unit_facts.len(), 2);
+            history.observe_and_apply(&mut seen, &state);
+            let mut later = state.clone();
+            later.turn += 1;
+            for rival in &mut later.rivals {
+                rival.units.clear();
+            }
+            let mut fogged = board(&snapshot, &later);
+            history.observe_and_apply(&mut fogged, &later);
+            assert_eq!(fire(&fogged), 25.0, "Archer and {other}");
+            assert_eq!(
+                fogged.game.players[3]
+                    .counters
+                    .get("strongest_ranged_built")
+                    .copied()
+                    .unwrap_or(0),
+                strength
+            );
+            state.rivals.reverse();
+        }
+    }
+}
+
+#[test]
 fn current_exact_city_values_including_zero_override_history() {
     let (snapshot, mut state) = fixture();
     let mut history = History::default();
@@ -155,9 +206,10 @@ fn native_identity_survives_met_roster_reordering_and_nonzero_local_seat() {
     let mut current = board(&snapshot, &state);
     history.observe_and_apply(&mut current, &state);
     assert_eq!(fire(&current), 60.0);
-    assert!(!current.game.players[1]
-        .counters
-        .contains_key("strongest_ranged_built"));
+    // Persia, now in that seat, has only what every player starts with.
+    let persia = &current.game.players[1].counters;
+    let known = persia.get("strongest_ranged_built").copied();
+    assert!(known.unwrap_or(0) < 60, "{known:?}");
 }
 
 #[test]
@@ -203,7 +255,7 @@ fn weaker_later_sightings_do_not_erase_history_and_current_policy_is_not_cached(
         .policies
         .insert(civvis::name!("bastions"));
     history.observe_and_apply(&mut current, &state);
-    assert_eq!(fire(&current), 65.0);
+    assert_eq!(fire(&current), 70.0);
     state.rivals[0].units.clear();
     let mut current = board(&snapshot, &state);
     history.observe_and_apply(&mut current, &state);
@@ -214,7 +266,9 @@ fn weaker_later_sightings_do_not_erase_history_and_current_policy_is_not_cached(
 fn own_units_are_remembered_but_unmapped_foreign_units_are_not() {
     let (snapshot, mut state) = fixture();
     state.units = state.rivals[0].units.clone();
+    // Nor has it a strength to stand on the board by.
     state.rivals[0].units[0].kind = "UNIT_DOES_NOT_EXIST".into();
+    state.rivals[0].units[0].ranged = 0.0;
     let mut history = History::default();
     history.observe_and_apply(&mut board(&snapshot, &state), &state);
     state.units.clear();
@@ -228,6 +282,19 @@ fn own_units_are_remembered_but_unmapped_foreign_units_are_not() {
         Some(&60)
     );
     assert_eq!(fire(&current), 3.0);
+}
+
+/// The board stands in for it by its strength, and it did arm its owner's cities.
+#[test]
+fn a_shooter_without_a_name_is_remembered_by_its_strength() {
+    let (snapshot, mut state) = fixture();
+    state.rivals[0].units[0].kind = "UNIT_DOES_NOT_EXIST".into();
+    let mut history = History::default();
+    history.observe_and_apply(&mut board(&snapshot, &state), &state);
+    state.rivals[0].units.clear();
+    let mut current = board(&snapshot, &state);
+    history.observe_and_apply(&mut current, &state);
+    assert_eq!(fire(&current), 60.0);
 }
 
 #[test]

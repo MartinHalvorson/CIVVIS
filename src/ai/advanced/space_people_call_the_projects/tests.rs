@@ -84,18 +84,62 @@ fn logistics() -> Item {
 }
 
 #[test]
-fn von_braun_on_offer_calls_logistics_only_with_the_gene() {
+fn von_braun_on_offer_calls_logistics_on_active_controller_and_legacy_respects_gene() {
     let (mut g, city) = seat(monument(), 300.0);
     assert!(g.can_produce(0, city, &logistics()), "fixture: legal");
 
-    seat_ai(false, VictoryTarget::Science).claim_queues_for_the_space_people(&mut g, 0, &plan());
-    assert_eq!(g.cities[&city].queue.first(), Some(&monument()), "off");
+    let mut legacy = AdvancedAi::legacy();
+    legacy.victory_target = Some(VictoryTarget::Science);
+    legacy.claim_queues_for_the_space_people(&mut g, 0, &plan());
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&monument()),
+        "legacy off"
+    );
     assert!(!g.players[0]
         .counters
         .contains_key("space_person_project_claims"));
 
-    scientist().claim_queues_for_the_space_people(&mut g, 0, &plan());
-    assert_eq!(g.cities[&city].queue.first(), Some(&logistics()), "on");
+    seat_ai(false, VictoryTarget::Science).claim_queues_for_the_space_people(&mut g, 0, &plan());
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&logistics()),
+        "victory_planning on"
+    );
+    assert_eq!(g.players[0].counters["space_person_project_claims"], 1);
+}
+
+#[test]
+fn native_offer_and_adaptive_science_seat_call_space_person_projects() {
+    let (mut g, city) = seat(monument(), 300.0);
+    // Clear live-host offer fields so native `current_great_person` matching is exercised.
+    g.players[0].live_great_person_offers = None;
+    g.players[0].live_great_person_offer_individuals.clear();
+    let other_engineers: Vec<String> = g
+        .rules
+        .great_people
+        .iter()
+        .filter(|(id, spec)| spec.kind == "engineer" && id.as_str() != "wernher_von_braun")
+        .map(|(id, _)| id.to_string())
+        .collect();
+    g.retired_great_people.extend(other_engineers);
+    g.board_written();
+    assert_eq!(
+        g.current_great_person("engineer").map(|(id, _)| id),
+        Some("wernher_von_braun")
+    );
+    let cost = g.gp_cost(0, "engineer");
+    g.players[0]
+        .gpp
+        .insert("engineer".to_string(), cost - 240.0);
+
+    let mut adaptive = AdvancedAi::new();
+    adaptive.claim_queues_for_the_space_people(&mut g, 0, &plan());
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&logistics()),
+        "adaptive Science seat reads native current_great_person and calls Logistics"
+    );
     assert_eq!(g.players[0].counters["space_person_project_claims"], 1);
 }
 
@@ -354,7 +398,7 @@ fn robert_goddard_calls_logistics_at_industrialization_and_yields_to_higher_tier
 
 #[test]
 fn mature_science_idle_queues_run_campus_research_grants_and_dark_lab_logistics() {
-    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCIIDLE", 94_201, 1);
+    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCIIDLE", 94_202, 1);
     let cid = ranked[0];
     g.turn = 115;
     g.players[0].techs.insert(crate::name!("industrialization"));
@@ -525,5 +569,100 @@ fn mature_science_idle_queues_catch_up_culture_and_protect_pop10_amenities_befor
             building: crate::name!("zoo")
         }),
         "Pop-10+ Science empire with negative Amenities builds regional Zoo before CRG"
+    );
+}
+
+#[test]
+fn space_people_skip_held_spaceport_city_and_preserve_frozen_parity() {
+    let mut g = Game::new_full(1, 28, 18, 91_779, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.hills = true;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.current = 0;
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    g.players[0].techs.insert(crate::name!("satellites"));
+    g.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+
+    let first_pad = g.found_city_for(0, (4, 6), None);
+    let pad_city = g.found_city_for(0, (12, 6), None);
+    let other_city = g.found_city_for(0, (20, 6), None);
+    crate::game::install_test_district(&mut g, first_pad, "spaceport");
+    crate::game::install_test_district(&mut g, pad_city, "industrial_zone");
+    crate::game::install_test_district(&mut g, other_city, "industrial_zone");
+
+    // `pad_city` has an unfinished second Spaceport foundation with 5 turns left
+    // and an empty queue (Game 5 p5 t183 Angkor Thom).
+    let pad_site = g.cities[&pad_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != g.cities[&pad_city].pos && g.map.tiles[p].district.is_none())
+        .unwrap();
+    g.map.tiles.get_mut(&pad_site).unwrap().hills = false;
+    g.map.tiles.get_mut(&pad_site).unwrap().district_foundation =
+        Some(crate::world::DistrictFoundation {
+            district: crate::name!("spaceport"),
+            cost: 900.0,
+        });
+    g.cities.get_mut(&pad_city).unwrap().pop = 12;
+    g.cities.get_mut(&pad_city).unwrap().buildings.extend([
+        crate::name!("workshop"),
+        crate::name!("factory"),
+        crate::name!("coal_power_plant"),
+    ]);
+    let pad_item = Item::District {
+        district: crate::name!("spaceport"),
+        pos: pad_site,
+    };
+    let pad_key = Game::item_progress_key(&pad_item);
+    g.cities
+        .get_mut(&pad_city)
+        .unwrap()
+        .production_progress
+        .insert(pad_key, 800.0);
+    g.cities.get_mut(&pad_city).unwrap().queue.clear();
+    g.cities.get_mut(&other_city).unwrap().queue = vec![monument()];
+    offer(&mut g, "engineer", "sergei_korolev", 50.0);
+    g.board_written();
+
+    let mut ai = scientist();
+    ai.enable_launch_pad_holds_its_queue();
+    ai.enable_every_pad_holds_its_queue();
+    assert!(
+        ai.every_pad_holds_city(&g, 0, pad_city) && ai.launch_pad_holds_city(&g, 0, pad_city),
+        "fixture: second Spaceport city is held by every-pad-holds-its-queue"
+    );
+
+    // Planning seat skips the held Spaceport city and gives Logistics to `other_city`.
+    let mut live = g.clone();
+    ai.claim_queues_for_the_space_people(&mut live, 0, &plan());
+    assert!(
+        live.cities[&pad_city].queue.is_empty(),
+        "planning seat does not overwrite held Spaceport city with Logistics"
+    );
+    assert_eq!(
+        live.cities[&other_city].queue.first(),
+        Some(&logistics()),
+        "Logistics routes to the next productive non-pad city instead"
+    );
+
+    // Frozen rival chair preserves historical behavior (takes `pad_city`).
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g;
+    frozen.claim_queues_for_the_space_people(&mut frozen_g, 0, &plan());
+    assert_eq!(
+        frozen_g.cities[&pad_city].queue.first(),
+        Some(&logistics()),
+        "frozen rival chair preserves pre-fix Spaceport-city Logistics selection"
     );
 }

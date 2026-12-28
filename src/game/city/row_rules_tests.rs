@@ -150,9 +150,21 @@ fn the_colosseum_steadies_cities_near_its_own_plot() {
     let near = hex::offset_to_axial(12, 10);
     let far = hex::offset_to_axial(9, 10);
     let without = loyalty(&mut game, None);
-    // Its Amenities reach the town from the same plots.
+    // Its Amenities reach the town from the same plots, so the two are told
+    // apart by a board where only the Loyalty is left.
     assert!(loyalty(&mut game, Some(near)) >= without + 2.0);
     assert_eq!(loyalty(&mut game, Some(far)), without);
+    let rules = game.edit_rules();
+    rules.wonders.get_mut("colosseum").unwrap().amenity = 0.0;
+    let without = loyalty(&mut game, None);
+    for (site, more) in [(near, 2.0), (far, 0.0)] {
+        assert_eq!(loyalty(&mut game, Some(site)), without + more);
+        // The turn asks through the empire's own sums, a page asks the city.
+        let sums = game.loyalty_empire_ctx(0);
+        let town = &game.cities[&town];
+        let by_turn = game.city_loyalty_per_turn_with_ctx(town, Some(&sums));
+        assert_eq!(by_turn, without + more);
+    }
 }
 
 /// The Capital's Citizens press for one more, and the Capital is where the
@@ -280,7 +292,7 @@ fn a_district_costs_half_as_much_faith_as_gold() {
         ["faith", "gold"].map(|paid| game.purchase_quote(0, &buy_campus(city, site, paid)))
     };
     let (reynas, city) = governed_city("reyna", "contractor");
-    let production = reynas.district_cost_for_placement(0, "campus", true);
+    let production = reynas.district_cost_for_placement(0, "campus");
     let gold = (production * 4.0 / 5.0).floor() * 5.0;
     assert_eq!(quotes(&reynas, city), [None, Some(gold)]);
 
@@ -379,6 +391,19 @@ fn a_district_the_hosts_menu_leaves_out_is_not_for_sale() {
     game.replace_host_menus(menu_of(&monument), BTreeMap::new(), BTreeMap::new());
     assert!(game.apply(0, &buy).is_err());
     assert!(!game.legal_purchase_actions(0).contains(&buy));
+}
+
+/// A site beyond the edge of the board names no tile to weigh.
+#[test]
+fn a_site_beyond_the_board_is_not_on_the_menu() {
+    let (mut game, city) = governed_city("reyna", "contractor");
+    let campus = crate::name!("campus");
+    let site = campus_site(&game, city);
+    let sites = BTreeMap::from([(campus, BTreeSet::from([site, (9_000, 9_000)]))]);
+    let menu = BTreeMap::from([(city, sites)]);
+    game.replace_host_menus(BTreeMap::new(), BTreeMap::new(), menu);
+    let kept = &game.host_district_plots[&city][&campus];
+    assert_eq!(kept.iter().copied().collect::<Vec<_>>(), [site]);
 }
 
 /// `CITY_HAS_GARRISON_UNIT` walks every defended district of the city: the

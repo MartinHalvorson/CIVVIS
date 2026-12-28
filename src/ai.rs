@@ -427,6 +427,7 @@ mod campus_sites;
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
 mod charted_fog_goal;
 
+mod commanders;
 mod commercial_hub;
 mod deck_queue;
 #[cfg(test)]
@@ -501,6 +502,8 @@ mod weights;
 mod slinger_first;
 pub use advanced::commitments::{CommitmentCensus, CommitmentLedger};
 pub use advanced::fight_model::host_enemy;
+#[cfg(feature = "embedded-orders")]
+pub use advanced::forget_settling_boards;
 pub use advanced::victory_portfolio::{
     DevelopmentPhase, PortfolioReport, PortfolioTrace, VictoryEstimate,
 };
@@ -509,9 +512,9 @@ pub use advanced::{
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
     ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
-    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, UnwantedPerson, Verdict,
-    VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
-    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, TableSeat, UnwantedPerson,
+    Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR,
+    LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;
@@ -1648,6 +1651,9 @@ pub struct BasicAi {
     /// Set per turn from `AdvancedAi::take_turn_inner` by the gene
     /// `enter-the-prophet-race-2`, and only while `prophet_race_open_for` holds.
     pub(crate) enter_prophet_race: bool,
+    /// Another computer seat plays for Religion beside a person, so this one
+    /// founds none. See `advanced/one_faith_at_the_table.rs`.
+    pub(crate) founds_no_religion: bool,
     /// While `enter_prophet_race` holds and the empire has no Holy Site,
     /// built or queued, the Campus or Theater Square a campus-first or
     /// culture-defense step returns becomes this city's Holy Site
@@ -2541,6 +2547,9 @@ pub struct BasicAi {
     /// the shipped reversal guard reads; the rest of the trail is what
     /// [`BasicAi::whole_turn_backtrack_guard`] reads.
     last_path_step_from: RefCell<HashMap<u32, (u32, Vec<Pos>)>>,
+    /// Per unit: the turn it last decided to go on tomorrow, and where it stood. See
+    /// [`BasicAi::waits_for_tomorrow`].
+    waited: RefCell<HashMap<u32, (u32, Pos)>>,
     /// Give up an exploration target the host will not move the unit toward.
     ///
     /// ★★★★ AN ACCEPTED MOVE THAT NEVER MOVES IS INVISIBLE TO EVERY DETECTOR.
@@ -2571,7 +2580,7 @@ pub struct BasicAi {
     explore_last: RefCell<HashMap<u32, ExploreProgress>>,
     /// Per unit: exploration goals proved unreachable, with the turn each
     /// expires. See `explore_dead_targets`.
-    explore_dead: RefCell<HashMap<u32, HashMap<Pos, u32>>>,
+    explore_dead: RefCell<HashMap<u32, crate::fast_map::FastMap<Pos, u32>>>,
     /// Per natural-wonder tile an explorer has been sent at, how the sweep of
     /// its pocket is going. Keyed by ground, so a rebuilt board keeps it.
     wonder_ring_watch: RefCell<HashMap<Pos, WonderRingWatch>>,
@@ -3232,6 +3241,7 @@ pub(crate) struct BasicUnitPlanState {
     settler_target: Option<Pos>,
     memory: Option<UnitMemory>,
     last_path_step: Option<(u32, Vec<Pos>)>,
+    waited: Option<(u32, Pos)>,
     patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
 }
 
@@ -4131,6 +4141,7 @@ impl BasicAi {
             lane_charting_gap: false,
             skip_prophet_race: false,
             enter_prophet_race: false,
+            founds_no_religion: false,
             prophet_race_takes_a_district_slot: false,
             victor_first_for_a_short_runway: false,
             science_building_first: false,
@@ -4218,6 +4229,7 @@ impl BasicAi {
             safe_healing_targets_cache: FreshOnClone::default(),
             envelope_cache_across_own_moves: false,
             last_path_step_from: RefCell::new(HashMap::new()),
+            waited: RefCell::new(HashMap::new()),
             explore_dead_targets: false,
             charted_fog_goal: false,
             explore_last: RefCell::new(HashMap::new()),
@@ -4370,7 +4382,6 @@ impl BasicAi {
                 self.minor_research(g, pid);
             } else {
                 self.research(g, pid);
-                self.corporations(g, pid);
                 self.diplomacy(g, pid);
                 self.spies(g, pid);
             }
@@ -4380,6 +4391,7 @@ impl BasicAi {
         self.units(g, pid);
         self.resolve_city_dispositions(g, pid, false, false);
         if g.winner.is_none() && g.current == pid {
+            g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }
     }
@@ -4874,6 +4886,11 @@ impl BasicAi {
             .into_iter()
             .filter_map(|(uid, trail)| map.get(&uid).map(|new| (*new, trail)))
             .collect();
+        let waited = std::mem::take(self.waited.get_mut());
+        *self.waited.get_mut() = waited
+            .into_iter()
+            .filter_map(|(uid, wait)| map.get(&uid).map(|new| (*new, wait)))
+            .collect();
         let explore_last = std::mem::take(self.explore_last.get_mut());
         *self.explore_last.get_mut() = explore_last
             .into_iter()
@@ -4897,6 +4914,9 @@ impl BasicAi {
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
         self.clear_patrol_posts_maps();
+        self.waited
+            .get_mut()
+            .retain(|_, (turn, _)| turn.saturating_add(1) >= g.turn);
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
@@ -5100,6 +5120,7 @@ impl BasicAi {
             settler_target: self.settler_targets.get(&uid).copied(),
             memory: self.unit_memory(uid),
             last_path_step: self.last_path_step_from.borrow().get(&uid).cloned(),
+            waited: self.waited.borrow().get(&uid).copied(),
             patrol_posts: std::sync::Arc::clone(&self.patrol_posts),
         }
     }
@@ -5159,6 +5180,10 @@ impl BasicAi {
                 self.last_path_step_from.borrow_mut().remove(&uid);
             }
         }
+        match state.waited {
+            Some(wait) => self.waited.get_mut().insert(uid, wait),
+            None => self.waited.get_mut().remove(&uid),
+        };
         // Posts are immutable for the turn. A branch may have paid to build a
         // domain's list, so retain that work for later serial fallbacks.
         if !std::sync::Arc::ptr_eq(&self.patrol_posts, &state.patrol_posts)
@@ -6379,6 +6404,7 @@ impl BasicAi {
         want_ranged: Option<bool>,
     ) -> Option<String> {
         let mut best: Option<(f64, String)> = None;
+        let can_train = g.can_train(pid, cid);
         for (name, spec) in &g.rules.units {
             if spec.class != "military" || spec.domain.as_deref() == Some("sea") {
                 continue;
@@ -6391,7 +6417,7 @@ impl BasicAi {
             if !matches_role {
                 continue;
             }
-            if !g.can_produce(pid, cid, &Item::Unit { unit: *name }) {
+            if !can_train(*name) {
                 continue;
             }
             let mut power = spec.strength.max(spec.ranged_attack_strength());
@@ -6455,6 +6481,7 @@ impl BasicAi {
         let mut land = 0.0_f64;
         let mut sea = 0.0_f64;
         for cid in city_ids {
+            let can_train = g.can_train(pid, *cid);
             for (name, spec) in &g.rules.units {
                 if spec.class != "military" {
                     continue;
@@ -6466,7 +6493,7 @@ impl BasicAi {
                 if power <= if naval { sea } else { land } {
                     continue;
                 }
-                if !g.can_produce(pid, *cid, &Item::Unit { unit: *name }) {
+                if !can_train(*name) {
                     continue;
                 }
                 if naval {
@@ -6766,6 +6793,9 @@ impl BasicAi {
                     "builder" => self.builder_step(g, pid, uid),
                     "military_engineer" => self.military_engineer_step(g, pid, uid),
                     "naturalist" => self.naturalist_step(g, pid, uid),
+                    "great_general" | "great_admiral" | "comandante_general" => {
+                        self.commander_step(g, pid, uid)
+                    }
                     "archaeologist" => self.archaeologist_step(g, pid, uid),
                     "trader" => self.trader_step(g, pid, uid),
                     "missionary" => self.missionary_step(g, pid, uid),
@@ -6779,6 +6809,9 @@ impl BasicAi {
                     break;
                 }
                 took_a_turn = true;
+                if self.is_waiting(g, uid) {
+                    break;
+                }
             }
             if !took_a_turn {
                 self.hold_stood_down_unit(g, pid, uid);
@@ -7030,6 +7063,14 @@ impl BasicAi {
                 .legal_actions_within(pid, ActionFamilies::FORMATIONS)
                 .into_iter()
                 .find(|action| match action {
+                    // A pair is all it makes.
+                    Action::LinkUnits { unit, with }
+                        if [unit, with]
+                            .iter()
+                            .any(|id| g.units[id].linked_to.is_some()) =>
+                    {
+                        false
+                    }
                     Action::LinkUnits { unit, with } => {
                         let a = &g.rules.units[g.units[unit].kind];
                         let b = &g.rules.units[g.units[with].kind];
@@ -7265,6 +7306,32 @@ impl BasicAi {
         true
     }
 
+    /// `next` on the unit's road costs more than it has left today, so it stays where it is and
+    /// goes on tomorrow: any other tile would only be nearer in a straight line. To whoever
+    /// sent it that is a step taken, and it keeps its errand. The loop over the unit's steps
+    /// ends there, by [`Self::is_waiting`].
+    ///
+    /// A rested unit can always pay for one step, so a night is enough. If it was not (a live
+    /// unit can have less Movement than we think it has), the unit does not wait there again.
+    pub(crate) fn waits_for_tomorrow(&self, g: &Game, uid: u32, next: Pos) -> bool {
+        let unit = &g.units[&uid];
+        if unit.moves_left <= 0.0 || g.step_movement_shortfall(uid, next).is_none() {
+            return false;
+        }
+        let mut waited = self.waited.borrow_mut();
+        if waited.get(&uid) == Some(&(g.turn.wrapping_sub(1), unit.pos)) {
+            return false;
+        }
+        waited.insert(uid, (g.turn, unit.pos));
+        true
+    }
+
+    /// Whether the unit has decided this turn to go on tomorrow from where it stands.
+    pub(crate) fn is_waiting(&self, g: &Game, uid: u32) -> bool {
+        let here = g.units.get(&uid).map(|unit| (g.turn, unit.pos));
+        here.is_some() && self.waited.borrow().get(&uid).copied() == here
+    }
+
     fn revisits_this_turn(&self, turn: u32, uid: u32, to: Pos, whole_turn: bool) -> bool {
         self.last_path_step_from
             .borrow()
@@ -7340,6 +7407,16 @@ impl BasicAi {
         let march = self.spreading_abroad(g, pid, uid, target, stop_range);
         let turn = g.turn;
         let fresh = |to| !march || !self.revisits_this_turn(turn, uid, to, true);
+        // The road first: it is the one of fewest turns, over water or around it. What
+        // follows is for a road that is shut just now, or that there is not.
+        if let Some(next) = g.route_step(uid, target, stop_range) {
+            if self.waits_for_tomorrow(g, uid, next) {
+                return true;
+            }
+            if fresh(next) && g.can_move(uid, next) && self.path_move(g, pid, uid, next) {
+                return true;
+            }
+        }
         let mut local: Vec<Pos> = g
             .nbrs(cur)
             .into_iter()
@@ -7356,9 +7433,7 @@ impl BasicAi {
         // non-improving neighbours are dropped here rather than re-sorted
         // behind the dry ones — otherwise a dry tile that moves away from the
         // target would cut off the improving water tiles behind it and the
-        // unit would simply stop. A water step is still reachable: it sorts
-        // last, and the A* fallback below is untouched, so a genuine ocean
-        // crossing still happens when no dry neighbour makes progress.
+        // unit would simply stop. A water step is still reachable: it sorts last.
         let prefer_dry =
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         if prefer_dry {
@@ -7373,23 +7448,16 @@ impl BasicAi {
             if g.wdist(next, target) >= g.wdist(cur, target) {
                 break; // sorted: no remaining neighbor makes progress
             }
-            // A neighbor can still be refused (stacking, ZOC); try the next
-            // improving tile before paying for A*.
+            // A neighbor can still be refused (stacking, ZOC); try the next.
             if fresh(next) && self.path_move(g, pid, uid, next) {
                 return true;
             }
         }
 
-        // The common case above stays as cheap as the original greedy AI;
-        // invoke A* only when no legal neighbor makes geometric progress.
-        if let Some(next) = g
-            .route_step(uid, target, stop_range)
-            .filter(|p| g.can_move(uid, *p))
+        if g.route_step(uid, target, stop_range)
+            .is_some_and(|next| g.can_move(uid, next))
         {
-            if fresh(next) && self.path_move(g, pid, uid, next) {
-                return true;
-            }
-            // A peer can take the A* tile first; sidestep at equal distance so
+            // A peer can take the road's tile first; sidestep at equal distance so
             // a marching column keeps flowing around the blockage.
             for p in g.nbrs(cur) {
                 if g.wdist(p, target) == g.wdist(cur, target)
@@ -7734,6 +7802,16 @@ impl BasicAi {
     }
 
     pub(crate) fn rock_band_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
+        self.rock_band_step_with_reachable(g, pid, uid, self.band_plays_what_it_can_reach)
+    }
+
+    pub(crate) fn rock_band_step_with_reachable(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        reachable_fallback: bool,
+    ) -> bool {
         let Some(here) = g.units.get(&uid).map(|unit| unit.pos) else {
             return false;
         };
@@ -7758,7 +7836,7 @@ impl BasicAi {
             // higher-level stage is on the tour.
             can_perform_here = Self::rock_band_may_play_here(g, pid, uid, here, &tour.stages);
         }
-        let acted = if self.band_plays_what_it_can_reach {
+        let acted = if reachable_fallback {
             self.rock_band_reachable_step(g, pid, uid, here, can_perform_here, &tour.stages)
         } else {
             self.rock_band_tour_step(g, pid, uid, here, can_perform_here, &tour.stages)
@@ -7823,6 +7901,9 @@ impl BasicAi {
         uid: u32,
         lengths: &RouteLengths,
     ) -> Vec<Pos> {
+        // Every stage asks each civilization's tourists again, and nothing
+        // here changes the board.
+        let _memo = g.query_memo();
         if self.bands_draw_from_the_bar {
             Self::rock_band_career_ranking(g, uid, lengths, |position| {
                 g.rock_concert_bar_value(pid, uid, position)
@@ -8123,23 +8204,9 @@ impl BasicAi {
             .collect()
     }
 
-    /// The district a civilization builds in place of `family`: its unique
-    /// replacement where it has one, otherwise the stock district. The engine
-    /// blocks the base district for civilizations with a replacement, exactly
-    /// as it does for unique units.
+    /// See [`Game::civ_district_variant`].
     pub(crate) fn civ_district(g: &Game, pid: usize, family: &str) -> Name {
-        let civ = g.players[pid].civ.as_str();
-        // Interned once: this took the registry lock for every district in
-        // the ruleset.
-        let family = Name::new(family);
-        g.rules
-            .districts
-            .iter()
-            .find(|(_, spec)| {
-                spec.replaces == Some(family) && spec.unique_to.as_deref() == Some(civ)
-            })
-            .map(|(name, _)| *name)
-            .unwrap_or(family)
+        g.civ_district_variant(pid, family)
     }
 
     /// The building this city should start in place of `family`: the stock

@@ -1,0 +1,55 @@
+name: site-back-manual-only
+
+# Puts the build civvis.ai had before this one back, in about a minute, for a
+# promotion that turns out to be broken.
+#
+#   Actions -> site-back-manual-only -> Run workflow
+#
+# It changes what every visitor sees, so the project owner decides when. With
+# `dry_run` ticked it only says which build it would be.
+#
+# `tools/site_back.py` says how: Cloudflare serves the older deployment again,
+# `site-stable` names its commit, and while the tag `site-held` exists
+# to-prod-auto-6h promotes nothing. To go forward again, run
+# to-prod-manual-only with the repaired commit: that takes `site-held` away.
+
+on:
+  workflow_dispatch:
+    inputs:
+      to:
+        description: "The commit to go back to; empty for the build before this one"
+        default: ""
+      dry_run:
+        description: "Only say which build it would be"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site-back-manual-only
+  cancel-in-progress: false
+
+jobs:
+  back:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # to-test-auto-30's group: a deployment on its way has read the old tag and
+    # would publish the broken build again, so it is cancelled. Its next tick
+    # deploys /test as ever.
+    concurrency:
+      group: ${{ inputs.dry_run && 'site-back-look' || 'to-test-auto-30' }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+      - name: Put the older build back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TO: ${{ inputs.to }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python3 tools/site_back.py --repo "$GITHUB_REPOSITORY" --to "$TO" $DRY_RUN

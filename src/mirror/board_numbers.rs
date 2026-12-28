@@ -238,18 +238,23 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
         // and a debt by how long it has lasted: neither is on the board. Every
         // other source is compared by itself.
         let taken = held.amenities_bankruptcy.max(0.0);
+        let (supply, required) = state
+            .seat
+            .displayed_amenities(city, game.city_local_amenities(city));
+        // The game's own page has the Grand Bazaar's among the luxuries.
+        let bazaar = game.amenities_of_a_bazaar(city);
         put(
             "board_amenities_without_luxuries",
             key(),
             (held.amenities_luxuries >= 0.0)
                 .then_some(held.amenities - held.amenities_luxuries + taken),
-            game.city_local_amenities(city) as f64,
+            (supply - bazaar) as f64,
         );
         put(
             "board_amenities_needed",
             key(),
             Some(held.amenities_needed),
-            Game::city_amenities_required(city) as f64,
+            required as f64,
         );
         put(
             "board_loyalty_per_turn",

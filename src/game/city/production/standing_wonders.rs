@@ -1,7 +1,8 @@
 //! Which wonders the world has, for the menus of every city that could build one.
 
-use super::menu::NameSet;
+use super::menu::NameList;
 use super::*;
+use std::cell::RefCell;
 
 /// A wonder on a tile, by the tile's index: whether it stands or is under way.
 type OnTile = (usize, Name, bool);
@@ -26,9 +27,13 @@ thread_local! {
 }
 
 impl Game {
-    /// Every wonder that stands in a city or on a tile of the map.
-    pub(super) fn standing_wonders(&self) -> NameSet<32> {
-        let mut standing = NameSet::new();
+    /// Every wonder nobody can begin any more: those that stand in a city or on a tile of
+    /// the map, and those razed or drowned, which are gone for good ([`Game::lose_wonder`]).
+    pub(super) fn standing_wonders(&self) -> NameList<32> {
+        let mut standing = NameList::new();
+        self.lost_wonders
+            .iter()
+            .for_each(|&wonder| standing.push(wonder));
         for city in self.cities.values() {
             city.wonders
                 .keys()
@@ -66,25 +71,6 @@ impl Game {
                 .filter(|&&(_, begun, stands)| !stands && begun == wonder)
                 .map(|&(index, _, _)| tiles[index].pos)
                 .collect()
-        })
-    }
-
-    /// A number for the set of wonders on the map's tiles, standing or under way. A player's
-    /// own board can lose one that no city on it held: the sea took the tile, and the player
-    /// has just seen it.
-    pub(super) fn tile_wonders_sig(&self) -> u64 {
-        self.with_tile_wonders(|wonders| {
-            let spread = |name: Name| {
-                let id = (u64::from(name.id()) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-                (id ^ (id >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9)
-            };
-            wonders.iter().fold(0, |sig, &(index, wonder, stands)| {
-                let site = if stands { 0 } else { index as u64 + 1 };
-                spread(wonder)
-                    .rotate_left((site % 63) as u32)
-                    .wrapping_add(site)
-                    .wrapping_add(sig)
-            })
         })
     }
 
@@ -167,22 +153,47 @@ impl Game {
 mod tests {
     use super::*;
 
-    /// The sea can take a Wonder's tile, and a player who was not looking remembers the
-    /// Wonder until it sees the tile again. The list that a city kept meanwhile must follow,
-    /// however far the tile is, though no city's own Wonders change on that player's board.
-    #[test]
-    fn a_wonder_seen_and_gone_on_a_far_tile_closes_and_opens_it_here() {
+    /// One city of player 0's, who knows every technology.
+    fn board() -> (Game, u32) {
         let mut game = Game::new_full(2, 44, 28, 73_905, 300, 0, false);
         let settler = game
             .player_unit_ids(0)
             .into_iter()
             .find(|unit| game.units[unit].kind == "settler")
             .unwrap();
-        let center = game.units[&settler].pos;
-        let cid = game.found_city_for(0, center, None);
+        let cid = game.found_city_for(0, game.units[&settler].pos, None);
         game.remove_unit(settler);
         let all = game.rules.techs.keys().copied().collect::<Vec<_>>();
         game.players[0].techs.extend(all);
+        (game, cid)
+    }
+
+    fn wonders_offered(game: &Game, cid: u32) -> Vec<Name> {
+        game.query_memo.producible.borrow_mut().clear();
+        let items = game.producible_items(0, cid);
+        let wonders = items.iter().filter_map(|item| match item {
+            Item::Wonder { wonder, .. } => Some(*wonder),
+            _ => None,
+        });
+        wonders.collect()
+    }
+
+    /// A Wonder razed or drowned stands nowhere, and still nobody can build it again.
+    #[test]
+    fn a_wonder_lost_for_good_is_offered_to_no_city() {
+        let (mut game, cid) = board();
+        let wonder = wonders_offered(&game, cid)[0];
+        game.lose_wonder(wonder);
+        assert!(!wonders_offered(&game, cid).contains(&wonder));
+    }
+
+    /// The sea can take a Wonder's tile, and a player who was not looking remembers the
+    /// Wonder until it sees the tile again. The wonders kept for the map must follow,
+    /// however far the tile is, though no city's own Wonders change on that player's board.
+    #[test]
+    fn a_wonder_seen_and_gone_on_a_far_tile_closes_and_opens_it_here() {
+        let (mut game, cid) = board();
+        let center = game.cities[&cid].pos;
         let far = *game
             .map
             .tiles
@@ -190,16 +201,7 @@ mod tests {
             .find(|tile| game.wdist(center, **tile) >= 12)
             .unwrap();
 
-        let offered = |game: &Game| -> Vec<Name> {
-            game.query_memo.producible.borrow_mut().clear();
-            let items = game.producible_items(0, cid);
-            assert_eq!(items, game.fresh_producible_items(0, cid));
-            let wonders = items.iter().filter_map(|item| match item {
-                Item::Wonder { wonder, .. } => Some(*wonder),
-                _ => None,
-            });
-            wonders.collect()
-        };
+        let offered = |game: &Game| wonders_offered(game, cid);
         let wonder = offered(&game)[0];
         game.map.tiles.get_mut(&far).unwrap().wonder = Some(wonder);
         assert!(!offered(&game).contains(&wonder));

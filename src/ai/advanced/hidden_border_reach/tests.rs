@@ -149,7 +149,7 @@ fn the_bar_admits_a_four_citizen_neighbour_five_tiles_off() {
 }
 
 fn hide_terrain(game: &mut Game, centre: Pos) {
-    std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    game.edit_rules().enable_unknown_terrain();
     game.map.tiles.get_mut(&centre).unwrap().terrain = crate::name!("unknown");
 }
 

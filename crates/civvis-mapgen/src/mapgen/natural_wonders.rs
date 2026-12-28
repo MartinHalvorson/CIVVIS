@@ -61,15 +61,7 @@ pub(super) fn place_natural_wonders(
         })
         .collect();
     let stands = |wm: &WorldMap, wonder: &Wonder, position: Pos| {
-        wonder_anchor(
-            wm,
-            &wonder.spec.placement,
-            position,
-            &survey,
-            &mountain_terrain,
-            wonder.beside,
-            wonder.not_beside,
-        )
+        wonder_anchor(wm, wonder, position, &survey, &mountain_terrain)
     };
     let positions: Vec<Pos> = wm.tiles.keys().copied().collect();
     let sites: Vec<Vec<Pos>> = roster
@@ -146,10 +138,10 @@ pub(super) fn place_natural_wonders(
     wm
 }
 
-/// `Features.MinDistanceNW`, 8 on every Natural Wonder: no hex of one lies
-/// closer than this to a hex of another. (The nearest pair among 472 seen in
-/// live games was 9 apart; the score keeps most of them at ten or more.)
-pub(super) const MIN_WONDER_DISTANCE: i32 = 8;
+/// One more than `Features.MinDistanceNW`, which is 8 on every Natural Wonder
+/// and is asked to be passed: no hex of one lies closer than this to a hex of
+/// another. (In 650 recorded games 15 pairs are 9 apart and none is nearer.)
+pub(super) const MIN_WONDER_DISTANCE: i32 = 9;
 
 fn is_sea(tile: &Tile) -> bool {
     matches!(tile.terrain.as_str(), "coast" | "ocean")
@@ -414,6 +406,17 @@ pub(super) struct WonderSite {
     /// Hexes of open water between this hex and the nearest land, for the
     /// wonders that ship `MinDistanceLand` / `MaxDistanceLand`. Land is 0.
     pub(super) land_distance: i32,
+    /// Hexes to the nearest Sea Ice, for `Feature_NotNearFeatures`.
+    ice_distance: i32,
+}
+
+/// How far a wonder of `Feature_NotNearFeatures` stays from Sea Ice, which is
+/// all those rows name: no Ice within this many hexes. It is the map's plots
+/// times `AVOID_FEATURE_MAX_MULTIPLIER` (0.004, which the game rounds down to
+/// 1/256), and `AVOID_FEATURE_MAX_THRESHOLD` (24) at most: 4 on a Duel map, 13
+/// on a Small one, 17 on a Standard one.
+fn hexes_kept_from_ice(wm: &WorldMap) -> i32 {
+    (wm.tiles.len() / 256).min(24) as i32
 }
 
 /// Read the ring around every hex once, so the roster-wide eligibility scan
@@ -422,7 +425,8 @@ fn survey_wonder_sites(wm: &WorldMap) -> Vec<WonderSite> {
     let ice = crate::name!("ice");
     let positions: Vec<Pos> = wm.tiles.keys().copied().collect();
     let mut survey = Vec::with_capacity(positions.len());
-    let mut frontier: VecDeque<usize> = VecDeque::new();
+    let mut shore: VecDeque<usize> = VecDeque::new();
+    let mut pack: VecDeque<usize> = VecDeque::new();
     for (index, (position, tile)) in wm.tiles.iter().enumerate() {
         let mut terrains = 0;
         let mut any_feature = false;
@@ -437,30 +441,53 @@ fn survey_wonder_sites(wm: &WorldMap) -> Vec<WonderSite> {
         }
         let land = !is_sea(tile);
         if land {
-            frontier.push_back(index);
+            shore.push_back(index);
+        }
+        let frozen = tile.feature == Some(ice);
+        if frozen {
+            pack.push_back(index);
         }
         survey.push(WonderSite {
             terrains,
             any_feature,
             land_distance: if land { 0 } else { i32::MAX },
+            ice_distance: if frozen { 0 } else { i32::MAX },
         });
     }
     // One multi-source breadth-first walk out from the coastline gives every
     // water hex its distance to land, which is what the offshore wonders are
     // placed by: the Great Barrier Reef hugs the shore, the Galapagos do not.
+    // Another from the Sea Ice says how far off the pack each hex is.
+    walk_out(wm, &positions, shore, &mut survey, |site| {
+        &mut site.land_distance
+    });
+    walk_out(wm, &positions, pack, &mut survey, |site| {
+        &mut site.ice_distance
+    });
+    survey
+}
+
+/// Fill in one of the survey's distances, outward from the hexes where it is 0.
+fn walk_out(
+    wm: &WorldMap,
+    positions: &[Pos],
+    mut frontier: VecDeque<usize>,
+    survey: &mut [WonderSite],
+    distance: impl Fn(&mut WonderSite) -> &mut i32,
+) {
     while let Some(index) = frontier.pop_front() {
-        let distance = survey[index].land_distance;
+        let next = *distance(&mut survey[index]) + 1;
         for neighbor in wm.neighbors(positions[index]) {
             let Some(neighbor_index) = wm.tiles.index_of(neighbor) else {
                 continue;
             };
-            if survey[neighbor_index].land_distance > distance + 1 {
-                survey[neighbor_index].land_distance = distance + 1;
+            let known = distance(&mut survey[neighbor_index]);
+            if *known > next {
+                *known = next;
                 frontier.push_back(neighbor_index);
             }
         }
     }
-    survey
 }
 
 /// Whether this hex is ground the wonder can stand on, ignoring its
@@ -496,26 +523,34 @@ pub(super) fn wonder_ground(
 /// its rule says about the ring around it.
 fn wonder_anchor(
     wm: &WorldMap,
-    placement: &FeaturePlacement,
+    wonder: &Wonder,
     position: Pos,
     survey: &[WonderSite],
     mountain_terrain: &BTreeMap<Pos, Name>,
-    adjacent_terrain_mask: u32,
-    not_adjacent_terrain_mask: u32,
 ) -> bool {
+    let placement = &wonder.spec.placement;
     let Some(index) = wm.tiles.index_of(position) else {
         return false;
     };
     let (Some(tile), Some(site)) = (wm.tiles.get(&position), survey.get(index)) else {
         return false;
     };
-    if !wonder_ground(placement, tile, mountain_terrain.get(&position)) {
+    // A wonder that is a lake may take over one, whatever ground its rule names,
+    // but never stands beside one: so only a lake of a single hex will do.
+    let lake = wonder.spec.lake;
+    if lake && site.terrains & wonder_terrain_bit("lake") != 0 {
         return false;
     }
-    if !placement.adjacent_terrain.is_empty() && site.terrains & adjacent_terrain_mask == 0 {
+    let takes_a_lake = lake && tile.terrain == "lake" && tile.feature.is_none();
+    if !(takes_a_lake || wonder_ground(placement, tile, mountain_terrain.get(&position)))
+        || (placement.no_river && !clear_of_rivers(wm, position))
+    {
         return false;
     }
-    if site.terrains & not_adjacent_terrain_mask != 0 {
+    if !placement.adjacent_terrain.is_empty() && site.terrains & wonder.beside == 0 {
+        return false;
+    }
+    if site.terrains & wonder.not_beside != 0 {
         return false;
     }
     if placement.no_adjacent_features && site.any_feature {
@@ -526,25 +561,14 @@ fn wonder_anchor(
             return false;
         }
     }
-    if !placement.adjacent_feature.is_empty() || !placement.avoid_feature.is_empty() {
-        let mut wanted = placement.adjacent_feature.is_empty();
-        for neighbor in wm.neighbors(position) {
-            let Some(feature) = wm.tiles.get(&neighbor).and_then(|t| t.feature.as_deref()) else {
-                continue;
-            };
-            if placement.avoid_feature.iter().any(|name| name == feature) {
-                return false;
-            }
-            wanted |= placement
-                .adjacent_feature
-                .iter()
-                .any(|name| name == feature);
-        }
-        if !wanted {
-            return false;
-        }
+    if !placement.avoid_feature.is_empty() && site.ice_distance <= hexes_kept_from_ice(wm) {
+        return false;
     }
-    true
+    placement.adjacent_feature.is_empty()
+        || wm.neighbors(position).into_iter().any(|neighbor| {
+            let feature = wm.tiles.get(&neighbor).and_then(|tile| tile.feature);
+            feature.is_some_and(|feature| placement.adjacent_feature.contains(&feature))
+        })
 }
 
 /// Hex headings on a flat map, as `WorldMap::step` counts them.

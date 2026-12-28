@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 impl Game {
     /// Shortest tile route excluding a known unavailable tile. Like ordinary
     /// routing, the first edge checks current occupancy and later edges check
-    /// terrain, territory access and city entry. Do not populate the ordinary
-    /// route cache: its key does not include the temporary exclusion.
+    /// terrain, cliffs, territory access and city entry. Do not populate the
+    /// ordinary route cache: its key does not include the temporary exclusion.
     pub(crate) fn route_step_avoiding(&self, uid: u32, target: Pos, avoid: Pos) -> Option<Pos> {
         self.route_step_avoiding_tiles(uid, target, &BTreeSet::from([avoid]))
     }
@@ -43,6 +43,7 @@ impl Game {
                     self.can_enter_neighbor(uid, current, next)
                 } else {
                     self.can_path_through_neighbor(uid, next, &access)
+                        && self.unit_can_cross_cliff(uid, current, next)
                 };
                 if !allowed {
                     continue;
@@ -347,6 +348,7 @@ impl Game {
                         self.can_enter_neighbor(uid, current, next)
                     } else {
                         self.can_path_through_neighbor(uid, next, &access)
+                            && self.unit_can_cross_cliff(uid, current, next)
                     };
                     if !allowed {
                         continue;
@@ -373,6 +375,7 @@ impl Game {
                         self.can_enter_neighbor(uid, current, next)
                     } else {
                         self.can_path_through_neighbor(uid, next, &access)
+                            && self.unit_can_cross_cliff(uid, current, next)
                     };
                     if !allowed {
                         continue;
@@ -418,9 +421,10 @@ impl Game {
 /// target from the first explored tile beside it with a legal edge in. From
 /// the start that edge is `can_enter_neighbor`; from any other tile it is
 /// `can_path_through_neighbor(uid, target, ..)`, which the per-target search
-/// requires of its target before it begins, and which does not depend on the
-/// tile the edge leaves. So the target is reached exactly when the start can
-/// enter it, or when any other tile beside it is explored at all.
+/// requires of its target before it begins and which does not depend on the
+/// tile the edge leaves, with no cliff between the two. So the target is
+/// reached exactly when the start can enter it, or when any other tile beside
+/// it that no cliff parts from it is explored at all.
 pub(crate) struct RouteReach {
     uid: u32,
     start: Pos,
@@ -485,7 +489,7 @@ impl RouteReach {
         let beside: Vec<Pos> = g
             .nbrs(target)
             .into_iter()
-            .filter(|pos| *pos != self.start)
+            .filter(|pos| *pos != self.start && g.unit_can_cross_cliff(self.uid, *pos, target))
             .collect();
         if g.nbrs(self.start).into_iter().any(|pos| pos == target)
             && g.can_enter_neighbor(self.uid, self.start, target)
@@ -515,6 +519,7 @@ impl RouteReach {
                     g.can_enter_neighbor(self.uid, current, next)
                 } else {
                     g.can_path_through_neighbor(self.uid, next, &self.access)
+                        && g.unit_can_cross_cliff(self.uid, current, next)
                 };
                 if !allowed {
                     continue;

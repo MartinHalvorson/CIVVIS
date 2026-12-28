@@ -1441,9 +1441,22 @@ local function endScreen(attempt)
 	-- first is a worse choice than a human would make and a far better one than
 	-- staring at the dialog until the timeout, which is the current behaviour.
 	if type(OnHideScreen) == "function" then OnHideScreen(); return true; end
-	if NAME == "ChooseArtifact" and type(OnButton1) == "function" then
-		OnButton1();
-		return true;
+	if NAME == "ChooseArtifact" then
+		if type(ExposedMembers) == "table"
+				and type(ExposedMembers.CivvisArtifactPrefersTarget) == "function"
+				and type(OnButton2) == "function" then
+			local ok, preferTarget = pcall(ExposedMembers.CivvisArtifactPrefersTarget,
+				type(Game) == "table" and type(Game.GetLocalPlayer) == "function"
+					and Game.GetLocalPlayer() or nil);
+			if ok and preferTarget == true then
+				OnButton2();
+				return true;
+			end
+		end
+		if type(OnButton1) == "function" then
+			OnButton1();
+			return true;
+		end
 	end
 	-- The between-turns congress screen must be HIDDEN, not merely unlocked.
 	-- `ReleaseEventLock` lets the event playback continue but leaves the modal
@@ -2623,15 +2636,17 @@ else
 			pcall(function() if type(ms_currentViewMode) == "number" then mode = ms_currentViewMode; end end);
 			local session = -1;
 			pcall(function() if type(ms_ActiveSessionID) == "number" then session = ms_ActiveSessionID; end end);
-			local fading = "nil";
+			-- A view may have neither control. Emit JSON null so its close
+			-- remains readable between a visit and the queued deal.
+			local fading = "null";
 			pcall(function()
-				if Controls ~= nil and Controls.BlackFadeAnim ~= nil then
-					fading = tostring(not Controls.BlackFadeAnim:IsStopped());
-				end
+				local stopped = Controls and Controls.BlackFadeAnim and Controls.BlackFadeAnim:IsStopped();
+				if type(stopped) == "boolean" then fading = tostring(not stopped); end
 			end);
-			local popup = "nil";
+			local popup = "null";
 			pcall(function()
-				if m_PopupDialog ~= nil then popup = tostring(m_PopupDialog:IsOpen()); end
+				local open = m_PopupDialog and m_PopupDialog:IsOpen();
+				if type(open) == "boolean" then popup = tostring(open); end
 			end);
 			detail = string.format(',"rung":%d,"mode":%d,"session":%d,"fading":%s,"popup":%s',
 			                       rung, mode, session, fading, popup);

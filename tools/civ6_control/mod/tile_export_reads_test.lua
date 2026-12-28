@@ -222,6 +222,28 @@ do
 	assert(sweep(102, true, player) == 0)
 end
 do
+	-- An engine that starts over in the middle of a game has no map. Its first
+	-- board has all of it, on whatever turn, and the next is a delta again.
+	local s, sweep, env = fixture(current, 13, 2)
+	local whole = false
+	env.cfg.SoloEmbedded, env.CivvisSolo = true, { channel = { whole = function() return whole end } }
+	local function map(turn)
+		local before = s.sent
+		return sweep(turn, true) == nil and s.events[#s.events][1] == "tiles_done" and s.sent - before == 24
+	end
+	assert(map(1))
+	assert(sweep(7, true) == 0 and #s.events == 0)
+	whole = true
+	assert(sweep(8) == 0, "a replan is a delta whatever happens")
+	assert(map(8) and s.events[1][2].delta == nil and s.events[1][2].frame == nil)
+	whole = false
+	s.rows[1].route = 1
+	assert(sweep(9, true) == 1 and s.events[1][2].delta == true)
+	-- The app keeps its engine, and nobody answers for it here.
+	env.cfg.SoloEmbedded, env.CivvisSolo = nil, nil
+	assert(sweep(10, true) == 0 and map(25))
+end
+do
 	local s, sweep = fixture(current, 1, 1)
 	sweep(1, true)
 	for _, name in ipairs({"feature", "lake", "route", "rp", "wonder", "appeal", "park", "visible", "flooded", "submerged", "districtAt"}) do

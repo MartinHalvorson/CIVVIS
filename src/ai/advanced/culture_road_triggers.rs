@@ -223,8 +223,20 @@ impl AdvancedAi {
                         {
                             return None;
                         }
+                        if self.plays_planning_rules()
+                            && (self.pillaged_repair_item(g, pid, cid).is_some()
+                                || self.paused_district_finish_item(g, pid, cid).is_some())
+                        {
+                            return None;
+                        }
                         if let Some(head) = city.queue.first() {
-                            if !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war) {
+                            if !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
+                                || (self.plays_planning_rules()
+                                    && ((!Self::near_done_displacer_is_urgent(g, &item)
+                                        && self.near_done_head_holds(g, pid, cid, plan, head))
+                                        || self.capital_door_defender_holds(g, pid, cid, head)
+                                        || self.post_peace_defender_holds(g, pid, head)))
+                            {
                                 return None;
                             }
                         }

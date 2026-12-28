@@ -291,9 +291,10 @@ do
 	for _ in src:gmatch("CivvisLedger%.refuseWarStarter%(") do guards = guards + 1 end
 	-- ATTACK/MOVE_TO/CAPTURE (one call), RANGE_ATTACK, AIR_ATTACK, the city
 	-- strike, the encampment strike, the source-specific district strike,
-	-- the pre-existing assault/sortie guard, a coastal raid, and a nuclear
-	-- launch from a carrier or a silo.
-	check("source_guards_every_attack_path", guards, 10)
+	-- the pre-existing assault/sortie guard, a coastal raid, a nuclear
+	-- launch from a carrier or a silo, and the shared priority attack
+	-- and trade plunder check. tactical_commands_test.lua exercises both.
+	check("source_guards_every_attack_path", guards, 11)
 end
 
 if failures > 0 then

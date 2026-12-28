@@ -5,7 +5,9 @@
 //! `fractal:BuildRidges` and `fractal:GetHeight`. The scripts call them with
 //! the argument lists Civilization V's scripts used, and Civilization V's
 //! implementation is public (`CvFractal.cpp` in the game core DLL source), so
-//! this is that implementation, statement for statement, in integers.
+//! this is that implementation, statement for statement, in integers, and
+//! where the installed game's library was read and differs, the library's
+//! ([`CvFractal::build_ridges`]).
 //!
 //! Integer arithmetic is the point as much as the fidelity: a field built
 //! with no float in it is the same field on every build target.
@@ -24,10 +26,6 @@ pub const DEFAULT_FRAC_X_EXP: i32 = 7;
 pub const DEFAULT_FRAC_Y_EXP: i32 = 6;
 
 const FLOAT_PRECISION: i32 = 1000;
-
-/// `hexspaceDirections` (north-east `[0,1,-1]`, east `[1,0,-1]`,
-/// south-east `[1,-1,0]`, south-west `[0,-1,1]`, west `[-1,0,1]`,
-/// north-west `[-1,1,0]`) are folded algebraically in [`estimate_direction`].
 
 #[derive(Clone)]
 pub struct CvFractal {
@@ -63,18 +61,25 @@ fn hex_distance(dx: i32, dy: i32) -> i32 {
     }
 }
 
-/// Which of the six hex directions a hexspace step points along most nearly.
+/// Which of the six directions the engine reads a hexspace step as.
+///
+/// It takes the step's two hexspace coordinates for east and north and
+/// compares them with a table of six compass vectors, whose last two rows are
+/// both south-west. So the answer leans, and north-west (5) is never given.
+/// The vectors are in millionths of a half: the engine's are 0.5 and 0.866025.
 #[inline]
 fn estimate_direction(dx: i32, dy: i32) -> Option<i32> {
     if dx == 0 && dy == 0 {
         return None;
     }
-    // With `dz = -dx - dy`, the six `HEXSPACE_DIRECTIONS` dot products reduce
-    // to three signed sums and their negations with zero multiplications.
-    let a = dx + 2 * dy;
-    let b = 2 * dx + dy;
-    let c = dx - dy;
-    let dots = [a, b, c, -a, -b, -c];
+    let (east, north) = (1_000_000 * i64::from(dx), 1_732_050 * i64::from(dy));
+    let dots = [
+        east + north,
+        2 * east,
+        east - north,
+        -east - north,
+        -2 * east,
+    ];
     let mut best = 0;
     let mut best_index = None;
     for (index, &dot) in dots.iter().enumerate() {
@@ -84,6 +89,17 @@ fn estimate_direction(dx: i32, dy: i32) -> Option<i32> {
         }
     }
     best_index
+}
+
+/// `max(0, GetRandomNumber(sides) - floor)` as the engine works it out. Its
+/// `max` is a macro, which throws once to compare and again for the number it
+/// keeps, so what it keeps can be as low as `-floor`.
+fn rolled_above(rng: &mut Rng, sides: usize, floor: i32) -> i32 {
+    if (rng.below(sides) as i32) < floor {
+        0
+    } else {
+        rng.below(sides) as i32 - floor
+    }
 }
 
 impl CvFractal {
@@ -395,9 +411,9 @@ impl CvFractal {
         for _ in 0..num_seeds {
             let hex_y = rng.below(self.frac_y as usize) as i32;
             let hex_x = x_to_hexspace_x(rng.below(self.frac_x as usize) as i32, hex_y);
-            let weakness = (rng.below(7) as i32 - 3).max(0);
+            let weakness = rolled_above(rng, 7, 3);
             let bias_direction = rng.below(6) as i32;
-            let bias_strength = (rng.below(8) as i32 - 4).max(0);
+            let bias_strength = rolled_above(rng, 8, 4);
             let mut seed = VoronoiSeed {
                 hex_x,
                 hex_y,

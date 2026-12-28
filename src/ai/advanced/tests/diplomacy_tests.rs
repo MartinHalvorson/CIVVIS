@@ -691,6 +691,7 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires,
     };
 
@@ -1134,6 +1135,8 @@ fn culture_quick_deals_buy_the_direction_that_increases_our_tourism() {
     game.turn = 6;
     game.players[0].gold = 1_000.0;
     game.players[1].gold = 1_000.0;
+    game.players[0].gold_per_turn = 10.0;
+    game.players[1].gold_per_turn = 10.0;
     game.players[0].civics.insert(crate::name!("early_empire"));
     game.players[1].civics.insert(crate::name!("early_empire"));
 
@@ -1156,6 +1159,7 @@ fn a_seat_quoted_the_market_leaves_passage_to_the_culture_lane() {
     game.turn = 6;
     for pid in 0..2 {
         game.players[pid].gold = 1_000.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid]
             .civics
             .insert(crate::name!("early_empire"));
@@ -1776,6 +1780,7 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         requested: vote_game.turn,
         religion: None,
         called_by: None,
+        taken_from: None,
     }];
     vote_game.congress = Some(crate::game::CongressSession {
         convened: vote_game.turn,
@@ -1853,7 +1858,8 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
     }
     ai.resolve_city_dispositions(&mut conquest, 2, GrandStrategy::Science);
     assert_eq!(conquest.cities[&objective].owner, 1);
-    assert!(conquest.active_emergencies.is_empty());
+    // The target has lost the city: the Emergency ends with the turn.
+    assert_eq!(conquest.active_emergencies[0].turns_held, 1);
 }
 
 #[test]
@@ -2222,15 +2228,31 @@ fn envoy_dividends_save_until_a_paying_package_is_affordable() {
     g.players[0].envoys = vec![(states[0], 1), (states[1], 6), (states[2], 6)];
     g.players[1].envoys = vec![(states[0], 100)];
     g.players[0].envoys_free = 1;
-    let mut ai = AdvancedAi::new();
-    ai.enable_envoy_building_dividends();
-    ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_envoy_building_dividends();
+    legacy.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
     assert_eq!(g.players[0].envoys_free, 1);
     assert_eq!(g.envoys_at(0, states[0]), 1);
     g.players[0].envoys_free += 1;
-    ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+    legacy.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
     assert_eq!(g.envoys_at(0, states[0]), 3);
     assert_eq!(g.players[0].envoys_free, 0);
+
+    // Victory-planning seats step immediately toward permanent tier-3/6
+    // building dividends while still saving when no paying tier remains.
+    let (mut g2, states2) = envoy_dividend_board(10);
+    g2.players[0].envoys = vec![(states2[0], 1), (states2[1], 6), (states2[2], 6)];
+    g2.players[1].envoys = vec![(states2[0], 100)];
+    g2.players[0].envoys_free = 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_envoy_building_dividends();
+    ai.advanced_envoys(&mut g2, 0, GrandStrategy::Science, None);
+    assert_eq!(g2.players[0].envoys_free, 0);
+    assert_eq!(g2.envoys_at(0, states2[0]), 2);
+    g2.players[0].envoys_free += 1;
+    ai.advanced_envoys(&mut g2, 0, GrandStrategy::Science, None);
+    assert_eq!(g2.envoys_at(0, states2[0]), 3);
+    assert_eq!(g2.players[0].envoys_free, 0);
 }
 
 #[test]
@@ -2319,7 +2341,7 @@ fn live_science_peace_offer_keeps_the_war_and_threats_until_host_acceptance() {
     assert!(game.is_at_war(0, 1));
     assert!(science.peace_offers.contains(&1));
     // Only the authoritative accepted state closes this mirrored war.
-    game.apply(0, &Action::MakePeace { player: 1 }).unwrap();
+    game.sign_test_peace(0, 1);
     science.advanced_diplomacy(&mut game, 0, &plan);
     assert!(!game.is_at_war(0, 1));
     assert!(!science.peace_offers.contains(&1));
@@ -2585,6 +2607,7 @@ fn peace_reparations_extracts_gold_from_strength_and_falls_back_on_odd_turns() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 5,
     };
     assert!(
@@ -2727,6 +2750,7 @@ fn calibrated_denied_partner_peace_tribute_accepts_realistic_offers_while_holdin
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires,
     };
 
@@ -2910,6 +2934,7 @@ fn surplus_market_board(turn: u32) -> Game {
             .unwrap();
         game.found_city_for(pid, game.units[&settler].pos, None);
         game.players[pid].gold = 500.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid].diplomatic_favor = 100.0;
         for cid in game.player_city_ids(pid) {
             game.cities.get_mut(&cid).unwrap().pop = 6;

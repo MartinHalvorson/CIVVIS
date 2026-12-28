@@ -1683,20 +1683,29 @@ impl SiegeRoutes {
     }
 }
 
-fn firing_post_reachable(
-    game: &Game,
-    routes: &mut SiegeRoutes,
+/// Check the previous post and then the ranked candidates for one gun.
+/// On a saved siege the standalone planner flooded the same gun's movement
+/// 29 times in a single search. Keep the walk through a friendly column as a
+/// fallback, so an ordinary route never pays for a movement flood.
+fn firing_post_search<'a>(
+    game: &'a Game,
+    routes: &'a mut SiegeRoutes,
     unit_id: u32,
-    post: Pos,
     city: Pos,
-) -> bool {
-    routes.reaches(game, unit_id, post)
-        || game.path_to(unit_id, post).is_some_and(|steps| {
-            steps.iter().all(|position| {
-                dry_stand(game, unit_id, *position)
-                    && (*position == post || game.wdist(*position, city) > 1)
+) -> impl FnMut(Pos) -> bool + 'a {
+    #[cfg(any(test, feature = "embedded-orders"))]
+    let mut path_to = game.candidate_paths(unit_id);
+    #[cfg(not(any(test, feature = "embedded-orders")))]
+    let path_to = move |post| game.path_to(unit_id, post);
+    move |post| {
+        routes.reaches(game, unit_id, post)
+            || path_to(post).is_some_and(|steps| {
+                steps.iter().all(|position| {
+                    dry_stand(game, unit_id, *position)
+                        && (*position == post || game.wdist(*position, city) > 1)
+                })
             })
-        })
+    }
 }
 
 /// [`siege_posts`], keeping each unit still walking in on last turn's post
@@ -1709,13 +1718,16 @@ fn siege_posts_keeping(
     taker: Option<u32>,
     previous: &BTreeMap<u32, Pos>,
 ) -> BTreeMap<u32, Pos> {
-    siege_posts_reaching(g, pid, city, force, taker, previous, &BTreeSet::new()).0
+    let stalled = BTreeSet::new();
+    siege_posts_reaching(g, pid, city, force, taker, previous, &stalled, false).0
 }
 
 /// [`siege_posts_keeping`], drawing each gun of `stalled` a post it can reach
 /// this turn or next when there is one (`siege-guns-take-a-reachable-post`,
 /// see `reachable_post::repick`), and the guns whose post that search drew.
-/// An empty `stalled` is the old search.
+/// `spotted` posts a gun its Balloon is about to join from the longer range
+/// (`balloon_post`). An empty `stalled` and no `spotted` is the old search.
+#[allow(clippy::too_many_arguments)]
 fn siege_posts_reaching(
     g: &Game,
     pid: usize,
@@ -1724,6 +1736,7 @@ fn siege_posts_reaching(
     taker: Option<u32>,
     previous: &BTreeMap<u32, Pos>,
     stalled: &BTreeSet<u32>,
+    spotted: bool,
 ) -> (BTreeMap<u32, Pos>, BTreeSet<u32>) {
     let mut drawn: BTreeSet<u32> = BTreeSet::new();
     let mut posts: BTreeMap<u32, Pos> = BTreeMap::new();
@@ -1844,6 +1857,22 @@ fn siege_posts_reaching(
             fire_taken.insert(here);
             continue;
         }
+        // The range it will have once its Balloon is beside it: it waits where
+        // that shot is open. See `siege_train/balloon_post.rs`.
+        let joined = spotted
+            .then(|| balloon_post::spotted_range(g, pid, uid, city, &posts))
+            .flatten();
+        if joined.is_some_and(|joined| {
+            (range + 1..=joined.range).contains(&g.wdist(here, city.pos)) && joined.covers(g, here)
+        }) && Some(here) != corridor
+            && !third_exposed(here)
+            && !fire_taken.contains(&here)
+            && g.unit_has_line_of_sight_from(uid, here, city.pos)
+        {
+            posts.insert(uid, here);
+            fire_taken.insert(here);
+            continue;
+        }
         // `siege-guns-take-a-reachable-post`: a gun that held its post for
         // `GUN_POST_PATIENCE_TURNS` without closing drops it for one it can
         // stand on this turn or next; with none, the old search below.
@@ -1872,9 +1901,17 @@ fn siege_posts_reaching(
         // tiles out for 22 turns of Invest while the walls went 164 -> 200.
         // An adjacent tile always has the line.
         // As for melee: last turn's firing post while it still serves.
+        let reach = joined.map_or(range, |joined| joined.range);
+        let in_reach = |pos: Pos| {
+            g.wdist(pos, city.pos) <= range || joined.is_some_and(|joined| joined.covers(g, pos))
+        };
+        let mut reachable = firing_post_search(g, &mut routes, uid, city.pos);
         let kept = previous.get(&uid).copied().filter(|pos| {
+            let distance = g.wdist(*pos, city.pos);
             *pos != here
-                && g.wdist(*pos, city.pos) <= range
+                && distance <= reach
+                && (joined.is_none() || distance > range)
+                && in_reach(*pos)
                 && Some(*pos) != corridor
                 && !fire_taken.contains(pos)
                 && !ring_taken.contains(pos)
@@ -1882,19 +1919,20 @@ fn siege_posts_reaching(
                 && g.unit_can_traverse(uid, *pos)
                 && g.unit_has_line_of_sight_from(uid, *pos, city.pos)
                 && g.unit_ids_at(*pos).is_empty()
-                && firing_post_reachable(g, &mut routes, uid, *pos, city.pos)
+                && reachable(*pos)
         });
         if let Some(pos) = kept {
             posts.insert(uid, pos);
             fire_taken.insert(pos);
             continue;
         }
-        let best = (1..=range).rev().find_map(|distance| {
+        let best = (1..=reach).rev().find_map(|distance| {
             let mut candidates: Vec<Pos> = g
                 .wring(city.pos, distance)
                 .into_iter()
                 .filter(|pos| {
                     *pos != here
+                        && in_reach(*pos)
                         && Some(*pos) != corridor
                         && !fire_taken.contains(pos)
                         && !ring_taken.contains(pos)
@@ -1922,9 +1960,7 @@ fn siege_posts_reaching(
                     *pos,
                 )
             });
-            candidates
-                .into_iter()
-                .find(|pos| firing_post_reachable(g, &mut routes, uid, *pos, city.pos))
+            candidates.into_iter().find(|pos| reachable(*pos))
         });
         if let Some(pos) = best {
             posts.insert(uid, pos);
@@ -3006,8 +3042,8 @@ impl AdvancedAi {
                 && g.wdist(g.units[uid].pos, city.pos) <= g.unit_attack_range(*uid).max(1)
         });
 
-        let damage_ready = self.conversion_siege_ready(g, pid, cid, &force);
         let damage_budget = self.conversion_siege_budget_within(g, pid, cid, &force, 5);
+        let damage_ready = self.conversion_siege_budget_is_ready(damage_budget);
         // Entry needs a margin for the first reply. Once the train has
         // invested, a modest dip below that entry margin must not pull its
         // guns back out of firing range every other turn. A force that cannot
@@ -3128,7 +3164,7 @@ impl AdvancedAi {
         let forecast = (self.assault_forecast_read()
             && (self.siege_goes_on_the_forecast
                 || self.journal().wants(crate::reasoning::Level::Decision)))
-        .then(|| self.assault_forecast(g, pid, cid, &force))
+        .then(|| self.siege_forecast(g, pid, cid, &force))
         .flatten();
         if let Some(reading) = &forecast {
             self.journal_assault_forecast(g, cid, reading);
@@ -3342,7 +3378,8 @@ impl AdvancedAi {
             stage,
             SiegeStage::Invest | SiegeStage::Reduce | SiegeStage::Take
         ) {
-            siege_posts_reaching(g, pid, &city, &force, taker, &before, &stalled)
+            let spotted = self.siege_guns_take_a_reachable_post;
+            siege_posts_reaching(g, pid, &city, &force, taker, &before, &stalled, spotted)
         } else {
             (BTreeMap::new(), BTreeSet::new())
         };
@@ -5426,6 +5463,13 @@ mod breach_window;
 mod reachable_post;
 pub(super) use reachable_post::HeldPost;
 
+/// `siege-guns-take-a-reachable-post`: a gun its Balloon is about to join is
+/// posted from the longer range. See `siege_train/balloon_post.rs`.
+mod balloon_post;
+
+#[cfg(test)]
+mod balloon_post_tests;
+
 #[cfg(test)]
 mod reachable_post_tests;
 
@@ -5889,7 +5933,8 @@ mod tests {
         assert_eq!(ai.sieges[&cid].stage, SiegeStage::Hold);
         assert!(!ai.unit_is_reserved(swordsman), "the taker is released");
         // And the same city at 190 behind no wall is not within the blow, so
-        // the taker holds.
+        // the taker holds. The Warrior beside it may still strike where its own
+        // exchange pays, which hangs on the roll.
         let (mut g, cid) = walled_city();
         let swordsman = g.spawn_unit("swordsman", 0, ring[0]);
         g.spawn_unit("warrior", 0, ring[3]);
@@ -5901,7 +5946,10 @@ mod tests {
         play(&mut ai, &mut g, 0, &plan);
         assert_eq!(g.cities[&cid].owner, 1);
         assert_eq!(ai.sieges[&cid].taker, Some(swordsman));
-        assert_eq!(g.cities[&cid].hp, 190, "the taker waits for the guns");
+        assert!(
+            g.units[&swordsman].attacks_left > 0,
+            "the taker waits for the guns"
+        );
     }
 
     /// A catapult in range of both the city and a healthy defender shoots

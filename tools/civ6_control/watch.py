@@ -60,8 +60,13 @@ def _identity(event: dict) -> bytes:
     return hashlib.sha256(_encoded_event(event).encode("ascii")).digest()
 
 
-def _saved_copies(path: Path, tag: str) -> Counter[bytes]:
-    """A restarted relay meets its predecessor's stamped copies in the log."""
+def _saved_copies(path: Path, tag: str, reopened_from: int | None = None) -> Counter[bytes]:
+    """A restarted relay meets its predecessor's stamped copies in the log.
+
+    `reopened_from` leaves out the `loaded` records and every record of that
+    turn and later ones: a save reload undid them, so the log's own copies are
+    news even when they are the same bytes (`EventLogBridge`).
+    """
     copies: Counter[bytes] = Counter()
     with path.open(encoding="utf-8", errors="replace") as events:
         for line in events:
@@ -70,6 +75,11 @@ def _saved_copies(path: Path, tag: str) -> Counter[bytes]:
             except json.JSONDecodeError:
                 continue
             if isinstance(event, dict) and event.get("run") == tag:
+                if reopened_from is not None:
+                    turn = event.get("turn")
+                    if event.get("kind") == "loaded" or (
+                            isinstance(turn, (int, float)) and turn >= reopened_from):
+                        continue
                 copies[_identity(event)] += 1
     return copies
 
@@ -307,10 +317,20 @@ class EventLogBridge:
     the complete Automation log once, filters by the run tag, and replays every
     missing event.  Existing output is treated as a multiset rather than a
     simple set so two identical, meaningful events are never collapsed.
+
+    ⚠ A SAVE LOADED FOR THE SECOND TIME WRITES THE SAME BYTES. The journal
+    outlives the game's process and the log does not, so after a crash and a
+    reload the new log's `loaded` record and opening board can equal copies the
+    old process left in the journal. They were dropped as already relayed: the
+    brain never saw the reload, took the turn (or its mid-turn frames) for
+    answered, and the game waited for orders until its own timeout (one Windows
+    Single Player game, turns 126 and 155, 2026-12-26). A caller that knows the
+    game was reloaded gives the turn the save opens on as `reopened_from`.
     """
 
     def __init__(self, run_dir: Path, *, tag: str | None = None,
-                 log_path: Path | None = None, clock=None):
+                 log_path: Path | None = None, clock=None,
+                 reopened_from: int | None = None):
         self.run_dir = Path(run_dir)
         self.tag = tag or self.run_dir.name
         self.events_path = self.run_dir / "events.jsonl"
@@ -327,7 +347,7 @@ class EventLogBridge:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.events_path.touch(exist_ok=True)
-        self._already_written = _saved_copies(self.events_path, self.tag)
+        self._already_written = _saved_copies(self.events_path, self.tag, reopened_from)
 
     def pump(self) -> int:
         """Append newly seen events, with one receipt stamp per pump."""

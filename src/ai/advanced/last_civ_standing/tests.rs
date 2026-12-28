@@ -179,7 +179,7 @@ fn an_idle_city_trains_a_soldier_only_in_the_final_war() {
 /// Three civilizations on open ground: ours, a rival city five tiles away
 /// and another rival's at least fourteen away.
 fn three_civs_on_open_ground() -> (Game, u32, u32) {
-    let mut game = Game::new_full(3, 40, 24, 7_221, 300, 0, false);
+    let mut game = Game::new_full(3, 40, 24, 7_222, 300, 0, false);
     for tile in game.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
@@ -259,6 +259,39 @@ fn the_final_war_aims_at_the_nearest_rival_city_and_stays_on_it() {
     game.cities.get_mut(&nearer_city).unwrap().owner = 0;
     game.cities.get_mut(&near_city).unwrap().owner = 0;
     assert_eq!(ai.final_war_objective(&game, 0), Some((2, far_city)));
+}
+
+/// With no rival civilization left the cities still to take are the city-
+/// states' and the Free Cities', and the war aims at those.
+#[test]
+fn the_final_war_goes_on_to_the_cities_no_civ_holds() {
+    let (mut game, near_city, far_city) = three_civs_on_open_ground();
+    game.players[1].is_minor = true;
+    game.at_war.clear();
+    play_to_the_last_civ(&mut game);
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    game.cities.get_mut(&far_city).unwrap().owner = 0;
+    game.players[2].alive = false;
+    assert_eq!(game.last_side_standing(), None, "a city-state holds a city");
+    assert_eq!(ai.final_war_objective(&game, 0), Some((1, near_city)));
+    let plan = ai.assess(&game, 0);
+    assert_eq!(
+        (plan.target_player, plan.target_city),
+        (Some(1), Some(near_city))
+    );
+
+    let free = game
+        .players
+        .iter()
+        .find(|player| player.is_free_city)
+        .expect("a seat for the Free Cities")
+        .id;
+    game.players[free].alive = true;
+    game.cities.get_mut(&near_city).unwrap().owner = free;
+    game.players[1].alive = false;
+    assert_eq!(game.last_side_standing(), None, "the Free Cities hold it");
+    assert_eq!(ai.final_war_objective(&game, 0), Some((free, near_city)));
 }
 
 /// Seat 0 with a silo, one nuclear device and a tank `gap` tiles from the
@@ -799,4 +832,164 @@ fn a_seat_with_metal_builds_the_wing() {
         ai.final_war_wing_item(&game, 0, home, &offered).as_ref(),
         Some(&offered[0])
     );
+}
+
+/// The world of `three_civs_on_open_ground` played to its last civ, with a
+/// wall of mountains round the rival city nearest home, two tiles out, and in
+/// it one bay under cliffs, which is where anybody can see in. Seat 2 is gone
+/// if `alone`, and seat 1 a city-state.
+fn a_city_behind_mountains(alone: bool) -> (Game, u32, u32, AdvancedAi) {
+    let (mut game, near_city, far_city) = three_civs_on_open_ground();
+    let near = game.cities[&near_city].pos;
+    for pos in game.wdisk(near, 2) {
+        if game.wdist(near, pos) == 2 {
+            game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+        }
+    }
+    let bay = (near.0 - 2, near.1);
+    game.map.tiles.get_mut(&bay).unwrap().terrain = crate::name!("coast");
+    for shore in game.nbrs(bay) {
+        game.map
+            .set_cliff_edge(bay, shore, game.wdist(near, shore) == 1);
+    }
+    if alone {
+        game.players[1].is_minor = true;
+        // The world opens this war itself once seat 2 has fallen.
+        game.at_war.clear();
+        game.at_war.insert((0, 1));
+    }
+    play_to_the_last_civ(&mut game);
+    if alone {
+        game.cities.get_mut(&far_city).unwrap().owner = 0;
+        game.players[2].alive = false;
+    }
+    for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
+        game.players[0].explored.insert(pos);
+    }
+    for tech in ["robotics", "cybernetics"] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    (game, near_city, far_city, ai)
+}
+
+#[test]
+fn a_robot_jumps_into_the_city_no_soldier_can_reach() {
+    let (mut game, city, _, mut ai) = a_city_behind_mountains(true);
+    let target = game.cities[&city].pos;
+    let sealed = AdvancedAi::final_war_sealed_cities(&game, 0);
+    assert_eq!(sealed.len(), 1);
+    assert_eq!((sealed[0].id, sealed[0].pos), (city, target));
+    assert_eq!(sealed[0].ground.len(), 7, "the city and its ring");
+
+    // The robot is worth the uranium it burns, until one stands.
+    let item = Item::Unit {
+        unit: crate::name!("giant_death_robot"),
+    };
+    assert!(AdvancedAi::final_war_wants_a_robot(&game, 0));
+    assert!(!ai.final_war_keeps_the_uranium(&game, 0, &item));
+    let robot = game.spawn_test_unit("giant_death_robot", 0, (target.0 - 6, target.1));
+    assert!(!AdvancedAi::final_war_wants_a_robot(&game, 0));
+    assert!(ai.final_war_keeps_the_uranium(&game, 0, &item));
+
+    // It walks up to where it sees the ground, jumps, and takes the city.
+    for turn in 0..6 {
+        let fresh = game.unit_max_moves(robot);
+        let unit = game.units.get_mut(&robot).unwrap();
+        (unit.moves_left, unit.attacks_left) = (fresh, 1);
+        let walled = turn < 3;
+        let open = game.cities.get_mut(&city).unwrap();
+        (open.wall_hp, open.hp) = if walled { (50, 200) } else { (0, 1) };
+        let ordered = ai.final_war_jump_in(&mut game, 0, &BTreeSet::new());
+        assert!(ordered.contains(&robot), "turn {turn}");
+        let here = game.units[&robot].pos;
+        assert!(turn < 3 || game.wdist(here, target) <= 1, "{here:?}");
+        if game.cities[&city].owner == 0 {
+            break;
+        }
+    }
+    assert_eq!(game.cities[&city].owner, 0);
+}
+
+#[test]
+fn a_sealed_city_waits_while_others_are_open() {
+    let (game, near_city, far_city, ai) = a_city_behind_mountains(false);
+    let near = game.cities[&near_city].pos;
+    assert!(AdvancedAi::sealed_ground(&game, 0, near).is_some());
+    assert_eq!(
+        ai.final_war_objective(&game, 0),
+        Some((2, far_city)),
+        "the army goes where it can walk"
+    );
+    assert!(AdvancedAi::final_war_sealed_cities(&game, 0).is_empty());
+    assert!(!AdvancedAi::final_war_wants_a_robot(&game, 0));
+}
+
+#[test]
+fn an_encampment_shuts_the_pass_until_it_falls() {
+    let (mut game, city, _, _) = a_city_behind_mountains(true);
+    let target = game.cities[&city].pos;
+    let pass = game
+        .wdisk(target, 2)
+        .into_iter()
+        .find(|pos| game.map.tiles[pos].terrain == "mountain")
+        .unwrap();
+    game.map.tiles.get_mut(&pass).unwrap().terrain = crate::name!("grassland");
+    assert!(AdvancedAi::sealed_ground(&game, 0, target).is_none());
+
+    let tile = game.map.tiles.get_mut(&pass).unwrap();
+    (tile.district, tile.owner_city) = (Some(crate::name!("encampment")), Some(city));
+    let holder = game.cities.get_mut(&city).unwrap();
+    holder.districts.insert(crate::name!("encampment"), pass);
+    holder.encampment_hp = 100;
+    assert!(AdvancedAi::sealed_ground(&game, 0, target).is_some());
+    game.cities.get_mut(&city).unwrap().encampment_pillaged = true;
+    assert!(AdvancedAi::sealed_ground(&game, 0, target).is_none());
+}
+
+#[test]
+fn a_broke_survivor_pays_for_the_rest_of_the_war_with_its_cities() {
+    let (mut game, home, ai) = nuclear_capital();
+    install_test_district(&mut game, home, "commercial_hub");
+    let head = |game: &Game| game.cities[&home].queue.first().cloned();
+    let market = Item::Building {
+        building: crate::name!("market"),
+    };
+    let investment = Item::Project {
+        project: crate::name!("commercial_hub_investment"),
+    };
+    (game.players[0].gold, game.players[0].gold_per_turn) = (0.0, -300.0);
+    assert!(ai.final_war_pays_its_way(&mut game, 0).is_empty());
+    assert_eq!(
+        head(&game),
+        None,
+        "a rival still lives: the war comes first"
+    );
+
+    // With no rival left: what earns for good, for a debt no project covers.
+    game.players[1].is_minor = true;
+    assert!(ai.final_war_pays_its_way(&mut game, 0).contains(&home));
+    assert_eq!(head(&game), Some(market));
+
+    let trade = ["market", "bank", "stock_exchange"].map(Name::new);
+    let city = game.cities.get_mut(&home).unwrap();
+    city.queue.clear();
+    city.buildings.extend(trade);
+    ai.final_war_pays_its_way(&mut game, 0);
+    assert_eq!(head(&game), Some(investment));
+
+    let city = game.cities.get_mut(&home).unwrap();
+    city.queue.clear();
+    city.pillaged_buildings.insert(crate::name!("bank"));
+    ai.final_war_pays_its_way(&mut game, 0);
+    assert!(
+        matches!(head(&game), Some(Item::Repair { repair, .. }) if repair == "bank"),
+        "a ruined Bank charges its upkeep and earns nothing"
+    );
+
+    // A seat that is not in debt goes on arming.
+    game.cities.get_mut(&home).unwrap().queue.clear();
+    game.players[0].gold_per_turn = 5.0;
+    assert!(ai.final_war_pays_its_way(&mut game, 0).is_empty());
 }

@@ -183,10 +183,16 @@ impl<'a> Ground<'a> {
                     cut_east: false,
                 });
             region.fertility += plot.fertility;
-            region.south = region.south.min(plot.row);
-            region.north = region.north.max(plot.row);
-            region.west = region.west.min(plot.column);
-            region.east = region.east.max(plot.column);
+            // One plot moves one edge (library, `b089c8`). The plots come row by
+            // row from the south, so a last row whose every plot also widens
+            // the region stays outside it.
+            if plot.column < region.west {
+                region.west = plot.column;
+            } else if plot.column > region.east {
+                region.east = plot.column;
+            } else {
+                region.north = region.north.max(plot.row);
+            }
         }
         let mut whole: Vec<Region> = found.into_values().collect();
         richest_first(&mut whole);

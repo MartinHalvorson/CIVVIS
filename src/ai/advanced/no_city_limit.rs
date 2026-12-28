@@ -342,6 +342,7 @@ impl AdvancedAi {
             || self.base.barb
             || cities.is_empty()
             || self.rival_city_pace.is_some()
+            || self.rival_city_cap.is_some()
             || self.seat_city_pace
         {
             self.no_city_limit_target.set(noted);
@@ -478,7 +479,7 @@ impl AdvancedAi {
     /// Settler before turn 60, and the Settler it would have trained was
     /// eight or more turns from leaving.
     pub(super) fn no_city_limit_raider_holds(g: &Game, pid: usize, city: Pos) -> bool {
-        Self::early_settler_raider_near(g, city)
+        Self::early_settler_raider_near(g, pid, city)
             && !g.player_unit_ids(pid).into_iter().any(|uid| {
                 let unit = &g.units[&uid];
                 g.rules.units[unit.kind].is_land_soldier()

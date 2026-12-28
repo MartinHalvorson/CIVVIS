@@ -16,7 +16,6 @@
 //! where the kind has 2, and the four writers' works pay 4 Culture as well.
 
 use super::automatic_themes::{printed_yields, AutomaticThemes};
-use super::tourism::printed_work_tourism;
 use super::*;
 
 /// The types of an artist's three works, from `GreatWorks`.
@@ -56,7 +55,7 @@ fn doubles_tourism(person: &str) -> bool {
     )
 }
 
-/// One spelling for "Kamal ud-Din Behzad" and the host's
+/// One spelling for "Kamāl ud-Dīn Behzād" and the host's
 /// `LOC_GREAT_PERSON_INDIVIDUAL_KAMAL_UD_DIN_BEHZAD_NAME`.
 fn person_key(creator: &str) -> String {
     let name = creator
@@ -68,7 +67,12 @@ fn person_key(creator: &str) -> String {
             if c.is_ascii_alphanumeric() {
                 c.to_ascii_lowercase()
             } else {
-                '_'
+                match c {
+                    'ā' => 'a',
+                    'ī' => 'i',
+                    'ō' => 'o',
+                    _ => '_',
+                }
             }
         })
         .collect()
@@ -538,7 +542,7 @@ impl Game {
         // on a Great Work, and a resolution that ends the kind's ends this too.
         let theme = |kind: &str| {
             if self.great_work_tourism(pid, kind) > 0.0 {
-                printed_work_tourism(kind)
+                self.printed_work_tourism(kind)
             } else {
                 0.0
             }
@@ -554,7 +558,8 @@ impl Game {
             .enumerate()
             .filter(|(place, piece)| themes.hold(*place) && !is_art(piece))
         {
-            let (culture, faith) = printed_yields(piece);
+            let writing = self.rules.parameters.great_work_of_writing;
+            let (culture, faith) = printed_yields(piece, writing);
             extras.culture += culture;
             extras.faith += faith;
             let printed = if piece.doubles_tourism { 2.0 } else { 1.0 };

@@ -1714,7 +1714,7 @@ console.log(JSON.stringify({seen, past}));
             "planetGpuMapDeclines", "planetGpuMapInstances", "mapLensContext", "drawThematicLensPlanet"))) + lens + """
 const PLANET_STRATEGIC_DETAIL_SCALE = .3, PLANET_GPU_RGB_HEX = new Map(), MAPW = 800, MAPH = 600, MOBIUS_H = 0;
 const PLANET_GPU_MAP = true, planetReady = () => true, knowsGlobe = () => true, planetIsHuge = () => false;
-const mapWrapsX = () => false, mapWrapsY = () => false; let measured = 0;
+const mapWrapsX = () => false, mapWrapsY = () => false, planetMap = () => false; let measured = 0;
 const whexDist = (a, b) => { measured++; return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]); };
 const tileGroundColor = () => "#336633", planetCamera = () => ({radius: 100}), cam = {scale: 1};
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

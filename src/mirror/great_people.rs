@@ -257,6 +257,11 @@ fn live_individual(offer: &StateGreatPersonOffer) -> Option<String> {
     }
 }
 
+/// Civ VI exports `i32::MAX` (`2_147_483_647`) for `patron_gold` /
+/// `patron_faith` once the local player has already passed the currently
+/// offered Great Person of that class.
+const LIVE_GP_PASSED_COST_SENTINEL: f64 = 2_000_000_000.0;
+
 fn apply_live_great_person_offer_blockers(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -264,6 +269,7 @@ fn apply_live_great_person_offer_blockers(
 ) {
     let mut blockers = BTreeMap::new();
     let mut individuals = BTreeMap::new();
+    let mut passed = BTreeSet::new();
     let Some(offers) = state.great_person_offers.as_ref() else {
         // A persistent mirror may have received this field last turn from a
         // newer mod and omit it after a rollback. Never keep a stale live-only
@@ -271,6 +277,7 @@ fn apply_live_great_person_offer_blockers(
         game.players[0].live_great_person_offers = None;
         game.players[0].live_great_person_offer_individuals.clear();
         game.players[0].live_great_person_offer_blockers.clear();
+        game.players[0].live_great_person_offer_passed.clear();
         return;
     };
     let mut offered_classes = BTreeSet::new();
@@ -290,6 +297,15 @@ fn apply_live_great_person_offer_blockers(
         offered_classes.insert(kind.clone());
         if let Some(individual) = live_individual(offer) {
             individuals.insert(kind.clone(), individual);
+        }
+        if offer
+            .patron_gold
+            .is_some_and(|cost| cost >= LIVE_GP_PASSED_COST_SENTINEL)
+            || offer
+                .patron_faith
+                .is_some_and(|cost| cost >= LIVE_GP_PASSED_COST_SENTINEL)
+        {
+            passed.insert(kind.clone());
         }
         let mut reasons = Vec::new();
 
@@ -415,6 +431,7 @@ fn apply_live_great_person_offer_blockers(
     game.players[0].live_great_person_offers = Some(offered_classes);
     game.players[0].live_great_person_offer_individuals = individuals;
     game.players[0].live_great_person_offer_blockers = blockers;
+    game.players[0].live_great_person_offer_passed = passed;
 }
 
 #[cfg(test)]
@@ -433,6 +450,7 @@ mod missing_building_tests {
                 required_district: Some("DISTRICT_CITY_CENTER".to_string()),
                 required_missing_building: Some("BUILDING_CASTLE".to_string()),
                 required_great_work: None,
+                ..Default::default()
             },
         );
         let city = |id: i64, castle: bool| StateCity {
@@ -521,6 +539,7 @@ mod missing_building_tests {
                 required_district: Some("DISTRICT_SPACEPORT".to_string()),
                 required_missing_building: None,
                 required_great_work: None,
+                ..Default::default()
             },
         );
         // Engineer has no offer entry (older export): should price the engine's own draw.
@@ -566,6 +585,7 @@ mod missing_building_tests {
                     required_district: None,
                     required_missing_building: None,
                     required_great_work: None,
+                    ..Default::default()
                 },
             )])),
             ..Default::default()
@@ -580,5 +600,79 @@ mod missing_building_tests {
             game.live_great_person_offer_individual(0, "artist"),
             Some("rembrandt")
         );
+    }
+
+    /// Series 3 Game 5 p5 Khmer t189->t190 & p3 Gaul t192 (97 refused
+    /// `gp_pass_not_due` orders): after passing Mary Leakey, Civ VI reports
+    /// `patron_gold = 2147483647` / `patron_faith = 2147483647` (`i32::MAX`)
+    /// for that class while finite quotes stay on every other class.
+    #[test]
+    fn already_passed_live_offer_is_tracked_per_class_and_clears_on_replacement() {
+        let mut game = Game::new_full(2, 16, 12, 9104, 250, 0, false);
+        let scientist = "GREAT_PERSON_CLASS_SCIENTIST".to_string();
+        let engineer = "GREAT_PERSON_CLASS_ENGINEER".to_string();
+        let passed_state = StateSnapshot {
+            turn: 190,
+            great_person_costs: Some(BTreeMap::from([
+                (scientist.clone(), 668.0),
+                (engineer.clone(), 835.0),
+            ])),
+            great_person_offers: Some(BTreeMap::from([
+                (
+                    scientist.clone(),
+                    StateGreatPersonOffer {
+                        individual: Some("GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string()),
+                        patron_gold: Some(2_147_483_647.0),
+                        patron_faith: Some(2_147_483_647.0),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    engineer.clone(),
+                    StateGreatPersonOffer {
+                        individual: Some("GREAT_PERSON_INDIVIDUAL_JOHN_A_ROEBLING".to_string()),
+                        patron_gold: Some(200.0),
+                        patron_faith: Some(150.0),
+                        ..Default::default()
+                    },
+                ),
+            ])),
+            ..Default::default()
+        };
+        apply_great_person_points(&mut game, &passed_state, &mut Vec::new());
+        assert!(game.live_great_person_offer_passed(0, "scientist"));
+        assert!(!game.live_great_person_offer_passed(0, "engineer"));
+        assert_eq!(
+            game.live_great_person_offer_individual(0, "scientist"),
+            Some("mary_leakey")
+        );
+        assert_eq!(
+            game.great_person_patronage_price(0, "scientist", "gold"),
+            None
+        );
+
+        let fresh_state = StateSnapshot {
+            turn: 195,
+            great_person_costs: Some(BTreeMap::from([(scientist.clone(), 835.0)])),
+            great_person_offers: Some(BTreeMap::from([(
+                scientist,
+                StateGreatPersonOffer {
+                    individual: Some("GREAT_PERSON_INDIVIDUAL_CARL_SAGAN".to_string()),
+                    patron_gold: Some(1200.0),
+                    patron_faith: Some(800.0),
+                    ..Default::default()
+                },
+            )])),
+            ..Default::default()
+        };
+        apply_great_person_points(&mut game, &fresh_state, &mut Vec::new());
+        assert!(!game.live_great_person_offer_passed(0, "scientist"));
+
+        let omitted = StateSnapshot {
+            turn: 196,
+            ..Default::default()
+        };
+        apply_great_person_points(&mut game, &omitted, &mut Vec::new());
+        assert!(!game.live_great_person_offer_passed(0, "scientist"));
     }
 }

@@ -121,10 +121,14 @@ fn mountains_make_the_incas_terrace_farm_the_best_job() {
 
 #[test]
 fn qins_builder_steps_onto_the_early_wonder_and_pays_for_it() {
-    for (civ, wonder, helps) in [
-        ("China", "pyramids", true),
-        ("China", "alhambra", false),
-        ("Rome", "pyramids", false),
+    for (civ, wonder, live, leader, helps) in [
+        ("China", "pyramids", false, None, true),
+        ("China", "alhambra", false, None, false),
+        ("Rome", "pyramids", false, None, false),
+        ("China", "pyramids", true, Some("LEADER_QIN"), true),
+        ("China", "pyramids", true, Some("LEADER_QIN_ALT"), false),
+        ("China", "pyramids", true, None, false),
+        ("China", "alhambra", true, Some("LEADER_QIN"), false),
     ] {
         let mut game = Game::new_full(1, 30, 20, 61_404, 40, 0, false);
         for unit in game.player_unit_ids(0) {
@@ -148,8 +152,19 @@ fn qins_builder_steps_onto_the_early_wonder_and_pays_for_it() {
         let share = game.item_cost_for_city(0, city, &item) * 0.15;
         game.cities.get_mut(&city).unwrap().queue = vec![item];
         let builder = game.spawn_unit("builder", 0, (14, 10));
+        if live {
+            game.host_observed = std::sync::Arc::new([(14, 10), site].into());
+            if let Some(leader) = leader {
+                std::sync::Arc::make_mut(&mut game.observed_leader_types)
+                    .insert(0, leader.to_owned());
+            }
+        }
         let job = BasicAi::charge_job(&game, 0, builder);
-        assert_eq!(job, helps.then_some((city, site)), "{civ} {wonder}");
+        assert_eq!(
+            job,
+            helps.then_some((city, site)),
+            "{civ} {wonder} {live} {leader:?}"
+        );
         if helps {
             let before = game.cities[&city].production;
             let mut ai = AdvancedAi::new();

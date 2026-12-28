@@ -8,122 +8,122 @@
   "ratings": {
     "civ6:deity": {
       "bound": "",
-      "elo": 1636.8,
-      "games": 120,
-      "margin95": 186.0,
-      "sd": 94.9,
-      "wins": 39
+      "elo": 1680.4,
+      "games": 180,
+      "margin95": 194.0,
+      "sd": 98.8,
+      "wins": 53
     },
     "civ6:emperor": {
       "bound": "",
-      "elo": 1351.2,
-      "games": 120,
-      "margin95": 202.0,
-      "sd": 103.2,
-      "wins": 10
+      "elo": 1405.6,
+      "games": 180,
+      "margin95": 212.0,
+      "sd": 108.1,
+      "wins": 14
     },
     "civ6:immortal": {
       "bound": "",
-      "elo": 1477.2,
-      "games": 120,
-      "margin95": 182.0,
-      "sd": 92.9,
-      "wins": 19
+      "elo": 1570.7,
+      "games": 180,
+      "margin95": 198.0,
+      "sd": 101.1,
+      "wins": 32
     },
     "civ6:prince": {
       "bound": "",
       "elo": 1000.0,
-      "games": 353,
+      "games": 525,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 3
     },
     "forward": {
       "bound": "",
-      "elo": 1545.5,
-      "games": 357,
-      "margin95": 180.0,
-      "sd": 91.6,
-      "wins": 79
+      "elo": 1619.4,
+      "games": 541,
+      "margin95": 198.0,
+      "sd": 100.9,
+      "wins": 124
     },
     "foundry": {
       "bound": "",
-      "elo": 1539.4,
-      "games": 356,
-      "margin95": 183.0,
-      "sd": 93.6,
-      "wins": 77
+      "elo": 1631.5,
+      "games": 540,
+      "margin95": 193.0,
+      "sd": 98.4,
+      "wins": 132
     },
     "holy": {
       "bound": "",
-      "elo": 1564.3,
-      "games": 359,
-      "margin95": 178.0,
-      "sd": 91.0,
-      "wins": 86
+      "elo": 1622.8,
+      "games": 531,
+      "margin95": 194.0,
+      "sd": 99.0,
+      "wins": 122
     },
     "jack": {
       "bound": "",
-      "elo": 1579.3,
-      "games": 370,
-      "margin95": 180.0,
-      "sd": 91.9,
-      "wins": 98
+      "elo": 1637.8,
+      "games": 547,
+      "margin95": 198.0,
+      "sd": 101.2,
+      "wins": 138
     },
     "moonshot": {
       "bound": "",
-      "elo": 1547.3,
-      "games": 366,
-      "margin95": 177.0,
-      "sd": 90.5,
-      "wins": 83
+      "elo": 1623.6,
+      "games": 538,
+      "margin95": 197.0,
+      "sd": 100.3,
+      "wins": 126
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 754.3,
-      "games": 366,
-      "margin95": 173.0,
-      "sd": 88.3,
+      "elo": 750.9,
+      "games": 556,
+      "margin95": 193.0,
+      "sd": 98.5,
       "wins": 0
     },
     "siege": {
       "bound": "",
-      "elo": 1546.7,
-      "games": 358,
-      "margin95": 179.0,
-      "sd": 91.1,
-      "wins": 79
+      "elo": 1629.4,
+      "games": 536,
+      "margin95": 195.0,
+      "sd": 99.4,
+      "wins": 126
     },
     "stock": {
       "bound": "",
       "elo": 1000.0,
-      "games": 353,
+      "games": 525,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 3
     },
     "swing": {
       "bound": "",
-      "elo": 1481.1,
-      "games": 362,
-      "margin95": 179.0,
-      "sd": 91.5,
-      "wins": 58
+      "elo": 1556.1,
+      "games": 544,
+      "margin95": 201.0,
+      "sd": 102.3,
+      "wins": 91
     },
     "tourist": {
       "bound": "",
-      "elo": 1568.5,
-      "games": 358,
-      "margin95": 177.0,
-      "sd": 90.4,
-      "wins": 89
+      "elo": 1613.7,
+      "games": 540,
+      "margin95": 197.0,
+      "sd": 100.6,
+      "wins": 119
     },
     "wheels": {
       "bound": "upper",
-      "elo": 759.7,
-      "games": 355,
-      "margin95": 173.0,
-      "sd": 88.4,
+      "elo": 754.8,
+      "games": 542,
+      "margin95": 193.0,
+      "sd": 98.4,
       "wins": 0
     }
   },
@@ -136,14 +136,18 @@
     {
       "run": "2026-12-25-1a55947",
       "tables": 360
+    },
+    {
+      "run": "2026-12-26-b7b4472",
+      "tables": 360
     }
   ],
   "setup": "continents6-diplomacy",
   "speed": "online",
-  "tables": 720,
+  "tables": 1080,
   "turns": 250,
   "victories": {
-    "diplomatic": 720
+    "diplomatic": 1080
   },
   "victory_conditions": [
     "diplomatic"

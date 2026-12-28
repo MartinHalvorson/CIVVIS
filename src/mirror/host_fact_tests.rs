@@ -17,6 +17,7 @@ fn host_grass(x: i32, y: i32) -> Plot {
         im: None,
         rv: 0,
         cf: 0,
+        fa: false,
         ri: false,
         ct: None,
         cl: -1,
@@ -164,6 +165,20 @@ fn civ6_production_names_become_civvis_queue_items() {
         }),
         "the host's active World Games queue must remain visibly committed"
     );
+    for (host, ours) in [
+        ("PROJECT_BREAD_AND_CIRCUSES", "bread_and_circuses"),
+        ("PROJECT_WATER_BREAD_AND_CIRCUSES", "bread_and_circuses"),
+        ("PROJECT_CARNIVAL", "carnival"),
+        ("PROJECT_WATER_CARNIVAL", "carnival"),
+    ] {
+        assert_eq!(
+            civvis_production_item(&rules, Some(host), &[], None),
+            Some(crate::game::Item::Project {
+                project: crate::name::Name::new(ours),
+            }),
+            "{host}"
+        );
+    }
 
     // ⚠ Refusing to guess is the point. A wrong item tells CIVVIS a city is busy
     // with something it is not, which SUPPRESSES a real production decision —
@@ -485,26 +500,24 @@ fn completed_strategic_projects_cross_the_live_bridge_without_false_mars_progres
         "an absent field means an older mod, not that history was erased"
     );
 
-    // Base Civ VI reports Mars as three independent components. CIVVIS has
-    // one Mars-colony milestone, so two components are progress but not
-    // completion; all three are the one truthful completion transition.
-    let partial_mars = vec![
-        "PROJECT_LAUNCH_MARS_REACTOR".to_string(),
-        "PROJECT_LAUNCH_MARS_HABITATION".to_string(),
-    ];
+    // Before Gathering Storm the colony goes up in three parts, each a project
+    // of its own. Two of them are not the colony.
+    let parts = ["REACTOR", "HABITATION"].map(|part| format!("PROJECT_LAUNCH_MARS_{part}"));
     let mut issues = Vec::new();
-    let partial = completed_strategic_projects(Some(&partial_mars), &mut issues)
+    let partial = completed_strategic_projects(Some(&parts), &mut issues)
         .expect("an explicit host list answers");
     assert!(issues.is_empty());
-    assert!(!partial.contains("launch_mars_colony"));
-    let full_mars = vec![
-        "PROJECT_LAUNCH_MARS_REACTOR".to_string(),
-        "PROJECT_LAUNCH_MARS_HABITATION".to_string(),
-        "PROJECT_LAUNCH_MARS_HYDROPONICS".to_string(),
-    ];
-    assert!(completed_strategic_projects(Some(&full_mars), &mut issues)
-        .expect("an explicit host list answers")
-        .contains("launch_mars_colony"));
+    assert_eq!(
+        partial.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["launch_mars_habitation", "launch_mars_reactor"]
+    );
+    let odd = ["PROJECT_CARNIVAL".to_string(), "manhattan_project".into()];
+    let kept = completed_strategic_projects(Some(&odd), &mut issues).unwrap();
+    assert_eq!(kept.iter().next().unwrap(), "manhattan_project");
+    assert_eq!(
+        (kept.len(), issues),
+        (1, vec!["science_project:PROJECT_CARNIVAL".into()])
+    );
 }
 
 /// The four one-time launches only say that the expedition exists. Civilization
@@ -753,6 +766,7 @@ fn physical_great_people_without_activation_plots_reach_production_planning() {
             id: 77,
             kind: "UNIT_GREAT_SCIENTIST".to_string(),
             great_person: Some(StateGreatPerson {
+                corporation_site: None,
                 individual: Some("GREAT_PERSON_INDIVIDUAL_HILDEGARD_OF_BINGEN".to_string()),
                 class: Some("GREAT_PERSON_CLASS_SCIENTIST".to_string()),
                 required_district: Some("DISTRICT_HOLY_SITE".to_string()),
@@ -807,6 +821,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
                 id: 78,
                 kind: "UNIT_GREAT_SCIENTIST".to_string(),
                 great_person: Some(StateGreatPerson {
+                    corporation_site: None,
                     individual: Some("GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string()),
                     class: Some("GREAT_PERSON_CLASS_SCIENTIST".to_string()),
                     required_district: Some("DISTRICT_THEATER".to_string()),
@@ -823,6 +838,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
                 id: 79,
                 kind: "UNIT_GREAT_ENGINEER".to_string(),
                 great_person: Some(StateGreatPerson {
+                    corporation_site: None,
                     individual: Some("GREAT_PERSON_INDIVIDUAL_JAMES_OF_ST_GEORGE".to_string()),
                     class: Some("GREAT_PERSON_CLASS_ENGINEER".to_string()),
                     required_district: Some("DISTRICT_CITY_CENTER".to_string()),
@@ -873,6 +889,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
 fn a_slot_starved_person_with_highlighted_plots_is_still_a_need() {
     let mut game = crate::game::Game::new_full(1, 20, 14, 95_104, 80, 0, false);
     let person = |empty_slots: Option<u32>, can_activate: bool| StateGreatPerson {
+        corporation_site: None,
         individual: Some("GREAT_PERSON_INDIVIDUAL_MARK_TWAIN".to_string()),
         class: Some("GREAT_PERSON_CLASS_WRITER".to_string()),
         required_district: None,
@@ -956,6 +973,7 @@ fn every_offered_plot_full_is_a_need_however_many_slots_the_empire_owns() {
         slot_open: Some(false),
     };
     let writer = |empty_slots: Option<u32>| StateGreatPerson {
+        corporation_site: None,
         individual: Some("GREAT_PERSON_INDIVIDUAL_HG_WELLS".to_string()),
         class: Some("GREAT_PERSON_CLASS_WRITER".to_string()),
         required_district: None,
@@ -1161,6 +1179,7 @@ fn live_offer_district_blocker_prevents_an_unusable_scientist_race() {
             required_district: Some("DISTRICT_HOLY_SITE".to_string()),
             required_missing_building: None,
             required_great_work: None,
+            ..Default::default()
         },
     );
     let campus_only = StateSnapshot {
@@ -1297,6 +1316,7 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
             required_district: Some("DISTRICT_THEATER".to_string()),
             required_missing_building: None,
             required_great_work: Some("GREATWORKOBJECT_ARTIFACT".to_string()),
+            ..Default::default()
         },
     );
     let theater_only = StateSnapshot {
@@ -1344,6 +1364,7 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
         required_district: Some("DISTRICT_CITY_CENTER".to_string()),
         required_missing_building: Some("BUILDING_CASTLE".to_string()),
         required_great_work: None,
+        ..Default::default()
     };
     let mut james_offers = BTreeMap::new();
     james_offers.insert("GREAT_PERSON_CLASS_ENGINEER".to_string(), james_offer);
@@ -1505,6 +1526,78 @@ fn firaxis_governors_replace_inferred_titles_roster_and_promotions() {
             | crate::game::Action::ReassignGovernor { .. }
             | crate::game::Action::PromoteGovernor { .. }
     )));
+}
+
+/// A Secret Society stands among the Governors, without a city. The board takes from
+/// it which building the seat's cities put in the place of an ordinary one.
+#[test]
+fn a_secret_society_opens_its_building_and_is_no_governor() {
+    use crate::game::Item;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 60,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let board = |society: &str, phases: u32, buildings: &[&str]| {
+        let state = StateSnapshot {
+            turn: 60,
+            governor_points: Some(3),
+            governor_points_spent: Some(i64::from(phases)),
+            governors: Some(vec![StateGovernor {
+                kind: format!("GOVERNOR_{society}"),
+                promotions: (1..=phases)
+                    .map(|phase| format!("GOVERNOR_PROMOTION_{society}_{phase}"))
+                    .collect(),
+                ..StateGovernor::default()
+            }]),
+            cities: vec![StateCity {
+                id: 65_536,
+                name: "Capital".into(),
+                x: 3,
+                y: 3,
+                pop: 6,
+                capital: true,
+                buildings: buildings.iter().map(|name| name.to_string()).collect(),
+                ..StateCity::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        rebuild_from_state(&snapshot, &state, 4, 1, 250, 0)
+    };
+    let builds = |rebuilt: &Reconstruction, name: &str| {
+        let cid = *rebuilt.game.cities.keys().next().expect("the capital");
+        let building = Name::new(name);
+        rebuilt
+            .game
+            .can_produce(0, cid, &Item::Building { building })
+    };
+
+    let voidsingers = board("VOIDSINGERS", 1, &[]);
+    let player = &voidsingers.game.players[0];
+    assert_eq!(player.secret_society.as_deref(), Some("voidsingers"));
+    assert!(player.governor_roster.is_empty());
+    assert!(voidsingers
+        .unmapped
+        .iter()
+        .all(|issue| !issue.contains("VOIDSINGERS")));
+    assert_eq!(voidsingers.game.governor_titles_available(0), 2);
+    assert!(builds(&voidsingers, "old_god_obelisk"));
+    assert!(!builds(&voidsingers, "monument"));
+    let built = board("VOIDSINGERS", 2, &["BUILDING_OLD_GOD_OBELISK"]);
+    let city = built.game.cities.values().next().expect("the capital");
+    assert!(city.buildings.contains(&Name::new("old_god_obelisk")));
+    assert!(!builds(&built, "old_god_obelisk"));
+
+    // The Owls' Vault comes with their second phase, and Banks are built until then.
+    for (phases, society) in [(1, None), (2, Some("owls_of_minerva"))] {
+        let owls = board("OWLS_OF_MINERVA", phases, &[]);
+        let player = &owls.game.players[0];
+        assert_eq!(player.secret_society.as_deref(), society);
+        assert!(builds(&owls, "monument"));
+        assert!(!builds(&owls, "old_god_obelisk"));
+    }
 }
 
 /// ★★★★★ The number that decides whether the empire notices it is going
@@ -1956,6 +2049,41 @@ fn firaxis_escort_formation_survives_the_fresh_board_rebuild() {
     assert_eq!(rebuilt.game.units[&warrior].linked_to, Some(settler));
 }
 
+#[test]
+fn a_formation_of_three_survives_the_fresh_board_rebuild() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 93,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let kinds = ["UNIT_SETTLER", "UNIT_BATTERING_RAM", "UNIT_WARRIOR"];
+    let units = kinds.iter().zip(501..).map(|(kind, id)| StateUnit {
+        id,
+        kind: kind.to_string(),
+        x: 3,
+        y: 3,
+        hp: 100.0,
+        formation_count: 3,
+        ..StateUnit::default()
+    });
+    let state = StateSnapshot {
+        turn: 93,
+        units: units.collect(),
+        ..StateSnapshot::default()
+    };
+    let rebuilt = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    let of_kind = |kind: &str| {
+        let mut units = rebuilt.game.units.values();
+        units.find(|unit| unit.kind == kind).expect("it crosses")
+    };
+    let warrior = of_kind("warrior");
+    assert_eq!(of_kind("settler").linked_to, Some(warrior.id));
+    assert_eq!(of_kind("battering_ram").linked_to, Some(warrior.id));
+    assert!(warrior.linked_to.is_some());
+}
+
 /// ★★★★★ A CORPS EXPORTED BY THE HOST HAS TO ARRIVE AS A CORPS.
 ///
 /// #2373 wired `Action::CombineUnits` to Firaxis's two merge commands and
@@ -2101,7 +2229,8 @@ fn an_unreadable_formation_tier_never_flattens_a_corps_to_standard() {
 #[test]
 fn every_civvis_governor_and_promotion_round_trips_through_firaxis_ids() {
     let rules = crate::rules::Rules::embedded();
-    for (governor, spec) in rules.governors.iter() {
+    let older = crate::rules::Rules::base(crate::setup::BaseRuleset::RiseAndFall);
+    for (governor, spec) in rules.governors.iter().chain(older.governors.iter()) {
         let host = civ6_governor_name(governor)
             .unwrap_or_else(|| panic!("{governor} needs a Firaxis Governor type"));
         assert_eq!(civvis_governor_name(host), Some(governor.as_str()));
@@ -2429,6 +2558,79 @@ fn host_amenity_deficit_calibrates_planning_without_freezing_arena_gain() {
             .contains_key(&cid),
         "a later unavailable host query must clear rather than preserve a stale deficit"
     );
+}
+
+#[test]
+fn city_calibration_sums_the_same_yields_a_later_caller_reads() {
+    use crate::rules::Yields;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 84,
+        width: 20,
+        height: 16,
+        chunk: 1,
+        plots: (0..20)
+            .flat_map(|x| (0..16).map(move |y| host_grass(x, y)))
+            .collect(),
+    }]);
+    // More cities than one luxury can serve, in a different order from the sum.
+    let mut state = StateSnapshot {
+        turn: 84,
+        luxury_counts: Some([("RESOURCE_SILK".to_string(), 1.0)].into()),
+        cities: (0..6)
+            .map(|i| StateCity {
+                id: 65_536 + i64::from(i),
+                x: 3 + i % 3 * 6,
+                y: 4 + i / 3 * 6,
+                pop: 8,
+                amenities: f64::from(i),
+                amenities_needed: 4.0,
+                yields: Some(Yields {
+                    production: 12.3 + f64::from(i),
+                    gold: 0.275,
+                    science: 16.7,
+                    ..Yields::default()
+                }),
+                ..StateCity::default()
+            })
+            .collect(),
+        ..StateSnapshot::default()
+    };
+    let mut game = rebuild_from_state(&snapshot, &state, 2, 91_001, 250, 0).game;
+    let ids = game.player_city_ids(0);
+    assert_eq!(ids.len(), 6);
+    state.cities.reverse();
+    for complete in [true, false] {
+        if !complete {
+            state.cities[0].yields = None;
+            state.cities[1].yields.as_mut().unwrap().science = f64::NAN;
+            state.cities[2].amenities = -2.0;
+            state.cities[3].amenities = f64::NAN;
+            state.luxury_counts = Some(BTreeMap::new());
+        }
+        let total =
+            apply_observed_city_economy(&mut game, &state, Some(&snapshot), &mut Vec::new());
+        let mut fresh = Yields::default();
+        for &cid in &ids {
+            fresh.add(game.city_yields(cid));
+        }
+        assert_eq!(fresh, total);
+        for observed in &state.cities {
+            let at = crate::hex::offset_to_axial(observed.x, observed.y);
+            let cid = game.city_at(at).unwrap();
+            if let Some(surplus) = host_city_amenity_surplus(observed) {
+                assert_eq!(game.city_amenity_surplus(&game.cities[&cid]), surplus);
+            } else {
+                assert!(!game.observed_city_amenity_adjustments.contains_key(&cid));
+            }
+            if let Some(host) = observed.yields.filter(|y| y.science.is_finite()) {
+                let actual = game.city_yields(cid);
+                assert!((actual.gold - host.gold).abs() < 1e-9);
+                assert!((actual.production - host.production).abs() < 1e-9);
+            } else {
+                assert_eq!(game.city_yields(cid), game.city_yields_model(cid));
+            }
+        }
+    }
 }
 
 /// Silk grows on our own Plantation, Wine came by a deal, and the only copy of
@@ -2760,4 +2962,115 @@ fn explicit_native_spaceport_parent_prevents_a_duplicate_spy_post() {
     snap.revealed.get_mut(&pad).unwrap().dc = Some(false);
     let (g, _, _, posts) = decide(&snap);
     assert!(g.observed_foreign_spaceport_parents.is_empty() && posts.is_empty());
+}
+
+/// A civilization from another mod has no rules here. Its seat must not be handed
+/// another one's: the menus of such a seat never offer a Legion or a Bath.
+#[test]
+fn a_civilization_from_another_mod_plays_as_nobody_else() {
+    let board = |own: &str, rival: &str| {
+        let state = StateSnapshot {
+            turn: 20,
+            seat: Seat {
+                civ: own.into(),
+                ..Seat::default()
+            },
+            rivals: vec![StateRival {
+                player: 3,
+                civ: rival.into(),
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let plots = (0..12)
+            .flat_map(|y| (0..12).map(move |x| host_grass(x, y)))
+            .collect();
+        let snap = Snapshot::from_chunks(&[TilesChunk {
+            turn: 20,
+            width: 12,
+            height: 12,
+            chunk: 1,
+            plots,
+        }]);
+        rebuild_from_state(&snap, &state, 4, 1, 500, 0)
+    };
+    let rome = board("CIVILIZATION_ROME", "CIVILIZATION_EGYPT").game;
+    let ours = board("CIVILIZATION_FOO", "CIVILIZATION_BAR");
+    let g = &ours.game;
+    assert!(rome.uses_civ6_content(0));
+    assert_eq!(g.players[0].civ, "CIVILIZATION_FOO");
+    assert!(!g.uses_civ6_content(0));
+    let rival = (1..g.players.len()).find(|&seat| g.players[seat].civ == "CIVILIZATION_BAR");
+    assert!(!g.uses_civ6_content(rival.expect("the rival keeps its own name")));
+    for name in ["CIVILIZATION_FOO", "CIVILIZATION_BAR"] {
+        assert!(ours.unmapped.iter().any(|gap| gap == name), "{name}");
+    }
+}
+
+/// The agent hands the planner a seat's own units, districts and buildings by the name
+/// of what they replace, but for those the rules know. A name missing here costs a
+/// civilization of the game its own kinds; one too many leaves a kind nobody can build.
+/// The agent's `CivvisK.FIRAXIS_KINDS` is the same list: `modded_civilization_test.lua`
+/// compares the two, so that no Rust test has to read the agent (`tools/ci_scope.py`).
+const FIRAXIS_KINDS: &str = "\
+    UNIT_AMERICAN_P51 UNIT_AMERICAN_ROUGH_RIDER UNIT_ARABIAN_MAMLUK UNIT_AZTEC_EAGLE_WARRIOR \
+    UNIT_BRAZILIAN_MINAS_GERAES UNIT_BYZANTINE_DROMON UNIT_BYZANTINE_TAGMA \
+    UNIT_COLOMBIAN_LLANERO UNIT_CREE_OKIHTCITAW UNIT_DE_ZEVEN_PROVINCIEN UNIT_DIGGER \
+    UNIT_ENGLISH_REDCOAT UNIT_ENGLISH_SEADOG UNIT_ETHIOPIAN_OROMO_CAVALRY \
+    UNIT_FRENCH_GARDE_IMPERIALE UNIT_GAUL_GAESATAE UNIT_GEORGIAN_KHEVSURETI UNIT_GERMAN_UBOAT \
+    UNIT_GREEK_HOPLITE UNIT_HUNGARY_BLACK_ARMY UNIT_HUNGARY_HUSZAR UNIT_INCA_WARAKAQ \
+    UNIT_INDONESIAN_JONG UNIT_JAPANESE_SAMURAI UNIT_KHMER_DOMREY UNIT_KONGO_SHIELD_BEARER \
+    UNIT_KOREAN_HWACHA UNIT_MACEDONIAN_HETAIROI UNIT_MACEDONIAN_HYPASPIST \
+    UNIT_MALI_MANDEKALU_CAVALRY UNIT_MAORI_TOA UNIT_MAYAN_HULCHE UNIT_NORWEGIAN_BERSERKER \
+    UNIT_NORWEGIAN_LONGSHIP UNIT_NUBIAN_PITATI UNIT_OTTOMAN_BARBARY_CORSAIR \
+    UNIT_PERSIAN_IMMORTAL UNIT_PHOENICIA_BIREME UNIT_POLISH_HUSSAR UNIT_PORTUGUESE_NAU \
+    UNIT_ROMAN_LEGION UNIT_RUSSIAN_COSSACK UNIT_SCOTTISH_HIGHLANDER UNIT_SPANISH_CONQUISTADOR \
+    UNIT_SULEIMAN_JANISSARY UNIT_SWEDEN_CAROLEAN UNIT_VIETNAMESE_VOI_CHIEN UNIT_ZULU_IMPI \
+    DISTRICT_ACROPOLIS DISTRICT_BATH DISTRICT_COTHON DISTRICT_HANSA DISTRICT_HIPPODROME \
+    DISTRICT_IKANDA DISTRICT_LAVRA DISTRICT_MBANZA DISTRICT_OBSERVATORY DISTRICT_OPPIDUM \
+    DISTRICT_ROYAL_NAVY_DOCKYARD DISTRICT_SEOWON DISTRICT_STREET_CARNIVAL DISTRICT_SUGUBA \
+    DISTRICT_THANH DISTRICT_WATER_STREET_CARNIVAL BUILDING_BASILIKOI_PAIDES \
+    BUILDING_ELECTRONICS_FACTORY BUILDING_FILM_STUDIO BUILDING_GRAND_BAZAAR BUILDING_MADRASA \
+    BUILDING_MARAE BUILDING_NAVIGATION_SCHOOL BUILDING_ORDU BUILDING_PALGUM BUILDING_PRASAT \
+    BUILDING_STAVE_CHURCH BUILDING_SUKIENNICE BUILDING_THERMAL_BATH BUILDING_TLACHTLI \
+    BUILDING_TSIKHE";
+
+#[test]
+fn the_agent_keeps_the_names_of_the_uniques_the_rules_know() {
+    let rules = crate::rules::Rules::embedded();
+    let mut found = BTreeSet::new();
+    for host in FIRAXIS_KINDS.split_whitespace() {
+        let replaces = if host.starts_with("UNIT_") {
+            resolved_civvis_unit_name(&rules, host)
+                .and_then(|name| Some((rules.units.get(name.as_str())?.replaces?, name)))
+        } else if host.starts_with("DISTRICT_") {
+            civvis_node_name(&rules.districts, host, "DISTRICT_")
+                .and_then(|name| Some((rules.districts.get(name.as_str())?.replaces?, name)))
+        } else {
+            civvis_node_name(&rules.buildings, host, "BUILDING_")
+                .and_then(|name| Some((rules.buildings.get(name.as_str())?.replaces?, name)))
+        };
+        let (_, name) = replaces.unwrap_or_else(|| panic!("{host} is no unique of the rules"));
+        assert!(found.insert(name), "{host} twice");
+    }
+    let units = rules
+        .units
+        .iter()
+        .filter(|(_, unit)| unit.replaces.is_some());
+    let districts = rules.districts.iter().filter(|(_, d)| d.replaces.is_some());
+    // The buildings of the Secret Societies replace others too, for no civilization.
+    let buildings = rules
+        .buildings
+        .iter()
+        .filter(|(_, b)| b.replaces.is_some() && b.unique_to.is_some());
+    let modeled: BTreeSet<String> = units
+        .map(|(name, _)| name.to_string())
+        .chain(districts.map(|(name, _)| name.to_string()))
+        .chain(buildings.map(|(name, _)| name.to_string()))
+        .collect();
+    let missing: Vec<_> = modeled.difference(&found).collect();
+    assert!(
+        missing.is_empty(),
+        "missing here and in the agent: {missing:?}"
+    );
 }

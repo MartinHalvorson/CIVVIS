@@ -22,7 +22,8 @@ HOST_ONLY ROWS ARE NOT HERE. They are outside the variable genome already.
 HOW IT IS READ. A gene's `enable` sets one or more flags. Each place that reads
 a flag is followed: into the function around it, then to every place that names
 that function, until it ends in the live program (`src/bin/civvis_orders*`), in
-a function nothing calls, or anywhere else, and anywhere else counts as a
+a file for bench seats that play as a live one (`PLAYS_AS_LIVE`), in a function
+nothing calls, or anywhere else, and anywhere else counts as a
 simulated game: another program, code outside a function, a function the
 browser is given. The reading errs one way: a name shared with something else
 or an `enable` that does more than set flags counts as read too.
@@ -44,6 +45,10 @@ TOGGLES = "src/ai/advanced/treatment_flags.rs"
 #: The one program that plays the Civilization VI seat. Every other program
 #: under `src/bin` plays or reads simulated games.
 LIVE_PROGRAM = "src/bin/civvis_orders"
+#: Files that act for a bench seat told to play as a live one alone
+#: (`AdvancedAi::keeps_its_assignment`, `gene_screen --assigned-lanes-stay`). No
+#: batch the ledger reads is played that way.
+PLAYS_AS_LIVE = ("src/ai/advanced/diplomacy/live_world_leader.rs",)
 
 WORD = re.compile(r"[A-Za-z_]\w*")
 TOGGLE = re.compile(r"^\s*([\w.]+)\s*=>\s*(enable_\w+),\s*disable_\w+\s*;", re.M)
@@ -132,7 +137,7 @@ class Source:
         ahead, seen = list(self.flag_reads(flag)), set()
         while ahead:
             path, number = ahead.pop()
-            if path.startswith((LIVE_PROGRAM + ".rs", LIVE_PROGRAM + "/")):
+            if path in PLAYS_AS_LIVE or path.startswith((LIVE_PROGRAM + ".rs", LIVE_PROGRAM + "/")):
                 continue
             around = self.function_at(path, number)
             if around is None or around[1] or path.startswith(("src/bin/", "crates/")):

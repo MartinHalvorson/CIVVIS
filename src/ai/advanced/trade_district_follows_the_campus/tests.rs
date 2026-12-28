@@ -41,7 +41,7 @@ fn building(kind: &str) -> Item {
 /// and its Library, Currency in hand), at peace, every queue holding `head`
 /// with nothing invested.
 fn empire(tag: &str, head: &Item) -> (Game, Vec<u32>) {
-    let (mut game, ranked) = emperor_empire(tag, 96_301);
+    let (mut game, ranked) = emperor_empire(tag, 96_309);
     for cid in &ranked {
         game.cities.get_mut(cid).unwrap().queue = vec![head.clone()];
     }
@@ -820,5 +820,50 @@ fn wartime_trade_floor_district_requires_unthreatened_empire_and_safe_rear() {
             .as_ref()
             .is_some_and(|item| AdvancedAi::is_trade_district(&game, item)),
         "unthreatened empire's safe rear city starts its trade-floor Hub at war"
+    );
+}
+
+#[test]
+fn trade_district_claim_spares_near_done_head_and_keeps_frozen_parity() {
+    let soldier = unit("crossbowman");
+    let (mut game, ranked) = empire("TRADENEARDONE", &soldier);
+    game.players[0].civ = "Gran Colombia".into();
+    game.players[0].techs.insert(Name::new("machinery"));
+    let city = ranked[1];
+    install_test_district(&mut game, city, "commercial_hub");
+    game.board_written();
+    assert!(
+        game.can_produce(0, city, &soldier),
+        "fixture: Crossbowman is producible"
+    );
+    let cost = game.item_cost_for_city(0, city, &soldier);
+    let prod = game.city_yields(city).production.max(1.0);
+    // ~1.5 turns left: > 1 turn (so trade_claim_may_pass passes), <= 2 turns
+    // (so near-done-work-finishes restores it).
+    game.cities.get_mut(&city).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = floor_controller(VictoryTarget::Science);
+    ai.enable_near_done_work_finishes();
+    let p = plan();
+    assert!(
+        ai.near_done_head_holds(&game, 0, city, &p, &soldier),
+        "fixture: near-done Crossbowman is held by near-done-work-finishes"
+    );
+
+    let mut live = game.clone();
+    ai.claim_trade_district(&mut live, 0, &p);
+    assert_eq!(
+        heads(&live, &ranked)[1],
+        Some(soldier),
+        "trade district claim spares near-done invested head for planning seats"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.claim_trade_district(&mut game, 0, &p);
+    assert_eq!(
+        heads(&game, &ranked)[1],
+        Some(building("market")),
+        "frozen rival chair preserves pre-fix Market claim"
     );
 }

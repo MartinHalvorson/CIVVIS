@@ -17,27 +17,35 @@ use serde::{Deserialize, Serialize};
 /// Civilization VI, as Firaxis ships it or with the numbers of Better Balanced
 /// Game, the rules mod league games are played on. Like the Future Era it is
 /// resolved in [`crate::rules::Rules::for_game`] and recorded on the save.
+///
+/// The last two are what Civilization VI is without Gathering Storm, and without
+/// both expansions. The Steam mod's rivals meet them in games started under those
+/// rules. The lobby does not offer them: a good part of what they lack, loyalty
+/// and Governors in the oldest one, is still played by the engine.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BaseRuleset {
     #[default]
     Civ6,
     Bbg,
+    RiseAndFall,
+    Standard,
 }
 
 impl BaseRuleset {
+    pub const ALL: [Self; 4] = [Self::Civ6, Self::Bbg, Self::RiseAndFall, Self::Standard];
+
     pub const fn id(self) -> &'static str {
         match self {
             Self::Civ6 => "civ6",
             Self::Bbg => "bbg",
+            Self::RiseAndFall => "rise_and_fall",
+            Self::Standard => "standard",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        BASE_RULESETS
-            .iter()
-            .find(|spec| spec.id == id)
-            .map(|spec| spec.ruleset)
+        Self::ALL.into_iter().find(|ruleset| ruleset.id() == id)
     }
 }
 
@@ -62,7 +70,7 @@ pub const BASE_RULESETS: [BaseRulesetSpec; 2] = [
         id: "bbg",
         name: "Better Balanced Game",
         description:
-            "The numbers of Better Balanced Game 7.5.1, the rules mod league games are played on: costs, strengths, yields, Amenities, combat without a die, its policy cards, and what many abilities are worth. The beliefs, governments and leaders it rebuilds are not in yet.",
+            "The numbers of Better Balanced Game 7.5.1, the rules mod league games are played on: costs, strengths, yields, Amenities, combat without a die, its policy cards, governments, beliefs and World Congress, and what many abilities are worth. The leaders, Governors and Great People it rebuilds are not in yet.",
         ruleset: BaseRuleset::Bbg,
     },
 ];
@@ -2608,6 +2616,19 @@ pub const CIV6_MAP_SIZES: [MapSize; 10] = [
     },
 ];
 
+/// [`MapSize::sheets`] of every size, worked out when the program is built: the
+/// nearest solid is found by trying one after another, and an agent asks what size
+/// its world is some hundred times a turn.
+const SHEETS: [[(i32, i32); 5]; CIV6_MAP_SIZES.len()] = {
+    let mut sheets = [[(0, 0); 5]; CIV6_MAP_SIZES.len()];
+    let mut size = 0;
+    while size < sheets.len() {
+        sheets[size] = CIV6_MAP_SIZES[size].sheets();
+        size += 1;
+    }
+    sheets
+};
+
 impl MapSize {
     /// Pick the smallest size whose default major-civilization count fits the
     /// requested game. Counts above Ludicrous retain Ludicrous' parameters.
@@ -2619,25 +2640,25 @@ impl MapSize {
     }
 
     pub fn from_dimensions(width: i32, height: i32) -> Option<&'static MapSize> {
-        CIV6_MAP_SIZES.iter().find(|size| {
-            (size.width == width && size.height == height)
-                || (size.globe_width() == width && size.globe_height() == height)
-                || {
-                    // The globe a script that wants an even lattice builds
-                    // for this size ([`MapScript::frequency_built`]). No two
-                    // sizes share one, and none is another size's own globe.
-                    let even = size.globe_frequency + size.globe_frequency % 2;
-                    5 * even == width && 2 * even + 2 == height
-                }
-                || {
-                    let (solid_width, solid_height) = size.dimensions(MapTopology::Tetrahedron);
-                    solid_width == width && solid_height == height
-                }
-                || {
-                    let (strip_width, strip_height) = size.strip_dimensions();
-                    strip_width == width && strip_height == height
-                }
-        })
+        SHEETS
+            .iter()
+            .position(|sheets| sheets.contains(&(width, height)))
+            .and_then(|size| CIV6_MAP_SIZES.get(size))
+    }
+
+    /// Every rectangle a world of this size is stored in.
+    const fn sheets(&self) -> [(i32, i32); 5] {
+        // The globe a script that wants an even lattice builds for this size
+        // ([`MapScript::frequency_built`]). No two sizes share one, and none
+        // is another size's own globe.
+        let even = self.globe_frequency + self.globe_frequency % 2;
+        [
+            (self.width, self.height),
+            (self.globe_width(), self.globe_height()),
+            (5 * even, 2 * even + 2),
+            self.dimensions(MapTopology::Tetrahedron),
+            self.strip_dimensions(),
+        ]
     }
 
     /// Columns in the rectangle Planet stores this size's globe in.

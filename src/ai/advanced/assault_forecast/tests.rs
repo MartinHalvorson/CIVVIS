@@ -147,6 +147,78 @@ fn both_genes_ship_off() {
 }
 
 #[test]
+fn one_empty_tank_does_not_set_the_recovery_of_the_whole_army() {
+    let (mut g, cid) = front(0, 30.0);
+    let tank = g.spawn_test_unit("tank", 0, (16, 8));
+    let warrior = g.spawn_test_unit("warrior", 0, (16, 9));
+    let enemy_tank = g.spawn_test_unit("tank", 1, (20, 8));
+    let enemy_warrior = g.spawn_test_unit("warrior", 1, (20, 9));
+    for uid in [tank, warrior, enemy_tank, enemy_warrior] {
+        let unit = g.units.get_mut(&uid).unwrap();
+        unit.hp = 50;
+        unit.acted = false;
+    }
+    for pid in 0..2 {
+        g.players[pid]
+            .strategic_resources
+            .insert(crate::name!("oil"), 0.0);
+    }
+    let members = [tank, warrior];
+    let defenders = [enemy_warrior, enemy_tank];
+    let empty = signature(&g, 0, &members, &defenders);
+    let check = |g: &Game, ours: &[u32], theirs: &[u32]| {
+        let layout = pose_layout(g, 0, cid, ours, theirs, &[], &BTreeMap::new()).unwrap();
+        let battle = &layout.posed;
+        let cached = CorpsPoseCache::new(g, 0, cid, &[], theirs)
+            .unwrap()
+            .pose_subset(ours)
+            .unwrap();
+        assert_eq!(cached.board.heal, battle.board.heal);
+        assert_eq!(cached.board.supplied, battle.board.supplied);
+        assert_eq!(layout.ids.len(), 4);
+        let mut sim = Sim::new(&battle.board, &battle.state, Weights::default(), None);
+        sim.begin_side(OURS);
+        sim.begin_side(THEIRS);
+        for (i, uid) in layout.ids.iter().copied().enumerate() {
+            assert_eq!(
+                i32::from(sim.s.units[i].hp),
+                50 + g.unit_heal_rate(uid),
+                "soldier {uid} on a mixed front"
+            );
+        }
+    };
+    assert_eq!(g.unit_heal_rate(tank), 0);
+    assert!(g.unit_heal_rate(warrior) > 0);
+    check(&g, &members, &defenders);
+    check(&g, &[warrior, tank], &[enemy_tank, enemy_warrior]);
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 1.0);
+    assert!(g.unit_heal_rate(tank) > 0);
+    assert_ne!(empty, signature(&g, 0, &members, &defenders));
+    check(&g, &members, &defenders);
+}
+
+#[test]
+fn a_reinforcement_can_be_the_first_soldier_with_supplies() {
+    let (mut g, cid) = front(0, 30.0);
+    let tank = g.spawn_test_unit("tank", 0, (16, 8));
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 0.0);
+    let mut layout = pose_layout(&g, 0, cid, &[tank], &[], &[], &BTreeMap::new()).unwrap();
+    let extra_tank = g.spawn_test_unit("tank", 0, (16, 9));
+    let warrior = g.spawn_test_unit("warrior", 0, (17, 9));
+    let extras = [(ShortOf::Taker, extra_tank), (ShortOf::Taker, warrior)];
+    extend_posed_with_extras(&mut layout, &g, &extras);
+    let expected = pose(&g, 0, cid, &[tank], &[], &extras, &BTreeMap::new()).unwrap();
+    let board = &layout.posed.board;
+    assert_eq!(board.supplied, [false, false, true]);
+    assert_eq!(board.heal, expected.board.heal);
+    assert!(board.heal.iter().any(|rates| rates[OURS as usize] > 0));
+}
+
+#[test]
 fn an_open_city_before_enough_melee_reads_high() {
     let (mut g, cid) = front(0, 20.0);
     let force = army(&mut g, &["swordsman"; 4], 2);
@@ -389,6 +461,55 @@ fn the_turn_pays_once() {
     let fewer = &force[..2];
     ai.assault_capture_curve(&g, 0, cid, fewer);
     assert_eq!(ai.assault_forecasts_computed(&g), 2);
+}
+
+/// A siege under way pays for what it is short of only where someone reads
+/// it: a gathered force under `HOPELESS_P`, or the journal.
+#[test]
+fn a_siege_asks_what_it_is_short_of_only_when_it_looks_hopeless() {
+    let (mut g, cid) = front(0, 20.0);
+    let taking = army(&mut g, &["swordsman"; 2], 2);
+    let full = AdvancedAi::new()
+        .assault_forecast(&g, 0, cid, &taking)
+        .unwrap();
+    assert!(
+        full.p() >= HOPELESS_P && full.short_of.is_some(),
+        "{full:?}"
+    );
+    let read = AdvancedAi::new()
+        .siege_forecast(&g, 0, cid, &taking)
+        .unwrap();
+    assert_eq!(read.short_of, None, "nobody asked: {read:?}");
+    let unasked = AssaultForecast {
+        short_of: None,
+        ..full.clone()
+    };
+    assert_eq!(read, unasked, "the rest of the reading is the same");
+
+    let journal = Journal::recording();
+    let mut told = AdvancedAi::new();
+    told.attach_journal(journal.handle());
+    assert_eq!(told.siege_forecast(&g, 0, cid, &taking), Some(full));
+
+    let (mut g, cid) = front(0, 25.0);
+    g.spawn_test_unit("swordsman", 0, (3, 8));
+    let shooters = army(&mut g, &["archer"; 4], 2);
+    let mut ai = AdvancedAi::new();
+    ai.enable_siege_goes_on_the_forecast();
+    let read = ai.siege_forecast(&g, 0, cid, &shooters).unwrap();
+    assert!(read.gathered() && read.p() < HOPELESS_P, "{read:?}");
+    assert_eq!(read.short_of, Some(ShortOf::Taker), "{read:?}");
+
+    // Stood down, the reading waits for the ten turns to pass.
+    let mut down = AdvancedAi::new();
+    down.enable_siege_goes_on_the_forecast();
+    let until = g.turn + 5;
+    down.siege_forecast_hopeless
+        .entry(TARGET)
+        .or_default()
+        .down_until = until;
+    let read = down.siege_forecast(&g, 0, cid, &shooters).unwrap();
+    assert_eq!(read.short_of, None, "{read:?}");
 }
 
 /// The reading changes nothing: four turns of a posed siege play out the

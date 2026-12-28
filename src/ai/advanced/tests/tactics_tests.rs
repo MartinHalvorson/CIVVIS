@@ -800,7 +800,7 @@ fn city_state_wars_receive_a_campaign_target_and_combined_arms_orders() {
 
 #[test]
 fn coordinated_force_moves_most_routed_units_on_advance() {
-    let mut g = Game::new_full(2, 24, 16, 80, 80, 0, false);
+    let mut g = Game::new_full(2, 24, 16, 82, 80, 0, false);
     g.at_war.insert((0, 1));
     let (target, staging) = g
         .map

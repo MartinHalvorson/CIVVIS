@@ -81,7 +81,7 @@ log is 54 KB gzipped.
 
 - **Clock and randomness**: `turn`, `rng`, `next_id`, `next_deal_id`,
   `world_era`, `world_era_since`, `world_era_countdown_end`,
-  `meteor_strikes`, `retired_great_people`, `great_person_offer_costs`.
+  `retired_great_people`, `great_person_offer_costs`.
 - **Map overlay** (per tile, over the generated geometry): `feature`,
   `resource`, `improvement`, `district`, `district_foundation`, `wonder`,
   `owner_city`, `road`, `pillaged`, `drought`, `disaster_food`,
@@ -101,7 +101,7 @@ log is 54 KB gzipped.
   `explored`, `discovered_natural_wonders`, `alive`, and `counters` (mixed:
   see the leaks).
 - **Cities** (27): `id`, `pos`, `owner`, `original_owner`, `is_capital`,
-  `occupied_from`, `occupation_grievance`, `pop`, `food`, `production`,
+  `occupied_from`, `occupation_charges`, `pop`, `food`, `production`,
   `production_progress`, `queue`, `strategic_resource_commitments`,
   `buildings`, `pillaged_buildings`, `districts`, `wonders`, `owned_tiles`,
   `border_culture`, `border_tiles_grown`, `hp`, `wall_hp`,

@@ -1632,6 +1632,49 @@ mod tests {
     }
 
     #[test]
+    fn the_communications_office_pays_for_each_title_of_the_governor() {
+        let (mut game, city) = fixture();
+        game.players[0].governor_roster.insert(
+            "victor".into(),
+            GovernorState {
+                city: Some(city),
+                assigned_turn: game.turn,
+                disabled_until: 0,
+                promotions: BTreeSet::new(),
+            },
+        );
+        game.sync_governor_cities(0);
+        let gained = |game: &Game, card: &str| {
+            let mut played = game.clone();
+            played.players[0].policies.insert(card.into());
+            played.board_written();
+            played.settlement_loyalty_per_turn(&played.cities[&city])
+                - game.settlement_loyalty_per_turn(&game.cities[&city])
+        };
+        assert_eq!(gained(&game, "communications_office"), 1.0, "appointed");
+        for (held, promotion) in [(2.0, "garrison_commander"), (3.0, "defense_logistics")] {
+            game.players[0]
+                .governor_roster
+                .get_mut("victor")
+                .unwrap()
+                .promotions
+                .insert(promotion.into());
+            game.board_written();
+            assert_eq!(gained(&game, "communications_office"), held);
+            assert_eq!(gained(&game, "praetorium"), 2.0, "whatever the titles");
+        }
+        // A Governor elsewhere brings this city nothing.
+        game.players[0]
+            .governor_roster
+            .get_mut("victor")
+            .unwrap()
+            .city = None;
+        game.sync_governor_cities(0);
+        game.board_written();
+        assert_eq!(gained(&game, "communications_office"), 0.0);
+    }
+
+    #[test]
     fn full_loyalty_protection_still_overrides_a_native_warning() {
         let (mut game, city) = fixture();
         let pos = game.cities[&city].pos;

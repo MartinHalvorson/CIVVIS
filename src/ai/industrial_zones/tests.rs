@@ -196,7 +196,7 @@ fn the_three_most_productive_cities_open_an_industrial_zone_under_the_gene() {
 /// step stops once the wanted zones stand.
 #[test]
 fn zones_held_or_queued_close_the_step() {
-    let (mut game, ranked) = producer_empire("PRODUCERHELD", 93_003, 1);
+    let (mut game, ranked) = producer_empire("PRODUCERHELD", 93_004, 1);
     let ai = governor(true);
     let zone = BasicAi::civ_district(&game, 0, "industrial_zone");
     assert!(is_zone(
@@ -234,7 +234,7 @@ fn zones_held_or_queued_close_the_step() {
         None
     );
     // Three zones standing close it.
-    let (mut full, ranked) = producer_empire("PRODUCERHELD", 93_003, 1);
+    let (mut full, ranked) = producer_empire("PRODUCERHELD", 93_004, 1);
     for cid in &ranked[3..] {
         install_test_district(&mut full, *cid, "industrial_zone");
     }
@@ -286,7 +286,7 @@ fn a_standing_zone_builds_its_workshop() {
 /// `campus-buildings-first` that step's University does.
 #[test]
 fn the_campus_building_takes_the_zones_slot() {
-    let (mut game, ranked) = producer_empire("PRODUCERCAMPUS", 93_007, 1);
+    let (mut game, ranked) = producer_empire("PRODUCERCAMPUS", 93_008, 1);
     let top = ranked[0];
     game.cities
         .get_mut(&top)
@@ -294,7 +294,7 @@ fn the_campus_building_takes_the_zones_slot() {
         .buildings
         .retain(|held| *held != "library");
     assert_eq!(pick(&governor(true), &game, top), building("library"));
-    let (mut game, ranked) = producer_empire("PRODUCERCAMPUS", 93_007, 1);
+    let (mut game, ranked) = producer_empire("PRODUCERCAMPUS", 93_008, 1);
     game.players[0].techs.insert(crate::name!("education"));
     game.players[0].techs.insert(crate::name!("mathematics"));
     let top = ranked[0];

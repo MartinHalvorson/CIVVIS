@@ -70,7 +70,8 @@ impl AdvancedAi {
             return false;
         }
         let remaining = g.item_cost_for_city(pid, cid, item) - invested;
-        let per_turn = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+        let per_turn =
+            g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));
         if per_turn <= 0.0 {
             return false;
         }

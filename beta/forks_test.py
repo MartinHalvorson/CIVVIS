@@ -16,6 +16,10 @@ What is checked is that a fork is the engine again and then its own:
   * forking again starts every fork over from where the engine is now;
   * a count of 0 lets the forks go, and a fork that is not there says so.
 
+And that an engine stopped by an error in it (the toy stops on a request longer
+than `STOPS_ON`) is replaced by the same engine from its beginning, which
+answers, and that a page with forks out says so and leaves it at that.
+
 Nothing here plays a game. That the real engine forks exactly (the same game
 after the same turns, and the same turns to walk back along) is measured
 against a published build in node; `docs/SIM_DEBUGGER.md` has the numbers.
@@ -42,6 +46,7 @@ COUNT = 0  # how many requests it has answered
 ANSWER = 16  # the answer: a u32 length, then the text
 NOTHING = 48  # an empty answer, for `civvis_last_panic`
 REQUEST = 1024  # where a request is written
+STOPS_ON = 600  # a request longer than this stops the toy, as an error stops the engine
 TEXT = b'{"n":0,"l":0}'
 N_AT = ANSWER + 4 + TEXT.index(b"0")
 L_AT = ANSWER + 4 + TEXT.rindex(b"0")
@@ -80,7 +85,8 @@ def toy_engine() -> bytes:
         # civvis_alloc(len) -> ptr
         const(REQUEST) + end,
         # civvis_request(ptr, len) -> ptr
-        const(COUNT) + const(COUNT) + load + const(1) + add + store
+        b"\x20\x01" + const(STOPS_ON) + b"\x4b\x04\x40\x00\x0b"
+        + const(COUNT) + const(COUNT) + load + const(1) + add + store
         + const(N_AT) + const(COUNT) + load + digit + store8
         + const(L_AT) + b"\x20\x01" + digit + store8
         + const(1) + b"\x40\x00" + drop
@@ -182,6 +188,30 @@ def check_forks(dev: Devtools) -> None:
     print("a count of 0 lets the forks go, and a fork that is not there says so.")
 
 
+def check_a_stopped_engine_is_replaced(dev: Devtools) -> None:
+    said = lambda expression: dev.evaluate(f"(async () => ({expression}))()")  # noqa: E731
+    card = "(document.getElementById('civvis-stopped') || {}).textContent || ''"
+    long = f'"/status?" + "x".repeat({STOPS_ON})'
+
+    before = said('(await said("/status")).n')
+    assert said(card) == "", said(card)
+    refused = said(f"await said({long})")
+    assert "unreachable" in str(refused.get("error")), refused
+    # A new count: the world asked for, its pace, and this.
+    after = said('(await said("/status")).n')
+    assert after == 3 and before != 2, (before, after)
+    assert "An error in CIVVIS stopped this game" in said(card), said(card)
+    assert "Start again" not in said(card), said(card)
+    print("an engine that stops is started again, and the page says so.")
+
+    # Forks were made of the engine that is gone, so nothing is put in its place.
+    assert said('(await said("/forks", {count: 1})).forks') == 1
+    said(f"await said({long})")
+    assert "Start again" in said(card), said(card)
+    assert "unreachable" in str(said('await said("/status")').get("error"))
+    print("with forks of it out, the page only says so.")
+
+
 def main() -> int:
     here = pathlib.Path(__file__).resolve().parent
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-forks-"))
@@ -205,6 +235,7 @@ def main() -> int:
             time.sleep(0.1)
         dev.evaluate(HELPERS)
         check_forks(dev)
+        check_a_stopped_engine_is_replaced(dev)
         print("the engine forks to parallel workers.")
         return 0
     finally:

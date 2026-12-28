@@ -31,6 +31,18 @@ pub(super) struct BeforeTurn {
     pub(super) logged: usize,
 }
 
+impl BeforeTurn {
+    /// Before a turn that nobody will be told about.
+    pub(super) fn uncounted(logged: usize) -> Self {
+        Self {
+            legal_actions: 0,
+            legal_wars: 0,
+            movable: 0,
+            logged,
+        }
+    }
+}
+
 /// Whether `action` opens a war, with a casus belli or without.
 pub(super) fn declares_war(action: &Action) -> bool {
     matches!(

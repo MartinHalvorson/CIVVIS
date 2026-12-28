@@ -34,11 +34,6 @@ fn tour_with_players(players: usize) -> (Game, u32, Pos, Pos) {
         .get_mut(&nearby_city)
         .unwrap()
         .buildings
-        .push(crate::name!("amphitheater"));
-    game.cities
-        .get_mut(&nearby_city)
-        .unwrap()
-        .buildings
         .push(crate::name!("broadcast_center"));
     let tile = game.map.tiles.get_mut(&nearby).unwrap();
     tile.owner_city = Some(nearby_city);
@@ -111,8 +106,12 @@ fn tour_selection_respects_native_venues_routes_and_war() {
         .concert_plots = Some(BTreeSet::new());
     assert_eq!(BasicAi::rock_band_tour_destination(&game, 0, band), None);
     Arc::make_mut(&mut game.host_unit_facts).clear();
+    // A venue in enemy land is a venue like any other.
+    let at_peace = BasicAi::rock_band_tour_destination(&game, 0, band);
+    assert!(at_peace.is_some());
     game.at_war.insert((0, 1));
-    assert_eq!(BasicAi::rock_band_tour_destination(&game, 0, band), None);
+    let at_war = BasicAi::rock_band_tour_destination(&game, 0, band);
+    assert_eq!(at_war, at_peace);
     game.at_war.clear();
     game.map.tiles.get_mut(&distant).unwrap().terrain = crate::name!("mountain");
     assert!(game.route_distance(band, distant, 0).is_none());
