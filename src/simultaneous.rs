@@ -61,6 +61,8 @@ use crate::game::{Action, Game, PlanningRole, UnitDelta};
 use crate::rng::Rng;
 use crate::setup::TurnStructure;
 
+mod identity;
+use identity::Bindings;
 mod moves;
 pub use moves::StepRefusals;
 
@@ -105,11 +107,46 @@ impl SimultaneousCensus {
         *self.dropped_by_kind.entry(kind_name(action)).or_insert(0) += 1;
     }
 
-    fn commit_orders(&mut self, g: &mut Game, seat: usize, actions: &[Action]) {
+    fn commit_plan(
+        &mut self,
+        g: &mut Game,
+        seat: usize,
+        mut plan: PlannedSeat,
+        cycle_start: u32,
+        upkeep_start: u32,
+    ) {
+        self.unit_conflicts += plan.unit_delta.conflicts_with(&g.units).len() as u64;
+        plan.bindings.bind(g, seat, 0, upkeep_start);
+        self.commit_orders(g, seat, &mut plan.actions, plan.bindings, cycle_start);
+    }
+
+    fn commit_orders(
+        &mut self,
+        g: &mut Game,
+        seat: usize,
+        actions: &mut [Action],
+        mut bindings: Bindings,
+        cycle_start: u32,
+    ) {
         let mut failed = BTreeSet::new();
-        for action in actions {
+        for (index, action) in actions.iter_mut().enumerate() {
             if g.winner.is_some() {
                 break;
+            }
+            // Keep the refusal counter keyed by the planner's unit number.
+            // A replacement id can itself be another unit's planning id.
+            let mover = match action {
+                Action::Move { unit, .. } => Some(*unit),
+                _ => None,
+            };
+            if bindings
+                .resolve(g, action, cycle_start, index + 1)
+                .is_none()
+            {
+                self.step_refusals
+                    .record(g, action, "unmatched new unit", mover, &mut failed);
+                self.note_drop(action);
+                continue;
             }
             // A priority order names a tile. Between planning and resolution
             // another player can replace the Medic there with a Mobile SAM.
@@ -122,10 +159,17 @@ impl SimultaneousCensus {
                     continue;
                 }
             }
+            let before = g.next_id;
             match g.apply(seat, action) {
-                Ok(()) => self.applied += 1,
+                Ok(()) => {
+                    self.applied += 1;
+                    if before != g.next_id {
+                        bindings.bind(g, seat, index + 1, before);
+                    }
+                }
                 Err(reason) => {
-                    self.step_refusals.record(g, action, &reason, &mut failed);
+                    self.step_refusals
+                        .record(g, action, &reason, mover, &mut failed);
                     self.note_drop(action);
                 }
             }
@@ -248,6 +292,27 @@ struct PlanningRequest {
 struct PlannedSeat {
     actions: Vec<Action>,
     unit_delta: UnitDelta,
+    bindings: Bindings,
+}
+
+impl PlannedSeat {
+    fn record(mut world: Game, seat: usize, ai: &mut impl Ai) -> Self {
+        let unit_snapshot = world.units.snapshot();
+        let mark = world.log.len();
+        ai.take_turn(&mut world, seat);
+        let actions = world
+            .log
+            .since(mark)
+            .take_while(|(pid, _)| *pid == seat)
+            .filter(|(_, action)| !matches!(action, Action::EndTurn))
+            .map(|(_, action)| action.clone())
+            .collect();
+        Self {
+            actions,
+            unit_delta: world.units.delta_since(&unit_snapshot),
+            bindings: Bindings::from_plan(&world, seat, mark),
+        }
+    }
 }
 
 enum PlanningMessage {
@@ -270,8 +335,7 @@ enum CycleEvent {
     Planned {
         sequence: usize,
         seat: usize,
-        actions: Vec<Action>,
-        unit_delta: UnitDelta,
+        plan: PlannedSeat,
     },
     Cancelled {
         sequence: usize,
@@ -346,7 +410,7 @@ impl<'scope> SeatPlannerPool<'scope> {
                             let PlanningRequest {
                                 sequence,
                                 seat,
-                                mut world,
+                                world,
                                 cancelled,
                                 response,
                             } = *request;
@@ -354,26 +418,14 @@ impl<'scope> SeatPlannerPool<'scope> {
                                 let mut ai = ais[seat]
                                     .lock()
                                     .expect("a simultaneous planning AI was poisoned");
-                                let unit_snapshot = world.units.snapshot();
-                                let mark = world.log.len();
-                                ai.take_turn(&mut world, seat);
-                                let actions = world
-                                    .log
-                                    .since(mark)
-                                    .take_while(|(pid, _)| *pid == seat)
-                                    .filter(|(_, action)| !matches!(action, Action::EndTurn))
-                                    .map(|(_, action)| action.clone())
-                                    .collect::<Vec<_>>();
-                                let unit_delta = world.units.delta_since(&unit_snapshot);
-                                (actions, unit_delta)
+                                PlannedSeat::record(world, seat, &mut **ai)
                             }));
                             match planned {
-                                Ok((actions, unit_delta)) => {
+                                Ok(plan) => {
                                     let _ = response.send(CycleEvent::Planned {
                                         sequence,
                                         seat,
-                                        actions,
-                                        unit_delta,
+                                        plan,
                                     });
                                 }
                                 Err(payload) => {
@@ -397,7 +449,7 @@ impl<'scope> SeatPlannerPool<'scope> {
     /// regardless of worker completion order. A worker panic is resumed on
     /// the simulation thread after every in-flight request has acknowledged
     /// cancellation, so the scoped fleet never leaks or deadlocks.
-    fn plan(&self, prepared: Vec<(usize, Game)>) -> Vec<(usize, Vec<Action>, UnitDelta)> {
+    fn plan(&self, prepared: Vec<(usize, Game)>) -> Vec<(usize, PlannedSeat)> {
         if prepared.is_empty() {
             return Vec::new();
         }
@@ -417,8 +469,7 @@ impl<'scope> SeatPlannerPool<'scope> {
         }
         drop(response);
 
-        let mut plans: Vec<Option<(usize, Vec<Action>, UnitDelta)>> =
-            (0..count).map(|_| None).collect();
+        let mut plans: Vec<Option<(usize, PlannedSeat)>> = (0..count).map(|_| None).collect();
         let mut first_panic = None;
         for _ in 0..count {
             match results
@@ -428,8 +479,7 @@ impl<'scope> SeatPlannerPool<'scope> {
                 CycleEvent::Planned {
                     sequence,
                     seat,
-                    actions,
-                    unit_delta,
+                    plan,
                 } => {
                     assert!(
                         sequence < count,
@@ -439,7 +489,7 @@ impl<'scope> SeatPlannerPool<'scope> {
                         plans[sequence].is_none(),
                         "planning worker returned sequence {sequence} twice"
                     );
-                    plans[sequence] = Some((seat, actions, unit_delta));
+                    plans[sequence] = Some((seat, plan));
                 }
                 CycleEvent::Cancelled { sequence } => {
                     assert!(
@@ -629,26 +679,10 @@ pub fn step_cycle<A: Ai + Send>(
 /// Let each prepared AI deliberate on the caller thread. This is both the
 /// `jobs = 1` fast path and the deterministic reference implementation for
 /// the persistent worker fleet.
-fn plan_serially<A: Ai>(
-    ais: &mut [A],
-    prepared: Vec<(usize, Game)>,
-) -> Vec<(usize, Vec<Action>, UnitDelta)> {
+fn plan_serially<A: Ai>(ais: &mut [A], prepared: Vec<(usize, Game)>) -> Vec<(usize, PlannedSeat)> {
     prepared
         .into_iter()
-        .map(|(seat, mut world)| {
-            let unit_snapshot = world.units.snapshot();
-            let mark = world.log.len();
-            ais[seat].take_turn(&mut world, seat);
-            let actions = world
-                .log
-                .since(mark)
-                .take_while(|(pid, _)| *pid == seat)
-                .filter(|(_, action)| !matches!(action, Action::EndTurn))
-                .map(|(_, action)| action.clone())
-                .collect();
-            let unit_delta = world.units.delta_since(&unit_snapshot);
-            (seat, actions, unit_delta)
-        })
+        .map(|(seat, world)| (seat, PlannedSeat::record(world, seat, &mut ais[seat])))
         .collect()
 }
 
@@ -669,6 +703,7 @@ fn prepare_loop(jobs: mpsc::Receiver<PrepareJob>, planners: mpsc::Sender<Plannin
             events,
         } = job;
         rolling.set_planning_role(PlanningRole::Rolling);
+        rolling.log.track_creations();
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             let mut announced: Vec<usize> = Vec::new();
             let mut forwarded = 0u64;
@@ -743,21 +778,10 @@ impl CycleInbox {
                     self.first_panic = Some(payload);
                 }
             }
-            CycleEvent::Planned {
-                seat,
-                actions,
-                unit_delta,
-                ..
-            } => {
-                census.planned += actions.len() as u64;
+            CycleEvent::Planned { seat, plan, .. } => {
+                census.planned += plan.actions.len() as u64;
                 self.results_seen += 1;
-                self.arrived.insert(
-                    seat,
-                    PlannedSeat {
-                        actions,
-                        unit_delta,
-                    },
-                );
+                self.arrived.insert(seat, plan);
             }
             CycleEvent::Cancelled { .. } => self.results_seen += 1,
             CycleEvent::Panicked(payload) => {
@@ -799,6 +823,8 @@ fn step_cycle_pipelined(
     jobs: &mpsc::Sender<PrepareJob>,
 ) -> bool {
     let opened = (g.turn, g.current);
+    let cycle_start = g.next_id;
+    let mut upkeep_start = cycle_start;
     let cycle_turn = g.turn;
     let bound = 2 * g.players.len() + 8;
     let (events_tx, events) = mpsc::channel::<CycleEvent>();
@@ -847,11 +873,11 @@ fn step_cycle_pipelined(
         match plan {
             Some(planned) => {
                 consumed.insert(seat);
-                census.unit_conflicts += planned.unit_delta.conflicts_with(&g.units).len() as u64;
-                census.commit_orders(g, seat, &planned.actions);
+                census.commit_plan(g, seat, planned, cycle_start, upkeep_start);
             }
             None => census.unplanned_seats += 1,
         }
+        upkeep_start = g.next_id;
         if g.winner.is_none() && g.current == seat && !close_seat_turn(g, seat, &mut census.forced)
         {
             census.aborted = true;
@@ -890,9 +916,11 @@ fn step_cycle_pipelined(
 /// concurrent, so worker scheduling cannot affect an action or RNG draw.
 fn step_cycle_with_planner<F>(g: &mut Game, census: &mut SimultaneousCensus, plan: F) -> bool
 where
-    F: FnOnce(Vec<(usize, Game)>) -> Vec<(usize, Vec<Action>, UnitDelta)>,
+    F: FnOnce(Vec<(usize, Game)>) -> Vec<(usize, PlannedSeat)>,
 {
     let opened = (g.turn, g.current);
+    let cycle_start = g.next_id;
+    let mut upkeep_start = cycle_start;
     let cycle_turn = g.turn;
     // One cycle visits each seat once; the slack absorbs a seat that
     // comes alive mid-cycle. Exceeding it means the cursor is not
@@ -919,6 +947,7 @@ where
     {
         let mut rolling = g.clone();
         rolling.set_planning_role(PlanningRole::Rolling);
+        rolling.log.track_creations();
         let mut forwarded = 0u64;
         let mut steps = 0;
         while rolling.winner.is_none() && rolling.turn == cycle_turn && steps < bound {
@@ -942,15 +971,9 @@ where
     // these results below, in turn-cursor order.
     let planned = plan(prepared);
     let mut plans: BTreeMap<usize, PlannedSeat> = BTreeMap::new();
-    for (seat, actions, unit_delta) in planned {
-        census.planned += actions.len() as u64;
-        plans.insert(
-            seat,
-            PlannedSeat {
-                actions,
-                unit_delta,
-            },
-        );
+    for (seat, plan) in planned {
+        census.planned += plan.actions.len() as u64;
+        plans.insert(seat, plan);
     }
 
     // ---- Commit: the plans land on the one authoritative world in
@@ -964,14 +987,14 @@ where
         let seat = g.current;
         match plans.remove(&seat) {
             Some(planned) => {
-                census.unit_conflicts += planned.unit_delta.conflicts_with(&g.units).len() as u64;
-                census.commit_orders(g, seat, &planned.actions);
+                census.commit_plan(g, seat, planned, cycle_start, upkeep_start);
             }
             // The cursor reached a seat the planning pass never saw —
             // one that came alive during this cycle. It takes an empty
             // turn here and plans normally next turn.
             None => census.unplanned_seats += 1,
         }
+        upkeep_start = g.next_id;
         if g.winner.is_none() && g.current == seat && !close_seat_turn(g, seat, &mut census.forced)
         {
             // Closing failed within the bound. Abandon the game
@@ -1031,7 +1054,13 @@ mod tests {
         let replacement = g.spawn_test_unit("mobile_sam", 2, target);
         let mut census = SimultaneousCensus::default();
         let log = g.log.len();
-        census.commit_orders(&mut g, 0, std::slice::from_ref(&order));
+        census.commit_orders(
+            &mut g,
+            0,
+            &mut [order.clone()],
+            Bindings::default(),
+            u32::MAX,
+        );
         assert_eq!((census.applied, census.dropped), (0, 1));
         assert_eq!(g.log.len(), log);
         assert_eq!(g.units[&replacement].hp, 100);

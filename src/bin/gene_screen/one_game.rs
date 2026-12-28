@@ -339,6 +339,9 @@ impl<'a> Table<'a> {
             return self.rival(index, offset);
         }
         let mut ai = seat_with_genome(self.genes, &self.genomes[index]);
+        if let Some(tags) = SEAT_GENES.get() {
+            give_genes(tags, &mut ai);
+        }
         if let Some(&keep) = HOST_ONLY_KEEP.get() {
             *host_only_off = withhold_host_only(keep, self.seed, index, &mut ai);
         }

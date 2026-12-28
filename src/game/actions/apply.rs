@@ -11,6 +11,7 @@ struct Before {
     one_menu: Option<u32>,
     may_make_a_monopoly: bool,
     work_site: Option<Pos>,
+    next_id: u32,
 }
 
 impl Action {
@@ -124,6 +125,7 @@ impl Game {
             one_menu: self.one_menu_changed_by(action),
             may_make_a_monopoly: self.may_make_a_monopoly(action),
             work_site: self.work_site(action),
+            next_id: self.next_id,
         };
         let blow = action
             .blow_lands_on()
@@ -572,6 +574,13 @@ impl Game {
         }
         if let Some(position) = before.work_site {
             self.log.record_work_site(position);
+        }
+        if before.next_id != self.next_id && self.log.tracks_creations() {
+            for id in before.next_id..self.next_id {
+                if let Some((owner, placement)) = crate::actionlog::Placement::at(self, id) {
+                    self.log.record_creation(id, owner, placement);
+                }
+            }
         }
         self.log.push(pid, action.clone());
     }
