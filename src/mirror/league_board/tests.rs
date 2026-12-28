@@ -242,6 +242,41 @@ fn refuse_drift_or_unsupported_host_data_before_play() {
 }
 
 #[test]
+fn an_isolated_oasis_waters_itself_and_each_neighbor() {
+    let mut data = sample();
+    // Offset row 10 is even. Its four diagonal neighbors lie at x and x-1.
+    let center = 10 * 84 + 20;
+    data["tiles"][center] = json!([
+        "TERRAIN_DESERT",
+        "FEATURE_OASIS",
+        null,
+        0,
+        1,
+        0,
+        0,
+        4,
+        -1,
+        null
+    ]);
+    for n in [
+        center - 85,
+        center - 84,
+        center - 1,
+        center + 1,
+        center + 83,
+        center + 84,
+    ] {
+        data["tiles"][n][7] = json!(4);
+    }
+    import(&data).unwrap();
+    for at in [center, center + 1] {
+        data["tiles"][at][7] = json!(0);
+        assert!(import(&data).err().unwrap().contains("fresh water differs"));
+        data["tiles"][at][7] = json!(4);
+    }
+}
+
+#[test]
 fn refuse_changed_crossings_water_and_resources() {
     let mut data = sample();
     for (i, field, value, expected) in [

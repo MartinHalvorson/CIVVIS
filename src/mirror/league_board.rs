@@ -276,7 +276,11 @@ impl Opening {
                 if tile.has_river() != (cell.7 & 1 != 0) {
                     return Err(format!("plot {i}: river differs from host"));
                 }
+                // The host reports fresh water on the source plot as well.
+                // An isolated Oasis showed this on Seven Seas, away from
+                // lakes, river edges and other features.
                 let fresh = tile.has_river()
+                    || rules.is_fresh_water_source(tile)
                     || map
                         .neighbors(pos)
                         .into_iter()
