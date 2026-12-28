@@ -252,12 +252,13 @@ impl Game {
             // `COSSACK_LOCAL_COMBAT`.
             UnitAbility::Cossack if self.on_own_land_or_from_beside_it(u, ground) => 5.0,
             // `MALON_RAIDER_TERRITORY_COMBAT_BONUS`: friendly territory, an
-            // ally's and a city-state's of its own among it.
+            // ally's and a city-state's of its own among it. BBG removes it.
             UnitAbility::MalonRaider
-                if self
-                    .wdisk(ground, MALON_RANGE)
-                    .into_iter()
-                    .any(|pos| self.is_friendly_ground(u.owner, pos)) =>
+                if !self.base_ruleset.uses_bbg()
+                    && self
+                        .wdisk(ground, MALON_RANGE)
+                        .into_iter()
+                        .any(|pos| self.is_friendly_ground(u.owner, pos)) =>
             {
                 5.0
             }
@@ -295,9 +296,14 @@ impl Game {
     /// What `u` has against this very unit.
     #[inline]
     pub(super) fn ability_matchup(&self, u: &Unit, opponent: &Unit, attacking: bool) -> f64 {
-        match self.ability_of(u) {
+        let ability = match self.ability_of(u) {
             None => 0.0,
             Some(ability) => self.ability_strength_against(ability, opponent, attacking),
+        };
+        if self.base_ruleset.uses_bbg() {
+            ability + self.mounted_matchup(u, opponent)
+        } else {
+            ability
         }
     }
 
@@ -370,6 +376,7 @@ impl Game {
             + self.ability_facing_district(u)
             + self.attack_card_strength(u)
             + self.cyrus_attack_strength(u.owner)
+            + self.olympias_attack(u)
             + self.serasker_strength(u)
     }
 
@@ -384,7 +391,12 @@ impl Game {
             Some(UnitAbility::DeZevenProvincien) => 7.0,
             _ => 0.0,
         };
-        ability + Self::montilla_strength(u)
+        let bonus = ability + Self::montilla_strength(u);
+        if self.base_ruleset.uses_bbg() {
+            bonus - self.early_district_penalty(u)
+        } else {
+            bonus
+        }
     }
 
     /// `UNIT_WEAK_WHEN_DEFENDING`: a Berserker under a melee blow, and not a shot.
@@ -468,6 +480,8 @@ impl Game {
         of_kind - 1.0 + self.promotion_effect(u, effect).max(1.0)
     }
 }
+
+mod league_classes;
 
 #[cfg(test)]
 mod tests;

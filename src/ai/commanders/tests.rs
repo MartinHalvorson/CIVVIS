@@ -80,3 +80,51 @@ fn a_comandante_walks_to_the_soldier_he_is_for() {
     assert!(!game.units.contains_key(&him));
     assert_eq!(game.units[&soldier].pos, post);
 }
+
+#[test]
+fn a_diplomat_walks_into_suzerain_territory_before_annexation() {
+    let mut game = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::CplPractice,
+        randomize_civs: true,
+        civs: vec!["LEADER_MER_MARIA_THERESA".into(), "LEADER_TRAJAN".into()],
+        barbarians: false,
+        ..crate::game::GameOptions::new(2, 36, 24, 64311, 250, 1)
+    });
+    let city = game.player_city_ids(2)[0];
+    let at = game.cities[&city].pos;
+    for id in game.player_unit_ids(0) {
+        game.remove_unit(id);
+    }
+    game.map.clear_rivers();
+    let all: Vec<_> = game.map.tiles.keys().copied().collect();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    game.players[0].explored.extend(all);
+    game.record_contact(0, 2);
+    game.players[0].envoys.clear();
+    game.players[0].envoys.push((2, 3));
+    let home = game
+        .wring(at, 6)
+        .into_iter()
+        .find(|&p| game.map.tiles[&p].owner_city.is_none())
+        .unwrap();
+    game.found_city_for(0, home, None);
+    let uid = game.spawn_unit("great_diplomat", 0, home);
+    let ai = BasicAi::new();
+    assert!(!game.can_retire_commander(0, uid));
+    for _ in 0..6 {
+        while game.units.contains_key(&uid) && game.units[&uid].moves_left > 0.0 {
+            if !ai.commander_step(&mut game, 0, uid) {
+                break;
+            }
+        }
+        if let Some(d) = game.units.get_mut(&uid) {
+            d.moves_left = 4.0;
+        }
+    }
+    assert!(!game.units.contains_key(&uid));
+    assert_eq!(game.cities[&city].owner, 0);
+}

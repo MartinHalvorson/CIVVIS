@@ -481,3 +481,149 @@ fn ambiguous_or_unrelated_receipts_do_not_clear_a_refusal() {
     no_second_send.remove(2);
     assert_eq!(twice_at_the_city(&no_second_send), failed_twice);
 }
+
+// Steam v13, turn 181. A submarine fired at a hostile that still appeared
+// on the next board. Civ VI refused the retry and the target disappeared.
+// With no combat callback the first shot remains unproven.
+fn twice_at_a_unit(mut second: StateSnapshot, refused: u32, combat: bool) -> Vec<Verdict> {
+    second.frame = 1;
+    let frames = [board(6, 100.0), second].map(|before| PendingOrders {
+        turn: 6,
+        frame: before.frame,
+        before,
+        orders: vec![shot()],
+    });
+    let mut after = board(7, 100.0);
+    after.hostiles.clear();
+    let mut evidence = vec![
+        own_move(6, false),
+        sent(),
+        sent(),
+        json!({"kind":"range_attack_refused","turn":6,"unit":589_824,"x":20,"y":9}),
+        json!({"kind":"order_refused","ctx":"agent","turn":6,"frame":refused,"unit":589_824,
+            "verb":"RANGE_ATTACK","why":"RANGE_ATTACK","x":20,"y":9}),
+    ];
+    if combat {
+        evidence.push(json!({"kind":"combat","turn":6,"attacker":{"id":589_824},
+            "defender":{"x":20,"y":9}}));
+    }
+    let answer = HostAnswer {
+        after: &after,
+        tiles: &Snapshot::from_chunks(&[]),
+        evidence: &evidence,
+        states: &[],
+        arrivals: &Default::default(),
+    };
+    judge_turn(&frames, &answer)
+        .into_iter()
+        .flatten()
+        .map(|check| check.verdict)
+        .collect()
+}
+
+#[test]
+fn a_refused_second_shot_at_one_unit_cannot_poison_the_first() {
+    let rejected = || failed("host_refused_strike");
+    assert_eq!(
+        twice_at_a_unit(board(6, 100.0), 1, false),
+        [Verdict::Unverifiable, rejected()]
+    );
+    assert_eq!(
+        twice_at_a_unit(board(6, 85.0), 1, true),
+        [Verdict::Verified, rejected()]
+    );
+    assert_eq!(
+        twice_at_a_unit(board(6, 100.0), 0, true),
+        [rejected(), Verdict::Verified]
+    );
+}
+
+#[test]
+fn a_changed_or_ambiguous_defender_keeps_the_refusal() {
+    let check = |second| {
+        assert_eq!(
+            twice_at_a_unit(second, 1, false),
+            [failed("host_refused_strike"), failed("host_refused_strike")]
+        );
+    };
+    let mut second = board(6, 100.0);
+    second.hostiles[0].id += 1;
+    check(second);
+    let mut second = board(6, 100.0);
+    second.hostiles[0].player = 4;
+    check(second);
+    let mut second = board(6, 100.0);
+    second.hostiles[0].kind = "UNIT_SCOUT".into();
+    check(second);
+    let mut second = board(6, 100.0);
+    second.hostiles.push(second.hostiles[0].clone());
+    check(second);
+    let mut second = board(6, 100.0);
+    second.hostiles.clear();
+    check(second);
+    let mut second = board(6, 100.0);
+    second.seat.local_player = 2;
+    check(second);
+    check(board(7, 100.0));
+}
+
+// Only the move reached the game. Turn 183, submarine off a hidden tundra tile.
+#[test]
+fn a_refused_approach_cancels_the_queued_shot() {
+    let receipt = json!({"kind":"order_refused","ctx":"agent","turn":6,"frame":1,
+        "unit":589_824,"unit_kind":"UNIT_SLINGER","verb":"MOVE_TO","why":"move_no_path",
+        "issued_frame":1,"issued_want":[19,10],"x":19,"y":10});
+    let judge = |queued, extra, evidence: &[serde_json::Value]| {
+        let mut before = board(6, 100.0);
+        before.frame = 1;
+        before.seat.order_queue = queued;
+        let step = IssuedOrder {
+            verb: Some("MOVE_TO".into()),
+            pos: Some((19, 10)),
+            ..shot()
+        };
+        let mut orders = vec![step, shot()];
+        if extra {
+            orders.push(shot());
+        }
+        let frame = PendingOrders {
+            turn: 6,
+            frame: 1,
+            before,
+            orders,
+        };
+        let answer = HostAnswer {
+            after: &board(7, 100.0),
+            tiles: &Snapshot::from_chunks(&[]),
+            evidence,
+            states: &[],
+            arrivals: &Default::default(),
+        };
+        judge_turn(&[frame], &answer)[0]
+            .iter()
+            .map(|c| c.verdict.clone())
+            .collect::<Vec<_>>()
+    };
+    let receipt_only = std::slice::from_ref(&receipt);
+    assert_eq!(
+        judge(true, false, receipt_only),
+        [failed("host_refused_no_path"), Verdict::Unverifiable]
+    );
+    let missed = failed("target_unharmed");
+    assert_eq!(judge(false, false, receipt_only)[1], missed);
+    assert_eq!(judge(true, true, receipt_only)[1], missed);
+    assert_eq!(judge(true, false, &[receipt.clone(), sent()])[1], missed);
+    for (key, value) in [
+        ("issued_frame", json!(0)),
+        ("issued_want", json!([18, 10])),
+        ("issued_frame", json!(null)),
+        ("unit_kind", json!("UNIT_ARCHER")),
+        ("why", json!("other")),
+        ("ctx", json!("autoclose")),
+        ("after_fallback", json!(true)),
+    ] {
+        let mut other = receipt.clone();
+        other[key] = value;
+        assert_eq!(judge(true, false, &[other])[1], missed, "{key}");
+    }
+}

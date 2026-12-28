@@ -17043,7 +17043,7 @@ impl AdvancedAi {
                         unit.owner == pid
                             && unit.kind == "rock_band"
                             && g.map.tiles.keys().any(|position| {
-                                g.rock_concert_ai_value(pid, unit.id, *position).is_some()
+                                g.rock_concert_has_venue(pid, unit.id, *position)
                                     && g.route_distance(unit.id, *position, 0).is_some()
                             })
                     });
@@ -20671,9 +20671,9 @@ impl AdvancedAi {
                     })
                 };
         }
-        let can_embark = g.has_ability(pid, "mana") || g.tree_effect(pid, "land_unit_embark") > 0.0;
-        let can_cross_ocean =
-            g.has_ability(pid, "mana") || g.tree_effect(pid, "ocean_navigation") > 0.0;
+        let can_embark = g.settler_can_embark(pid);
+        let can_cross_ocean = (g.has_ability(pid, "mana") && !g.kupe_opens_on_land(pid))
+            || g.tree_effect(pid, "ocean_navigation") > 0.0;
         let ocean = crate::name!("ocean");
         let n_players = g.players.len();
         let mut owner_blocks_border = [false; 64];
@@ -20862,7 +20862,7 @@ impl AdvancedAi {
             })
         };
         choose_from(self.settle_sites(g, pid, origin, 11)).or_else(|| {
-            (g.has_ability(pid, "mana") || g.tree_effect(pid, "land_unit_embark") > 0.0)
+            g.settler_can_embark(pid)
                 .then(|| choose_from(self.settle_sites(g, pid, origin, g.map.width + g.map.height)))
                 .flatten()
         })
@@ -22303,7 +22303,7 @@ impl AdvancedAi {
                 && !water
                 && spec.is_melee_capable()
                 && !g.is_embarked(unit)
-                && crate::game::expected_damage(attacker, defender) >= f64::from(guard.hp)
+                && g.expected_damage(attacker, defender) >= f64::from(guard.hp)
             {
                 return true;
             }

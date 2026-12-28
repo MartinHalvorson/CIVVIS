@@ -954,6 +954,74 @@ fn impi_and_p51s_learn_faster() {
 }
 
 #[test]
+fn the_league_raider_replaces_the_courser_and_trades_its_two_bonuses() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = board();
+        game.base_ruleset = rules;
+        game.rules = crate::rules::Rules::base(rules);
+        game.players[0].civ = "Mapuche".into();
+        owning(&mut game, &[OURS]);
+        let league = rules.uses_bbg();
+        let horse = crate::name!("horseman");
+        let courser = crate::name!("courser");
+        let raider = crate::name!("malon_raider");
+        let upgrade = if league { raider } else { courser };
+        assert_eq!(game.player_unit_replacement(0, courser), upgrade);
+        assert_eq!(game.player_unit_replacement(1, courser), courser);
+        assert_eq!(game.unit_upgrade_target(0, horse), None);
+        game.players[0].techs.insert(crate::name!("castles"));
+        assert_eq!(game.unit_upgrade_target(0, horse), Some(upgrade));
+        let id = game.spawn_unit("malon_raider", 0, OURS);
+        assert_eq!(game.promotion_pending(id), league);
+        let unit = &game.units[&id];
+        assert_eq!(
+            game.ability_ground_strength(unit, THEIRS),
+            if league { 0. } else { 5. }
+        );
+        assert_eq!(game.pillage_price(unit), if league { 3. } else { 1. });
+        game.units
+            .get_mut(&id)
+            .unwrap()
+            .promotions
+            .insert(crate::name!("depredation"));
+        assert_eq!(game.pillage_price(&game.units[&id]), 1.);
+    }
+}
+
+#[test]
+fn the_league_raider_is_quicker_on_flat_ground_even_in_woods() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let mut game = board();
+        game.base_ruleset = rules;
+        game.rules = crate::rules::Rules::base(rules);
+        game.players[0].civ = "Mapuche".into();
+        let id = game.spawn_unit("malon_raider", 0, OURS);
+        let flat = if rules.uses_bbg() { 6. } else { 4. };
+        let hills = if rules.uses_bbg() { 5. } else { 4. };
+        assert_eq!(game.unit_turn_moves_model(id), flat);
+        set(&mut game, &[OURS], |tile| {
+            tile.feature = Some(crate::name!("forest"))
+        });
+        assert_eq!(game.unit_turn_moves_model(id), flat);
+        set(&mut game, &[OURS], |tile| tile.hills = true);
+        assert_eq!(game.unit_turn_moves_model(id), hills);
+        assert_eq!(game.unit_max_moves_at(id, THEIRS), flat);
+        let plain = game.spawn_unit("courser", 1, THEIRS);
+        assert_eq!(game.unit_turn_moves_model(plain), 5.);
+    }
+}
+
+#[test]
 fn four_units_arrive_with_a_promotion_to_choose() {
     let mut game = board();
     for (kind, waiting) in [

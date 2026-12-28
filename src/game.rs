@@ -601,6 +601,7 @@ mod comandantes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+mod cpl_units;
 /// Formations of three and four units. See `game/formations.rs`.
 mod formations;
 /// Whose land, and whose tile, a combat row asks about. See
@@ -648,6 +649,7 @@ mod leader_spoils;
 /// What Cyrus, Chandragupta, Robert the Bruce and Curtin gain for the ten turns
 /// after a war begins. See `game/leader_wars.rs`.
 mod leader_wars;
+mod league_expanded;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 /// What a project turns into yields, Catherine's Court Festival and Yongle's
@@ -1639,14 +1641,16 @@ impl Game {
     /// Stock setup profile governing this world. Exact stock dimensions win;
     /// custom maps fall back to the profile for their major-player count.
     pub fn map_size(&self) -> &'static MapSize {
-        MapSize::from_dimensions(self.map.width, self.map.height).unwrap_or_else(|| {
-            let majors = self
-                .players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count();
-            MapSize::for_players(majors)
-        })
+        self.map_script
+            .size_for_grid(self.map.width, self.map.height)
+            .unwrap_or_else(|| {
+                let majors = self
+                    .players
+                    .iter()
+                    .filter(|player| !player.is_minor && !player.is_barbarian)
+                    .count();
+                MapSize::for_players(majors)
+            })
     }
 
     pub fn max_religions(&self) -> usize {
@@ -3390,6 +3394,8 @@ impl Clone for QueryCache {
 
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
+/// See `Game::concert_audience`.
+type ConcertAudience = Arc<[(usize, Pos)]>;
 
 #[derive(Clone, Copy)]
 struct YieldsCsBonusMaskEntry {
@@ -5106,6 +5112,10 @@ pub struct Unit {
     pub acted: bool,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub zoc_stopped: bool,
+    /// CPL practice. This passenger crossed a zone this turn only because
+    /// its escort ignored it. Breaking that link ends independent movement.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) escorted_zoc: bool,
     /// The host's own `Unit:IsEmbarked` reading, pinned to the position it was
     /// observed on. While the unit stands there it wins over the "its tile is
     /// water" derivation; a unit the board has moved, and an older export that
@@ -8958,7 +8968,8 @@ pub fn is_agent_note(key: &str) -> bool {
         )
 }
 
-const RULE_HOT_WARLORDS_THRONE: u16 = 1 << 0;
+/// Timed production after a city capture, from the throne or BBG Macedon.
+const RULE_HOT_CONQUEST: u16 = 1 << 0;
 const RULE_HOT_GP_OIL: u16 = 1 << 1;
 const RULE_HOT_INQUISITION: u16 = 1 << 2;
 const RULE_HOT_FUTURE_TECH: u16 = 1 << 3;
@@ -8984,7 +8995,7 @@ const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_RESEARCH_LAB
     | RULE_HOT_GP_WORKSHOP
     | RULE_HOT_GP_FACTORY;
-const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
+const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_CONQUEST
     | RULE_HOT_GP_BUILDING_YIELD_MASK
     | RULE_HOT_GP_ROUTE
     | RULE_HOT_EMERG_ROUTE
@@ -8996,7 +9007,8 @@ const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
 fn rule_hot_bit(key: &str) -> u16 {
     let bytes = key.as_bytes();
     match bytes.first().copied() {
-        Some(b'w') if key == "warlords_throne_until" => RULE_HOT_WARLORDS_THRONE,
+        Some(b'w') if key == "warlords_throne_until" => RULE_HOT_CONQUEST,
+        Some(b'm') if key == "macedon_conquest_until" => RULE_HOT_CONQUEST,
         Some(b'i') if key == "inquisition" => RULE_HOT_INQUISITION,
         Some(b'l') if key.starts_with("leader_war_") => RULE_HOT_LEADER_WAR,
         Some(b'e') if key == "emergency_city_state_route_gold" => RULE_HOT_EMERG_ROUTE,
@@ -10345,13 +10357,13 @@ pub enum Action {
         target: Pos,
     },
     /// A Military Engineer lays a Railroad on its tile: engineer-built
-    /// only, no build charge, 1 Iron and 1 Coal from the stockpile per
+    /// only, no build charge, 1 Iron and, outside BBG, 1 Coal per
     /// tile (Routes_XP2 and Route_ResourceCosts).
     BuildRailroad {
         unit: u32,
     },
     /// A Military Engineer spends a build charge on the best road there is for its
-    /// tile. With Steam Power that is the Railroad, and this order is gone.
+    /// tile. Once Railroads are unlocked this order is gone.
     BuildRoad {
         unit: u32,
     },
@@ -11940,6 +11952,9 @@ pub struct HostMirror {
     /// read by the trader-destination chooser. A native game leaves it empty
     /// and fills it on each seat's decision view (`player_view/route_quotes.rs`).
     pub observed_route_options: Arc<BTreeMap<(u32, u32), crate::rules::Yields>>,
+    /// Origin cities for which the host rejected every destination on the
+    /// current board. An absent or partial quote list cannot establish this.
+    pub observed_empty_route_menus: Arc<BTreeSet<u32>>,
     /// The host's climate readings beyond the phase itself: the world's CO2,
     /// the temperature, the sea-level and disaster forecasts
     /// (`GameClimate`, the shipped ClimateScreen's reads). `None` on a native
@@ -12672,6 +12687,7 @@ impl Game {
         Arc::make_mut(&mut self.observed_route_yields).clear();
         Arc::make_mut(&mut self.observed_incoming_route_deltas).clear();
         Arc::make_mut(&mut self.observed_route_options).clear();
+        Arc::make_mut(&mut self.observed_empty_route_menus).clear();
         Arc::make_mut(&mut self.observed_city_worked_tiles).clear();
         Arc::make_mut(&mut self.observed_city_specialists).clear();
         for tile in self.map.tiles.values_mut() {
@@ -14258,6 +14274,11 @@ impl Game {
     /// board a rival whose leader is not known yet may have the unit.
     pub(crate) fn withheld_leader_unit(&self, pid: usize) -> Option<(Name, Name)> {
         let player = self.players.get(pid)?;
+        if self.base_ruleset == BaseRuleset::CplPractice {
+            if let Some(pair) = self.withheld_expanded_unit(pid) {
+                return Some(pair);
+            }
+        }
         let row = LEADER_UNITS.iter().find(|row| player.civ == row.civ)?;
         if !self.uses_civ6_content(pid) {
             return None;
@@ -14702,7 +14723,7 @@ impl Game {
     }
 
     /// Policy income paid to the PLAYER rather than to any city: Merchant
-    /// Confederation's and an Emergency's Gold per Envoy
+    /// Confederation's and an Emergency's Gold and league Tamar's Faith per Envoy
     /// (`MODIFIER_PLAYER_ADJUST_YIELD_CHANGE_PER_USED_INFLUENCE_TOKEN`) and
     /// Raj's Science, Culture, Faith and Gold per tributary
     /// (`MODIFIER_PLAYER_ADJUST_YIELD_CHANGE_PER_TRIBUTARY`). None of it is a
@@ -14723,7 +14744,8 @@ impl Game {
                 .get("emergency_gold_per_envoy")
                 .copied()
                 .unwrap_or(0) as f64;
-        if gold_per_envoy != 0.0 {
+        let earns_faith = self.earns_envoy_faith(pid);
+        if gold_per_envoy != 0.0 || earns_faith {
             // Every Envoy that counts there, Amani's two and Puppeteer's doubling
             // with those sent (0x9a8714).
             let envoys: i64 = self
@@ -14733,6 +14755,9 @@ impl Game {
                 .map(|minor| self.envoys_at(pid, minor.id))
                 .sum();
             yields.gold += envoys as f64 * gold_per_envoy;
+            if earns_faith {
+                yields.faith += envoys as f64;
+            }
         }
         let raj_rate = self.policy_effect(pid, crate::name!("suzerain_all_yields"));
         if raj_rate != 0.0 {
@@ -14808,7 +14833,13 @@ impl Game {
             let power = UnitPowerTable::get(&self.rules);
             // `unit_unembarked_strength` is the attack-side value.
             s -= self.government_attack_strength(u);
+            // BBG 7.5.1 dlc_vikings.sql puts ATTACKING_REQUIREMENT_SET
+            // on SPEAR_OF_FIONN_ADJUST_COMBAT_STRENGTH.
+            if self.base_ruleset.uses_bbg() {
+                s -= self.fionn_strength(u);
+            }
             s += self.belief_defense_strength(u);
+            s += self.dzong_defense(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
             // Montezuma's is for attacks.
@@ -15652,13 +15683,22 @@ impl Game {
             return Err("invalid swap".into());
         }
         // What a charge finds on the other tile has to leave with the other party.
+        // A foreign unit there keeps everybody off but a Trader's company and the
+        // other faith layer, as in `can_stop`: a levied soldier may stand on its
+        // city-state's Builder, and nobody else may take that place.
+        let religious = |kind: Name| self.rules.units[kind].class == "religious";
         let staying = |at: Pos, leaving: &[u32], arriving: &[u32]| {
             self.unit_ids_at(at).iter().any(|stays| {
-                let kind = self.units[stays].kind;
+                let (kind, foreign) = (self.units[stays].kind, self.units[stays].owner != pid);
                 !leaving.contains(stays)
-                    && arriving
-                        .iter()
-                        .any(|id| self.shares_stacking_layer(self.units[id].kind, kind))
+                    && arriving.iter().any(|id| {
+                        let comes = self.units[id].kind;
+                        if foreign {
+                            kind != "trader" && religious(kind) == religious(comes)
+                        } else {
+                            self.shares_stacking_layer(comes, kind)
+                        }
+                    })
             })
         };
         if staying(to, &parties[1].0, &parties[0].0) || staying(from, &parties[0].0, &parties[1].0)
@@ -15988,8 +16028,8 @@ impl Game {
         self.governor_effect(pid, cid, crate::name!("settler_no_population")) <= 0.0
     }
 
-    /// `Units.PrereqPopulation`, which is 2 for the Settler and the Janissary
-    /// and unset for the rest: a city of one Citizen trains neither.
+    /// `Units.PrereqPopulation` is 2 for the Settler, Janissary and, under
+    /// CPL practice, the Gadrauht. A city of one Citizen trains none of them.
     pub(crate) fn unit_needs_two_citizens(&self, unit: Name) -> bool {
         unit == crate::name!("settler")
             || self.rules.units.get_interned(unit).is_some_and(|spec| {
@@ -16024,7 +16064,7 @@ impl Game {
         if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
-        self.governors_leave(pid, cid);
+        self.vacate_governor_post(pid, cid);
         self.players[pid].governor_roster.insert(
             governor.to_string(),
             GovernorState {
@@ -16070,9 +16110,9 @@ impl Game {
             return Err("governor is already assigned there".into());
         }
         if let Some(left) = seat {
-            self.governors_leave(pid, left);
+            self.vacate_governor_post(pid, left);
         }
-        self.governors_leave(pid, cid);
+        self.vacate_governor_post(pid, cid);
         let since = self.turn - self.turns_known_there(pid, governor, cid);
         let state = self.players[pid].governor_roster.get_mut(governor).unwrap();
         state.city = Some(cid);

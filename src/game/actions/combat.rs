@@ -112,6 +112,17 @@ impl Game {
         ))
     }
 
+    /// BBG's Crouching Tiger fires harder at an adjacent unit. The distance
+    /// belongs to this shot, so a new firing position needs a fresh reading.
+    #[inline]
+    pub(crate) fn adjacent_unit_shot_bonus(&self, shooter: &Unit) -> f64 {
+        if self.base_ruleset.uses_bbg() && shooter.kind == crate::name!("crouching_tiger") {
+            self.unit_effect(shooter, "adjacent_unit_shot")
+        } else {
+            0.0
+        }
+    }
+
     /// The two strengths `do_ranged` resolves a shot with, `(shooter,
     /// defender)`, each already through [`strength_in_a_blow`]. `target` is
     /// the tile fired at, which is the defender's own tile except for an air
@@ -135,7 +146,13 @@ impl Game {
         }
         let defender_spec = &self.rules.units[defender.kind];
         let defender_is_sea = defender_spec.domain.as_deref() == Some("sea");
+        let adjacent = self.adjacent_unit_shot_bonus(shooter);
         let mut att_base = self.unit_ranged_attack_strength(shooter)
+            + if adjacent != 0.0 && self.wdist(shooter.pos, target) == 1 {
+                adjacent
+            } else {
+                0.0
+            }
             + self.matchup_bonus(uid, defender, true)
             + if shooter.promotions.is_empty() {
                 0.0
@@ -353,6 +370,14 @@ impl Game {
             + self.gaesatae_unit_bonus(u, opponent.kind)
             + self.matchup_bonus_against_player(u.owner, opponent.owner)
             + self.emergency_strength_against_units(u.owner, opponent.owner);
+        // BBG 7.5.1 removes GREAT_TURKISH_BOMBARD_STRENGTH's district
+        // requirement. District fights already include it on either side.
+        if self.base_ruleset.uses_bbg() {
+            bonus += self.turkish_bombard_strength(u);
+            if self.base_ruleset == BaseRuleset::CplPractice {
+                bonus += self.expanded_matchup(u, opponent, attacking);
+            }
+        }
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
         // A War Cart has none of the three tags.
         let mounted = (matches!(
@@ -426,12 +451,17 @@ impl Game {
                 bonus += self.promotion_effect(u, crate::name!("ranged_vs_naval"));
             }
             if attacking {
-                // `BATTLECRY_OPPONENT_REQUIREMENTS` has a third row that the
-                // promotion's text leaves out.
+                // BATTLECRY_OPPONENT_REQUIREMENTS has three stock classes.
+                // BBG adds three more in Base/Units.sql and Base/Beliefs.sql.
                 if matches!(
                     other.promotion_class.as_str(),
                     "melee" | "ranged" | "anti_cavalry"
-                ) {
+                ) || (self.base_ruleset.uses_bbg()
+                    && matches!(
+                        other.promotion_class.as_str(),
+                        "recon" | "warrior_monk" | "nihang"
+                    ))
+                {
                     bonus += self.promotion_effect(u, crate::name!("attack_vs_melee_ranged"));
                 }
                 if matches!(other.promotion_class.as_str(), "ranged" | "siege") {
@@ -502,8 +532,14 @@ impl Game {
                 && self.players[pid].religion.as_deref() == self.city_religion(&self.cities[&cid])
         };
         let akkad = || {
-            self.grants_city_state_unique_bonus(pid, "Akkad")
-                && matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry")
+            // XP2/new_bbg_citystates_xp2.sql attaches two more promotion
+            // classes to the Suzerain. PROMOTION_CLASS_MONK is warrior_monk.
+            let eligible = match spec.promotion_class.as_str() {
+                "melee" | "anti_cavalry" => true,
+                "nihang" | "warrior_monk" => self.base_ruleset.uses_bbg(),
+                _ => false,
+            };
+            eligible && self.grants_city_state_unique_bonus(pid, "Akkad")
         };
         if ram || basil_cavalry() || akkad() {
             1.0
@@ -614,6 +650,9 @@ impl Game {
             }
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
+        if self.base_ruleset == BaseRuleset::CplPractice {
+            self.expanded_kill_yield(attacker, strength);
+        }
         self.pay_leader_for_a_kill(attacker.owner, strength);
         // Runtime contextual `player_units` attachments carrying
         // `ADJUST_UNIT_POST_COMBAT_YIELD` keys (separate from static unit,
@@ -723,7 +762,12 @@ impl Game {
             .count();
         let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"))
             + self.leader_company_pct(defender.owner) / 100.0;
-        2.0 * adjacent as f64 * multiplier
+        let support = 2.0 * adjacent as f64 * multiplier;
+        if self.base_ruleset.uses_bbg() {
+            support + self.league_support_adjustment(defender, adjacent)
+        } else {
+            support
+        }
     }
 
     pub(in crate::game) fn consume_melee_attack(&mut self, uid: u32, target: Pos) {
@@ -1207,6 +1251,7 @@ impl Game {
         });
         for &peer in &linked {
             self.relocate(peer, pos);
+            self.note_escorted_zone_entry(peer);
             let peer_max = self.unit_max_moves(peer);
             self.units.get_mut(&peer).unwrap().moves_left =
                 self.units[&peer].moves_left.min(peer_max);

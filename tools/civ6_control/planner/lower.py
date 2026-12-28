@@ -318,8 +318,15 @@ class Function:
         # it does not care about, and it has to be declared.
         lo, hi, single, pair = local_names(i)
         self.names.add(lo)
-        self.seen[i].sp &= self.seen[i].set
-        fact = self.facts[i] if self.facts and i >= self.params else None
+        # An incoming argument has no whole-function bound. A dominating
+        # assignment or comparison can still narrow it on this path.
+        fact = None
+        if i >= self.params:
+            seen = self.seen[i]
+            if not seen.set:
+                seen.sp = False
+            if self.facts:
+                fact = self.facts[i]
         if self.types[i] == I64:
             if fact and fact.htop == 0:
                 return Value(I64, lo, "0", deps=single, top=fact.top)
@@ -333,9 +340,14 @@ class Function:
             v.base = i, 0
             if fact:
                 v.top, v.zeros, v.sp = fact.top, fact.zeros, fact.sp and fact.set
-            low, top, zeros = self.known.get(i, (0, W - 1, 0))
-            v.top, v.zeros = min(v.top, top), max(v.zeros, zeros)
-            v.low = min(low, v.top)
+            bounds = self.known.get(i)
+            if bounds is not None:
+                low, top, zeros = bounds
+                if top < v.top:
+                    v.top = top
+                if zeros > v.zeros:
+                    v.zeros = zeros
+                v.low = low if low < v.top else v.top
         return v
 
     def proved(self, a: Value, offset: int, size: int, hint: int) -> None:
@@ -1433,12 +1445,13 @@ class Function:
                 self.spill(q)
         v = self.stack.pop()
         self.norm(v)
-        fact = self.seen[i]
-        # The stack pointer only if the entry block sets it, before any use.
-        fact.sp &= fact.set or self.here is self.blocks[0]
-        fact.set = True
-        fact.top, fact.htop = max(fact.top, v.top), max(fact.htop, v.htop)
-        fact.zeros, fact.sp = min(fact.zeros, v.zeros), fact.sp and v.sp
+        if i >= self.params:
+            fact = self.seen[i]
+            # The stack pointer only if the entry block sets it, before any use.
+            fact.sp &= fact.set or self.here is self.blocks[0]
+            fact.set = True
+            fact.top, fact.htop = max(fact.top, v.top), max(fact.htop, v.htop)
+            fact.zeros, fact.sp = min(fact.zeros, v.zeros), fact.sp and v.sp
         if self.types[i] == I32:
             self.known[i] = v.low, v.top, v.zeros
         for writes in self.open_loops:

@@ -47,7 +47,7 @@ _REGISTERS.update(zip(_FREQUENT, "loqstuvw_ijkCEHIKQRSTUVXYZabcdefg", strict=Tru
 # decimal fractions and the base of any other exponentiation alone.
 _POWERS = {str(1 << n): f"2^{n}" for n in (16, 24, 31, 32)}
 _SHORT = _CALLS | _REGISTERS | _POWERS
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
+_TOKEN = re.compile(r"\b([MN]\.\w+\(|[qstuvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 _WORD_SLOT = re.compile(r"m\[\(([qstuvw]\d+|r\[\d+\])\+(\d+)\)/4\]")
 _OPERAND = re.compile(r"(?<=[,(])\(([\w\[\]+*/%^-]+)\)(?=[,)])")
@@ -76,19 +76,21 @@ def _quoted(data: bytes) -> str:
     return '"' + text + '"'
 
 
-# The initialized heap contains long stretches of zeroes and ones, and many
-# little-endian words holding small numbers. Give each a printable two-byte
-# spelling. A literal tilde has its own entry so even a string of codes is
-# unambiguous. Keep the table and the encoder on the same list of bytes.
-# Reserve long runs first. Most other runs fit in 32 zero bytes or eight
-# 0xff bytes, leaving space for four-byte integers through 51. Skip both
-# characters that need escaping even in the most common codes.
-_RUN = re.compile(rb"\xff{64}|\xff{16}|\x00{64}|\x00{2,32}|\xff{2,8}|[\x01-\x33]\x00{3}|~")
+# Give frequent binary sequences two printable bytes in Lua source.
+# Match runs and whole four-byte integers first. A short little-endian
+# word, or even one byte needing a long decimal escape, can also save
+# space. Each literal prefix has its own code. One substitution decodes
+# all of them without interpreting any bytes it just produced.
+_PREFIXES = b"~#|!"
+_RUN = re.compile(rb"\xff{64}|\xff{16}|\x00{64}|\x00{2,32}|\xff{2,8}|[\x01-\x33]\x00{3}"
+                  rb"|[\x01-\x7f]\x00|[\x0e-\x1f\x7f-\xff" + _PREFIXES + rb"]")
 _BLOCKS = ([b"\xff" * 64, b"\xff" * 16, bytes(64)]
            + [bytes(n) for n in range(2, 33)] + [b"\xff" * n for n in range(2, 9)]
-           + [n.to_bytes(4, "little") for n in range(1, 52)] + [b"~"])
-_CODES = [c for c in range(32, 127) if c not in b'"\\']
-_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, _CODES, strict=True)}
+           + [n.to_bytes(4, "little") for n in range(1, 52)]
+           + [n.to_bytes(2, "little") for n in range(1, 128)]
+           + [bytes([n]) for n in (*range(14, 32), *range(127, 256), *_PREFIXES)])
+_CODES = [bytes([a, b]) for a in _PREFIXES for b in range(32, 127) if b not in b'"\\']
+_PACK = dict(zip(_BLOCKS, _CODES[:len(_BLOCKS)], strict=True))
 
 
 def _image(m: Module):
@@ -103,28 +105,32 @@ def _image(m: Module):
         for i in range(0, len(data), 8192):
             piece = data[i:i+8192]
             packed = _RUN.sub(lambda match: _PACK[match[0]], piece)
-            plain = len(packed) >= len(piece)
+            # Compare the text the game reads, including decimal escapes.
+            literal, encoded = _quoted(piece), _quoted(packed)
+            plain = len(literal) <= len(encoded)
             if batch and (plain or len(batch) >= 256 or size >= MAX_SOURCE // 4):
                 yield "M.packed{" + ",".join(batch) + "}\n"
                 batch.clear()
                 previous = size = 0
             if plain:
-                yield f"M.init({pos+i},{_quoted(piece)})\n"
+                yield f"M.init({pos+i},{literal})\n"
                 continue
             if not ready:
-                entries = ",".join(f'["{_literal(code[1:])}"]="{_literal(block)}"'
+                entries = ",".join(f'["{_literal(code)}"]="{_literal(block)}"'
                                    for block, code in _PACK.items())
-                yield (f"do\nlocal runs={{{entries}}}\n" + """function M.packed(parts)
+                yield f"""do
+local runs={{{entries}}}
+function M.packed(parts)
     local a=0
     for i=1,#parts,2 do
         a=a+parts[i]
-        M.init(a,(parts[i+1]:gsub("~(.)",runs)))
+        M.init(a,(parts[i+1]:gsub("[{_PREFIXES.decode('ascii')}].",runs)))
     end
 end
 end
-""")
+"""
                 ready = True
-            entry = f"{pos+i-previous},{_quoted(packed)}"
+            entry = f"{pos+i-previous},{encoded}"
             batch.append(entry)
             size += len(entry) + 1
             previous = pos + i
@@ -180,9 +186,29 @@ def _word_slot(match: re.Match[str]) -> str:
     return match[0] if tail else f"m[{register}/4+{words}]"
 
 
+def _function_names(tokens: list[str]) -> dict[str, str]:
+    """Reuse single letters whose usual registers are absent from this function."""
+    used = Counter(tokens)
+    free = [_REGISTERS[n] for n in reversed(_FREQUENT) if n not in used]
+    if not free:
+        return _SHORT
+    # Only registers start with lowercase letters. Rank by bytes saved and
+    # break ties in source order so identical functions still share a body.
+    saving = {n: count * (len(_REGISTERS.get(n, n)) - 1)
+              for n, count in used.items() if n[0].islower()}
+    longer = sorted((n for n in saving if saving[n]), key=saving.get, reverse=True)
+    return _SHORT | dict(zip(longer, free)) if longer else _SHORT
+
+
 def _shorten(code: str) -> str:
     code = _WORD_SLOT.sub(_word_slot, code)
-    code = _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+    # Split once for both counting and writing. The capturing group returns
+    # the names, helper calls and powers in the odd slots.
+    parts = _TOKEN.split(code)
+    tokens = parts[1::2]
+    names = _function_names(tokens) if code.startswith("F[") else _SHORT
+    parts[1::2] = [names.get(token, token) for token in tokens]
+    code = "".join(parts)
     # A complete arithmetic argument is already delimited. Keep grouping
     # around calls and varargs, which may yield multiple results.
     code = _OPERAND.sub(r"\1", code)
@@ -293,12 +319,23 @@ def _ungroup_term(match: re.Match[str]) -> str:
     return match[0]
 
 
+# The Lua 5.1 compiler folds these powers and differences to the original
+# numbers. Only shorten whole operands. A product, a negative number or a
+# power of the limit itself would need parentheses around the difference.
+_LIMITS = {str((1 << bits) - n): f"2^{bits}-{n}" for bits in (31, 32) for n in (1, 2, 3)}
+_LIMITS["9007199254740992"] = "2^53"
+_LIMIT = re.compile(r"([=<>(,\[]|\b(?:and|or|return) )(" + "|".join(_LIMITS)
+                    + r")(?=[),\]\n+-]| (?:and|or|then)\b|$)")
+
+
 def _compact(code: str) -> str:
     """Compact generated code after choosing which functions share a body."""
     if '"' in code or "'" in code or "[[" in code or "--" in code:
         return code
     if "\nh()" in code:
         code = _TRAP_CALL.sub(r"h(\1,\2)", code)
+    if "429496729" in code or "214748364" in code or "9007199254740992" in code:
+        code = _LIMIT.sub(lambda m: m[1] + _LIMITS[m[2]], code)
     code = _ARITHMETIC.sub(_ungroup_term, code)
     # These delimiters already separate tokens. Keep whitespace between names
     # and numerals (e.g. 0 then) and the final newline of each fragment so
@@ -343,7 +380,9 @@ def _render_validated(binary: bytes) -> dict[str, str]:
     globals_ = "\n".join(f"m.g{i}={value if ty == I32 else real(value)}" for i, (ty, value) in enumerate(m.globals))
     digest = hashlib.sha256(binary).hexdigest()
     payload = {f"{ROOT}{i:04d}.lua": page for i, page in enumerate(_pages(m))}
-    includes = "\n".join(f'include("{name[:-4]}")' for name in payload)
+    includes = "\n".join(
+        f'include("{name[:-4]}")\ncheckPage({n})' for n, name in enumerate(payload, 1)
+    )
     main = f"""-- Generated from the same planner used by the native decision worker.
 CivvisPlanner=nil
 local image={{module="{digest}"}}
@@ -365,10 +404,15 @@ function CivvisPlannerImage.link(slot,entries)
         slot=slot+1
     end
 end
+local function checkPage(n)
+    if CivvisPlannerImage.pages~=n then
+        CivvisPlannerImage=nil
+        error("missing CIVVIS planner page "..(n-1))
+    end
+end
 {includes}
-local loaded=CivvisPlannerImage.pages
+M.packed=nil
 CivvisPlannerImage=nil
-if loaded~={len(payload)} then error("missing CIVVIS planner page") end
 for i=0,{len(m.code)-1} do
     if not F[i] then error("missing CIVVIS planner function "..i) end
 end

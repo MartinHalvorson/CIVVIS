@@ -497,6 +497,10 @@ pub struct StateCityPower {
 /// One city as Civilization VI reported it, in OFFSET coordinates.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateCity {
+    /// The chooser explicitly rejected every pair from this origin.
+    /// Missing on older exports and if the menu could not be read.
+    #[serde(default)]
+    pub no_trade_route: bool,
     /// CityDistricts:GetNumAllowedDistrictsRequiringPopulation(), including
     /// native bonuses that cannot be recovered from population alone.
     #[serde(default)]
@@ -940,6 +944,9 @@ pub struct StateUnit {
     /// An empty menu rules out a patrol. Older observations omit the field.
     #[serde(default)]
     pub patrol_plots: Option<Vec<i32>>,
+    /// Home district of a deployed fighter, as a row-major plot index.
+    #[serde(default)]
+    pub patrol_base: Option<i32>,
     #[serde(default)]
     pub id: i64,
     /// ★★★★★ `type` IS AN ALIAS AND IT WAS MISSING, SO EVERY BARBARIAN WAS DROPPED.

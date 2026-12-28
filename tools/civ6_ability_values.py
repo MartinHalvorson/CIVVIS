@@ -441,7 +441,8 @@ BELIEFS: dict[str, Ability] = {
             for building in ("HOLY_SITE", "SHRINE", "TEMPLE", "TIER3")
         )),
     "beliefs/follower/warrior_monks/effects/warrior_monks_in_city":
-        by("ALLOW_WARRIOR_MONKS", "BBG_PLAYER_ALLOW_MONKS_IN_CITY", argument=THERE),
+        # The stock grant is direct. The BBG reader also checks the attached city grant.
+        by("ALLOW_WARRIOR_MONKS", argument=THERE),
     "beliefs/follower/work_ethic/effects/holy_site_production_from_adjacency":
         by("WORK_ETHIC_ADJACENCY_PRODUCTION_2", argument=THERE),
     "beliefs/follower/work_ethic/effects/shrine_production":
@@ -1150,16 +1151,53 @@ def write_unit_production(entry: dict, classes: dict) -> None:
 
 # ------------------------------------------------ what a card does and we do not
 
-# Parts of a card the league's rules change and CIVVIS does not have.
-CARD_PARTS_NOT_CARRIED = {
-    "POLICY_SUK_JAHAZI_PRODUCTION": "the mod names it and has no such modifier",
-    "PUBLICTRANSPORT_FARMREPLACEGOLD":
-        "Gold for a Neighborhood that replaces a Farm is not modelled",
-}
-# Rows of a government, or of its legacy card, that no number of ours is for.
-GOVERNMENT_PARTS_NOT_CARRIED = {
-    "BBG_MERCHANT_REPUBLIC_ADD_EMBARKED_ABILITY_TEXT_ONLY": "a line for the unit's panel",
-}
+def league_card_parts(tables: dict) -> set[tuple[str, str]]:
+    """The exact rows handled outside the common numeric comparisons."""
+    checked = set()
+    always = {"once": ("0", "0"), "for whom": None, "to what": None}
+    public = "PUBLICTRANSPORT_FARMREPLACEGOLD"
+    grant = circumstances(tables, public, set())
+    # SQLite's game cache stores these two Boolean arguments as 1.
+    grant["arguments"] = [
+        (key, "1" if value == "true" else value) for key, value in grant["arguments"]
+    ]
+    if grant == {
+        **always, "type": "MODIFIER_PLAYER_DISTRICT_CREATE_YIELD",
+        "arguments": [
+            ("Amount", "50"), ("DistrictType", "DISTRICT_NEIGHBORHOOD"),
+            ("ImprovementType", "IMPROVEMENT_FARM"), ("MustReplaceImprovement", "1"),
+            ("YieldBasedOnAppeal", "1"), ("YieldType", "YIELD_GOLD"),
+        ],
+    }:
+        checked.add(("POLICY_PUBLIC_TRANSPORT", public))
+
+    # The text ability does no work. Both the government and its legacy
+    # separately grant the movement that the numeric importer already reads.
+    label = "BBG_MERCHANT_REPUBLIC_ADD_EMBARKED_ABILITY_TEXT_ONLY"
+    ability = "BBG_ABILITY_MERCHANT_REPUBLIC_EMBARKED_MOVEMENT"
+    move = "BBG_MERCHANT_REPUBLIC_EMBARKED_MOVEMENT"
+    if (not any(unit == ability for unit, _ in tables["UnitAbilityModifiers"])
+            and circumstances(tables, label, set()) == {
+                **always, "type": "MODIFIER_PLAYER_UNITS_GRANT_ABILITY",
+                "arguments": [("AbilityType", ability)],
+            } and circumstances(tables, move, set()) == {
+                **always, "type": "MODIFIER_PLAYER_ADJUST_EMBARKED_MOVEMENT",
+                "arguments": [("Amount", "1")],
+            }):
+        for table, owner in (("PolicyModifiers", "POLICY_GOV_MERCHANT_REPUBLIC"),
+                             ("GovernmentModifiers", "GOVERNMENT_MERCHANT_REPUBLIC")):
+            if (owner, move) in tables[table]:
+                checked.add((owner, label))
+
+    # In BBG alone the Jahazi does not exist. The complete Expanded table
+    # checks the four naval cards and their production grant in civ6_cpl_units.
+    jahazi = "POLICY_SUK_JAHAZI_PRODUCTION"
+    if (jahazi,) not in tables["Modifiers"] and ("UNIT_SUK_JAHAZI",) not in tables["Units"]:
+        # name_new_cards has already normalized BBG_POLICY_NAVAL_GUILDS.
+        checked.add(("POLICY_NAVAL_GUILDS", jahazi))
+    return checked
+
+
 # Gorgo's Strength from the government she has: only a host's board has her.
 FOR_GORGO = "BBG_GIVE_MODIFIER_GORGO_GOVERNMENT_"
 # What a belief gives to Mvemba a Nzinga alone, who cannot found a religion.

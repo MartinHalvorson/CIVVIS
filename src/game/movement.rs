@@ -1097,6 +1097,7 @@ struct MovementNames {
     war_cart: Name,
     maryannu_chariot_archer: Name,
     viking_longship: Name,
+    malon_raider: Name,
     voi_chien: Name,
     berserker: Name,
     settler: Name,
@@ -1139,6 +1140,7 @@ fn movement_names() -> &'static MovementNames {
         war_cart: Name::new("war_cart"),
         maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
         viking_longship: Name::new("viking_longship"),
+        malon_raider: Name::new("malon_raider"),
         voi_chien: Name::new("voi_chien"),
         berserker: Name::new("berserker"),
         settler: Name::new("settler"),
@@ -1234,6 +1236,10 @@ struct AllowanceConditions {
 /// Ground that speeds up one civilization's units, or one kind of unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FavoredGround {
+    /// Theodoric's five eligible land classes near an active Hlaiw.
+    Hlaiw,
+    /// Kiviuq grants Recon one extra point when starting on tundra or snow.
+    Boreal,
     /// `ABILITY_TRIEU_FEATURES`: Vietnam's land units in Woods, Rainforest and
     /// Marsh, 2 on its own land and 1 off it. In 11 live games 2,239 of 2,284
     /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft. In
@@ -1244,6 +1250,8 @@ enum FavoredGround {
     Longship,
     /// `BERSERKER_FASTER_ENEMY_TERRITORY`: 2 on an enemy's land.
     Berserker,
+    /// `BBG_MALON_MOV_FLAT_TERRAIN`: one extra point off Hills.
+    MalonRaider,
 }
 
 impl Game {
@@ -1485,6 +1493,7 @@ impl Game {
         unit.kind == movement_names().settler
             && self.players[unit.owner].civ.starts_with('P')
             && self.has_ability(unit.owner, "mediterranean_colonies")
+            && !self.expanded_leader_is(unit.owner, "LEADER_LIME_PHOE_AHIRAM")
     }
 
     #[inline]
@@ -1758,6 +1767,8 @@ impl Game {
             embarked_movement_tree: self.tree_effect(unit.owner, names.embarked_movement),
             exploration_age,
             embarks_faster: self.player_has_mana(unit.owner, tables)
+                && (!self.kupe_opens_on_land(unit.owner)
+                    || self.players[unit.owner].techs.contains(&names.shipbuilding))
                 || self.is_phoenician_settler(unit),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
@@ -1792,9 +1803,9 @@ impl Game {
         let tables = movement_tables(&self.rules);
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway, for ships and embarked
-        // units alike; Mana lets Māori cross Ocean from the opening turn.
-        let crosses_without_research =
-            unit.kind == names.giant_death_robot || self.player_has_mana(unit.owner, tables);
+        // units alike. Mana only waives the gate for the Ocean opening.
+        let crosses_without_research = unit.kind == names.giant_death_robot
+            || (self.player_has_mana(unit.owner, tables) && !self.kupe_opens_on_land(unit.owner));
         let ocean = crosses_without_research
             || self.tree_effect(unit.owner, names.ocean_navigation) > 0.0
             || (self.player_has_knarr(unit.owner, tables)
@@ -2307,10 +2318,16 @@ impl Game {
                 abroad: abroad as u8,
             });
         }
-        if u.kind == names.viking_longship {
+        if self.boreal_recon(u) {
+            Some(FavoredGround::Boreal)
+        } else if u.kind == names.viking_longship {
             Some(FavoredGround::Longship)
         } else if u.kind == names.berserker {
             Some(FavoredGround::Berserker)
+        } else if u.kind == names.malon_raider && self.base_ruleset.uses_bbg() {
+            Some(FavoredGround::MalonRaider)
+        } else if self.hlaiw_unit(u) {
+            Some(FavoredGround::Hlaiw)
         } else {
             None
         }
@@ -2320,6 +2337,8 @@ impl Game {
         let names = movement_names();
         let landowner = || tile.owner_city.and_then(|city| self.cities.owner_of(city));
         match ground {
+            FavoredGround::Hlaiw => u8::from(self.near_hlaiw(owner, tile.pos)),
+            FavoredGround::Boreal => u8::from(Self::boreal_tile(tile)),
             FavoredGround::Trieu { abroad } => {
                 let wooded = tile.feature.is_some_and(|feature| {
                     feature == names.forest || feature == names.jungle || feature == names.marsh
@@ -2338,6 +2357,8 @@ impl Game {
                     .is_some_and(|landlord| landlord != owner && self.is_at_war(owner, landlord));
                 2 * u8::from(enemy)
             }
+            // BBG_PLOT_IS_FLAT inverts REQUIREMENT_PLOT_IS_HILLS. Woods count.
+            FavoredGround::MalonRaider => u8::from(!tile.hills),
         }
     }
 
@@ -2414,6 +2435,7 @@ impl Game {
         moves += terms.promotion_movement + u.bonus_moves;
         moves += terms.civilization_movement;
         moves += self.leader_war_movement(u.owner) + self.commander_movement(u);
+        moves += self.vizier_movement(u);
         // Ships and embarked land units have separate unlocks. Mathematics is
         // a ship's only (`MATHEMATICS_ADJUST_SEA_MOVEMENT`): in 600 live games
         // embarked units with it moved 2, then 3 at Square Rigging, 5 at Steam
@@ -2422,6 +2444,9 @@ impl Game {
             let naval = self.naval_move_terms(u);
             if embarked {
                 moves += naval.embarked_movement_tree + naval.embarked_government;
+                if self.base_ruleset == BaseRuleset::CplPractice && self.jahazi_escort(u) {
+                    moves += 1.0;
+                }
                 if naval.embarks_faster {
                     moves += 2.0;
                 }

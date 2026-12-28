@@ -541,6 +541,7 @@ impl Game {
         let player = &self.players[pid];
         match player.religion.as_deref() {
             Some(religion) => self.religion_belief_effect(religion, effect),
+            None if self.base_ruleset.uses_bbg() => 0.0,
             None => (player.borrowed_beliefs.iter())
                 .map(|&belief| self.belief_effect(belief, effect))
                 .sum(),
@@ -1509,8 +1510,8 @@ impl Game {
         let defender = &self.units[&defender_id];
         let (att, def) = self.theological_attack_and_defense(attacker, defender, target);
         Some((
-            expected_damage(att, def),
-            expected_damage(def, att),
+            self.expected_damage(att, def),
+            self.expected_damage(def, att),
             defender.hp,
         ))
     }
@@ -1530,8 +1531,8 @@ impl Game {
         probe.pos = at;
         let def = self.theological_defense(self.units.get(&uid)?, &probe, at);
         Some((
-            expected_damage(att, def),
-            expected_damage(def, att),
+            self.expected_damage(att, def),
+            self.expected_damage(def, att),
             probe.hp,
         ))
     }

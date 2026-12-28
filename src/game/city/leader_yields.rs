@@ -41,8 +41,8 @@ pub(in crate::game) enum LeaderYields {
     /// Victoria, Age of Steam: +10% Production in a city for each of its
     /// Workshop, Factory and Power Plant.
     AgeOfSteam,
-    /// Exalted Goddess of the Three Worlds: 2 Faith from a City Center beside
-    /// the Coast.
+    /// Exalted Goddess of the Three Worlds: 2 Faith from a coastal City Center.
+    /// In BBG, Sailing unlocks this and a separate payment on coastal districts.
     Gitarja,
     /// Ludwig, Swan King: Culture from a Wonder for each district beside
     /// it. [`Game::swan_king_tourism`] is the rest of the trait.
@@ -88,12 +88,20 @@ impl LeaderYields {
             Self::Gitarja => Some(("LEADER_GITARJA", true)),
             Self::SwanKing => Some(("LEADER_LUDWIG", false)),
             Self::Saladin => Some(("LEADER_SALADIN", true)),
-            Self::Maya | Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
+            Self::Maya => Some(("LEADER_LADY_SIX_SKY", true)),
+            Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
         }
     }
 }
 
 impl Game {
+    /// Hwarang is Seondeok's. BBG has six separate Science grants, each
+    /// requiring one more title of an established Governor.
+    #[inline]
+    pub(in crate::game) fn league_seondeok(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg() && self.led_by_default(pid, "Korea", "LEADER_SEONDEOK")
+    }
+
     /// `row` if the leader `pid` plays is the one it belongs to.
     pub(in crate::game) fn leader_yields(
         &self,
@@ -126,11 +134,7 @@ impl Game {
                 ys.faith += self.hippodrome_farm_faith(city);
             }
             LeaderYields::Ethiopia => ys.faith += self.improved_resource_copies_squared(city),
-            LeaderYields::Gitarja
-                if city.keepsakes.water_came_late == 0 && self.city_is_coastal(city) =>
-            {
-                ys.faith += 2.0;
-            }
+            LeaderYields::Gitarja => ys.faith += self.gitarja_coastal_faith(city),
             LeaderYields::SwanKing => {
                 for wonder in self.wonder_plots(city) {
                     ys.culture += self.swan_king_culture(city.owner, wonder);
@@ -143,6 +147,53 @@ impl Game {
             }
             _ => {}
         }
+    }
+
+    fn gitarja_coastal_faith(&self, city: &City) -> f64 {
+        let league = self.base_ruleset.uses_bbg();
+        let techs = &self.players[city.owner].techs;
+        if league && !techs.contains(&crate::name!("sailing")) {
+            return 0.0;
+        }
+        let mut faith = if city.keepsakes.water_came_late == 0 && self.city_is_coastal(city) {
+            2.0
+        } else {
+            0.0
+        };
+        if league {
+            // BBG_FAITH_DISTRICT_INDO_BASE and its Shipbuilding partner
+            // check each finished district's own shore, even in an inland city.
+            let per = if techs.contains(&crate::name!("shipbuilding")) {
+                2.0
+            } else {
+                1.0
+            };
+            for &(district, ref positions) in &city.districts.0 {
+                if matches!(
+                    self.district_family(district).as_str(),
+                    "city_center"
+                        | "aqueduct"
+                        | "canal"
+                        | "dam"
+                        | "neighborhood"
+                        | "spaceport"
+                        | "wonder"
+                ) {
+                    continue;
+                }
+                for &at in positions {
+                    if self.district_is_active(city, district, at)
+                        && !city.sunk_land.is_inland(at)
+                        && self.plot_borders(at, |tile| {
+                            matches!(tile.terrain.as_str(), "coast" | "lake")
+                        })
+                    {
+                        faith += per;
+                    }
+                }
+            }
+        }
+        faith
     }
 
     fn maya_capital(&self, pid: usize) -> Option<&City> {
@@ -159,7 +210,7 @@ impl Game {
             Some(LeaderYields::Maya) => self
                 .maya_capital(pid)
                 .is_some_and(|capital| self.wdist(capital.pos, at) > MAYA_NEAR),
-            Some(LeaderYields::Nzinga) => {
+            Some(LeaderYields::Nzinga) if !self.base_ruleset.uses_bbg() => {
                 self.home_continent(pid).is_some() && self.on_foreign_continent(pid, at)
             }
             _ => false,
@@ -193,6 +244,13 @@ impl Game {
                     all_six(pct, percent);
                 }
             }
+            LeaderYields::Nzinga if self.base_ruleset.uses_bbg() => {
+                // BBG_CITY_HAS_MBANZA pays once per city, even with two.
+                if !city.districts.positions(crate::name!("mbanza")).is_empty() {
+                    pct.gold += 15.0;
+                    pct.culture += 15.0;
+                }
+            }
             LeaderYields::Nzinga => {
                 if self.home_continent(city.owner).is_some() {
                     let abroad = self.on_foreign_continent(city.owner, city.pos);
@@ -207,6 +265,19 @@ impl Game {
                 };
                 pct.production += percent;
                 pct.culture += percent;
+            }
+            LeaderYields::Seondeok if self.base_ruleset.uses_bbg() => {
+                // BBG_CITY_FOUNDED_AND_NO_GOV_REQSET checks assignment.
+                // The established Governor's bonus applies to buildings
+                // alone, alongside the Rationalism multiplier.
+                if city.owner == city.original_owner
+                    && self.players[city.owner]
+                        .civics
+                        .contains(&crate::name!("feudalism"))
+                    && !self.city_governor_active(city.owner, city.id)
+                {
+                    all_six(pct, -10.0);
+                }
             }
             LeaderYields::Seondeok => {
                 let percent = 3.0 * self.city_governor_titles(city) as f64;

@@ -1,6 +1,6 @@
 {
   "Australia": {
-    "note": "Land Down Under: A Campus, Commercial Hub, Holy Site or Theater Square pays +1 on a Charming tile and +3 on a Breathtaking one. A coastal city has +3 Housing. A Pasture claims the land around it, other players' too.\nCitadel of Civilization: Half as much Production again for 10 turns after Australia liberates a city."
+    "note": "Land Down Under: A Campus, Commercial Hub, Holy Site or Theater Square pays +1 on a Charming tile and +3 on a Breathtaking one. A coastal city has +3 Housing. From Early Empire, a Charming City Center has +1 Amenity and a Breathtaking one has +2. From Political Philosophy, each Pasture pays +1 Production. A Pasture claims the land around it, other players' too.\nCitadel of Civilization: Half as much Production again for 10 turns after Australia liberates a city."
   },
   "Byzantium": {
     "effects": {
@@ -9,7 +9,7 @@
     "note": "Taxis: +2 Combat Strength and Religious Strength for each Holy City that follows Byzantium's religion. Killing another player's unit spreads that religion to the cities within 10 tiles. +1 Great Prophet point from each Holy Site.\nPorphyrogénnētos: Cavalry does full damage to the walls of a city that follows Byzantium's religion."
   },
   "China": {
-    "note": "Dynastic Cycle: A Eureka or an Inspiration pays 45% of the technology or civic, not 40%. A finished Wonder brings a random Eureka and a random Inspiration of its era.\nThe First Emperor: Builders have one more charge, and a charge can pay 15% of an Ancient or Classical Wonder. Canals need only Masonry."
+    "note": "Dynastic Cycle: A Eureka or an Inspiration pays 45% of the technology or civic.\nThe First Emperor: Builders have one more charge, and a charge can pay 15% of an Ancient or Classical Wonder. Canals need only Masonry. Each Wonder provides +1 Food. Finishing one grants a random Eureka and Inspiration of its era. A Great Wall segment beside at least one other segment earns +1 Gold and +1 Faith."
   },
   "Cree": {
     "note": "Nîhithaw: Pottery brings one more Trade Route. A Trade Route claims the unowned land it crosses within 3 tiles of a Cree city.\nFavorable Terms: A Trade Route earns +1 Food for each Camp and Pasture of the city it goes to, and one that reaches a Cree city pays the Cree +1 Gold for each of theirs. Allies see what the Cree see, and the Cree what they see."
@@ -27,7 +27,7 @@
     "note": "Hallstatt Culture: Mines pay +1 Culture and claim the unowned land around them. Specialty districts gain adjacency from Mines, not from other districts, and cannot stand beside the City Center.\nKing of the Eburones: Training a military unit pays 20% of its cost as Culture, once Gaul has Bronze Working. Melee and anti-cavalry units have +1 Combat Strength for each fighting unit of Gaul's beside them."
   },
   "Georgia": {
-    "note": "Strength in Unity: +50% Production toward walls. In a Golden or Heroic Age, Dedications also earn the Era Score they would in a Normal Age.\nGlory of the World, Kingdom and Faith: Killing a unit pays Faith worth 100% of its Combat Strength. An Envoy to a city-state of Georgia's religion counts as two."
+    "note": "Strength in Unity: +50% Production toward walls. In a Golden or Heroic Age, Dedications also earn the Era Score they would in a Normal Age.\nGlory of the World, Kingdom and Faith: Killing a unit pays Faith worth 100% of its Combat Strength. An Envoy to a city-state of Georgia's religion counts as two. Each Envoy at a city-state earns +1 Faith."
   },
   "Germany": {
     "note": "Free Imperial Cities: Every city can have one more specialty district than its Population allows.\nHoly Roman Emperor: +7 Combat Strength against city-states and against unique units."
@@ -39,17 +39,29 @@
     },
     "note": "Pearl of the Danube: +50% Production toward districts across a River from the City Center, and toward the buildings in them.\nRaven King: Levied units have +1 Movement and cost 75% less to upgrade. A levy brings an Envoy at that city-state."
   },
+  "Indonesia": {
+    "note": "Great Nusantara: A Campus, Holy Site, Theater Square or Industrial Zone has +1 adjacency for every two Coast tiles beside it. An Entertainment Complex on the coast gives +1 Amenity.\nExalted Goddess of the Three Worlds: Warships and Harbor buildings can be bought with Faith. Religious units pay no extra Movement to embark or land. From Sailing, City Centers beside Coast or Lake give +2 Faith. Specialty districts beside Coast or Lake give +1 Faith from Sailing and +2 from Shipbuilding."
+  },
   "Japan": {
-    "note": "Meiji Restoration: A district has +1 adjacency for each district beside it, twice the usual.\nDivine Wind: +100% Production toward Encampments, Holy Sites and Theater Squares. +3 Combat Strength in fights on the coast and in shallow water. Hurricanes do not hurt Japan's units, and hurt its enemies' units on its land twice as much."
+    "note": "Meiji Restoration: Each adjacent district gives +1 adjacency. Under Tokugawa, Commercial Hubs and Harbors get +1 for every two instead. Rivers give no Gold to Japan's Commercial Hubs. Tokugawa's domestic Trade Routes gain +0.5 Science and +0.5 Culture per specialty district at the destination, rising to +1 Science at Education and +1 Culture at Humanism.\nDivine Wind: +100% Production toward Encampments, Holy Sites and Theater Squares. +3 Combat Strength in fights on the coast and in shallow water. Hurricanes do not hurt Japan's units, and hurt its enemies' units on its land twice as much."
   },
   "Khmer": {
     "note": "Grand Barays: An Aqueduct gives its city +1 Amenity. A Farm pays +2 Food beside an Aqueduct and +1 Faith beside a Holy Site.\nMonasteries of the King: A Holy Site also pays its Faith adjacency as Food, and claims the land around it, other players' too. On a River it has +2 adjacency and gives +2 Housing."
   },
+  "Kongo": {
+    "note": "Nkisi: Each Relic, Artifact and Sculpture pays +2 Food, +2 Production, +4 Gold and +2 Faith. The Palace has four more slots for Great Works. Great Artist, Writer and Musician points come 50% faster. Nzinga Mbande also earns Great Merchant points 50% faster. Her cities with an Mbanza earn 15% more Gold and Culture. Each adjacent Mbanza pays a Commercial Hub +2 Gold and a Theater Square +2 Culture.\nReligious Convert: Kongo cannot build Holy Sites or have a Great Prophet. Each Mbanza and Theater Square brings an Apostle of its city's religion. Each city following a religion earns +1 Gold and +0.2 Culture per citizen."
+  },
+  "Korea": {
+    "note": "Three Kingdoms: A Farm pays +1 Food and a Mine +1 Science for each Seowon beside it.\nHwarang: A Governor gives the city +1 Amenity. Each title of an established Governor adds 30% Science to Campus buildings. Feudalism grants a title. From then on, cities Seondeok founded make 10% less of each yield without a Governor."
+  },
   "Macedon": {
-    "note": "Hellenistic Fusion: Conquering another player's city brings a Eureka for its Encampment and one for its Campus, and an Inspiration for its Holy Site and one for its Theater Square.\nTo World's End: No war weariness. Every military unit heals completely when Macedon takes a city with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength."
+    "note": "Hellenistic Fusion: Conquering another player's city brings a Eureka for its Encampment and one for its Campus, and an Inspiration for its Holy Site and one for its Theater Square. Each conquest gives every city 20% more Production for ten turns, refreshing the duration.\nTo World's End: No war weariness. Every military unit heals completely when Macedon takes a city with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength."
+  },
+  "Maori": {
+    "note": "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, +1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food at Celestial Navigation. The Maori cannot harvest resources or have Great Writers.\nKupe's Voyage: Premier practice starts on land. Settlers can embark at Sailing. Shipbuilding adds +2 Movement to embarked units. The Palace gives +3 Housing. Ordinary BBG keeps the Ocean opening, starting technologies and voyage gifts."
   },
   "Mapuche": {
-    "note": "Toqui: A city with a Governor makes 5% more Production and Culture, and its units earn 10% more experience: three times as much if somebody else founded the city. Every city within 9 tiles of one has +4 Loyalty a turn toward the Mapuche.\nSwift Hawk: +3 Combat Strength against civilizations in a Golden or Heroic Age. Killing a unit inside an enemy city's borders takes 20 Loyalty from the city, or 40 if its owner is in such an age."
+    "note": "Toqui: A city with a Governor makes 5% more Production and Culture, and its units earn 10% more experience: three times as much if somebody else founded the city. Every city within 9 tiles of one has +4 Loyalty a turn toward the Mapuche.\nSwift Hawk: +3 Combat Strength against civilizations in a Golden or Heroic Age. Killing a unit inside an enemy city's borders takes 15 Loyalty from the city, or 30 if its owner is in such an age. A city with an active Encampment gets +1 Appeal."
   },
   "Maya": {
     "note": "Mayab: Fresh water and the coast give no Housing. Each Farm gives +1 more Housing, +1 Gold, and +1 Production for each Observatory beside it. A city has +1 Amenity for each Luxury beside its City Center.\nIx Mutal Ajaw: Cities within 6 tiles of the Capital make 5% more of every yield; cities farther away make 10% less. Units within 6 tiles of the Capital have +3 Combat Strength."
@@ -61,13 +73,13 @@
     "note": "Great Turkish Bombard: +50% Production toward siege units, which have +3 Combat Strength against districts. Conquered cities lose no citizens. A city the Ottomans did not found has +1 Amenity and +4 Loyalty a turn.\nGrand Vizier: A Governor nobody else has, Ibrahim. One more Governor title with Gunpowder."
   },
   "Persia": {
-    "note": "Satrapies: Trade Routes between Persia's own cities earn +2 Gold and +1 Culture. One more Trade Route with Political Philosophy. Roads are one level better than usual.\nFall of Babylon: +3 Combat Strength for units that attack. Declaring a Surprise War causes no more Grievances, and fighting it no more war weariness, than a Formal War. A garrison in an occupied city gives 5 more Loyalty."
+    "note": "Satrapies: Trade Routes between Persia's own cities earn +2 Gold, another +2 at Banking and another +2 at Economics. Cyrus also earns +1 Culture, another +2 at Medieval Faires and another +2 at Urbanization. Nader Shah earns +1 Science instead, another +2 at Education and another +2 at Scientific Theory. One more Trade Route with Political Philosophy. Roads built on its land are one level better than usual.\nFall of Babylon: +3 Combat Strength for units that attack. Declaring a Surprise War causes no more Grievances, and fighting it no more war weariness, than a Formal War. A garrison in an occupied city gives 5 more Loyalty."
   },
   "Scythia": {
     "note": "People of the Steppe: Training a light cavalry unit or a Saka Horse Archer brings a second one.\nKiller of Cyrus: +3 Combat Strength when attacking a wounded unit, +5 from the Medieval Era. A unit that kills another heals 30 HP."
   },
   "Spain": {
-    "note": "Treasure Fleet: Fleets and Armadas both come with Mercantilism. A Trade Route earns +3 Gold, +2 Faith and +1 Production, and three times as much between continents. Cities off the Capital's continent start with a Builder and have +25% Production toward districts.\nEl Escorial: +3 Combat Strength and Religious Strength against players of another religion. Inquisitors have one more charge and remove other religions completely."
+    "note": "Treasure Fleet: Fleets and Armadas both come with Mercantilism. A Trade Route earns +3 Gold, +2 Faith and +1 Production, and three times as much between continents. Cities off the Capital's continent start with a Builder and have +25% Production toward districts.\nEl Escorial: +3 Combat Strength and Religious Strength against players of another religion. Inquisitors have one more charge and remove other religions completely. Missionaries cost 25% less."
   },
   "Sumeria": {
     "note": "Epic Quests: Clearing a Barbarian camp also brings a tribal village's reward. Levying a city-state's units costs half.\nAdventures of Enkidu: No Grievances for declaring war on somebody an ally is fighting. +1 Combat Strength and +2 Influence a turn for each level of its strongest alliance."

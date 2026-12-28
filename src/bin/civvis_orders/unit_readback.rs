@@ -415,14 +415,16 @@ impl<'a> UnitReadback<'a> {
             .as_ref()
             .filter(|reason| verb == "RANGE_ATTACK" && reason.starts_with("host_refused_"))
         {
-            if let Some(frame) = self.refused_city_shot_frame() {
+            if let Some(frame) = self.refused_shot_frame() {
                 if before.frame == frame {
                     return Verdict::Failed(reason.clone());
                 }
                 refusal = None;
             }
         }
-        if combat_evidence(evidence, turn, id, pos) || (by_air && harmed && refusal.is_none()) {
+        if combat_evidence(evidence, turn, id, pos)
+            || (by_air && refusal.is_none() && (harmed || self.city_hit_before_healing()))
+        {
             return Verdict::Verified;
         }
         // The host kept the blow in reserve, or logged an air fight without its target.
@@ -439,6 +441,9 @@ impl<'a> UnitReadback<'a> {
         {
             return Verdict::Unverifiable;
         }
+        if verb == "RANGE_ATTACK" && refusal.is_none() && self.cancelled_after_move() {
+            return Verdict::Unverifiable;
+        }
         let unproven = by_land && harmed;
         Verdict::Failed(refusal.unwrap_or_else(|| {
             let why = if unproven {
@@ -450,11 +455,69 @@ impl<'a> UnitReadback<'a> {
         }))
     }
 
-    /// A single refusal for two shots on the same city. The queue's
+    /// A failed approach drops its queued follow-up in CivvisQueue.refuseRest.
+    /// Only the move failed. Require the original frame and destination, as
+    /// the host can shorten a move or drain the queue on a later frame.
+    fn cancelled_after_move(&self) -> bool {
+        let before = self.all.before;
+        if !before.seat.order_queue || self.events("strike").next().is_some() {
+            return false;
+        }
+        let Some(frame) = self.all.later.frames.iter().find(|f| {
+            f.turn == self.all.turn && f.frame == before.frame && f.before.frame == before.frame
+        }) else {
+            return false;
+        };
+        let mut sequence = frame
+            .orders
+            .iter()
+            .filter(|o| o.kind == "unit" && o.subject == Some(self.id));
+        let Some(walk) = sequence.next() else {
+            return false;
+        };
+        if walk.verb.as_deref() != Some("MOVE_TO")
+            || sequence.next() != Some(self.all.order)
+            || sequence.next().is_some()
+        {
+            return false;
+        }
+        let Some(to) = walk.pos else { return false };
+        let Some(was) = self.was else { return false };
+        let mut rejected = self
+            .events("order_refused")
+            .filter(|e| e["issued_frame"] == before.frame);
+        let Some(event) = rejected.next() else {
+            return false;
+        };
+        event["ctx"] == "agent"
+            && event["verb"] == "MOVE_TO"
+            && event["why"] == "move_no_path"
+            && event["unit_kind"] == was.kind
+            && event["issued_want"] == serde_json::json!(to)
+            && event["after_fallback"] != true
+            && rejected.next().is_none()
+    }
+
+    /// A single refusal for two shots on the same city or unit. The queue's
     /// `order_refused` names the frame, while `range_attack_refused` gives
     /// the reason. Only split them when each attempt and the one refusal
     /// have an exact match. The other frame still needs its own proof.
-    fn refused_city_shot_frame(&self) -> Option<u32> {
+    fn refused_shot_frame(&self) -> Option<u32> {
+        // Unit IDs are local to a player. An occupied city, a stack or a
+        // replacement on the same tile cannot identify a single defender.
+        fn lone_unit(state: &civvis::mirror::StateSnapshot, at: Hex) -> Option<(i64, i64, &str)> {
+            let mut targets = foreign_units_by_owner(state).filter(|(_, u)| hex(u) == at);
+            let (owner, u) = targets.next()?;
+            (targets.next().is_none()
+                && owner >= 0
+                && owner != i64::from(state.seat.local_player)
+                && u.id > 0
+                && !u.kind.is_empty()
+                && own_city_at(state, at).is_none()
+                && foreign_city_at(state, at).is_none())
+            .then_some((owner, u.id, u.kind.as_str()))
+        }
+
         let at = self.all.order.pos?;
         let mut attempts = self.all.later.frames.iter().flat_map(|frame| {
             frame
@@ -464,14 +527,26 @@ impl<'a> UnitReadback<'a> {
                 .map(move |_| frame)
         });
         let (first, second) = (attempts.next()?, attempts.next()?);
-        let owner = foreign_city_owner_at(&first.before, at)?;
         if attempts.next().is_some()
             || first.frame == second.frame
             || first.frame != first.before.frame
             || second.frame != second.before.frame
-            || foreign_city_owner_at(&second.before, at) != Some(owner)
         {
             return None;
+        }
+        if let Some(owner) = foreign_city_owner_at(&first.before, at) {
+            if foreign_city_owner_at(&second.before, at) != Some(owner) {
+                return None;
+            }
+        } else {
+            let target = lone_unit(&first.before, at)?;
+            if first.before.turn != self.all.turn
+                || second.before.turn != self.all.turn
+                || !host_move_postconditions::same_seat(&first.before.seat, &second.before.seat)
+                || lone_unit(&second.before, at) != Some(target)
+            {
+                return None;
+            }
         }
         let here = |event: &&Value| event_hex(event) == Some(at);
         let shot = |event: &&Value| here(event) && event["verb"] == "RANGE_ATTACK";
@@ -490,10 +565,54 @@ impl<'a> UnitReadback<'a> {
             .then_some(refused)
     }
 
+    /// A city can heal before the next turn's readback. At Brundisium
+    /// the same Jet Fighter took the city from 20 HP to zero three turns
+    /// running. All three mornings it was back at 20 HP, which grounded
+    /// the plane against this target for ten turns.
+    fn city_hit_before_healing(&self) -> bool {
+        let Readback {
+            order,
+            before,
+            turn,
+            ..
+        } = *self.all;
+        let Some(at) = order.pos else {
+            return false;
+        };
+        let (Some(city), Some(owner)) = (
+            foreign_city_at(before, at),
+            foreign_city_owner_at(before, at),
+        ) else {
+            return false;
+        };
+        // One plane's spent attack and a different unit's damage cannot
+        // establish which shot landed. Keep the existing verdict if shared.
+        if before.turn != turn || !unseen_fights::lone_shot(self.all, self.id, at) {
+            return false;
+        }
+        self.spent_sortie(|state| {
+            foreign_city_owner_at(state, at) == Some(owner)
+                && foreign_city_at(state, at).is_some_and(|now| {
+                    now.id == city.id
+                        && (now.damage > city.damage || now.wall_damage > city.wall_damage)
+                })
+        })
+    }
+
     /// AirPillage and AirStrike both cross as AIR_ATTACK. A raid may take
     /// out a building without pillaging its district. With no defender's HP
     /// to check, spending the attack proves neither damage nor refusal.
     fn spent_terrain_sortie(&self) -> bool {
+        let Some(pos) = self.all.order.pos else {
+            return false;
+        };
+        let before = self.all.before;
+        foreign_city_at(before, pos).is_none()
+            && !foreign_units(before).any(|unit| hex(unit) == pos)
+            && self.spent_sortie(|_| true)
+    }
+
+    fn spent_sortie(&self, observed: impl Fn(&civvis::mirror::StateSnapshot) -> bool) -> bool {
         let Readback {
             order,
             turn,
@@ -508,11 +627,6 @@ impl<'a> UnitReadback<'a> {
         let Some(attacks) = plane.attacks_remaining.filter(|&n| n > 0) else {
             return false;
         };
-        if foreign_city_at(before, pos).is_some()
-            || foreign_units(before).any(|unit| hex(unit) == pos)
-        {
-            return false;
-        }
         // Two launches cannot share the evidence of one spent attack.
         let mut launches = evidence.iter().filter(|event| {
             event["kind"] == "strike" && event["turn"] == turn && event["unit"] == self.id
@@ -537,6 +651,7 @@ impl<'a> UnitReadback<'a> {
                             .attacks_remaining
                             .is_some_and(|n| (0..attacks).contains(&n))
                 })
+                && observed(state)
         })
     }
 

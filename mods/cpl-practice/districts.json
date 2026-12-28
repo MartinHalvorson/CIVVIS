@@ -1,0 +1,120 @@
+{
+  "campus": {
+    "adjacency": {
+      "bioluminescent_bay": {
+        "science": 2.0
+      },
+      "cerro_de_potosi": {
+        "science": 1.0
+      },
+      "gibraltar": {
+        "science": 1.0
+      },
+      "grand_mesa": {
+        "science": 1.0
+      },
+      "kailash": {
+        "science": 1.0
+      },
+      "krakatoa": {
+        "science": 1.0
+      },
+      "old_faithful": {
+        "science": 2.0
+      },
+      "sinai": {
+        "science": 1.0
+      },
+      "sri_pada": {
+        "science": 1.0
+      }
+    }
+  },
+  "commercial_hub": {
+    "adjacency": {
+      "salar_de_uyuni": {
+        "gold": 2.0
+      }
+    }
+  },
+  "dzong": {
+    "adjacency": {
+      "district": {
+        "faith": 0.5
+      },
+      "forest": {
+        "faith": 0.5
+      },
+      "government_plaza": {
+        "faith": 1.0
+      },
+      "mountain": {
+        "faith": 1.0
+      },
+      "natural_wonder": {
+        "faith": 2.0
+      },
+      "neighborhood": {
+        "faith": 1.0
+      },
+      "pamukkale": {
+        "faith": 1.0
+      }
+    },
+    "appeal": 1,
+    "citizen_yields": {
+      "faith": 2
+    },
+    "cost": 30,
+    "great_person_points": {
+      "prophet": 1
+    },
+    "plunder_amount": 20,
+    "plunder_type": "faith",
+    "replaces": "holy_site",
+    "tech": "astrology",
+    "unique_to": "Tibet"
+  },
+  "pochteca_enclave": {
+    "appeal": 1,
+    "civic": "state_workforce",
+    "cost": 30,
+    "effects": {
+      "diplomatic_favor_per_foreign_mission": 1,
+      "envoy_if_adjacent_city_center": 1,
+      "spy_defense_levels": 2
+    },
+    "maintenance": 1,
+    "max_per_empire": 1,
+    "plunder_amount": 20,
+    "plunder_type": "culture",
+    "replaces": "diplomatic_quarter",
+    "specialty": false,
+    "unique_to": "Teotihuacan"
+  },
+  "taino_batey": {
+    "adjacency": {
+      "commercial_hub": {
+        "gold": 3.0,
+        "production": 2.0
+      },
+      "harbor": {
+        "gold": 3.0,
+        "production": 2.0
+      }
+    },
+    "adjacency_to_originals": true,
+    "amenity": 2,
+    "appeal": 1,
+    "civic": "games_recreation",
+    "cost": 30,
+    "excludes": [
+      "water_park"
+    ],
+    "maintenance": 1,
+    "plunder_amount": 50,
+    "plunder_type": "heal",
+    "replaces": "entertainment_complex",
+    "unique_to": "Taino"
+  }
+}

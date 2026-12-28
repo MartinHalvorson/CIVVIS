@@ -5,7 +5,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
@@ -25,6 +24,30 @@ class Bindings(unittest.TestCase):
         self.assertFalse(registers & (set(names) | set("DFJLMNOPWmnprxyz")))
         self.assertFalse(registers & planner._REGISTERS.keys())
         self.assertFalse((registers | set(names)) & {"if", "in", "or", "do"})
+
+    def test_a_function_can_lend_its_last_free_letter_to_a_busy_register(self):
+        fixed = planner._FREQUENT[:-1]
+        spare = planner._FREQUENT[-1]
+        short = planner._REGISTERS[spare]
+        args = ",".join(fixed)
+        text = (f"F[2]=function(m,{args})\nlocal v61,u100=0,1\n"
+                "u100=N.bxor(v61,u100)\nreturn u100\nend\n")
+        first = planner._shorten(text)
+        self.assertIn(f"local vZ,{short}=0,1\n{short}=A(vZ,{short})\nreturn {short}", first)
+        # The same module can have a function with every letter taken.
+        full = text.replace(f"m,{args}", f"m,{args},{spare}")
+        self.assertIn("local vZ,u100=0,1\nu100=A(vZ,u100)", planner._shorten(full))
+        self.assertEqual(planner._shorten(text), first)
+
+    def test_local_names_are_chosen_for_the_whole_function(self):
+        code = ("F[4]=function(m,v100)\nlocal q9,v0\nv0=m[v100/4]\n"
+                "q9=v100+v0\nreturn q9,v100,v0\nend\n")
+        short = planner._shorten(code)
+        arg = short.split("m,", 1)[1].split(")", 1)[0]
+        work, value = short.split("local ")[1].splitlines()[0].split(",")
+        self.assertEqual(len({arg, work, value}), 3)
+        self.assertEqual(len(arg + work + value), 3)
+        self.assertIn(f"{value}=m[{arg}/4]\n{work}={arg}+{value}\nreturn {work},{arg},{value}", short)
 
     def test_compact_keeps_each_helper_binding_on_its_own_line(self):
         body = "F[1]=function()\na=b[1]\nc=f(a)\nreturn c\nend\n"
@@ -77,10 +100,9 @@ class Bindings(unittest.TestCase):
         code = get(0) + get(0) + access(0x28, 0) + get(1) + b"\xa7\x73" + access(0x3A, 0) + const(I64, 5)
         roots = [module.add(ROOT, I64, [], code + b"\xa7\xad") for _ in range(300)]
         binary = bench.finish(module)
-        with patch.object(planner, "MAX_SOURCE", 48000):
-            pages = planner.render(binary)
-            bench.compare(binary, [(0, bytes([k, 0, 0, 0]) + (DATA + k).to_bytes(4, "little") + bytes([k]) * 24)
-                                   for k in roots[:200]] + [(0, bytes(32))], page=48000)
+        inputs = [(0, bytes([k, 0, 0, 0]) + (DATA + k).to_bytes(4, "little") + bytes([k]) * 24)
+                  for k in roots[:200]]
+        _, pages = bench.compare_pages(binary, inputs + [(0, bytes(32))], page=48000)
         self.assertGreater(len(pages), 3)
         self.assertTrue(any(data[:70].decode() in body for body in pages.values()))
         text = "".join(body for body in pages.values() if f"F[{roots[0]}]=" in body)

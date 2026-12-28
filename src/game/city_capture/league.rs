@@ -51,6 +51,32 @@ impl Game {
             && self.league_team_seat(pid)
     }
 
+    /// Check prohibited goods again at execution in CPL practice, including
+    /// gifts, peace terms and earlier quotes. Only planners need the extra
+    /// cash-only precaution. A pending deal can always be declined.
+    pub(in crate::game) fn check_league_terms(
+        &self,
+        pid: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Result<(), String> {
+        let cash_only = self.league_trade_limits(pid);
+        let practice = self.base_ruleset == BaseRuleset::CplPractice
+            && pid < self.players.len()
+            && self.league_team_seat(pid);
+        if (practice || cash_only)
+            && [offer, request].iter().any(|side| {
+                (cash_only && side.gold_per_turn > 0.0)
+                    || !side.cities.is_empty()
+                    || !side.captured_spies.is_empty()
+                    || (self.turn < 20 && side.great_works.contains_key("relic"))
+            })
+        {
+            return Err("trade outside league team terms".into());
+        }
+        Ok(())
+    }
+
     /// Count the actual Keep decision. Loyalty, peaceful absorption, and
     /// taking a former city-state from another empire on a later turn do
     /// not spend the allowance. Losing the city never resets it.

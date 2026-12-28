@@ -591,8 +591,12 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 29] = [
+const LASTING_EFFECTS: [(&str, &str); 32] = [
     ("trade_capacity", "great_person_trade_capacity"),
+    (
+        "research_lab_production_pct",
+        "great_person:research_lab_production_pct",
+    ),
     (
         "city_state_route_faith",
         "great_person:city_state_route_faith",
@@ -604,6 +608,8 @@ const LASTING_EFFECTS: [(&str, &str); 29] = [
         "great_person:industrial_zone_tourism",
     ),
     ("oil_per_turn", "great_person:oil_per_turn"),
+    ("aluminum_per_turn", "great_person:aluminum_per_turn"),
+    ("uranium_per_turn", "great_person:uranium_per_turn"),
     (
         "strategic_destination_trade_gold",
         "great_person:strategic_destination_trade_gold",
@@ -1381,6 +1387,19 @@ impl Game {
                         continue;
                     }
                     if let Some(dinfo) = dinfo_opt {
+                        if has_governors
+                            && self.base_ruleset.uses_bbg()
+                            && dinfo.family == holy_site_name
+                        {
+                            let extra = self.governor_effect(
+                                pid,
+                                c.id,
+                                crate::name!("holy_site_prophet_points"),
+                            );
+                            if extra != 0.0 {
+                                add_city(gp_kind_slot("prophet"), "prophet", extra);
+                            }
+                        }
                         if dinfo.gpp_len > 0 {
                             let start = dinfo.gpp_start as usize;
                             for &(slot, kind, points) in
@@ -2026,6 +2045,17 @@ impl Game {
             return Ok(());
         }
         self.retire_great_person(id.clone(), kind);
+        // MOD_LIME_TOMB_SCIENCE_BUFF is permanent and runs once on
+        // *current* cities, whether or not the tomb is already built.
+        if kind == "admiral" && self.expanded_leader_is(pid, "LEADER_LIME_PHOE_AHIRAM") {
+            for city in self.player_city_ids(pid) {
+                self.cities
+                    .get_mut(&city)
+                    .unwrap()
+                    .keepsakes
+                    .royal_tomb_science += 1;
+            }
+        }
         self.note(pid, "People", format!("recruited {}", spec.name), None);
         self.players[pid].great_people.push(id.clone());
         *self.players[pid]
@@ -2547,10 +2577,10 @@ impl Game {
             .iter()
             .find(|(_, candidate)| {
                 candidate.replaces == Some(family)
-                    && candidate
-                        .unique_to
-                        .as_deref()
-                        .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                    && candidate.unique_to.as_deref().is_some_and(|owner| {
+                        self.owns_civ_unique(pid, owner)
+                            && self.may_replace_building(pid, owner, family)
+                    })
             })
             .map_or(family, |(name, _)| *name)
     }

@@ -10,21 +10,326 @@
   },
   "ibrahim": {
     "effects": {
+      "host_alliance_points": 0.5,
       "military_unit_production_pct": 25
+    },
+    "promotions": {
+      "capou_agha": {
+        "effects": {
+          "city_unit_defense": 3,
+          "host_grievance_fade": null,
+          "nearby_unit_movement": 1
+        }
+      },
+      "grand_vizier": {
+        "effects": {
+          "city_amenities": 5,
+          "city_center_housing": 5,
+          "host_loyalty_pressure_ignored": null
+        },
+        "requires": [
+          "capou_agha",
+          "khass_oda_bashi"
+        ]
+      },
+      "head_falconer": {
+        "effects": {
+          "city_unit_defense": null,
+          "science_per_pop": 1
+        }
+      },
+      "khass_oda_bashi": {
+        "effects": {
+          "culture_per_pop": 1,
+          "host_alliance_points": null
+        }
+      }
+    }
+  },
+  "liang": {
+    "establish_turns": 4,
+    "promotions": {
+      "agriculture": {
+        "effects": {
+          "improved_resource_food": 1
+        },
+        "tier": 1
+      },
+      "aquaculture": null,
+      "parks_and_recreation": {
+        "requires": [
+          "reinforced_materials"
+        ],
+        "tier": 2
+      },
+      "reinforced_materials": {
+        "effects": {
+          "floodplain_volcanic_production": 1
+        },
+        "requires": null,
+        "tier": 1
+      },
+      "water_works": {
+        "effects": {
+          "canal_dam_amenity": null,
+          "district_amenity": 1,
+          "district_housing": 1,
+          "neighborhood_aqueduct_housing": null
+        },
+        "requires": [
+          "parks_and_recreation",
+          "zoning_commissioner"
+        ],
+        "tier": 3
+      },
+      "zoning_commissioner": {
+        "effects": {
+          "district_production_pct": null,
+          "improved_resource_production": 1
+        },
+        "requires": [
+          "agriculture"
+        ],
+        "tier": 2
+      }
     }
   },
   "magnus": {
     "effects": {
       "harvest_pct": 40
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "black_marketeer": {
+        "effects": {
+          "factory_production": 4,
+          "power_per_resource_bonus": 4,
+          "power_plant_production": 7,
+          "strategic_resource_discount_pct": null,
+          "workshop_production": 2
+        },
+        "requires": [
+          "industrialist"
+        ]
+      },
+      "industrialist": {
+        "effects": {
+          "industrial_zone_building_production_pct": 25,
+          "power_per_resource_bonus": null,
+          "power_plant_production": null,
+          "settler_no_population": 1
+        },
+        "requires": null,
+        "tier": 1
+      },
+      "provision": {
+        "effects": {
+          "growth_pct": 20,
+          "incoming_trade_food": 1,
+          "incoming_trade_production": 1,
+          "settler_no_population": null
+        }
+      },
+      "surplus_logistics": {
+        "effects": {
+          "all_district_production_pct": 20,
+          "building_production_pct": 20,
+          "growth_pct": null,
+          "incoming_trade_food": null,
+          "unit_production_pct": 20
+        },
+        "requires": [
+          "provision"
+        ],
+        "tier": 2
+      },
+      "vertical_integration": {
+        "requires": [
+          "black_marketeer",
+          "surplus_logistics"
+        ]
+      }
+    }
+  },
+  "moksha": {
+    "effects": {
+      "culture_pct": 15
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "citadel_of_god": {
+        "effects": {
+          "building_completion_faith_pct": null,
+          "holy_site_prophet_points": 2,
+          "ignore_foreign_religious_pressure": null,
+          "nearby_holy_site_faith": 2
+        },
+        "requires": null,
+        "tier": 1
+      },
+      "connoisseur": {
+        "effects": {
+          "culture_per_pop": 1,
+          "ignore_foreign_religious_pressure": 1
+        },
+        "tier": 1
+      },
+      "curator": {
+        "effects": {
+          "great_work_tourism_pct": 100
+        },
+        "requires": [
+          "divine_architect",
+          "patron_saint"
+        ],
+        "tier": 3
+      },
+      "divine_architect": {
+        "effects": {
+          "district_purchase_discount_pct": 10,
+          "incoming_trade_culture": 2,
+          "incoming_trade_food": 1
+        },
+        "requires": [
+          "connoisseur"
+        ],
+        "tier": 2
+      },
+      "grand_inquisitor": null,
+      "laying_on_of_hands": null,
+      "patron_saint": {
+        "effects": {
+          "apostle_extra_promotion": null,
+          "culture_from_faith_pct": 20,
+          "science_from_faith_pct": 20
+        },
+        "tier": 2
+      }
+    }
+  },
+  "pingala": {
+    "effects": {
+      "culture_pct": null
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "campus_buildings": {
+        "effects": {
+          "library_science": 3,
+          "research_lab_science": 7,
+          "university_science": 5
+        },
+        "requires": [
+          "grants"
+        ],
+        "tier": 2
+      },
+      "connoisseur": null,
+      "curator": null,
+      "domestic_trade": {
+        "effects": {
+          "incoming_trade_food": 1,
+          "incoming_trade_science": 3
+        },
+        "requires": [
+          "researcher"
+        ],
+        "tier": 2
+      },
+      "grants": {
+        "requires": null,
+        "tier": 1
+      },
+      "space_initiative": {
+        "requires": [
+          "campus_buildings",
+          "domestic_trade"
+        ]
+      }
     }
   },
   "reyna": {
     "effects": {
       "incoming_foreign_trade_gold": 4
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "contractor": {
+        "effects": {
+          "building_purchase_discount_pct": 50,
+          "support_purchase_discount_pct": 50
+        }
+      },
+      "foreign_exchange": {
+        "effects": {
+          "economics_foreign_exchange": 1,
+          "foreign_exchange": 1
+        },
+        "requires": [
+          "tax_collector"
+        ],
+        "tier": 3
+      },
+      "forestry_management": {
+        "effects": {
+          "forestry_gold": 2,
+          "unimproved_feature_gold": null
+        }
+      },
+      "harbormaster": {
+        "effects": {
+          "market_lighthouse_capacity": 1
+        }
+      },
+      "renewable_subsidizer": null,
+      "tax_collector": {
+        "effects": {
+          "trade_route_capacity": 1
+        },
+        "requires": [
+          "forestry_management",
+          "harbormaster"
+        ]
+      }
     }
   },
   "victor": {
+    "effects": {
+      "loyalty": 14
+    },
     "promotions": {
+      "air_defense_initiative": {
+        "requires": [
+          "arms_race_proponent",
+          "embrasure"
+        ]
+      },
+      "arms_race_proponent": {
+        "effects": {
+          "military_free_promotion": 1,
+          "strategic_resource_discount_pct": 100
+        },
+        "requires": [
+          "defense_logistics"
+        ],
+        "tier": 2
+      },
+      "defense_logistics": {
+        "effects": {
+          "city_siege_immunity": null,
+          "strategic_resource_accumulation": null,
+          "unit_production_pct": 25
+        }
+      },
+      "embrasure": {
+        "effects": {
+          "city_siege_immunity": 1,
+          "military_free_promotion": null
+        },
+        "requires": [
+          "garrison_commander"
+        ]
+      },
       "garrison_commander": {
         "effects": {
           "city_unit_defense": 3

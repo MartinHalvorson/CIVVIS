@@ -21,7 +21,7 @@ class Suzerainty:
             return invalid()
         turn = int(parts[1])
         name = r"CIVILIZATION_\w+"
-        state = rf"(?:{name}|gone|none|unknown)"
+        state = rf"(?:{name}(?::[0-7])?|gone|none|unknown)"
         if parts[0] == "CPLSHIFT":
             if (len(parts) != 5 or not re.fullmatch(name, parts[2])
                     or not all(re.fullmatch(state, value) for value in parts[3:])):
@@ -56,6 +56,7 @@ class Transfers:
     def __init__(self):
         self.watch = {}
         self.events = []
+        self.intact = []
         self.invalid = False
 
     def read(self, parts, review):
@@ -67,22 +68,46 @@ class Transfers:
                 return
             self.watch[int(parts[1])] = int(parts[3])
             return
+        intact = None
+        if len(parts) == 6 and parts[2] == "removed" and re.fullmatch("[0-7]", parts[3]):
+            entries = parts[5].split(",")
+            if len(entries) == 12 and all(re.fullmatch(r"CIVILIZATION_\w+=\d+", item) for item in entries):
+                intact = dict(entry.split("=") for entry in entries)
+                parts = parts[:5]
         if (len(parts) != 5 or parts[2] not in ("transfer", "removed", "liberated")
                 or not all(x.isdigit() for x in (parts[1], parts[3], parts[4]))):
             self.invalid = True
             review.incomplete.add("city transfer event")
             return
         turn, action, owner, city = parts[1:]
+        if intact is not None:
+            self.intact.append((int(turn), intact))
         self.events.append((int(turn), action, owner, city))
         review.counts["city_events"] += 1
         if action == "liberated":
             review.flags.append(f"turn {turn} confirm prior ownership and survival for liberation {owner}/{city}")
 
     def quiet(self, last, holds):
-        """All three callbacks active and no changes or contradictory ownership."""
-        if self.invalid or self.events or not isinstance(last, int) or last < 2 or last > 251:
+        """No city-state transfers, even between successive turn readings."""
+        if self.invalid or not isinstance(last, int) or last < 2 or last > 251:
             return False
-        if set(holds) != set(self.watch) or self.watch != dict.fromkeys(range(2, last + 1), 0):
+        if set(holds) != set(self.watch) or set(self.watch) != set(range(2, last + 1)):
+            return False
+        # Each event must be a major losing a city, with all twelve
+        # city-state plots checked in the callback and on both sides.
+        # Pre-witness archives with any removal still need the CSV.
+        if len(self.events) != len(self.intact):
+            return False
+        index = 0
+        for turn in range(2, last + 1):
+            if self.watch[turn] != index:
+                return False
+            while index < len(self.intact) and self.intact[index][0] == turn:
+                snapshot = self.intact[index][1]
+                if snapshot != holds[turn] or snapshot != holds.get(turn + 1):
+                    return False
+                index += 1
+        if index != len(self.events):
             return False
         owners = {}
         for turn in sorted(holds):
@@ -127,6 +152,7 @@ def governors(review, capitals):
         if not name or not owner or city in ("NO CITY", ""):
             review.incomplete.add("Governors.csv")
             continue
+        owner = review.court.owner(review, current, turn, event, name, owner, city)
         key = (owner, name)
         if event == "Governor Unassigned":
             if current.get(key) == city:
@@ -153,7 +179,35 @@ def governors(review, capitals):
                                 f"for {owner} on turn {left}")
 
 
-def routes(review):
+def independent_trader(review, minor, opened, ended):
+    """Prove the origin remained an independent minor throughout this route.
+
+    The host snapshots ownership before actions. Require the next snapshot
+    as well and the transfer observer throughout, including same-turn changes.
+    A city name alone would also match a conquered city-state.
+    """
+    transfers = review.transfers
+    if not minor or transfers.invalid or review.suzerainty.invalid:
+        return False
+    if ended not in (opened, opened + 1) or any(
+            opened <= turn <= ended for turn, *_ in transfers.events):
+        return False
+    first = transfers.watch.get(opened)
+    seat = review.holds.get(opened, {}).get(minor, "")
+    if first is None or not seat.isdigit() or not 8 <= int(seat) < 64:
+        return False
+    for turn in range(opened, ended + 2):
+        owners = review.holds.get(turn, {})
+        changes = review.suzerainty.changes.get((turn, minor), ())
+        if (transfers.watch.get(turn) != first or owners.get(minor) != seat
+                or any(state in ("unknown", "gone") for pair in changes for state in pair)
+                or list(owners.values()).count(seat) != 1
+                or review.suzerainty.turns.get(turn, {}).get(minor) in (None, "unknown", "gone")):
+            return False
+    return True
+
+
+def routes(review, capitals=None):
     """The route log identifies the two endpoints and the stated reason for ending."""
     starts = defaultdict(deque)
     previous = -1
@@ -175,6 +229,13 @@ def routes(review):
         if event in ("Route Ended (Plundered)", "Route Ended (City Destroyed)", "Route Ended (Expired)"):
             continue
         if event in ("Route Ended (War Declared)", "Route Ended (Canceled)") and turn > opened + 1:
+            continue
+        # A city-state's trader can be sent home when a player attacks it.
+        # The restriction on sending a trader then resetting it applies to
+        # the sender. Keep every player-origin and uncertain case for review.
+        if (event == "Route Ended (War Declared)" and capitals
+                and independent_trader(review, capitals.get(origin), opened, turn)):
+            review.counts["independent_trader_wars"] += 1
             continue
         review.flags.append(f"turn {turn} check trader reset for {origin} to {destination} "
                             f"started on turn {opened} ({event})")
