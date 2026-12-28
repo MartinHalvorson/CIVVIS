@@ -59,3 +59,32 @@ change requires review.
 This tool covers an uncast private regular season draft. A transcript alone
 cannot establish timing, human agreement, the map actually loaded by the
 host, or compliance with in-game rules.
+
+## Replaying a transcript in the simulator
+
+The Python lobby and the Rust validator in
+[`civvis_rules::premier`](../crates/civvis-rules/src/premier.rs) read
+[one catalog](../crates/civvis-rules/src/premier/roster.json). It contains
+the nine map IDs, the side at each seat, the 24 actions, and the
+89 leader IDs with their 57 civilizations and 18 coastal designations.
+The private host checks each assignment against the resolved database.
+For example, moving a leader to a different civilization fails the check
+even if the number of coastal leaders stays the same.
+
+Deserialize the JSON into `premier::Draft` and call `validate` before
+setting up the board. For a series, compute `premier::rotation` on
+completed rounds and pass the resulting bans to `validate`. Without
+history the validator accepts a valid announcement and cannot verify how
+it was calculated. A legal transcript can still have a leader whose
+abilities are missing in the simulator. Keep that draft for Firaxis play.
+
+Run both sides of the replay check after a roster, format or rule change.
+
+```sh
+python3 -m unittest tools/test_cpl_transcripts.py tools/test_civ6_cpl_draft.py
+cargo test --locked -p civvis-rules premier::
+```
+
+The tests use the same two rounds. Python regenerates all five transcripts
+and the next exclusions. Rust verifies every draft, computes the next
+exclusions and rejects mutations to the bans, picks and seats.

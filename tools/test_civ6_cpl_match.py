@@ -228,11 +228,12 @@ class MatchChecks(unittest.TestCase):
         db.executemany("INSERT INTO EmergencyAlliances VALUES (?, 'EMERGENCY_TRIGGER_WORLD_CONGRESS', 'MEMBERS')",
                        [("EMERGENCY_" + key,) for key in match.cpl_conduct.COMPETITIONS | match.cpl_conduct.MISSIONS])
         db.executescript(match.cpl_conduct.block_missions(match.rival_fair.NEVER))
-        for name in match.cpl_draft.LEADERS:
-            db.execute("INSERT INTO Civilizations VALUES (?,'CIVILIZATION_LEVEL_FULL_CIV')", (name,))
-            db.execute("INSERT INTO CivilizationLeaders VALUES (?,?)", (name, name))
-            if name in match.cpl_draft.COASTAL:
-                db.execute("INSERT INTO StartBiasTerrains VALUES (?,'TERRAIN_COAST',1)", (name,))
+        for civ in set(match.cpl_draft.CIVILIZATIONS.values()):
+            db.execute("INSERT INTO Civilizations VALUES (?,'CIVILIZATION_LEVEL_FULL_CIV')", (civ,))
+        for name, civ in match.cpl_draft.CIVILIZATIONS.items():
+            db.execute("INSERT INTO CivilizationLeaders VALUES (?,?)", (name, civ))
+        for civ in {match.cpl_draft.CIVILIZATIONS[name] for name in match.cpl_draft.COASTAL}:
+            db.execute("INSERT INTO StartBiasTerrains VALUES (?,'TERRAIN_COAST',1)", (civ,))
         wonders = [f"FEATURE_{i}" for i in range(51)] + PRESET["Game"]["EXCLUDE_NATURAL_WONDERS"]
         db.executemany("INSERT INTO Features VALUES (?,1)", [(name,) for name in wonders])
         db.executemany("INSERT INTO Resources VALUES (?)", [(f"RESOURCE_P0K_{i}",) for i in range(6)])
@@ -245,8 +246,9 @@ class MatchChecks(unittest.TestCase):
                     "DELETE FROM EmergencyAlliances WHERE EmergencyType='EMERGENCY_SEND_AID'",
                     "UPDATE EmergencyAlliances SET MemberRequirementSet='OPEN' WHERE EmergencyType='EMERGENCY_MILITARY'",
                     "UPDATE EmergencyAlliances SET MemberRequirementSet='CIVVIS_NOBODY' WHERE EmergencyType='EMERGENCY_WORLDS_FAIR'",
+                    "UPDATE CivilizationLeaders SET CivilizationType='CIVILIZATION_ROME' WHERE LeaderType='LEADER_THEODORA'",
                     "DELETE FROM CivilizationLeaders WHERE LeaderType='LEADER_THEODORA'",
-                    "DELETE FROM StartBiasTerrains WHERE CivilizationType='LEADER_DIDO'",
+                    "DELETE FROM StartBiasTerrains WHERE CivilizationType='CIVILIZATION_PHOENICIA'",
                     "UPDATE Modifiers SET SubjectRequirementSetId = NULL",
                     "DELETE FROM RequirementSetRequirements WHERE RequirementId = 1",
                     "UPDATE RequirementSets SET RequirementSetType = 'REQUIREMENTSET_TEST_ANY'",
