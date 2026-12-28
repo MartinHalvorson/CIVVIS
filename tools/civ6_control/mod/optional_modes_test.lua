@@ -102,7 +102,7 @@ local function makeCity(spec)
         GetID = function(self) return self.id end,
         GetX = function(self) return self.x end,
         GetY = function(self) return self.y end,
-        GetDamage = function(self) return self.damage end,
+        -- Damage belongs to the City Center district. The city has no GetDamage.
         GetBuildQueue = function() return queue end,
     }
 end
@@ -494,7 +494,7 @@ check("ancient trap chosen", world.ops[1].params.imp, 14)
 -- The project puts off what the city is at, so it is for a city that is soon done
 -- with it. What was put off is kept: the planner's order waits behind the project
 -- (`heldProject`), or the two would swap places every turn.
-local function besieged(spec)
+local function besieged(spec, single)
     reset()
     K.heroes.next = {}
     spec.id, spec.x, spec.y, spec.canProduce = 1, 5, 5, { [901] = true }
@@ -505,9 +505,13 @@ local function besieged(spec)
         makeUnit({ id = 50, kind = "UNIT_MODE_ZOMBIE", owner = 63, x = 6, y = 5, combat = 30 }),
         makeUnit({ id = 51, kind = "UNIT_MODE_ZOMBIE", owner = 63, x = 6, y = 6, combat = 30 }),
     }
+    if single then world.units[63][2] = nil end
     K.defendZombies(me, PID, 83)
     return #world.cityOps
 end
+check("one zombie leaves a healthy city's build alone", besieged({ now = 77 }, true), 0)
+check("one point of garrison damage calls for conversion", besieged({ now = 77, damage = 1 }, true), 1)
+check("a damaged city still needs walls", besieged({ now = 77, damage = 1, walls = 0 }, true), 0)
 check("a build is put off for a short project", besieged({ now = 77, projectTurns = 5 }), 1)
 check("and remembered", K.heroes.next[1], 77)
 check("an idle city has nothing to come back to", besieged({ projectTurns = 5 }) .. tostring(K.heroes.next[1]), "1nil")

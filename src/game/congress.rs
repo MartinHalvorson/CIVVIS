@@ -813,8 +813,9 @@ impl Game {
     /// 1. **Claim** (the Diplomatic Victory resolution only): the fewest
     ///    votes that put option A on us at the top, when the Favor pays
     ///    (their price less what the ballot already paid) and option B is not
-    ///    passing on a rival (a claim would lift that rival's -2). A won claim
-    ///    is +3: the +2 to its target and the +1 of a matching vote.
+    ///    passing on a rival (a claim would lift that rival's -2), unless the
+    ///    claim outruns that denial ([`Game::claim_outruns_the_denial`]). A won
+    ///    claim is +3: the +2 to its target and the +1 of a matching vote.
     ///    **Deny** when no claim was made and option A carries (or ties) with
     ///    a rival of 8 points or more on top: option B on it with the fewest
     ///    votes that carry, for up to 40 Favor, or the bank from 12 points.
@@ -933,8 +934,11 @@ impl Game {
         // 1. The claim.
         if buys && resolution.id == "world_leader" {
             let claim = Self::congress_choice_key("A", &us);
-            let denial =
-                keep.0.as_deref() == Some("B") && keep.1.as_ref().is_some_and(|t| *t != us);
+            let denial = keep.0.as_deref() == Some("B")
+                && keep
+                    .1
+                    .as_ref()
+                    .is_some_and(|t| *t != us && !self.claim_outruns_the_denial(pid, t));
             if resolution.choices.contains(&claim) && !denial {
                 let bank = self.players[pid].diplomatic_favor + self.congress_vote_cost(votes);
                 let fewest = (1..=HOST_CLAIM_VOTE_LIMIT)
@@ -1065,6 +1069,25 @@ impl Game {
             Some(won.to_string()),
             Self::host_target_tally(others, won, option, target, n).0,
         )
+    }
+
+    /// Whether `pid`'s claim is worth more than the -2 option B is about to
+    /// give `rival`: the claim's two points spare us a whole session on the way
+    /// to a Diplomatic victory, and the rival cannot be there by the session we
+    /// finish in. A session with this resolution pays 5 at most, 3 of them for
+    /// matching votes; the rival gets the 3, as the other 2 are our next claim.
+    ///
+    /// Live, `civvis-t12-20261228T022501Z` t131: 10 points and 663 Favor, all
+    /// five rivals on B, against a rival on 12. The seat joined them, stood on
+    /// 18 at t152 and won at t172; 17 votes (544 Favor) would have won at t152.
+    fn claim_outruns_the_denial(&self, pid: usize, rival: &str) -> bool {
+        let Some(rival) = rival.parse().ok().and_then(|r: usize| self.players.get(r)) else {
+            return false;
+        };
+        let ours = self.players[pid].dvp;
+        let sessions_left = |points: i64| ((DIPLOMATIC_VICTORY_POINTS - points).max(0) + 4) / 5;
+        let left = sessions_left(ours + 5);
+        left < sessions_left(ours + 3) && rival.dvp + 3 + 3 * left < DIPLOMATIC_VICTORY_POINTS
     }
 
     /// The rival first among option A's voters and the fewest of our votes

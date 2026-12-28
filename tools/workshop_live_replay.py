@@ -16,6 +16,7 @@ import tempfile
 import civ6_embedded_orders as worker
 import workshop_dispatch as dispatch
 import workshop_outcomes as outcomes
+import workshop_sight as sight
 from civ6_control import rivals, solo
 
 # These lineups store each rival's victory lane on its player, separately
@@ -63,8 +64,15 @@ end
 '''
 
 
-def instrument(home: Path, staged: Path, content: Path) -> None:
+SHARED = 'workers[id].table = table.concat(names, ",");'
+OWN = "workers[id].table = names[i];"
+
+
+def instrument(home: Path, staged: Path, content: Path, *, check_sight: bool = False,
+               independent: bool = False) -> None:
     """Refuse links, non-lab profiles and changes to either copy before inserting the trace."""
+    if independent and not check_sight:
+        raise ValueError("independent rivals require the sight check")
     edits = []
     for name, anchor, insertion in (
         ("CivvisSoloMark.lua", ANCHOR, TRACE + ANCHOR),
@@ -82,6 +90,16 @@ def instrument(home: Path, staged: Path, content: Path) -> None:
             if text.count(EMIT) != 1:
                 raise ValueError(f"cannot identify the error hook in {name}")
             text = text.replace(EMIT, EMIT + ERROR_TRACE)
+            if check_sight:
+                if text.count(sight.ANCHOR) != 1:
+                    raise ValueError("cannot identify the sight hook")
+                text = text.replace(sight.ANCHOR, sight.ANCHOR + sight.TRACE)
+            if independent:
+                # The dealer still makes and saves the same draw. The planner
+                # hears only its own name, Prophet restriction and :me marker.
+                if text.count(SHARED) != 1:
+                    raise ValueError("cannot identify the planner lineup")
+                text = text.replace(SHARED, OWN)
         edits.append((target, text.replace(anchor, insertion)))
     for target, text in edits:
         target.write_text(text, encoding="utf-8")
@@ -193,12 +211,17 @@ def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
             for seat, name in expected_agents(draw, report).items()}
 
 
-def told_table(request: bytes, agents: dict[int, str], seat: int) -> str:
+def told_table(request: bytes, agents: dict[int, str], seat: int, *, independent=False) -> str:
     """What this seat's engine heard of the others. The game alone knows whose civilization
     can recruit no Great Prophet. The names have to be those of the saved draw."""
     from civ6_solo import told
     table = json.loads(request.partition(b"\n")[0]).get("table") or ""
-    if table.replace(":no-prophet", "") != told(agents, seat):
+    lineup = {seat: agents[seat]} if independent else agents
+    expected = told(lineup, seat).split(",")
+    barred = told(lineup, seat, lineup).split(",")
+    heard = table.split(",") if isinstance(table, str) else []
+    if len(heard) != len(expected) or any(
+            token not in (name, restricted) for token, name, restricted in zip(heard, expected, barred)):
         raise ValueError(f"seat {seat} heard of another table: {table}")
     return table
 
@@ -209,6 +232,10 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     streams = capture(log, report["seats"])
     handoff = dispatch.verify(log, streams)
     verdicts = outcomes.inspect(streams)
+    observations = sight.verify(log, streams) if "no_bonuses" in report else None
+    independent = (report.get("tested") or {}).get("independent_seats", False)
+    if independent and observations is None:
+        raise ValueError("independent rivals require the sight check")
     frames = replans = 0
     counts = Counter()
     with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
@@ -219,7 +246,7 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
             with events.open("wb") as out:
                 for request, _ in lua.pending:
                     out.write(request.partition(b"\n")[2])
-            table = told_table(lua.pending[0][0], agents, seat)
+            table = told_table(lua.pending[0][0], agents, seat, independent=independent)
             result = worker.verify_worker(lua, native, events, [plan], 0, "tsv", table)[plan]
             if lua.pending:
                 raise ValueError(f"unreplayed game decisions for seat {seat}")
@@ -231,6 +258,7 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     if handoff["frames"] != frames or handoff["rows"] + handoff["government_held"] != sum(counts.values()):
         raise ValueError("dispatcher totals disagree with replay")
     return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())), dispatch=handoff,
-                outcomes=verdicts,
+                independent_seats=independent, outcomes=verdicts,
+                **({"sight": observations} if observations is not None else {}),
                 frames=frames, replans=replans, rows=sum(counts.values()),
                 by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())
