@@ -576,9 +576,10 @@ fn a_flood_barrier_that_is_begun_outlives_the_lowland() {
 
 /// A district begun on ground that is flooded was on none of 1,132 logged menus, and on
 /// 173,627 of 175,128 where the ground was dry. No city had two unfinished Neighborhoods,
-/// Dams or Canals in 10,369 readings.
+/// Dams or Canals in 10,369 readings. A city at work on one when the flood came went on
+/// with it in 87 of 91 cases, and 57 were finished there.
 #[test]
-fn a_district_begun_on_flooded_ground_waits_for_the_barrier() {
+fn a_district_on_flooded_ground_is_finished_but_not_taken_up_again() {
     for name in ["campus", "neighborhood"] {
         let kind = crate::name::Name::new(name);
         let (mut game, city, _) = capital();
@@ -614,10 +615,17 @@ fn a_district_begun_on_flooded_ground_waits_for_the_barrier() {
         game.cities.get_mut(&city).unwrap().production = 7.0;
         game.map.tiles.get_mut(&sites[0]).unwrap().flooded = true;
         game.board_written();
-        assert_eq!(offered(&game), [], "{name}");
+        assert!(offered(&game).is_empty(), "{name}");
         game.stop_work_on_pillaged_ground(city);
-        assert!(game.cities[&city].queue.is_empty(), "{name}");
-        // The barrier drains the ground, and the work paid is still there.
+        assert_eq!(game.cities[&city].queue, [item(sites[0])], "{name}");
+        let mut finished = game.clone();
+        assert!(finished.complete_item(0, city, &item(sites[0])));
+        let ground = &finished.map.tiles[&sites[0]];
+        assert!(ground.flooded && ground.district.is_some(), "{name}");
+        // Set aside, it waits for a Flood Barrier.
+        assert!(game.pause_city_production(city));
+        assert!(offered(&game).is_empty(), "{name}");
+        // That drains the ground, and the work paid is still there.
         game.map.tiles.get_mut(&sites[0]).unwrap().flooded = false;
         game.board_written();
         assert_eq!(offered(&game), [sites[0]], "{name}");

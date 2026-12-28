@@ -465,8 +465,7 @@ impl Game {
 
     /// Whether a pillage leaves `item` what it needs in `city`: the district it is
     /// built, run or placed beside, and the buildings it stands on. A one-off project
-    /// another city has finished has nothing left to do either, and a district waits as
-    /// long as its ground is flooded.
+    /// another city has finished has nothing left to do either.
     fn order_survives_the_pillage(&self, city: &City, item: &Item) -> bool {
         let stands = |needed: &Name| self.city_has_whole_building(city, *needed);
         let has = |all: &[Name], any: &[Name]| {
@@ -501,7 +500,6 @@ impl Game {
                 self.project_has_active_district(city, spec)
                     && (spec.repeatable || !done.contains(project.as_str()))
             }
-            Item::District { pos, .. } => !self.map.tiles[pos].flooded,
             _ => true,
         }
     }
