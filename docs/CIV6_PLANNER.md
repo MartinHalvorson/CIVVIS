@@ -507,6 +507,13 @@ player remains on the board. It will still remember a razed town until
 it sees the site again. Each seat keeps its own memory. A reload starts
 with empty memory.
 
+This option also withholds each rival’s exact city count and total
+population. Both can change before the seat has seen even one of that
+rival’s cities. The Empire score in World Rankings combines cities,
+districts, population and other contributions. The planner still sees
+the score and the population of each remembered city. It keeps the
+full totals for its own empire.
+
 For the private lab add `--last-seen` to the command above. With a
 package that has this switch the lab turns it on in the lobby, checks
 the saved setting in game and audits the planner inputs without adding
@@ -521,7 +528,7 @@ Either experiment can run alone. Release coverage rejects both.
 Counts are observations. The same tile can appear on several frames.
 Zero foreign units means the recording did not exercise that check.
 These checks cover plot details, individual city records and unit sightings.
-Public rankings, empire totals and other channels need a separate review.
+Other standings and channels still need a separate review.
 A computer drives the lab's human seat. Use separate, agreed exhibition
 games to evaluate a challenge against people.
 
