@@ -1703,9 +1703,7 @@ mod culture_tourism_tests {
         );
         g.players[0].techs.insert(crate::name!("metal_casting"));
         g.players[0].techs.remove(&crate::name!("machinery"));
-        g.players[0]
-            .counters
-            .insert("strongest_ranged_built".to_string(), 40);
+        g.spawn_unit("crossbowman", 0, (6, 10));
         g.cities.get_mut(&home).unwrap().pop = 60;
         std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
             home,
