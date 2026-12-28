@@ -14812,6 +14812,11 @@ impl Game {
             let power = UnitPowerTable::get(&self.rules);
             // `unit_unembarked_strength` is the attack-side value.
             s -= self.government_attack_strength(u);
+            // BBG 7.5.1 dlc_vikings.sql puts ATTACKING_REQUIREMENT_SET
+            // on SPEAR_OF_FIONN_ADJUST_COMBAT_STRENGTH.
+            if self.base_ruleset.uses_bbg() {
+                s -= self.fionn_strength(u);
+            }
             s += self.belief_defense_strength(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
