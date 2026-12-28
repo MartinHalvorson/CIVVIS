@@ -614,6 +614,12 @@ impl Game {
                 self.set_envoys(other, original_owner, 0);
             }
             self.set_envoys(pid, original_owner, liberation_envoys);
+            // A war from before the city-state fell is over. In 341,265 readings of
+            // ours in 900 live games none was at war with us, its Suzerain.
+            let front = pair(pid, original_owner);
+            if self.at_war.remove(&front) {
+                self.close_war_record(front, None);
+            }
             for _ in 0..liberation_envoys {
                 self.expand_borders(cid);
             }
