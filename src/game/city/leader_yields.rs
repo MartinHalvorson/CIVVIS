@@ -41,8 +41,8 @@ pub(in crate::game) enum LeaderYields {
     /// Victoria, Age of Steam: +10% Production in a city for each of its
     /// Workshop, Factory and Power Plant.
     AgeOfSteam,
-    /// Exalted Goddess of the Three Worlds: 2 Faith from a City Center beside
-    /// the Coast.
+    /// Exalted Goddess of the Three Worlds: 2 Faith from a coastal City Center.
+    /// In BBG, Sailing unlocks this and a separate payment on coastal districts.
     Gitarja,
     /// Ludwig, Swan King: Culture from a Wonder for each district beside
     /// it. [`Game::swan_king_tourism`] is the rest of the trait.
@@ -134,11 +134,7 @@ impl Game {
                 ys.faith += self.hippodrome_farm_faith(city);
             }
             LeaderYields::Ethiopia => ys.faith += self.improved_resource_copies_squared(city),
-            LeaderYields::Gitarja
-                if city.keepsakes.water_came_late == 0 && self.city_is_coastal(city) =>
-            {
-                ys.faith += 2.0;
-            }
+            LeaderYields::Gitarja => ys.faith += self.gitarja_coastal_faith(city),
             LeaderYields::SwanKing => {
                 for wonder in self.wonder_plots(city) {
                     ys.culture += self.swan_king_culture(city.owner, wonder);
@@ -151,6 +147,53 @@ impl Game {
             }
             _ => {}
         }
+    }
+
+    fn gitarja_coastal_faith(&self, city: &City) -> f64 {
+        let league = self.base_ruleset.uses_bbg();
+        let techs = &self.players[city.owner].techs;
+        if league && !techs.contains(&crate::name!("sailing")) {
+            return 0.0;
+        }
+        let mut faith = if city.keepsakes.water_came_late == 0 && self.city_is_coastal(city) {
+            2.0
+        } else {
+            0.0
+        };
+        if league {
+            // BBG_FAITH_DISTRICT_INDO_BASE and its Shipbuilding partner
+            // check each finished district's own shore, even in an inland city.
+            let per = if techs.contains(&crate::name!("shipbuilding")) {
+                2.0
+            } else {
+                1.0
+            };
+            for &(district, ref positions) in &city.districts.0 {
+                if matches!(
+                    self.district_family(district).as_str(),
+                    "city_center"
+                        | "aqueduct"
+                        | "canal"
+                        | "dam"
+                        | "neighborhood"
+                        | "spaceport"
+                        | "wonder"
+                ) {
+                    continue;
+                }
+                for &at in positions {
+                    if self.district_is_active(city, district, at)
+                        && !city.sunk_land.is_inland(at)
+                        && self.plot_borders(at, |tile| {
+                            matches!(tile.terrain.as_str(), "coast" | "lake")
+                        })
+                    {
+                        faith += per;
+                    }
+                }
+            }
+        }
+        faith
     }
 
     fn maya_capital(&self, pid: usize) -> Option<&City> {

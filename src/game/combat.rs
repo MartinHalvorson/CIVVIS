@@ -435,6 +435,9 @@ impl Game {
             .and_then(|tile| tile.owner_city)
             .filter(|city| {
                 self.cities.owner_of(*city) == Some(owner)
+                    || (self.base_ruleset.uses_bbg()
+                        && self.established_governor_city(owner, crate::name!("ibrahim"))
+                            == Some(*city))
                     || self
                         .emissary_post(owner)
                         .is_some_and(|post| post.id == *city)
