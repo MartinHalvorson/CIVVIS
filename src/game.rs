@@ -13222,7 +13222,7 @@ impl Game {
                 pct.science = (100.0 + pct.science) * f64::from(keep) / 100.0 - 100.0;
             }
         }
-        self.on_the_live_curve(pct)
+        self.on_the_live_curve(pid, pct)
     }
 
     /// Everything bought with a stockpiled yield scales by the game speed:
