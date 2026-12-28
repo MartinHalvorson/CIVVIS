@@ -13,10 +13,12 @@ use std::sync::Arc;
 /// Foreign units positively observed by the host remain valid spot sightings.
 /// Without any current plot sight, retain older archives' existing behavior.
 pub(super) fn apply(game: &mut Game, snapshot: &Snapshot) {
+    Arc::make_mut(&mut game.air_city_fog_only).clear();
     if !snapshot.revealed.values().any(|plot| plot.vis) {
         return;
     }
     let mut fogged = BTreeSet::new();
+    let mut cities = BTreeSet::new();
     for unit in game.units.values().filter(|unit| {
         unit.owner == MIRRORED_SEAT && game.rules.units[unit.kind].domain.as_deref() == Some("air")
     }) {
@@ -30,10 +32,14 @@ pub(super) fn apply(game: &mut Game, snapshot: &Snapshot) {
                     .is_some_and(|plot| !plot.vis)
             {
                 fogged.insert((unit.id, target));
+                if game.city_at(target).is_some() && !game.strike_blocked(unit.id, target) {
+                    cities.insert((unit.id, target));
+                }
             }
         }
     }
     Arc::make_mut(&mut game.blocked_strikes).extend(fogged);
+    *Arc::make_mut(&mut game.air_city_fog_only) = cities;
 }
 
 #[cfg(test)]

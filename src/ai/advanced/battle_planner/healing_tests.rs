@@ -78,7 +78,7 @@ fn a_wounded_unit_at_sea_beside_its_city_recovers_in_it() {
 #[test]
 fn a_healthy_explorer_is_not_rotated_out_of_summed_danger() {
     let board = |hp: i32| {
-        let mut g = Game::new_full(2, 24, 16, 71_031, 120, 0, false);
+        let mut g = Game::new_full(2, 24, 16, 71_032, 120, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {
             g.remove_unit(uid);
         }

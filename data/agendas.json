@@ -1,165 +1,184 @@
 {
   "optimus_princeps": {
     "name": "Optimus Princeps",
-    "description": "Expands its territory as far as it can, and looks down on civilizations that hold little land.",
+    "description": "Likes civilizations with a lot of land. Dislikes those with little.",
     "measure": "territory",
     "approves_of": "more"
   },
   "queen_of_the_nile": {
     "name": "Queen of the Nile",
-    "description": "Likes civilizations with powerful armies. Dislikes civilizations with weak ones.",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
     "approves_of": "more"
   },
   "delian_league": {
     "name": "Delian League",
-    "description": "Favours civilizations that leave its city-states alone; resents any that court the same city-states.",
+    "description": "Dislikes civilizations with Envoys at the city-states it sends its own to.",
     "measure": "city_state_rivalry",
     "approves_of": "less"
   },
   "wonder_obsessed": {
     "name": "Wall of 10,000 Li",
-    "description": "Builds wonders at every chance. Favours civilizations that leave the wonders to it, and resents losing one to a rival.",
+    "description": "Likes civilizations with few wonders. Dislikes those with many.",
     "measure": "wonders",
     "approves_of": "less"
   },
   "ally_of_enkidu": {
     "name": "Ally of Enkidu",
-    "description": "Favours civilizations willing to keep a lasting alliance, and turns on anyone who denounces or attacks its friends and allies.",
+    "description": "Likes its friends and allies. Dislikes civilizations at war with it or with its friends.",
     "measure": "loyalty_to_friends",
     "approves_of": "more"
   },
   "tlatoani": {
     "name": "Tlatoani",
-    "description": "Gathers every Luxury it can. Favours civilizations holding the same Luxuries; resents any holding one it lacks.",
+    "description": "Likes civilizations whose Luxuries it also has. Dislikes those with Luxuries it lacks.",
     "measure": "shared_luxuries",
     "approves_of": "more"
   },
   "city_planner": {
     "name": "City Planner",
-    "description": "Fills each city with as many districts as it can hold, and respects civilizations that build the same way.",
+    "description": "Likes civilizations with many districts in each city. Dislikes those with few.",
     "measure": "districts_per_city",
     "approves_of": "more"
   },
   "backstab_averse": {
     "name": "Backstab Averse",
-    "description": "Favours civilizations that have declared friendship with it, and despises surprise wars and betrayal.",
+    "description": "Likes its friends and allies. Dislikes civilizations that others hold Grievances against.",
     "measure": "trustworthiness",
     "approves_of": "more"
   },
   "sun_never_sets": {
-    "name": "The Sun Never Sets",
-    "description": "Likes civilizations whose empire spans the world. Dislikes civilizations content with a handful of cities.",
+    "name": "Sun Never Sets",
+    "description": "Likes civilizations with a lot of land. Dislikes those with little.",
     "measure": "territory",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations from its home continent. Dislikes those on continents where it has no city."
   },
   "iron_crown": {
     "name": "Iron Crown",
-    "description": "Dislikes civilizations who court the city-states he means to bring under the crown himself.",
+    "description": "Dislikes civilizations with Envoys at the city-states it sends its own to.",
     "measure": "city_state_rivalry",
-    "approves_of": "less"
+    "approves_of": "less",
+    "in_civ6": "Likes civilizations that keep away from city-states. Dislikes Suzerains, and those that have conquered a city-state."
   },
   "westernizer": {
     "name": "Westernizer",
-    "description": "Admires civilizations who build out their cities in every direction, and learns from them. Dislikes civilizations who leave their cities undeveloped.",
+    "description": "Likes civilizations with many districts in each city. Dislikes those with few.",
     "measure": "districts_per_city",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations ahead of it in Science and Culture. Dislikes those with little of either."
   },
   "cheomseongdae": {
     "name": "Cheomseongdae",
-    "description": "Likes civilizations who fill their cities with districts of learning. Dislikes civilizations who neglect them.",
+    "description": "Likes civilizations with many districts in each city. Dislikes those with few.",
     "measure": "districts_per_city",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that make a lot of Science. Dislikes those that make little."
   },
   "solitary_observer": {
-    "name": "Solitary Observer",
-    "description": "Keeps her own cities close together, and thinks well of civilizations who do not sprawl. Dislikes civilizations who claim half the world.",
+    "name": "Solitary",
+    "description": "Likes civilizations with little land. Dislikes those with a lot.",
     "measure": "territory",
-    "approves_of": "less"
+    "approves_of": "less",
+    "in_civ6": "Likes civilizations that settle far from it. Dislikes those that settle close to its land."
   },
   "trade_caravans": {
-    "name": "Trade Caravans",
-    "description": "Likes civilizations who keep their word, because a caravan route is only worth what the promise behind it is. Dislikes civilizations who break their agreements.",
+    "name": "Lord of the Mines",
+    "description": "Likes its friends and allies. Dislikes civilizations that others hold Grievances against.",
     "measure": "trustworthiness",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that make a lot of Gold. Dislikes those that make little."
   },
   "sea_lanes": {
-    "name": "Sea Lanes",
-    "description": "Likes civilizations who stand by their allies across the water. Dislikes civilizations who abandon a friend.",
+    "name": "Sicilian Wars",
+    "description": "Likes its friends and allies. Dislikes civilizations at war with it or with its friends.",
     "measure": "loyalty_to_friends",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that settle inland. Dislikes those with most of their cities on the coast."
   },
   "trial_by_combat": {
-    "name": "Trial by Combat",
-    "description": "Likes civilizations with an army worth measuring himself against. Dislikes civilizations too weak to be worth the trouble.",
+    "name": "Divine Guardian",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that follow its religion. Dislikes those that do not."
   },
   "ingoma_yenkosi": {
-    "name": "Ingoma Yenkosi",
-    "description": "Likes civilizations who muster a real army. Holds civilizations with no army in contempt.",
+    "name": "Horn, Chest, Loins",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with many Corps and Armies. Dislikes those with none."
   },
   "king_of_the_eburones": {
-    "name": "King of the Eburones",
-    "description": "Likes civilizations strong enough to be worth fighting. Dislikes civilizations who leave themselves undefended.",
+    "name": "Scourge of Rome",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with many combat units. Dislikes those with few."
   },
   "enthusiastic_disciple": {
     "name": "Enthusiastic Disciple",
-    "description": "Likes civilizations who share the luxuries of his own court. Dislikes civilizations hoarding a luxury he has never seen.",
+    "description": "Likes civilizations whose Luxuries it also has. Dislikes those with Luxuries it lacks.",
     "measure": "shared_luxuries",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that bring it their religion. Dislikes those that founded one and have not."
   },
   "garden_of_the_east": {
-    "name": "Garden of the East",
-    "description": "Likes civilizations who honour their agreements. Dislikes civilizations who arrive uninvited and at war.",
+    "name": "Defender of the Homeland",
+    "description": "Likes its friends and allies. Dislikes civilizations that others hold Grievances against.",
     "measure": "trustworthiness",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that have not declared war on it. Dislikes those that have, more with every turn of the war, and does not forget."
   },
   "patron_of_the_arts": {
     "name": "Patron of the Arts",
-    "description": "Likes civilizations who build wonders for the world to admire. Dislikes civilizations who build none.",
+    "description": "Likes civilizations with many wonders. Dislikes those with few.",
     "measure": "wonders",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that leave Great People to it. Dislikes losing one to them."
   },
   "black_queen": {
-    "name": "The Black Queen",
-    "description": "Likes civilizations that keep their own counsel. Dislikes the artlessly honest.",
+    "name": "Black Queen",
+    "description": "Likes civilizations that others hold Grievances against. Dislikes its own friends and allies.",
     "measure": "trustworthiness",
-    "approves_of": "less"
+    "approves_of": "less",
+    "in_civ6": "Dislikes civilizations that neglect Spies and diplomatic visibility."
   },
   "counter_reformation": {
-    "name": "Counter-Reformation",
-    "description": "Likes civilizations that keep their wealth to themselves. Dislikes open markets.",
+    "name": "Counter Reformer",
+    "description": "Likes civilizations with Luxuries it lacks. Dislikes those whose Luxuries it also has.",
     "measure": "shared_luxuries",
-    "approves_of": "less"
+    "approves_of": "less",
+    "in_civ6": "Likes civilizations that follow its religion. Dislikes those that spread another in its cities."
   },
   "navigators_school": {
     "name": "Navigator's Legacy",
-    "description": "Likes civilizations that explore the world. Dislikes civilizations that stay close to home.",
+    "description": "Likes civilizations with a lot of land. Dislikes those with little.",
     "measure": "territory",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that explore the world. Dislikes those that stay near home."
   },
   "billboard": {
-    "name": "Billboard",
-    "description": "Likes civilizations that trade freely. Dislikes those that hoard.",
+    "name": "Billionaire",
+    "description": "Likes civilizations whose Luxuries it also has. Dislikes those with Luxuries it lacks.",
     "measure": "shared_luxuries",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that trade with it. Dislikes those that do not."
   },
   "queens_bibliotheque": {
-    "name": "Queen's Bibliotheque",
-    "description": "Likes civilizations that raise great works. Dislikes those that build nothing lasting.",
+    "name": "Bibliophile",
+    "description": "Likes civilizations with many wonders. Dislikes those with few.",
     "measure": "wonders",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that leave Great Works to it. Dislikes those that have many."
   },
   "last_viking_king": {
     "name": "Last Viking King",
-    "description": "Likes civilizations that keep a strong army. Dislikes the undefended.",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with a large navy. Dislikes those with a weak one."
   },
   "union_of_crowns": {
     "name": "Union of Crowns",
@@ -168,16 +187,18 @@
     "approves_of": "more"
   },
   "lithuanian_union": {
-    "name": "Lithuanian Union",
-    "description": "Likes civilizations that grow their realm. Dislikes those that stay small.",
+    "name": "Saint",
+    "description": "Likes civilizations with a lot of land. Dislikes those with little.",
     "measure": "territory",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that make a lot of Faith."
   },
   "raven_king": {
-    "name": "Raven King",
-    "description": "Likes civilizations that leave the small states alone. Dislikes their patrons.",
+    "name": "Raven Banner",
+    "description": "Dislikes civilizations with Envoys at the city-states it sends its own to.",
     "measure": "city_state_rivalry",
-    "approves_of": "less"
+    "approves_of": "less",
+    "in_civ6": "Likes civilizations that levy the units of city-states. Dislikes those that do not."
   },
   "diplomatic_marriage": {
     "name": "Diplomatic Marriage",
@@ -192,10 +213,11 @@
     "approves_of": "more"
   },
   "bannockburn": {
-    "name": "Bannockburn",
-    "description": "Likes civilizations that can defend themselves. Dislikes the weak.",
+    "name": "Flower of Scotland",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations at peace with their neighbours. Dislikes those at war with them."
   },
   "high_king": {
     "name": "High King",
@@ -282,10 +304,11 @@
     "approves_of": "more"
   },
   "king_of_kings": {
-    "name": "King of Kings",
-    "description": "Likes civilizations that rule widely. Dislikes those content with little.",
+    "name": "Opportunist",
+    "description": "Likes civilizations with a lot of land. Dislikes those with little.",
     "measure": "territory",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that have declared a Surprise War. Dislikes those that have not."
   },
   "mountain_confederacy": {
     "name": "Mountain Confederacy",
@@ -318,16 +341,18 @@
     "approves_of": "more"
   },
   "lawgiver": {
-    "name": "The Lawgiver",
-    "description": "Likes civilizations that keep order by strength. Dislikes the disordered.",
+    "name": "Lawgiver",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with happy, loyal cities, above all if others founded them. Dislikes those with unhappy or disloyal ones."
   },
   "ayyubid_dynasty": {
     "name": "Ayyubid Dynasty",
-    "description": "Likes civilizations that keep faith with allies. Dislikes betrayers.",
+    "description": "Likes its friends and allies. Dislikes civilizations at war with it or with its friends.",
     "measure": "loyalty_to_friends",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with its worship building. Dislikes those that follow another religion or fight followers of its own."
   },
   "wisdom_of_solomon": {
     "name": "Wisdom of Solomon",
@@ -342,10 +367,11 @@
     "approves_of": "more"
   },
   "golden_age_georgia": {
-    "name": "Georgian Golden Age",
-    "description": "Likes civilizations that protect their friends. Dislikes those that abandon them.",
+    "name": "Narikala Fortress",
+    "description": "Likes its friends and allies. Dislikes civilizations at war with it or with its friends.",
     "measure": "loyalty_to_friends",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with strong walls. Dislikes those that do not fortify their cities."
   },
   "scourge_of_kings": {
     "name": "Scourge of Kings",
@@ -366,10 +392,11 @@
     "approves_of": "more"
   },
   "lion_of_judah": {
-    "name": "Lion of Judah",
-    "description": "Likes civilizations that can defend their independence. Dislikes the conquered.",
+    "name": "Ethiopian Highlands",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that leave Hills to it. Dislikes those that settle and build on them."
   },
   "red_sea_trade": {
     "name": "Red Sea Trade",
@@ -457,15 +484,17 @@
   },
   "bushido": {
     "name": "Bushido",
-    "description": "Likes civilizations that keep a disciplined army. Dislikes the disorderly.",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations strong in army, Faith and Culture. Dislikes those with a strong army and little Faith and Culture."
   },
   "horde": {
-    "name": "The Horde",
-    "description": "Likes civilizations that campaign without rest. Dislikes the sedentary.",
+    "name": "Horse Lord",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that leave cavalry to it. Dislikes those whose cavalry rivals its own."
   },
   "dharma_king": {
     "name": "Dharma King",
@@ -504,10 +533,11 @@
     "approves_of": "more"
   },
   "temple_builder": {
-    "name": "Temple Builder",
-    "description": "Likes civilizations that raise temples. Dislikes those that raise none.",
+    "name": "An End to Suffering",
+    "description": "Likes civilizations with many wonders. Dislikes those with few.",
     "measure": "wonders",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with many Holy Sites and large cities. Dislikes those without."
   },
   "father_governs_children": {
     "name": "Father Governs Children",
@@ -534,16 +564,18 @@
     "approves_of": "more"
   },
   "manifest_destiny": {
-    "name": "Manifest Destiny",
-    "description": "Likes civilizations that push their frontier. Dislikes those that stand still.",
+    "name": "Preserver of the Union",
+    "description": "Likes civilizations with a lot of land. Dislikes those with little.",
     "measure": "territory",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with its own kind of government. Dislikes those with another, most of all one of the same era."
   },
   "honest_broker": {
-    "name": "Honest Broker",
-    "description": "Likes civilizations that keep their treaties. Dislikes those that tear them up.",
+    "name": "Canadian Expeditionary Force",
+    "description": "Likes its friends and allies. Dislikes civilizations that others hold Grievances against.",
     "measure": "trustworthiness",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that join Emergencies and scored competitions. Dislikes those that do not."
   },
   "kiva_council": {
     "name": "Kiva Council",
@@ -564,10 +596,11 @@
     "approves_of": "more"
   },
   "qhapaq_nan": {
-    "name": "Qhapaq Nan",
-    "description": "Likes civilizations that bind their empire with roads. Dislikes the disconnected.",
+    "name": "Sapa Inca",
+    "description": "Likes civilizations with a lot of land. Dislikes those with little.",
     "measure": "territory",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that leave Mountains to it. Dislikes those that settle near them."
   },
   "el_dorado": {
     "name": "El Dorado",
@@ -576,10 +609,11 @@
     "approves_of": "more"
   },
   "never_conquered": {
-    "name": "Never Conquered",
-    "description": "Likes civilizations that resist conquest. Dislikes those that submit.",
+    "name": "Spirit of Tucapel",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that gain cities through Loyalty. Dislikes those that lose cities that way."
   },
   "liberator": {
     "name": "The Liberator",
@@ -588,51 +622,59 @@
     "approves_of": "more"
   },
   "citadel_of_civilisation": {
-    "name": "Citadel of Civilisation",
-    "description": "Likes civilizations that stand by their allies in war. Dislikes those that stand aside.",
+    "name": "Perpetually on Guard",
+    "description": "Likes its friends and allies. Dislikes civilizations at war with it or with its friends.",
     "measure": "loyalty_to_friends",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that liberate cities. Dislikes those that occupy enemy cities in a war."
   },
   "kaitiakitanga": {
     "name": "Kaitiakitanga",
-    "description": "Likes civilizations that treat the land as a trust. Dislikes those that strip it.",
+    "description": "Likes civilizations with many wonders. Dislikes those with few.",
     "measure": "wonders",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that look after the environment. Dislikes those that treat it poorly."
   },
   "peacekeeper": {
     "name": "Peacekeeper",
-    "description": "Never starts a war that would mark it a warmonger, and favours peaceful civilizations.",
+    "description": "Likes its friends and allies. Dislikes civilizations that others hold Grievances against.",
     "measure": "trustworthiness",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that keep the peace. Dislikes warmongers."
   },
   "cradle_of_civilization": {
     "name": "Cradle of Civilization",
-    "description": "Builds every kind of district, and likes civilizations that do the same.",
+    "description": "Likes civilizations with many districts in each city. Dislikes those with few.",
     "measure": "districts_per_city",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that build every kind of district. Dislikes those that keep to one kind."
   },
   "iron_confederacy": {
     "name": "Iron Confederacy",
-    "description": "Builds strong alliances and likes civilizations that do the same.",
+    "description": "Likes its friends and allies. Dislikes civilizations at war with it or with its friends.",
     "measure": "loyalty_to_friends",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations with many alliances. Dislikes those with few."
   },
   "carabobo": {
     "name": "Carabobo",
-    "description": "Builds a large, experienced army and respects civilizations with strong militaries.",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations whose units have many promotions. Dislikes those whose units have few."
   },
   "archipelagic_state": {
     "name": "Archipelagic State",
-    "description": "Likes civilizations that settle widely across islands and coasts.",
+    "description": "Likes civilizations with a lot of land. Dislikes those with little.",
     "measure": "territory",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations that do not settle on small islands. Dislikes those with many cities there."
   },
   "short_life_of_glory": {
     "name": "Short Life of Glory",
-    "description": "Likes civilizations at war with powers other than Macedon, and dislikes civilizations at peace.",
+    "description": "Likes civilizations with a strong army. Dislikes those with a weak one.",
     "measure": "military",
-    "approves_of": "more"
+    "approves_of": "more",
+    "in_civ6": "Likes civilizations at war with someone other than itself. Dislikes those at peace."
   }
 }

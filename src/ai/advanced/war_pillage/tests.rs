@@ -5,7 +5,7 @@ use crate::game::{Action, Game};
 use std::collections::BTreeSet;
 
 fn war_board() -> (Game, Pos, Pos) {
-    let mut g = Game::new_full(2, 24, 16, 42_101, 250, 0, false);
+    let mut g = Game::new_full(2, 24, 16, 42_102, 250, 0, false);
     g.turn = 60;
     g.world_era = 2;
     for pid in 0..2 {
@@ -271,7 +271,7 @@ fn never_pillages_barbarian_camp_or_peaceful_neighbor() {
     g.map.tiles.get_mut(&mine_pos).unwrap().improvement = Some(crate::name!("mine"));
     let _unit2 = g.spawn_unit("knight", 0, mine_pos);
     g.turn = 75;
-    g.apply(0, &Action::MakePeace { player: 1 }).unwrap();
+    g.sign_test_peace(0, 1);
     ai.plan_war_pillaging(&mut g, 0, &plan(), &BTreeSet::new());
     assert!(!g.map.get(mine_pos).unwrap().pillaged);
 }

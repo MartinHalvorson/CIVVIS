@@ -8,9 +8,11 @@ other files than the tested build, an item of another account, a second sending.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -24,6 +26,14 @@ sys.path.insert(0, str(HERE))
 from civ6_control import rivals, workshop, workshop_upload as up  # noqa: E402
 
 
+def setUpModule() -> None:
+    """A build's day comes from git. The tests below stand in for every command
+    the upload runs, and git would get their answers."""
+    day = mock.patch.object(rivals, "version_date", return_value="20261226")
+    day.start()
+    unittest.addModuleCleanup(day.stop)
+
+
 class FakeSteam:
     me = 7
 
@@ -32,7 +42,8 @@ class FakeSteam:
         self.text, self.copy = "the old page", None
         self.answer = SimpleNamespace(item=up.ITEM, agreement=False)
         self.row = {"owner": 7, "visibility": 0, "banned": False, "title": rivals.NAME.encode(),
-                    "item": up.ITEM, "app": up.APP, "updated": 1}
+                    "item": up.ITEM, "app": up.APP, "updated": 1,
+                    "preview": 2 ** 64 - 1, "preview_bytes": 0}
 
     def details(self):
         return SimpleNamespace(**self.row, description=self.text.replace("\n", "\r\n").encode(),
@@ -46,19 +57,28 @@ class FakeSteam:
         self.live, self.text = up.contents(content), description
         return self.answer
 
+    def cover(self, picture):
+        self.sent.append(picture)
+        self.row["preview"] = 99
+        return self.answer
+
     def download(self) -> None:
         self.downloads += 1
 
     def until(self, done, seconds, message) -> None:
         for name, body in self.live.items():
-            (self.copy / name).write_text(body, encoding="utf-8")
+            (self.copy / name).write_bytes(body.encode("utf-8"))
         up.require(done(), message)
 
 
 class UploadTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.build = rivals.files()
+        pages = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")', "CivvisPlanner0000.lua": "-- page"}
+        compiler = mock.patch("workshop_planner.certified", return_value=(pages, {}))
+        compiler.start()
+        cls.addClassCleanup(compiler.stop)
+        cls.build = rivals.release()
         cls.number = up.version(cls.build)
         manifest = cls.build[rivals.MANIFEST]
         cls.old = {**cls.build, rivals.MANIFEST: manifest.replace(f'version="{cls.number}"', 'version="1"', 1)}
@@ -70,7 +90,8 @@ class UploadTest(unittest.TestCase):
         self.stage, self.copy = self.tmp / "stage", self.tmp / "copy"
         self.copy.mkdir()
         for name, body in self.old.items():
-            (self.copy / name).write_text(body, encoding="utf-8")
+            # The staged build and Steam agree byte for byte, also on Windows.
+            (self.copy / name).write_bytes(body.encode("utf-8"))
         self.package(f"Version {self.number}. Better.")
         self.steam = FakeSteam(dict(self.old))
         self.steam.copy = self.copy
@@ -87,22 +108,82 @@ class UploadTest(unittest.TestCase):
             function(*args, **kwargs)
         self.assertIn(words, str(caught.exception))
 
+    def browser_result(self, **changes):
+        data = dict(agents=[{"name": "foundry"}], deals=1, site_commit="1" * 40, shared_source_match=True,
+                    wasm_sha256=hashlib.sha256(b"site").hexdigest(), shared_sha256="2" * 64, planner_sha256="3" * 64,
+                    setup_sha256=hashlib.sha256(self.build["CivvisSetup.sql"].encode()).hexdigest(),
+                    rivals_sha256=hashlib.sha256(self.build["CivvisRivals.lua"].encode()).hexdigest())
+        return SimpleNamespace(stdout=json.dumps({**data, **changes}).encode())
+
+    def with_browser(self, new):
+        path = self.tmp / "site file.wasm"
+        path.write_bytes(b"site")
+        with mock.patch.object(up.subprocess, "run", return_value=self.browser_result()) as run:
+            new["parity"] = up.site_parity(new, path)
+        self.assertEqual(run.call_args.args[0], ["node", up.PARITY, "--release", path, self.stage / "content"])
+
+    def test_site_command_downloads_release_and_never_opens_steam(self) -> None:
+        def compare(command, **kwargs):
+            self.assertTrue(kwargs["check"])
+            if command[0] == "curl":
+                self.assertEqual(command[-1], up.SITE)
+                command[-2].write_bytes(b"site")
+            else:
+                self.assertEqual(command[:3], ["node", up.PARITY, "--release"])
+                self.assertEqual(command[3].read_bytes(), b"site")
+                return self.browser_result()
+
+        with mock.patch.object(up.subprocess, "run", side_effect=compare), mock.patch.object(up, "session") as steam, \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(up.main(["site", str(self.stage)]), 0)
+        proof = json.loads(printed.getvalue())
+        self.assertEqual((proof["site"], proof["build"]), (up.SITE, self.candidate()["build"]))
+        steam.assert_not_called()
+
+    def test_failed_comparison_stops_upload_before_steam_and_writes_no_receipt(self) -> None:
+        new = self.candidate()
+        path = self.tmp / "browser.wasm"
+        path.write_bytes(b"site")
+        for result in (subprocess.CalledProcessError(1, "node"), self.browser_result(shared_source_match=False),
+                       self.browser_result(site_commit=None), self.browser_result(wasm_sha256="4" * 64),
+                       self.browser_result(rivals_sha256="5" * 64), self.browser_result(agents=[])):
+            with mock.patch.object(up.subprocess, "run", side_effect=[result]), \
+                    mock.patch.object(up, "session") as steam, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(up.main(["upload", str(self.stage), "--build", new["build"],
+                                          "--site-wasm", str(path)]), 1)
+            steam.assert_not_called()
+            self.assertFalse(up.receipt(new).exists())
+
+    def test_upload_requires_this_build_and_rechecks_content_after_comparison(self) -> None:
+        new = self.candidate()
+        self.refused("site comparison", up.upload, self.steam, new, live_copy=self.copy)
+        self.with_browser(new)
+        with mock.patch.dict(new["parity"], build="wrong"):
+            self.refused("site comparison", up.upload, self.steam, new, live_copy=self.copy)
+        (self.stage / "content" / "CivvisPlanner0000.lua").write_bytes(b"-- replaced")
+        self.refused("changed on the way", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertFalse(up.receipt(new).exists())
+        self.assertEqual(self.steam.sent, [])
+
     def test_a_tested_build_goes_up_once(self) -> None:
         new = self.candidate(rivals.build_id(self.build))
+        self.with_browser(new)
         result = up.upload(self.steam, new, live_copy=self.copy)
         self.assertEqual(self.steam.sent, [f"Version {self.number}. Better."])
         self.assertTrue(result["live"]["size_is_new"] and result["live"]["text_is_new"])
         kept = json.loads(up.receipt(new).read_text())
         self.assertEqual((kept["replaces"], kept["version"]), (rivals.build_id(self.old), self.number))
         self.assertIn("finished", kept)
+        self.assertEqual(kept["parity"], new["parity"])
 
-        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
         self.steam.live = dict(self.old)
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(len(self.steam.sent), 1)
 
     def test_a_session_that_ends_without_an_answer_still_counts_as_sent(self) -> None:
         new = self.candidate()
+        self.with_browser(new)
         with mock.patch.object(self.steam, "update", side_effect=up.Refused("no answer")):
             self.refused("no answer", up.upload, self.steam, new, live_copy=self.copy)
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
@@ -119,6 +200,13 @@ class UploadTest(unittest.TestCase):
         page.write_text(page.read_text().replace(rivals.PUBLIC_ITEM, "12345"))
         self.refused("is not for item", self.candidate)
 
+    def test_a_rehashed_item_cannot_lose_or_change_a_planner_page(self) -> None:
+        page = self.stage / "content/CivvisPlanner0000.lua"
+        page.write_bytes(b"-- stale")
+        self.refused("tested planner", self.candidate, rivals.build_id(up.contents(page.parent)))
+        page.unlink()
+        self.refused("tested planner", self.candidate)
+
     def test_the_item_must_be_ours_and_public(self) -> None:
         new = self.candidate()
         for field, value, words in (("owner", 8, "does not own"), ("visibility", 2, "not public"),
@@ -131,10 +219,10 @@ class UploadTest(unittest.TestCase):
         new = self.candidate()
         self.steam.live["extra"] = "changed on Steam since"
         self.refused("not the live one", up.upload, self.steam, new, live_copy=self.copy)
-        (self.copy / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST])
+        (self.copy / rivals.MANIFEST).write_bytes(self.build[rivals.MANIFEST].encode("utf-8"))
         self.refused("is not newer", up.upload, self.steam, new, live_copy=self.copy)
-        (self.stage / "content" / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST] + "\n")
-        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        (self.stage / "content" / rivals.MANIFEST).write_bytes((self.build[rivals.MANIFEST] + "\n").encode("utf-8"))
+        (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
         self.steam.live = dict(self.old)
         self.refused("changed on the way", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(self.steam.sent, [])
@@ -173,6 +261,36 @@ class UploadTest(unittest.TestCase):
                 raise ValueError
         self.assertEqual(seen, [str(up.APP), "closed", "released"])
         self.assertEqual(os.getcwd(), here)
+
+    def test_a_page_without_a_picture_gets_ours_and_nothing_else_changes(self) -> None:
+        self.assertFalse(up.check(self.steam, self.candidate())["live"]["picture"])
+        with mock.patch.object(self.steam, "until", lambda done, seconds, message: up.require(done(), message)):
+            self.assertTrue(up.cover(self.steam)["uploaded"])
+        self.assertEqual(self.steam.sent, [up.COVER.resolve()])
+        self.assertEqual((self.steam.live, self.steam.text), (self.old, "the old page"))
+        self.assertTrue(up.check(self.steam, self.candidate())["live"]["picture"])
+
+    def test_a_picture_that_is_there_stays(self) -> None:
+        self.steam.row["preview"] = 5
+        self.assertFalse(up.cover(self.steam)["uploaded"])
+        self.steam.row.update(preview=0, preview_bytes=900)
+        self.assertFalse(up.cover(self.steam)["uploaded"])
+        self.assertEqual(self.steam.sent, [])
+
+    def test_only_a_picture_steam_takes_goes_to_our_own_item(self) -> None:
+        large = self.tmp / "large.jpg"
+        large.write_bytes(b"x" * up.COVER_BYTES)
+        for picture in (large, self.tmp / "none.jpg"):
+            self.refused("less than 1 MiB", up.cover, self.steam, picture)
+        self.steam.row["owner"] = 8
+        self.refused("does not own", up.cover, self.steam)
+        self.assertEqual(self.steam.sent, [])
+
+    def test_the_cover_command_takes_no_build(self) -> None:
+        for words, args in (("takes no build", ["cover", str(self.stage)]), ("needs OUT", ["check"])):
+            with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                up.main(args)
+            self.assertIn(words, said.getvalue())
 
     def test_an_upload_must_name_the_tested_build(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):

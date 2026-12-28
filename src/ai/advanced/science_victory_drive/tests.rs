@@ -2,6 +2,7 @@ use super::*;
 use crate::ai::StrategicPlan;
 use crate::game::{Action, Game};
 use crate::Pos;
+use std::collections::BTreeSet;
 
 /// A two-player board with one founded city each on a 200-turn clock.
 fn board() -> (Game, u32, u32) {
@@ -647,6 +648,7 @@ fn science_drive_v2_keeps_a_live_pad_moving_on_its_next_rung() {
 fn science_race_repairs_a_pillaged_spaceport_before_stalling() {
     let (mut g, ours, _) = board();
     let pad = install_pad(&mut g, ours);
+    g.players[0].techs.insert(crate::name!("rocketry"));
     g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
     let project = Item::Project {
         project: crate::name!("launch_earth_satellite"),
@@ -954,14 +956,16 @@ fn before_rocketry_the_production_techs_carry_their_own_value() {
 
 #[test]
 fn two_pads_by_the_earth_satellite_three_by_mars() {
-    let mut none = BTreeSet::new();
-    assert_eq!(AdvancedAi::science_drive_desired_pads(&none), 1);
-    none.insert("launch_earth_satellite".to_string());
-    assert_eq!(AdvancedAi::science_drive_desired_pads(&none), 2);
-    none.insert("launch_moon_landing".to_string());
-    assert_eq!(AdvancedAi::science_drive_desired_pads(&none), 2);
-    none.insert("launch_mars_colony".to_string());
-    assert_eq!(AdvancedAi::science_drive_desired_pads(&none), 3);
+    let (mut g, _, _) = board();
+    let mut pads = |launch: Option<&str>| {
+        let launched = &mut g.players[0].science_projects;
+        launched.extend(launch.map(str::to_string));
+        AdvancedAi::science_drive_desired_pads(&g, 0)
+    };
+    assert_eq!(pads(None), 1);
+    assert_eq!(pads(Some("launch_earth_satellite")), 2);
+    assert_eq!(pads(Some("launch_moon_landing")), 2);
+    assert_eq!(pads(Some("launch_mars_colony")), 3);
 }
 
 #[test]
@@ -1036,6 +1040,17 @@ fn assigned_science_drive_prices_labs_and_penalizes_power_drains() {
         .unwrap()
         .buildings
         .push(crate::name!("factory"));
+    // Give the Industrial-era cities a legal flat Spaceport site and normal
+    // mid-game production so viable-site selection picks `ours` and a Research
+    // Lab in `theirs` finishes well within the turn horizon.
+    flat_site(&mut g, ours);
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        theirs,
+        crate::rules::Yields {
+            production: 20.0,
+            ..crate::rules::Yields::default()
+        },
+    );
     g.world_era = SCIENCE_DRIVE_PRODUCTION_ERA;
     g.players[0].gold = 200.0;
     g.players[0].gold_per_turn = 25.0;
@@ -1065,5 +1080,85 @@ fn assigned_science_drive_prices_labs_and_penalizes_power_drains() {
     assert!(
         ai.science_drive_production_bonus(&g, 0, theirs, &factory) < -1_000.0,
         "Redundant non-launch Factories already covered by a Factory within 6 tiles are penalized"
+    );
+}
+
+#[test]
+fn hybrid_science_drive_combines_v2_safeguards_with_assigned_economy_and_preserves_legacy() {
+    let (mut g, ours, theirs) = board();
+    g.cities.get_mut(&theirs).unwrap().owner = 0;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        ours,
+        crate::rules::Yields {
+            production: 100.0,
+            ..crate::rules::Yields::default()
+        },
+    );
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        theirs,
+        crate::rules::Yields {
+            production: 20.0,
+            ..crate::rules::Yields::default()
+        },
+    );
+    let blocked: BTreeSet<Name> = [crate::name!("spaceport")].into_iter().collect();
+    std::sync::Arc::make_mut(&mut g.blocked_districts).insert(ours, blocked);
+    g.world_era = SCIENCE_DRIVE_PRODUCTION_ERA;
+    g.players[0].gold = 200.0;
+    g.players[0].gold_per_turn = 25.0;
+
+    // Legacy controller preserves exact v1 launch-city selection (ignores Spaceport viability).
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_science_victory_drive();
+    g.turn = AdvancedAi::science_drive_start(&g);
+    give_techs(&mut g, 0, 30);
+    legacy.maintain_science_drive(&g, 0);
+    assert_eq!(
+        legacy.science_drive_launch_city(&g, 0),
+        Some(ours),
+        "legacy controller preserves v1 launch-city behavior"
+    );
+
+    // Victory-planning assigned Science seat picks the viable Spaceport city (`theirs`),
+    // gets launch-city research funnel pricing there, AND keeps assigned-economy pricing
+    // (Labs + power-drain penalties) in non-launch cities (`ours`).
+    let mut active = AdvancedAi::targeting(VictoryTarget::Science);
+    active.enable_science_victory_drive();
+    active.maintain_science_drive(&g, 0);
+    assert_eq!(
+        active.science_drive_launch_city(&g, 0),
+        Some(theirs),
+        "hybrid science drive picks the legal Spaceport launch city"
+    );
+    let launch_campus = Item::District {
+        district: crate::name!("campus"),
+        pos: flat_site(&mut g, theirs),
+    };
+    assert_eq!(
+        active.science_drive_production_bonus(&g, 0, theirs, &launch_campus),
+        SCIENCE_DRIVE_CAMPUS_BONUS,
+        "launch city receives the research funnel Campus bonus"
+    );
+    let stock_exchange = Item::Building {
+        building: crate::name!("stock_exchange"),
+    };
+    assert!(
+        active.science_drive_production_bonus(&g, 0, ours, &stock_exchange) < -1_000.0,
+        "assigned-economy Coal-drain penalty stays active alongside v2 launch-city safeguards"
+    );
+
+    // Known rival Exoplanet deadline cuts slow non-Spaceport buildings.
+    g.players[1]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    g.players[1].exoplanet_distance = 49.0;
+    g.players[0].met.insert(1);
+    let workshop = Item::Building {
+        building: crate::name!("workshop"),
+    };
+    assert_eq!(
+        active.science_drive_production_bonus(&g, 0, theirs, &workshop),
+        0.0,
+        "support horizon cuts slow non-Spaceport buildings when rival flight lands next turn"
     );
 }

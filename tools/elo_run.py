@@ -3,6 +3,7 @@
 
     elo_run.py plan    [--share N]                  print what a run would play
     elo_run.py play    [--share N] [--jobs J]       build the rater and play the tables
+    elo_run.py play    --hosted [--share N]         play them on GitHub's runners instead
     elo_run.py publish [--keep K]                   refit every scope, append its history point
 
 A full run is 720 tables in each six-player setup and, since a table there seats
@@ -13,6 +14,12 @@ a quarter of it. Every count is a total under the run's label (`--label`, by
 default today's date and the revision), so a run that was stopped is resumed
 by the same command, and a larger share under one label plays the difference.
 
+`--hosted` builds the rater here for its list of tables and leaves the games to
+`tools/hosted_games.py`, at this checkout's commit, which has to be on GitHub.
+The tables go in batches of what one runner plays in its time, so that a run
+stands beside the strategy tests and never waits for several free runners. Each
+batch is in the logs when it is back: the same command goes on after a stop.
+
 `publish --keep K` fits on the newest K runs. Set K so the window holds about a
 full run: one full run, or four quarters.
 """
@@ -21,12 +28,16 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import hosted_games  # noqa: E402
 import strategy_elo_history as history  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -79,12 +90,71 @@ def label(root: pathlib.Path) -> str:
     return f"{datetime.date.today().isoformat()}-{revision}"
 
 
+def log_of(args: list[str]) -> pathlib.Path:
+    """The game log of the fit that a table's arguments name, as the rater has it."""
+    setup = hosted_games.value_of(args, "--setup")
+    scope = f"_{setup.replace('-', '_')}" if setup else "_no_diplo" if "--no-diplo" in args else ""
+    return ROOT / "data" / f"strategy_elo{scope}_games.jsonl"
+
+
+def batches(stretches: list[list[str]], seconds: float) -> list[list[list[str]]]:
+    """The stretches in their order, cut into batches of at most `seconds` of play."""
+    room = most = max(1, int(seconds / hosted_games.PROGRAMS["strategy_elo"].seconds_a_game))
+    out: list[list[list[str]]] = [[]]
+    for args in stretches:
+        games, first = hosted_games.games_of(args), int(hosted_games.value_of(args, "--start-seed") or 0)
+        done = 0
+        while done < games:
+            if not room:
+                out.append([])
+                room = most
+            part, take = list(args), min(room, games - done)
+            part[part.index("--games") + 1] = str(take)
+            part[part.index("--start-seed") + 1] = str(first + done)
+            out[-1].append(part)
+            done, room = done + take, room - take
+    return [batch for batch in out if batch]
+
+
+def add_to_log(log: pathlib.Path, rows: str) -> int:
+    """Append the tables that `log` does not hold yet."""
+    name = lambda line: tuple(json.loads(line)[key] for key in ("kind", "rung", "index"))  # noqa: E731
+    have = {name(line) for line in log.read_text(encoding="utf-8").splitlines()} if log.exists() else set()
+    new = [line for line in rows.splitlines() if name(line) not in have]
+    with log.open("a", encoding="utf-8") as file:
+        file.writelines(line + "\n" for line in new)
+    return len(new)
+
+
+def play_hosted(steps: list[list[str]]) -> None:
+    """Play what the steps still lack on GitHub's runners, a batch at a time."""
+    # Named now: the logs change with the first batch, and the tool plays no
+    # checkout with changes.
+    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    stretches = []
+    for step in steps:
+        listed = subprocess.run([str(ROOT / RATER), *step, "--list"], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout
+        stretches += [shlex.split(line) for line in listed.splitlines()]
+    todo = batches(stretches, hosted_games.MOST_SECONDS_A_RUNNER)
+    for number, batch in enumerate(todo, 1):
+        print(f"== batch {number}/{len(todo)}", datetime.datetime.now().strftime("%H:%M:%S"),
+              sum(map(hosted_games.games_of, batch)), "tables", flush=True)
+        with tempfile.TemporaryDirectory(prefix="elo-run-") as folder:
+            runs = [[*args, "--out", f"{folder}/{at}.jsonl"] for at, args in enumerate(batch)]
+            hosted_games.play_all(runs, commit, program="strategy_elo")
+            for args, run in zip(batch, runs):
+                add_to_log(log_of(args), pathlib.Path(run[-1]).read_text(encoding="utf-8"))
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["plan", "play", "publish"])
     parser.add_argument("--share", type=int, default=4, choices=[1, 2, 4, 8], help="play one part in N of a full run")
     parser.add_argument("--keep", type=int, default=4, help="the newest runs a fit is made on")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--hosted", action="store_true", help="play on GitHub's runners")
     parser.add_argument("--label", help="the run's label; the same one resumes it")
     args = parser.parse_args(argv)
     if args.command == "publish":
@@ -98,6 +168,9 @@ def main(argv: list[str]) -> int:
     if args.command == "play":
         subprocess.run(["cargo", "build", "--release", "--locked", "--features", "developer-tools",
                         "--bin", "strategy_elo", "--jobs", str(args.jobs)], cwd=ROOT, check=True)
+        if args.hosted:
+            play_hosted(steps)
+            return 0
     for step in steps:
         print("==", datetime.datetime.now().strftime("%H:%M:%S"), *step, flush=True)
         subprocess.run([str(ROOT / RATER), *step], cwd=ROOT, check=True)

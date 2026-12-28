@@ -507,15 +507,13 @@ fn key_of(asked: &Value) -> Result<String, String> {
 /// A key is looked up in the seat's row of the standings first
 /// (`obs::standing`: score, cities, population, gold_per_turn and yields,
 /// reached with a dot as in `yields.science`), which costs little. A key it
-/// does not have is looked up in the seat's entry of the omniscient
-/// observation, which is dear (60 to 80 ms of a 150 ms step at turn 80 of a
-/// six-seat game, `debugger::Read`) and built at most once a turn. `won` and
-/// `lost` are the game's own verdict: lost is the seat fallen, or the game
-/// won by somebody else.
+/// does not have is looked up in the spectator's player row, made at most
+/// once per seat and turn. `won` and `lost` are the game's own verdict: lost
+/// is the seat fallen, or the game won by somebody else.
 struct Reader<'a> {
     game: &'a Game,
     standings: BTreeMap<usize, Value>,
-    observed: Option<Value>,
+    observed: Option<crate::obs::SpectatorRows<'a>>,
 }
 
 impl<'a> Reader<'a> {
@@ -552,12 +550,8 @@ impl<'a> Reader<'a> {
         }
         let observed = self
             .observed
-            .get_or_insert_with(|| crate::obs::observation_spectator(game, 0));
-        let row = observed["players"]
-            .as_array()?
-            .iter()
-            .find(|row| row["id"] == json!(seat))?;
-        dig(row)
+            .get_or_insert_with(|| crate::obs::SpectatorRows::new(game, 0));
+        dig(observed.get(seat)?)
     }
 }
 

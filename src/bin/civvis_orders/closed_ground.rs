@@ -30,26 +30,40 @@ use super::host_refusals::ORDER_REFUSAL_COOLDOWN_TURNS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "closed_ground/approach.rs"]
+mod approach;
+
 /// Plots a `MOVE_TO` was refused onto as a war starter, in host offset
 /// coordinates, with every turn each was refused on. Every turn is kept, not
 /// the latest, so a replay reading a log that runs past its own turn answers
 /// as the live game did.
 #[derive(Default)]
 pub(super) struct Ledger {
-    offset: u64,
+    pub(super) offset: u64,
     pub(super) refused: BTreeMap<(i32, i32), BTreeSet<u32>>,
+    /// An order refusal also names the actor, origin and observed frame.
+    stops: BTreeMap<(u32, i64), Vec<approach::Stop>>,
 }
 
 impl Ledger {
     /// Read the whole lines the log has gained since the last call. A shorter
     /// file is a new run and starts the ledger over.
     pub(super) fn refresh(&mut self, events: &Path) {
+        #[cfg(target_arch = "wasm32")]
+        if super::host_log::indexed_events(
+            self,
+            events,
+            &["_refused"],
+            |ledger| &mut ledger.offset,
+            Self::read,
+        ) {
+            return;
+        }
         use std::io::{BufRead, Seek, SeekFrom};
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        let length = file.metadata().map_or(0, |meta| meta.len());
-        if length < self.offset {
+        if length.unwrap_or(0) < self.offset {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
@@ -66,9 +80,22 @@ impl Ledger {
                 return;
             }
             self.offset += read as u64;
-            if let Some((plot, turn)) = Self::refused_move(&line) {
-                self.refused.entry(plot).or_default().insert(turn);
+            // Most lines are large exports. Scan each of those just once.
+            if !line.windows(8).any(|w| w == b"_refused") {
+                continue;
             }
+            self.read(&line);
+        }
+    }
+
+    fn read(&mut self, line: &[u8]) {
+        if let Some((plot, turn)) = Self::refused_move(line) {
+            self.refused.entry(plot).or_default().insert(turn);
+        } else if let Some(stop) = approach::stop(line) {
+            self.stops
+                .entry((stop.turn, stop.unit))
+                .or_default()
+                .push(stop);
         }
     }
 

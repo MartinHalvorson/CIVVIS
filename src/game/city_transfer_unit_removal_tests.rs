@@ -111,7 +111,7 @@ fn city_transfer_handles_aircraft_before_the_carrier_without_double_accounting()
 /// A coastal city of player 0's on bare land, and the water beside it. Player 1
 /// is at war with player 0.
 fn port() -> (Game, u32, Pos) {
-    let mut game = Game::new_full(2, 26, 16, 914_358_100, 300, 0, false);
+    let mut game = Game::new_full(2, 26, 16, 914_358_101, 300, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(unit);
     }
@@ -176,4 +176,30 @@ fn a_ship_leaves_the_ruins_of_a_razed_port() {
 
     assert_eq!(game.units[&ship].pos, sea);
     assert_eq!(game.units[&guard].pos, center);
+}
+
+/// A seat's view remembers a rival city with its centre alone in
+/// `owned_tiles`, and the tiles it saw still name the city. Razed there, the
+/// city left its ring naming a city the view no longer held, and a General's
+/// errand that indexed the city by such a tile ended a batch of games
+/// (#10700).
+#[test]
+fn a_razed_city_is_named_by_no_tile_however_short_its_own_list() {
+    let (mut game, city, _) = port();
+    let center = game.cities[&city].pos;
+    let named = |game: &Game| {
+        let tiles = game.map.tiles.values();
+        tiles.filter(|tile| tile.owner_city == Some(city)).count()
+    };
+    assert!(named(&game) > 1, "the city owns its first ring");
+    // As a view remembers it.
+    game.cities.get_mut(&city).unwrap().owned_tiles = vec![center];
+    game.spawn_unit("warrior", 1, center);
+    game.current = 1;
+    game.capture_city(city, 1);
+
+    game.apply(1, &Action::RazeCity { city }).unwrap();
+
+    assert!(!game.cities.contains_key(&city));
+    assert_eq!(named(&game), 0);
 }

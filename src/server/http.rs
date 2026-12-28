@@ -87,6 +87,34 @@ pub(super) fn respond(stream: &mut TcpStream, code: &str, ctype: &str, body: &[u
         .is_ok()
 }
 
+/// What a person reads when the viewer cannot have its port. The usual reason
+/// is that they started it twice, and until 2026-12-26 the second one ended in
+/// a panic's backtrace note.
+pub(super) fn no_port(port: u16, error: &std::io::Error) -> String {
+    if error.kind() != std::io::ErrorKind::AddrInUse {
+        return format!("CIVVIS cannot open port {port} on this computer: {error}");
+    }
+    let next = port.checked_add(1).unwrap_or(8765);
+    format!(
+        "Port {port} is already in use on this computer.\n\
+         If CIVVIS is still running, it is at http://127.0.0.1:{port}/\n\
+         To start another one: civvis play --port {next}"
+    )
+}
+
+/// Send the browser on to `address`. Not for good: a later program may carry
+/// the page itself.
+pub(super) fn respond_elsewhere(stream: &mut TcpStream, address: &str) -> bool {
+    let head = format!(
+        "HTTP/1.1 302 Found\r\nLocation: {address}\r\nContent-Length: 0\r\n\
+         Cache-Control: no-store, must-revalidate\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(head.as_bytes())
+        .and_then(|()| stream.flush())
+        .is_ok()
+}
+
 pub(super) fn respond_json(stream: &mut TcpStream, v: &Value) -> bool {
     // Preserve each endpoint's existing top-level shape while making the
     // protocol identity available to external clients. Insert into the
@@ -201,6 +229,29 @@ pub(super) fn viewer_path(path: &str) -> bool {
             | "/three-fronts"
             | "/at-worlds-end"
     )
+}
+
+/// Where a page of civvis.ai is that this program does not carry. The viewer's
+/// menu and its logo lead to them, and until 2026-12-26 each opened a bare
+/// `{"error":"not found"}` in the downloaded program. The program itself still
+/// asks nobody anything: the browser goes there when a person clicks.
+///
+/// Only pages of the site and only plain names, so no address made elsewhere
+/// is sent on.
+pub(super) fn page_of_the_site(path: &str) -> Option<String> {
+    let page = path.strip_prefix('/')?;
+    let page = page.strip_suffix('/').unwrap_or(page);
+    let plain = |name: &str| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    let known = matches!(
+        page,
+        "home" | "charts" | "download" | "battle-civvis-ai-in-civ-6"
+    ) || page.strip_prefix("charts/").is_some_and(plain);
+    known.then(|| format!("https://civvis.ai/{page}"))
 }
 
 /// One parameter out of a request target's query, or `None` if the request

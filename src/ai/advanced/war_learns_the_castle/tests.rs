@@ -112,18 +112,40 @@ fn an_unwalled_capital_hands_the_tier_to_the_threatened_front() {
     ai.enable_war_learns_the_castle();
     let home = capital(&g);
     let front = second(&g);
+    let front_pos = g.cities[&front].pos;
     let center = g.cities.get_mut(&home).unwrap();
     center.buildings.retain(|b| *b != crate::name!("walls"));
     // No soldier of theirs near the second city: no front.
     assert_eq!(ai.war_castle_city(&g, 0), None);
-    // A rival warrior eight tiles out makes it the front.
-    g.spawn_unit("warrior", 1, (28, 10));
+    // Pick real map tiles 8 and 9 hexes from the second city and outside our cities' sight.
+    let at_eight = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&pos| g.wdist(pos, front_pos) == 8 && !g.player_can_see(0, pos))
+        .expect("a fogged tile eight hexes from the second city");
+    let at_nine = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&pos| g.wdist(pos, front_pos) == 9 && !g.player_can_see(0, pos))
+        .expect("a fogged tile nine hexes from the second city");
+    // A rival warrior eight tiles out in fog is unseen: no front.
+    let uid = g.spawn_unit("warrior", 1, at_eight);
+    assert_eq!(ai.war_castle_city(&g, 0), None);
+    // Once a friendly scout spots that warrior eight tiles out, it makes the front.
+    let scout = g.spawn_unit("scout", 0, g.nbrs(at_eight)[0]);
+    assert!(g.player_can_see(0, at_eight));
     let (cid, _, tech) = ai.war_castle_city(&g, 0).unwrap();
     assert_eq!((cid, tech), (front, crate::name!("castles")));
-    // Nine tiles out is not the front.
-    let uid = g.player_unit_ids(1)[0];
+    // Nine tiles out is beyond the front radius even when spotted.
     g.remove_unit(uid);
-    g.spawn_unit("warrior", 1, (29, 10));
+    g.remove_unit(scout);
+    g.spawn_unit("warrior", 1, at_nine);
+    g.spawn_unit("scout", 0, g.nbrs(at_nine)[0]);
+    assert!(g.player_can_see(0, at_nine));
     assert_eq!(ai.war_castle_city(&g, 0), None);
 }
 

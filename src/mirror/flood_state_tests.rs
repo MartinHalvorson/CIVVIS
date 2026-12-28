@@ -22,6 +22,7 @@ fn fixture(flooded: Option<bool>, submerged: Option<bool>) -> (Snapshot, StateSn
     }]);
     let state = StateSnapshot {
         turn: 203,
+        techs: vec!["TECH_WRITING".to_string()],
         climate: Some(StateClimate {
             level: 6,
             ..StateClimate::default()

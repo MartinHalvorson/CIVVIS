@@ -164,6 +164,86 @@ assert.equal(select.value, '0');
         result = subprocess.run(command + [json.dumps(settings), 'default'], capture_output=True)
         self.assertNotEqual(result.returncode, 0)
 
+    def test_split_maps_finish_after_panels_and_measure_only_the_render_calls(self):
+        script = r"""
+const {default: vm} = await import('node:vm');
+const {default: assert} = await import('node:assert/strict');
+let install, now = 0, sides, acknowledge, calls = 0;
+const raf = [], self = {};
+const ctx = {window: {}, paintedFrame: null, panelsOwed: null,
+ setInterval: fn => { install = fn; }, clearInterval: () => {},
+ requestAnimationFrame: fn => raf.push(fn), performance: {now: () => now}};
+function finish(st) {
+ ctx.paintedFrame = {seed: st.seed, turn: st.turn, sequence: st.frame_sequence,
+                     finished: st.finished};
+}
+ctx.window.render = function(st, split = false) {
+ now += 7;
+ if (split) ctx.panelsOwed = st;
+ else finish(st);
+ return 19;
+};
+ctx.window.completeTurn = function(arg) {
+ assert.equal(this, self);
+ assert.equal(arg, 'tick');
+ calls++;
+ now += 3;
+ if (sides) { sides = false; return 'sides'; }
+ if (acknowledge) finish(ctx.panelsOwed);
+ ctx.panelsOwed = null;
+ return 'panels';
+};
+vm.createContext(ctx);
+vm.runInContext(process.argv[1], ctx);
+install();
+const report = ctx.window.__civvisFullGame;
+const first = {seed: 7, turn: 1, frame_sequence: 0, pace: 0, finished: false,
+               players: [{is_minor:false}], map: {script:'continents'}};
+ctx.window.render(first);
+raf.shift()();
+const complete = () => ctx.window.completeTurn.call(self, 'tick');
+for (const turn of [2, 3]) {
+ const st = {...first, turn, frame_sequence: turn-1};
+ sides = turn === 3;
+ acknowledge = true;
+ assert.equal(ctx.window.render(st, true), 19);
+ assert.equal(report.error, null);
+ assert.equal(raf.length, 0);
+ assert.equal(report.frames.length, turn-1);
+ if (sides) {
+   now += 30;
+   assert.equal(complete(), 'sides');
+   assert.equal(report.frames.length, turn-1);
+   assert.equal(report.error, null);
+   assert.equal(raf.length, 0);
+ }
+ now += 40;
+ assert.equal(complete(), 'panels');
+ assert.equal(report.error, null);
+ assert.equal(report.frames.length, turn);
+ const f = report.frames.at(-1);
+ assert.equal(f.turn, turn);
+ assert.equal(f.atMs, now);
+ if (ctx.window.__civvisProfileMainCpu) assert.equal(f.renderMs, turn === 2 ? 10 : 13);
+ else assert.equal('renderMs' in f, false);
+ assert.equal(report.paints.length, turn-1);
+ assert.equal(raf.length, 1);
+ now += 16; raf.shift()();
+ assert.equal(report.paints.length, turn);
+}
+assert.equal(calls, 3);
+// Missing the final acknowledgement is still an error.
+acknowledge = false;
+ctx.window.render({...first, turn: 4, frame_sequence: 3}, true);
+complete();
+assert.match(report.error, /did not acknowledge/);
+assert.equal(report.frames.length, 3);
+assert.equal(raf.length, 0);
+"""
+        for prefix in ['', 'window.__civvisProfileMainCpu = true;']:
+            subprocess.run(['node', '--input-type=module', '-e', script,
+                            prefix + browser.OBSERVER_JS], check=True)
+
     def test_observer_delegates_original_renderer_and_waits_for_animation_frame(self):
         # No browser or WASM: exercise only the installed renderer wrapper.
         script = r"""

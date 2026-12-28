@@ -13,6 +13,16 @@ impl AdvancedAi {
         pid: usize,
         target: Pos,
     ) -> bool {
+        self.resume_with_taker(g, pid, target, None)
+    }
+
+    pub(in crate::ai) fn resume_with_taker(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        target: Pos,
+        taker: Option<u32>,
+    ) -> bool {
         self.air_city_assault = None;
         if g.current != pid || g.winner.is_some() || !self.air_surge_enabled() {
             return false;
@@ -33,7 +43,9 @@ impl AdvancedAi {
         plan.target_player = Some(owner);
         plan.target_city = Some(cid);
         self.journal().begin_turn(g.turn, pid);
-        !self.plan_air_city_assault(g, pid, &plan).is_empty()
+        !self
+            .plan_air_assault_with_taker(g, pid, &plan, taker)
+            .is_empty()
     }
 }
 

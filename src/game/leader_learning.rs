@@ -28,8 +28,14 @@ impl Game {
         pid == MIRRORED_SEAT && !self.host_observed.is_empty()
     }
 
-    pub(super) fn is_never_war_weary(&self, pid: usize) -> bool {
-        self.owns_civ_unique(pid, "Macedon")
+    /// `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS`: 100 percent less, which is one part of
+    /// the sum. Under Fascism, or against Gandhi, Alexander's people do tire.
+    pub(super) fn worlds_end_weariness_reduction_pct(&self, pid: usize) -> f64 {
+        if self.owns_civ_unique(pid, "Macedon") {
+            100.0
+        } else {
+            0.0
+        }
     }
 
     /// `pid` has just conquered `cid` from `former`.
@@ -74,10 +80,7 @@ impl Game {
                 && self.owns_civ_unique(player.id, "Arabia")
         });
         if let Some(pid) = arabia.map(|player| player.id) {
-            self.receive_great_prophet(pid);
-            self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
-            self.dedication_trigger(pid, "great_person", 1);
-            bump(&mut self.players[pid], "great_people");
+            self.grant_great_prophet(pid);
         }
     }
 

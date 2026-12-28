@@ -1,9 +1,13 @@
 use super::*;
 
 fn game_with_capitals(seed: u64) -> (Game, Vec<u32>) {
-    let mut game = Game::new_full(2, 24, 16, seed, 200, 0, false);
+    game_of(2, seed)
+}
+
+fn game_of(players: usize, seed: u64) -> (Game, Vec<u32>) {
+    let mut game = Game::new_full(players, 24, 16, seed, 200, 0, false);
     let mut cities = Vec::new();
-    for pid in 0..2 {
+    for pid in 0..players {
         let settler = game
             .player_unit_ids(pid)
             .into_iter()
@@ -88,7 +92,7 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
             "{players} majors should aim for three camps each"
         );
         let opening = g.barb_camps.len();
-        let wanted = g.barbarian_camps_wanted(&g.watched_by_the_majors());
+        let wanted = g.barbarian_camps_wanted(&g.watched_by_civilizations());
         assert!(
             (1..=(wanted * 33 / 100).max(1)).contains(&opening),
             "{players} majors should open against a third of what the world wants, \
@@ -667,6 +671,37 @@ fn great_work_pieces_track_counters_through_grants_moves_and_deals() {
     assert_eq!(game.players[1].great_work_pieces[0].creator, "Homer");
 }
 
+/// "A civilization has used a nuclear weapon on a city": the world may be asked to
+/// answer it, if two know who fired.
+#[test]
+fn a_nuclear_strike_on_a_city_may_be_answered_by_those_who_know_who_fired() {
+    let (mut game, cities) = game_of(3, 91_802);
+    let target = game.cities[&cities[1]].pos;
+    game.world_era = 6;
+    game.players[0].explored.insert(target);
+    game.install_test_silo(cities[0]);
+    game.players[0]
+        .counters
+        .insert("project_effect:thermonuclear_devices".to_string(), 1);
+    game.record_contact(0, 1);
+    game.at_war.insert(pair(0, 1));
+    for met in [false, true] {
+        let mut game = game.clone();
+        if met {
+            game.record_contact(0, 2);
+        }
+        let strike = Action::WmdStrike {
+            city: cities[0],
+            target,
+            thermonuclear: true,
+        };
+        game.apply(0, &strike).unwrap();
+        let asked = game.pending_emergencies.iter();
+        let kinds: Vec<&str> = asked.map(|request| request.kind.as_str()).collect();
+        assert_eq!(kinds, if met { vec!["nuclear"] } else { vec![] });
+    }
+}
+
 #[test]
 fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
     let (mut game, cities) = game_with_capitals(91_802);
@@ -693,26 +728,19 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
         target,
         thermonuclear: true,
     };
-    // No device yet, and no war yet: both must refuse the order.
+    // No device yet.
     assert!(game.apply(0, &strike).is_err());
     game.players[0]
         .counters
         .insert("project_effect:thermonuclear_devices".to_string(), 1);
     assert!(
-        game.apply(0, &strike).is_err(),
-        "nuking a civilization at peace must be refused"
+        !game.legal_actions(0).contains(&strike),
+        "the menu offers no strike that would start a war"
     );
     game.at_war.insert(pair(0, 1));
 
     // The strike is enumerated once war and a device exist.
     assert!(game.legal_actions(0).contains(&strike));
-
-    // "A civilization has used a nuclear weapon on a city": the world may be
-    // asked to answer it.
-    let mut heard = game.clone();
-    heard.world_era = 6;
-    heard.apply(0, &strike).unwrap();
-    assert_eq!(heard.pending_emergencies[0].kind, "nuclear");
 
     let under_the_blast = game.player_unit_ids(1);
     game.apply(0, &strike).unwrap();
@@ -730,7 +758,8 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
     );
     assert_eq!(game.players[0].counters["wmd_strikes"], 1);
     let city = &game.cities[&struck];
-    assert_eq!(city.pop, 1, "all six worked in the blast, and one lives");
+    // All six worked in the blast. The game refuses a loss that leaves nobody.
+    assert_eq!(city.pop, 6);
     assert_eq!(city.wall_hp, 0, "ground zero levels the Outer Defenses");
     assert!(
         game.units
@@ -806,6 +835,73 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
         .expect("the victim's log names the detonation");
     assert!(victim_entry.important);
     assert_eq!(victim_entry.pos, Some(target));
+}
+
+/// `Base/Assets/UI/WorldInput.lua:2143`: a strike that would change who is at war is
+/// confirmed as a surprise war, and what the confirmation runs is the strike.
+#[test]
+fn a_strike_on_a_civilization_at_peace_declares_the_surprise_war_by_its_launch() {
+    let (mut game, cities) = game_with_capitals(91_802);
+    let (launch, struck) = (cities[0], cities[1]);
+    let target = game.cities[&struck].pos;
+    let blast = game.wdisk(target, 2);
+    game.players[0].explored.extend(blast);
+    game.install_test_silo(launch);
+    let devices = "project_effect:thermonuclear_devices";
+    game.players[0].counters.insert(devices.to_string(), 1);
+    let strike = Action::WmdStrike {
+        city: launch,
+        target,
+        thermonuclear: true,
+    };
+    game.record_contact(0, 1);
+
+    // Where no surprise war could be declared the strike is refused, and nothing is spent.
+    let mut canada = game.clone();
+    canada.players[0].civ = "Canada".to_string();
+    let mut treaty = game.clone();
+    treaty.peace_treaties.insert(pair(0, 1), treaty.turn + 5);
+    for (mut game, why) in [(canada, "no surprise war"), (treaty, "a peace treaty")] {
+        let said = game.apply(0, &strike).unwrap_err();
+        assert!(said.contains("at peace with: "), "{said}");
+        assert!(said.contains(why), "{said}");
+        assert_eq!(game.players[0].counters[devices], 1);
+        assert!(!game.is_at_war(0, 1));
+    }
+
+    // It leaves the world as declaring that war and then striking does.
+    let mut declared = game.clone();
+    declared
+        .apply(0, &Action::DeclareWar { player: 1 })
+        .unwrap();
+    // Their guns fire at it, though there was peace when it was launched.
+    let mut guarded = game.clone();
+    let sam = guarded.spawn_unit("mobile_sam", 1, target);
+    let strength = crate::rules::Rules::edit(&mut guarded.rules);
+    let gun = strength.units.get_mut("mobile_sam").unwrap();
+    gun.anti_air_strength = 500.0;
+    for game in [&mut game, &mut declared, &mut guarded] {
+        game.apply(0, &strike).unwrap();
+        assert!(game.is_at_war(0, 1), "the launch is the declaration");
+        let war = &game.wars[&pair(0, 1)];
+        assert_eq!(war.declared_between(0, 1), Some("surprise_war"));
+        assert_eq!(game.players[0].counters[devices], 0);
+    }
+    assert_eq!(game.cities[&struck].hp, 0);
+    let struck_in_it = |moment: &WarHighlight| moment.kind == "nuclear_strike";
+    assert!((game.wars[&pair(0, 1)].highlights.iter()).any(struck_in_it));
+    for (one, other) in [(0, 1), (1, 0)] {
+        let [ours, theirs] = [&game, &declared].map(|game| &game.players[one]);
+        let weary = |player: &Player| player.war_weariness_by_enemy.get(&other).copied();
+        assert_eq!(weary(ours), weary(theirs));
+        assert_eq!(ours.grievances.get(&other), theirs.grievances.get(&other));
+    }
+    let tired = |game: &Game| game.players[0].war_weariness_by_enemy[&1];
+    assert!(tired(&game) > 0.0, "a launch tires whoever ordered it");
+
+    assert!(guarded.units.contains_key(&sam));
+    assert!(guarded.cities[&struck].hp > 0, "shot down");
+    assert_eq!(tired(&guarded), tired(&game));
 }
 
 /// An SSBN is the reason a device has a range at all rather than a launch
@@ -2164,7 +2260,7 @@ fn a_trade_route_pressures_its_destination_twice_as_hard_as_its_origin() {
     // measure it once so the route's share can be read as a delta.
     let gain = |game: &mut Game| {
         game.cities.get_mut(&target).unwrap().pressure.clear();
-        game.process_pressure(1);
+        game.process_pressure(0);
         game.cities[&target]
             .pressure
             .get(&religion)
@@ -2271,8 +2367,9 @@ fn founder_unity_combat_and_loyalty_beliefs_use_runtime_city_state() {
 
     game.players[0].religion_beliefs = vec!["tithe".into()];
     assert_eq!(game.founder_belief_yields(0).gold, 6.0);
+    // Six followers are one and a half times four.
     game.players[0].religion_beliefs = vec!["world_church".into()];
-    assert_eq!(game.founder_belief_yields(0).culture, 1.0);
+    assert_eq!(game.founder_belief_yields(0).culture, 1.5);
     game.players[0].religion_beliefs = vec!["pilgrimage".into()];
     assert_eq!(game.founder_belief_yields(0).faith, 4.0);
 
@@ -2461,7 +2558,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
 /// +2 Housing, and Lady of the Reeds from +1 Production to +2.
 ///
 /// ★ Desert Folklore, Dance of the Aurora and Sacred Path are one predicate
-/// over three rows of `PANTHEON_HOLY_SITE_ADJACENCY`, so this asks all three
+/// over three rows of `PANTHEON_ROWS`, so this asks all three
 /// the same question. Both shipped rows of the first two are covered: the
 /// terrain pays whether or not the plot is hills, because Civilization VI
 /// spells `TERRAIN_DESERT` and `TERRAIN_DESERT_HILLS` separately and CIVVIS
@@ -2654,6 +2751,31 @@ fn god_of_healing_lifts_the_rate_beside_any_working_holy_site() {
 }
 
 #[test]
+fn a_religious_unit_heals_three_times_what_the_holy_site_yields_unpillaged() {
+    let (mut game, cities) = game_with_capitals(91_850);
+    let holy_site = place_district(&mut game, cities[0], "holy_site");
+    game.cities
+        .get_mut(&cities[0])
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    let missionary = game.spawn_test_unit("missionary", 0, holy_site);
+    let whole = game.unit_heal_rate(missionary);
+    let shrine = 3 * game.rules.buildings["shrine"].yields.faith as i32;
+    assert!(whole >= shrine, "{whole}");
+
+    game.cities
+        .get_mut(&cities[0])
+        .unwrap()
+        .pillaged_buildings
+        .insert(crate::name!("shrine"));
+    assert_eq!(whole - game.unit_heal_rate(missionary), shrine);
+
+    game.map.tiles.get_mut(&holy_site).unwrap().pillaged = true;
+    assert_eq!(game.unit_heal_rate(missionary), 0);
+}
+
+#[test]
 fn holy_waters_heals_only_matching_religious_units_near_a_following_holy_site() {
     let (mut game, cities) = game_with_capitals(91_852);
     let holy_site = place_district(&mut game, cities[0], "holy_site");
@@ -2708,17 +2830,17 @@ fn river_goddess_pays_a_holy_site_that_stands_on_a_river() {
         game.map.tiles.get_mut(&holy_site).unwrap().river_edges =
             [river, false, false, false, false, false];
 
-        let bare_amenity = game.district_amenity("holy_site", holy_site);
-        let bare_housing = game.district_housing("holy_site", holy_site);
+        let bare_amenity = game.district_amenity(crate::name!("holy_site"), holy_site);
+        let bare_housing = game.district_housing(crate::name!("holy_site"), holy_site);
         let city_housing_before = game.city_housing(&game.cities[&city]);
         game.players[0].pantheon = Some("river_goddess".to_string());
         assert_eq!(
-            game.district_amenity("holy_site", holy_site) - bare_amenity,
+            game.district_amenity(crate::name!("holy_site"), holy_site) - bare_amenity,
             amenities,
             "river={river}"
         );
         assert_eq!(
-            game.district_housing("holy_site", holy_site) - bare_housing,
+            game.district_housing(crate::name!("holy_site"), holy_site) - bare_housing,
             housing,
             "river={river}"
         );
@@ -2747,17 +2869,22 @@ fn the_production_pantheons_open_and_close_their_shipped_windows() {
         district: crate::name!("holy_site"),
         pos: plot,
     };
-    let bare = game.item_prod_mult(0, city, Some(&district));
+    // Every district's percentage is part of the city's own Production.
+    let paid = |game: &Game| {
+        let kind = crate::game::build_speed::OrderKind::of(Some(&district));
+        game.order_production_pct(&game.cities[&city], kind)
+    };
+    let bare = (game.item_prod_mult(0, city, Some(&district)), paid(&game));
     game.players[0].pantheon = Some("city_patron_goddess".to_string());
     assert_eq!(
-        game.item_prod_mult(0, city, Some(&district)) - bare,
-        0.25,
+        (game.item_prod_mult(0, city, Some(&district)), paid(&game)),
+        (bare.0, bare.1 + 25.0),
         "a city with no specialty district builds its first one faster"
     );
     place_district(&mut game, city, "campus");
     assert_eq!(
-        game.item_prod_mult(0, city, Some(&district)),
-        bare,
+        paid(&game),
+        bare.1,
         "and the window shuts the moment one stands"
     );
 
@@ -3071,14 +3198,14 @@ fn founder_belief_yields_city_by_city(game: &Game, pid: usize) -> Yields {
     let sacred_places = effect("yield_per_wonder_city") * wonder_cities;
     Yields {
         gold: effect("gold_per_city") * following
-            + (effect("gold_per_followers") * followers).floor()
+            + effect("gold_per_followers") * followers
             + effect("gold_per_commercial_hub") * commercial_hubs
             + sacred_places,
-        culture: (effect("culture_per_followers") * followers).floor()
-            + (effect("culture_per_foreign_followers") * foreign_followers).floor()
+        culture: effect("culture_per_followers") * followers
+            + effect("culture_per_foreign_followers") * foreign_followers
             + effect("culture_per_theater_square") * theater_squares
             + sacred_places,
-        science: (effect("science_per_followers") * followers).floor()
+        science: effect("science_per_followers") * followers
             + effect("science_per_campus") * campuses
             + sacred_places,
         faith: effect("faith_per_city") * following

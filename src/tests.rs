@@ -5,6 +5,8 @@ use crate::name::Name;
 use crate::rules::Rules;
 use std::collections::BTreeSet;
 
+mod odd_orders;
+
 fn options(difficulty: &str, speed: &str, human_seats: &[usize]) -> GameOptions {
     GameOptions {
         difficulty: difficulty.to_string(),
@@ -457,6 +459,7 @@ fn returning_to_a_former_government_costs_anarchy() {
 
     // First adoptions are free: the government takes power at once.
     for government in ["chiefdom", "autocracy"] {
+        g.open_government(0);
         g.apply(
             0,
             &Action::Government {
@@ -478,6 +481,7 @@ fn returning_to_a_former_government_costs_anarchy() {
 
     // Going back to Chiefdom is a return, so the empire falls apart for
     // two turns first.
+    g.open_government(0);
     g.apply(
         0,
         &Action::Government {
@@ -739,6 +743,57 @@ fn agenda_stances_are_announced_when_they_change() {
         .expect("Scythia is visible in the ribbon");
     assert_eq!(scythia["agenda"]["name"], "Backstab Averse");
     assert!(scythia["opinion_of_me"].as_f64().unwrap() < 0.0);
+}
+
+/// A leader nobody has met yet says nothing, and one whose disapproval ends
+/// has not "cooled": the line says which opinion is over.
+#[test]
+fn an_agenda_speaks_to_those_it_has_met_and_says_which_opinion_ended() {
+    let mut g = Game::new_with(GameOptions {
+        barbarians: false,
+        ..GameOptions::new(4, 44, 26, 32, 60, 0)
+    });
+    let views = |g: &Game| -> Vec<String> {
+        (0..4)
+            .flat_map(|pid| g.events_for(pid))
+            .filter(|event| event.text.contains("approves of"))
+            .map(|event| event.text.clone())
+            .collect()
+    };
+    let world_turn = |g: &mut Game| {
+        for pid in 0..4 {
+            g.players[pid].met.clear();
+        }
+        for _ in 0..5 {
+            let current = g.current;
+            let _ = g.apply(current, &Action::EndTurn);
+        }
+    };
+    world_turn(&mut g);
+    assert_eq!(views(&g), Vec::<String>::new(), "nobody has met anybody");
+
+    for (observer, subject) in [(0, 1), (0, 2), (1, 2), (0, 3), (1, 3), (2, 3)] {
+        g.record_contact(observer, subject);
+    }
+    // Every leader disapproved of every other, and most have no reason to.
+    for observer in 0..4 {
+        for subject in (0..4).filter(|subject| *subject != observer) {
+            g.players[observer].agenda_view.insert(subject, -1);
+        }
+    }
+    for _ in 0..5 {
+        let current = g.current;
+        let _ = g.apply(current, &Action::EndTurn);
+    }
+    let said = views(&g);
+    assert!(
+        said.iter()
+            .any(|text| text.contains(" no longer disapproves of ")),
+        "{said:?}"
+    );
+    assert!(!said
+        .iter()
+        .any(|text| text.contains(" no longer approves of ")));
 }
 
 /// The setup choices are part of the game, so they survive a save.
@@ -1553,6 +1608,7 @@ fn policy_cards() {
     g.players[0]
         .civics
         .insert(crate::name!("political_philosophy"));
+    g.open_government(0);
     g.apply(
         0,
         &Action::Government {
@@ -1570,6 +1626,7 @@ fn policy_cards() {
     assert_eq!(g.players[0].policies.len(), 3);
     // Going back to a government already lived under costs Anarchy, and
     // the layout is trimmed when the old government retakes power.
+    g.open_government(0);
     g.apply(
         0,
         &Action::Government {
@@ -1728,11 +1785,7 @@ fn citizen_governor_meets_food_target_and_tracks_city_plan() {
 
     // A Civ VI Granary supplies exactly +1 Food. That frees one citizen
     // for a strategic job, while the other still covers food consumption.
-    std::sync::Arc::make_mut(&mut g.rules)
-        .buildings
-        .get_mut("granary")
-        .unwrap()
-        .housing = 0.0;
+    g.edit_rules().buildings.get_mut("granary").unwrap().housing = 0.0;
     g.cities
         .get_mut(&cid)
         .unwrap()
@@ -2006,7 +2059,7 @@ fn trade_routes_and_envoys() {
     );
     g.current = 1;
     let peace = g.legal_actions(1);
-    assert!(peace.contains(&Action::MakePeace { player: 0 }));
+    assert!(peace.contains(&Action::offer_peace(0)));
     assert!(!peace.contains(&Action::MakePeace { player: minor }));
     g.current = 0;
     g.at_war.remove(&(0, 1));
@@ -2205,11 +2258,13 @@ fn great_people() {
     g.players[0]
         .gpp
         .insert("scientist".to_string(), hypatia_cost - 1.0);
-    let boosts_before = g.players[0].boosted_techs.clone();
+    let mut boosts = g.players[0].boosted_techs.clone();
     let science_before = g.city_yields(cid).science;
     round(&mut g);
     assert_eq!(g.players[0].gp_claimed.get("scientist"), Some(&1));
-    assert_eq!(g.players[0].boosted_techs, boosts_before);
+    // Any Great Scientist boosts Education, and hers brings no other.
+    boosts.insert(crate::name!("education"));
+    assert_eq!(g.players[0].boosted_techs, boosts);
     assert!((g.city_yields(cid).science - science_before - 1.0).abs() < 1e-9);
     // The global market advances to the next named Scientist rather than
     // fabricating a generic doubled threshold, at the next Scientist's own
@@ -2588,7 +2643,7 @@ fn leaders_present_and_uniques_gated() {
 
 #[test]
 fn domination_victory() {
-    let mut g = Game::new_full(2, 20, 14, 5, 300, 0, false);
+    let mut g = Game::new_full(2, 20, 14, 6, 300, 0, false);
     g.record_contact(0, 1);
     g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
     // eliminate player 1 in open combat: seize their last settler

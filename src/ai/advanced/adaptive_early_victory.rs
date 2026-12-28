@@ -44,9 +44,9 @@
 //! (`docs/GENE_SCREEN.md`), a seat assigned Religion won 26 of 60 games at Deity
 //! and 46 of 59 at Emperor, and one assigned Science 4 and 31 of 60; with
 //! Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
-//! assigned Diplomacy 13 and 60. Against RHAI v5 it keeps the old order: there
-//! the Religion opening won 2 of 25 games at King and the Science one 10. With
-//! Religion and Diplomacy both closed it opens on Culture, not Science: on the
+//! assigned Diplomacy 13 and 60. The same opponent-general rule applies
+//! regardless of which rival AI mod is installed. With Religion and Diplomacy
+//! both closed it opens on Culture, not Science: on the
 //! same maps a seat assigned Culture won 66 of 117 games at Emperor, 70 of 231
 //! at Immortal and 25 of 128 at Deity, and one assigned Science 39, 27 and 6.
 //!
@@ -59,9 +59,17 @@
 //! difficulty bonus, which piles up the Culture that keeps a rival's people at
 //! home.
 //!
+//! Beside a person the other computer seats leave Religion to the one dealt it,
+//! and it stays (`one_faith_at_the_table.rs`).
+//!
+//! The **Workshop's rivals** are told who else of theirs is at the table. Those
+//! without an assigned victory leave Religion to one that plays for it, and it
+//! is the only one to found a religion (`a_race_each.rs`).
+//!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
-//! seat assigned Religion, for Culture, on level terms and among three or more.
+//! seat assigned Religion, for Culture, on level terms and among three. Among
+//! four or more it leaves only once it can no longer found one.
 //!
 //! In a team one member founds a religion and stays with it; the others play
 //! for Science in a team of three or more and for Culture in a pair
@@ -79,7 +87,7 @@ use super::*;
 /// The order of Prince, the difficulty that gives no major a bonus.
 const LEVEL_TERMS_ORDER: usize = 3;
 /// The most civilizations a crusade is the better opening among on level terms.
-const CRUSADE_MAJORS: usize = 4;
+pub(super) const CRUSADE_MAJORS: usize = 4;
 /// Start eras, counted from the Ancient era at 0.
 const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
@@ -95,11 +103,19 @@ impl AdvancedAi {
         {
             return;
         }
+        let dealt = self.races_dealt(g);
+        // A seat that is alone at the table has nobody to leave it the Prophets,
+        // nor anybody whose race it could double.
+        let in_company = dealt.len() > 1;
+        if in_company {
+            self.table_has_one_faith = dealt.contains(&Some(VictoryTarget::Religion));
+        }
         if self.victory_target.is_some() {
             if !self.play_for_the_next_victory(g, pid) {
                 self.leave_a_contested_religion(g, pid);
                 self.leave_a_trailing_science_race(g, pid);
-                self.leave_a_trailing_congress_race(g, pid);
+                self.leave_a_congress_race(g, pid);
+                self.leave_a_trailing_culture_race(g, pid);
             }
             return;
         }
@@ -110,9 +126,16 @@ impl AdvancedAi {
         }
         // Use the game's clock. Durations such as a trade agreement scale
         // differently. Enter only during the first tenth and leave at least
-        // four fifths of a normal game on the lobby's clock in total.
+        // four fifths of a normal game on the lobby's clock in total. A race
+        // dealt at a table of ours is the same whenever the game was loaded.
         let normal = g.game_speed.turn_limit();
-        if g.turn > normal / 10 || g.turn_limit().is_none_or(|end| end < 4 * normal / 5) {
+        let opens = g.turn <= normal / 10;
+        let dealt = dealt
+            .get(self.place_at_the_table)
+            .copied()
+            .flatten()
+            .filter(|_| in_company || !opens);
+        if dealt.is_none() && !opens || g.turn_limit().is_none_or(|end| end < 4 * normal / 5) {
             return;
         }
         let us = &g.players[pid];
@@ -120,9 +143,10 @@ impl AdvancedAi {
             return;
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
+            Some(_) if dealt.is_some() => dealt,
             None => Self::team_opening(g, pid),
-            Some(majors) if majors > 2 && super::battle_planner::mirrored_board(g, pid) => {
-                Self::opening_among_strangers(g, pid, majors)
+            Some(majors) if majors > 2 && self.plays_as_a_live_seat(g, pid) => {
+                self.opening_among_strangers(g, pid, majors)
             }
             // With Diplomacy closed the plans were level from here on.
             Some(CRUSADE_MAJORS..)
@@ -155,6 +179,7 @@ impl AdvancedAi {
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         self.chose_its_lane = true;
+        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
     }
 
     /// Whether the space race is the one race this lobby leaves open. Every
@@ -272,7 +297,7 @@ impl AdvancedAi {
     /// else. A race nobody plays for is a race an opponent has to itself. So the
     /// last computer seats take one each and the rest play for Culture. All
     /// they need to know of each other is the list of seats in the lobby.
-    fn split_opening(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
+    pub(super) fn split_opening(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
         let seats_after = g
@@ -325,10 +350,15 @@ impl AdvancedAi {
     /// terms and Culture with more; against a difficulty bonus Religion
     /// ([`Self::strangers_at_a_bonus`]), Culture with both Religion and
     /// Diplomacy closed, then Diplomacy, then Science.
-    fn opening_among_strangers(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
+    fn opening_among_strangers(
+        &self,
+        g: &Game,
+        pid: usize,
+        majors: usize,
+    ) -> Option<VictoryTarget> {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
-        if Self::strangers_at_a_bonus(g, pid, majors) {
+        if self.strangers_at_a_bonus(g, pid, majors) {
             if Self::may_found(g, pid, majors) {
                 return Some(Religion);
             }
@@ -353,13 +383,10 @@ impl AdvancedAi {
     /// difficulty bonus. The space race is the wrong one there: ours lands
     /// around turn 205 at every difficulty, and theirs comes sooner the higher
     /// it is, at a median turn 188 at Deity. Twenty Diplomatic points take as
-    /// long once the others vote against us. RHAI v5 is left out: against it the
-    /// Religion opening won fewer games than Science. See the module.
-    fn strangers_at_a_bonus(g: &Game, pid: usize, majors: usize) -> bool {
-        majors >= CRUSADE_MAJORS
-            && !g.rivals_play_rhai_5
-            && !Self::on_level_terms(g)
-            && super::battle_planner::mirrored_board(g, pid)
+    /// long once the others vote against us. Applied uniformly to every live
+    /// opponent rather than branching on installed rival mod IDs.
+    fn strangers_at_a_bonus(&self, g: &Game, pid: usize, majors: usize) -> bool {
+        majors >= CRUSADE_MAJORS && !Self::on_level_terms(g) && self.plays_as_a_live_seat(g, pid)
     }
 
     /// Whether this seat can enter the Prophet race.
@@ -458,7 +485,8 @@ impl AdvancedAi {
 
     /// A seat that chose Religion for itself, or an assigned one whose table
     /// allows it ([`Self::assigned_crusade_may_end`]), leaves it when no
-    /// religion of its own can be founded any more, or when a rival it has met
+    /// religion of its own can be founded any more. One that chose it, or that
+    /// was assigned it among up to three, also leaves when a rival it has met
     /// holds to a faith of its own while nobody has taken ours. Read from a
     /// fifth of the speed's clock (turn 50 Online), when a rival set on the
     /// same race has founded, to two fifths, after which there is no time to
@@ -490,10 +518,14 @@ impl AdvancedAi {
         } else {
             self.religion_race_lost_since = None;
             // A team's founder stays: its faith is what holds the other side's.
-            let Some(majors) = majors else {
+            // So does the one computer seat on Religion beside a person.
+            let Some(majors) = majors.filter(|_| !self.table_has_one_faith) else {
                 return;
             };
-            if Self::strangers_at_a_bonus(g, pid, majors)
+            // Among four or more an assigned seat with a religion plays it out:
+            // see `assigned_crusade_may_end`.
+            if !(self.chose_its_lane || for_the_congress || majors == 3)
+                || self.strangers_at_a_bonus(g, pid, majors)
                 || !(normal / 5..=2 * normal / 5).contains(&g.turn)
                 || !Self::religion_is_contested(g, pid)
             {
@@ -515,14 +547,15 @@ impl AdvancedAi {
         self.retarget(lane);
     }
 
-    /// Whether a seat assigned Religion may leave a lost or contested race as
-    /// one that chose it does: for Culture, on level terms, without teams and
-    /// among three civilizations or more. At Prince 54 of 376 six-player seats
-    /// won with this and 13 of 348 without. With four it did nothing until the
-    /// others defended their cities against conversion
-    /// (`table_guards_its_faith.rs`). Against a difficulty bonus it wins no more
-    /// than staying: at Immortal 71 of 529 and 69 of 562. A live Civilization VI
-    /// seat keeps its assignment.
+    /// Whether a seat assigned Religion may leave a race it has lost, with no
+    /// religion of its own left to found: for Culture, on level terms, without
+    /// teams and among three civilizations or more. Six-player seats at Prince
+    /// that founded no religion won 76 of 397 with this and 11 of 118 without.
+    /// Among three a merely contested race is left too: 63 of 120 against 50 of
+    /// 107. Until 2026-12-25 so it was among more. That took seven in ten seats
+    /// with a religion out of the race, and they won 2045 of 10868 against 746 of
+    /// 3648: `docs/VICTORY_GENES.md`, section 12. A live Civilization VI seat
+    /// keeps its assignment.
     fn assigned_crusade_may_end(g: &Game, pid: usize) -> bool {
         g.victory_conditions.culture
             && Self::on_level_terms(g)

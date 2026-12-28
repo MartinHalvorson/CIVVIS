@@ -141,8 +141,9 @@ pub(super) fn world(viewer: &Viewer) -> Value {
         // the wrap out of the final turn, so a 250-turn game reads turn 250
         // and not the turn 251 nobody plays. Empty while a game is live.
         "victory_turn": g.is_finished().then(|| g.reported_turn()),
-        // The only civilization left, once there is one. "Last civ standing" means
-        // playing to this point, so a result already here has no turn to give.
+        // The civilization that owns every city, once one does. "Last civ
+        // standing" means playing to this point, so a result already here has no
+        // turn to give.
         "last_civ_standing": g.last_side_standing(),
         // The result this world was already given, if it was asked for one
         // more turn. The game is live again, so `winner` is empty; this is how

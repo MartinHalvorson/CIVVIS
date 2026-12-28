@@ -14,7 +14,9 @@ fn riverbank(game: &mut Game, feature: &str) -> Vec<Pos> {
         .map
         .tiles
         .iter()
-        .filter(|(_, tile)| !game.rules.is_water(tile) && tile.owner_city.is_none())
+        .filter(|(_, tile)| {
+            !game.rules.is_water(tile) && game.rules.is_passable(tile) && tile.owner_city.is_none()
+        })
         .map(|(position, _)| *position)
         .take(60)
         .collect();
@@ -42,10 +44,7 @@ fn silt(game: &Game, bank: &[Pos]) -> (f64, f64) {
 
 /// Make every flood leave both yields on every floodplain.
 fn certain_silt(game: &mut Game) {
-    let spec = std::sync::Arc::make_mut(&mut game.rules)
-        .disasters
-        .get_mut("river_flood")
-        .unwrap();
+    let spec = game.edit_rules().disasters.get_mut("river_flood").unwrap();
     for chances in spec.fertility_by_feature.values_mut() {
         chances.food = vec![1.0; 3];
         chances.production = vec![1.0; 3];
@@ -131,6 +130,71 @@ fn a_warm_world_ends_flood_and_storm_fertility() {
         };
         game.strike_storm(&storm, &spec);
         assert_eq!(silt(&game, &bank).0 > 0.0, enriched, "storm, phase {phase}");
+    }
+}
+
+/// `FertilityRemovalChance`: from the fifth rise on a storm and a drought take a
+/// share of what they find, and a flood does not.
+#[test]
+fn a_hot_world_takes_fertility_back_in_storms_and_droughts() {
+    for (phase, share) in [(4u8, 0.0), (5, 0.15), (6, 0.30), (7, 0.45)] {
+        let mut game = game();
+        game.climate_phase = phase;
+        let bank = riverbank(&mut game, "plains_floodplains");
+        let fill = |game: &mut Game| {
+            for position in &bank {
+                let tile = game.map.tiles.get_mut(position).unwrap();
+                tile.disaster_food = 1.0;
+                tile.disaster_production = 4.0;
+            }
+        };
+        let full = bank.len() as f64;
+        let mut rng = Rng::new(7);
+        let mut left = [0.0; 2];
+        for _ in 0..40 {
+            fill(&mut game);
+            game.resolve_drought(&bank, 1, &mut rng);
+            let (food, production) = silt(&game, &bank);
+            left[0] += food / full / 40.0;
+            left[1] += production / full / 40.0;
+        }
+        assert!(
+            (1.0 - left[0] - share).abs() < 0.03,
+            "phase {phase}: {left:?}"
+        );
+        assert!(
+            (4.0 - left[1] - 4.0 * share).abs() < 0.06,
+            "phase {phase}: {left:?}"
+        );
+
+        fill(&mut game);
+        game.resolve_flood(&bank, 3, &mut rng);
+        assert_eq!(
+            silt(&game, &bank),
+            (full, 4.0 * full),
+            "flood, phase {phase}"
+        );
+
+        // One storm over ground that holds a point of each: nothing is added.
+        let spec = game.rules.disasters["hurricane"].clone();
+        let mut lost = false;
+        for turn in 0..20 {
+            game.turn = turn;
+            let storm = Storm {
+                kind: "hurricane".to_string(),
+                pos: bank[turn as usize],
+                heading: 0,
+                severity: 1,
+                ends: turn + 3,
+                struck: Vec::new(),
+                forecast: Default::default(),
+            };
+            game.strike_storm(&storm, &spec);
+            let (food, production) = silt(&game, &bank);
+            assert!(food <= full && production <= 4.0 * full);
+            lost |= food < full || production < 4.0 * full;
+        }
+        assert_eq!(lost, share > 0.0, "storm, phase {phase}");
     }
 }
 

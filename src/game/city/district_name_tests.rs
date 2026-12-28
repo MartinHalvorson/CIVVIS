@@ -6,7 +6,7 @@ use crate::game::install_test_district;
 
 /// `district_underbuilt_discount` as it stood: the available families as
 /// owned strings, each district asked for by text.
-fn underbuilt_discount_by_text(g: &Game, pid: usize, district: &str, purchased: bool) -> f64 {
+fn underbuilt_discount_by_text(g: &Game, pid: usize, district: &str) -> f64 {
     let spec = &g.rules.districts[district];
     if !spec.specialty || matches!(district, "preserve" | "thanh") {
         return 0.0;
@@ -55,10 +55,7 @@ fn underbuilt_discount_by_text(g: &Game, pid: usize, district: &str, purchased: 
         }
         target_placed += g.city_foundation_count(city, Some(Name::new(target_family.as_str())));
     }
-    if completed < a
-        || target_placed as f64 + f64::EPSILON >= completed as f64 / a as f64
-        || (purchased && target_placed == 0)
-    {
+    if completed < a || target_placed as f64 + f64::EPSILON >= completed as f64 / a as f64 {
         return 0.0;
     }
     if matches!(
@@ -90,15 +87,13 @@ fn assert_discounts_agree(g: &Game, stage: &str) -> usize {
     let mut discounted = 0;
     for pid in 0..2 {
         for district in g.rules.districts.keys() {
-            for purchased in [false, true] {
-                let named = g.district_underbuilt_discount(pid, district.as_str(), purchased);
-                assert_eq!(
-                    named.to_bits(),
-                    underbuilt_discount_by_text(g, pid, district.as_str(), purchased).to_bits(),
-                    "{stage}: seat {pid}, {district}, purchased {purchased}"
-                );
-                discounted += usize::from(named > 0.0);
-            }
+            let named = g.district_underbuilt_discount(pid, district.as_str());
+            assert_eq!(
+                named.to_bits(),
+                underbuilt_discount_by_text(g, pid, district.as_str()).to_bits(),
+                "{stage}: seat {pid}, {district}"
+            );
+            discounted += usize::from(named > 0.0);
         }
     }
     discounted

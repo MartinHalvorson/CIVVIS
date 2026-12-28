@@ -405,10 +405,10 @@ fn version_three_keeps_a_religion_seats_missionary() {
 
 /// The versioned live list (`deploy/live-force-on.txt`) seated on a Religion
 /// seat, the lane the live Deity ladder plays (Tournament 8). Version two is
-/// forced on the live seat and inert on this aim; before version three was
-/// armed nothing in the list trained a denial Spy before a rival held Rocketry,
-/// and the live Religion seats held 1.05 Spies on the map against 1.85 slots
-/// at t150 (95 Deity games, 2026-11-22..27, `docs/CLOCK_MARGIN.md`).
+/// inert on this aim; `denial-spies-fill-every-slot-3` stays armed on the
+/// live list and reaches the Religion aim whenever its parent queue-claim
+/// switch (`science-denial-trains-spies`, pruned from `deploy/live-force-on.txt`
+/// after 4/4-block Deity screening) is enabled.
 #[test]
 fn the_live_list_fills_a_religion_seats_spy_slots() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
@@ -420,6 +420,11 @@ fn the_live_list_fills_a_religion_seats_spy_slots() {
         (gene.enable)(&mut ai);
     }
     let (mut g, _) = board(false);
+    assert!(
+        !ai.denial_spies_fill_every_slot_on(&g),
+        "science-denial-trains-spies is pruned from deploy/live-force-on.txt"
+    );
+    ai.enable_science_denial_trains_spies();
     assert!(
         ai.denial_spies_fill_every_slot_on(&g),
         "a listed version reaches the Religion aim"

@@ -47,55 +47,16 @@ impl Game {
     /// miss the Housing outright.
     pub(in crate::game) fn pantheon_river_holy_site(
         &self,
-        district: &str,
-        position: Pos,
-        effect: &str,
-    ) -> f64 {
-        // ⚠ River first, and the district family last. This is asked once per
-        // district per city on every Housing and Amenity read, and
-        // `Name::new` takes a read lock on the global name registry — the
-        // plot's own six river edges settle it for almost every caller
-        // without interning anything.
-        let Some(tile) = self.map.get(position) else {
-            return 0.0;
-        };
-        if !tile.has_river() {
-            return 0.0;
-        }
-        let Some(amount) = tile
-            .owner_city
-            .and_then(|city_id| self.cities.get(&city_id))
-            .map(|city| self.pantheon_effect(city.owner, effect))
-            .filter(|amount| *amount != 0.0)
-        else {
-            return 0.0;
-        };
-        if !self.district_is_family(Name::new(district), crate::name!("holy_site")) {
-            return 0.0;
-        }
-        amount
-    }
-
-    #[inline]
-    pub(in crate::game) fn pantheon_river_holy_site_by_family(
-        &self,
-        family: Name,
+        district: Name,
         position: Pos,
         effect: Name,
     ) -> f64 {
-        if family != crate::name!("holy_site") {
+        if self.district_family(district) != crate::name!("holy_site") {
             return 0.0;
         }
-        let Some(tile) = self.map.get(position) else {
-            return 0.0;
-        };
-        if !tile.has_river() {
-            return 0.0;
-        }
-        tile.owner_city
-            .and_then(|city_id| self.cities.get(&city_id))
-            .map(|city| self.pantheon_effect(city.owner, effect))
-            .unwrap_or(0.0)
+        let tile = self.map.get(position).filter(|tile| tile.has_river());
+        let city = tile.and_then(|tile| self.cities.get(&tile.owner_city?));
+        city.map_or(0.0, |city| self.pantheon_effect(city.owner, effect))
     }
 
     pub(in crate::game) fn canonical_river_edge(a: Pos, b: Pos) -> (Pos, Pos) {

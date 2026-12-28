@@ -23,8 +23,10 @@ import time
 from pathlib import Path
 
 import civ6_brain as brain
+import civ6_civvis_climb as climb
 import civ6_lab as lab
 import civ6_play as play
+import civ6_switches
 import lane_force
 from _common import sha256_file
 from civ6_control import watch
@@ -74,6 +76,19 @@ class Boards(watch.HotseatLogDemux):
         return tag, raw, decoded
 
 
+def policy_flags() -> list[str]:
+    """Play both sides of a comparison with the same checkout's live policy.
+
+    Use the climb's flags and value parsing. Neither the verification host's
+    overrides nor the operator's environment should change a lab start.
+    """
+    path = climb.TREE_POLICY_FILE
+    mode = climb.deal_sessions_mode(None, environ={}, path=path)
+    return climb.DEAL_SESSION_FLAGS[mode] + [
+        s.flag for s in civ6_switches.SWITCHES if climb.policy_switch(s.policy_key, None, environ={}, path=path)
+    ]
+
+
 class Seat(lab.Game):
     def __init__(self, args: argparse.Namespace, binary: Path):
         game = lab.job(args.home, f"+{args.start} - UNTIL={args.until} Difficulty=DIFFICULTY_DEITY")
@@ -91,6 +106,7 @@ class Seat(lab.Game):
             "--civvis-refresh-seconds", "0", "--orders-db", str(self.db), "--export-state",
             "--max-turns", "250", "--tile-export-every", "4", "--combat-frames", "0",
             "--settler-escort-cap-sync", "--announcement-seconds", "0.05", "--era-announcement-seconds", "0.05",
+            *policy_flags(),
         ])
         self.args.civvis_with = lane_force.live_genome([], args.victory)
         # The menu skips the size picker. Its handler sets this explicitly
@@ -100,19 +116,29 @@ class Seat(lab.Game):
         self.report = dict(start=args.start, label=args.label, leader=args.leader, victory=args.victory, until=args.until,
                            checkout=brain.local_revision(lab.HERE.parent), binary_sha256=sha256_file(binary),
                            forced=self.args.civvis_with, setup=self.setup, seat=None, outcome=None, turns=0, applied=0,
-                           verified=0, failed=0, verified_by_kind={}, failed_by_kind={}, valid=False)
+                           verified=0, failed=0, verified_by_kind={}, failed_by_kind={}, policy_loaded=None, valid=False)
         self.fault = None
 
     def controller_config(self) -> dict:
         self.report["arms"] = play.apply_tree_mod_arms(self.args)
         self.report["shipped_mod_genes"] = play.apply_shipped_mod_genes(self.args)
-        return {**play.build_config(self.args), **self.setup}
+        config = {**play.build_config(self.args), **self.setup}
+        self.report["policy"] = {"DealSessions": config["DealSessions"], **civ6_switches.config(self.args)}
+        return config
 
     def event(self, tag: str, event: dict) -> None:
         # The demultiplexer keeps large state and map rows on disk. Only the
         # game's own acknowledgements count, never the worker's intentions.
         kind = event.get("kind")
-        if kind == "seat":
+        if kind == "loaded" and event.get("ctx") == "agent":
+            loaded = {"DealSessions": event.get("deal_sessions"),
+                      **{s.key: event.get(s.name) for s in civ6_switches.SWITCHES}}
+            self.report["policy_loaded"] = loaded
+            drift = [key for key, value in self.report["policy"].items()
+                     if type(loaded[key]) is not type(value) or loaded[key] != value]
+            if drift:
+                self.fault = f"wrong policy in game: {', '.join(drift)}"
+        elif kind == "seat":
             self.report["seat"] = event
             # The normal ladder can record an unexpected Workshop opponent.
             # A paired stock game needs affirmative confirmation of no rivals.
@@ -151,6 +177,8 @@ class Seat(lab.Game):
             raise RuntimeError(f"{ending} without a result")
         if not self.report["seat"] or not self.played or not self.report["applied"]:
             raise RuntimeError("no evidence of a CIVVIS seat playing")
+        if not self.report["policy_loaded"]:
+            raise RuntimeError("no policy readback from the agent")
         # A result can arrive before our turn begins. Earlier turns need
         # both a host acknowledgement and a recorded decision.
         last = outcome["turn"] - 1 if outcome else self.until

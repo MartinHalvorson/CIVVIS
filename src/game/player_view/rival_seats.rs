@@ -12,6 +12,9 @@ use super::*;
 struct SeatStamp {
     rules_ptr: usize,
     known: bool,
+    /// Whether it goes by its own name; see [`RivalReader::is_named`].
+    named: bool,
+    falls_are_public: bool,
     seat_epoch: u64,
     met_minors_hash: u64,
     cities_gen: u64,
@@ -168,6 +171,8 @@ impl<'a> RivalReader<'a> {
         let stamp = SeatStamp {
             rules_ptr: self.rules_ptr,
             known,
+            named: self.is_named(other, known),
+            falls_are_public: self.game.plays_to_the_last_civ(),
             seat_epoch: self.game.players.seat_epoch(other).unwrap_or(0),
             met_minors_hash: if governs || (known && !source.envoys.is_empty()) {
                 self.met_minors_hash
@@ -189,7 +194,9 @@ impl<'a> RivalReader<'a> {
             // to things this player is not shown.
             let same_stranger = !known
                 && !kept.stamp.known
+                && kept.stamp.named == stamp.named
                 && kept.stamp.rules_ptr == stamp.rules_ptr
+                && kept.player.alive == self.shown_alive(source, known)
                 && kept.player.is_minor == source.is_minor
                 && kept.player.is_barbarian == source.is_barbarian
                 && kept.player.is_free_city == source.is_free_city
@@ -199,7 +206,10 @@ impl<'a> RivalReader<'a> {
                 kept.stamp = stamp;
                 return Arc::clone(&kept.player);
             }
-            if kept.stamp.known == known && Arc::strong_count(&kept.player) == 1 {
+            if kept.stamp.known == known
+                && kept.stamp.named == stamp.named
+                && Arc::strong_count(&kept.player) == 1
+            {
                 self.write_seat(Arc::make_mut(&mut kept.player), other, known);
                 kept.stamp = stamp;
                 return Arc::clone(&kept.player);
@@ -213,11 +223,32 @@ impl<'a> RivalReader<'a> {
         player
     }
 
+    /// Whether this player takes the seat of `source` to be still in the game. One
+    /// it never met counts as alive, except in a world played to its last
+    /// civilization: there every fall is public. Otherwise the last one left
+    /// waits for good for a rival it never met, and leaves the cities of the
+    /// city-states alone (seed 7520, 2026-12-26).
+    fn shown_alive(&self, source: &Player, known: bool) -> bool {
+        source.alive || !known && !self.game.plays_to_the_last_civ()
+    }
+
+    /// Whether this player knows `other` by name. Religious Unity sends an Envoy to a
+    /// city-state its founder never met, and what he is paid there tells him its type:
+    /// nameless it counted as a trade one, and paid him Gold for Faith (2026-12-27).
+    fn is_named(&self, other: usize, known: bool) -> bool {
+        let envoys = &self.game.players[self.pid].envoys;
+        known || envoys.iter().any(|(minor, _)| *minor == other)
+    }
+
     #[cold]
     #[inline(never)]
     fn fresh_seat(&self, other: usize, known: bool) -> Player {
         let source = &self.game.players[other];
-        let civ = if known { &source.civ } else { CIV_NAMES[0] };
+        let civ = if self.is_named(other, known) {
+            &source.civ
+        } else {
+            CIV_NAMES[0]
+        };
         let mut player = Player::new(other, civ, source.is_minor);
         self.write_seat(&mut player, other, known);
         player
@@ -232,6 +263,7 @@ impl<'a> RivalReader<'a> {
         shown.is_minor = source.is_minor;
         shown.is_barbarian = source.is_barbarian;
         shown.is_free_city = source.is_free_city;
+        shown.alive = self.shown_alive(source, known);
         // The religion overview is global. Preserve its public founding
         // and belief pool while an unmet founder's civilization stays
         // anonymous, as LiveMirror::apply_player_religion does.
@@ -241,7 +273,6 @@ impl<'a> RivalReader<'a> {
             return;
         }
         copy_if_changed(&mut shown.civ, &source.civ);
-        shown.alive = source.alive;
         shown.team = source.team;
         copy_if_changed(&mut shown.government, &source.government);
         shown.borders_enforced = Some(game.enforces_borders(other));
@@ -251,6 +282,7 @@ impl<'a> RivalReader<'a> {
         shown.gold_per_turn = source.gold_per_turn;
         copy_if_changed(&mut shown.age, &source.age);
         copy_if_changed(&mut shown.pantheon, &source.pantheon);
+        copy_if_changed(&mut shown.borrowed_beliefs, &source.borrowed_beliefs);
         // The city-state panel exposes effective delegations (shipped
         // CityStates.lua:1458, GetTokensReceived), including Amani.
         // Rival governors stay private; copying raw placements would
@@ -282,6 +314,14 @@ impl<'a> RivalReader<'a> {
             copy_row_of(pid, &mut shown.friends_until, &source.friends_until);
             copy_row_of(pid, &mut shown.alliances, &source.alliances);
         }
+        // Whether they have denounced us, and since when: the relationship panel
+        // says so, and it lets us answer with a Formal War at once. Not shown, our
+        // seat denounced them back every frame, was refused, and never declared.
+        copy_row_of(pid, &mut shown.denounced_until, &source.denounced_until);
+        copy_row_of(pid, &mut shown.denounced_since, &source.denounced_since);
+        // Their half of the Grievances between us, on the same panel. The live
+        // mirror fills in all three (`mirror/rivals.rs`).
+        copy_row_of(pid, &mut shown.grievances, &source.grievances);
         copy_row_of(
             pid,
             &mut shown.open_borders_until,

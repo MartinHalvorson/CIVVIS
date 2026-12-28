@@ -1,46 +1,93 @@
-s . . S S s s s s S s s s S S S s . . . s . . s s s s s s s s s s S s s s s s s S s s s S s s s s s s s s s s s s s s s s s s s s s s s s s s s s S
-s . . S S s s s S s s s s S s s s s . s s . . . . s s s s s s ^ss s s ^ss S s s s s ^ss s s s s s ^ss s s s s s s s s s s s s . . s . s s s s ^ss S
-s . . . . . . s s s s s s s s s s s s s s s s . . . . . . . s s ^ss s s S S ^ss s s s S s s s s s s s s ^sS s s S s s S s . . . . . . . . s s s s S
-s S S S S s . . . . s s s s s s s ^tt t s s s s s S s S S s s s s s s s s t t s s s ^tt s s s s s s ^ss s t t s s t t s s s t t s t s s s s ^ss s S
-t t s S ^ss . . . t t t s s S s s t t t t t S ^ss s s s s S s s t t t t t t t T t t t t ^tt t t t t s s t t t t t t t T t t t t t T T t s s s s s t
-^tt s s s ^st . t t t t t . s s t t t t t t t t T t ^tt t t t t t T t t t p ^tT T t t t t t t t t t t t . t t t t t t t T t t t t T T t t t t t t t
-t t t t t T t t p ^pt t t . . t t t t t t t t t t t t t t . . t t t t G p P p p p t t t T t t t t t t t . t ^pt p p p p t p t g g . ^tt ^tt t t t t
-p t t t T t t g p p p t t . . t g g p p p ^gt t t t t t t . . g g g g . . . p p p t t t t t t t t T t t t p p p p ^pp p p . . . . . G t p p t t t p
-p . . T t t g g g p p . . . t g . g g p p p g t T p t t g . . g . g . . p p ^pp p p p g G g t t p p p p p p p p p p p p p . . . g . g g p p p P ^pp
-p . . p p p p p p p P g . . . . g G g g p p p p p p g g g . . . g g g . . . p p p p g g g g g g g p p p p p p p p p p p p p p . . g g g p P p p p p
-p . . p p p p p ^pd g g g . g . g G g p P p p p p p P g g . . . . p g p . p ^pp P p g g g ^gg g g p p p p p p P d p p p p p p g g g p p p p p p p ^p
-p . . . p p p p d D d d d g G g g g g p p p p p p p g g g g G g . . p p . p p p p g g g g g g g g p p d p p d d . p p p p p ^gg g p p ^pp p p p p p
-D d . . d d d d d d D d g g g . g g p ^pp p p p p p p g g g p . . . . p P P ^pp p g g g g g g g g p p p p p p p P p d d p p g g g g P p p d d d p d
-^dd g . . . . d d d d d g g g . . g ^pp p p p p p p p g g g p g . g g P P ^pp p p p p p p g g g g p p p p p p D p p p d g g G D p p p p d d d d d d
-g g G . . . . d d d d d g g G G g g p p p p p P P p p g g g P p d p . p ^p^pP P P p p P ^pg g g ^gp p p p p g d D p p g g g ^g^gp ^pp p ^dd d d d g
-G g . g g d d d d d d d ^gg g g g g P p P p p p p p p g d d D P d . . . ^pP ^p^pP P P p P g g g g p p p p ^pd d d d g g g ^gG p p p p p p p d p p g
-G g . g g d d D d g d g g g g ^gg P p p p P ^p^pP . P D d d d d d p P P P ^p^p^pP P ^pP G g G g . p p ^pp p p d d d ^dg g ^g^gp p ^pp p P P d p P g
-g ^gg g g d d d g g g g g g g g g p p p p P P P P P P D D D d D p p P P ^p^p^p^p^p^p^pG G G G ^g. g p p p p p p d ^gg g g ^gP p p p p p p P p p g g
-g g ^gg g g g g g ^gg g g p ^pp p ^pp p . p . . P P D D d D G P P ^p^p^p^p^g^gG ^g^gG ^g^pG G ^gG G g p p p p p p p p g p ^gP p p p p p ^pp p p g g
-g g g g G g g g g g g ^gg p p p p p p . . . . . g p g g ^gG G ^g^g^g^g^g^g^gG ^gG ^g^g^gG g G G ^g^gG p g g p p p p p p ^p^pP . . p p p p p . . . g
-G ^gg g g g g g g g G g ^gp p p p p p . . g . . g G g g g G ^g^g^g^g^g^g^g^gg g G G G G g g g G G ^g^gP P g P p p p g P P ^pP . . p p g p p . . G .
-g g g g g g g g G g G g g g p g g g g g . g . . . g g g g G ^g^g^g^g^g^gG G g g G G G G g g g g G G ^g^pG G ^g^gg G ^g^g^p^pp . . p p g g g . . g g
-. g g g g g g g g G G G g g g g g g g g g g g g . . . g g G ^g^g^g^g^gG G G g G G ^g^gG g g g g G G g G G G ^g^g^g^g^g^g^g. . . . g g g g . . g g g
-p g g g g g g g . . G G g g g g g g p ^gg ^gg g g g g g ^gG g ^gG G g g G G g g G ^g^gG g g g g g g G ^gG ^g^g^g^g^g^g^gg . . . p p p g g . . g g g
-p p g g g g g . . G G G g g g p p P p p g g g g g g g g g g g G g g . g G G ^gg G G ^g^gg g g . . . g g G g P P P P ^p^pg p . . p p p g . . p p p p
-P p p g g . . . . . G G g g p p p p p p g g g g g g g g g g g g g g . g G g g g ^gP ^gP P G G . . g . g G p P P P P P ^pG p . p p p p . . . g p p p
-p p p p p p p p . . g p p p p ^pP p d d p g g g g g g . g ^gg g g g . g g g g g G P ^pG g g . . g . g ^gG g P P P P P ^gg g . p p p p . . g g p d d
-d d p p p p p p P . p p p P p p p p d ^dp g G g g . . . g g g ^gg g g g g g g g g P P G P g . . . g g g g g p p P P ^gG g G g p p p d . . g p p d d
-. . p P ^pp p P p p p p p p p p p d d d d p g g g . . g g g g g g g g g d g g g g g g P g g g . . g g g d g P d ^dD g g g g G g p p p . . g ^pp d d
-. d P p p p p p ^pp p p p P ^pP P d d d d p g g g . . d d g g g g g g g g g g G p g G p g g g . . g . . g g d D d p g g g g g D d d p p . . p p D d
-d . p p p p p p p P p p p p g p p d d d d p g g g . . g d g g g g G g g g g p p p ^gg g g G g . . g g g g P d ^dd p g g g g d d d d g p . . p ^pD D
-d . . p ^pp p p p p p . p ^gg g p d ^dD d p g g g . . g p p p g g g G g ^gp P p g g g g g g g . . g . g g P d D d p g ^gg g g d d D ^g^p. . . p p d
-d . p p g g ^pp p p d d d d g ^gp d d ^dD ^pG g g . . . . p p P G g g g g p ^pg g g g g g g g . . g g g G G ^dd d g g g g g g d ^d^d^gg p . . p p .
-. d p p g G g g p p ^pp p . . g d d ^dD ^dP G g g g g p P . p p g g g p p p g g g g g g g g g g g g g g ^g^gd d p g g g g g G g ^g^dG g g . . p p .
-. . . g ^gg g g P p p p g . . d g d d ^dD G ^gg g g P P P . p g g g p P P g g G g g g G g g g g g g g g g G g ^gg g g g g g g G G G g g g . . p p .
-p p p g G g g g g p g ^gg . . . g g ^pp p g g g g p p P P p P g g g g p p g g g g g g g g g g g ^gg g g g g g p g g g g G t g G g g g p p . . p p p
-p p p g g g g g T t t g g g . . g p p p p g t t t p P . P P ^pP g G p ^pg g g g t t ^tt g g g g g g g g ^gp p p p g ^gt t T t ^gt t t p p . . p . p
-p p p p t t t t T ^tt g g g g . g g p t g t t t t t . . P P ^p^gG g ^gG g t ^tt t t t t t t g t t t t t t t ^tt t p t t t t t T t t T t t p . . t p
-T t T t t ^tt t T t t t t ^gg . . t t t t t t t t t T T T ^t^tT T t t t t t t ^tt t t t t t t t t t t t t t t ^tt t t t t t T ^tT t t t t t . . t t
-t . . t t t t T t t t t t t t . . t t t ^tt t ^st t T ^t^t^t^tT T t t t t t t t t T s s ^tt t . . t t s t t t t t t t s s ^ss S S s t t ^tt . . t t
-T . . . t t t t t s ^st t T t . . t . t t t s s s S T ^t^t^t^s^sT t t t t t t t t s s s S s t . . . s s s s t t s s s s s s s S ^ss s s t t t . t t
-s . . s s . s t s s s s t t T . . s s s s s s s S S S S ^s^s^s^sS s s s s ^ss s s s s s s s s . . . s s s s S s s s s s s s s ^ss s s s s s s s s s
-s . . s s s . . . s s s s t t . . s s s . . s S . . S S ^s^s^s^sS s s s s s s s s ^ss s s s s s . . . . . s S . . s s s ^ss s S s s s s s s s s s s
-s . . . s s s s s s s ^ss s s s . . s ^ss s S . . . S ^sS S S S s s . s s s s s s s s s s ^ss ^ss . . . . . S S S s s s s s s s s s s ^ss s s s s s
-s s . . s s s . s s s s ^ss s s . . s s S s s . . S . . S S S S s . s s s s s s s s S s s s s s s s s s . . S S S ^ss s s s s s s s s s s s s s s s
-s s . . s s s s s s s s s s s s s . . s s s s ^s. . S S S . S s s s s s s s s s s s s s s s s s s s s s s s S S ^ss s s s s S s s s s s s s s s s s
+S . . s s s s s s s s s s s s s s . . . s . . S S S S s s s s s s ^s^sS s s s S s s s s s s s s s s s S s s s s s s s S ^sS S s s S s s s s s s s ^s
+S . . s s s s s s s s s s s ^ss ^ss . s s . . . . S S s s s s s s S s S s s s s s s s s s s s s S s s s s ^ss S s s S ^s^ss s . . S . s s s ^ss S ^s
+S . . . . . . s t t t s s s s s s s s ^ss S S . . . . . . . s s S s s ^ss s s s s s s s s s s S S ^ss s s s s s s ^ss ^ss . . . . . . . . s s ^sS S
+t s s s s s . . . . t s s t s s ^ss s s S S ^s^s^tS s s s s s s s ^ss ^s^st s s s ^ss s s s s ^ss t t t s s s S s s s S s s s s T t S s s s ^ss S ^t
+t t t s s s . . . t t t t t t s s s s s s S ^tT ^tT t s s s s s s s s ^sS t t t s s ^sS s s t t t t t t t s S s s S s s s s s t T T T T t s s T T T
+t t t ^tt s t . t t t t t . t t t t s s t T ^t^t^tT t t t t t s s s s t t t t ^tt t t t t t t t t t ^tt . t t t T t t t t t t t ^t^tT ^tT t t t t t
+t t t t t t T t t t t t t . . t t t T t t T T ^p^t^tt t t . . T t t t t t t t t t t t ^tt t t t t t t t . t ^tt ^t^tt t t t t t T . T T t ^tt ^tt t
+t g t t t ^tt p t t ^tt t . . t t t T t t T T ^p^p^pG g g . . t t t g . . . g t g g p t T t t p p g g t g t p p ^t^tT t t . . . . . G ^pP p p g g t
+G . . p p p p p g t T . . . p p . G ^tT T T P ^p^p^pG g G . . g . p . . g G g p g g g p t p P p p g g g g p p p ^p^p^gg g . . . g . g p p p p ^gg g
+g . . p P p p g g ^gg p . . . . p G ^gG ^g^p^p^p^p^pG g g . . . p p p . . . g g g g g p p p p p ^pG G g p p p ^p^p^gG ^gg g g . . g G p p p g g g g
+G . . p d d p G g g g g P . d . P P G ^gG P ^p^p^p^pG g g . . . . p p p . g g g g g g g p p p p p G ^pd p p P ^pP G ^gd d d d g g p g p p g G ^gg g
+G . . . d d d g G g g g d d d d p ^pG ^g^gP P P ^p^pG g g g g p . . p p . g g g g g g p p p p p P ^dD d d p p p . G D D D D d g g p p p ^pg g G g g
+g p . . d d d d d d g d p p p . p g G ^g^gP P P P ^g^gG g g g . . . . g g g g g G g g g p d p D d d d d D p p p p P D D D ^dG P p p p p p g g g g g
+p ^pp . . . . d d d g g p P p . . g g G G P P P P G ^dd g g g g . P p g g g g G G g g P p p p ^dD d d d d p p p p d d D ^g^g^pp p P p g g g g p p ^p
+p D d . . . . d d g g g g p p p p g p p p P ^gP G G D D d g g g p p . G G g g g g g g p p p p D d d d ^dd p p p ^pp D P ^p^p^pp p p p g g g g p p p
+d D . d d d d d g G g g g g p p p p P p p p ^g^g^gG G g d d d g p . . . g g ^gg G G g g p p p D d d d d D p p p p p d ^p^p^dd p p P p p g g g p p ^p
+d d . d d d d d ^gg g g g g p p p p p ^pp G ^g^gG . g P p g g P p p p p g p p g g G g g ^pP D ^d. d p d p p p p ^pp p P P ^pd d p p p p p g g ^pp p
+d d d d d g g g g g g g g g p p ^pP ^pp g g G G G G G P P p g P p p p p p p p p g g G G G P D p . p ^pP p p p p p p p p ^pP p p p p p p P g g p p P
+D d d p ^gg g G g g G g g p p p P p p p . g . . G G ^gg p p P p p p p p p p p p g g ^gg p p P p p p p p p p p p G g p p p P p p p p p p p g g g g g
+d p p ^gg g g g g g g G G p g ^pP p p . . . . . G D P g g ^gP P ^pP G g p p p p p ^g^gp p p p P p p p p P p P g g g g G ^g^gg . . p p p p g . . . G
+g g g g g g ^gg g g ^gg g G g G g p p . . g . . g g p g g g G ^g^g^g^gg g p ^pp p G g P p g g p p p p p p g g g g g ^g^gg g g . . g g ^gg G . . g .
+p g g g g g g g g g g g g g g g g g p p . g . . . g g g g G G ^gG ^g^gg g g g g g g ^gg g g G g g ^gp g g g g g g g ^gG g g g . . g g g g g . . g g
+. g g g g g g g g g g g g g g g g ^gg g g p g G . . . g g G G G g g G ^gg g g g g g G g g g g g g g g g G G ^gg G ^g^g^gg . . . . g g g g . . g g g
+g g g g g g g g . . g g g g g g g g g g g g g G g g G g ^gg g g g g g g G g g G g g ^gg g g ^gg g g g p p G G G ^g^g^gG g . . . g g g ^gg . . g g g
+g g g g g g g . . p p g g g g g p p p g p p p g ^gg g g G g g g g g . g g p p g g ^gg p p p p . . . p P ^pP G G G ^g^pp p p . . p p g g . . g g g ^g
+g g g g g . . . . . p p p p g p p ^gg p p p p g g g g g g g g p g g . g p ^pg g G ^gP p p p p . . P . p p g G G g ^gp p p p . p p p p . . . g g g g
+g g g g g g g g . . p ^pp p p ^pp g g g g g p G g g g . p p g g g g . g g p p g g ^gG p p g . . g . p ^pp P ^gP g P P p p p . p p p p . . g g G G g
+g g g g g g g g p . p p p p p p p g g ^gg d d d g . . . g g g g g d d d d d d d ^g^gg p p g . . . g p p p P p p G ^pP p p p p p p ^pp . . g ^gg G g
+. . g d d p g p p p p p p p p p g g g g d d d ^dg . . g g g g g g g d d ^dd ^dd g ^gg g g g g . . g p p p p p d p P p p p p g p p p p . . g g g G d
+. g g g d d p p p p p p P ^pp p g g g d ^dD d d g . . g g g g g g g d g g d P p g g g g G g g . . g . . p p P g p P P g p p p ^pp p p p . . g G g G
+G . P p ^pp p p p p p p p p p p g G g d d d d g g . . g g g G g g g g p g g P P g G g g g g g . . P p p p p ^pp G G g g p p p p p p p p . . P p P G
+P . . p p p p p P p p . p p p ^pG g ^gg D d g g g . . g g g g g g g g p ^pg p p g g g g g g g . . p . p p p p g g G G ^gg p ^pp p p p P . . . P ^pP
+P . p p p p p p P p p p d d p p p g g g g g g g g . . . . g d d g g p p p p p g g g G g g g g . . g p p p p g g G ^gG g p p P ^pp p ^pP P . . P P .
+. p p p P p p p p p p p p . . p p p g g g g G d g g g g G . g ^gg g p p p p g g g ^gg g g g G G g G p p p g ^gg G g G ^gd d p p p G P P P . . P P .
+. . . p ^pP p p p P P P p . . p p p g g g G ^gD g g g G G . g g g g p ^pg p g ^gg g G g g g g g g ^gp p p g g g g G g g d ^dP g g g p p p . . p P .
+p p p p p p p p ^pg ^gG p . . . P g g g g G g p g ^gg ^gG g g G g g g g p g g p g g g g g g G ^gg p p p p G g ^gg G ^gP p p p g g p P g p . . p p p
+p ^pp p p p p g g g ^g^pP p . . g g g g ^gg g p p p p . g G g g g p g g g g g p g g g g t g g t t ^tt p p g g g g g G p g p p t p p t T t . . p . p
+p P T t t ^pp G g ^g^g^tT t t . t t t t g g p p p P . . g G t t ^tt t T t ^tt g g t t t t t t t t t t t p g g g g ^g^gg g g t T t t t t t t . . t p
+t t t t t t t ^tt t ^t^t^t^tt . . t t t T t t p p p P g g t t t T t t ^tt T t t t t t t ^tt t t t t t T t t t t t t ^tt t t t t t t t t t t . . t t
+t . . t t s s t t t ^t^t^tT ^t. . t t T t t T t t t ^tt t t t s s t t s T t t T t t ^ss s s t . . t t t t t t ^tt T T t t t T t t s t t T t . . t t
+t . . . s s s s t t T T T T T . . t . s s s t t ^tt t t t t S s s s s s S S s s s s s s s s s . . . t ^tt t s s s ^sS s s s s t s s s s t s s . s ^s
+s . . s s . s s s s T ^tT T T . . s s s s s t t t t t t T s s s s s s S s s s s s s s s s s S . . . T t t s ^ss s S s s s ^ss s s s s s s s s s s s
+s . . s s s . . . s s t t S S . . s s S . . s s . . s s s s ^ss s s s s s s s s s s S s s s s s . . . . . s s . . S S ^ss s s s s s s s s s s s s s
+s . . . s s s s s s s s s s s s . . s s s s s . . . s s s ^ss s s s . s s s s s ^ss s ^ss s s s s . . . . . s s s s s s s s s S s s s s s s s s s s
+s s . . s s s . s s s s S s S S . . s s s S s . . s . . s s s s s . s s s s S s s s s s s S ^ss s s s s . . s s s s ^ss ^ss s s s S s s s s s s ^ss
+s s . . s s s s s s s s s s s ^ss . . S S s s S . . s s s . s s s s s s s s s s S s s s s s s s s s s s s s s s s s s s s s s s s s s S s s s s s s
+
+..........................................................................
+..............3...............2666666666664.........24...24.14..........3.
+.............3...14......................14........15642714..........327..
+4............3....14......................3........27.17..14.2666666673...
+664.........1.....164...664..............3......267.......1414.......324.1
+.27.................3.....7664...........14.....14.........1414....2677164
+714................34....................3......3..........1411.........16
+..1................1564..................14.....3...34.2.................3
+...................14166.................3.....3..27167.............24..14
+4..........2........14...................14....3..3.................154..1
+..........3.........164...666............3..........................156..3
+..........14..........1..............64..14..........................14..3
+..........14.........................3...14............3..264........3..3.
+...........14....4.......3...........14...14...........1643.14......27....
+...........14...14......14...........14...164...........17........674.....
+............3....3.......1............3.....3.......24..............14....
+.........4.14...1...14...........14..1664..14....2673...............164...
+.........14.14.......3............3.....3...164..7..3.................14..
+.........3..14...................3.....34....3.....3......3...........1...
+......3..14..34..................3.....13....3.....3......3...............
+.....3...3..31...............2.........14..27.....142424.3................
+.....3...14.3...266..........3..........14.164.....1717367................
+....3....1654.27.....3.....67...........14..3.........14....4....64.......
+....3......1743......3..14...............3..14.........3..........1.......
+...3........17.....27...1...............3...3.........14..................
+...16........14....14...................3...3..........164.24.............
+.............14...27..................254267............1673......4.......
+..............16643...................3171.................14.........2...
+...............2714.....4..................................14........3....
+...............3..14..............24................64......3.............
+..............1...14.............314................14....274.....24......
+..................27.............141414.......2......14...3.14....1.......
+.................16664.........267.1674......3.......14.....14............
+.....................14...............3.....27........3......14...........
+.....................1...............3....273........164.....14...........
+..........266........................14..27.14.........1......3...........
+......6427...........................14.14..14..3............3............
+.......17....26.......................14.3...3..3...........414...........
+.................................14...1674.....1...........143............
+..........2.......................14.....1...........4......17............
+........27......................267.................14..............27....
+........1.......................3....................3.............27.....
+4..............................14..24.........26...............2667.....26
+................................14.714.......27...............4..266424.3.
+...............2....................1664....3................1667..77167..
+...............3.......................14.................................

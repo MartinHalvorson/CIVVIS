@@ -26,7 +26,7 @@ fn gained(game: &mut Game, target: u32) -> f64 {
         pressure.get(FAITH).copied().unwrap_or(0.0)
     };
     let before = read(game);
-    game.process_pressure(1);
+    game.process_pressure(0);
     read(game) - before
 }
 
@@ -90,7 +90,7 @@ fn give(game: &mut Game, city: u32, owner: usize) {
 }
 
 #[test]
-fn scripture_and_itinerant_preachers_are_the_founders_own_cities() {
+fn scripture_is_the_founders_own_cities_and_itinerant_preachers_every_city_of_the_faith() {
     let (mut game, cities) = city_state_unique_tests::game_with_capitals(3, 89_052);
     game.game_speed = GameSpeed::Online;
     game.players[0].religion = Some(FAITH.to_string());
@@ -98,28 +98,51 @@ fn scripture_and_itinerant_preachers_are_the_founders_own_cities() {
         crate::name!("scripture"),
         crate::name!("itinerant_preachers"),
     ];
-    let base = |game: &Game, city: u32| {
-        let city = &game.cities[&city];
-        (
-            game.belief_pressure_pct(city, FAITH),
-            game.pressure_range(city, FAITH),
-        )
-    };
-    assert_eq!(base(&game, cities[0]), (25.0, 13));
-    // Another player's city of the same faith has neither, Printing or not.
-    assert_eq!(base(&game, cities[1]), (0.0, 10));
+    let more = |game: &Game, city: u32| game.belief_pressure_pct(&game.cities[&city], FAITH);
+    assert_eq!(more(&game, cities[0]), 25.0);
+    // Scripture leaves out another player's city of the same faith, Printing or not.
+    assert_eq!(more(&game, cities[1]), 0.0);
     game.players[1].techs.insert(crate::name!("printing"));
-    assert_eq!(base(&game, cities[1]), (0.0, 10));
+    assert_eq!(more(&game, cities[1]), 0.0);
     game.players[0].techs.insert(crate::name!("printing"));
-    assert_eq!(base(&game, cities[0]), (50.0, 13));
-    give(&mut game, cities[0], 1);
-    assert_eq!(base(&game, cities[0]), (0.0, 10));
+    assert_eq!(more(&game, cities[0]), 50.0);
+    // Itinerant Preachers go with the faith, whoever holds the city.
+    let reached = |game: &Game, away: i32| {
+        let mut game = game.clone();
+        let from = game.cities[&cities[0]].pos;
+        let at = |pos: &Pos| game.wdist(from, *pos) == away;
+        let site = game.map.tiles.keys().copied().find(at).unwrap();
+        game.cities.get_mut(&cities[1]).unwrap().pos = site;
+        gained(&mut game, cities[1]) > 0.0
+    };
+    give(&mut game, cities[0], 2);
+    assert_eq!(more(&game, cities[0]), 0.0);
+    assert_eq!(
+        [10, 13, 14].map(|away| reached(&game, away)),
+        [true, true, false]
+    );
+    game.players[0].religion_beliefs.clear();
+    assert_eq!([10, 11].map(|away| reached(&game, away)), [true, false]);
+}
+
+/// 252 readings of our cities beside a city whose religion had lost its founder
+/// three turns before or more: the game showed a pressure a turn and added none in
+/// 242 of them.
+#[test]
+fn a_religion_presses_on_its_founders_turn_alone() {
+    let (mut game, _, target) = board(GameSpeed::Online);
+    let pressure = |game: &Game| game.cities[&target].pressure.get(FAITH).copied();
+    let before = pressure(&game);
+    game.process_pressure(1);
+    assert_eq!(pressure(&game), before);
+    game.process_pressure(0);
+    assert_eq!(pressure(&game).unwrap() - before.unwrap_or(0.0), 2.0);
 }
 
 #[test]
-fn a_third_level_religious_alliance_presses_harder_where_the_ally_has_nobody() {
+fn a_religious_alliance_adds_no_pressure_at_any_level() {
     let (mut game, source, target) = board(GameSpeed::Online);
-    // The bonus asks for the ally's faith, so the ally's own city will do.
+    // The row's 20% is on the city screen alone. What is added leaves it out.
     game.players[1].religion = Some("allied_faith".to_string());
     game.players[0].holy_city = Some(source);
     game.cities.get_mut(&target).unwrap().pop = 10;
@@ -143,7 +166,7 @@ fn a_third_level_religious_alliance_presses_harder_where_the_ally_has_nobody() {
         gained(&mut game, target)
     };
     assert_eq!(allied(2, &[]), 8.0);
-    assert!((allied(3, &[]) - 9.6).abs() < 1e-9);
+    assert_eq!(allied(3, &[]), 8.0);
     assert_eq!(allied(3, &[(FAITH, 300.0), ("allied_faith", 280.0)]), 8.0);
 }
 

@@ -18,6 +18,7 @@ struct ParkNames {
     mountain: Name,
     coast: Name,
     lake: Name,
+    forest: Name,
     jungle: Name,
     marsh: Name,
     floodplains: [Name; 3],
@@ -35,6 +36,7 @@ impl ParkNames {
             mountain: crate::name!("mountain"),
             coast: crate::name!("coast"),
             lake: crate::name!("lake"),
+            forest: crate::name!("forest"),
             jungle: crate::name!("jungle"),
             marsh: crate::name!("marsh"),
             floodplains: [
@@ -69,7 +71,7 @@ enum SetAppeal {
 /// Whether nobody improved this tile. A National Park, an improvement here, is
 /// none in the game: its tiles read no improvement.
 #[inline]
-pub(super) fn is_unimproved(tile: &crate::world::Tile) -> bool {
+pub(in crate::game) fn is_unimproved(tile: &crate::world::Tile) -> bool {
     tile.improvement
         .is_none_or(|improvement| improvement == crate::name!("national_park"))
 }
@@ -110,9 +112,9 @@ impl Game {
     /// under. Outside a scope this computes as it always did, so a caller that
     /// is mutating between reads cannot see a stale figure.
     pub fn tile_appeal(&self, position: Pos) -> i32 {
-        crate::game::remembered(&self.query_memo.appeal, position, || {
-            self.tile_appeal_uncached(position)
-        })
+        self.memo
+            .appeal
+            .remembered(position, || self.tile_appeal_uncached(position))
     }
 
     /// An unowned tile has no city, governor or empire modifiers. On a
@@ -122,8 +124,7 @@ impl Game {
         if !self.observed_appeal.is_empty() {
             return;
         }
-        let mut memo = self.query_memo.appeal.borrow_mut();
-        let Some(cache) = memo.as_mut() else {
+        let Some(mut cache) = self.memo.appeal.entries() else {
             return;
         };
         if !cache.is_empty() {
@@ -282,6 +283,13 @@ impl Game {
         }
         if let Some(city) = owner_city {
             appeal += i32::from(city.keepsakes.appeal);
+            // Old-growth Woods, once their owner knows Conservation.
+            if tile.feature == Some(names.forest)
+                && !tile.second_growth
+                && self.knows_how_to_plant_woods(city.owner)
+            {
+                appeal += 1;
+            }
             if !city.wonders.is_empty() {
                 for wonder in city.wonders.keys() {
                     let effects = &self.rules.wonders[wonder].effects;
@@ -503,9 +511,9 @@ impl Game {
     }
 
     pub(in crate::game) fn established_national_parks(&self, pid: usize) -> Vec<(u32, [Pos; 4])> {
-        crate::game::remembered(&self.query_memo.national_parks, pid, || {
-            self.established_national_parks_uncached(pid)
-        })
+        self.memo
+            .national_parks
+            .remembered(pid, || self.established_national_parks_uncached(pid))
     }
 
     pub(in crate::game) fn established_national_parks_uncached(

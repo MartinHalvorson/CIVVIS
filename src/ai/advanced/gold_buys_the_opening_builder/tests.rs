@@ -140,3 +140,77 @@ fn a_builder_landing_next_turn_is_not_bought() {
         "several turns left: buy"
     );
 }
+
+#[test]
+fn fogged_barbarian_raider_does_not_block_opening_builder_purchase() {
+    let mut game = Game::new_full(1, 32, 20, 936_222, 200, 0, true);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .expect("fixture: settler");
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    for uid in game.player_unit_ids(0) {
+        game.remove_unit(uid);
+    }
+    let barb = game.barb_pid.expect("fixture: barbarians");
+    for uid in game.player_unit_ids(barb) {
+        game.remove_unit(uid);
+    }
+    game.barb_camps.clear();
+    let capital = game.player_city_ids(0)[0];
+    let home = game.cities[&capital].pos;
+    game.turn = 20;
+    game.cities.get_mut(&capital).unwrap().pop = 3;
+    game.players[0].gold = 2_000.0;
+    game.players[0].gold_per_turn = 0.0;
+
+    let visible = game.player_vision_frame(0);
+    let fogged = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| {
+            game.wdist(*pos, home) <= crate::ai::HOME_THREAT_RADIUS
+                && !game.sees(&visible, *pos)
+                && !game.rules.is_water(&game.map.tiles[pos])
+                && game.rules.is_passable(&game.map.tiles[pos])
+        })
+        .expect("fixture: fogged land tile inside HOME_THREAT_RADIUS");
+    let near = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| {
+            game.wdist(*pos, home) == 2
+                && game.sees(&visible, *pos)
+                && !game.rules.is_water(&game.map.tiles[pos])
+                && game.rules.is_passable(&game.map.tiles[pos])
+        })
+        .expect("fixture: visible land tile two from the capital");
+
+    let ai = armed();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: game.turn,
+    };
+
+    let mut seen_game = game.clone();
+    seen_game.spawn_unit("warrior", barb, near);
+    assert!(
+        !ai.opening_builder_purchase(&mut seen_game, 0, &plan),
+        "a visible barbarian raider in the home ring blocks opening Builder purchase"
+    );
+
+    game.spawn_unit("warrior", barb, fogged);
+    assert!(
+        ai.opening_builder_purchase(&mut game, 0, &plan),
+        "an unseen barbarian raider in fog must not block opening Builder purchase"
+    );
+}

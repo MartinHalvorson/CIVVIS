@@ -6,7 +6,8 @@ name: engine-profile-auto-daily
 # `beta/publish.sh --make-engine-profile` compiles the engine with a counter on
 # every branch and plays two watched games in it; tools/engine_profile.py says
 # how, and what the engine gains by it. The record is kept in the Actions cache
-# under the compiler that made it and the crates it was made of (Cargo.lock).
+# under the compiler that made it, the crates it was made of (Cargo.lock) and
+# the script that made it.
 # to-test-auto-30 takes the newest one of its own compiler and crates for each
 # engine it builds, and wasm-qualify does the same.
 #
@@ -57,7 +58,7 @@ jobs:
           components: llvm-tools
       - name: Name the compiler
         id: compiler
-        run: echo "key=$({ rustc -vV; cat Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Play two games in an engine that counts
         run: |
           ./beta/publish.sh --commit HEAD --make-engine-profile "$PWD/engine-profile/engine.profdata"

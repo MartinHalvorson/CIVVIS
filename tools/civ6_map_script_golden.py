@@ -7,17 +7,15 @@ Pangaea, Small Continents, Island Plates, Inland Sea, Lakes, Seven Seas,
 Continents & Islands, Primordial, Tilted Axis and Highlands) and of the three
 utilities they share. A port is a claim, and this is the check: it loads the
 game's own Lua, unmodified, from the install on this machine, runs each script
-as far as ``ApplyBaseTerrain`` under Lua 5.1, and writes down the world it
-drew. ``crates/civvis-mapgen/src/mapgen/shipped/tests.rs`` then requires the port to draw the same
+as far as ``AddLakes`` under Lua 5.1, and writes down the world it drew with
+its rivers under it. ``crates/civvis-mapgen/src/mapgen/shipped/tests.rs`` then requires the port to draw the same
 world from the same seed, plot for plot.
 
-Inland Sea and Highlands lay their rivers with functions of their own, so those
-two run on as far as ``AddLakes``, and their fixtures carry the rivers under
-the world. The pass between, ``AddTerrainFromContinents``, asks the engine
-where its continents meet, which nothing here can answer. It is left out on
-both sides.
+The pass before the rivers, ``AddTerrainFromContinents``, asks the engine where
+its continents meet, which nothing here can answer. It is left out on both
+sides.
 
-Two things the game keeps inside the engine are supplied here so the scripts
+Three things the game keeps inside the engine are supplied here so the scripts
 can run at all:
 
 * **The dice.** ``TerrainBuilder.GetRandomNumber`` is CIVVIS's own generator
@@ -26,9 +24,11 @@ can run at all:
   they are the worlds the game's scripts draw on our dice.
 * **The fractal.** ``Fractal.Create``, ``CreateRifts``, ``BuildRidges`` and
   ``GetHeight`` are a second copy, in Python, of ``shipped/fractal.rs``, which
-  follows Civilization V's public ``CvFractal.cpp``. The fixtures prove the
-  scripts were ported faithfully. They cannot prove the fractal matches the
-  Civilization VI engine, whose source nobody outside Firaxis can read.
+  follows Civilization V's public ``CvFractal.cpp`` and, for the ridges, the
+  installed game's library. The fixtures prove the scripts were ported
+  faithfully. They cannot prove the fractal is the engine's.
+* **What a river asks of the map.** ``GetInlandCorner``, ``FindWater`` and the
+  areas are compiled too, and stand here as they read in the library.
 
 Usage::
 
@@ -86,10 +86,6 @@ SCRIPTS = {
 #: ``WrapX = false``).
 BOUNDED = {"InlandSea", "Tilted_Axis"}
 
-#: The scripts with an ``AddRivers`` of their own, which starts every river at
-#: the sea and walks it inland.
-RIVERS_FROM_THE_SEA = {"InlandSea", "Highlands_XP2"}
-
 #: ``MapConfiguration.GetValue("world_age")`` for each of the lobby's World
 #: Ages, and the ending a fixture's name takes when it is not Standard.
 WORLD_AGES = {"new": 1, "standard": 2, "old": 3}
@@ -102,14 +98,12 @@ UTILITIES = (
     "Base/Assets/Maps/Utility/MapUtilities.lua",
     "Base/Assets/Maps/Utility/MountainsCliffs.lua",
     "DLC/Expansion2/Maps/Utility/TerrainGenerator.lua",
+    "DLC/Expansion2/Maps/Utility/RiversLakes.lua",
 )
 SCRIPT_DIR = "DLC/Expansion2/Maps"
 
 #: Where a script lives when it is not there.
 SCRIPT_DIRS = {"Highlands_XP2": "DLC/Byzantium_Gaul/Maps"}
-
-#: Read by the scripts that lay their own rivers, before the script.
-RIVER_UTILITY = "DLC/Expansion2/Maps/Utility/RiversLakes.lua"
 
 #: ``Map.GetMapSize()``: the shipped sizes from Duel to Huge.
 SIZES = ((44, 26), (60, 38), (74, 46), (84, 54), (96, 60), (106, 66))
@@ -183,7 +177,10 @@ def tdiv(a, b):
 
 
 WRAP_X, WRAP_Y, POLAR, CENTER_RIFT, INVERT = 1, 2, 8, 0x10, 0x20
-DIRS = [(0, 1, -1), (1, 0, -1), (1, -1, 0), (0, -1, 1), (-1, 0, 1), (-1, 1, 0)]
+# The engine's table, east and north, in millionths of a half. Its last two rows
+# are the same, so north-west is never the answer.
+DIRS = [(1000000, 1732050), (2000000, 0), (1000000, -1732050),
+        (-1000000, -1732050), (-2000000, 0), (-1000000, -1732050)]
 
 
 def hexspace_x(x, y):
@@ -199,10 +196,9 @@ def hex_distance(dx, dy):
 def estimate_direction(dx, dy):
     if dx == 0 and dy == 0:
         return None
-    dz = -dx - dy
     best, best_index = 0, None
     for i, d in enumerate(DIRS):
-        dot = dx * d[0] + dy * d[1] + dz * d[2]
+        dot = dx * d[0] + dy * d[1]
         if dot > best:
             best, best_index = dot, i
     return best_index
@@ -321,9 +317,10 @@ class Fractal:
         for _ in range(n):
             hy = rng.below(self.fy)
             hx = hexspace_x(rng.below(self.fx), hy)
-            weak = max(rng.below(7) - 3, 0)
+            # `max` is a macro there: one throw to compare, another to keep.
+            weak = 0 if rng.below(7) < 3 else rng.below(7) - 3
             bias = rng.below(6)
-            strength = max(rng.below(8) - 4, 0)
+            strength = 0 if rng.below(8) < 4 else rng.below(8) - 4
             redraws = 0
             while redraws < 10000 and any(hex_distance(hx - o[0], hy - o[1]) < 7 for o in seeds):
                 hx = rng.below(self.fx)
@@ -380,7 +377,7 @@ Plot.__index = Plot
 function Plot:GetX() return self.x end
 function Plot:GetY() return self.y end
 function Plot:GetIndex() return self.i end
-function Plot:GetArea() return {} end
+function Plot:GetArea() return AREAS and AREAS[self.i] or {} end
 for y = 0, H - 1 do for x = 0, W - 1 do
   local i = y * W + x
   plots[i] = setmetatable({x = x, y = y, i = i}, Plot)
@@ -503,11 +500,44 @@ FeatureGenerator = {}
 -- south-west side.
 RIVERS = {}
 local relief = {}
+-- A plot the script never wrote is flat land to every later pass.
 function TakeGround(plotTypes, terrainTypes)
   for i = 0, W * H - 1 do
-    terrain[i], relief[i], RIVERS[i] = terrainTypes[i], plotTypes[i], {}
+    -- Hills are the terrain after their climate's, as the script's own
+    -- `ApplyBaseTerrain` numbers them.
+    terrain[i] = terrainTypes[i] + (plotTypes[i] == 1 and 1 or 0)
+    relief[i], RIVERS[i] = plotTypes[i], {}
+  end
+  TakeAreas()
+end
+-- `AreaBuilder.Recalculate`: the map cut up by water and by what no unit can
+-- cross.
+AREAS = nil
+function TakeAreas()
+  AREAS = {}
+  for start = 0, W * H - 1 do
+    if AREAS[start] == nil then
+      local area = {size = 0, edges = 0}
+      function area:GetPlotCount() return self.size end
+      function area:GetRiverEdgeCount() return self.edges end
+      local first, stack = plots[start], {start}
+      AREAS[start] = area
+      while #stack > 0 do
+        local p = plots[table.remove(stack)]
+        area.size = area.size + 1
+        for d = 0, 5 do
+          local a = Map.GetAdjacentPlot(p.x, p.y, d)
+          if a and AREAS[a.i] == nil and a:IsWater() == first:IsWater()
+              and a:IsMountain() == first:IsMountain() then
+            AREAS[a.i] = area
+            stack[#stack + 1] = a.i
+          end
+        end
+      end
+    end
   end
 end
+function Plot:GetTerrainType() return terrain[self.i] end
 function Plot:IsWater() return terrain[self.i] == 15 or terrain[self.i] == 16 end
 function Plot:IsMountain() return relief[self.i] == 0 end
 function Plot:IsHills() return relief[self.i] == 1 end
@@ -515,9 +545,58 @@ function Plot:IsCoastalLand()
   if self:IsWater() then return false end
   for d = 0, 5 do
     local a = Map.GetAdjacentPlot(self.x, self.y, d)
-    if a and a:IsWater() then return true end
+    if a and a:IsWater() and AREAS[a.i].size >= 10 then return true end
   end
   return false
+end
+-- `Plot:IsFreshWater`, before there is an Oasis or a Natural Wonder.
+function Plot:IsFreshWater()
+  if self:IsWater() or self:IsMountain() then return false end
+  if self:IsRiver() then return true end
+  for d = 0, 5 do
+    local a = Map.GetAdjacentPlot(self.x, self.y, d)
+    if a and a:IsWater() and AREAS[a.i].size < 10 then return true end
+  end
+  return false
+end
+-- Compiled in the game: water, or fresh water, within a whole number of plots.
+function Map.FindWater(plot, range, fresh)
+  range = math.floor(range)
+  for y = math.max(plot.y - range, 0), math.min(plot.y + range, H - 1) do
+    for column = plot.x - range, plot.x + range do
+      local x = WRAP and column % W or column
+      if x >= 0 and x < W then
+        local other = plots[y * W + x]
+        local found
+        if fresh then found = other:IsFreshWater() else found = other:IsWater() end
+        if found and Map.GetPlotDistance(plot.i, other.i) <= range then return true end
+      end
+    end
+  end
+  return false
+end
+-- Compiled in the game: the source plot or its north-east, north-west or west
+-- neighbour, in a shuffled order, the first with no water at its south-east
+-- corner.
+function TerrainBuilder.GetInlandCorner(plot)
+  local corners = {plot, false, false, false}
+  for i, d in ipairs({0, 5, 4}) do
+    corners[i + 1] = Map.GetAdjacentPlot(plot.x, plot.y, d) or false
+  end
+  local order = {}
+  while #corners > 0 do
+    order[#order + 1] = table.remove(corners, py_roll(#corners) + 1)
+  end
+  for _, corner in ipairs(order) do
+    if corner and not corner:IsWater() then
+      local east = Map.GetAdjacentPlot(corner.x, corner.y, 1)
+      local below = Map.GetAdjacentPlot(corner.x, corner.y, 2)
+      if not (east and east:IsWater()) and not (below and below:IsWater()) then
+        return corner
+      end
+    end
+  end
+  return nil
 end
 function Plot:IsNaturalWonder() return false end
 function Plot:IsNWOfCliff() return false end
@@ -534,22 +613,20 @@ function Plot:IsRiver()
     or (west ~= nil and west:IsWOfRiver()) or (northwest ~= nil and northwest:IsNWOfRiver())
     or (northeast ~= nil and northeast:IsNEOfRiver())
 end
-function TerrainBuilder.SetWOfRiver(plot) RIVERS[plot.i].e = true end
-function TerrainBuilder.SetNWOfRiver(plot) RIVERS[plot.i].se = true end
-function TerrainBuilder.SetNEOfRiver(plot) RIVERS[plot.i].sw = true end
-'''
-
-OVERRIDE = r'''
-function ApplyBaseTerrain(plotTypes, terrainTypes, iW, iH)
-  CAPTURED_PLOTS, CAPTURED_TERRAIN = plotTypes, terrainTypes
-  error("STOP")
+local function lay(plot, side)
+  if not RIVERS[plot.i][side] then
+    RIVERS[plot.i][side] = true
+    AREAS[plot.i].edges = AREAS[plot.i].edges + 1
+  end
 end
-local ok, err = pcall(GenerateMap)
-if CAPTURED_PLOTS == nil then error(err) end
+function TerrainBuilder.SetWOfRiver(plot) lay(plot, "e") end
+function TerrainBuilder.SetNWOfRiver(plot) lay(plot, "se") end
+function TerrainBuilder.SetNEOfRiver(plot) lay(plot, "sw") end
+GlobalParameters = {RIVER_SOURCE_RANGE_DEFAULT = 4, RIVER_PLOTS_PER_EDGE = 12}
 '''
 
-#: The same for a script that lays its own rivers, which runs on to the lakes.
-OVERRIDE_WITH_RIVERS = r'''
+#: Hands over the world a script drew, and runs on through its rivers.
+OVERRIDE = r'''
 function ApplyBaseTerrain(plotTypes, terrainTypes, iW, iH)
   CAPTURED_PLOTS, CAPTURED_TERRAIN = plotTypes, terrainTypes
   TakeGround(plotTypes, terrainTypes)
@@ -643,14 +720,12 @@ def draw(assets: Path, name: str, width: int, height: int, seed: int, world_age:
     env.py_frac_ridges = lambda i, seeds, flags, ridge, fract: fractals[int(i)].ridges(
         rng, int(seeds), int(flags), int(ridge), int(fract))
     lua.execute(SHIM)
-    rivers = script in RIVERS_FROM_THE_SEA
-    utilities = (*UTILITIES, RIVER_UTILITY) if rivers else UTILITIES
-    for relative in (*utilities, f"{SCRIPT_DIRS.get(script, SCRIPT_DIR)}/{script}.lua"):
+    for relative in (*UTILITIES, f"{SCRIPT_DIRS.get(script, SCRIPT_DIR)}/{script}.lua"):
         source = (assets / relative).read_text(encoding="latin-1")
         lua.execute(strip_annotations(source))
-    lua.execute(OVERRIDE_WITH_RIVERS if rivers else OVERRIDE)
+    lua.execute(OVERRIDE)
     world = render(env.CAPTURED_PLOTS, env.CAPTURED_TERRAIN, width, height)
-    return f"{world}\n{render_rivers(env.RIVERS, width, height)}" if rivers else world
+    return f"{world}\n{render_rivers(env.RIVERS, width, height)}"
 
 
 def fixture_path(name: str, width: int, height: int, seed: int, world_age: str = "standard") -> Path:

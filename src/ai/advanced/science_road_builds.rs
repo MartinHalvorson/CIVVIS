@@ -56,7 +56,7 @@
 //! Off, nothing changes. Grep the journal for `science-road-builds-its-eurekas:`.
 
 use super::science_road_eurekas::SCIENCE_ROAD_HORIZON;
-use super::{AdvancedAi, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
@@ -121,6 +121,46 @@ fn with_science_road_boost_cache<R>(
 }
 
 impl AdvancedAi {
+    fn science_road_builds_lane_ok(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: Option<&StrategicPlan>,
+    ) -> bool {
+        if self.lane_lost || !g.victory_conditions.science {
+            return false;
+        }
+        self.active_victory_target(g) == Some(VictoryTarget::Science)
+            || self.science_endgame_lane_committed(g, pid)
+            || (self.active_victory_target(g).is_none()
+                && plan
+                    .or(self.plan.as_ref())
+                    .is_some_and(|p| p.strategy == GrandStrategy::Science))
+    }
+
+    fn science_launch_road_tech(&self, g: &Game, tech: &str) -> bool {
+        g.rules.techs.contains_key(tech)
+            && (g.rules.space_race_techs().iter())
+                .any(|goal| g.rules.techs.contains_key(*goal) && self.tech_leads_to(g, tech, goal))
+    }
+
+    fn science_launch_road_tech_near(&self, g: &Game, pid: usize, tech: &str) -> bool {
+        let player = &g.players[pid];
+        let Some(spec) = g.rules.techs.get(tech) else {
+            return false;
+        };
+        if player.techs.contains(&Name::new(tech))
+            || Self::boost_in_hand(g, pid, tech, true)
+            || !self.science_launch_road_tech(g, tech)
+        {
+            return false;
+        }
+        player.research.as_deref() == Some(tech)
+            || spec.requires.iter().all(|req| {
+                player.techs.contains(req) || player.research.as_deref() == Some(req.as_str())
+            })
+    }
+
     /// On, an active Science target, the lane still open, Rocketry unknown.
     pub(super) fn science_road_builds_active(&self, g: &Game, pid: usize) -> bool {
         self.science_road_builds_its_eurekas
@@ -135,6 +175,7 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
+        extended_launch: bool,
         wanted: impl Fn(&str) -> bool,
     ) -> Vec<(Name, String, i64)> {
         g.rules
@@ -142,9 +183,15 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(tech, spec)| {
                 let boost = spec.boost.as_ref()?;
-                if !wanted(boost.trigger.as_str())
-                    || !self.science_road_tech_near(g, pid, tech.as_str())
-                {
+                if !wanted(boost.trigger.as_str()) {
+                    return None;
+                }
+                let near = if extended_launch {
+                    self.science_launch_road_tech_near(g, pid, tech.as_str())
+                } else {
+                    self.science_road_tech_near(g, pid, tech.as_str())
+                };
+                if !near {
                     return None;
                 }
                 let (have, need) = g.boost_progress(pid, boost);
@@ -155,14 +202,14 @@ impl AdvancedAi {
     }
 
     /// Part 1: the premium on a Builder job laying `improvement` at `pos`.
-    /// Zero with the gene off.
+    /// Zero with the gene off on the legacy controller.
     pub(super) fn science_road_builder_premium(
         &self,
         g: &Game,
         pos: Pos,
         improvement: &str,
     ) -> f64 {
-        if !self.science_road_builds_its_eurekas {
+        if !self.science_road_builds_its_eurekas && !self.plays_planning_rules() {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {
@@ -175,7 +222,10 @@ impl AdvancedAi {
         else {
             return 0.0;
         };
-        if !self.science_road_builds_active(g, pid) {
+        let ext = self.plays_planning_rules();
+        if !self.science_road_builds_active(g, pid)
+            && !(ext && self.science_road_builds_lane_ok(g, pid, None))
+        {
             return 0.0;
         }
         let resource = tile.resource;
@@ -195,7 +245,12 @@ impl AdvancedAi {
                                 && Self::improvement_connects(g, improvement, wanted.as_str())
                         }
                     };
-                    if !matched || !self.science_road_tech_near(g, pid, entry.tech.as_str()) {
+                    let near = if ext {
+                        self.science_launch_road_tech_near(g, pid, entry.tech.as_str())
+                    } else {
+                        self.science_road_tech_near(g, pid, entry.tech.as_str())
+                    };
+                    if !matched || !near {
                         continue;
                     }
                     let Some(boost) = g
@@ -227,7 +282,12 @@ impl AdvancedAi {
                     } else {
                         false
                     };
-                    if !matched || !self.science_road_tech_near(g, pid, tech.as_str()) {
+                    let near = if ext {
+                        self.science_launch_road_tech_near(g, pid, tech.as_str())
+                    } else {
+                        self.science_road_tech_near(g, pid, tech.as_str())
+                    };
+                    if !matched || !near {
                         continue;
                     }
                     let (have, need) = g.boost_progress(pid, boost);
@@ -255,7 +315,8 @@ impl AdvancedAi {
     }
 
     /// A queue head part 2 never displaces: what the Theater claim would keep,
-    /// and anything of the Campus (the Campus lane's).
+    /// and anything of the Campus, Spaceport, Government Plaza, or Power Plant
+    /// chain.
     fn science_road_head_may_defer(
         g: &Game,
         pid: usize,
@@ -263,24 +324,139 @@ impl AdvancedAi {
         head: &Item,
         at_major_war: bool,
     ) -> bool {
-        let campus = crate::name!("campus");
-        let of_the_campus = match head {
-            Item::District { district, .. } => g.district_family(*district) == campus,
-            Item::Building { building } => g
-                .rules
-                .buildings
-                .get(building)
-                .and_then(|spec| spec.district)
-                .is_some_and(|district| g.district_family(district) == campus),
+        let protected_family = |family: Name| {
+            family == crate::name!("campus")
+                || family == crate::name!("spaceport")
+                || family == crate::name!("government_plaza")
+        };
+        let protected = match head {
+            Item::District { district, .. } => protected_family(g.district_family(*district)),
+            Item::Building { building } => {
+                building.as_str().contains("power_plant")
+                    || g.rules
+                        .buildings
+                        .get(building)
+                        .and_then(|spec| spec.district)
+                        .is_some_and(|district| protected_family(g.district_family(district)))
+            }
+            Item::Project { project } => g.rules.projects.get(project).is_some_and(|spec| {
+                spec.district
+                    .is_some_and(|district| g.district_family(district) == "spaceport")
+            }),
             _ => false,
         };
-        !of_the_campus && Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
+        !protected && Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
+    }
+
+    /// Whether `item` at the head of `cid` is an active last-step Science-road
+    /// Eureka build that earlier production claims (`claim_campus_building`,
+    /// `claim_bound_granaries`) should let finish instead of evicting on the
+    /// next frame.
+    ///
+    /// Live Game 3 (`p1` Timbuktu, t116–118): `claim_science_road_builds`
+    /// queued a 3-turn Archer for Machinery's Eureka (`64` Science saved), and
+    /// `claim_campus_building` immediately displaced it on the next frame for
+    /// an 18-turn University, ping-ponging with `near-done-work-finishes` until
+    /// Machinery finished unboosted.
+    ///
+    /// Exact no-op on `AdvancedAi::legacy()` and frozen rival chairs.
+    pub(super) fn science_road_build_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if self.rival_rules_frozen {
+            return false;
+        }
+        let ext = self.plays_planning_rules();
+        if !self.science_road_builds_active(g, pid)
+            && !(ext && self.science_road_builds_lane_ok(g, pid, Some(plan)))
+        {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || plan.threatened_city == Some(cid)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            || !g.can_produce(pid, cid, item)
+        {
+            return false;
+        }
+        let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON) as f64;
+        let wants = self.science_road_build_shortfall(g, pid, ext, |trigger| {
+            trigger.starts_with("building:") || trigger.starts_with("units_of:")
+        });
+        let cost =
+            (g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)).max(0.0);
+        let turns = g
+            .host_production_turns(cid, item)
+            .unwrap_or_else(|| cost / g.city_yields(cid).production.max(0.5))
+            .ceil()
+            .max(1.0);
+        if turns > horizon {
+            return false;
+        }
+        for (tech, trigger, short) in wants {
+            if short != 1 {
+                continue;
+            }
+            let matches_item = if let Some(building) = trigger.strip_prefix("building:") {
+                matches!(item, Item::Building { building: other }
+                    if g.building_is_family(*other, Name::new(building)))
+            } else if let Some(unit) = trigger.strip_prefix("units_of:") {
+                matches!(item, Item::Unit { unit: other } if other.as_str() == unit)
+            } else {
+                false
+            };
+            if !matches_item {
+                continue;
+            }
+            let value = Self::boost_frac(g, tech.as_str(), true) * g.tech_cost(tech.as_str());
+            if cost > value {
+                continue;
+            }
+            let deadline = if g.players[pid].research.as_deref() == Some(tech.as_str()) {
+                Self::science_road_finish_turns(g, pid, tech.as_str())
+            } else {
+                f64::INFINITY
+            };
+            if turns >= deadline {
+                continue;
+            }
+            // Protect only the first city (lowest id) currently building this
+            // Eureka step so multiple cities cannot all lock on the same step.
+            let earlier_city_building = g.player_city_ids(pid).into_iter().any(|other_cid| {
+                other_cid < cid
+                    && g.cities[&other_cid]
+                        .queue
+                        .iter()
+                        .any(|queued| match (item, queued) {
+                            (Item::Building { building }, Item::Building { building: other }) => {
+                                g.building_is_family(*other, *building)
+                            }
+                            (Item::Unit { unit }, Item::Unit { unit: other }) => other == unit,
+                            _ => false,
+                        })
+            });
+            if !earlier_city_building {
+                return true;
+            }
+        }
+        false
     }
 
     /// Part 2: a near road technology one building or unit short claims the
-    /// fastest city's. Exact no-op with the gene off or for another target.
+    /// fastest city's. Exact no-op with the gene off on the legacy controller.
     pub(super) fn claim_science_road_builds(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.science_road_builds_active(g, pid) {
+        let ext = self.plays_planning_rules();
+        if !self.science_road_builds_active(g, pid)
+            && !(ext && self.science_road_builds_lane_ok(g, pid, Some(plan)))
+        {
             return;
         }
         let at_major_war = g.players.iter().any(|other| {
@@ -291,7 +467,7 @@ impl AdvancedAi {
                 && g.is_at_war(pid, other.id)
         });
         let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON) as f64;
-        let wants = self.science_road_build_shortfall(g, pid, |trigger| {
+        let wants = self.science_road_build_shortfall(g, pid, ext, |trigger| {
             trigger.starts_with("building:") || trigger.starts_with("units_of:")
         });
         for (tech, trigger, short) in wants {
@@ -341,8 +517,20 @@ impl AdvancedAi {
                     {
                         return None;
                     }
+                    if self.plays_planning_rules()
+                        && (self.pillaged_repair_item(g, pid, cid).is_some()
+                            || self.paused_district_finish_item(g, pid, cid).is_some())
+                    {
+                        return None;
+                    }
                     if let Some(head) = city.queue.first() {
-                        if !Self::science_road_head_may_defer(g, pid, cid, head, at_major_war) {
+                        if !Self::science_road_head_may_defer(g, pid, cid, head, at_major_war)
+                            || (self.plays_planning_rules()
+                                && ((!Self::near_done_displacer_is_urgent(g, &item)
+                                    && self.near_done_head_holds(g, pid, cid, plan, head))
+                                    || self.capital_door_defender_holds(g, pid, cid, head)
+                                    || self.post_peace_defender_holds(g, pid, head)))
+                        {
                             return None;
                         }
                     }

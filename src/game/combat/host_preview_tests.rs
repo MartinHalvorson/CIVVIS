@@ -55,7 +55,9 @@ fn a_hit_point_lost_costs_a_tenth_of_a_point_and_the_preview_prints_it_whole() {
         (1, 10.0),
     ] {
         let penalty = crate::game::wounded_penalty(hp);
-        assert!((penalty - f64::from(100 - hp) / 10.0).abs() < 1e-9, "{hp}");
+        // Ten times the share lost, cut to a 256th first.
+        let tenths = f64::from(100 - hp) / 10.0;
+        assert!(penalty <= tenths && tenths - penalty < 10.0 / 256.0, "{hp}");
         assert_eq!(effective_strength(30.0, hp), 30.0 - penalty, "{hp}");
         // Its totals are whole numbers, a half going to the unit.
         assert_eq!(effective_strength(30.0, hp).round(), 30.0 - printed, "{hp}");
@@ -80,9 +82,62 @@ fn a_blow_is_one_and_four_hundredths_a_point_as_the_host_previews_it() {
         (28, 90),
         (30, 97),
     ] {
-        let ours = 30.0 * crate::game::blow_scale(f64::from(gap), 0.0);
+        let ours = 30.0 * crate::game::blow_scale(50.0 + f64::from(gap), 50.0);
         assert_eq!(ours.round() as i32, previewed, "{gap}");
     }
+}
+
+/// Live previews where 1.04 to the power of the gap says one point more or less:
+/// `(attacker less defender before wounds, the defender's hit points, damage)`,
+/// each seen 4 to 10 times, the attacker unhurt.
+#[test]
+fn a_blow_is_reckoned_in_256ths() {
+    for (gap, defender, previewed) in [
+        (27.0, 100, 86),
+        (-11.0, 100, 20),
+        (-39.0, 100, 7),
+        (29.0, 100, 93),
+        (-22.0, 17, 17),
+        (5.0, 1, 53),
+        (10.0, 56, 52),
+        (7.0, 63, 45),
+        (2.0, 62, 37),
+        (-5.0, 72, 27),
+        (15.0, 46, 66),
+        (0.0, 29, 39),
+        (20.0, 48, 80),
+        (0.0, 64, 34),
+        (-10.0, 13, 28),
+    ] {
+        let struck = crate::game::strength_in_a_blow(40.0, defender);
+        let ours = (30.0 * crate::game::blow_scale(40.0 + gap, struck)).round();
+        assert_eq!(ours as i32, previewed, "{gap} {defender}");
+        let powers = 30.0 * 1.04_f64.powf(gap + f64::from(100 - defender) / 10.0);
+        assert_eq!(
+            (powers.round() as i32 - previewed).abs(),
+            1,
+            "{gap} {defender}"
+        );
+    }
+}
+
+/// The preview prints 0 for a unit its wounds and penalties take below zero, and
+/// strikes it as weaker than that: 88 for an Archer at 25 against a Slinger with 24
+/// hit points, where 0 would give 78. At exactly 0 it is not reckoned with.
+#[test]
+fn a_strength_may_fall_below_zero_and_none_at_all_is_struck_down() {
+    use crate::game::{blow_scale, strength_in_a_blow};
+    let slinger = strength_in_a_blow(5.0, 24);
+    assert!(slinger < 0.0);
+    assert_eq!((30.0 * blow_scale(25.0, slinger)).round(), 88.0);
+    let mut rng = Rng::new(4);
+    let parameters = &crate::rules::Rules::shared().parameters;
+    assert_eq!(strength_in_a_blow(5.0, 50), 0.0);
+    assert_eq!(
+        damage(25.0, strength_in_a_blow(5.0, 50), parameters, &mut rng),
+        100
+    );
+    assert_eq!(damage(0.0, 25.0, parameters, &mut rng), 1);
 }
 
 #[test]
