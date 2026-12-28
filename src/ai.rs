@@ -403,8 +403,8 @@ const VILLAGE_MILITARY_SEEK_RADIUS: i32 = 4;
 const METEOR_SEEK_RADIUS: i32 = 12;
 const METEOR_MILITARY_SEEK_RADIUS: i32 = 8;
 
-/// Railroads are valuable infrastructure, but every tile consumes one Iron
-/// and one Coal. Keep enough of each material for an emergency unit upgrade
+/// Every Railroad tile consumes one Iron and, outside BBG, one Coal.
+/// Keep enough of each material for an emergency unit upgrade
 /// instead of letting an idle Engineer pave the stockpile down to zero.
 const RAILROAD_RESOURCE_RESERVE: f64 = 4.0;
 
@@ -8395,14 +8395,15 @@ impl BasicAi {
             return self.step_toward(g, pid, uid, position);
         }
 
-        // Once Steam Power arrives, connect city centers with a continuous
+        // Once Railroads are available, connect city centers with a continuous
         // Railroad. The current tile is laid before movement, then the next
         // turn continues toward the nearest center that is not connected yet.
         // District contributions remain the higher priority above: finishing
         // a Dam, Aqueduct, or Canal is worth an Engineer charge immediately.
-        let has_rail_material = g.strategic_stockpile(pid, crate::name!("iron"))
-            >= RAILROAD_RESOURCE_RESERVE + 1.0
-            && g.strategic_stockpile(pid, crate::name!("coal")) >= RAILROAD_RESOURCE_RESERVE + 1.0;
+        // An Iron stockpile alone can be ready long before Scientific Theory.
+        let has_rail_material = g.has_railroad_materials(pid, RAILROAD_RESOURCE_RESERVE)
+            && (!g.rules.railroad_iron_only()
+                || g.players[pid].techs.contains(&g.rules.railroad_tech()));
         let railroad_target = has_rail_material
             .then(|| {
                 g.player_city_ids(pid)

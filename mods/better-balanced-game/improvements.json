@@ -181,6 +181,9 @@
     "plunder_amount": 20
   },
   "plantation": {
+    "effects": {
+      "flat_production": 1
+    },
     "plunder_amount": 20
   },
   "polder": {

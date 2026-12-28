@@ -390,6 +390,49 @@ class WrittenOurWay(unittest.TestCase):
             tables["Requirements"]["hills",]["Inverse"] = "0"
             self.assertFalse(overlay.malon_raider_matches(tables, path))
 
+    def test_railroads_need_iron_alone_and_the_plantation_grant_excludes_hills(self):
+        bonus = "BBG_PLANTATION_PROD_FLAT_TILE"
+        tables = {
+            "Modifiers": {(bonus,): {
+                "ModifierType": "MODIFIER_SINGLE_PLOT_ADJUST_PLOT_YIELDS",
+                "SubjectRequirementSetId": "flat",
+            }},
+            "ModifierArguments": {
+                (bonus, "YieldType"): {"Value": "YIELD_PRODUCTION"},
+                (bonus, "Amount"): {"Value": "1"},
+            },
+            "Requirements": {("hill",): {"RequirementType": "REQUIREMENT_PLOT_IS_HILLS", "Inverse": "1"}},
+            "RequirementSets": {}, "RequirementArguments": {},
+            "RequirementSetRequirements": {
+                ("flat", "hill"): {"RequirementSetId": "flat", "RequirementId": "hill"},
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "league.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.executescript("""
+                    CREATE TABLE Routes_XP2(RouteType, BuildOnlyWithUnit, BuildWithUnitChargeCost, PrereqTech);
+                    INSERT INTO Routes_XP2 VALUES('ROUTE_RAILROAD', 1, 0, 'TECH_SCIENTIFIC_THEORY');
+                    CREATE TABLE Route_ResourceCosts(RouteType, ResourceType, BuildWithUnitCost);
+                    INSERT INTO Route_ResourceCosts VALUES('ROUTE_RAILROAD', 'RESOURCE_IRON', 1);
+                    CREATE TABLE ImprovementModifiers(ImprovementType, ModifierId);
+                    INSERT INTO ImprovementModifiers VALUES('IMPROVEMENT_PLANTATION', 'BBG_PLANTATION_PROD_FLAT_TILE');
+                """)
+                self.assertTrue(overlay.plantation_and_railroad_match(tables, path))
+                tables["Requirements"]["hill",]["Inverse"] = "0"
+                self.assertFalse(overlay.plantation_and_railroad_match(tables, path))
+                tables["Requirements"]["hill",]["Inverse"] = "1"
+                db.execute("UPDATE Routes_XP2 SET PrereqTech='TECH_STEAM_POWER'")
+                db.commit()
+                self.assertFalse(overlay.plantation_and_railroad_match(tables, path))
+                db.execute("UPDATE Routes_XP2 SET PrereqTech='TECH_SCIENTIFIC_THEORY'")
+                db.execute("INSERT INTO Route_ResourceCosts VALUES('ROUTE_RAILROAD', 'RESOURCE_COAL', 1)")
+                db.commit()
+                self.assertFalse(overlay.plantation_and_railroad_match(tables, path))
+            finally:
+                db.close()
+
     def test_marshes_and_both_wonders_have_to_pay_both_yields(self):
         features = ("FEATURE_MARSH", "FEATURE_PANTANAL", "FEATURE_UBSUNUR_HOLLOW")
         tables = {

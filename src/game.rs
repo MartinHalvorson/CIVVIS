@@ -10351,13 +10351,13 @@ pub enum Action {
         target: Pos,
     },
     /// A Military Engineer lays a Railroad on its tile: engineer-built
-    /// only, no build charge, 1 Iron and 1 Coal from the stockpile per
+    /// only, no build charge, 1 Iron and, outside BBG, 1 Coal per
     /// tile (Routes_XP2 and Route_ResourceCosts).
     BuildRailroad {
         unit: u32,
     },
     /// A Military Engineer spends a build charge on the best road there is for its
-    /// tile. With Steam Power that is the Railroad, and this order is gone.
+    /// tile. Once Railroads are unlocked this order is gone.
     BuildRoad {
         unit: u32,
     },

@@ -305,6 +305,7 @@ const IMPROVEMENTS: Words = &[
         "+{} Production on each flat land tile beside it once you have Mass Production",
     ),
     // The ground it stands on.
+    ("flat_production", "+{} Production on flat land"),
     ("floodplains_culture", "+{} Culture on Floodplains"),
     ("river_culture", "+{} Culture beside a river"),
     ("river_gold", "+{} Gold beside a river"),
