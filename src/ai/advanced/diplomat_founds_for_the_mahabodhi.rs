@@ -89,9 +89,11 @@
 //! off, as it leaves the Great Prophets to that one
 //! (`one_faith_at_the_table.rs`). The Workshop's SwingVote carries the tag with
 //! the competition tactics. It founded a religion in 155 of 160 simulated Deity
-//! games beside HolyRoller, who then won 35% of the games, against 86% with the
-//! civvis.ai settings, where SwingVote founds none. The Temple pays little
-//! there: Civilization VI casts its computers' votes in the World Congress.
+//! games beside HolyRoller. In 160 more on other maps, without the tag,
+//! HolyRoller won 104 games instead of 54, a strong stand-in for the person 14
+//! of 80 instead of 30, and the rivals beat a weak one on turn 93, not 110. The
+//! Temple pays little there: Civilization VI casts its computers' votes in the
+//! World Congress.
 //!
 //! Off, below Deity, on the Religion target, or in a lobby without both
 //! victories, nothing changes.
