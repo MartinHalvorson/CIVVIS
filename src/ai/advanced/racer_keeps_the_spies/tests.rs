@@ -1065,3 +1065,58 @@ fn a_host_offer_the_every_pad_filing_can_run_still_holds_the_spy() {
     assert_eq!(g.spies[&spy].city, Some(capital));
     assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
 }
+
+#[test]
+fn pad_search_and_outside_posts_prioritize_capital_and_high_pop_core_cities() {
+    // Seat 1 has three cities: capital (unsearched), a nearby low-pop frontier
+    // city `second`, and a farther high-pop industrial core city `third`.
+    let (mut g, capital, second, rival) = board();
+    let third = third_city(&mut g, capital);
+    g.cities.get_mut(&capital).unwrap().pop = 14;
+    g.cities.get_mut(&second).unwrap().pop = 3;
+    g.cities.get_mut(&third).unwrap().pop = 11;
+    land(&mut g, 1, 1);
+
+    // 1. A Spy searching from `second` (which has no pad) must go straight to
+    // the unsearched capital ahead of any other city, and once the capital is
+    // searched it must pick high-pop `third` over closer low-pop towns.
+    let spy = idle_spy(&mut g, second);
+    let ai = searches();
+    let legal = g.legal_spy_actions(0, spy);
+    let racers = BTreeSet::from([1]);
+    assert_eq!(
+        AdvancedAi::racer_spy_post(
+            &g,
+            spy,
+            Some(second),
+            Some(1),
+            &racers,
+            &legal,
+            ai.racer_spy_search(),
+            &racers
+        ),
+        Some(capital),
+        "searching Spy checks the unsearched capital first"
+    );
+
+    // 2. When the capital is already held by another Spy of ours, a Spy
+    // posting from outside picks the highest-population core city (`third`,
+    // pop 11) over the closer 3-pop frontier city (`second`).
+    let _cap_spy = idle_spy(&mut g, capital);
+    let outside = idle_spy(&mut g, rival);
+    let outside_legal = g.legal_spy_actions(0, outside);
+    assert_eq!(
+        AdvancedAi::racer_spy_post(
+            &g,
+            outside,
+            Some(rival),
+            Some(1),
+            &racers,
+            &outside_legal,
+            ai.racer_spy_search(),
+            &racers
+        ),
+        Some(third),
+        "second Spy prefers high-pop core city over closer 3-pop frontier town"
+    );
+}
