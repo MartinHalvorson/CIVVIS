@@ -99,3 +99,25 @@ fn native_breach_reserve_keeps_ordinary_guards_and_a_lethal_shot() {
         assert_eq!(test.units[&archer].kind, crate::name!("archer"));
     }
 }
+
+#[test]
+fn planning_rules_breach_upgrade_works_on_any_difficulty_and_large_lobbies() {
+    let (mut g, mut ai, _, archer, adjacent, outside) = fixture();
+    g.difficulty = "emperor".into();
+    // Grow the lobby to 8 majors and assign the assaulting column to seat 7.
+    for seat in 6..8 {
+        let mut p = g.players[1].clone();
+        p.id = seat;
+        g.players.push(p);
+    }
+    g.at_war.clear();
+    g.at_war.insert((0, 7));
+    g.units.get_mut(&adjacent).unwrap().owner = 7;
+    g.units.get_mut(&outside).unwrap().owner = 7;
+    // Frozen rivals keep the Deity 6-player gate.
+    assert!(!ai.upgrade_native_breach_garrison(&mut g, 0, 30.0));
+    assert_eq!(g.units[&archer].kind, crate::name!("archer"));
+    ai.enable_planning_rules();
+    assert!(ai.upgrade_native_breach_garrison(&mut g, 0, 30.0));
+    assert_eq!(g.units[&archer].kind, crate::name!("crossbowman"));
+}

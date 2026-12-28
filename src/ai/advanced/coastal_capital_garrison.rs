@@ -16,19 +16,24 @@ impl AdvancedAi {
     /// screen where the incumbent contributes to the city's defense.
     pub(super) fn hold_native_capital_battery_garrison(&self, g: &Game, pid: usize) -> Option<u32> {
         let wins = &g.victory_conditions;
+        let general = self.plays_planning_rules();
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !wins.domination
-            || !wins.score
-            || wins.science
-            || wins.culture
-            || wins.religious
-            || wins.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || !g.is_at_war(pid, 1)
+            || if general {
+                !g.at_war_with_a_major(pid)
+            } else {
+                g.difficulty != "deity"
+                    || g.game_speed != crate::setup::GameSpeed::Online
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || !wins.domination
+                    || !wins.score
+                    || wins.science
+                    || wins.culture
+                    || wins.religious
+                    || wins.diplomatic
+                    || crate::mirror::modeled_major_player_count(g) != 2
+                    || !g.is_at_war(pid, 1)
+            }
         {
             return None;
         }
@@ -53,7 +58,12 @@ impl AdvancedAi {
         let mut batteries = 0;
         let mut taker = false;
         for unit in g.units.values().filter(|unit| {
-            unit.owner == 1
+            let hostile = if general {
+                unit.owner != pid && g.is_at_war(pid, unit.owner)
+            } else {
+                unit.owner == 1
+            };
+            hostile
                 && unit.hp > 0
                 && g.host_observed.contains(&unit.pos)
                 && g.unit_visible_to(unit.id, pid)
@@ -85,7 +95,8 @@ impl AdvancedAi {
                 return Some(guard.id);
             }
         }
-        native_land_siege::land_siege_justifies_holding(g, pid, capital, guard).then_some(guard.id)
+        native_land_siege::land_siege_justifies_holding(g, pid, capital, guard, general)
+            .then_some(guard.id)
     }
 }
 
@@ -282,5 +293,48 @@ mod tests {
                 "{exception}"
             );
         }
+    }
+
+    #[test]
+    fn planning_rules_holds_capital_guard_against_any_war_rival_and_map_settings() {
+        let (mut g, mut ai, _, guard, _, _) = assault();
+        g.difficulty = "emperor".into();
+        g.game_speed = crate::setup::GameSpeed::Standard;
+        g.map_script = crate::setup::MapScript::Continents;
+        g.victory_conditions = crate::game::VictoryConditions::all();
+        let mut seat2 = g.players[1].clone();
+        seat2.id = 2;
+        g.players.push(seat2);
+        g.at_war.clear();
+        g.at_war.insert((0, 2));
+        for uid in g.player_unit_ids(1) {
+            g.units.get_mut(&uid).unwrap().owner = 2;
+        }
+        assert_eq!(ai.hold_native_capital_battery_garrison(&g, 0), None);
+        ai.enable_planning_rules();
+        assert_eq!(ai.hold_native_capital_battery_garrison(&g, 0), Some(guard));
+
+        let (mut land_g, mut land_ai, _, land_guard, _, _) = land_assault();
+        land_g.difficulty = "emperor".into();
+        land_g.game_speed = crate::setup::GameSpeed::Standard;
+        land_g.map_script = crate::setup::MapScript::Continents;
+        land_g.victory_conditions = crate::game::VictoryConditions::all();
+        let mut land_seat2 = land_g.players[1].clone();
+        land_seat2.id = 2;
+        land_g.players.push(land_seat2);
+        land_g.at_war.clear();
+        land_g.at_war.insert((0, 2));
+        for uid in land_g.player_unit_ids(1) {
+            land_g.units.get_mut(&uid).unwrap().owner = 2;
+        }
+        assert_eq!(
+            land_ai.hold_native_capital_battery_garrison(&land_g, 0),
+            None
+        );
+        land_ai.enable_planning_rules();
+        assert_eq!(
+            land_ai.hold_native_capital_battery_garrison(&land_g, 0),
+            Some(land_guard)
+        );
     }
 }
