@@ -177,8 +177,9 @@ NOTES = {
     "beliefs/worship/cathedral":
         "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work",
     "beliefs/worship/dar_e_mehr":
-        "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era "
-        "since it was built or last repaired",
+        "Unlocks the Dar-e Mehr, which gives +3 Faith and +3 Culture",
+    "beliefs/worship/pagoda":
+        "Unlocks the Pagoda, which gives +3 Faith and +1 Influence Point a turn",
     "beliefs/worship/gurdwara":
         "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing",
     "beliefs/worship/meeting_house":
@@ -1952,6 +1953,26 @@ def nkisi_rewards_match(tables: dict) -> bool:
     return True
 
 
+def powered_building_income(db, buildings: dict) -> int:
+    """Power supplements base yields. Powered Amenities use a separate table."""
+    yields = {"powered_" + name for name in ("food", "production", "gold", "science", "culture", "faith")}
+    printed = {
+        (name, key): amount for name, spec in buildings.items()
+        for key, amount in spec.get("effects", {}).items() if key in yields
+    }
+    active = {
+        (fidelity.slug(host, "BUILDING_"), "powered_" + name.removeprefix("YIELD_").lower()): amount
+        for host, name, amount in db.execute("""
+            SELECT BuildingType, YieldType, YieldChange FROM Building_YieldChangesBonusWithPower
+        """)
+    }
+    if active.keys() != printed.keys():
+        raise ValueError(f"Powered building yields changed shape: {sorted(active.keys() ^ printed.keys())}")
+    for (name, key), amount in active.items():
+        buildings[name]["effects"][key] = amount
+    return sum(amount != printed[key] for key, amount in active.items())
+
+
 def plantation_and_railroad_match(tables: dict, path: Path) -> bool:
     """The league grants Production to non-hill Plantations and changes the Railroad unlock and cost."""
     bonus = "BBG_PLANTATION_PROD_FLAT_TILE"
@@ -2293,7 +2314,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     preachers.apply(modded.tables, ours.file("buildings"), ours.file("wonders"))
-    written: dict[str, int] = {"Religious buildings": 7}
+    written: dict[str, int] = {"Religious buildings": 10}
     districts = ours.file("districts")
     written["Stave Church"] = 2
     if district_economy_matches(modded.tables, districts):
@@ -2431,6 +2452,10 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
             problems.append("Cossack local combat has a different owner or territory test")
         try:
             military.advancement(db, ours.file("units"))
+        except ValueError as error:
+            problems.append(str(error))
+        try:
+            written["Powered building yields"] = powered_building_income(db, ours.file("buildings"))
         except ValueError as error:
             problems.append(str(error))
         if wall_defense_matches(db, modded.tables):

@@ -38,6 +38,7 @@ local function game(refuse, set, X0)
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark = {}
+	hooks.coreEnd, hooks.coreDeactivated = {}, {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
 	function g.work(dt)
 		if not g.busy then return end
@@ -298,7 +299,9 @@ local function game(refuse, set, X0)
 		end
 		X.CivvisRivalsAgent = function(id) return "jack", true end
 	end
-	run("CivvisSolo.lua", context())
+	-- The gameplay script and the interface can hear the turn end at different times.
+	run("CivvisSolo.lua", context({ Events = {
+		LocalPlayerTurnEnd = event(hooks.coreEnd), PlayerTurnDeactivated = event(hooks.coreDeactivated) } }))
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
 		SetShutdown = function(_, f) g.shutdown = f end,
 		SetInputHandler = function(_, f) g.input = f end,
@@ -397,6 +400,36 @@ do
 	h.close(0); h.open(1); assert(h.X.CivvisSoloOpen.seat == 1)
 	-- In the middle of a rival's turn the mark is that turn's.
 	fire(h.hooks.begin); assert(h.slot[1] == 3)
+end
+
+-- Windows, v13, t42 after Open Borders: the core opened seat 1 before
+-- the person's LocalPlayerTurnEnd arrived. Reserve it on the core's end.
+for _, setup in ipairs({ {embedded=true, lineup="mixed"}, {age=1, lineup="mixed"} }) do
+	local h = game(0, setup)
+	fire(h.hooks.loaded); h.open(0)
+	fire(h.hooks.coreDeactivated, 2)
+	assert(h.slot[1] == 1 and not h.told)
+	fire(h.hooks.coreEnd)
+	assert(h.slot[1] == 3 and h.told == 1, "the first rival needs its mark before the interface catches up")
+	h.told = nil
+	fire(h.hooks.coreDeactivated, 0)
+	h.open(1); fire(h.hooks.over)
+	assert(h.X.CivvisSoloOpen.seat == 1 and not h.told)
+	fire(h.hooks.coreEnd); fire(h.hooks.coreDeactivated, 1)
+	assert(h.slot[2] == 1 and not h.told, "the rival handles its own handoff")
+	-- The usual order is still one broadcast, even with both notifications.
+	h = game(0, setup)
+	fire(h.hooks.loaded); h.open(0); h.close(0)
+	assert(h.slot[1] == 3 and h.told == 1)
+	h.told = nil; fire(h.hooks.coreEnd); fire(h.hooks.coreDeactivated, 0)
+	assert(h.slot[1] == 3 and not h.told)
+	fire(h.hooks.begin)
+	assert(h.slot[1] == 1, "a refused end still hands the person their turn back")
+	h.open(1); h.told = nil; fire(h.hooks.coreEnd); fire(h.hooks.coreDeactivated, 0); fire(h.hooks.over)
+	assert(h.slot[1] == 1 and not h.told, "never reclaim a rival that already started as a computer")
+	h = game(0, setup)
+	fire(h.hooks.loaded); h.open(0); fire(h.hooks.coreDeactivated, 0)
+	assert(h.slot[1] == 3 and h.told == 1, "deactivation alone still reaches the first rival")
 end
 
 -- A seat with something open with the person is not marked in a Firaxis rival's turn: Civ VI
@@ -959,6 +992,30 @@ do
 	h.close(1); h.open(2)
 	assert(h.X.CivvisSoloOpen.seat == 2 and not h.hooks.plays[1](1) and h.hooks.plays[1](2) and h.localPlayer == 0)
 	assert(h.X.CivvisRivalsEngine == "missed turn" and h.ports[2].live() and not h.ports[2].whole())
+end
+
+-- A planner that stops for good says so once, in the person's own turn: not while it
+-- runs, not over a rival's turn, and not again.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	fire(h.hooks.loaded)
+	h.open(0); frames(h, 20)
+	assert(h.X.CivvisRivalsEngine == "ready" and h.notice == nil)
+	h.close(0); h.open(1); h.frame(0.1)
+	h.ports[1].emit("seat", {local_player=2}, "{}")
+	assert(h.X.CivvisRivalsEngine == "wrong seat" and not h.ports[1].live())
+	h.frame(0.1)
+	assert(h.X.CivvisSoloOpen and h.notice == nil, "the rival's turn is still open")
+	frames(h, 80)
+	assert(h.over)
+	for id = 1, 5 do if id > 1 then h.open(id) end; h.close(id) end
+	h.turn = 8
+	h.open(0); h.frame(0.1)
+	assert(h.localPlayer == 0 and h.notice:find("CIVVIS stopped", 1, true) and h.notice:find("Load your save", 1, true))
+	frames(h, 140); assert(h.notice)
+	frames(h, 20); assert(h.notice == nil)
+	h.close(0); h.open(0); frames(h, 20)
+	assert(h.notice == nil, "once")
 end
 
 -- A deal of theirs still waiting at such a seat keeps them in their turn for good. It is
@@ -1912,6 +1969,11 @@ do
 		assert(games == 1 and table.concat(h.log):find('"requested_difficulty":8', 1, true))
 	end
 	local h = early()
+	fire(h.hooks.coreEnd)
+	assert(h.slot[1] == 1 and not h.told)
+	fire(h.hooks.loaded)
+	assert(h.slot[1] == 3 and h.told == 1, "the core's end waits for the roster too")
+	h = early()
 	h.close(0); fire(h.hooks.begin); fire(h.hooks.loaded)
 	assert(h.slot[1] == 1, "the game returned the turn to the person")
 	h.close(0); h.open(1); assert(h.X.CivvisSoloOpen.seat == 1)
@@ -1938,13 +2000,13 @@ do
 	for _, opts in ipairs({ { age = 1, lineup = "firaxis" }, { age = 30, lineup = "mixed" },
 			{ age = 1, lineup = "mixed", online = true } }) do
 		h = early(opts)
-		h.close(0); fire(h.hooks.loaded)
+		h.close(0); fire(h.hooks.loaded); fire(h.hooks.coreEnd)
 		assert(h.slot[1] == 1 and h.told == nil)
 	end
 	h = early()
 	h.close(0)
 	local nextGame = game(0, { age = 1, lineup = "mixed" }, h.X)
-	fire(h.hooks.over); fire(h.hooks.loaded); fire(nextGame.hooks.loaded)
+	fire(h.hooks.over); fire(h.hooks.loaded); fire(nextGame.hooks.loaded); fire(h.hooks.coreEnd)
 	assert(nextGame.slot[1] == 1 and h.slot[1] == 1, "a delayed event belongs to its old game")
 	h = early()
 	h.localPlayer = -1
