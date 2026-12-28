@@ -63,8 +63,12 @@ loss. The governor log alone cannot establish a second city shot.
 
 `Game_TradeManager.csv` records endpoints and why a route ended. The
 reviewer checks the elapsed turns for each matching pair of endpoints.
-A flag can also be caused by the other side declaring war. The reviewer
-does not decide which player caused a reset.
+An independent city-state can also send a trader. A war that ends its
+route counts separately under `independent_trader_wars` when the origin
+keeps the same minor owner through the next turn and the transfer log
+and suzerainty snapshots agree. A conquered city, a missing observation,
+a transfer in that interval or a player sending a trader to a city-state
+still needs review. The records alone cannot establish intent.
 
 ## Turn saves
 

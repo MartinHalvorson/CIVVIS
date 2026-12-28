@@ -7412,6 +7412,58 @@ fn a_route_options_host_yields_reach_the_board_keyed_by_the_pair_and_lapse_with_
     );
 }
 
+#[test]
+fn a_complete_empty_trade_menu_lasts_only_until_the_next_board() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 20,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: (4..=9).map(|x| plot(x, 5, "TERRAIN_PLAINS")).collect(),
+    }]);
+    let town = |id, x| StateCity {
+        id,
+        x,
+        y: 5,
+        pop: 3,
+        name: format!("City {id}"),
+        ..StateCity::default()
+    };
+    let mut state = StateSnapshot {
+        turn: 20,
+        cities: vec![town(6, 5), town(8, 9)],
+        ..StateSnapshot::default()
+    };
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let a = mirror
+        .game
+        .city_at(crate::hex::offset_to_axial(5, 5))
+        .unwrap();
+    let b = mirror
+        .game
+        .city_at(crate::hex::offset_to_axial(9, 5))
+        .unwrap();
+    assert!(mirror.game.can_establish_trade_route(0, a, b));
+    state.cities[0].no_trade_route = true;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(!mirror.game.can_establish_trade_route(0, a, b));
+    assert!(mirror.game.can_establish_trade_route(0, b, a));
+    assert!(!mirror.game.trade_route_destinations(0, a).any(|id| id == b));
+    let saved: crate::game::Game =
+        serde_json::from_slice(&serde_json::to_vec(&mirror.game).unwrap()).unwrap();
+    assert!(!saved.can_establish_trade_route(0, a, b));
+    let rebuilt = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert_eq!(
+        rebuilt.game.observed_empty_route_menus,
+        mirror.game.observed_empty_route_menus
+    );
+    // Same host turn. A new city or road has opened a route.
+    state.cities[0].no_trade_route = false;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(mirror.game.observed_empty_route_menus.is_empty());
+    assert!(mirror.game.can_establish_trade_route(0, a, b));
+}
+
 /// ⚠ `suzerain: -1` is the export's NO-suzerain sentinel, and skipping the
 /// seeding is not enough to mirror it: our own factual envoys are already
 /// on the board and no rival delegation is, so three unopposed envoys

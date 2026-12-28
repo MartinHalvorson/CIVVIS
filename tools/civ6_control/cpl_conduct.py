@@ -233,7 +233,7 @@ class Review:
         self.witnesses(last, capitals)
         self.transfers.check(self, last)
         cpl_events.governors(self, capitals)
-        cpl_events.routes(self)
+        cpl_events.routes(self, capitals)
         if len(capitals) != 12:
             self.incomplete.add("city-state roster")
             return

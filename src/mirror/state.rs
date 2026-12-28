@@ -497,6 +497,10 @@ pub struct StateCityPower {
 /// One city as Civilization VI reported it, in OFFSET coordinates.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateCity {
+    /// The chooser explicitly rejected every pair from this origin.
+    /// Missing on older exports and if the menu could not be read.
+    #[serde(default)]
+    pub no_trade_route: bool,
     /// CityDistricts:GetNumAllowedDistrictsRequiringPopulation(), including
     /// native bonuses that cannot be recovered from population alone.
     #[serde(default)]

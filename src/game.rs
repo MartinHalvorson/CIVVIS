@@ -1639,14 +1639,16 @@ impl Game {
     /// Stock setup profile governing this world. Exact stock dimensions win;
     /// custom maps fall back to the profile for their major-player count.
     pub fn map_size(&self) -> &'static MapSize {
-        MapSize::from_dimensions(self.map.width, self.map.height).unwrap_or_else(|| {
-            let majors = self
-                .players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count();
-            MapSize::for_players(majors)
-        })
+        self.map_script
+            .size_for_grid(self.map.width, self.map.height)
+            .unwrap_or_else(|| {
+                let majors = self
+                    .players
+                    .iter()
+                    .filter(|player| !player.is_minor && !player.is_barbarian)
+                    .count();
+                MapSize::for_players(majors)
+            })
     }
 
     pub fn max_religions(&self) -> usize {
@@ -3390,6 +3392,8 @@ impl Clone for QueryCache {
 
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
+/// See `Game::concert_audience`.
+type ConcertAudience = Arc<[(usize, Pos)]>;
 
 #[derive(Clone, Copy)]
 struct YieldsCsBonusMaskEntry {
@@ -11940,6 +11944,9 @@ pub struct HostMirror {
     /// read by the trader-destination chooser. A native game leaves it empty
     /// and fills it on each seat's decision view (`player_view/route_quotes.rs`).
     pub observed_route_options: Arc<BTreeMap<(u32, u32), crate::rules::Yields>>,
+    /// Origin cities for which the host rejected every destination on the
+    /// current board. An absent or partial quote list cannot establish this.
+    pub observed_empty_route_menus: Arc<BTreeSet<u32>>,
     /// The host's climate readings beyond the phase itself: the world's CO2,
     /// the temperature, the sea-level and disaster forecasts
     /// (`GameClimate`, the shipped ClimateScreen's reads). `None` on a native
@@ -12672,6 +12679,7 @@ impl Game {
         Arc::make_mut(&mut self.observed_route_yields).clear();
         Arc::make_mut(&mut self.observed_incoming_route_deltas).clear();
         Arc::make_mut(&mut self.observed_route_options).clear();
+        Arc::make_mut(&mut self.observed_empty_route_menus).clear();
         Arc::make_mut(&mut self.observed_city_worked_tiles).clear();
         Arc::make_mut(&mut self.observed_city_specialists).clear();
         for tile in self.map.tiles.values_mut() {

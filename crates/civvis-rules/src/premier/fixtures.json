@@ -1,0 +1,324 @@
+{
+  "rounds": [
+    [
+      {
+        "format": "cpl-premier-6-practice-1",
+        "automatic": {
+          "maps": [],
+          "leaders": []
+        },
+        "map": "pangaea",
+        "map_bans": [
+          [1, "east_west"],
+          [2, "rich_riverlands"],
+          [1, "tilted_axis"],
+          [2, "rich_highlands"],
+          [1, "primordial"],
+          [2, "lakes"],
+          [1, "continents_islands"],
+          [2, "seven_seas"]
+        ],
+        "actions": [
+          [1, "ban", "LEADER_HARDRADA"],
+          [2, "ban", "LEADER_PERICLES"],
+          [1, "ban", "LEADER_HOJO"],
+          [2, "ban", "LEADER_PHILIP_II"],
+          [1, "ban", "LEADER_ABRAHAM_LINCOLN"],
+          [2, "ban", "LEADER_JULIUS_CAESAR"],
+          [1, "ban", "LEADER_SUK_TRISONG_DETSEN"],
+          [2, "ban", "LEADER_PETER_GREAT"],
+          [1, "ban", "LEADER_NADER_SHAH"],
+          [2, "ban", "LEADER_SUK_VERCINGETORIX_DLC"],
+          [1, "pick", "LEADER_ROBERT_THE_BRUCE"],
+          [2, "pick", "LEADER_ELEANOR_FRANCE"],
+          [2, "pick", "LEADER_CLEOPATRA"],
+          [1, "pick", "LEADER_ELIZABETH"],
+          [2, "ban", "LEADER_DIDO"],
+          [1, "ban", "LEADER_SIMON_BOLIVAR"],
+          [2, "ban", "LEADER_T_ROOSEVELT_ROUGHRIDER"],
+          [1, "ban", "LEADER_WU_ZETIAN"],
+          [2, "ban", "LEADER_LIME_PHOE_AHIRAM"],
+          [1, "ban", "LEADER_JOHN_CURTIN"],
+          [2, "pick", "LEADER_SEONDEOK"],
+          [1, "pick", "LEADER_ALEXANDER"],
+          [1, "pick", "LEADER_PACHACUTI"],
+          [2, "pick", "LEADER_NZINGA_MBANDE"]
+        ],
+        "seats": [
+          "LEADER_ROBERT_THE_BRUCE",
+          "LEADER_ELEANOR_FRANCE",
+          "LEADER_CLEOPATRA",
+          "LEADER_ELIZABETH",
+          "LEADER_SEONDEOK",
+          "LEADER_ALEXANDER",
+          "LEADER_PACHACUTI",
+          "LEADER_NZINGA_MBANDE"
+        ]
+      },
+      {
+        "format": "cpl-premier-6-practice-1",
+        "automatic": {
+          "maps": [],
+          "leaders": []
+        },
+        "map": "east_west",
+        "map_bans": [
+          [1, "tilted_axis"],
+          [2, "rich_highlands"],
+          [1, "continents_islands"],
+          [2, "primordial"],
+          [1, "rich_riverlands"],
+          [2, "lakes"],
+          [1, "seven_seas"],
+          [2, "pangaea"]
+        ],
+        "actions": [
+          [1, "ban", "LEADER_HARDRADA"],
+          [2, "ban", "LEADER_PACHACUTI"],
+          [1, "ban", "LEADER_GILGAMESH"],
+          [2, "ban", "LEADER_SUK_VERCINGETORIX_DLC"],
+          [1, "ban", "LEADER_HARALD_ALT"],
+          [2, "ban", "LEADER_MVEMBA"],
+          [1, "ban", "LEADER_CLEOPATRA"],
+          [2, "ban", "LEADER_PETER_GREAT"],
+          [1, "ban", "LEADER_LAUTARO"],
+          [2, "ban", "LEADER_ABRAHAM_LINCOLN"],
+          [1, "pick", "LEADER_HAMMURABI"],
+          [2, "pick", "LEADER_SEJONG"],
+          [2, "pick", "LEADER_LUDWIG"],
+          [1, "pick", "LEADER_WILHELMINA"],
+          [2, "ban", "LEADER_ELEANOR_ENGLAND"],
+          [1, "ban", "LEADER_GORGO"],
+          [2, "ban", "LEADER_SEONDEOK"],
+          [1, "ban", "LEADER_CYRUS"],
+          [2, "ban", "LEADER_KUBLAI_KHAN_MONGOLIA"],
+          [1, "ban", "LEADER_AMBIORIX"],
+          [2, "pick", "LEADER_GITARJA"],
+          [1, "pick", "LEADER_MER_THEODORIC"],
+          [1, "pick", "LEADER_CATHERINE_DE_MEDICI"],
+          [2, "pick", "LEADER_KUPE"]
+        ],
+        "seats": [
+          "LEADER_WILHELMINA",
+          "LEADER_GITARJA",
+          "LEADER_KUPE",
+          "LEADER_HAMMURABI",
+          "LEADER_SEJONG",
+          "LEADER_MER_THEODORIC",
+          "LEADER_CATHERINE_DE_MEDICI",
+          "LEADER_LUDWIG"
+        ]
+      }
+    ],
+    [
+      {
+        "format": "cpl-premier-6-practice-1",
+        "automatic": {
+          "maps": [
+            "east_west",
+            "pangaea"
+          ],
+          "leaders": [
+            "LEADER_ALEXANDER",
+            "LEADER_CATHERINE_DE_MEDICI",
+            "LEADER_CLEOPATRA",
+            "LEADER_ELEANOR_FRANCE",
+            "LEADER_ELIZABETH",
+            "LEADER_GITARJA",
+            "LEADER_HAMMURABI",
+            "LEADER_KUPE"
+          ]
+        },
+        "map": "continents_islands",
+        "map_bans": [
+          [1, "rich_riverlands"],
+          [2, "tilted_axis"],
+          [1, "primordial"],
+          [2, "lakes"],
+          [1, "rich_highlands"],
+          [2, "seven_seas"]
+        ],
+        "actions": [
+          [1, "ban", "LEADER_VICTORIA"],
+          [2, "ban", "LEADER_LIME_PHOE_AHIRAM"],
+          [1, "ban", "LEADER_THEODORA"],
+          [2, "ban", "LEADER_SHAKA"],
+          [1, "ban", "LEADER_KUBLAI_KHAN_MONGOLIA"],
+          [2, "ban", "LEADER_PETER_GREAT"],
+          [1, "ban", "LEADER_PERICLES"],
+          [2, "ban", "LEADER_JOHN_CURTIN"],
+          [1, "ban", "LEADER_LAUTARO"],
+          [2, "ban", "LEADER_QIN"],
+          [1, "pick", "LEADER_POUNDMAKER"],
+          [2, "pick", "LEADER_DIDO"],
+          [2, "pick", "LEADER_SULEIMAN"],
+          [1, "pick", "LEADER_LADY_TRIEU"],
+          [2, "ban", "LEADER_VICTORIA_ALT"],
+          [1, "ban", "LEADER_TOKUGAWA"],
+          [2, "ban", "LEADER_PACHACUTI"],
+          [1, "ban", "LEADER_WU_ZETIAN"],
+          [2, "ban", "LEADER_SALADIN_ALT"],
+          [1, "ban", "LEADER_TAMAR"],
+          [2, "pick", "LEADER_GORGO"],
+          [1, "pick", "LEADER_BASIL"],
+          [1, "pick", "LEADER_MER_MARIA_THERESA"],
+          [2, "pick", "LEADER_WILHELMINA"]
+        ],
+        "seats": [
+          "LEADER_POUNDMAKER",
+          "LEADER_DIDO",
+          "LEADER_SULEIMAN",
+          "LEADER_LADY_TRIEU",
+          "LEADER_GORGO",
+          "LEADER_BASIL",
+          "LEADER_MER_MARIA_THERESA",
+          "LEADER_WILHELMINA"
+        ]
+      },
+      {
+        "format": "cpl-premier-6-practice-1",
+        "automatic": {
+          "maps": [
+            "east_west",
+            "pangaea"
+          ],
+          "leaders": [
+            "LEADER_ALEXANDER",
+            "LEADER_CATHERINE_DE_MEDICI",
+            "LEADER_CLEOPATRA",
+            "LEADER_ELEANOR_FRANCE",
+            "LEADER_ELIZABETH",
+            "LEADER_GITARJA",
+            "LEADER_HAMMURABI",
+            "LEADER_KUPE"
+          ]
+        },
+        "map": "primordial",
+        "map_bans": [
+          [1, "tilted_axis"],
+          [2, "continents_islands"],
+          [1, "seven_seas"],
+          [2, "lakes"],
+          [1, "rich_highlands"],
+          [2, "rich_riverlands"]
+        ],
+        "actions": [
+          [1, "ban", "LEADER_PACHACUTI"],
+          [2, "ban", "LEADER_VICTORIA_ALT"],
+          [1, "ban", "LEADER_LIME_PHOE_AHIRAM"],
+          [2, "ban", "LEADER_PEDRO"],
+          [1, "ban", "LEADER_HOJO"],
+          [2, "ban", "LEADER_NADER_SHAH"],
+          [1, "ban", "LEADER_SHAKA"],
+          [2, "ban", "LEADER_SALADIN"],
+          [1, "ban", "LEADER_LAURIER"],
+          [2, "ban", "LEADER_JOHN_CURTIN"],
+          [1, "pick", "LEADER_KRISTINA"],
+          [2, "pick", "LEADER_AMBIORIX"],
+          [2, "pick", "LEADER_JAYAVARMAN"],
+          [1, "pick", "LEADER_JADWIGA"],
+          [2, "ban", "LEADER_CYRUS"],
+          [1, "ban", "LEADER_JOAO_III"],
+          [2, "ban", "LEADER_SULEIMAN_ALT"],
+          [1, "ban", "LEADER_LL_TEKINICH_II"],
+          [2, "ban", "LEADER_YONGLE"],
+          [1, "ban", "LEADER_LADY_SIX_SKY"],
+          [2, "pick", "LEADER_PETER_GREAT"],
+          [1, "pick", "LEADER_GORGO"],
+          [1, "pick", "LEADER_JFD_OLYMPIAS"],
+          [2, "pick", "LEADER_MVEMBA"]
+        ],
+        "seats": [
+          "LEADER_KRISTINA",
+          "LEADER_AMBIORIX",
+          "LEADER_JAYAVARMAN",
+          "LEADER_JADWIGA",
+          "LEADER_PETER_GREAT",
+          "LEADER_GORGO",
+          "LEADER_JFD_OLYMPIAS",
+          "LEADER_MVEMBA"
+        ]
+      },
+      {
+        "format": "cpl-premier-6-practice-1",
+        "automatic": {
+          "maps": [
+            "east_west",
+            "pangaea"
+          ],
+          "leaders": [
+            "LEADER_ALEXANDER",
+            "LEADER_CATHERINE_DE_MEDICI",
+            "LEADER_CLEOPATRA",
+            "LEADER_ELEANOR_FRANCE",
+            "LEADER_ELIZABETH",
+            "LEADER_GITARJA",
+            "LEADER_HAMMURABI",
+            "LEADER_KUPE"
+          ]
+        },
+        "map": "rich_highlands",
+        "map_bans": [
+          [1, "rich_riverlands"],
+          [2, "primordial"],
+          [1, "lakes"],
+          [2, "continents_islands"],
+          [1, "tilted_axis"],
+          [2, "seven_seas"]
+        ],
+        "actions": [
+          [1, "ban", "LEADER_QIN"],
+          [2, "ban", "LEADER_JAYAVARMAN"],
+          [1, "ban", "LEADER_HOJO"],
+          [2, "ban", "LEADER_MANSA_MUSA"],
+          [1, "ban", "LEADER_SUK_AL_HASAN"],
+          [2, "ban", "LEADER_PHILIP_II"],
+          [1, "ban", "LEADER_TOKUGAWA"],
+          [2, "ban", "LEADER_PEDRO"],
+          [1, "ban", "LEADER_GORGO"],
+          [2, "ban", "LEADER_LUDWIG"],
+          [1, "pick", "LEADER_PERICLES"],
+          [2, "pick", "LEADER_LADY_SIX_SKY"],
+          [2, "pick", "LEADER_QIN_ALT"],
+          [1, "pick", "LEADER_SULEIMAN_ALT"],
+          [2, "ban", "LEADER_WILHELMINA"],
+          [1, "ban", "LEADER_GANDHI"],
+          [2, "ban", "LEADER_KUBLAI_KHAN_CHINA"],
+          [1, "ban", "LEADER_LADY_TRIEU"],
+          [2, "ban", "LEADER_JFD_OLYMPIAS"],
+          [1, "ban", "LEADER_VICTORIA_ALT"],
+          [2, "pick", "LEADER_SEONDEOK"],
+          [1, "pick", "LEADER_MENELIK"],
+          [1, "pick", "LEADER_MATTHIAS_CORVINUS"],
+          [2, "pick", "LEADER_THEODORA"]
+        ],
+        "seats": [
+          "LEADER_PERICLES",
+          "LEADER_LADY_SIX_SKY",
+          "LEADER_QIN_ALT",
+          "LEADER_SULEIMAN_ALT",
+          "LEADER_SEONDEOK",
+          "LEADER_MENELIK",
+          "LEADER_MATTHIAS_CORVINUS",
+          "LEADER_THEODORA"
+        ]
+      }
+    ]
+  ],
+  "next": {
+    "maps": [
+      "continents_islands",
+      "primordial"
+    ],
+    "leaders": [
+      "LEADER_GORGO",
+      "LEADER_SEONDEOK",
+      "LEADER_WILHELMINA",
+      "LEADER_AMBIORIX",
+      "LEADER_BASIL",
+      "LEADER_DIDO",
+      "LEADER_JADWIGA",
+      "LEADER_JAYAVARMAN"
+    ]
+  }
+}
