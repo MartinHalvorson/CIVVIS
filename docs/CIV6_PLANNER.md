@@ -413,6 +413,14 @@ for every CIVVIS seat. With the default lineup it compares the active draw
 with the save property and requires the same assignments on reload. Only
 aggregate results leave the scratch profiles.
 
+The default needs the game seat to itself. For compatibility checks, add
+`--shared-lab` to run alongside other games in the same Civ VI lab. Each
+launch gets a new numbered home with its own lock. A reload keeps the
+original home locked until it finishes. The usual operator, game, CPU
+and loading checks still apply. Reports mark these runs with
+`"shared_lab": true`. Other games can affect wall time, so use the default
+for isolated timing comparisons.
+
 For a **no-bonus trial**, use at least two rounds with CIVVIS in every
 computer seat. Leave the human at Prince. Stock Prince for a computer
 includes bonuses, so checking that all the players say Prince is insufficient.
