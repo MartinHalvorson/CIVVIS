@@ -212,7 +212,7 @@ const DEBUG_BAR_STYLE = `
   #debugbar .dbg-note button { height: 18px; margin-left: 6px; vertical-align: middle; }
   #debugbar.dbg-stacked .dbg-note {
     position: absolute; right: 8px; top: calc(100% + 7px); min-width: 0; max-width: min(560px, calc(100% - 16px));
-    max-height: none; padding: 5px 11px; border-radius: 999px; font-size: 12px;
+    max-height: none; padding: 5px 11px; border-radius: 14px; font-size: 12px;
     border: 1px solid #4d685f; background: #0a1512f2; box-shadow: var(--shadow);
   }
   #debugbar.dbg-stacked .dbg-note:empty { display: none; }
@@ -2447,9 +2447,18 @@ function debugDrawLane(key, model) {
     if (travel && along(era.turn) + debugNameWidth(debugEraName(era)) - 6 > clear) continue;
     named.add(era); clear = along(era.turn);
   }
+  const eraShift = era => {
+    if (!tree || pill === null || !(travel > 0) || Math.abs(off(era.turn) - off(pill)) >= .2) return "";
+    const ex = along(era.turn), px = along(pill), ew = debugNameWidth(debugEraName(era));
+    if (ex + 4 < px + wide && ex + 4 + ew > px - wide) {
+      const gap = Math.max(4, Math.round(px + wide - ex + 2));
+      if (ex + gap + ew <= travel + 14) return ` style="margin-left:${gap}px"`;
+    }
+    return "";
+  };
   debugDrawn(lane.marks,
     begun.map(era => !named.has(era) ? `<u style="left:${at(era.turn)}%${moved(era.turn)}"></u>` :
-      `<u${era.both ? ` class="dbg-both${era.still ? " dbg-still" : ""}"` : ""} style="left:${at(era.turn)}%${moved(era.turn)}"><b data-dbg-turn="${era.turn}" title="The ${escapeAttr(titleCase(String(era.name || `era ${era.era}`)))} era began on turn ${era.turn}. Click to go there">${
+      `<u${era.both ? ` class="dbg-both${era.still ? " dbg-still" : ""}"` : ""} style="left:${at(era.turn)}%${moved(era.turn)}"><b${eraShift(era)} data-dbg-turn="${era.turn}" title="The ${escapeAttr(titleCase(String(era.name || `era ${era.era}`)))} era began on turn ${era.turn}. Click to go there">${
         escapeAttr(titleCase(String(era.name || `era ${era.era}`)))}</b></u>`).join("") +
     (model.lines
       ? debugLineRows(model.lines.filter(line => line.turn >= lo && line.turn <= hi), along).map(([line, row]) =>
@@ -12756,11 +12765,12 @@ function frontsOnCard(line, seat) {
 function frontsPositionPanel(panel) {
   if (!panel || panel.hidden) return;
   const hud = document.getElementById("playerhud")?.getBoundingClientRect();
-  const mini = document.getElementById("mini")?.getBoundingClientRect();
+  const frame = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
+  const mini = frame && frame.width > 0 && frame.height > 0 ? frame : document.getElementById("mini")?.getBoundingClientRect();
   const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
   const topPx = `${top}px`;
-  const rightPx = `${mini && mini.width ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
-  const bottomPx = `${mini && mini.height && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
+  const rightPx = `${mini && mini.width > 0 ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
+  const bottomPx = `${mini && mini.height > 0 && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
   if (panel.style.getPropertyValue("--fr-top") !== topPx) panel.style.setProperty("--fr-top", topPx);
   if (panel.style.getPropertyValue("--fr-right") !== rightPx) panel.style.setProperty("--fr-right", rightPx);
   if (panel.style.getPropertyValue("--fr-bottom") !== bottomPx) panel.style.setProperty("--fr-bottom", bottomPx);
