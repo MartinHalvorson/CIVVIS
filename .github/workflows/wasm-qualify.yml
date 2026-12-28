@@ -68,6 +68,7 @@ on:
       - src/mirror/embedded*.rs
       - src/mirror/embedded_history/**
       - src/obs.rs
+      - src/obs/map_tiles.rs
       - src/pools.rs
       - src/server.rs
       - tools/civ6_embedded_orders.py

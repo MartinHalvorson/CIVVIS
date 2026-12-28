@@ -793,6 +793,60 @@ const show = n => n.nodeType === 3 ? `[${n.nodeValue}]` : `<${n.localName} ${[..
         block = standings[standings.index("let hudPatchTemplate = null;"):]
         return node(self.PANEL + statement("app.js", "const HUD_PATCH_KEEPS = ") + block + body)
 
+    def test_a_change_of_rank_moves_the_cards_with_their_markup_and_leaves_focus_alone(self):
+        out = self.panel(r"""
+const document = {activeElement: null};
+const labels = ["A", "B", "C", "D"];
+const prev = {rowStrings: labels, rowSeats: [4, 7, 1, 8]};
+function align(rowSeats, focus = false) {
+  const ribbon = read(labels.map(x => '<b title="' + x + '">' + x + '</b>').join(""));
+  ribbon.children = ribbon.kids;
+  ribbon.contains = node => ribbon.children.includes(node);
+  document.activeElement = focus ? ribbon.firstChild : null;
+  const prior = writes;
+  const order = alignPlayerHudRows(ribbon, prev, {rowSeats});
+  return [order.join(""), ribbon.children.map(n => n.getAttribute("title")).join(""), writes - prior];
+}
+function allOrders(ids) {
+  if (!ids.length) return [[]];
+  return ids.flatMap(id => allOrders(ids.filter(i => i !== id)).map(tail => [id, ...tail]));
+}
+for (const ids of allOrders(prev.rowSeats)) {
+  const [strings, cards] = align(ids);
+  const order = ids.map(id => labels[prev.rowSeats.indexOf(id)]).join("");
+  if (order !== cards || order !== strings) throw Error(order);
+}
+const next = [8, 7, 1, 4];
+console.log(JSON.stringify({
+  sorted: align(next), same: align(prev.rowSeats), focused: align(next, true),
+  moreThanCards: align(null), missing: align([8, 7, 1, 2]), repeated: align([8, 7, 1, 7]),
+  fewer: align([4, 7, 1]), stored: labels.join(""),
+}));
+""")
+        self.assertEqual(out.pop("stored"), "ABCD")
+        self.assertEqual(out.pop("sorted"), ["DBCA", "DBCA", 2])
+        for why, got in out.items():
+            self.assertEqual(got, ["ABCD", "ABCD", 0], why)
+
+    def test_changed_labels_keep_bare_names_empty_values_and_the_first_copy(self):
+        out = self.panel(r"""
+const attributes = text => {
+  const attrs = hudAttributes(text, "button");
+  return attrs && [...attrs];
+};
+console.log(JSON.stringify({
+  ok: attributes('<button data-hud-jersey  title="A &amp; B" aria-label="" title="second"   >'),
+  extra: attributes('<button title="A" !="value" broken=="" class="next">'),
+  gap: attributes('<button title="A"aria-label="B">'),
+  open: attributes('<button title="A>'),
+  empty: attributes('<button>'),
+}));
+""")
+        self.assertEqual(out, {
+            "ok": [["data-hud-jersey", ""], ["title", "A &amp; B"], ["aria-label", ""]],
+            "extra": None, "gap": None, "open": None, "empty": [],
+        })
+
     def test_a_panels_changes_written_from_its_text_are_the_page_its_html_would_make(self):
         # 400 turns of a tracker whose figures, colours, marks and order all
         # move: every one the text can carry ends as the parsed markup would,

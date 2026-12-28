@@ -563,8 +563,9 @@ jobs:
         # Keep this large test job shallow, but make its provenance decision
         # from the ledger's clean, independently verifiable source commits.
         #
-        # ⚠ Without their blobs. `genes.py` reads one to three source files at
-        # each commit, and Git fetches those on demand. A plain `--depth=1`
+        # Fetch commit trees together, then the registries that genes.py reads.
+        # The four revisions took eight connections when fetched one at a time.
+        # One DNS failure at the third stopped the whole gate. A plain `--depth=1`
         # fetch brings the commit's whole tree, evidence archives included.
         # While the archives at those commits were the ones at HEAD that cost
         # nothing; since 2026-12-11 (#6961 rewrote all 572) they are not, and
@@ -575,6 +576,8 @@ jobs:
           import json
           import re
           import subprocess
+          import sys
+          import time
           from pathlib import Path
 
           ledger = json.loads(Path("docs/gene_ledger.json").read_text())
@@ -591,11 +594,32 @@ jobs:
                           f"{entry.get('path', group)} has an invalid build commit: {commit!r}"
                       )
                   commits.add(commit)
-          for commit in sorted(commits):
-              subprocess.run(
-                  ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit],
-                  check=True,
+
+          def fetch(objects):
+              if not objects:
+                  return
+              command = ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", *sorted(objects)]
+              for delay in (2, 5, 0):
+                  result = subprocess.run(command, stderr=subprocess.PIPE, text=True)
+                  if result.returncode == 0:
+                      return
+                  print(result.stderr, file=sys.stderr, end="")
+                  if not delay or not re.search(
+                      r"could not resolve host|temporary failure in name resolution|connection reset by peer|"
+                      r"connection timed out|requested URL returned error: 5\d\d\b", result.stderr, re.I
+                  ):
+                      result.check_returncode()
+                  time.sleep(delay)
+
+          fetch(commits)
+          # All current screens read this registry. Bring the missing versions
+          # together too. Older commits without it still use the on-demand fetch.
+          if commits:
+              missing = subprocess.check_output(
+                  ["git", "rev-list", "--objects", "--no-object-names", "--missing=print",
+                   "--no-walk", *sorted(commits), "--", "src/ai/advanced/genes.rs"], text=True,
               )
+              fetch({obj[1:] for obj in missing.splitlines() if obj.startswith("?")})
           PY
       # ⚠ The worktree audit is the only guard against a whole class of loss
       # that is invisible to every other gate here: finished work left unstaged

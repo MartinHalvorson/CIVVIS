@@ -9648,6 +9648,9 @@ pub struct Player {
     /// was razed or drowned. They keep it; an improvement made later has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artemis_outlived: Vec<Pos>,
+    /// Where the Great People who give to every Library and the like acted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lasting_gifts: Vec<great_people::lasting::LastingGift>,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -9926,6 +9929,7 @@ impl Player {
             empty_roster_places: Vec::new(),
             improved_abroad: Vec::new(),
             artemis_outlived: Vec::new(),
+            lasting_gifts: Vec::new(),
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,
@@ -10272,6 +10276,11 @@ pub enum Action {
         spy: u32,
         promotion: Name,
     },
+    /// Tell a detected Spy which of the city's districts to flee by.
+    SpyEscape {
+        spy: u32,
+        by: Name,
+    },
     ChooseDedication {
         dedication: Name,
     },
@@ -10517,6 +10526,7 @@ impl Action {
                 | Action::AssignSpy { .. }
                 | Action::SpyMission { .. }
                 | Action::PromoteSpy { .. }
+                | Action::SpyEscape { .. }
                 | Action::ChooseDedication { .. }
                 | Action::Government { .. }
                 | Action::SlotPolicy { .. }
@@ -17065,6 +17075,7 @@ impl Game {
         self.sync_war_log();
         self.recall_routes_to_enemies();
         let ending = self.current;
+        self.spies_on_the_run_leave_on_foot(ending);
         self.welcome_the_cities_that_asked(ending);
         self.traders_step(ending);
         let n = self.players.len();
