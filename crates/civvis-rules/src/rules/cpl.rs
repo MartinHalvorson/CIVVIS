@@ -124,7 +124,10 @@ mod tests {
             assert!(!bbg.resources.contains_key(name));
             assert_eq!(crate::pedia::title(name), label);
             assert_eq!(row.class, "luxury");
-            assert_eq!((row.frequency, row.sea_frequency), (2, 0));
+            assert_eq!(
+                (row.frequency, row.sea_frequency),
+                (2, u32::from(name == "p0k_penguins"))
+            );
             assert_eq!(row.improvement, job);
             let associations = &rules.improvements[job].resources;
             assert!(associations.contains(&id));
@@ -133,6 +136,11 @@ mod tests {
             }
         }
         assert_eq!(rules.resources["p0k_opal"].yields.gold, 3.0);
+        assert!(rules.improvements["fishing_boats"]
+            .resources
+            .contains(&crate::name!("p0k_penguins")));
+        assert_eq!(rules.resources["p0k_penguins"].yields.food, 1.0);
+        assert_eq!(rules.resources["p0k_papyrus"].yields.production, 1.0);
         assert_eq!(rules.resources["cvs_pomegranates"].yields.faith, 1.0);
         assert_eq!(rules.resources["p0k_plums"].yields.culture, 1.0);
     }

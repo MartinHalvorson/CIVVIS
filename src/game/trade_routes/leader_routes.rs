@@ -198,6 +198,9 @@ impl Game {
         mut route: Yields,
     ) -> Yields {
         let domestic = origin.owner == dest.owner;
+        if !domestic && self.base_ruleset == BaseRuleset::CplPractice {
+            self.pillar_tomb_trade(origin, &mut route);
+        }
         if !domestic && self.route_trait(dest.owner) == Some(RouteTrait::Cleopatra) {
             route.food += 2.0;
         }

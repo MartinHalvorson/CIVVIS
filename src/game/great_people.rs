@@ -2026,6 +2026,17 @@ impl Game {
             return Ok(());
         }
         self.retire_great_person(id.clone(), kind);
+        // MOD_LIME_TOMB_SCIENCE_BUFF is permanent and runs once on
+        // *current* cities, whether or not the tomb is already built.
+        if kind == "admiral" && self.expanded_leader_is(pid, "LEADER_LIME_PHOE_AHIRAM") {
+            for city in self.player_city_ids(pid) {
+                self.cities
+                    .get_mut(&city)
+                    .unwrap()
+                    .keepsakes
+                    .royal_tomb_science += 1;
+            }
+        }
         self.note(pid, "People", format!("recruited {}", spec.name), None);
         self.players[pid].great_people.push(id.clone());
         *self.players[pid]
@@ -2547,10 +2558,10 @@ impl Game {
             .iter()
             .find(|(_, candidate)| {
                 candidate.replaces == Some(family)
-                    && candidate
-                        .unique_to
-                        .as_deref()
-                        .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                    && candidate.unique_to.as_deref().is_some_and(|owner| {
+                        self.owns_civ_unique(pid, owner)
+                            && self.may_replace_building(pid, owner, family)
+                    })
             })
             .map_or(family, |(name, _)| *name)
     }

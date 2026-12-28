@@ -324,7 +324,8 @@ impl Game {
                     } else {
                         ys.gold += 2.0;
                     }
-                } else if fam == names.diplomatic_quarter {
+                } else if fam == names.diplomatic_quarter && *d != crate::name!("pochteca_enclave")
+                {
                     if domestic {
                         ys.food += 1.0;
                         ys.production += 1.0;
