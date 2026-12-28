@@ -33,21 +33,19 @@ OUTCOMES = {"religious": "holy", "culture": "tourist", "science": "moonshot",
 TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion",
           "pangaea2", "pangaea2_no_religion", "continents6_culture", "continents6_science",
           "continents6_religion", "continents6_domination", "continents6_diplomacy")
-DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
+DESCRIPTION = """CIVVIS AI fix replaces Civ VI's built-in computer opponents in Single Player with a full custom AI engine built and tested at civvis.ai.
 
-Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose the game difficulty and start. Keep your opponents set to Computer. In Advanced Setup, CIVVIS bonuses lets you choose their difficulty separately.
+Unlike ordinary AI mods that only nudge Firaxis priority weights, CIVVIS actually plays each Single Player rival's turn — choosing research, civics, cities, districts, fair trade deals (with Quick Deals support), diplomacy, and individual unit moves. Every rival plays under full fog of war and obeys every Civ VI rule checked by the game itself. Everything runs offline inside Civ VI with no external app needed.
 
-Choose Lv 4 (Prince) - No bonuses for the base AI or Lv 8 (Deity) for full Deity bonuses. Match game difficulty keeps the normal game rules, including the original Prince bonuses. You can choose a different AI level in any start era from Ancient through Information.
+Quick start: Subscribe to CIVVIS AI fix, launch Civ VI, and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose your difficulty, and start with Computer opponents. After a rival takes a turn, open Reports → Global → CIVVIS AI fix and look for CIVVIS active.
 
-For Hot Seat, leave at least one Computer slot. In a network game, the host must first change Choose AI from Firaxis to a CIVVIS lineup. Network play is experimental. Civ VI carries out the strategy and the desktop app stays off.
+Control AI bonuses separately in Advanced Setup → CIVVIS bonuses: keep Match game difficulty (default), pick Lv 4 (Prince) - No bonuses for pure fair strategy with zero AI cheats, or scale up independently through Lv 8 (Deity) and Lv 9–10.
 
-Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
+Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every rival to one specialist: MoonshotMaven (Science), TouristTrap (Culture), HolyRoller (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), ProdMaxxer (Industry first), JackOfAllTrades or ForwardSettle (Adaptive).
 
-The default lineup draws from the site’s ranked strategies and saves the draw. In Single Player the mod plans cities, unit tactics and deals directly in Civ VI. No companion app is required. For different specialties, try Mixed AI Strategies. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
+What to expect: Your HUD briefly hides as each rival ends its turn so Civ VI never flashes rival yields or alerts; you can still pan around your empire while rivals think. On large maps, try Faster CIVVIS turns in Advanced Setup. CIVVIS competition tactics is on by default for competitive Civ VI economic and military rules (uncheck for baseline civvis.ai simulator settings).
 
-After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
-
-Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. By default each opponent receives the normal bonuses for that difficulty. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
+Compatibility: Standard Rules, Rise and Fall, and Gathering Storm. Use one major AI overhaul at a time and keep the mod enabled when loading saves. In Hot Seat and experimental network play, CIVVIS sets strategic priorities and bonuses while Civ VI moves units (the host opts in under Choose AI and everyone needs the same version)."""
 
 
 def measured() -> dict:

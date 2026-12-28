@@ -1,9 +1,16 @@
 # CIVVIS AI fix for Civilization VI
 
-In Single Player, **CIVVIS AI fix** gives each computer opponent a strategy.
-Each turn it uses what that rival can see to choose research, manage cities,
-make deals and move units. Civ VI checks each order. The [planner](CIV6_PLANNER.md)
-runs on your computer. You only need the Workshop subscription.
+**CIVVIS AI fix** replaces Civilization VI's built-in computer opponents in
+Single Player with a full custom, open-source AI engine built and tested across
+millions of simulated games at [civvis.ai](https://civvis.ai).
+
+Unlike ordinary AI mods that only adjust Firaxis's priority tables, CIVVIS
+actually plays each rival's Single Player turn: using only what that rival can
+see (full fog of war), it chooses research and civics, manages cities and
+districts, negotiates fair deals (with optional Quick Deals support), and moves
+and fights with every unit individually. Civ VI validates every order under
+standard rules. The [planner](CIV6_PLANNER.md) runs offline on your computer —
+you only need the Steam Workshop subscription, with no external app required.
 
 ### Version 15 in Single Player
 
