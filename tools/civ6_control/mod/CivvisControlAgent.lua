@@ -12094,6 +12094,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 					and individualRow.ActionRequiresCityGreatWorkObjectType or nil,
 				charges = try(function() return gp:GetActionCharges(); end, 0),
 				can_activate = try(function()
+					-- A multi-charge Great Person whose activation was already
+					-- requested on an earlier frame of this turn can still report
+					-- `CanStartCommand == true` until the host drains the async
+					-- command. Exporting false avoids a duplicate order refusal.
+					if CivvisLedger ~= nil and CivvisLedger.expected_gp_activation ~= nil
+							and CivvisLedger.expected_gp_activation[tostring(unit:GetID())] == turn then
+						return false;
+					end
 					if not CivvisComandante.usefulAt(comandanteTargets,
 							unit:GetX(), unit:GetY()) then return false; end
 					if not CivvisSpaceBoost.cityKey(player, spaceTargets,
@@ -37193,7 +37201,9 @@ local function applyOrders(player, pid, turn, rows)
 		eachUnit(player, function(unit)
 			local id = try(function() return unit:GetID(); end, -1);
 			if id == -1 then return; end
-			if firstRun[id] and (firstRun[id].activates or firstRun[id].transfer) then
+			if (firstRun[id] and (firstRun[id].activates or firstRun[id].transfer))
+					or (cfg.CivvisDecides == true and CivvisFrames.current > 0
+						and CivvisLedger.expected_gp_activation[tostring(id)] == turn) then
 				gpPending[id] = nil;
 				gpHandled[id] = true;
 				return;

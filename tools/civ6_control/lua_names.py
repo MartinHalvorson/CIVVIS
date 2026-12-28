@@ -13,7 +13,9 @@ read by Lua's grammar, because only that tells a local from a global with the sa
 from __future__ import annotations
 
 import collections
+import itertools
 import re
+import string
 import sys
 from pathlib import Path
 from typing import Iterable
@@ -231,7 +233,17 @@ def _shorter(name: str, most: int) -> Iterable[str]:
     if ends:
         yield first[:most - len(ends)] + ends
     for number in range(2, 1_000_000):
-        yield name[:most - len(str(number))] + str(number)
+        suffix = str(number)
+        if len(suffix) >= most:
+            break
+        yield name[:most - len(suffix)] + suffix
+
+    # Once a suffix would consume every letter, 100 is a numeral. Try
+    # letters with the original initial first, then other valid identifiers.
+    initials = string.ascii_letters + "_"
+    for initial in name[0] + initials.replace(name[0], ""):
+        for tail in itertools.product(initials + string.digits, repeat=most - 1):
+            yield initial + "".join(tail)
 
 
 def short_names(code: str, most: int, keep: Iterable[str] = ()) -> tuple[str, dict[str, str]]:
