@@ -13582,9 +13582,12 @@ project at the head of the queue while the city's Production went nowhere. Now t
 order leaves, its work waits, and the city keeps the turn for its next build.
 
 🟡 Two of four Wonders stopped when the one district beside them that we could see
-fell. Ours stops them all, since the menu leaves such a Wonder out. 🟡 Recommission
-Reactor asks for no district in the rows and stayed listed in some pillaged
-Industrial Zones and not in others; ours still waits for the repair.
+fell. Ours stops them all, since the menu leaves such a Wonder out.
+
+**Recommission Reactor is work of the City Center (2026-12-28).** Its row names no
+district. In 256 logged games with a nuclear plant it was listed on 293 of 293 menus with
+the Industrial Zone pillaged, the plant with it or not, and on 0 of 133 with the City
+Center in ruins; with both whole on 6,894 of 6,903. CIVVIS had it wait for the zone.
 
 ## An enemy on a district (2026-12-27)
 
@@ -14676,6 +14679,7 @@ them both ways round.
 | Repair Outer Defenses beside the ruined Center's own repair (1,323 games) | 0 of 217 | listed |
 | a City Center building, the Flood Barrier included, where the city was founded on flooded ground (567 games) | 0 of 621, in 21 cities | listed |
 | the first building of any other finished, whole district on flooded ground (794 games) | 0 of 342, in 35 games; on dry ground 123,946 of 124,779 | listed |
+| a Food Market or Shopping Mall with several finished Neighborhoods, the first placed on flooded ground (3,967 games) | 1 of 183, with a sound second one or not; with only a later one on such ground 217 of 217 | listed when any was whole |
 | a district begun on ground that is flooded now (662 games) | 0 of 1,132; on dry ground 173,627 of 175,128. A city at work on it when the flood comes goes on, 87 of 91, and 57 were finished; set aside, it waits for a Flood Barrier | listed |
 | a second Neighborhood, Dam or Canal while the city has one begun (441 games; `BuildQueue:HasBeenPlaced` in the game's own panel) | no city had two, in 10,369 readings with one | listed |
 | a Flood Barrier begun before the sea took the last of the lowland (662 games) | 281 of 281; one not begun 0 of 2,442 | not listed |

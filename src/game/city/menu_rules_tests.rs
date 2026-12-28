@@ -632,3 +632,56 @@ fn a_district_on_flooded_ground_is_finished_but_not_taken_up_again() {
         assert_eq!(game.item_invested_production(city, &item(sites[0])), 7.0);
     }
 }
+
+/// With the first of the city's Neighborhoods on flooded ground 182 of 183 logged menus
+/// had no Food Market and no Shopping Mall, a sound second one or not. With only a later
+/// one on such ground 217 of 217 had them.
+#[test]
+fn the_first_neighborhood_decides_for_the_others() {
+    let (mut game, city, _) = capital();
+    let neighborhood = crate::name!("neighborhood");
+    let first = crate::game::install_test_district(&mut game, city, "neighborhood");
+    let second = *(game.cities[&city].owned_tiles.iter())
+        .find(|at| **at != game.cities[&city].pos && game.map.tiles[at].district.is_none())
+        .unwrap();
+    game.map.tiles.get_mut(&second).unwrap().district = Some(neighborhood);
+    let home = game.cities.get_mut(&city).unwrap();
+    home.districts.insert(neighborhood, second);
+    let techs: Vec<_> = game.rules.techs.keys().copied().collect();
+    game.players[0].techs.extend(techs);
+    let market = Item::Building {
+        building: crate::name!("food_market"),
+    };
+    for (flooded, listed) in [(None, true), (Some(first), false), (Some(second), true)] {
+        for at in [first, second] {
+            game.map.tiles.get_mut(&at).unwrap().flooded = flooded == Some(at);
+        }
+        game.board_written();
+        assert_eq!(on_offer(&game, city, &market), listed, "{flooded:?}");
+    }
+}
+
+/// The row of Recommission Reactor names no district, so it is work of the City Center:
+/// listed on 293 of 293 logged menus with the Industrial Zone pillaged, and on none of 133
+/// with the City Center in ruins.
+#[test]
+fn a_pillaged_zone_does_not_keep_the_reactor_from_its_repair() {
+    let (mut game, city, _) = capital();
+    let zone = crate::game::install_test_district(&mut game, city, "industrial_zone");
+    let plant = crate::name!("nuclear_power_plant");
+    let works = [crate::name!("workshop"), crate::name!("factory"), plant];
+    game.cities.get_mut(&city).unwrap().buildings.extend(works);
+    game.players[0]
+        .techs
+        .insert(crate::name!("nuclear_fission"));
+    game.board_written();
+    let recommission = project("recommission_reactor");
+    assert!(on_offer(&game, city, &recommission));
+    game.map.tiles.get_mut(&zone).unwrap().pillaged = true;
+    game.pillage_buildings(city, works);
+    game.board_written();
+    assert!(on_offer(&game, city, &recommission));
+    game.cities.get_mut(&city).unwrap().center_pillaged = true;
+    game.board_written();
+    assert!(!on_offer(&game, city, &recommission));
+}

@@ -113,7 +113,8 @@ struct StandingDistricts {
 /// The families of the districts at work in the city.
 struct WorkingDistricts {
     all: NameList<16>,
-    /// Without those on flooded ground or held by an enemy that can fight.
+    /// Without those held by an enemy that can fight, and without a kind whose first in
+    /// the city lies on flooded ground.
     to_build_in: NameList<16>,
 }
 
@@ -642,14 +643,24 @@ impl<'a> Menu<'a> {
             all: NameList::new(),
             to_build_in: NameList::new(),
         };
+        // An order puts its building in the city's first Neighborhood, and that one's
+        // ground decides for the others too (`docs/FIDELITY.md`).
+        let mut homes = NameList::<16>::new();
+        let mut flooded = NameList::<16>::new();
         for (district, positions) in &self.city.districts.0 {
             let family = self.rules.district_family_of(*district);
             for &pos in positions {
+                if !homes.contains(family) {
+                    homes.push(family);
+                    if game.map.tiles[&pos].flooded {
+                        flooded.push(family);
+                    }
+                }
                 if !game.district_is_active(self.city, *district, pos) {
                     continue;
                 }
                 working.all.push(family);
-                if !game.enemy_holds(self.pid, pos) && !game.map.tiles[&pos].flooded {
+                if !flooded.contains(family) && !game.enemy_holds(self.pid, pos) {
                     working.to_build_in.push(family);
                 }
             }
@@ -697,7 +708,7 @@ impl<'a> Menu<'a> {
     }
 
     /// Whether the city has a district of the `family` to build in, out of enemy hands
-    /// and not on flooded ground. There a City Center takes no Flood Barrier either.
+    /// and not on flooded ground. On that a City Center takes no Flood Barrier either.
     fn has_whole_district(&self, family: Name) -> bool {
         if family == crate::name!("city_center") {
             !self.city.center_pillaged && !self.game.map.tiles[&self.city.pos].flooded
