@@ -79,7 +79,7 @@ X.CivvisSoloMark = function(pid, human)
 end
 -- The observer controls fog. The HUD, plot icons and camera instead follow
 -- the local player (TopPanel.lua:47, WorldViewIconsManager.lua:369). For
--- a person playing with the app, keep their camera and put those layers
+-- a person playing against CIVVIS, keep their camera and put those layers
 -- out of sight for the handoff. Alpha leaves Civ VI's own hide/show state
 -- alone, including a leader screen that opens while the round advances.
 local view = nil;
@@ -122,7 +122,71 @@ local function keepMap()
 	pcall(UI.LookAtPlot, view.x, view.y, view.zoom, 0.0, true);
 	view.moving = false;
 end
+-- PlotInfo.lua:507-522,667-687 draws both layers for the local player,
+-- independently of WorldViewControls and the observer. Remember actual
+-- visibility, which can differ from the saved preference in a city lens.
+local yields, hidden = {}, {};
+local function hideYield(name)
+	local layer = yields[name] or UILens.CreateLensLayerHash(name);
+	yields[name] = layer;
+	local on = UILens.IsLayerOn(layer);
+	if hidden[layer] == nil then hidden[layer] = on; end
+	if on then UILens.ToggleLayerOff(layer); end
+end
+local function restoreYield(layer)
+	if hidden[layer] then UILens.ToggleLayerOn(layer); end
+	hidden[layer] = nil;
+end
+
+-- NotificationPanel cannot suppress sounds played by Civ VI itself
+-- (Notification_Discover_Ruins). Options.lua:123-125,227,1528 uses
+-- 0 for a temporary change, 1 for a saved one. Leave music and master
+-- alone. The menu must see the real volumes before it opens Options.
+local buses = { "SFX Volume", "Ambience Volume", "Speech Volume" };
+local muted = {};
+local function volume(bus, quiet)
+	if quiet then
+		if muted[bus] then return; end
+		local value = tonumber(Options.GetAudioOption("Sound", bus));
+		if value and value > 0 then
+			Options.SetAudioOption("Sound", bus, 0, 0);
+			muted[bus] = value;
+		end
+	elseif muted[bus] then
+		Options.SetAudioOption("Sound", bus, muted[bus], 0);
+		muted[bus] = nil;
+	end
+end
+local function menuUp()
+	local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
+	return menu and (not menu:IsHidden() or (UIManager and UIManager:IsInPopupQueue(menu)));
+end
+-- A new UI context may load before the old one's shutdown. Retire the
+-- old guard first. Its delayed callbacks must leave the next game alone.
+local function restore()
+	if X.CivvisSoloRestore ~= restore then return; end
+	X.CivvisSoloViewer = nil;
+	for layer in pairs(hidden) do pcall(restoreYield, layer); end
+	for bus in pairs(muted) do pcall(volume, bus, false); end
+	if not next(hidden) and not next(muted) then X.CivvisSoloRestore = nil; end
+end
+if X.CivvisSoloRestore then
+	pcall(X.CivvisSoloRestore);
+	X.CivvisSoloViewer, X.CivvisSoloRestore = nil, nil;
+end
+local function protect()
+	X.CivvisSoloViewer, X.CivvisSoloRestore = view.me, restore;
+	if UILens then
+		pcall(hideYield, "Yield_Icons");
+		pcall(hideYield, "City_Yields");
+	end
+	if Options then
+		local ok, menu = pcall(menuUp);
+		for _, bus in ipairs(buses) do pcall(volume, bus, not (ok and menu)); end
+	end
+end
 local function endView()
+	restore();
 	if heldKeys then pcall(keys, false); end
 	if view == nil then return; end
 	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
@@ -135,6 +199,7 @@ local function beginView(open)
 	if view ~= nil and view.back then endView(); end
 	if view ~= nil then return; end
 	view = { me = open.person, layers = {}, dark = 0 };
+	protect();
 	pcall(keys, true);
 	pcall(function()
 		local wx, wy = UI.GetMapLookAtWorldTarget();
@@ -165,6 +230,7 @@ local function thinks(open)
 end
 local function updateView(open, dt)
 	if view == nil then
+		restore();
 		if heldKeys then pcall(keys, false); end
 		return;
 	end
@@ -177,25 +243,37 @@ local function updateView(open, dt)
 	-- for one that is done in a moment.
 	if Game.GetLocalPlayer() ~= view.me then
 		if view.back then view.back = nil; fade(0); end
+		protect();
 		if not heldKeys then pcall(keys, true); end
 		pcall(guardMenu);
 		keepMap();
 	elseif type(open) ~= "table" then
-		if not UI.IsProcessingMessages() then endView(); end
+		if not UI.IsProcessingMessages() then endView(); else protect(); end
 		return;
 	elseif view.back or (thinks(open) and not UI.IsProcessingMessages()) then
 		if heldKeys then pcall(keys, false); end
+		restore();
 		if view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
 		view.back = (view.back or 0) + dt;
 		if view.back >= FADE then endView(); return; end
 		fade(view.back / FADE);
 		return;
+	else
+		protect();
 	end
 	view.dark = view.dark + dt;
 	if view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
+	if Events.LensLayerOn then
+		Events.LensLayerOn.Add(function(layer)
+			-- A minimap or lens refresh can happen between frames.
+			if X.CivvisSoloRestore == restore and X.CivvisSoloViewer and hidden[layer] ~= nil then
+				pcall(UILens.ToggleLayerOff, layer);
+			end
+		end);
+	end
 	if ContextPtr.SetInputHandler then
 		ContextPtr:SetInputHandler(function(_, key)
 			return view ~= nil and Game.GetLocalPlayer() ~= view.me and key ~= Keys.VK_ESCAPE;
