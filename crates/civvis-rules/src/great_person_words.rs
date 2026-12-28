@@ -205,6 +205,8 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
         }
         "naval_trade_plunder_pct" => format!("+{amount}% Gold when a naval unit of yours plunders a Trade Route"),
         "war_weariness_reduction_pct" => format!("{amount}% less war weariness"),
+        "diplomatic_victory_points" => format!("+{amount} Diplomatic Victory Point"),
+        "research_lab_production_pct" => format!("+{amount}% Production toward Research Labs"),
         "diplomatic_visibility" => {
             format!(
                 "+{} of Diplomatic Visibility with every other civilization",
@@ -228,6 +230,11 @@ fn keepsakes(kept: &CityKeepsakes) -> Vec<String> {
             kept.appeal,
             "Appeal on every tile it owns",
             "Appeal on every tile it owns",
+        ),
+        (
+            kept.breathtaking_gold,
+            "Gold on each Breathtaking tile",
+            "Gold on each Breathtaking tile",
         ),
         (
             kept.district_slots,
