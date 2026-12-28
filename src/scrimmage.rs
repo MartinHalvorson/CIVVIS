@@ -177,6 +177,7 @@ impl Match {
             "side_at_seat_zero": (["A","B"][swap]),
             "winner": winner, "winning_seat": game.winner, "victory": game.victory_label(),
             "turn": game.reported_turn(),
+            "step_refusals": census.step_refusals,
             "orders": {
                 "planned": census.planned, "applied": census.applied, "dropped": census.dropped,
                 "unattempted": unattempted,

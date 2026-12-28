@@ -4,6 +4,7 @@
 -- the initial settler before autoplay moves it. Some city-states have
 -- already founded their city at this point.
 local function start(player)
+    if not player then return nil end
     for _, unit in player:GetUnits():Members() do
         if GameInfo.Units[unit:GetType()].UnitType == "UNIT_SETTLER" then
             return Map.GetPlot(unit:GetX(), unit:GetY())
@@ -109,11 +110,17 @@ local function snapshot()
         end
         return starts
     end)
+    local occupied = {}
+    for _, plot in pairs(minorStarts()) do occupied[#occupied + 1] = plot end
+    for id = 0, config.count - 1 do occupied[#occupied + 1] = start(Players[id]) end
     for id = 0, config.count - 1 do
         local player, seat = Players[id], PlayerConfigurations[id]
         note("start." .. id, function()
             local plot = start(player)
             return plot:GetX() .. "," .. plot:GetY()
+        end)
+        note("expansion." .. id, function()
+            return CplRemap.expansion(start(player), occupied, config.cities)
         end)
         note("rings." .. id, function() return fullRings(start(player)) end)
         note("continent." .. id, function() return start(player):GetContinentType() end)
@@ -135,6 +142,8 @@ local function snapshot()
     end
     Automation.Log("CIVVISCPL complete=yes\n")
 end
+
+CplRemap.watch(config.count, function(line) Automation.Log(line .. "\n") end)
 
 local sent = false
 local function report()
