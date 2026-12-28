@@ -1,0 +1,89 @@
+# Paired practice without difficulty bonuses
+
+Use `civvis scrimmage` to compare two AI lineups in the simulator. Each
+pair plays one map twice. The civilizations, starting locations, city-states
+and initial random state stay in their seats. Only the agents swap ends.
+
+## Run a pair
+
+Build the command once from the repository root. Both examples use agents
+from the [player roster](../src/strategies.rs).
+
+```sh
+cargo build --locked --release --bin civvis
+target/release/civvis scrimmage --side-a siege --side-b jack --map lakes --seed 20261228
+```
+
+For four players per side, list each team's agents in its own seat order.
+Here the first game seats Siege, Swing, Foundry, Jack, Tourist, Holy,
+Moonshot and Forward. In the second game Swing takes the first seat.
+
+```sh
+target/release/civvis scrimmage \
+  --side-a siege,jack,holy,moonshot --side-b swing,foundry,tourist,forward \
+  --map lakes --seed 20261228 --pairs 2 --jobs 1 > pairs.jsonl
+```
+
+The default is a single pair on Lakes with seed 0. More pairs take consecutive
+seeds. One planning worker is the default. Extra workers plan seats during the
+same turn. They cannot change the commit order. The command rejects unknown
+agents or options, uneven sides, bonus overrides, mods and shortened games.
+
+Use `--inspect-starts` with the same arguments to print the initial deal
+without playing. Pick the seed range before comparing agents. Keep every
+result, including a split pair, a draw or a flagged map. Check the exit
+status and the number of records before pooling runs.
+
+## What gets checked
+
+Both formats use Ancient starts, Online speed with the full 250-turn cap,
+the CIVVIS BBG ruleset, Balanced starts, New world age, no barbarians,
+disaster intensity zero, no optional game modes and all six victory paths.
+One victory suffices. The mercy rule is off.
+
+Every major gets **level zero**. The command checks the actual deal for
+difficulty grants, yield percentages, experience and combat strength.
+Prince on its own can still grant bonuses. Each major must use the player
+observation interface. Agents receive no advance announcement of opponents'
+victory plans. These checks cover setup and planner configuration. They
+cannot detect every possible information leak or adjudicate fair play.
+
+Four per side uses the [Premier League Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
+playing order `1 2 2 1 2 1 1 2`, Standard size and a target of 12 city-states.
+A duel uses two independent seats and the smaller Duel map. Its results
+belong in a separate comparison. Both use [simultaneous planning](SIMULTANEOUS_TURNS.md)
+with a fixed order of execution. There is no live timer or race to click.
+
+## Review the deal and result
+
+Each line is a JSON object. A normal run writes only complete pairs. An
+inspection writes one start per seed without a `games` field.
+
+| Field | How to interpret it |
+|---|---|
+| `format`, `seed`, `map`, `lobby`, `civs`, `teams`, `cheat_levels` | Check the actual setup. Seats and teams are numbered from zero. |
+| `starts.settlers`, `starts.city_states` | Initial settler coordinates and the actual city-state count. |
+| `starts.pl6_review` | Four per side only. Inspect close placements, missing rings, the city-state count, teams on a single continent and excluded wonders. A dry start prompts a housing check. |
+| `games[].winner`, `winning_seat`, `victory`, `turn` | Winner A or B follows the agents across the swap. A draw has a null winner. |
+| `games[].orders` | All seats combined. Planned orders split into applied, dropped and unattempted. An elimination or a victory can prevent a plan from reaching execution. |
+| `dropped_by_kind`, `unit_conflicts`, `forced` | The first groups rejected actions. The others count unit disagreements and compulsory choices. They can overlap with rejections and should be read separately. |
+
+In the map review, major starts within nine tiles and city-states within six
+tiles are flagged, including across the horizontal seam. The first two
+rings must be complete. Housing review uses nearby fresh water as a signal.
+A civilization ability, a start at sea or a different settlement tile can
+change the answer. An empty list cannot certify the opening. Expansion
+routes, disasters in the first ten turns, remap votes and referee decisions
+remain outside this check. The review never changes the board or feeds
+information to an agent.
+
+Choose `lakes`, `pangaea`, `seven_seas`, `continents_islands`, `primordial`,
+`tilted_axis` or `highlands`. These are [simulator maps](COMPETITIVE.md#the-leagues-maps).
+Highlands stands in for Rich Highlands. Rich Riverlands and Pangaea Ultima
+East-West are absent. The command does not run the lobby draft, weekly bans
+or the [external game mods](CPL_MATCHES.md).
+
+Count independent **maps** when assessing results. Two wins on the same
+map are one sweep. Pairing controls seat advantage but cannot establish
+strength against human players. Use disclosed private exhibitions for that.
+The league prohibits scripts in competition.
