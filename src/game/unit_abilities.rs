@@ -150,8 +150,27 @@ impl Game {
             {
                 self.rules.abilities.conquistador_specific_unit_combat
             }
-            // `HUSZAR_ALLIES_COMBAT_BONUS`.
+            // BBG replaces HUSZAR_ALLIES_COMBAT_BONUS with one modifier
+            // per city-state for which the unit's owner is the suzerain.
             UnitAbility::Huszar => {
+                if let Some(each) = self.rules.units[u.kind]
+                    .effects
+                    .get_name(crate::name!("combat_per_suzerain"))
+                {
+                    if !self.may_be_a_suzerain(u.owner) {
+                        return 0.0;
+                    }
+                    return each
+                        * self
+                            .players
+                            .iter()
+                            .filter(|minor| {
+                                minor.alive
+                                    && minor.is_city_state()
+                                    && self.suzerain_of(minor.id) == Some(u.owner)
+                            })
+                            .count() as f64;
+                }
                 let allies = self.players[u.owner]
                     .alliances
                     .values()
