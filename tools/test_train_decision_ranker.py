@@ -280,6 +280,31 @@ def _synthetic_early_prod_corpus(
 
 
 class TrainDecisionRankerTests(unittest.TestCase):
+    def test_weighted_gradients_match_loss_slopes(self):
+        rows = ((0.0, 1.0, -2.0), (1.0, 2.0, 0.0), (4.0, 0.0, 1.0))
+        steps = (
+            tdr.ListwiseStep(17, rows, (0.5, 0.5, 0.0), 2.0, True),
+            tdr.ListwiseStep(17, rows[1:], (1.0, 0.0), 0.5, False),
+        )
+        pairs = (
+            tdr.PairExample(17, rows[1], 1.0, 2.0, 0.0),
+            tdr.PairExample(17, rows[2], 0.0, 0.5, 0.0),
+        )
+        weights = [-0.4, 0.1, 0.7]
+        delta = 1e-5
+        for objective, data in (
+            (tdr._plackett_luce_loss_and_grad, steps),
+            (tdr._pairwise_loss_and_grad, pairs),
+        ):
+            _, gradient = objective(weights, data, 0.1)
+            self.assertEqual(len(gradient), len(weights))
+            for k, value in enumerate(gradient):
+                left, right = weights.copy(), weights.copy()
+                left[k] -= delta
+                right[k] += delta
+                slope = (objective(right, data, 0.1)[0] - objective(left, data, 0.1)[0]) / (2 * delta)
+                self.assertAlmostEqual(value, slope, places=8)
+
     def test_reuse_logits_only_for_the_remaining_candidates(self):
         rows = ((0.5, 2.0), (-1.0, 3.0), (0.0, -1.0), (4.0, 1.0))
         steps = (
