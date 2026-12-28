@@ -8,21 +8,26 @@ impl AdvancedAi {
     /// turns, but the Castle still needed four hammers at the end of turn
     /// 110. The siege removed the quote before the capital fell on 111.
     /// Give Limes a slot while the work and approaching army are both real.
-    pub(super) fn native_duel_limes_window(g: &Game, pid: usize) -> Option<(u32, f64)> {
+    pub(super) fn native_duel_limes_window(&self, g: &Game, pid: usize) -> Option<(u32, f64)> {
         let v = &g.victory_conditions;
+        let general = self.plays_planning_rules();
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || !(v.domination && v.score)
-            || v.science
-            || v.culture
-            || v.religious
-            || v.diplomatic
-            || !g.is_at_war(pid, 1)
             || g.host_policy_change_window(pid) != Some(true)
+            || if general {
+                !g.at_war_with_a_major(pid)
+            } else {
+                g.difficulty != "deity"
+                    || g.game_speed != crate::setup::GameSpeed::Online
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || crate::mirror::modeled_major_player_count(g) != 2
+                    || !(v.domination && v.score)
+                    || v.science
+                    || v.culture
+                    || v.religious
+                    || v.diplomatic
+                    || !g.is_at_war(pid, 1)
+            }
         {
             return None;
         }
@@ -36,7 +41,12 @@ impl AdvancedAi {
         }
         let held = g.players[pid].policies.contains(&crate::name!("limes"));
         let turns = g.host_production_turns(capital, item)?;
-        if !turns.is_finite() || !(0.0 < turns && turns <= 5.0) || (!held && turns <= 1.0) {
+        let max_turns = if general {
+            5.0_f64.max(g.game_speed.scale(5.0))
+        } else {
+            5.0
+        };
+        if !turns.is_finite() || !(0.0 < turns && turns <= max_turns) || (!held && turns <= 1.0) {
             return None;
         }
         if !held && !g.available_policies(pid).contains(&crate::name!("limes")) {
@@ -50,7 +60,12 @@ impl AdvancedAi {
             .units
             .values()
             .filter(|u| {
-                u.owner == 1
+                let hostile = if general {
+                    u.owner != pid && g.is_at_war(pid, u.owner)
+                } else {
+                    u.owner == 1
+                };
+                hostile
                     && u.hp >= 60
                     && g.host_observed.contains(&u.pos)
                     && u.pos != city.pos
@@ -182,10 +197,7 @@ mod tests {
     #[test]
     fn the_free_native_window_gives_an_invested_capital_wall_the_logistics_slot() {
         let (mut g, ai, capital, _) = roman_window();
-        assert_eq!(
-            AdvancedAi::native_duel_limes_window(&g, 0),
-            Some((capital, 2.0))
-        );
+        assert_eq!(ai.native_duel_limes_window(&g, 0), Some((capital, 2.0)));
         ai.strategic_policies(&mut g, 0, GrandStrategy::Conquest);
         let policies = &g.players[0].policies;
         assert!(policies.contains(&crate::name!("limes")));
@@ -202,7 +214,7 @@ mod tests {
 
     #[test]
     fn a_paid_window_unstarted_wall_or_unseen_threat_does_not_take_a_slot() {
-        let (g, _, capital, column) = roman_window();
+        let (g, ai, capital, column) = roman_window();
         for case in [
             "paid window",
             "unpaid wall",
@@ -233,11 +245,28 @@ mod tests {
                 "peace" => board.at_war.clear(),
                 _ => unreachable!(),
             }
-            assert_eq!(
-                AdvancedAi::native_duel_limes_window(&board, 0),
-                None,
-                "{case}"
-            );
+            assert_eq!(ai.native_duel_limes_window(&board, 0), None, "{case}");
         }
+    }
+
+    #[test]
+    fn planning_rules_limes_window_activates_on_any_map_speed_difficulty_and_rival() {
+        let (mut g, ai, capital, column) = roman_window();
+        g.difficulty = "emperor".into();
+        g.map_script = crate::setup::MapScript::Continents;
+        g.game_speed = crate::setup::GameSpeed::Standard;
+        g.victory_conditions = VictoryConditions::default();
+        let mut seat2 = g.players[1].clone();
+        seat2.id = 2;
+        g.players.push(seat2);
+        g.at_war.clear();
+        g.at_war.insert((0, 2));
+        for uid in column {
+            g.units.get_mut(&uid).unwrap().owner = 2;
+        }
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert_eq!(frozen.native_duel_limes_window(&g, 0), None);
+        assert_eq!(ai.native_duel_limes_window(&g, 0), Some((capital, 2.0)));
     }
 }
