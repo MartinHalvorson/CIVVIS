@@ -179,6 +179,45 @@ fn tokugawa_is_paid_for_districts_at_home_and_loses_a_quarter_abroad() {
 }
 
 #[test]
+fn league_tokugawa_earns_science_and_culture_in_two_stages_without_gold() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, home, second, abroad) = three_cities("Japan");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        build(
+            &mut g,
+            second,
+            &["campus", "harbor", "holy_site", "aqueduct"],
+        );
+        assert_eq!(extra(&g, home, second), Yields::default());
+        led_by(&mut g, 0, "LEADER_TOKUGAWA");
+        assert_eq!(extra(&g, second, home), Yields::default());
+        let verify = |g: &Game, science, culture| {
+            assert_eq!(
+                extra(g, home, second),
+                pays(0., 0., 0., science, culture, 0.)
+            );
+        };
+        verify(&g, 1.5, 1.5);
+        g.players[0].techs.insert(crate::name!("education"));
+        verify(&g, 3., 1.5);
+        g.players[0].civics.insert(crate::name!("humanism"));
+        verify(&g, 3., 3.);
+        g.players[0].techs.insert(crate::name!("chemistry"));
+        g.players[0].techs.insert(crate::name!("radio"));
+        verify(&g, 3., 3.);
+        let plain = pays(0., 0., 8., 4., 0., 0.);
+        assert_eq!(
+            added(&g, home, abroad, plain),
+            pays(0., 0., -2., -1., 0., 0.)
+        );
+        led_by(&mut g, 0, "LEADER_HOJO");
+        assert_eq!(extra(&g, home, second), Yields::default());
+    }
+}
+
+#[test]
 fn a_portuguese_route_abroad_pays_half_as_much_again() {
     let (g, home, second, abroad) = three_cities("Portugal");
     let plain = pays(1.0, 0.0, 6.0, 2.0, 0.0, 0.0);

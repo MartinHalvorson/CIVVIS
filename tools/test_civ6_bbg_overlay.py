@@ -373,6 +373,40 @@ class WrittenOurWay(unittest.TestCase):
         tables["RequirementArguments"]["FEATURE_PANTANAL", "FeatureType"]["Value"] = "FEATURE_FOREST"
         self.assertFalse(overlay.marsh_wonders_match(tables))
 
+    def test_tokugawa_only_earns_the_two_attached_trade_bonuses(self):
+        tables = {key: {} for key in (
+            "TraitModifiers", "Modifiers", "ModifierArguments", "Requirements",
+            "RequirementArguments", "RequirementSetRequirements", "RequirementSets",
+        )}
+        trait = "TRAIT_LEADER_TOKUGAWA"
+        for resource, unlock, requirement, key, value in (
+            ("SCIENCE", "EDUCATION", "REQUIREMENT_PLAYER_HAS_TECHNOLOGY", "TechnologyType", "TECH_EDUCATION"),
+            ("CULTURE", "HUMANISM", "REQUIREMENT_PLAYER_HAS_CIVIC", "CivicType", "CIVIC_HUMANISM"),
+        ):
+            base = f"TOKUGAWA_POSITIVE_DOMESTIC_{resource}_DISTRICTS"
+            bonus = f"BBG_{base}_{unlock}"
+            for name in (base, bonus):
+                tables["TraitModifiers"][trait, name] = {}
+                tables["Modifiers"][name,] = {
+                    "ModifierType": "MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_YIELD_PER_SPECIALTY_DISTRICT_FOR_DOMESTIC",
+                }
+                tables["ModifierArguments"][name, "Amount"] = {"Value": "0.5"}
+                tables["ModifierArguments"][name, "YieldType"] = {"Value": "YIELD_" + resource}
+            tables["Modifiers"][bonus,]["OwnerRequirementSetId"] = unlock
+            tables["RequirementSetRequirements"][unlock, unlock] = {
+                "RequirementSetId": unlock, "RequirementId": unlock,
+            }
+            tables["Requirements"][unlock,] = {"RequirementType": requirement}
+            tables["RequirementArguments"][unlock, key] = {"Value": value}
+        gold = "TOKUGAWA_POSITIVE_DOMESTIC_GOLD_DISTRICTS"
+        tables["Modifiers"][gold,] = {}
+        self.assertTrue(overlay.tokugawa_routes_match(tables))
+        tables["TraitModifiers"][trait, gold] = {}
+        self.assertFalse(overlay.tokugawa_routes_match(tables))
+        del tables["TraitModifiers"][trait, gold]
+        tables["RequirementArguments"]["HUMANISM", "CivicType"]["Value"] = "CIVIC_DRAMA_POETRY"
+        self.assertFalse(overlay.tokugawa_routes_match(tables))
+
     def test_leader_religion_grants_have_matching_recipients_and_amounts(self):
         price = "HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER"
         tables = {
