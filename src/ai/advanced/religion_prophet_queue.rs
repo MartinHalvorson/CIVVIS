@@ -24,8 +24,13 @@ use super::*;
 
 impl AdvancedAi {
     fn religion_prophet_race_queue_active(&self, g: &Game, pid: usize) -> bool {
+        // Arabia's `The Last Prophet` guarantees the final Great Prophet
+        // automatically (matching `prophet-race-holds-the-queue` and
+        // `religion-seat-second-city-first`), so reserving Holy Site Prayers
+        // burns early production while leaving the capital short of defenders.
         self.religion_seat_earns_its_prophet
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && g.players[pid].civ != "Arabia"
             && g.players[pid].religion.is_none()
             && !g.players[pid].prophet_pending
             && !Self::prophet_class_exhausted(g, pid)
