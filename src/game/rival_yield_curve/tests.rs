@@ -261,3 +261,115 @@ fn a_save_from_before_the_tourism_factor_reads_one() {
         serde_json::from_str(r#"{"production":1.5,"science":0.8,"culture":0.9}"#).unwrap();
     assert_eq!(old.tourism, 1.0);
 }
+
+/// A game of six at `level`, seat 0 ours, whose rivals play RHAI v5 and differ.
+fn six_unlike_rivals(level: &str, seed: u64) -> Game {
+    let mut options = GameOptions::new(6, 60, 38, 88_231, 250, 0);
+    options.speed = "online".to_string();
+    options.difficulty = level.to_string();
+    options.handicap_exempt.insert(0);
+    options.ai_yield_curve = Some(RivalYieldCurve::of_rhai().with_unlike_rivals(seed));
+    Game::new_with(options)
+}
+
+#[test]
+fn the_rivals_of_a_deity_game_part_in_culture_and_twice_over_in_tourism() {
+    for seed in [0, 5, 10, 15, 20] {
+        let mut g = six_unlike_rivals("deity", seed);
+        let shares = |g: &Game| [1, 2, 3, 4, 5].map(|pid| g.culture_share(pid));
+        g.turn = 40;
+        g.follow_live_yields();
+        assert_eq!(shares(&g), [1.0; 5], "alike so far");
+        g.turn = 75;
+        g.follow_live_yields();
+        let halfway = shares(&g);
+        g.turn = 110;
+        g.follow_live_yields();
+        let all = shares(&g);
+        for (half, all) in halfway.iter().zip(all) {
+            assert!((half - (1.0 + all) / 2.0).abs() < 1e-9);
+        }
+        let mut dealt = all;
+        dealt.sort_by(f64::total_cmp);
+        assert_eq!(dealt, CULTURE_SHARES, "each rival has a place of its own");
+        assert_eq!(all[0], CULTURE_SHARES[(seed / 5) as usize]);
+        let field = g.ai_yield_curve.unwrap().tourism;
+        for (pid, share) in (1..6).zip(all) {
+            let tourism = g.live_tourism_factor(pid);
+            assert!((tourism - field * share * share).abs() < 1e-9);
+        }
+        assert_eq!(g.culture_share(0), 1.0, "our seat is no rival");
+        assert_eq!(g.live_tourism_factor(0), 1.0);
+    }
+}
+
+#[test]
+fn rivals_part_at_deity_alone_and_only_when_asked() {
+    let mut lower = six_unlike_rivals("emperor", 0);
+    let mut alike = six_unlike_rivals("deity", 0);
+    alike.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
+    for g in [&mut lower, &mut alike] {
+        g.turn = 110;
+        g.follow_live_yields();
+        assert!((1..6).all(|pid| g.culture_share(pid) == 1.0));
+    }
+}
+
+#[test]
+fn each_deity_game_is_dealt_a_field_level_that_its_seed_alone_decides() {
+    let dealt = |seed| RivalYieldCurve::of_rhai().with_unlike_rivals(seed);
+    assert_eq!(dealt(7), dealt(7), "both arms of a pair meet one field");
+    let games: Vec<[f64; 2]> = (0..1_000).map(|seed| dealt(seed).levels).collect();
+    for which in 0..2 {
+        for level in LEVELS {
+            let share = games.iter().filter(|game| game[which] == level).count();
+            assert!((70..=130).contains(&share), "a tenth each: {share}");
+        }
+    }
+    let together: f64 = games.iter().map(|game| game[0] * game[1]).sum();
+    assert!(
+        (together / 1_000.0).abs() < 0.1,
+        "one says nothing of the other"
+    );
+    assert_eq!(RivalYieldCurve::of_rhai().field_levels(), [1.0; 3]);
+}
+
+#[test]
+fn a_field_follows_the_live_curve_times_its_own_level() {
+    let mut g = field(true);
+    // Four majors or more at Deity against RHAI is what was read.
+    let mut six = six_unlike_rivals("deity", 0);
+    for pid in 0..6 {
+        let at = six
+            .units
+            .values()
+            .find(|unit| unit.owner == pid && unit.kind == "settler")
+            .map(|unit| unit.pos)
+            .expect("a settler");
+        let cid = six.found_city_for(pid, at, None);
+        six.cities.get_mut(&cid).unwrap().pop = 6;
+    }
+    let mut curve = six.ai_yield_curve.unwrap();
+    curve.levels = [1.036, -1.036];
+    six.ai_yield_curve = Some(curve);
+    for game in [&mut g, &mut six] {
+        game.turn = 100;
+        for _ in 0..40 {
+            game.follow_live_yields();
+        }
+    }
+    let live = live_yields(7, 100.0, true).unwrap();
+    let made = [1, 2, 3, 4, 5].map(|pid| a_citizen(&six, pid));
+    let mean = |i: usize| made.iter().map(|one| one[i]).sum::<f64>() / 5.0;
+    let [science, culture, tourism] = curve.field_levels();
+    assert!(science > 1.2 && culture < 0.8 && tourism < culture);
+    assert!(
+        (mean(1) / (live[1] * science) - 1.0).abs() < 0.02,
+        "Science"
+    );
+    assert!(
+        (mean(2) / (live[2] * culture) - 1.0).abs() < 0.02,
+        "Culture"
+    );
+    assert_eq!(g.ai_yield_curve.unwrap().levels, [0.0; 2]);
+}

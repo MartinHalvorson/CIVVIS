@@ -68,6 +68,14 @@
 //! on turns 150, 200 and 225, where a filmed rival held 12.4, 15.3 and 17.7,
 //! nearly all of them founded by itself. The three rivals of a game are not
 //! alike, so its chairs take [`FILMED_SHARES`] of the curve in turn.
+//!
+//! **Nor are the five of a Deity game** ([`LIVE_SHARES`], 2026-12-27). All asked
+//! for the mean, the largest chair held 1.19 times it on turn 100 and kept 1.18
+//! times the mean army; the largest live rival held 1.33 and 1.56 times. The
+//! means were right and no chair ever ran away with a game: at turn 125 the live
+//! rival nearest a Culture victory had half its visitors in 8% of games, the
+//! nearest chair in none of 300. So a chair keeps one place of five, from weak to
+//! strong, in cities and in army ([`LIVE_ARMY_SHARES`]).
 use super::rival_army::{in_a_duel, is_a_duel, on_the_line};
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
@@ -178,6 +186,22 @@ const FILMED_SHARES: [f64; 3] = [1.4, 1.0, 0.6];
 /// for (9.0 and 10.3 cities on turns 125 and 150, filmed 10.6 and 12.4).
 const FILMED_LAND_FILLS: u32 = 100;
 
+/// What the five chairs of a Deity game of six are asked for of the live mean.
+/// The live rivals of one game are not alike: on turn 100 their cities over the
+/// game's mean are 0.65, 0.85, 1.00, 1.13 and 1.30 at the middle of each fifth
+/// (165 rivals of 39 games against RHAI v5, 2026-12-16 to 12-27, three rivals
+/// met or more), where chairs all asked for the mean stood at 0.76, 0.94, 1.02,
+/// 1.09 and 1.19. Land and luck part the chairs too, so they are asked for less
+/// than the live distance on that turn. They go on parting: on turn 125 a live
+/// rival's cities ran from 0.53 to 1.45.
+const LIVE_SHARES: [f64; 5] = [0.60, 0.84, 1.0, 1.15, 1.41];
+
+/// The army those chairs keep, of the live mean: 0.53, 0.74, 0.94, 1.20 and 1.58
+/// live on turn 100, where the chairs' stood at 0.84 to 1.17. The rival with more
+/// cities has the larger army (correlation .55 on turn 100, .77 on turn 125), so
+/// a chair takes the same place in both.
+const LIVE_ARMY_SHARES: [f64; 5] = [0.43, 0.70, 0.93, 1.24, 1.70];
+
 /// Whether this is a game of the filmed kind: Emperor, Quick, four or more.
 pub(super) fn filmed(g: &Game) -> bool {
     g.difficulty == "emperor"
@@ -188,14 +212,36 @@ pub(super) fn filmed(g: &Game) -> bool {
 /// The share of the filmed mean this chair grows to: all of it to turn 40, its
 /// own of [`FILMED_SHARES`] from turn 100.
 pub(super) fn filmed_share(g: &Game, pid: usize) -> f64 {
+    share_of(g, pid, &FILMED_SHARES, (40, 100))
+}
+
+/// The turns the chairs of a Deity game of six part over.
+const LIVE_PARTING: (u32, u32) = (20, 125);
+
+/// The share of the live mean this chair grows to at Deity among six: all of it
+/// to turn 20, its own of [`LIVE_SHARES`] from turn 125.
+fn live_share(g: &Game, pid: usize) -> f64 {
+    share_of(g, pid, &LIVE_SHARES, LIVE_PARTING)
+}
+
+/// The share of the live army this chair keeps at Deity among six.
+pub(super) fn live_army_share(g: &Game, pid: usize) -> f64 {
+    share_of(g, pid, &LIVE_ARMY_SHARES, LIVE_PARTING)
+}
+
+/// The chair's own of `shares`, which a game's chairs take in turn from a place
+/// its seed picks: none of it to turn `ramp.0`, all of it from turn `ramp.1`.
+fn share_of(g: &Game, pid: usize, shares: &[f64], ramp: (u32, u32)) -> f64 {
     let ahead = g
         .players
         .iter()
         .take(pid)
         .filter(|p| p.is_major() && !g.is_handicap_exempt(p.id))
         .count();
-    let share = FILMED_SHARES[(ahead + (g.seed % 3) as usize) % 3];
-    let along = ((f64::from(g.turn) - 40.0) / 60.0).clamp(0.0, 1.0);
+    let first = (g.seed % shares.len() as u64) as usize;
+    let share = shares[(ahead + first) % shares.len()];
+    let (from, to) = (f64::from(ramp.0), f64::from(ramp.1));
+    let along = ((f64::from(g.turn) - from) / (to - from)).clamp(0.0, 1.0);
     1.0 + (share - 1.0) * along
 }
 
@@ -436,15 +482,17 @@ fn wanted(g: &Game, pid: usize) -> Option<usize> {
     let share = match filmed(g) {
         true if g.turn >= FILMED_LAND_FILLS => 1.15 * filmed_share(g, pid),
         true => filmed_share(g, pid),
+        false if follows(g) => live_share(g, pid),
         false => 1.0,
     };
     live_count(g, g.turn + LEAD).map(|cities| (cities * share).round() as usize)
 }
 
-/// The most cities a chair of the filmed match plans for: the same number.
-/// Left to its own plan it held 8.4 cities on turn 75, a filmed rival 5.9.
-pub(super) fn filmed_cap(g: &Game, pid: usize) -> Option<usize> {
-    if filmed(g) {
+/// The most cities a chair of the filmed match plans for, and one of the weak
+/// chairs of a Deity game of six: the same number. Left to its own plan a filmed
+/// chair held 8.4 cities on turn 75, a filmed rival 5.9.
+pub(super) fn city_cap(g: &Game, pid: usize) -> Option<usize> {
+    if filmed(g) || (follows(g) && live_share(g, pid) < 1.0) {
         wanted(g, pid)
     } else {
         None
@@ -732,11 +780,11 @@ mod tests {
         g.handicap_exempt = [0, 2, 4].into_iter().collect();
         // The middling chair: the mean itself, twelve turns ahead.
         g.turn = 68;
-        assert_eq!(filmed_cap(&g, 3), Some(7), "6.9 cities on turn 80");
+        assert_eq!(city_cap(&g, 3), Some(7), "6.9 cities on turn 80");
         g.turn = 113;
-        assert_eq!(filmed_cap(&g, 3), Some(12), "15% over 10.6 on turn 125");
-        g.difficulty = "deity".into();
-        assert_eq!(filmed_cap(&g, 3), None, "a chair at Deity keeps its plan");
+        assert_eq!(city_cap(&g, 3), Some(12), "15% over 10.6 on turn 125");
+        g.difficulty = "immortal".into();
+        assert_eq!(city_cap(&g, 3), None, "no live curve, no cap");
     }
 
     #[test]
@@ -755,6 +803,33 @@ mod tests {
                 .iter()
                 .zip(order)
                 .all(|(have, want)| (have - want).abs() < 1e-9));
+        }
+    }
+
+    #[test]
+    fn a_deity_games_chairs_keep_one_place_of_five_in_cities_and_in_army() {
+        let mut g = Game::new_full(6, 60, 38, 44_800_103, 250, 0, false);
+        g.difficulty = "deity".into();
+        g.speed = "online".into();
+        g.handicap_exempt = [0].into_iter().collect();
+        assert!(follows(&g));
+        for shares in [LIVE_SHARES, LIVE_ARMY_SHARES] {
+            assert!((shares.iter().sum::<f64>() / 5.0 - 1.0).abs() < 1e-9);
+            assert!(shares.windows(2).all(|pair| pair[0] < pair[1]));
+        }
+        for seed in 0..5_u64 {
+            g.seed = seed;
+            g.turn = 20;
+            assert!((1..6).all(|pid| live_share(&g, pid) == 1.0), "alike so far");
+            g.turn = 125;
+            for pid in 1..6 {
+                let place = (pid - 1 + seed as usize) % 5;
+                assert!((live_share(&g, pid) - LIVE_SHARES[place]).abs() < 1e-9);
+                assert!((live_army_share(&g, pid) - LIVE_ARMY_SHARES[place]).abs() < 1e-9);
+                let cities = (live_cities(125 + LEAD) * LIVE_SHARES[place]).round() as usize;
+                let weak = LIVE_SHARES[place] < 1.0;
+                assert_eq!(city_cap(&g, pid), weak.then_some(cities));
+            }
         }
     }
 
