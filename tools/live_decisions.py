@@ -281,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         with gzip.open(args.out, "wt", encoding="utf-8") as sink:
             json.dump(made, sink, separators=(",", ":"))
         print(f"{len(made['games'])} games, {sum(len(g['decisions']) for g in made['games']):,} decisions")
+        import same_upkeep_tmp  # TEMPORARY, for the runs of this draft
+        same_upkeep_tmp.check(args.binary, args.games, made, args.jobs)
         return 0
     new = read(args.new)
     result = compare(read(args.old) if args.old.is_file() else {"commit": "", "games": []}, new)
