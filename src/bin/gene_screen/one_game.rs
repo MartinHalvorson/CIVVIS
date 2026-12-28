@@ -253,7 +253,7 @@ impl<'a> Table<'a> {
             ai_yield_curve: profile.rival_live_yields.then(|| {
                 // Every rival mod so far is a form of RHAI v5.
                 if profile.rival_mod.is_some() {
-                    civvis::game::RivalYieldCurve::of_rhai()
+                    civvis::game::RivalYieldCurve::of_rhai().with_unlike_rivals(seed)
                 } else {
                     Default::default()
                 }
