@@ -60,6 +60,23 @@ if kind == "tiles" or kind == "state" then
         return header..count(payload.rivals).." "..count(payload.minors).." "..#(payload.hostiles or {});
     end);
     pcall(function()
+        -- A last walk can reveal tiles after the seat has requested
+        -- handoff. SoloEmbedded keeps those lines for the next board,
+        -- which may never be sent. Check at reveal time but report the
+        -- successful checks with that packet. Its numeric rows alone
+        -- enter table.concat. Always surface a failed check immediately.
+        local pending = w.events.labSight;
+        if kind == "tiles" and ok and receipt:match(" %d+$") then
+            if not pending then pending = {}; w.events.labSight = pending; end
+            pending[#pending + 1] = receipt;
+            return;
+        end
+        if pending then
+            w.events.labSight = nil;
+            for _, tile in ipairs(pending) do
+                Automation.Log("CIVVISLAB sight "..tile.."\n");
+            end
+        end
         Automation.Log("CIVVISLAB sight "..(ok and receipt or "error").."\n");
     end);
 end
