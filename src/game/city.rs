@@ -3005,6 +3005,13 @@ impl Game {
                 {
                     yields.gold += 1.0;
                     yields.faith += 1.0;
+                } else if adjacent > 0.0
+                    && self.base_ruleset.uses_bbg()
+                    && self.owns_civ_unique(pid, "China")
+                    && self.leader_yields(pid, LeaderYields::Yongle).is_some()
+                {
+                    // BBG_YONGLE_WALL_FOOD_ADJACENT is the only attached Food row.
+                    yields.food += 1.0;
                 }
             }
             ImpYieldKind::Chateau => {
@@ -4982,15 +4989,27 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_johannesburg_production(&self, city: &City, names: &CityYieldNames, ys: &mut Yields) {
-        let per_resource = if self.players[city.owner]
-            .techs
-            .contains(&names.industrialization)
-        {
-            2.0
+        let techs = &self.players[city.owner].techs;
+        let resources = self.resources_improved_in(city);
+        let industrial = techs.contains(&names.industrialization);
+        if self.base_ruleset.uses_bbg() {
+            // Each of the three BBG requirement sets matches any improved
+            // member of its class. Another kind in that class adds nothing.
+            let tables = worked_yield_tables(&self.rules);
+            let mut classes = 0u8;
+            for &(resource, _) in resources.iter() {
+                let class = tables.class_of(Some(resource));
+                if class != 0 {
+                    classes |= 1 << class;
+                }
+            }
+            let ballistics = techs.contains(&crate::name!("ballistics"));
+            let per_class = 1 + u32::from(industrial) + u32::from(ballistics);
+            ys.production += f64::from(per_class * classes.count_ones());
         } else {
-            1.0
-        };
-        ys.production += per_resource * self.resources_improved_in(city).len() as f64;
+            let per_resource = if industrial { 2.0 } else { 1.0 };
+            ys.production += per_resource * resources.len() as f64;
+        }
     }
 
     #[cold]
@@ -6019,6 +6038,9 @@ impl Game {
                 .is_some_and(|until| *until >= self.turn as i64)
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
+        }
+        if self.macedon_conquest_active(city.owner) {
+            pct.production += 20.0;
         }
         if player.counters.has_leader_war() {
             pct.production += self.leader_war_production_pct(city.owner);

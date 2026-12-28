@@ -591,8 +591,12 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 31] = [
+const LASTING_EFFECTS: [(&str, &str); 32] = [
     ("trade_capacity", "great_person_trade_capacity"),
+    (
+        "research_lab_production_pct",
+        "great_person:research_lab_production_pct",
+    ),
     (
         "city_state_route_faith",
         "great_person:city_state_route_faith",
@@ -1197,6 +1201,7 @@ impl Game {
         let scottish_sci = self.civ_effect(pid, crate::name!("happy_campus_scientist_gpp"));
         let scottish_eng = self.civ_effect(pid, crate::name!("happy_industrial_engineer_gpp"));
         let has_scottish = scottish_sci != 0.0 || scottish_eng != 0.0;
+        let steam_lighthouses = self.league_age_of_steam(pid);
         let has_stockholm_or_bologna = self.player_can_have_cs_bonus(pid)
             && self.city_yield_cs_bonus_mask(
                 pid,
@@ -1347,6 +1352,11 @@ impl Game {
                             add_city(Some(4), "", industry_gpp);
                         }
                     }
+                }
+                if steam_lighthouses
+                    && self.city_has_active_building_family(c, crate::name!("lighthouse"))
+                {
+                    add_city(None, "engineer", 1.0);
                 }
                 if has_stockholm_or_bologna && !c.buildings.is_empty() {
                     for (buildings, slots) in &first_buildings {

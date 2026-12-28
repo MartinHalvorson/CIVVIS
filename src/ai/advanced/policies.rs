@@ -157,6 +157,8 @@ mod deck;
 #[cfg(test)]
 mod fire_is_born_tests;
 mod governor_placement;
+#[cfg(test)]
+mod league_vizier_tests;
 mod legacy_seat;
 mod measured;
 #[path = "native_duel_limes.rs"]
@@ -660,6 +662,22 @@ impl AdvancedAi {
                 "curator",
                 "foreign_exchange",
             ],
+            // Under BBG, the training route saves resources and grants
+            // a promotion. The garrison route gives the extra city strike.
+            "victor" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Conquest => &[
+                "defense_logistics",
+                "arms_race_proponent",
+                "garrison_commander",
+                "embrasure",
+                "air_defense_initiative",
+            ],
+            "victor" if g.base_ruleset.uses_bbg() => &[
+                "garrison_commander",
+                "embrasure",
+                "defense_logistics",
+                "arms_race_proponent",
+                "air_defense_initiative",
+            ],
             "victor" => &[
                 "garrison_commander",
                 "defense_logistics",
@@ -681,6 +699,20 @@ impl AdvancedAi {
                 "citadel_of_god",
                 "patron_saint",
                 "divine_architect",
+            ],
+            "ibrahim" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Conquest => &[
+                "serasker",
+                "capou_agha",
+                "grand_vizier",
+                "head_falconer",
+                "khass_oda_bashi",
+            ],
+            "ibrahim" if g.base_ruleset.uses_bbg() => &[
+                "head_falconer",
+                "khass_oda_bashi",
+                "grand_vizier",
+                "serasker",
+                "capou_agha",
             ],
             "fire_is_born" => &[
                 "waka_outpost",
@@ -792,6 +824,7 @@ impl AdvancedAi {
                                     * 180.0
                                 + self.magnus_vertical_integration_bonus(g, pid, city_id, has_vi)
                         }
+                        "ibrahim" => yields.production * 10.0 + city.pop as f64 * 8.0,
                         "liang" => yields.production * 10.0 + city.owned_tiles.len() as f64 * 2.0,
                         "reyna" => city.pop as f64 * 8.0 + yields.gold * 13.0 + commercial * 150.0,
                         "victor" => {
@@ -881,6 +914,12 @@ impl AdvancedAi {
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         let mut priority = std::borrow::Cow::Borrowed(Self::governor_priority(strategy));
+        if g.base_ruleset.uses_bbg() && g.may_have_governor(pid, crate::name!("ibrahim")) {
+            // Suleiman can combine Pasha's military production with
+            // Serasker and Capou Agha in the first three titles.
+            let slot = usize::from(strategy != GrandStrategy::Conquest);
+            priority.to_mut().insert(slot, "ibrahim");
+        }
         if g.base_ruleset == crate::setup::BaseRuleset::CplPractice
             && g.may_have_governor(pid, crate::name!("fire_is_born"))
         {
