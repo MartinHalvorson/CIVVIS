@@ -88,6 +88,10 @@ STARTS_FROM_THEM = """\
 """
 READS_AN_ARCHIVE = re.compile(r"docs/(?:eval|gene_screens)\b|docs/performance/[\w./{}-]+\.gz\b|[\"'](?:eval|gene_screens)[\"']")
 
+# A script that reads an archive and fetches what it reads, and the one way of
+# starting it that does. `test_gene_fires.py` runs it where the file is missing.
+FETCHES_ITS_OWN = {"tools/gene_fires.py": "--added-since"}
+
 
 def reads_an_archive(source: str):
     """Where a script's code names an archive the jobs leave out, if it does.
@@ -292,6 +296,10 @@ sys.exit(policy.check_pr_action(event, "token", "o/r"))
             scripts = set(re.findall(r"(?:tools|beta)/[\w/]+\.(?:py|sh|lua)", text))
             for script in sorted(scripts):
                 with self.subTest(workflow=workflow, job=name, script=script):
+                    if script in FETCHES_ITS_OWN:
+                        started = re.findall(re.escape(script) + r"(?: (\S+))?", without_comments(text))
+                        self.assertEqual(set(started), {FETCHES_ITS_OWN[script]})
+                        continue
                     self.assertIsNone(reads_an_archive((ROOT / script).read_text(encoding="utf-8")))
 
     def test_a_script_may_name_a_file_the_jobs_keep(self):
