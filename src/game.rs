@@ -16051,7 +16051,7 @@ impl Game {
         if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
-        self.governors_leave(pid, cid);
+        self.vacate_governor_post(pid, cid);
         self.players[pid].governor_roster.insert(
             governor.to_string(),
             GovernorState {
@@ -16097,9 +16097,9 @@ impl Game {
             return Err("governor is already assigned there".into());
         }
         if let Some(left) = seat {
-            self.governors_leave(pid, left);
+            self.vacate_governor_post(pid, left);
         }
-        self.governors_leave(pid, cid);
+        self.vacate_governor_post(pid, cid);
         let since = self.turn - self.turns_known_there(pid, governor, cid);
         let state = self.players[pid].governor_roster.get_mut(governor).unwrap();
         state.city = Some(cid);
