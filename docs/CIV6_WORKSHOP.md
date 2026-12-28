@@ -724,6 +724,30 @@ extra download fails the combined check. Unavailable metadata leaves the
 result unverified. This reads no executable from the public release. A
 different ZIP alone does not establish which decisions have changed.
 
+### Replay a desktop session in the built-in planner
+
+Use the matching checkout, trusted Workshop content and the exact
+`civvis_orders` executable used by the Single Player app. Start one game
+with the app, play through a rival turn and close the game and app.
+Keep a private copy of that session directory before starting the app
+again. The app can remove old databases on startup. A session with
+multiple loads cannot establish which orders belonged to the earlier game.
+
+```sh
+python3 tools/workshop_relay.py STAGE/content path/to/civvis_orders SESSION
+```
+
+The check needs Lua 5.1, the session’s `events.jsonl` and `orders.sqlite`,
+and the seat directories containing observations and decisions. It reads
+the executable to check its digest. Only the packaged Lua planner runs.
+It checks each rival’s recorded inputs, strategy, decision and replan,
+then applies the government safeguard and compares the ordered rows and
+final ready frame for each turn in the app database. Control messages
+are excluded. A mismatch identifies the affected seat and frame where
+available. A successful replay measures agreement on those inputs. Civ VI
+can still refuse an order or resolve combat differently. Keep the journals
+private because they include the rivals’ observations.
+
 ### Publish the existing item
 
 1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:

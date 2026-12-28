@@ -117,7 +117,7 @@ class Draft(unittest.TestCase):
         with closing(sqlite3.connect(config.as_uri() + "?mode=ro", uri=True)) as db:
             rows = dict(db.execute("SELECT LeaderType, CivilizationType FROM Players "
                                    "WHERE Domain='Players:Expansion2_Players' AND HumanPlayable"))
-        self.assertEqual(set(rows), d.LEADERS)
+        self.assertEqual(rows, d.CIVILIZATIONS)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             self.assertEqual(d.verify_roster(db), {"leaders": 89, "coastal": 18})
 
