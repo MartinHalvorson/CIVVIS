@@ -98,6 +98,7 @@ impl Game {
         let mut is_powered = None;
         let mut cardiff = None;
         let mut gifts = None;
+        let mut hwarang = None;
         let mut halves = [None; BuildingCard::COUNT];
         for building in &city.buildings {
             if city.pillaged_buildings.contains(building) {
@@ -166,10 +167,20 @@ impl Game {
                 // (run civvis-20260816T233226Z t153-169).
                 let half = cards.at(card as usize) / 2.0;
                 let forgotten = city.keepsakes.cards_forgotten[card as usize];
+                let mut more = if matches!(card, BuildingCard::CampusScience)
+                    && self.league_seondeok(city.owner)
+                {
+                    *hwarang
+                        .get_or_insert_with(|| 30.0 * self.city_governor_titles(city).min(6) as f64)
+                } else {
+                    0.0
+                };
                 if half != 0.0 || forgotten != 0 {
                     let halves = *halves[card as usize]
                         .get_or_insert_with(|| self.building_policy_halves(city, family));
-                    let more = half * f64::from(halves) - f64::from(forgotten);
+                    more += half * f64::from(halves) - f64::from(forgotten);
+                }
+                if more != 0.0 {
                     let paid = match card {
                         BuildingCard::CampusScience => &mut yields.science,
                         BuildingCard::CommercialHubGold => &mut yields.gold,

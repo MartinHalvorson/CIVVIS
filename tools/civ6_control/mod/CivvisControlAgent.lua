@@ -32122,6 +32122,77 @@ CivvisQueue.pathLandsThisTurn = function(unit, x, y, expected)
 		return last ~= nil and last <= 1;
 	end, false) == true;
 end;
+-- A Builder sailing to Fishing Boats disembarked on a mine on the first
+-- step and needed two extra turns to get back out. When the direct path
+-- starts on land, look for a shortest route entirely in friendly water.
+-- Check the final step again after the Builder reaches the waypoint.
+CivvisQueue.fishingApproach = function(player, pid, rows, index, subject)
+	local move, work = rows[index], rows[index + 1];
+	if move.verb ~= "MOVE_TO" or not work or work.kind ~= "unit"
+			or work.verb ~= "IMPROVE:IMPROVEMENT_FISHING_BOATS" or tonumber(work.subject) ~= subject
+			or cfg.CapMovesToReach == false or not CivvisFrames.activeRival(pid) then return nil; end
+	return try(function()
+		local x, y = tonumber(move.x), tonumber(move.y);
+		if not x or not y or x ~= tonumber(work.x) or y ~= tonumber(work.y) then return nil; end
+		local unit = liveUnit(pid, subject);
+		if not unit or unitTypeName(unit) ~= "UNIT_BUILDER" or unit:IsEmbarked() ~= true
+				or unit:GetFormationUnitCount() ~= 1 or not unit.GetBuildCharges
+				or (tonumber(unit:GetBuildCharges()) or 0) < 1 then return nil; end
+		local sx, sy = unit:GetX(), unit:GetY();
+		local distance = Map.GetPlotDistance(sx, sy, x, y);
+		if distance < 2 or distance > 5 or unit:GetMovesRemaining() <= distance then return nil; end
+		local visibility = PlayersVisibility[pid];
+		local function sea(px, py)
+			if visibility:IsVisible(px, py) ~= true then return false; end
+			local p = Map.GetPlot(px, py);
+			return p and p.IsWater and p:IsWater() == true and p:GetOwner() == pid
+				and p.IsImpassable and p:IsImpassable() == false;
+		end
+		if not sea(sx, sy) or not sea(x, y) then return nil; end
+		local start, goal = Map.GetPlotIndex(sx, sy), Map.GetPlotIndex(x, y);
+		local direct = UnitManager.GetMoveToPathEx(unit, goal);
+		if not direct or not direct.plots or #direct.plots < 3 or direct.plots[1] ~= start
+				or direct.plots[#direct.plots] ~= goal then return nil; end
+		local land = Map.GetPlotByIndex(direct.plots[2]);
+		if not land or not land.IsWater or visibility:IsVisible(land:GetX(), land:GetY()) ~= true
+				or land:IsWater() ~= false then return nil; end
+		local danger = CivvisBoard.hostilePlots(pid);
+		local taken = {};
+		for _, row in ipairs(rows) do
+			if row.kind == "unit" and tonumber(row.subject) ~= subject and row.x and row.y then
+				taken[row.x .. "," .. row.y] = true;
+			end
+		end
+		local function clear(i, j)
+			local key = i .. "," .. j;
+			return not taken[key] and sea(i, j) and not danger[key] and CivvisBoard.hostileAdjacent(danger, i, j) == 0
+				and CivvisQueue.holdersAt(player, i, j) == nil;
+		end
+		if not clear(x, y) then return nil; end
+		for _, near in ipairs(CivvisBoard.adjacentPlots(x, y)) do
+			local i, j = near.x, near.y;
+			if Map.GetPlotDistance(sx, sy, i, j) == distance - 1 and clear(i, j) then
+				local via = Map.GetPlotIndex(i, j);
+				local path = UnitManager.GetMoveToPathEx(unit, via);
+				if path and path.plots and #path.plots == distance and path.plots[1] == start
+						and path.plots[distance] == via then
+					local ok = true;
+					for k = 2, distance - 1 do
+						local p = Map.GetPlotByIndex(path.plots[k]);
+						if not p or not clear(p:GetX(), p:GetY()) then ok = false; break; end
+					end
+					local params = { [UnitOperationTypes.PARAM_X] = i, [UnitOperationTypes.PARAM_Y] = j };
+					if ok and CivvisQueue.pathLandsThisTurn(unit, i, j, path.plots)
+							and canOperate(unit, OP["UNITOPERATION_MOVE_TO"], params) then
+						return { kind = "unit", subject = subject, verb = "MOVE_TO", x = i, y = j,
+							frame = move.frame, turn = move.turn, _civvis_stationary_exact = true,
+							_civvis_transit = path.plots, _civvis_last_step = { via, goal } };
+					end
+				end
+			end
+		end
+	end, nil);
+end;
 -- civvis-20261223T170821Z t70: the 53 HP Chariot died at (42,32).
 -- The plan crossed two Archers to (42,35). The first Archer's plot
 -- cannot be a destination. Ask for the final plot only if the game
@@ -36893,6 +36964,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	CivvisFrames.contact = nil;
 	awaiting.done = false;
 	awaiting.polls = 0;
+	awaiting.peekWake = false;
 	awaiting.ticks = 0;
 	awaiting.source = "pending";
 	-- Each frame's follow-ups get their own queue budget; see the header.
@@ -37185,6 +37257,12 @@ CivvisFrames.awaitProduction = function(player, pid, turn)
 end;
 
 local function applyOrders(player, pid, turn, rows)
+	-- A regular poll can deliver the current plan without a peek. Date
+	-- the batch before any command so the verifier can use host moves
+	-- that precede a subsequent attack. A stale batch has its own source.
+	if cfg.SoloSeat == true and awaiting.source == "civvis" and not awaiting.peekWake and #rows > 0 then
+		emit("orders_dispatch", { turn = turn, frame = awaiting.frame or 0, seen = #rows });
+	end
 	-- `--watch`: the watch context reads the board before the frame lands.
 	CivvisPace.batch(pid, turn, "before", rows);
 	-- Consume only the recognized batch directive. Attach the policy to the
@@ -37675,6 +37753,11 @@ local function applyOrders(player, pid, turn, rows)
 				end
 				local sentRow = rows[dispatchIndex];
 				if bypass ~= nil then sentRow._civvis_stationary_exact = true; end
+				local approach;
+				if not bypass and queueOn and isUnit and firstRun[subject] == nil and not ordered[index + 1] then
+					approach = CivvisQueue.fishingApproach(player, pid, rows, index, subject);
+					if approach then sentRow, row = approach, approach; end
+				end
 				local ok, why = runOrder(dispatchIndex, sentRow);
 				if bypass ~= nil then
 					-- The intermediate moves were not submitted. Report the
@@ -37707,6 +37790,12 @@ local function applyOrders(player, pid, turn, rows)
 							y = tonumber(try(function() return watched:GetY(); end, -1)),
 						} or nil;
 						CivvisQueue.watch(subject, firstRun[subject].expect, origin, row.verb);
+						if approach then
+							local tail = rows[index];
+							tail._civvis_stationary_exact, tail._civvis_transit = true, approach._civvis_last_step;
+							CivvisQueue.push(subject, tail, firstRun[subject].expect);
+							emit("fishing_approach", { turn = turn, unit = subject, via = { row.x, row.y }, to = { tail.x, tail.y } });
+						end
 						if row._civvis_admiral_ship then
 							local want = row._civvis_move_want;
 							local transfer = { kind = "unit", verb = "MOVE_TO", subject = subject,
@@ -38530,6 +38619,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.turn = turn;
 	awaiting.ticks = 0;
 	awaiting.polls = 0;
+	awaiting.peekWake = false;
 	awaiting.done = false;
 	awaiting.source = "pending";
 	awaiting.openingPathWait = 0;
@@ -42387,6 +42477,7 @@ CivvisQueue.onPeekPulse = function()
 	if CivvisBoard.hold.pacing then tick(); return; end
 	local now = CivvisClock.now();
 	local last = CivvisQueue.lastTickAt;
+	awaiting.peekWake = true;
 	emit("orders_peek_wake", {
 		turn = awaiting.turn, frame = awaiting.frame or 0, ui = CivvisClock.stamp(),
 		since_tick = (type(now) == "number" and type(last) == "number")
