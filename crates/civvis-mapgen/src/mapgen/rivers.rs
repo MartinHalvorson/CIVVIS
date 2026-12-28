@@ -338,6 +338,7 @@ pub(super) fn generate_rivers(
 pub(super) fn rivers_by_the_script(
     wm: &mut WorldMap,
     table_mountains: Option<&BTreeSet<Pos>>,
+    riverlands: bool,
     rng: &mut Rng,
 ) -> Vec<Vec<RiverEdge>> {
     let grid = shipped::Grid {
@@ -353,31 +354,36 @@ pub(super) fn rivers_by_the_script(
         .map(|pos| plot_elevation(wm, *pos))
         .collect();
     let water: Vec<bool> = elevation.iter().map(|height| *height == 1).collect();
-    let from_source: Vec<Vec<(i32, i32)>> = if let Some(table_mountains) = table_mountains {
-        let ground = shipped::sea_rivers::Ground {
-            water: water.clone(),
-            table_mountain: positions
-                .iter()
-                .map(|pos| table_mountains.contains(pos))
-                .collect(),
-            elevation,
+    let from_source: Vec<Vec<(i32, i32)>> =
+        if let Some(table_mountains) = table_mountains.filter(|_| !riverlands) {
+            let ground = shipped::sea_rivers::Ground {
+                water: water.clone(),
+                table_mountain: positions
+                    .iter()
+                    .map(|pos| table_mountains.contains(pos))
+                    .collect(),
+                elevation,
+            };
+            let size = resources::size_rank(wm) as i32;
+            shipped::sea_rivers::rivers_from_the_sea(grid, &ground, size, rng)
+                .into_iter()
+                .map(|course| course.into_iter().rev().collect())
+                .collect()
+        } else {
+            let flat_desert = |pos: &Pos| {
+                let tile = &wm.tiles[pos];
+                tile.terrain == "desert" && !tile.hills
+            };
+            let ground = shipped::downhill_rivers::Ground {
+                desert: positions.iter().map(flat_desert).collect(),
+                elevation,
+            };
+            if riverlands {
+                shipped::downhill_rivers::riverlands(grid, &ground, rng)
+            } else {
+                shipped::downhill_rivers::rivers_from_the_hills(grid, &ground, rng)
+            }
         };
-        let size = resources::size_rank(wm) as i32;
-        shipped::sea_rivers::rivers_from_the_sea(grid, &ground, size, rng)
-            .into_iter()
-            .map(|course| course.into_iter().rev().collect())
-            .collect()
-    } else {
-        let flat_desert = |pos: &Pos| {
-            let tile = &wm.tiles[pos];
-            tile.terrain == "desert" && !tile.hills
-        };
-        let ground = shipped::downhill_rivers::Ground {
-            desert: positions.iter().map(flat_desert).collect(),
-            elevation,
-        };
-        shipped::downhill_rivers::rivers_from_the_hills(grid, &ground, rng)
-    };
     let mut courses = Vec::new();
     for course in from_source {
         let edges: Vec<RiverEdge> = course

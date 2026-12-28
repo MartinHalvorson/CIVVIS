@@ -115,19 +115,27 @@ fn only_the_full_preset_enables_watched_4v4_and_it_does_not_leak() {
 #[test]
 fn every_available_league_script_preserves_the_setup() {
     let base = stock_opening_params(31);
-    for map in [
-        "lakes",
-        "pangaea",
-        "seven_seas",
-        "continents_islands",
-        "primordial",
-        "tilted_axis",
-        "highlands",
-    ] {
+    assert_eq!(PREMIER_MAPS.len(), 9);
+    for map in PREMIER_MAPS {
         let mut request = league(true);
         request["map_script"] = json!(map);
         let p = new_game_params(&base, &request);
         assert_eq!(p.map_script.id(), map);
         assert!(preset(&p), "{map}");
     }
+}
+
+#[test]
+fn a_custom_lineup_cannot_opt_in_with_an_ineligible_east_west_seat() {
+    let base = stock_opening_params(31);
+    let mut request = league(true);
+    request["map_script"] = json!("east_west");
+    let mut p = new_game_params(&base, &request);
+    p.civs = vec!["England".to_owned()];
+    assert!(preset(&p));
+    p.civs[0] = "Mali".into();
+    assert!(!preset(&p));
+    p.civs = vec![String::new(); 8];
+    p.civs[7] = "LEADER_VICTORIA_ALT".into();
+    assert!(!preset(&p));
 }

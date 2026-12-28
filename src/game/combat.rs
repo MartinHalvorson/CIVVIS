@@ -218,6 +218,8 @@ mod gaesatae_tests;
 #[cfg(test)]
 mod host_preview_tests;
 #[cfg(test)]
+mod league_conditions_tests;
+#[cfg(test)]
 mod promotion_deck_tests;
 #[cfg(test)]
 mod strike_boundary_tests;
@@ -1970,6 +1972,10 @@ impl Game {
                 self.rules.units[unit.kind].domain.as_deref(),
                 Some("sea" | "air")
             )
+            // BBG's TRAIT_LAND_CORPS_COMBAT_STRENGTH and its Army twin
+            // require Mobilization. The earlier unlocks above still apply.
+            && (!self.base_ruleset.uses_bbg()
+                || self.players[unit.owner].civics.contains(&crate::name!("mobilization")))
         {
             base + self.civ_effect(unit.owner, crate::name!("formation_combat_strength"))
         } else {

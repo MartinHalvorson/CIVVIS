@@ -121,3 +121,36 @@ without fresh water. Both Mayab leaders ignore water for housing, so the
 practice check uses their four starting housing including the Palace and
 the BBG capital modifier. These thresholds are the lab’s interpretation
 of full housing, subject to a league ruling.
+
+## Combat stacks on a recorded decision board
+
+The [Premier League rules on unit stacking](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
+require a player in active combat to separate units of the same category
+at the beginning of the turn. Making room cannot include attacking. Check
+the exceptions for responding to an attack, and the deletion or relobby
+procedure when units cannot separate.
+
+To find turns to inspect in a private practice recording, use one native
+seat's events, or the exchanges saved by a verified Workshop trial with
+`--save-benchmark`. Use `--no-wrap-x` on a map without east-west wrapping.
+
+```sh
+python3 -m tools.civ6_control.cpl_stacks --events run/events.jsonl.gz --wrap-x
+python3 -m tools.civ6_control.cpl_stacks --trial private/game.jsonl.gz --wrap-x
+```
+
+Each seat contributes one opening per observed turn, regardless of replans.
+`threatened` counts openings when an enemy land or naval unit is in sight
+within three hexes of an owned City Center, completed Encampment or Harbor,
+including their replacements. The reviewer checks that same radius around
+each threatened site for groups of land, naval, support or religious units.
+`on_site` distinguishes units at the facility itself. Units without a
+recognized class can escape detection. Check `unclassified_own_combat`
+for unmatched combat units. No other seat's observations fill gaps in sight.
+
+`still_together` reports whether two or more of the original units still
+share the original tile on the last later board of that turn. A null value
+means there was no second look. A unit might have died or left sight. Check
+the turn save and action order before drawing conclusions. The first board
+can come after a player has acted, and neither board can establish intent,
+which opponent moved first or whether a stack persisted to the end.
