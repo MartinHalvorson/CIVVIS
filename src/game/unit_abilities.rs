@@ -375,6 +375,7 @@ impl Game {
             + self.ability_facing_district(u)
             + self.attack_card_strength(u)
             + self.cyrus_attack_strength(u.owner)
+            + self.olympias_attack(u)
             + self.serasker_strength(u)
     }
 

@@ -35298,6 +35298,24 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 	end
 end;
 
+-- A visible raider can have a faster route through ground the civilian's
+-- player cannot see. Only use a positive path when every plot is in sight.
+-- Otherwise both civilian checks still use the ordinary distance envelope.
+CivvisBoard.visibleCapturePath = function(path, destination, visible)
+	return try(function()
+		if not path or not path.plots or not path.turns then return false; end
+		local n = 0;
+		for _ in pairs(path.plots) do n = n + 1; end
+		local last = tonumber(path.turns[n]);
+		if n == 0 or path.plots[n] ~= destination or (last ~= 0 and last ~= 1) then return false; end
+		for i = 1, n do
+			local plot = Map.GetPlotByIndex(path.plots[i]);
+			if not plot or not visible(plot:GetX(), plot:GetY()) then return false; end
+		end
+		return true;
+	end, false);
+end;
+
 -- A proven escort may make an exposed scout leg, but a lone travelling
 -- settler cannot: the same capture geometry applies after it has left home.
 -- That proof is not sufficient against an actual barbarian combat unit.  In
@@ -35364,18 +35382,11 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	-- false positive holds a Settler for one turn, while a false negative loses
 	-- it before the next export.
 	local function threatReaches(threat, x, y)
-		local destination = try(function() return Map.GetPlotIndex(x, y); end, nil);
-		local path = try(function()
+		local destination = visible(x, y) and try(function() return Map.GetPlotIndex(x, y); end, nil);
+		local path = destination and try(function()
 			return UnitManager.GetMoveToPathEx(threat.unit, destination);
 		end, nil);
-		if destination ~= nil and path ~= nil and path.plots ~= nil and path.turns ~= nil then
-			local n = 0;
-			for _ in pairs(path.plots) do n = n + 1; end
-			local last = tonumber(path.turns[n]);
-			if n > 0 and path.plots[n] == destination and last ~= nil and last <= 1 then
-				return true, "path";
-			end
-		end
+		if CivvisBoard.visibleCapturePath(path, destination, visible) then return true, "path"; end
 		local definition = try(function()
 			return GameInfo.Units[threat.unit:GetUnitType()];
 		end, nil);
@@ -35880,18 +35891,11 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 			end, -1)) or -1;
 			return distance >= 0 and distance <= 2, "scout_distance";
 		end
-		local destination = try(function() return Map.GetPlotIndex(x, y); end, nil);
-		local path = try(function()
+		local destination = visible(x, y) and try(function() return Map.GetPlotIndex(x, y); end, nil);
+		local path = destination and try(function()
 			return UnitManager.GetMoveToPathEx(threat.unit, destination);
 		end, nil);
-		if destination ~= nil and path ~= nil and path.plots ~= nil and path.turns ~= nil then
-			local n = 0;
-			for _ in pairs(path.plots) do n = n + 1; end
-			local last = tonumber(path.turns[n]);
-			if n > 0 and path.plots[n] == destination and last ~= nil and last <= 1 then
-				return true, "path";
-			end
-		end
+		if CivvisBoard.visibleCapturePath(path, destination, visible) then return true, "path"; end
 		local definition = try(function()
 			return GameInfo.Units[threat.unit:GetUnitType()];
 		end, nil);
@@ -40098,6 +40102,39 @@ CivvisQueue.congressOwed = function(turn)
 	return now - since.at < (tonumber(cfg.CongressPromptSeconds) or 3) and "wait" or "cast";
 end;
 
+-- In the unattended native seat a leader screen can take the last event
+-- reference without ever becoming visible. Give it a short chance to finish
+-- normally, then ask the owning context to check the view before End Turn.
+CivvisQueue.waitForLabView = function(turn)
+	if cfg.LabSeatHandoff ~= true or cfg.CivvisDecides ~= true or cfg.Hotseat == true
+			or CivvisSeat.seat ~= nil then return false; end
+	local id = try(function()
+		local ledger = ExposedMembers.CivvisEventLocks;
+		if not ledger or ledger.count ~= 1 or ledger.overflow ~= 0 then return nil; end
+		for key, lock in pairs(ledger.held) do
+			if lock.ctx == "DiplomacyActionView" and lock.turn == turn then return key; end
+		end
+	end, nil);
+	if type(id) ~= "number" then return false; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" then return false; end
+	local w = CivvisQueue.labView;
+	if not w or w.turn ~= turn or w.id ~= id then
+		w = { turn = turn, id = id, start = now, polls = 0 };
+		CivvisQueue.labView = w;
+	end
+	w.polls = w.polls + 1;
+	if now - w.start >= 0.6 and not w.sent then
+		w.sent = true;
+		pcall(function() LuaEvents.CivvisLabCheckView(id, turn); end);
+	end
+	if now - w.start < 1.3 and w.polls <= 80 then
+		CivvisQueue.endTurnRetryTurn = turn;
+		return true;
+	end
+	return false;
+end;
+
 -- Submission is not acceptance: the host may still be settling a movement.
 CivvisQueue.requestEndTurn = function(turn, parameters)
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending() then return false; end
@@ -40111,6 +40148,7 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 	end
 	-- Forced or not: the wedge needs only the turn to end under the reply.
 	if CivvisTrade.holdsEndTurn(turn) then return false; end
+	if cfg.LabSeatHandoff == true and CivvisQueue.waitForLabView(turn) then return false; end
 	-- The turn's own business is over: rivals' visits are let in (hotseat).
 	if cfg.Hotseat == true and CivvisTrade.missionHolds(turn) then return false; end
 	-- The completion flag can clear repeatedly while the host rejects a turn.
