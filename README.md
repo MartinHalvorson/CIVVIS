@@ -4,7 +4,7 @@ On a quest to fix Civ 6 AI!
 
 All for fun. Everything from me is free, open source, and runs locally. Please don't try to use AI against other players in multiplayer online.
 
-I'm going to try to keep this README in my words. Everything else (code, civvis.ai website, etc) is very liberally vibecoded. Apologies for any mistakes here or there. Trying to move fast, but will cleanup and fix things where I can.
+I'm going to try to keep this README in my words. Everything else (code, civvis.ai website, etc) is very liberally vibecoded, thanks to Claude, Codex & Gemini. Apologies for any mistakes here or there. Trying to move fast, but will cleanup and fix things where I can.
 
 The Civilization Players League (CPL) is CIVVIS's source of truth for competitive Civ 6 rules, mods and tournament conventions. CIVVIS is working towards full alignment with their rules. [See how CIVVIS compares with CPL](docs/COMPETITIVE.md).
 
