@@ -4004,6 +4004,37 @@ than live, because the live winners ran away with 14 to 24 cities and the larges
 chair holds 16.5 at turn 150: 7 of 200 games end in a rival's Culture
 victory, on turns 146 to 190.
 
+**A rival runs away with the Culture race in three Deity games of ten (2026-12-28).**
+The rivals of a game were dealt unlike each other and each game a level of its own
+(#11689), and still a rival had won by Culture by turn 150 in none of 300 simulated
+games, where live RHAI had in 11% (55 games, 6 such wins in all). The typical game matched; the
+runaways were missing. The live winners held 14 to 24 cities, and their Tourism took
+off at about turns 70, 75, 80, 122 and 133. So a tenth of the games each is dealt a
+start on turn 70, 100 or 130: from it, over 30 turns, the rival that makes the most
+Culture goes up to 3.5 times its Tourism. In the other games the field makes 0.75 of
+the curve's (`RUNAWAY_STARTS`, `RUNAWAY` and `NO_RUNAWAY` in
+`src/game/rival_yield_curve.rs`). `rhai-5-live-whole` with `--rival-victory-pace 280`
+and the live Diplomatic list, 300 fresh maps from seed 989500000, `956613d341`
+against the change:
+
+| 300 maps | Live | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| Nearest rival's share of its visitors, turn 125, middle game / upper quarter / upper tenth | .20 / .35 / .49 | .25 / .33 / .41 | **.21 / .32 / .46** |
+| The same, turn 150 | .32 / .53 / .67 | .34 / .46 / .64 | **.30 / .43 / .65** |
+| Tourism a turn a rival makes, turn 125 / 150 | 160 / 285 | 151 / 320 | **143 / 309** |
+| A rival has won by Culture by turn 130 / 150 / 160 / 170 | 8 / 11 / 20 / 20% | 0 / 0 / 0 / 1% | **4 / 8 / 9 / 11%** |
+| A rival has won by Science by turn 150 / 160 / 170 | 7 / 16 / 33% | 1 / 7 / 24% | **2 / 9 / 26%** |
+| Our seat wins, every leader | | 160 | **140** |
+| Our seat wins, as Canada, on the same maps | | 268 | **243** |
+
+⚠ **The upper quarter is a little further from live than it was**, .43 against .46
+where live has .53, and the change was to bring it nearer. The other six marks set
+beforehand hold. Live's own upper quarter on turn 150 is read from 23 games (.35 to
+.67, nine times in ten). Milder and more common runaways (2.5 or 3 times, in four or
+five games of ten; 100 maps each) bring it to between .55 and .60, but the middle game
+then stands 14 to 35% too high, the Tourism 26 to 32%, and a rival has won by Culture
+by turn 150 in 1 to 3%.
+
 **A bench seat lost games to its own war on the Culture leader.** A bench seat
 refuses friendship with a rival that runs away with the Culture race and goes to
 war with it at a quarter of the race (`culture_leader_war.rs`); a live seat does
