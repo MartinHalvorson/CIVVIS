@@ -75,6 +75,41 @@ class SeriesTests(unittest.TestCase):
                 series.play(self.folder, immediate, 1, 733)
         launch.assert_called_once()
 
+    @patch.object(series.subprocess, "run")
+    def test_restricted_round_is_pinned_and_does_not_redraw_the_map(self, launch):
+        restricted = series.plan("Trial", 2, 2, [], False, LOCK, domestic=True)
+        self.assertNotIn("domestic_amani", self.campaign)
+        self.assertEqual(series.review(self.campaign, [])["amani_policy"], "standard")
+        self.assertEqual(series.review(restricted, [])["amani_policy"], "domestic")
+        for normal, variant in zip(self.campaign["fixtures"], restricted["fixtures"]):
+            self.assertNotEqual(normal["request"], variant["request"])
+            self.assertEqual(normal["draft"], variant["draft"])
+            self.assertEqual(normal["seed"], variant["seed"])
+        folder = self.root / "restricted"
+        key = series.save(folder, restricted)
+        self.assertNotEqual(self.key, key)
+        self.assertEqual(series.load(folder, key), restricted)
+        with patch.object(series, "local", return_value=LOCK), patch.object(series, "ROOT", self.root):
+            series.play(folder, restricted, 1, 733)
+            self.assertIn("--domestic-amani", launch.call_args.args[0])
+            series.play(self.folder, self.campaign, 1, 733)
+            self.assertNotIn("--domestic-amani", launch.call_args.args[0])
+        with self.assertRaisesRegex(ValueError, "invalid Amani policy"):
+            series.plan("Trial", 2, 2, [], False, LOCK, domestic=1)
+
+    def test_restricted_and_ordinary_database_proofs_are_not_interchangeable(self):
+        _, game = self.receipts()
+        variant = series.plan("Trial", 2, 2, [], False, LOCK, domestic=True)
+        with self.assertRaisesRegex(ValueError, "Amani policy"):
+            series.arm(self.root, variant, variant["fixtures"][0], False)
+        game["inputs"]["database"]["amani_policy"] = "domestic"
+        (self.root / "inputs.json").write_text(json.dumps(game["inputs"]))
+        (self.root / "match.json").write_text(json.dumps(game))
+        with self.assertRaisesRegex(ValueError, "Amani policy"):
+            series.arm(self.root, self.campaign, self.campaign["fixtures"][0], False)
+        with self.assertRaisesRegex(ValueError, "settings or seed"):
+            series.arm(self.root, variant, variant["fixtures"][0], False)
+
     def test_every_missing_partial_and_duplicate_is_retained(self):
         (self.root / "Trial-001").mkdir()
         other = self.root / "other"
