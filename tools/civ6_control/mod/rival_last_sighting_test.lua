@@ -39,7 +39,8 @@ local function tile(visible, farm)
     return {x=3,y=6,t="TERRAIN_GRASS",vis=visible,im=farm,yl={3,1},o=4,unknown="private"}
 end
 local function board(size)
-    return {rivals={{player=4,cities={{id=11,x=3,y=6,pop=size,defenses={hp=10}}}}},
+    return {public_stats={city_count=2,population=8},
+        rivals={{player=4,public_stats={city_count=3,population=size+9,wonder_count=2},cities={{id=11,x=3,y=6,pop=size,defenses={hp=10}}}}},
         minors={{player=5,cities={{id=12,x=9,y=2,pop=size}}}},
         cities={{id=7,pop=8}}}
 end
@@ -50,6 +51,7 @@ for _, value in ipairs({{}, {false}, {0}, {"1"}, {"true"}}) do
     local original = board(12)
     emit("state", original)
     assert(result == original and result.rivals[1].cities[1].pop == 12)
+    assert(result.rivals[1].public_stats.city_count==3 and result.rivals[1].public_stats.population==21)
 end
 for _, option in ipairs({1,true}) do
     local emit = load(option)
@@ -62,6 +64,11 @@ for _, option in ipairs({1,true}) do
     assert(not raw:find("SECRET",1,true) and first.plots[1].im=="SECRET")
     local initial = board(13)
     emit("state", initial)
+    local stats = result.rivals[1].public_stats
+    assert(not stats.city_count and not stats.population, "foreign totals include unseen cities")
+    assert(stats.wonder_count==2 and result.public_stats.population==8 and result.public_stats.city_count==2)
+    assert(not raw:find('"population":22',1,true) and not raw:find('"city_count":3',1,true))
+    assert(initial.rivals[1].public_stats.population==22, "preserve the source stats")
     assert(#result.rivals[1].cities==0 and #result.minors[1].cities==0 and result.cities[1].pop==8)
     assert(initial.rivals[1].cities[1].pop==13, "caller keeps its own state")
     views[1][3],views[1][9]=true,true
@@ -71,6 +78,7 @@ for _, option in ipairs({1,true}) do
     seen.plots[1].yl[1]=50
     local previous=board(4)
     emit("state", previous)
+    assert(not result.rivals[1].public_stats.population, "one visible city does not reveal the rest")
     assert(result.rivals[1].cities[1].pop==4 and result.minors[1].cities[1].pop==4)
     previous.rivals[1].cities[1].defenses.hp=0
     views[1][3],views[1][9]=false,false
