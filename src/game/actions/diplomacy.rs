@@ -630,6 +630,7 @@ impl Game {
         for player in received {
             self.leader_war_received(player);
         }
+        self.recall_governors_from_enemies();
         self.sync_war_log();
         if military_aid_request {
             self.ask_for_aid(other, NativeCompetitionTrigger::WarWithGrievances);

@@ -143,6 +143,35 @@ impl Game {
         }
     }
 
+    /// A Governor leaves the city-state that war has reached, and waits without a post for
+    /// the next one. In 25 of 25 recorded wars that came through a Suzerain, Amani was out of
+    /// the city by the next look, established or not, and free to go elsewhere at once
+    /// (`docs/FIDELITY.md`, "Governors in the courts of others").
+    pub(in crate::game) fn recall_governors_from_enemies(&mut self) {
+        if self.at_war.is_empty() {
+            return;
+        }
+        // The Envoys that Amani counted for go with her, so the city-state may have
+        // another Suzerain now, and another war.
+        while let Some((pid, city)) = self.a_governor_among_enemies() {
+            self.governors_leave(pid, city);
+        }
+    }
+
+    fn a_governor_among_enemies(&self) -> Option<(usize, u32)> {
+        self.players.iter().find_map(|player| {
+            let mut posts = (player.governor_roster.values()).filter_map(|state| state.city);
+            let city = posts.find(|&city| {
+                self.cities.owner_of(city).is_some_and(|host| {
+                    host != player.id
+                        && self.players[host].is_city_state()
+                        && self.is_at_war(player.id, host)
+                })
+            })?;
+            Some((player.id, city))
+        })
+    }
+
     /// The turns `governor` is still credited with on coming back to `city`.
     pub(in crate::game) fn turns_known_there(&self, pid: usize, governor: &str, city: u32) -> u32 {
         let forgotten = self.players[pid]

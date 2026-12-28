@@ -356,6 +356,23 @@ h:answer()
 h:change(G, 9, 30)
 same(h:result(), "ACCEPTED: I give 116 gold, I give 9 gold/t, they give 20 favor")
 
+-- Quick Deals asks the same rival behind the closed screen, after the person has asked here what it would take.
+h = table_()
+h:offer({{RIVAL, F, 20}, {ME, G, 1}})
+h.env.ContextPtr = {IsHidden = function() return true end}
+h.env.RequestEqualizeWorkingDeal()
+h:answer()
+same(table.concat(h.sent, " "), "INSPECT EQUALIZE")
+
+-- A row of Quick Deals that both have agreed to opens here. Civ VI's AI may refuse it now; the rival's own price still counts.
+h = table_()
+function h.game() return say.REJECTED end
+h.shared.CivvisRivalsQDState = {hasAgreed = function(me, other) return me == ME and other == RIVAL and h.agreed end}
+same(h:offer({{RIVAL, G, 20}, {ME, R, 1, 30, FURS}}), "REJECTED: I give 1 resources/t, they give 20 gold")
+h.agreed = true
+same(h:offer({{RIVAL, G, 20}, {ME, R, 1, 30, FURS}}), "ADJUSTED: I give 1 resources/t, they give 20 gold")
+same(h:offer({{RIVAL, F, 20}, {ME, G, 1}}), "REJECTED LOC_DIPLO_DEAL_UNFAIR: I give 1 gold, they give 20 favor")
+
 -- "Stop Asking" sends INSPECT directly: clear equalize state so the reinspection is weighed fresh.
 h = table_()
 h:offer({{RIVAL, F, 20}, {ME, G, 1}})

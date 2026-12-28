@@ -12,6 +12,7 @@ from pathlib import Path
 import workshop_memory as memory
 
 PREFIX = "CIVVISLAB cities "
+FOREIGN_TOTALS = frozenset(("population", "city_count", "suzerain_count"))
 
 # Runs next to the sight receipt, which binds the same board to its exact
 # bytes. The order here matches the two arrays in the captured request.
@@ -73,7 +74,7 @@ if KIND == "state" then
             owners[p.player] = group;
             if p.public_stats then
                 local stats = copy(p.public_stats);
-                stats.population, stats.city_count = nil, nil;
+                stats.population, stats.city_count, stats.suzerain_count = nil, nil, nil;
                 p.public_stats = next(stats) and stats or nil;
             end
             for _, c in ipairs(p.cities or {}) do
@@ -130,8 +131,10 @@ def verify(log: Path, streams: dict, *, strict: bool) -> dict:
             turn, frame = b["turn"], b.get("frame", 0)
             if b["run"] != f"embedded-p{seat}" or (turn, frame) != (stamp["turn"], stamp.get("frame", 0)):
                 raise ValueError("city board does not match the decision")
-            observed = [(p["player"], city) for key in ("rivals", "minors") for p in b.get(key, [])
-                        for city in p.get("cities", [])]
+            players = [p for key in ("rivals", "minors") for p in b.get(key, [])]
+            if strict and any(FOREIGN_TOTALS.intersection(p.get("public_stats") or {}) for p in players):
+                raise ValueError(f"foreign totals at seat {seat}, turn {turn}, frame {frame}")
+            observed = [(p["player"], city) for p in players for city in p.get("cities", [])]
             marks = pending[seat].popleft()
             n = len(observed)
             flags = marks[4] if n and len(marks) == 5 else ""

@@ -23,13 +23,16 @@ impl AdvancedAi {
         let menu = g.host_policy_choices.get(&pid)?;
         let government = g.players[pid].government.clone()?;
         let buildings = crate::name!("rationalism");
+        let empirical = crate::name!("empirical_method");
         let adjacency = crate::name!("natural_philosophy");
         let industry = crate::name!("five_year_plan");
         let offered = |card| menu.contains(&card) || g.players[pid].policies.contains(&card);
         if !offered(buildings) {
             return None;
         }
-        let card = [industry, adjacency].into_iter().find(|&p| offered(p))?;
+        let card = [industry, empirical, adjacency]
+            .into_iter()
+            .find(|&p| offered(p))?;
         let mut trial = g.speculative_clone();
         let cities = g.player_city_ids(pid);
         // Fresh mirrors can miss fuel deliveries to Research Labs. Give
@@ -46,7 +49,7 @@ impl AdvancedAi {
         // proposal below has to pass both game actions.
         let mut science = |policy| {
             let cards = &mut trial.players[pid].policies;
-            for p in [industry, adjacency, buildings] {
+            for p in [industry, empirical, adjacency, buildings] {
                 cards.remove(&p);
             }
             cards.insert(policy);
@@ -89,11 +92,13 @@ impl AdvancedAi {
         let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
         let cards = &player.policies;
         let buildings = crate::name!("rationalism");
+        let empirical = crate::name!("empirical_method");
         let adjacency = crate::name!("natural_philosophy");
         let industry = crate::name!("five_year_plan");
         // Keep both when possible. Five-Year Plan also funds Production.
         if cards.len() as i64 != capacity
             || !cards.contains(&buildings)
+            || cards.contains(&empirical)
             || cards.contains(&adjacency)
             || cards.contains(&industry)
             || !menu.contains(&card)

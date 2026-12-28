@@ -127,6 +127,42 @@ class ItFindsWhatDiscoveryFinds(unittest.TestCase):
         self.assertEqual(sorted(ordered), sorted(names))
 
 
+class ShortFilesTogether(unittest.TestCase):
+    def test_start_long_files_alone_and_collect_the_others_once(self):
+        names = ["test_first.py", "test_workshop_worker_ci.py", "test_second.py",
+                 "test_workshop_planner.py", "test_last.py"]
+        self.assertEqual(runner.batches(names, 1), [[name] for name in names])
+        self.assertEqual(runner.batches(names, 2), [
+            ["test_workshop_planner.py"], ["test_workshop_worker_ci.py"],
+            ["test_first.py", "test_second.py"], ["test_last.py"]])
+
+    def test_discovery_in_a_batch_keeps_packages_counts_and_failures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tools = tree(Path(temporary), {
+                "test_a.py": PASSING, "pkg/__init__.py": "", "pkg/test_a.py": SKIPPING,
+                "pkg/test_b.py": FAILING, "test_unselected.py": FAILING,
+            })
+            say = []
+            results, retries = runner.run_all(
+                ["test_a.py", "test_b.py"], jobs=1, batch_size=10, retry=False,
+                run=lambda *names: runner.run_one(*names, tools=tools), say=say.append)
+            batch, = results
+            self.assertFalse(batch.passed)
+            self.assertEqual(retries, [])
+            self.assertEqual((batch.tests, batch.skipped), (6, 1))
+            self.assertIn("the reason is printed", batch.output)
+            self.assertIn("test_a.py", batch.name)
+            self.assertIn("test_b.py", batch.name)
+            self.assertFalse(runner.report(results, retries, wall=1, jobs=1, say=say.append))
+            self.assertIn("from 2 files", "\n".join(say))
+
+    def test_sharing_a_process_requires_a_strict_run(self):
+        with mock.patch.object(runner.sys, "stderr"), self.assertRaises(SystemExit):
+            runner.main(["--batch-size", "10"])
+        with mock.patch.object(runner.sys, "stderr"), self.assertRaises(SystemExit):
+            runner.main(["--strict", "--batch-size", "0"])
+
+
 class ARedFileIsARedRun(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -240,7 +276,7 @@ class APassStillSaysWhatItWasAskedToSay(unittest.TestCase):
 
 
 class AFailureIsSettledAlone(unittest.TestCase):
-    def settle(self, verdicts: dict):
+    def settle(self, verdicts: dict, *, retry: bool = True):
         """`verdicts` maps a name to its exit statuses, in the order run."""
         calls: list[str] = []
 
@@ -250,10 +286,26 @@ class AFailureIsSettledAlone(unittest.TestCase):
 
         lines: list[str] = []
         results, only_alone = runner.run_all(
-            sorted(verdicts), jobs=2, run=run, say=lines.append)
+            sorted(verdicts), jobs=2, retry=retry, run=run, say=lines.append)
         passed = runner.report(results, only_alone, wall=1.0, jobs=2,
                                say=lines.append)
         return passed, only_alone, calls, "\n".join(lines)
+
+    def test_strict_check_does_not_retry_a_failure(self):
+        passed, only_alone, calls, said = self.settle(
+            {"test_a.py": [0], "test_b.py": [1]}, retry=False)
+        self.assertFalse(passed)
+        self.assertEqual(only_alone, [])
+        self.assertEqual(sorted(calls), ["test_a.py", "test_b.py"])
+        self.assertIn("output of test_b.py", said)
+
+    def test_strict_rejects_an_empty_selection_of_tests(self):
+        empty = result("test_a.py", tests=0)
+        with mock.patch.object(runner, "test_files", return_value=[empty.name]), \
+                mock.patch.object(runner, "run_all", return_value=([empty], [])) as ran, \
+                mock.patch.object(runner.sys, "stderr"):
+            self.assertEqual(runner.main(["--strict"]), 1)
+        self.assertFalse(ran.call_args.kwargs["retry"])
 
     def test_red_twice_is_a_failure(self):
         passed, only_alone, calls, said = self.settle(

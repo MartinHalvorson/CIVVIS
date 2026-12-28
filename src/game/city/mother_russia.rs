@@ -62,7 +62,7 @@ impl Game {
     }
 
     /// How many tiles beside its center a new city of `owner` opens with.
-    fn opening_tiles(&self, owner: usize) -> usize {
+    pub(super) fn opening_tiles(&self, owner: usize) -> usize {
         if self.players[owner].is_minor {
             return CITY_STATE_FOUNDING_TILES;
         }

@@ -34,6 +34,13 @@ CARGO_DIR = ROOT / (os.environ.get("CIVVIS_WORKSHOP_CARGO_DIR") or "target")
 NATIVE = CARGO_DIR / "release" / (BINARY + (".exe" if os.name == "nt" else ""))
 
 
+# The rule tables the engine merges into the base game. The site comparison
+# uses this same list so a rules-only change invalidates both receipts.
+RULE_OVERLAYS = (
+    "better-balanced-game", "cpl-practice", "modified-future-era", "rise-and-fall", "standard-rules",
+)
+
+
 def inputs() -> list[str]:
     """Conservative source set, relative to the checkout even before compilation.
 
@@ -44,10 +51,9 @@ def inputs() -> list[str]:
              "GENE_HEURISTIC_RANKING.md", "beta/rule_words.json",
              "tools/civ6_control/vocab.json", "deploy/live-force-on.txt",
              "deploy/hotseat-force-on.txt", "web/index.html"}
-    for pattern in ("src/**/*.rs", "crates/**/Cargo.toml", "crates/**/*.rs", "data/*.json",
-                    "data/*.txt", "data/evolved/best.json", "mods/better-balanced-game/*.json",
-                    "mods/modified-future-era/*.json", "mods/rise-and-fall/*.json",
-                    "mods/standard-rules/*.json",
+    for pattern in ("src/**/*.rs", "crates/**/Cargo.toml", "crates/**/*.rs", "crates/**/*.json",
+                    "data/*.json", "data/*.txt", "data/evolved/best.json",
+                    *(f"mods/{folder}/*.json" for folder in RULE_OVERLAYS),
                     "deploy/lane-force-on/*.txt", "web/assets/*.js", "web/assets/*.png"):
         files.update(p.relative_to(ROOT).as_posix() for p in ROOT.glob(pattern)
                      if p.is_file() and "target" not in p.relative_to(ROOT).parts)

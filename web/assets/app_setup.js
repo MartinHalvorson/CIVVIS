@@ -401,6 +401,10 @@ function selectedSimulationSettings() {
           // table's seat-by-seat team assignment and civilization choices.
           teams,
           ...(leaderSelection === "custom" ? {custom_leaders: customLeaders} : {}),
+          // A fresh league draw must clear the last game's named seats.
+          ...(humanPlayers === "ai_sim" && leaderSelection === "automatic"
+              && baseRuleset === "cpl_practice" && readSetting("teams") === "cpl4v4"
+            ? {civs: []} : {}),
           victory_conditions: victoryConditions,
           mercy_rule: mercyRule === "" ? null : Number(mercyRule),
           required_victory_types: requiredVictories,
@@ -1546,8 +1550,8 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
   button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);
 // The league's 4v4 lobby (docs/COMPETITIVE.md): each setting the league fixes
 // that this panel has, and a map drawn from those of its pool the engine
-// draws. A match drafts its map; here the roll does. Everything else, such as
-// the seat's leader and the rivals' strategy, stays as it was chosen.
+// draws. With no named seats, the world seed drafts all eight leaders.
+// A person who selected a leader keeps that choice.
 const LEAGUE_MAPS = ["lakes", "pangaea", "rich_highlands", "continents_islands", "east_west", "primordial", "rich_riverlands", "seven_seas", "tilted_axis"];
 const LEAGUE_LOBBY = {
   np: "8", gamespeed: "online", startera: "ancient", teams: "cpl4v4", leaderselection: "automatic",

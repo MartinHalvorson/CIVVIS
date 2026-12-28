@@ -132,6 +132,17 @@ impl AdvancedAi {
         if unit.owner != pid || unit.kind != "trader" || unit.moves_left > 0.0 {
             return false;
         }
+        // A purchase forecast has zero movement too, but cannot start a
+        // route or consume its slot before the host gives the Trader an ID.
+        if pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && g.host_unit_facts
+                .get(&uid)
+                .and_then(|u| u.civ6_id)
+                .is_none()
+        {
+            return false;
+        }
         let current = unit.pos;
         let Some(origin) = g.city_at(current).filter(|cid| g.cities[cid].owner == pid) else {
             return false;

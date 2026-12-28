@@ -451,7 +451,10 @@ impl AdvancedAi {
         if deck.pantheon && card == "god_king" && current == "urban_planning" {
             return true;
         }
-        if deck.craftsmen_stay && card == "craftsmen" && current == "logistics" {
+        if deck.craftsmen_stay
+            && matches!(card, "craftsmen" | "master_artisans")
+            && current == "logistics"
+        {
             return true;
         }
         if self.religion_orders_may_displace(g, now.pid, &deck.cards, card, current)
@@ -647,6 +650,7 @@ impl AdvancedAi {
     ) {
         let for_core_science =
             deck.science_core && matches!(card, "five_year_plan" | "rationalism");
+        let for_heritage = deck.heritage == Some(card);
         PolicyRulesTable::with_rules(&g.rules, |tbl| {
             let slot = tbl.slot_of(Name::new(card), &g.rules);
             let key = |current: &Name| {
@@ -674,10 +678,44 @@ impl AdvancedAi {
                         std::cmp::Reverse(rank.unwrap_or(usize::MAX)),
                     )
                 });
+                // `heritage-tourism-takes-the-held-art`: never evict core
+                // Culture/Science yield multipliers (such as Industrial-era
+                // `grand_opera`, which is +200% Theater Culture in BBG) merely
+                // because they belong to an earlier era than Modern/Atomic
+                // filler cards like `ecommerce` or `collectivization`.
+                let heritage = for_heritage.then(|| {
+                    let core_multiplier = matches!(
+                        name,
+                        "grand_opera"
+                            | "symphonies"
+                            | "aesthetics"
+                            | "five_year_plan"
+                            | "rationalism"
+                            | "natural_philosophy"
+                            | "empirical_method"
+                            | "master_artisans"
+                            | "craftsmen"
+                            | "online_communities"
+                            | "satellite_broadcasts"
+                            | "collective_activism"
+                            | "future_victory_culture"
+                            | "conscription"
+                            | "levee_en_masse"
+                            | "new_deal"
+                            | "liberalism"
+                            | "gov_classical_republic"
+                    );
+                    let rank = deck.cards.iter().position(|wanted| *wanted == name);
+                    (
+                        core_multiplier,
+                        std::cmp::Reverse(rank.unwrap_or(usize::MAX)),
+                    )
+                });
                 (
                     tbl.slot_of(*current, &g.rules) != slot,
                     !deck.without_yield.contains(name),
                     science,
+                    heritage,
                     tbl.era_of(*current, &g.rules),
                     *current,
                 )

@@ -16,6 +16,7 @@
 //!              [--difficulty ID] [--team-size N] [--leaders civ6|historical|today]
 //!              [--victories science,culture,religious,diplomatic,domination,score]
 //!              [--ruleset civ6|bbg] [--start-position ID] [--world-age ID]
+//!              [--civs LEADER,LEADER] [--poles ID] [--cheat-levels 5 or 0,5,-,6]
 //!
 //! Each seed draws its own civilizations, map type, shape, start position and
 //! world age, so a batch plays all of them, and each game's line names them.
@@ -91,7 +92,9 @@ use civvis::game::{
     default_speed, Action, Game, GameOptions, LeaderPool, VictoryConditions, WarRecord, GAME_MODES,
 };
 use civvis::rules::Rules;
-use civvis::setup::{self, BaseRuleset, MapScript, MapSize, MapTopology, StartPosition, WorldAge};
+use civvis::setup::{
+    self, BaseRuleset, MapPoles, MapScript, MapSize, MapTopology, StartPosition, WorldAge,
+};
 
 #[path = "audit/offers.rs"]
 mod offers;
@@ -172,6 +175,18 @@ fn asked<T>(args: &[String], flag: &str, read: impl Fn(&str) -> Option<T>) -> Op
         eprintln!("{flag} does not know {id:?}");
         std::process::exit(2);
     }))
+}
+
+/// Whether seat `seat` is played by who `--civs` named there: a leader, by any
+/// of the names the lobby takes, or a civilization.
+fn sits_as(g: &Game, seat: usize, named: &str) -> bool {
+    if let Some(league) = civvis_rules::premier::expanded::find(named) {
+        return g
+            .premier_leader(seat)
+            .is_some_and(|entry| entry.leader.host == league.host);
+    }
+    let civ = civvis::leaders::find(named).map_or(named, |leader| leader.civ);
+    g.players.get(seat).is_some_and(|player| player.civ == civ)
 }
 
 /// How long a unit or city may sit doing nothing before it is worth reporting.
@@ -1392,6 +1407,13 @@ fn main() {
     let era = asked(&args, "--start-era", setup::start_era_from_id);
     let ruleset = asked(&args, "--ruleset", BaseRuleset::from_id).unwrap_or_default();
     let start_position = asked(&args, "--start-position", StartPosition::from_id);
+    let poles = asked(&args, "--poles", MapPoles::from_id).unwrap_or_default();
+    // Each seat's own place on the scale of cheating, `-` for the rung of the game.
+    let cheat_levels = asked(&args, "--cheat-levels", |levels| {
+        let nobody = std::collections::BTreeSet::new();
+        let (seats, top) = (players as usize, rules.top_cheat_level());
+        GameOptions::seat_cheat_levels_from_text(levels, seats, &nobody, top).ok()
+    });
     let world_age = asked(&args, "--world-age", WorldAge::from_id);
     let modes: Vec<String> = text(&args, "--game-modes", "")
         .split(',')
@@ -1403,6 +1425,13 @@ fn main() {
         let known = rules.difficulties.contains_key(id);
         known.then(|| id.to_string())
     });
+    // The first seats, in order, as `civvis simulate --civs` takes them. The
+    // league's own leaders sit down only when named.
+    let civs: Vec<String> = text(&args, "--civs", "")
+        .split(',')
+        .filter(|civ| !civ.is_empty())
+        .map(str::to_string)
+        .collect();
     let team_size = number(&args, "--team-size", 1).max(1) as usize;
     // `--victories score` plays every game to the turn limit.
     let victories = asked(&args, "--victories", |names| {
@@ -1446,11 +1475,14 @@ fn main() {
         options.map_topology = shape.unwrap_or(SHAPES[draw % SHAPES.len()]);
         // Three of each, and neither the maps nor the shapes come in threes.
         options.start_position = start_position.unwrap_or(StartPosition::ALL[draw % 3]);
+        options.map_poles = poles;
+        options.seat_cheat_levels = cheat_levels.clone().unwrap_or_default();
         options.world_age = world_age.unwrap_or(WorldAge::ALL[draw / 3 % 3]);
         options.base_ruleset = ruleset;
         options.start_era = era.unwrap_or(0);
         options.game_modes = modes.iter().cloned().collect();
         options.leader_pool = leaders.unwrap_or_default();
+        options.civs.clone_from(&civs);
         if let Some(victories) = victories {
             options.victory_conditions = victories;
         }
@@ -1465,6 +1497,15 @@ fn main() {
                 .collect();
         }
         let mut g = Game::new_with(options);
+        // A name nobody answers to would leave its seat to the draw unsaid.
+        if let Some((seat, civ)) = civs
+            .iter()
+            .enumerate()
+            .find(|(seat, civ)| !sits_as(&g, *seat, civ))
+        {
+            eprintln!("--civs: seat {seat} is not {civ:?} in this game");
+            std::process::exit(2);
+        }
         let mut ais = AdvancedAi::fleet(&g);
         if genome != "stock" {
             for ai in ais.iter_mut() {

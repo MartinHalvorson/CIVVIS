@@ -46,6 +46,13 @@ fn an_occupied_exit_and_a_reachable_second_exit_wait_for_the_raider_to_clear() {
     let raider = g.spawn_test_unit("warrior", g.barb_pid.unwrap(), EXIT);
     assert!(g.threat_reach(raider).contains(&OTHER_EXIT));
     let trader = g.spawn_test_unit("trader", 0, HOME);
+    Arc::make_mut(&mut g.host_unit_facts).insert(
+        trader,
+        crate::game::HostUnitFacts {
+            civ6_id: Some(65536),
+            ..Default::default()
+        },
+    );
     assert!(!ai.advanced_trader_step(&mut g, 0, trader, GrandStrategy::Expansion));
     // The bridge revisits idle Traders without movement after the normal
     // unit loop. That second chance must respect the same hold.

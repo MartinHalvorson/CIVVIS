@@ -4561,13 +4561,14 @@ pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] =
 /// The numbers of Better Balanced Game, embedded from
 /// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
 /// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = overlay_files!(
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 25] = overlay_files!(
     "better-balanced-game",
     "abilities",
     "beliefs",
     "buildings",
     "civics",
     "civs",
+    "dedications",
     "disasters",
     "districts",
     "features",

@@ -141,7 +141,7 @@ fn only_lady_six_sky_pays_for_settling_far_from_home() {
     ] {
         let (g, _) = board(leader);
         assert!(g.has_ability(0, "mayab"));
-        assert_eq!(g.pays_for_its_distance(0, (12, 4)), loses, "{leader}");
+        assert_eq!(g.may_lose_food(0, (12, 4)), loses, "{leader}");
     }
 }
 

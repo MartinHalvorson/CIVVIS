@@ -8,10 +8,11 @@
 //!   with a World Wonder.
 //! - **Arabia**, `TRAIT_CIVILIZATION_LAST_PROPHET`: the last Great Prophet
 //!   comes to Arabia when the one before it is claimed, if it has none, and
-//!   each foreign city of its religion pays 1 Science.
+//!   each foreign city of its religion pays 1 Science. In the league Astrology
+//!   also earns a Great Prophet point each turn.
 //! - **Saladin** the Vizier, `TRAIT_LEADER_RIGHTEOUSNESS_OF_FAITH`: anybody
 //!   buys his religion's worship building at a tenth of its Faith, and it adds
-//!   10% Science, Faith and Culture in his cities.
+//!   Science, Faith and Culture in his cities.
 //!
 //! `docs/FIDELITY.md`, "Macedon's conquests and Arabia's Prophet".
 
@@ -19,8 +20,6 @@ use super::*;
 
 /// What `TRAIT_RELIGIOUS_BUILDING_DISCOUNT`, 90, leaves of the price.
 const WORSHIP_PRICE_LEFT: f64 = 0.1;
-/// `TRAIT_RELIGIOUS_BUILDING_MULTIPLIER_*`.
-pub(super) const WORSHIP_YIELD_PCT: f64 = 10.0;
 
 impl Game {
     /// The board of a live game: the host hands out what is due by itself.
@@ -141,6 +140,28 @@ impl Game {
         } else {
             1.0
         }
+    }
+
+    /// The Vizier's three `TRAIT_RELIGIOUS_BUILDING_MULTIPLIER_*` rows.
+    /// BBG adds five points independently for Reformed Church and for a
+    /// religion with Founder, Enhancer and Worship beliefs. A mirrored
+    /// pantheon can also appear in the list, so count the classes themselves.
+    pub(super) fn worship_yield_pct(&self, pid: usize) -> f64 {
+        if !self.base_ruleset.uses_bbg() {
+            return 10.0;
+        }
+        let player = &self.players[pid];
+        let beliefs = &self.rules.beliefs;
+        let complete = [&beliefs.founder, &beliefs.enhancer, &beliefs.worship]
+            .into_iter()
+            .all(|class| {
+                player
+                    .religion_beliefs
+                    .iter()
+                    .any(|name| class.contains_key(name))
+            });
+        let reformed = player.civics.contains(&crate::name!("reformed_church"));
+        5.0 * f64::from(1 + u8::from(reformed) + u8::from(complete))
     }
 
     /// Whether `city` has the worship building of its owner's own religion.
