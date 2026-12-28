@@ -106,7 +106,11 @@ local function snapshot()
         end
         return count
     end)
-    note("rhai_fair", function() return GameInfo.GlobalParameters[config.marker].Value end)
+    note("rhai_fair", function()
+        local mark = GameInfo.GlobalParameters[config.marker]
+        if mark == nil then return 0 end
+        return mark.Value
+    end)
     note("territorial", function() return Game.IsVictoryEnabled("VICTORY_TRADITIONAL_DOMINATION") end)
     note("phase", function() return GameConfiguration.GetValue("TURN_PHASE_TYPE") end)
     note("simultaneous", function() return DB.MakeHash("TURNPHASE_SIMULTANEOUS") end)

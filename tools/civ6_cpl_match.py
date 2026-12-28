@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Private Firaxis 4v4 fixture with the CPL mods and bonus-free RHAI.
+"""Private Firaxis 4v4 fixture with the CPL mods and a shared AI baseline.
 
 The AI database is shared. Measure the extra CIVVIS controller on one
-team over the same RHAI base as the other team. A control game uses the
+team over the same base as the other team. Both use bonus-free RHAI by
+default. Use --stock for the game's AI on the same league mods. A control uses the
 same seeds and no extra controller. These games stay outside the ladder.
 """
 
@@ -59,7 +60,18 @@ def choose(start, selected=None, path=None, seed=None, history=None):
     return draft["map"], draft
 
 
-def setup(start: str, selected: str, preset: dict, draft=None) -> dict:
+# Without RHAI there is no copy of its fair overlay to supply the
+# empty set that blocks emergency missions. The database check still
+# verifies the two opposite requirements and all mission triggers.
+EMPTY_SET = f"""
+INSERT INTO RequirementSets (RequirementSetId, RequirementSetType)
+VALUES ('{rival_fair.NEVER}', 'REQUIREMENTSET_TEST_ALL');
+INSERT INTO RequirementSetRequirements (RequirementSetId, RequirementId)
+VALUES ('{rival_fair.NEVER}', 'REQUIRES_PLAYER_IS_HUMAN'), ('{rival_fair.NEVER}', 'REQUIRES_PLAYER_IS_AI');
+"""
+
+
+def setup(start: str, selected: str, preset: dict, draft=None, *, stock=False) -> dict:
     game, terrain = preset["Game"], preset["Map"]
     # Apply the event settings after the MPH preset. A private fixture cannot
     # claim to be an official game. There is no interactive draft or cast.
@@ -93,11 +105,12 @@ def setup(start: str, selected: str, preset: dict, draft=None) -> dict:
     return dict(seeds, PracticeMap=selected, Difficulty="DIFFICULTY_PRINCE", RuleSet="RULESET_EXPANSION_2",
                 GameSpeed="GAMESPEED_ONLINE", StartEra="ERA_ANCIENT", MapSize=terrain["MAP_SIZE"],
                 MapScript=MAPS[selected], Teams=TEAMS, MajorPlayers=8, Leader=None,
-                RivalMods=[RHAI], GameValues=values, MapValues=maps)
+                RivalMods=[] if stock else [RHAI], GameValues=values, MapValues=maps)
 
 
 def observer(control: Path, settings: dict) -> None:
-    rules = UNASSISTED + (cpl_records.IMMEDIATE_GOLD if settings.get("ImmediateGold") else "")
+    rules = (EMPTY_SET if settings["RivalMods"] == [] else "") + UNASSISTED
+    rules += (cpl_records.IMMEDIATE_GOLD if settings.get("ImmediateGold") else "")
     install._bench_database(control, "InGameActions", "CivvisCplUnassisted", rival_fair.LOAD_ORDER + 1, rules)
     watch = dict(stock=list(STOCK), game=sorted(settings["GameValues"]), map=sorted(settings["MapValues"]),
                  mods=[r.mod_id for r in cpl.RELEASES] + [rival_mods.REGISTRY[RHAI].mod_id, rivals.TRIAL_ID],
@@ -141,10 +154,14 @@ def observed(text: str) -> tuple[dict, list, list]:
 
 
 def validate_settings(request: dict, actual: dict, control: bool) -> list[str]:
-    expected = {"complete": "yes", "opening_turn": 1, "rhai_fair": 1, "unassisted": 1, "stock_modifiers": 0, "territorial": False,
+    if request.get("RivalMods") not in ([], [RHAI]):
+        return ["unknown AI baseline"]
+    rhai = request["RivalMods"] == [RHAI]
+    expected = {"complete": "yes", "opening_turn": 1, "rhai_fair": int(rhai),
+                "unassisted": 1, "stock_modifiers": 0, "territorial": False,
                 "seed": request["MapSeed"], "sync_seed": request["GameSeed"],
                 "bbm": True, "placement": True,
-                "active." + rival_mods.REGISTRY[RHAI].mod_id: True, "active." + rivals.TRIAL_ID: not control}
+                "active." + rival_mods.REGISTRY[RHAI].mod_id: rhai, "active." + rivals.TRIAL_ID: not control}
     expected.update({"active." + mod.mod_id: True for mod in cpl.RELEASES})
     for section in ("Game", "Map"):
         expected.update({section.lower() + "." + k: v for k, v in request[section + "Values"].items()})
@@ -199,8 +216,12 @@ def check_seats(request: dict, actual: dict, events: list[dict], control: bool, 
                 speed=request["GameSpeed"], start_era=request["StartEra"])
     errors = [f"seat.{key} = {seat.get(key)!r}, expected {value!r}" for key, value in want.items()
               if seat.get(key) != value]
-    rivals_here = [rival_mods.REGISTRY[RHAI].mod_id] + ([] if control else [rivals.TRIAL_ID])
-    if sorted(seat.get("rival_mods") or []) != sorted(rivals_here):
+    rivals_here = [rival_mods.REGISTRY[RHAI].mod_id] if request.get("RivalMods") == [RHAI] else []
+    if not control:
+        rivals_here.append(rivals.TRIAL_ID)
+    # A missing readback cannot establish a clean stock control.
+    actual_mods = seat.get("rival_mods")
+    if not isinstance(actual_mods, list) or sorted(actual_mods) != sorted(rivals_here):
         errors.append("unexpected rival mods")
     if play.get("started") is not True or play.get("observe") != -1:
         errors.append("no hands-off autoplay")
@@ -318,7 +339,7 @@ def audit(directory: Path, request: dict, control: bool, build: str, ending: str
     return result
 
 
-def database(path: Path, *, immediate_gold: bool = False) -> dict:
+def database(path: Path, *, immediate_gold: bool = False, stock: bool = False) -> dict:
     """Read the host's resolved gameplay rules, after every mod's SQL has run."""
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         def column(query: str) -> set:
@@ -326,11 +347,12 @@ def database(path: Path, *, immediate_gold: bool = False) -> dict:
 
         markers = dict(db.execute(
             "SELECT Name,Value FROM GlobalParameters WHERE Name IN (?,?)", (rival_fair.MARK, "CIVVIS_CPL_UNASSISTED")))
-        if len(markers) != 2 or any(str(v) != "1" for v in markers.values()):
+        wanted = {"CIVVIS_CPL_UNASSISTED"} if stock else {"CIVVIS_CPL_UNASSISTED", rival_fair.MARK}
+        if set(markers) != wanted or any(str(v) != "1" for v in markers.values()):
             raise ValueError("unassisted gameplay markers missing")
         if column("SELECT ModifierId FROM TraitModifiers WHERE TraitType='TRAIT_LEADER_MAJOR_CIV'") & set(STOCK):
             raise ValueError("stock difficulty effects enabled")
-        # A fair RHAI effect requires a human and a non-human simultaneously.
+        # Mission exclusions and fair RHAI use a set no player can satisfy.
         conditions = set(db.execute("""
             SELECT RequirementType, Inverse FROM Requirements
             JOIN RequirementSetRequirements USING(RequirementId)
@@ -338,11 +360,13 @@ def database(path: Path, *, immediate_gold: bool = False) -> dict:
             WHERE RequirementSetId=? AND RequirementSetType='REQUIREMENTSET_TEST_ALL'
         """, (rival_fair.NEVER,)))
         if conditions != {("REQUIREMENT_PLAYER_IS_HUMAN", 0), ("REQUIREMENT_PLAYER_IS_HUMAN", 1)}:
-            raise ValueError("RHAI exclusion is ineffective")
+            raise ValueError("the empty player set is ineffective")
         listed = set(rival_fair.bonuses(rival_mods.REGISTRY[RHAI].base))
         rules = dict(db.execute("SELECT ModifierId,SubjectRequirementSetId FROM Modifiers"))
         active = listed.intersection(rules)
-        if not active or any(rules[m] != rival_fair.NEVER for m in active):
+        if stock and active:
+            raise ValueError("RHAI effects present in the stock game")
+        if not stock and (not active or any(rules[m] != rival_fair.NEVER for m in active)):
             raise ValueError("RHAI difficulty effects enabled or missing")
         starts = column("SELECT COALESCE(MinDifficulty, '') FROM MajorStartingUnits "
                         "WHERE AiOnly=1 AND Era='ERA_ANCIENT'")
@@ -364,7 +388,8 @@ def database(path: Path, *, immediate_gold: bool = False) -> dict:
                     gold_policy=cpl_records.gold_policy(db, immediate_gold),
                     congress=cpl_conduct.check_missions(db, rival_fair.NEVER),
                     stock_disabled=True, eligible_wonders=len(wonders - excluded), roster=cpl_draft.verify_roster(db),
-                    rhai_disabled=len(active), rhai_absent=sorted(listed - active),
+                    base_ai="stock" if stock else RHAI, rhai_disabled=len(active),
+                    rhai_absent=[] if stock else sorted(listed - active),
                     expanded_luxuries=sorted(extras), capital_thresholds=cutoff)
 
 
@@ -388,7 +413,8 @@ def headless_expansion(mods: Path) -> dict:
 
 
 class Match(lab.Game):
-    def __init__(self, number: int, start: str, selected: str, until: int, control: bool, draft=None, *, immediate_gold=False):
+    def __init__(self, number: int, start: str, selected: str, until: int, control: bool, draft=None, *,
+                 immediate_gold=False, stock=False):
         self.draft = draft
         self.control = control
         self.source = cpl.cache()
@@ -398,7 +424,7 @@ class Match(lab.Game):
         preset = cpl.preset(self.source / "MultiplayerHelper", "premier")
         self.side = "control" if control else "civvis"
         self.out = lab.LAB / "out" / "cpl" / start / selected / self.side
-        super().__init__(number, self.out, None, until, start=start, setup=setup(start, selected, preset, draft))
+        super().__init__(number, self.out, None, until, start=start, setup=setup(start, selected, preset, draft, stock=stock))
         self.setup["ImmediateGold"] = immediate_gold
         self.label = f"CPL {selected} {self.side}"
         self.build = rivals.build_id(rivals.own_ai()) if not control else ""
@@ -425,9 +451,10 @@ class Match(lab.Game):
         self.receipt.update(draft=self.draft, practice_vote_policy="all_no")
         self.receipt["host"] = lab.installed_version(lab.env.install_dir() / "Civ6.app")
         self.receipt["skipped_expansion_art_actions"] = headless_expansion(mods)
-        rival = rival_mods.REGISTRY[RHAI]
-        self.receipt["rhai"] = dict(id=rival.mod_id, digest=rival.digest, release=rival.release)
-        rival_mods.sync(mods, [RHAI], trial=not self.control)
+        if self.setup["RivalMods"]:
+            rival = rival_mods.REGISTRY[RHAI]
+            self.receipt["rhai"] = dict(id=rival.mod_id, digest=rival.digest, release=rival.release)
+        rival_mods.sync(mods, self.setup["RivalMods"], trial=not self.control)
         control = mods / "CivvisControl"
         observer(control, self.setup)
 
@@ -480,7 +507,8 @@ class Match(lab.Game):
     def collect(self):
         super().collect()
         try:
-            self.receipt["database"] = database(self.gameplay, immediate_gold=self.setup["ImmediateGold"])
+            self.receipt["database"] = database(
+                self.gameplay, immediate_gold=self.setup["ImmediateGold"], stock=self.setup["RivalMods"] == [])
         except (sqlite3.Error, ValueError, OSError) as exc:
             self.receipt["database_error"] = str(exc)
         (self.out / "inputs.json").write_text(json.dumps(self.receipt, sort_keys=True, indent=2))
@@ -550,8 +578,10 @@ def main():
     source.add_argument("--draft-seed", help="independent practice draft seed, defaults to the start name")
     ap.add_argument("--history", type=Path, help="completed private rounds for the diversity bans")
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--control", action="store_true", help="play only the RHAI baseline")
+    mode.add_argument("--control", action="store_true", help="play only the shared baseline")
     mode.add_argument("--pair", action="store_true", help="play both games and compare their actual starts")
+    ap.add_argument("--stock", action="store_true",
+                    help="use the stock AI with league mods and no difficulty bonuses instead of RHAI in both games")
     ap.add_argument("--immediate-gold", action="store_true",
                     help="optional simulator-style AI policy allowing lump sums only for both sides")
     ap.add_argument("--until", type=int, default=250)
@@ -568,7 +598,7 @@ def main():
         ap.error(halt)
     if args.home in lab.open_games().values():
         ap.error("lab home is busy")
-    if why := rival_mods.problem(RHAI):
+    if not args.stock and (why := rival_mods.problem(RHAI)):
         ap.error(why)
     try:
         selected, draft = choose(args.start, args.selected, args.draft, args.draft_seed, args.history)
@@ -576,7 +606,7 @@ def main():
         ap.error(str(exc))
     def arm(control):
         return Match(args.home, args.start, selected, args.until, control, draft,
-                     immediate_gold=args.immediate_gold)
+                     immediate_gold=args.immediate_gold, stock=args.stock)
 
     game = arm(args.control)
     control = arm(True) if args.pair else None
