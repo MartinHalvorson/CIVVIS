@@ -16703,8 +16703,12 @@ impl Game {
         }
         let speed = self.game_speed;
         let dark_base = self.rules.parameters.dark_age_score_base_threshold;
+        let mut losing_slots = Vec::new();
         for pid in majors.iter().copied() {
             let cities = self.player_city_ids(pid).len().max(1) as i64;
+            if self.has_dedication_slots(pid) {
+                losing_slots.push(pid);
+            }
             let player = &mut self.players[pid];
             let (normal, golden) = Self::age_thresholds(
                 dark_base,
@@ -16784,6 +16788,10 @@ impl Game {
                 self.players[pid]
                     .policies
                     .retain(|slotted| *slotted != policy);
+            }
+            // Expire Dark Age cards first to avoid dropping a legal card.
+            if losing_slots.contains(&pid) {
+                self.expire_dedication_slots(pid);
             }
         }
     }
