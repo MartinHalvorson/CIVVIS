@@ -39,10 +39,22 @@ class Literals(unittest.TestCase):
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_markers_next_to_digits_and_across_piece_boundaries(self):
         blocks = b"".join(bytes((b, 0)) for b in range(1, 128)) + bytes(range(256))
-        for marker in b"~!#|":
+        for marker in planner._PREFIXES:
             data = (blocks.ljust(8191, b"\xff") + bytes([marker]) + b"0\x00" +
                     bytes([marker]) * 8190 + b"9" + blocks + b"~#|!%" + bytes(20))
             self.round_trip(data)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_rules_text_shares_codes_with_binary_data(self):
+        field = b'"construction_cost":null'
+        data = (field + b"\0" * 8 + b"granary") * 720 + planner._PREFIXES * 16
+        script = self.round_trip(data)
+        self.assertLess(script.count("construction_cost"), 8)
+        self.assertLess(len(script), len(data) // 2)
+        # More distinct fields than codes. Keep uncoded fields intact.
+        keys = b"".join(f'"building_{i}":true,'.encode() for i in range(420))
+        overflow = (keys + planner._PREFIXES + bytes(range(256))) * 4
+        self.assertEqual(self.round_trip(overflow), self.round_trip(overflow))
 
     def test_batches_fit_on_a_page_even_with_many_escaped_bytes(self):
         piece = bytes(8) + bytes([254]) * (8192 - 8)
