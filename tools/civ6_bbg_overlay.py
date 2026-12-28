@@ -448,6 +448,14 @@ NOTES = {
             "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
         ),
     ],
+    "civs/Maori": (
+        "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, "
+        "+1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food "
+        "at Celestial Navigation. The Maori cannot harvest resources or have Great Writers.\n"
+        "Kupe's Voyage: Premier practice starts on land. Settlers can embark at Sailing. "
+        "Shipbuilding adds +2 Movement to embarked units. The Palace gives +3 Housing. "
+        "Ordinary BBG keeps the Ocean opening, starting technologies and voyage gifts."
+    ),
     "civs/Mapuche": [
         (
             "+10 Combat Strength against Free Cities and civilizations",
@@ -1191,6 +1199,57 @@ def monks_purchase_matches(tables: dict) -> bool:
     }
 
 
+def mana_matches(tables: dict) -> bool:
+    """The league land opening, plus the plot rules shared by both BBG profiles."""
+    attached = tables["TraitModifiers"]
+    voyage = {m for t, m in attached if t == "TRAIT_LEADER_KUPES_VOYAGE"}
+    if voyage != {"CAPITAL_HOUSING"}:
+        return False
+    mana = {m for t, m in attached if t == "TRAIT_CIVILIZATION_MAORI_MANA"}
+    if mana != {
+        "BBG_MAORI_EARLY_SETTLER_NAVIGATION", "TRAIT_MAORI_EMBARKED_ABILITY",
+        "TRAIT_MAORI_FISHING_BOAT_FOOD", "TRAIT_MAORI_PREVENT_HARVEST",
+        *("TRAIT_MAORI_PRODUCTION_" + kind + civic
+          for kind in ("RAINFOREST", "WOODS") for civic in ("", "_MERCANTILISM", "_CONSERVATION")),
+    }:
+        return False
+    if {m for ability, m in tables["UnitAbilityModifiers"] if ability == "ABILITY_MANA"} != {
+        "MANA_EMBARKED_EXTRA_MOVEMENT"
+    }:
+        return False
+
+    def tech(name):
+        return "REQUIREMENT_PLAYER_HAS_TECHNOLOGY", "0", (("TechnologyType", "TECH_" + name),), None
+
+    def grants(name, effect, args, owner=None, subjects=(), permanent="0"):
+        return ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_" + effect, "once": ("0", permanent), "arguments": args,
+            "for whom": (None, (owner,)) if owner else None,
+            "to what": ("REQUIREMENTSET_TEST_ALL", subjects) if subjects else None,
+        }
+
+    for source, feature in (("WOODS", "FOREST"), ("RAINFOREST", "JUNGLE")):
+        if not grants("TRAIT_MAORI_PRODUCTION_" + source, "PLAYER_ADJUST_PLOT_YIELD",
+                      [("Amount", "1"), ("YieldType", "YIELD_PRODUCTION")], subjects=(
+                          ("REQUIREMENT_PLAYER_HAS_CIVIC", "0", (("CivicType", "CIVIC_EARLY_EMPIRE"),), None),
+                          ("REQUIREMENT_PLOT_FEATURE_TYPE_MATCHES", "0", (("FeatureType", "FEATURE_" + feature),), None),
+                          ("REQUIREMENT_PLOT_HAS_ANY_IMPROVEMENT", "1", (), None))):
+            return False
+    return all((
+        grants("CAPITAL_HOUSING", "PLAYER_CAPITAL_CITY_ADJUST_BUILDING_HOUSING", [("Amount", "3")]),
+        grants("BBG_MAORI_EARLY_SETTLER_NAVIGATION", "PLAYER_ADJUST_EMBARK_UNIT_PASS",
+               [("UnitType", "UNIT_SETTLER")], owner=tech("SAILING")),
+        grants("TRAIT_MAORI_EMBARKED_ABILITY", "PLAYER_UNITS_GRANT_ABILITY",
+               [("AbilityType", "ABILITY_MANA")], owner=tech("SHIPBUILDING"), permanent="1"),
+        grants("MANA_EMBARKED_EXTRA_MOVEMENT", "PLAYER_UNIT_ADJUST_MOVEMENT",
+               [("Amount", "2")], owner=("REQUIREMENT_UNIT_EMBARKED", "0", (), None)),
+        grants("TRAIT_MAORI_FISHING_BOAT_FOOD", "PLAYER_ADJUST_PLOT_YIELD",
+               [("Amount", "1"), ("YieldType", "YIELD_FOOD")], subjects=(
+                   tech("CELESTIAL_NAVIGATION"), ("REQUIREMENT_PLOT_IMPROVEMENT_TYPE_MATCHES", "0",
+                   (("ImprovementType", "IMPROVEMENT_FISHING_BOATS"),), None))),
+    ))
+
+
 def envoy_faith_matches(tables: dict) -> bool:
     """Tamar receives the same per-Envoy grant as Merchant Confederation in Faith."""
     grant = "BBG_GEORGIA_FAITH_PER_ENVOY"
@@ -1541,6 +1600,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Japan has different Gold adjacency")
     if not lautaro_matches(modded.tables):
         problems.append("Lautaro has different Loyalty or Appeal modifiers")
+    if not mana_matches(modded.tables):
+        problems.append("Kupe has different opening, navigation or plot bonuses")
     if not envoy_faith_matches(modded.tables):
         problems.append("Tamar has different envoy income")
     if not leader_beliefs_match(modded.tables):
