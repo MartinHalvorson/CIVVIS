@@ -1119,7 +1119,7 @@ class Drawn(unittest.TestCase):
                 weeks = [sum(part["daily"][max(0, at - 6):at + 1]) for at in range(len(part["daily"]) - 1)] + [part["week"]]
                 at = max(at for at, games in enumerate(weeks) if games == max(weeks))
                 to = first + datetime.timedelta(days=at)
-                tiles.append(["Busiest 7 days", number(max(weeks)), "these" if at == len(weeks) - 1 else f"to {to:%b} {to.day}, {to.year}"])
+                tiles.append(["Busiest 7 days", number(max(weeks)), "these 7 days" if at == len(weeks) - 1 else f"to {to:%b} {to.day}, {to.year}"])
                 self.assertEqual((card["lines"], card["bars"]), (1, 0))
             else:
                 # A handful of games is a bar a day: summed over seven days
