@@ -1070,7 +1070,15 @@ impl AdvancedAi {
             && g.rules
                 .improvements
                 .get("seaside_resort")
-                .is_some_and(|spec| g.unlocked(pid, &spec.tech, &spec.civic));
+                .is_some_and(|spec| {
+                    spec.tech
+                        .as_ref()
+                        .is_none_or(|tech| g.players[pid].techs.contains(tech))
+                        && spec
+                            .civic
+                            .as_ref()
+                            .is_none_or(|civic| g.players[pid].civics.contains(civic))
+                });
         if culture_resort_active
             && g.map
                 .get(current)
