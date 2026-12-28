@@ -123,8 +123,10 @@ makes of each mode:
   the fallen ones have made them (`src/mirror/stand_ins.rs`). When visible
   zombies threaten its cities, `CivvisK.defendZombies` starts the Campus or
   Holy Site conversion projects (`PROJECT_CONVERT_ZOMBIES_SCIENCE`,
-  `PROJECT_CONVERT_ZOMBIES_RELIGIOUS`) and has Builders and Military Engineers
-  on threatened approaches build Traps and Barricades.
+  `PROJECT_CONVERT_ZOMBIES_RELIGIOUS`) in a walled city that needs at most five
+  turns for one (at Standard speed), and has Builders and Military Engineers
+  on threatened approaches build Traps and Barricades. The planner's order for
+  that city waits until the project is done.
 * **Tech and Civic Shuffle.** It plans on the real prerequisites and live
   eligibility of every technology (`research_tree`) and civic (`civic_tree`)
   the game has revealed, without inferring hidden shuffled nodes.
@@ -151,7 +153,7 @@ makes of each mode:
   districts and smashing enemy specialty districts in war), Himiko (both granting
   Envoys and levying Suzerain city-states in war), Maui and Sinbad go where their
   gift is worth most; Arthur turns weak adjacent soldiers into Questing Knights
-  in war; Hippolyta restores an adjacent spent ally's moves and attack; Beowulf,
+  within six tiles of a foe; Hippolyta restores an adjacent spent ally's moves and attack; Beowulf,
   Oya and Sinbad use their strike; a Hero whose life is over is called back for
   Faith. On the planner's board a Hero is a soldier of its class and strength.
 * **Apocalypse** and **Dramatic Ages.** Soothsayers (`CivvisK.leadSoothsayer`)

@@ -7166,6 +7166,18 @@ end
 -- `PROJECT_CONVERT_ZOMBIES_SCIENCE` (30t) or `PROJECT_CONVERT_ZOMBIES_RELIGIOUS`
 -- (15t) if available, and let Builders/Military Engineers standing on bare
 -- threatened approaches build Traps or Barricades.
+--
+-- The planner has no word for the project. Its next order would replace it, and the
+-- next opening of the turn would put it back. So its order waits (`heldProject`), and
+-- the project is only for a city that is soon done with it. A city without walls is
+-- left to the planner: there an enemy this near comes before everything.
+function CivvisK.zombieProject(hash)
+	if hash == nil or hash == 0 then return nil; end
+	local row = try(function() return GameInfo.Projects[hash]; end);
+	local kind = row ~= nil and tostring(row.ProjectType) or "";
+	return string.find(kind, "^PROJECT_CONVERT_ZOMBIES_") and kind or nil;
+end
+
 function CivvisK.defendZombies(player, pid, turn)
 	if cfg.Play == false or not (GameInfo.Units and GameInfo.Units["UNIT_MODE_ZOMBIE"]) then return 0; end
 	local seen = PlayersVisibility and PlayersVisibility[pid];
@@ -7194,8 +7206,10 @@ function CivvisK.defendZombies(player, pid, turn)
 	if #zombies == 0 then return 0; end
 	local acted = 0;
 	local threatenedCities = {};
-	local sciProj = GameInfo.Projects and GameInfo.Projects["PROJECT_CONVERT_ZOMBIES_SCIENCE"];
-	local relProj = GameInfo.Projects and GameInfo.Projects["PROJECT_CONVERT_ZOMBIES_RELIGIOUS"];
+	local speed = try(function()
+		return GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier;
+	end, 100) or 100;
+	local longest = math.max(2, 5 * speed / 100);
 	eachCity(player, function(city)
 		local cx, cy = city:GetX(), city:GetY();
 		local near = 0;
@@ -7207,10 +7221,12 @@ function CivvisK.defendZombies(player, pid, turn)
 		threatenedCities[#threatenedCities + 1] = { x = cx, y = cy, near = near };
 		local damaged = (try(function() return city:GetDamage(); end, 0) or 0) > 0;
 		if near < 2 and not damaged then return; end
+		local _, _, _, _, walls = cityDefence(cx, cy);
+		if (walls or 0) <= 0 then return; end
 		local queue = try(function() return city:GetBuildQueue(); end);
 		if queue == nil then return; end
 		local now = try(function() return queue:GetCurrentProductionTypeHash(); end, 0) or 0;
-		if (sciProj ~= nil and now == sciProj.Hash) or (relProj ~= nil and now == relProj.Hash) then return; end
+		if CivvisK.zombieProject(now) ~= nil then return; end
 		local left = now ~= 0 and (tonumber(try(function() return queue:GetTurnsLeft(); end)) or -1) or -1;
 		if left == 1 then return; end
 		for _, projName in ipairs({ "PROJECT_CONVERT_ZOMBIES_SCIENCE", "PROJECT_CONVERT_ZOMBIES_RELIGIOUS" }) do
@@ -7218,10 +7234,13 @@ function CivvisK.defendZombies(player, pid, turn)
 			if row ~= nil
 					and try(function() return queue:CanProduce(row.Hash, true); end, false) == true
 					and try(function() return queue:CanProduce(row.Hash, false, true); end, false) == true then
-				local params = buildParams(GameInfo.Types[projName], city);
+				local turns = tonumber(try(function() return queue:GetTurnsLeft(projName); end)) or -1;
+				local params = turns >= 0 and turns <= longest
+					and buildParams(GameInfo.Types[projName], city) or nil;
 				if params ~= nil and CivvisK.attempt(function()
 						CityManager.RequestOperation(city, CityOperationTypes.BUILD, params);
 					end) then
+					CivvisK.heroes.next[city:GetID()] = now ~= 0 and now or nil;
 					emit("zombie_project", { turn = turn, city = city:GetID(), project = projName, zombies = near });
 					acted = acted + 1;
 					break;
@@ -11378,8 +11397,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local q = city:GetBuildQueue();
 			return q and q:GetCurrentProductionTypeHash() or 0;
 		end, 0);
-		-- A city that devotes its Monument: the board has no word for that.
-		local devoted = CivvisK.heroProject(queue) ~= nil;
+		-- A city that devotes its Monument or converts zombies: the board has no word for that.
+		local devoted = CivvisK.heldProject(queue) ~= nil;
 		if devoted then queue = try(function() return CivvisK.heroNext(city); end, 0) or 0; end
 		local foodFocus = try(function() return CivvisCitizenGrowth.read(city); end, nil);
 		local productionFocus = CivvisProductionFocus.read(city, turn);
@@ -24738,7 +24757,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				or (nearestEnemy ~= nil and nearestEnemy <= wallRadius));
 		-- The Hero first: this order waits, as the board will say (`heroNext`). Not
 		-- while an enemy stands before a city without walls.
-		if not immediateThreat and CivvisK.heroProject(current) ~= nil then
+		if not immediateThreat and CivvisK.heldProject(current) ~= nil then
 			CivvisK.heroes.next[cityId] = row2.Hash;
 			civvisBuild[cityId], civvisBuild[tostring(cityId) .. ":next"],
 				civvisBuild[tostring(cityId) .. ":next-plot"] = resolved, nil, nil;
@@ -29505,6 +29524,11 @@ function CivvisK.heroProject(hash)
 	return nil;
 end
 
+-- A project the agent has put first in a city. The planner's order waits behind it.
+function CivvisK.heldProject(hash)
+	return CivvisK.heroProject(hash) or CivvisK.zombieProject(hash);
+end
+
 -- What a city at its devotion builds after it: what it was at before, or what the
 -- engine has asked for since. 0 when it has nothing, or has it already.
 function CivvisK.heroNext(city)
@@ -29814,8 +29838,8 @@ function CivvisK.heroStrikes(player, unit, name, turn, foes, view)
 		end);
 		if struck == 0 or struck + healed < 2 then return false; end
 	elseif name == "ARTHUR" then
-		local active = (view ~= nil and view.war) or CivvisK.heroNearest(foes or {}, unit:GetX(), unit:GetY()) <= 6;
-		if not active then return false; end
+		-- A Questing Knight is gone after twelve turns, and the soldier with it.
+		if CivvisK.heroNearest(foes or {}, unit:GetX(), unit:GetY()) > 6 then return false; end
 	elseif name == "HERCULES" then
 		if (unit:GetActionCharges() or 0) < 1 then return false; end
 		return CivvisK.heroActs(unit, name, turn, foes, player, work.alt);
@@ -30043,8 +30067,15 @@ function CivvisK.recallHero(player, pid, turn, view)
 	return best.name;
 end
 
+-- Whether this game has Heroes. The table is there without the mode, with no row in it.
+function CivvisK.heroesOn()
+	if GameInfo.HeroClasses == nil then return false; end
+	for _ in GameInfo.HeroClasses() do return true; end
+	return false;
+end
+
 function CivvisK.openHeroes(player, pid, turn)
-	if cfg.Play == false or GameInfo.HeroClasses == nil then return; end
+	if cfg.Play == false or not CivvisK.heroesOn() then return; end
 	CivvisK.heroes.led, CivvisK.heroes.fighters, CivvisK.heroes.commanders = {}, {}, {};
 	local view = CivvisK.heroView(player, pid);
 	eachUnit(player, function(unit)
