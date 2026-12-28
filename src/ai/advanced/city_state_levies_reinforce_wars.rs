@@ -300,7 +300,7 @@ mod tests {
                 g.found_city_for(minor, pos, None);
                 pos
             });
-        g.players[0].envoys.insert(minor, 6);
+        g.players[0].envoys.push((minor, 6));
         g.players[0].gold = 900.0;
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
@@ -340,7 +340,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: g.turn,
-            rush: false,
         };
 
         let off = AdvancedAi::targeting(VictoryTarget::Science);
@@ -401,7 +400,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: g.turn,
-            rush: false,
         };
         let mut on = AdvancedAi::targeting(VictoryTarget::Diplomacy);
         on.enable_city_state_levies_reinforce_wars();
