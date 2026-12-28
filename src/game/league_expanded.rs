@@ -6,9 +6,7 @@ use civvis_rules::premier::expanded;
 
 impl GameOptions {
     pub(super) fn expanded_roster(&self) -> bool {
-        self.base_ruleset == BaseRuleset::CplPractice
-            && self.leader_pool == LeaderPool::Civ6
-            && !self.map_script.is_true_start()
+        expanded::available_in(self.base_ruleset, self.leader_pool, self.map_script)
     }
 
     pub(super) fn selected_leader(
