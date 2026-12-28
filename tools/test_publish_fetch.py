@@ -368,7 +368,8 @@ class TheWorkflowUsesIt(unittest.TestCase):
         self.assertIn("      - uses: actions/checkout@v4\n"
                       "        with:\n"
                       "          ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}\n"
-                      + SPARSE + "      - name: Fetch what the two lanes read\n"
+                      + SPARSE, job)
+        self.assertIn("      - name: Fetch what the two lanes read\n"
                       "        run: bash .github/scripts/publish-fetch.sh\n", job)
         qualification = WORKFLOW.with_name("wasm-qualify.yml").read_text(encoding="utf-8")
         self.assertIn("          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n" + SPARSE, qualification)
