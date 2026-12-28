@@ -80,6 +80,30 @@ pub(super) struct PendingOrders {
     pub(super) before: StateSnapshot,
 }
 
+/// A replan can reopen a strike the host dropped from the queue.
+/// Keep that first order out of combat matching and refusal memory,
+/// but include it once in the turn's issued and unverifiable counts.
+/// In a Single Player save a Submarine's discarded shot and its retry
+/// were both sent on turn 183. Only the retry could have fired.
+#[derive(Default)]
+pub(super) struct DiscardedStrikes(BTreeMap<u32, Vec<IssuedOrder>>);
+
+impl DiscardedStrikes {
+    pub(super) fn record(&mut self, previous: &mut PendingOrders, index: usize) {
+        let order = previous.orders.remove(index);
+        self.0.entry(previous.turn).or_default().push(order);
+    }
+
+    pub(super) fn append_untried(&mut self, turn: u32, checks: &mut Vec<OrderCheck>) {
+        if let Some(orders) = self.0.remove(&turn) {
+            checks.extend(orders.into_iter().map(|order| OrderCheck {
+                order,
+                verdict: Verdict::Unverifiable,
+            }));
+        }
+    }
+}
+
 /// Row kinds that carry verdicts back to the mod. They are not orders: the mod
 /// emits each one as a ledger event and keeps them out of `orders_seen`.
 pub(super) const VERDICT_ROW_KINDS: &[&str] = &["order_verified", "order_failed", "turn_verified"];
@@ -326,7 +350,15 @@ pub(super) fn settle_pending_orders(
     tiles: &Snapshot,
     refusals: &mut HostOrderRefusals,
 ) -> Vec<Order> {
-    settle_pending_orders_with_moves(pending, events, after, tiles, refusals).0
+    settle_pending_orders_with_moves(
+        pending,
+        events,
+        after,
+        tiles,
+        refusals,
+        &mut DiscardedStrikes::default(),
+    )
+    .0
 }
 
 pub(super) fn settle_pending_orders_with_moves(
@@ -335,6 +367,7 @@ pub(super) fn settle_pending_orders_with_moves(
     after: &StateSnapshot,
     tiles: &Snapshot,
     refusals: &mut HostOrderRefusals,
+    discarded: &mut DiscardedStrikes,
 ) -> (Vec<Order>, host_move_refusal::Readbacks) {
     let mut rows = Vec::new();
     let mut moves = host_move_refusal::Readbacks::new();
@@ -389,6 +422,7 @@ pub(super) fn settle_pending_orders_with_moves(
         // The refusals are learned here, where an order still has its own verdict: a row
         // carries the turn in place of the order's tile.
         native_formation_receipts::observe_refusals(refusals, &checks, turn);
+        discarded.append_untried(turn, &mut checks);
         rows.extend(verdict_rows(turn, &checks));
     }
     (rows, moves)

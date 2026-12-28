@@ -241,22 +241,24 @@ fn reconcile(
     previous: &mut PendingOrders,
     now: &mirror::StateSnapshot,
     events: &str,
-) {
+) -> DiscardedStrikes {
     let path = std::env::temp_dir().join(format!(
         "civvis-queued-strike-{}-{:?}.jsonl",
         std::process::id(),
         std::thread::current().id()
     ));
     std::fs::write(&path, format!("{{\"kind\":\"state\",\"turn\":87,\"frame\":0}}\n{events}\n{{\"kind\":\"state\",\"turn\":87,\"frame\":1}}\n")).unwrap();
-    attacks.release_discarded(previous, now, &path);
+    let mut canceled = DiscardedStrikes::default();
+    attacks.release_discarded(previous, now, &path, &mut canceled);
     std::fs::remove_file(path).unwrap();
+    canceled
 }
 
 #[test]
 fn discarded_city_attack_can_be_planned_and_proven_once_after_arrival() {
     let (mut attacks, mut previous, now) = bogota();
     let strike = previous.orders[1].clone();
-    reconcile(
+    let mut canceled = reconcile(
         &mut attacks,
         &mut previous,
         &now,
@@ -288,13 +290,28 @@ fn discarded_city_attack_can_be_planned_and_proven_once_after_arrival() {
         states: &[],
         arrivals: &Default::default(),
     };
-    let checks: Vec<_> = judge_turn(&frames, &answer)
-        .into_iter()
-        .flatten()
-        .filter(|check| check.order.verb.as_deref() == Some("ATTACK"))
-        .map(|check| check.verdict)
+    let mut checks: Vec<_> = judge_turn(&frames, &answer).into_iter().flatten().collect();
+    assert_eq!(checks.len(), 2);
+    canceled.append_untried(86, &mut checks);
+    assert_eq!(checks.len(), 2);
+    canceled.append_untried(87, &mut checks);
+    canceled.append_untried(87, &mut checks);
+    assert_eq!(checks.len(), 3);
+    let strikes: Vec<_> = checks
+        .iter()
+        .filter(|c| c.order.verb.as_deref() == Some("ATTACK"))
         .collect();
-    assert_eq!(checks, [Verdict::Verified]);
+    assert_eq!(strikes.len(), 2);
+    assert_eq!(strikes[0].verdict, Verdict::Verified);
+    assert_eq!(strikes[1].verdict, Verdict::Unverifiable);
+    assert_eq!(strikes[1].order, strikes[0].order);
+    assert_eq!(
+        verdict_rows(87, &checks)
+            .iter()
+            .filter(|v| v.verb.as_deref() == Some("unit:ATTACK"))
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -414,7 +431,25 @@ fn replan_shot(
         std::thread::current().id()
     ));
     std::fs::write(&path, format!("{{\"kind\":\"state\",\"turn\":183,\"frame\":0}}\n{events}\n{{\"kind\":\"state\",\"turn\":183,\"frame\":1}}\n")).unwrap();
-    moves.resume_firing_move(&mut pending, &now, &path);
+    let original = pending.last().unwrap().orders.clone();
+    let mut canceled = DiscardedStrikes::default();
+    moves.resume_firing_move(&mut pending, &now, &path, &mut canceled);
+    let mut checks = Vec::new();
+    canceled.append_untried(183, &mut checks);
+    assert_eq!(
+        pending.last().unwrap().orders.len() + checks.len(),
+        original.len()
+    );
+    if let [shot] = checks.as_slice() {
+        assert_eq!(shot.order, original[1]);
+        assert_eq!(shot.verdict, Verdict::Unverifiable);
+        let tally = verdict_rows(183, &checks);
+        assert_eq!(tally.len(), 1);
+        assert_eq!(
+            tally[0].verb.as_deref(),
+            Some("issued=1 verified=0 failed=0 unverifiable=1")
+        );
+    }
     std::fs::remove_file(path).unwrap();
     let mut replanned = submarine();
     moves.suppress_same_turn_replays(&mut replanned, &now, &mut ours);
