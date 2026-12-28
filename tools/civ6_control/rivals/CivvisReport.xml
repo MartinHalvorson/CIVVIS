@@ -4,6 +4,8 @@
               TextOffset="0,2" String="CIVVIS AI fix" Hidden="1"/>
   <Label ID="FinalElo" Anchor="R,T" Offset="12,8" Style="FontNormal16" FontStyle="Bold"
          Color="255,207,112,255" TruncateWidth="170" ConsumeMouse="1" Hidden="1" String=""/>
+  <Label ID="PauseElo" Anchor="C,T" Offset="0,57" Style="FontNormal16" FontStyle="Bold"
+         Color="255,207,112,255" TruncateWidth="270" ConsumeMouse="1" Hidden="1" String=""/>
   <Grid ID="Report" Size="540,430" Anchor="C,C" Style="EventPopupFrame" Hidden="1" ConsumeMouse="1">
     <Box Size="516,406" Anchor="C,C" Color="12,28,43,255"/>
     <Label Anchor="L,T" Offset="32,29" Style="FontNormal14" FontStyle="Bold"
