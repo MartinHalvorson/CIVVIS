@@ -4433,6 +4433,12 @@ pub const GENES: &[Gene] = &[
     // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
+    // Series 3 calibrated baseline: 77% of our wins are Diplomatic across all
+    // lanes and in 28/44 rival wins one of our seats stood at 15-19 DVP, yet
+    // non-Diplomacy seats waited until 18+ DVP to start climbing toward
+    // Seasteads and Global Warming Mitigation. Opt-in; see
+    // `advanced/diplo_match_point_research.rs`.
+    Gene { tag: "every-lane-beelines-match-point-dvp", field: "every_lane_beelines_match_point_dvp", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_beelines_match_point_dvp, disable: AdvancedAi::disable_every_lane_beelines_match_point_dvp },
     // ---- append: g-k ------------------------------------------------
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
@@ -4764,6 +4770,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // Opt-in `production-first-crews-repair-and-synergize`: execute 0-charge
+    // pillage repairs first and price IZ adjacency, Feudalism Farm Triangles,
+    // and tight-Housing improvements in `production-first` Builder runs. See
+    // `advanced/production_first_crews_repair_and_synergize.rs`.
+    Gene { tag: "production-first-crews-repair-and-synergize", field: "production_first_crews_repair_and_synergize", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first_crews_repair_and_synergize, disable: AdvancedAi::disable_production_first_crews_repair_and_synergize },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
@@ -5077,6 +5088,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // Siege guns fight walls. Exclude them from the basic field defender
+    // and emergency purchase menus. The planning seat already separates
+    // these roles in production_value.
+    Gene { tag: "siege-never-displaces-field-defenders", field: "siege_never_displaces_field_defenders", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_never_displaces_field_defenders, disable: AdvancedAi::disable_siege_never_displaces_field_defenders },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.

@@ -211,6 +211,7 @@ for _, message in ipairs({
             self.assertTrue(proof["instrumented_lab_copy"])
             self.assertEqual(proof["rows"], 1)
             self.assertEqual(proof["dispatch"]["rows"], 1)
+            self.assertEqual(proof["outcomes"]["by_kind"], {"unit:FORTIFY": {"pending": 1}})
             self.assertEqual(proof["replies_sha256"], hashlib.sha256(ANSWER).hexdigest())
             with self.assertRaisesRegex(ValueError, "receipts"):
                 replay(2)

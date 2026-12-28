@@ -1,0 +1,56 @@
+# Drafting a private Premier League game
+
+The [Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
+defines the regular season map pool, the order of the bans and picks, and the
+lobby order. Use the [private mod set](CPL_MATCHES.md) and keep these AI
+games outside the league. The source sections are *Joining the lobby*,
+*Map Pool, Bans, Draft* and *Bans and picks*.
+
+Generate and check one practice draft from the repository root.
+
+```sh
+python3 -m tools.civ6_control.cpl_draft --seed round1game1 > draft.json
+python3 -m tools.civ6_control.cpl_draft --check draft.json
+```
+
+Choose the draft seed before looking at the result. Both teams use the same
+selection algorithm. The seed orders eligible choices independently of game
+and map seeds. For a control game, reuse the entire draft. To supply choices
+from two captains, use the same JSON shape and check it before play.
+
+| Field | How to read it |
+| --- | --- |
+| `automatic` | Opening round starts with empty lists. Later rounds exclude two maps and eight leaders. |
+| `map_bans` | Teams alternate starting with 1 and ending with 2. Each entry records a team and a map ID. |
+| `map` | Only map remaining. East–West also removes both Mali leaders from the pool. |
+| `actions` | Team, action and Firaxis leader ID. Ten bans precede picks 1221. Six bans starting with team 2 precede picks 2112. |
+| `seats` | Eight distinct leaders in team order 12212112. Teams can reorder their own picks. On East–West, coastal leaders must occupy one of their team's first two slots. |
+
+## Round history
+
+Pass `--history rounds.json` to either command to compute or verify this
+round's exclusions. The file is an array of completed rounds. Each round
+is an array of draft objects, one per fixture. Count a paired comparison
+once. Include the final draft after a remap. Keep abandoned drafts outside
+the file. The tool rejects a history with an invalid draft or insufficient
+distinct results to determine the next bans.
+
+Only appearances count. Each round resets the counters of the two most
+played maps and eight most played leaders and carries the other counters
+forward. Private series break ties by stable ID. Actual league exclusions
+are announced by staff. A draft checked without history verifies the form of
+the supplied bans and their application, leaving their origin unverified.
+
+## Check the roster
+
+The roster comes from the Gathering Storm lobby with BBG Expanded 2.1.
+Some leaders only load gameplay records when selected. The coast test uses
+the active civilization's terrain bias. Swahili's conditional coast row is
+in `Suk_Al_Hasan_Civilizations.sql` at line 105. With both debug databases in
+the same private cache, set `CIVVIS_CPL_DATABASE` to the path of
+`DebugGameplay.sqlite` and run `python3 -m unittest tools/test_civ6_cpl_draft.py`.
+This checks the selectable lobby pool and loaded coast biases.
+
+This tool covers an uncast private regular season draft. A transcript alone
+cannot establish timing, human agreement, the map actually loaded by the
+host, or compliance with in-game rules.

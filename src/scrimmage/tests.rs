@@ -1,0 +1,102 @@
+//! Paired starts, seat order and the effective information and difficulty of the contenders.
+use super::*;
+
+fn parse(line: &str) -> Result<Match, String> {
+    Match::parse(
+        &line
+            .split_whitespace()
+            .map(str::to_string)
+            .collect::<Vec<_>>(),
+    )
+}
+
+const TEAMS: &str = "--side-a siege,jack,holy,moonshot --side-b swing,foundry,tourist,forward";
+
+#[test]
+fn no_silent_rung_changes_short_games_or_unpaired_tables() {
+    for other in [
+        "--pairs 0",
+        "--jobs 0",
+        "--map earth",
+        "--map lakes --map pangaea",
+        "--seed 18446744073709551615 --pairs 2",
+        "--mods custom",
+        "--turns 20",
+        "--difficulty deity",
+        "--cheat-levels 1",
+        "--no-fog-honest",
+    ] {
+        assert!(parse(&format!("{TEAMS} {other}")).is_err(), "{other}");
+    }
+    for bad in [
+        "",
+        "--side-a siege --side-b ghost",
+        "--side-a jack --side-b holy,moonshot",
+        "--side-a jack,holy --side-b siege,tourist",
+    ] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn the_same_seats_get_the_same_map_and_opposite_agents() {
+    let study = parse(&format!("{TEAMS} --inspect-starts")).unwrap();
+    let names = |leg| study.lineup(leg).iter().map(|r| r.id).collect::<Vec<_>>();
+    assert_eq!(
+        names(0),
+        ["siege", "swing", "foundry", "jack", "tourist", "holy", "moonshot", "forward"]
+    );
+    assert_eq!(
+        names(1),
+        ["swing", "siege", "jack", "foundry", "holy", "tourist", "forward", "moonshot"]
+    );
+    let options = study.options(812_159);
+    assert_eq!(
+        (options.width, options.height, options.city_states),
+        (84, 54, 12)
+    );
+    assert_eq!(options.map_topology, MapTopology::Flat);
+    assert_eq!(options.start_position, StartPosition::Balanced);
+    assert_eq!(options.world_age, WorldAge::New);
+    assert!(!options.barbarians);
+    assert_eq!((options.disaster_intensity, options.start_era), (0, 0));
+    let game = Game::new_with(options);
+    let agents = fleet(&game, &study.lineup(0)).unwrap();
+    assert!(agents[..8].iter().all(|ai| ai.uses_player_observation()));
+    let report = study.pair(game.seed).unwrap();
+    assert_eq!(report["teams"], json!(SEATS));
+    assert_eq!(report["max_turns"], 250);
+    assert_eq!(report["lobby"]["world_age"], "new");
+    assert_eq!(report["lobby"]["start_position"], "balanced");
+    assert_eq!(report["lobby"]["barbarians"], false);
+    assert_eq!(report["lobby"]["modes"], json!([]));
+    assert_eq!(report["starts"], starts::review(&game, 8).unwrap());
+    assert!(report["starts"]["pl6_review"].is_array());
+    assert!(report.get("games").is_none());
+}
+
+#[test]
+fn duel_does_not_inherit_team_rules() {
+    let duel = parse("--side-a jack --side-b siege --inspect-starts --map pangaea").unwrap();
+    let report = duel.pair(6).unwrap();
+    assert_eq!(report["format"], "duel_practice");
+    assert_eq!(report["teams"], json!([null, null]));
+    assert_eq!(report["cheat_levels"], json!({"0":0,"1":0}));
+    assert!(report["starts"].get("pl6_review").is_none());
+    assert_eq!(duel.lineup(1)[0].id, "siege");
+}
+
+#[test]
+fn every_practice_map_deals_all_major_seats_under_the_same_settings() {
+    for map in MAPS {
+        let study = parse(&format!("{TEAMS} --map {map} --inspect-starts")).unwrap();
+        let report = study.pair(20261228).unwrap();
+        assert_eq!(report["map"], map);
+        assert_eq!(report["starts"]["settlers"].as_array().unwrap().len(), 8);
+        assert_eq!(
+            report["cheat_levels"],
+            json!({"0":0,"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0})
+        );
+        assert_eq!(report["lobby"]["shape"], "flat");
+    }
+}

@@ -80,6 +80,8 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Keep siege guns out of basic defensive purchases and training.
+        base.siege_never_displaces_field_defenders => enable_siege_never_displaces_field_defenders, disable_siege_never_displaces_field_defenders;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
@@ -558,6 +560,11 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `every-lane-beelines-match-point-dvp`: any planning seat
+        /// at Diplomatic match point climbs toward Seasteads and Global Warming
+        /// Mitigation unless its Exoplanet ship is already flying. See
+        /// `advanced/diplo_match_point_research.rs`.
+        every_lane_beelines_match_point_dvp => enable_every_lane_beelines_match_point_dvp, disable_every_lane_beelines_match_point_dvp;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
@@ -785,6 +792,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in `production-first-crews-repair-and-synergize`.
+        /// See `advanced/production_first_crews_repair_and_synergize.rs`.
+        production_first_crews_repair_and_synergize => enable_production_first_crews_repair_and_synergize, disable_production_first_crews_repair_and_synergize;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

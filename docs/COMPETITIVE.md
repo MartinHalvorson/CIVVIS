@@ -14,7 +14,7 @@ rulebook points to `#pl-news` and `#pl-information-hub` on the
 free-for-all (FFA) rulebook. Check the rules for FFA and duels separately
 before applying any team setting.
 
-**Where we stand.** The 4v4 preset matches team sizes, game speed and several
+**Where we stand.** The 4v4 preset matches playing order, team sizes, game speed and several
 map settings. The largest remaining differences are the [mod list](#tournament-mods),
 [map generation](#the-leagues-maps), turn order and [match rules](#match-rules-and-fair-play).
 
@@ -94,7 +94,7 @@ and standard poles. The ordinary two-team option still groups teammates together
 | Terrain | Standard resources, strategics, wonder density, temperature, rainfall and sea level. Default wrap, no extra hills | Comparable stock settings. No BBM generation pass. |
 | BBM options | Classic ridges, at most eight floodplain tiles per cluster, split mountain clumps only, no luxury floor, five or more attempts | No equivalent set of generator controls. |
 | Natural wonders | Custom pool of 51, excluding Bermuda Triangle, Matterhorn and Namib Sand Sea | The preset does not apply the event's wonder filter. |
-| Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. There is no equivalent capital-only yield setting. |
+| Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. Simultaneous BBG teams get [Balanced yields](../src/game/city/league_capital.rs) in original capitals. Ordinary settlements and the sequential preset keep their usual yields. |
 | Leaders | Duplicate leaders and civilizations allowed by the lobby, subject to the draft | `--civs` can repeat a choice and accepts [77 base-game and expansion leaders](FIDELITY.md#a-seat-may-be-given-any-of-the-77-leaders-2026-12-27). The preset uses automatic selection. |
 | Seeds | Keep the generated game and map seeds | The simulator supports explicit seeds for repeatable comparisons. The preset asks for a fresh draw. |
 
@@ -165,6 +165,26 @@ The latter two change the map.
   be ported. That was wrong: the installed game offers it on 15 map types, in
   `MapSettings.xml` and the scripts themselves.
 
+## Playing without difficulty bonuses
+
+In CIVVIS, choose **No difficulty bonuses** on the difficulty screen for
+a duel or a larger game. **8P League 4v4** selects it automatically.
+The human plays Prince and the simulator sets every AI to cheat level
+zero before dealing starting units. Ordinary Prince against a person
+still gives the AI extra yields and experience. Picking a strategy and
+choosing a difficulty are separate decisions.
+
+For a two-player practice game against the simulator, run
+`civvis play --players 2 --difficulty prince --cheat-levels 0`.
+These are practice settings. We have not verified a current CPL duel format.
+
+For **[CIVVIS AI fix](CIV6_WORKSHOP.md)** in Firaxis Single Player, choose
+Prince and **Lv 4 (Prince) - No bonuses** in Advanced Setup. Leave strategy
+names and open playbooks off for a blind challenge. The mod has its own
+difficulty picker. The [isolated trial](CIV6_PLANNER.md#isolated-game-check-on-macos)
+checks actual grants and the saved settings. Those checks cover handicaps
+only. Assess visibility, legal moves, timing and match results separately.
+
 ## Trying the settings
 
 To approximate the **website preset** on a particular map, run this from a
@@ -173,6 +193,7 @@ normally opens on a globe.
 
 ```sh
 civvis play --spectate --players 8 --teams 0,1,1,0,1,0,0,1 \
+  --difficulty prince --cheat-levels 0 \
   --shape flat --map lakes --speed online --city-states 12 --ruleset bbg \
   --start-position balanced --world-age new --disasters 0 --barbarians off
 ```
@@ -184,6 +205,7 @@ playing order for a specific draft.
 
 ```sh
 civvis play --spectate --players 8 --teams 0,1,1,0,1,0,0,1 \
+  --difficulty prince --cheat-levels 0 \
   --shape flat --map lakes --speed online --city-states 12 --ruleset bbg \
   --start-position balanced --world-age new --disasters 0 --barbarians off \
   --turn-structure simultaneous

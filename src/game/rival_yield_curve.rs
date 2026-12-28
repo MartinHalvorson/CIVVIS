@@ -53,6 +53,30 @@
 //! fifths more, and from turn 60 on a quarter less Culture
 //! ([`RHAI_IN_A_DUEL`]). At Emperor the simulated rival made 601 Production on
 //! turn 150 with 135 citizens, a live one 1,018 with 142.
+//!
+//! ## The rivals of one game are not alike (2026-12-27)
+//!
+//! One factor for the field left the chairs too even in Culture. In 39 live
+//! Deity games against RHAI v5 a rival's Culture on turn 100 over the game's mean
+//! ran from 0.36 to 1.80 (the middle eight of ten) and its Tourism from 0.16 to
+//! 1.93; the chairs' ran from 0.56 to 1.55 and from 0.46 to 1.63, and none won by
+//! Culture where live rivals do in a tenth of the games. It is not size: the
+//! Culture a city makes varies half as much again live, and goes with a rival's
+//! Science hardly at all (correlation .26, the chairs' .71). A live rival keeps
+//! its place (turn 80 against turn 125: .84). So each chair of such a game takes
+//! one of [`CULTURE_SHARES`], and its Tourism the square of it, by a place of its
+//! own that has nothing to do with the size `rival_war_pace` asks of it. The
+//! field still makes the live mean.
+//!
+//! **Nor are two games alike.** Drawn to the median game every turn, the fields
+//! of 150 simulated games stood within 3% of each other a citizen. Live, a field
+//! stands off the median by 17 to 21% in Science, 24 to 34% in Culture and 35 to
+//! 44% in Tourism (log spread, turns 80 to 150), keeps its level (turn 80 against
+//! turn 125: .73 and .74), and one that is strong in Science is not the stronger
+//! in Culture (.02). So a strong field, which wins early, was never met: a rival
+//! had won the race by turn 160 in 39% of live games and in 3% of simulated ones.
+//! Each game is dealt a level in Science and one in Culture ([`LEVELS`]), and the
+//! field follows the curve times that.
 use super::Game;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
@@ -71,6 +95,25 @@ pub struct RivalYieldCurve {
     /// The rivals play RHAI v5: follow [`RHAI`] instead of the unmodded AI.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rhai: bool,
+    /// The first rival's place in [`CULTURE_SHARES`]; the others follow from it.
+    /// `None`: the rivals make Culture alike.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub culture_place: Option<u8>,
+    /// This game's field in Science and in Culture, as standard deviations off
+    /// the median live game. Nought in a game whose rivals are not dealt unlike.
+    #[serde(default, skip_serializing_if = "is_the_median")]
+    pub levels: [f64; 2],
+    /// How far the rivals have parted toward their shares, none to all of it.
+    #[serde(default, skip_serializing_if = "is_none_of_it")]
+    pub parted: f64,
+}
+
+fn is_none_of_it(parted: &f64) -> bool {
+    *parted == 0.0
+}
+
+fn is_the_median(levels: &[f64; 2]) -> bool {
+    *levels == [0.0; 2]
 }
 
 fn unchanged() -> f64 {
@@ -85,6 +128,9 @@ impl Default for RivalYieldCurve {
             culture: 1.0,
             tourism: 1.0,
             rhai: false,
+            culture_place: None,
+            levels: [0.0; 2],
+            parted: 0.0,
         }
     }
 }
@@ -97,7 +143,52 @@ impl RivalYieldCurve {
             ..Self::default()
         }
     }
+
+    /// This curve for rivals that differ, from each other in Culture and from the
+    /// next game's in Science and Culture, dealt by the game's `seed`.
+    pub fn with_unlike_rivals(self, seed: u64) -> Self {
+        let dealt = |salt: u64| {
+            let mut draw = seed ^ salt;
+            draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            LEVELS[((draw ^ (draw >> 31)) % LEVELS.len() as u64) as usize]
+        };
+        Self {
+            // `rival_cities` deals the sizes by `seed % 5`.
+            culture_place: Some((seed / 5 % 5) as u8),
+            levels: [dealt(0x5c1e_4ce5_0000_0001), dealt(0xc017_04e5_0000_0002)],
+            ..self
+        }
+    }
+
+    /// What this game's field makes of the live median in Science, Culture and
+    /// Tourism.
+    fn field_levels(&self) -> [f64; 3] {
+        let [science, culture] = self.levels;
+        [
+            science * FIELD_SPREAD[0],
+            culture * FIELD_SPREAD[1],
+            culture * FIELD_SPREAD[2],
+        ]
+        .map(crate::math::exp)
+    }
 }
+
+/// The middles of the ten tenths of a normal spread, in standard deviations.
+const LEVELS: [f64; 10] = [
+    -1.645, -1.036, -0.674, -0.385, -0.126, 0.126, 0.385, 0.674, 1.036, 1.645,
+];
+
+/// The log spread of a live Deity field's Science, Culture and Tourism a citizen
+/// from game to game (39 games on turn 100, 33 on turns 80 and 125).
+const FIELD_SPREAD: [f64; 3] = [0.19, 0.26, 0.35];
+
+/// The Culture a citizen of the five rivals of a live Deity game makes, over what
+/// they make alike: the middle of each fifth of the spread the chairs lack.
+const CULTURE_SHARES: [f64; 5] = [0.59, 0.81, 1.0, 1.24, 1.69];
+
+/// The Online turns the rivals part in Culture over.
+const PARTING: (f64, f64) = (40.0, 110.0);
 
 /// `(Online turn, Production, Science, Culture)` a citizen.
 type Marks = [(f64, [f64; 3]); 10];
@@ -305,21 +396,43 @@ fn rhai_tourism(order: usize, turn: f64) -> Option<f64> {
 
 impl Game {
     /// `pct`, the rung's bonus, with the field's factor on top.
-    pub(super) fn on_the_live_curve(&self, mut pct: Yields) -> Yields {
+    pub(super) fn on_the_live_curve(&self, pid: usize, mut pct: Yields) -> Yields {
         if let Some(curve) = self.ai_yield_curve {
             let scale = |bonus: f64, factor: f64| (100.0 + bonus) * factor - 100.0;
             pct.production = scale(pct.production, curve.production);
             pct.science = scale(pct.science, curve.science);
-            pct.culture = scale(pct.culture, curve.culture);
+            pct.culture = scale(pct.culture, curve.culture * self.culture_share(pid));
         }
         pct
+    }
+
+    /// What rival `pid` makes of the field's Culture a citizen: its own of
+    /// [`CULTURE_SHARES`] as far as the rivals have parted, else one. One for
+    /// every seat that is no such rival.
+    fn culture_share(&self, pid: usize) -> f64 {
+        let Some(curve) = self.ai_yield_curve.filter(|curve| curve.parted > 0.0) else {
+            return 1.0;
+        };
+        let Some(first) = curve.culture_place else {
+            return 1.0;
+        };
+        if !self.calibrated_rival_seat(pid) {
+            return 1.0;
+        }
+        let ahead = (0..pid).filter(|&p| self.calibrated_rival_seat(p)).count();
+        // Two places on a rival: the sizes go one on.
+        let share = CULTURE_SHARES[(usize::from(first) + 2 * ahead) % CULTURE_SHARES.len()];
+        1.0 + (share - 1.0) * curve.parted
     }
 
     /// The factor on `pid`'s Tourism: the field's for a handicapped rival, one
     /// for every other seat and in every game without the curve.
     pub(super) fn live_tourism_factor(&self, pid: usize) -> f64 {
         match self.ai_yield_curve {
-            Some(curve) if self.calibrated_rival_seat(pid) => curve.tourism,
+            Some(curve) if self.calibrated_rival_seat(pid) => {
+                let share = self.culture_share(pid);
+                curve.tourism * share * share
+            }
             _ => 1.0,
         }
     }
@@ -331,11 +444,22 @@ impl Game {
             return;
         };
         let online_turn = f64::from(self.turn) * 100.0 / f64::from(self.standard_duration(150));
-        let duel = self.players.iter().filter(|p| p.is_major()).count() == 2;
+        let majors = self.players.iter().filter(|p| p.is_major()).count();
+        let duel = majors == 2;
         let order = self.difficulty_spec().order;
-        let Some(live) = live_yields_of(order, online_turn, curve.rhai, duel) else {
+        let Some(mut live) = live_yields_of(order, online_turn, curve.rhai, duel) else {
             return;
         };
+        let mut tourism_level = 1.0;
+        // Read at Deity among six.
+        if curve.rhai && order >= 7 && majors >= 4 {
+            let along = (online_turn - PARTING.0) / (PARTING.1 - PARTING.0);
+            curve.parted = along.clamp(0.0, 1.0);
+            let [science, culture, tourism] = curve.field_levels();
+            live[1] *= science;
+            live[2] *= culture;
+            tourism_level = tourism;
+        }
         let (mut citizens, mut made) = (0.0, [0.0; 3]);
         {
             // One reading of the board for the whole pass: what a city reads of
@@ -375,7 +499,7 @@ impl Game {
                 .map(|pid| self.tourism_per_turn(pid))
                 .sum();
             if tourism > 0.0 {
-                let gap = live * citizens / tourism;
+                let gap = live * tourism_level * citizens / tourism;
                 curve.tourism =
                     (curve.tourism * crate::math::powf(gap, STEP)).clamp(BOUNDS.0, BOUNDS.1);
             }
