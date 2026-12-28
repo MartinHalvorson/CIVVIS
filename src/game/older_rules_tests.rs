@@ -145,6 +145,9 @@ fn what_an_expansion_brought_is_not_there_before_it() {
         let disasters = ["drought", "tornado", "meteor_shower"];
         let struck = disasters.map(|class| g.disaster_rate(class) > 0.0);
         assert_eq!(struck, [second; 3], "{base:?}");
+        g.game_modes.insert("apocalypse".into());
+        assert_eq!(g.meteor_showers_per_game() > 0, second, "{base:?}");
+        g.game_modes.clear();
         assert_eq!(g.volcanoes_erupt(), second, "{base:?}");
 
         // A city with a much larger foreign one beside it.
