@@ -19883,7 +19883,9 @@ impl AdvancedAi {
             // The defensive writers can reconsider this queue after seeing
             // all the others. Only a private hint without them can stop early.
             let target = (!claims_and_writers && breach_defender.is_none()).then_some(city);
-            preview.forecast_production(&mut board, pid, &plan, target);
+            self.with_forecast_sites(&mut preview, |governor| {
+                governor.forecast_production(&mut board, pid, &plan, target);
+            });
         } else {
             preview.advanced_production(&mut board, pid, &plan);
         }
@@ -19994,6 +19996,29 @@ impl AdvancedAi {
             Item::Project { project } => crate::reasoning::plain(project.as_str()),
             Item::Product { product } => crate::reasoning::plain(product.as_str()),
         }
+    }
+
+    /// A finished seat can lend its static settlement scores to the governor
+    /// on a private forecast. Expire both handoffs so the next reader checks
+    /// the terrain, exploration, cities and economic inputs on its own board.
+    /// Neither the old combat view nor any speculative queues cross over.
+    fn with_forecast_sites(&self, preview: &mut Self, forecast: impl FnOnce(&mut Self)) {
+        if !self.battlefront_observation
+            || self.battlefront_frame.is_some()
+            || self.settlement_atlas.borrow().production_preview
+        {
+            return forecast(preview);
+        }
+
+        let mut sites = self.settlement_atlas.take();
+        sites.expire();
+        sites.production_preview = true;
+        let previous = preview.settlement_atlas.replace(sites);
+        forecast(preview);
+        let mut sites = preview.settlement_atlas.replace(previous);
+        sites.expire();
+        sites.production_preview = false;
+        self.settlement_atlas.replace(sites);
     }
 
     fn forecast_production(
