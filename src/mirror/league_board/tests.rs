@@ -199,6 +199,24 @@ fn installs_land_edges_and_actual_slots_before_first_sight() {
 }
 
 #[test]
+fn replay_preserves_the_host_resources_inside_the_first_two_rings() {
+    let mut data = sample();
+    for (x, resource) in [(5, "RESOURCE_WINE"), (6, "RESOURCE_NITER")] {
+        data["tiles"][8 * 84 + x][2] = json!(resource);
+        data["tiles"][8 * 84 + x][3] = json!(1);
+    }
+    let game = import(&data).unwrap();
+    for (x, kind) in [(5, "wine"), (6, "niter")] {
+        assert_eq!(
+            game.map.tiles[&hex::offset_to_axial(x, 8)]
+                .resource
+                .as_deref(),
+            Some(kind)
+        );
+    }
+}
+
+#[test]
 fn a_recorded_start_keeps_every_expanded_leader() {
     for row in civvis_rules::premier::expanded::all() {
         let mut data = sample();
