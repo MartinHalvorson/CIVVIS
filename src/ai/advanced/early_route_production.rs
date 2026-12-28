@@ -107,21 +107,13 @@ impl AdvancedAi {
     /// qualifying forge/frontier origin (`forge-routes-feed-production`).
     pub(super) fn early_route_window_for(&self, g: &Game, pid: usize, origin: Option<u32>) -> bool {
         self.early_route_window(g)
-            || (self.forge_routes_feed_production && Self::origin_runs_forge_build(g, pid, origin))
+            || (self.forge_routes_feed_production
+                && self.plays_planning_rules()
+                && Self::origin_runs_forge_build(g, pid, origin))
     }
 
-    /// The premium for a route yielding `yields` from `origin` inside the
-    /// Production-route window: zero outside it or with both genes off.
-    pub(super) fn early_route_production_premium_for(
-        &self,
-        g: &Game,
-        pid: usize,
-        origin: Option<u32>,
-        yields: Yields,
-    ) -> f64 {
-        if !self.early_route_window_for(g, pid, origin) {
-            return 0.0;
-        }
+    /// Premium when the origin gives Production priority over Gold.
+    pub(super) fn route_production_premium(yields: Yields) -> f64 {
         EARLY_ROUTE_PRODUCTION_PREMIUM * yields.production.max(0.0)
     }
 }

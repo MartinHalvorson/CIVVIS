@@ -85,24 +85,23 @@ fn forge_routes_feed_production_is_opt_in_and_prioritizes_forge_and_frontier_ori
     let (mut g, mut ai, origin, home, foreign) = routes();
     // Move past the opening window so `early-route-feeds-production` is inactive.
     g.turn = g.standard_duration(EARLY_ROUTE_STANDARD_TURNS) + 10;
-    // Grow and empower the origin city so only its active build distinguishes it.
+    // Work productive hills so the origin is above the frontier threshold
+    // without relying on buildings whose district or power may be missing.
     g.cities.get_mut(&origin).unwrap().pop = 8;
-    for b in [
-        "workshop",
-        "factory",
-        "barracks",
-        "armory",
-        "military_academy",
-    ] {
-        g.cities
-            .get_mut(&origin)
-            .unwrap()
-            .buildings
-            .push(Name::new(b));
+    for pos in &g.cities[&origin].owned_tiles {
+        if *pos == g.cities[&origin].pos {
+            continue;
+        }
+        let plot = g.map.tiles.get_mut(pos).unwrap();
+        plot.terrain = crate::name!("plains");
+        plot.hills = true;
+        plot.feature = None;
+        plot.resource = None;
+        plot.improvement = Some(crate::name!("mine"));
     }
     g.board_written();
     assert!(
-        g.city_yields(origin).production >= 10.0,
+        g.city_yields(origin).production >= FORGE_ROUTE_LOW_PRODUCTION,
         "mature origin exceeds the low-production frontier floor"
     );
 
@@ -146,4 +145,9 @@ fn forge_routes_feed_production_is_opt_in_and_prioritizes_forge_and_frontier_ori
         value(&on, &g, origin, home) > value(&on, &g, origin, foreign),
         "on: young frontier city keeps domestic Production priority"
     );
+
+    assert!(!on.early_route_window_for(&g, 0, None));
+    assert!(!on.early_route_window_for(&g, 0, Some(foreign)));
+    on.rival_rules_frozen = true;
+    assert!(!on.early_route_window_for(&g, 0, Some(origin)));
 }

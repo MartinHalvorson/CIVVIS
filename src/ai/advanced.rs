@@ -22783,10 +22783,11 @@ impl AdvancedAi {
         // `early-route-feeds-production`: inside the early window the
         // foreign-Gold premium gives way to the route's Production. See
         // `advanced/early_route_production.rs`.
-        if self.commercial_hub_and_traders && !self.early_route_window_for(g, pid, origin) {
+        if self.early_route_window_for(g, pid, origin) {
+            value += Self::route_production_premium(yields);
+        } else if self.commercial_hub_and_traders {
             value += self.international_gold_route_premium(g, pid, city.owner, yields);
         }
-        value += self.early_route_production_premium_for(g, pid, origin, yields);
 
         value
     }
