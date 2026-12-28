@@ -2498,6 +2498,27 @@ class Drawn(unittest.TestCase):
         self.dev.evaluate("document.querySelector('#civ-techs [data-chart] button').click()")
         self.until(f"{names} === 'Luck'")
 
+    def test_policy_cards_caps_at_top_25_and_expands_on_show_all(self):
+        record = made_record()
+        pt = record["policy_tech"]
+        pt["cards"] = [f"Card {i:02d}" for i in range(32)]
+        pt["slots"] = ["economic"] * 32
+        pt["tables"]["8/any/all"]["cards"] = {
+            "games": 100,
+            "wins": 20,
+            "base": [100, 20] + [0, 0] * 24,
+            "rows": [[i, 20, 4 + (i % 5), 0, 20, 4 + (i % 5)] for i in range(32)],
+            "pars": [[200] for _ in range(32)],
+        }
+        (self.stage / "many-cards.html").write_text(civs_page.fill(PAGE, civs_page.split(record, PAGE)[0]), encoding="utf-8")
+        self.opened(1440, "many-cards.html")
+        rows = "document.querySelectorAll('#civ-cards tbody tr:not(.is-base)').length"
+        self.assertEqual(self.dev.evaluate(rows), 25)
+        self.assertEqual(self.dev.evaluate("document.querySelector('#civ-cards .rank-more').textContent"), "Show all 32")
+        self.dev.evaluate("document.querySelector('#civ-cards .rank-more').click()")
+        self.assertEqual(self.dev.evaluate(rows), 32)
+        self.assertEqual(self.dev.evaluate("document.querySelector('#civ-cards .rank-more').textContent"), "Show the top 25")
+
 
 class TheTablesNotOpenedOn(unittest.TestCase):
     def test_the_slot_keeps_the_table_the_page_opens_on_and_the_file_has_all(self):

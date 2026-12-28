@@ -17,6 +17,7 @@ import json
 import copy
 import hashlib
 import io
+import re
 import subprocess
 import tarfile
 import unittest
@@ -567,7 +568,7 @@ class TheAuthorIsTold(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.repo = Path(temporary.name)
         self.git("init", "-q", "-b", "main")
-        self.write("tools/gene_fire_waivers.json", "{}")
+        self.waive()
         self.registry("old-rule")
         self.commit()
         self.git("branch", "trunk")
@@ -585,6 +586,11 @@ class TheAuthorIsTold(unittest.TestCase):
     def registry(self, *tags):
         self.write(str(gene_fires.genes.REGISTRY), "pub const GENES: &[Gene] = &[\n"
                    + "".join(self.RULE.format(tag) for tag in tags) + "];\n")
+
+    def waive(self, **reasons):
+        # The committed file's own shape: its reasons are one level down.
+        self.write("tools/gene_fire_waivers.json",
+                   json.dumps({"_doc": [], "waivers": {tag.replace("_", "-"): why for tag, why in reasons.items()}}))
 
     def record(self, tag, **stats):
         self.write(f"docs/gene_screens/fires/{tag}.json", json.dumps(_screen([_row(tag, **stats)])))
@@ -622,9 +628,11 @@ class TheAuthorIsTold(unittest.TestCase):
 
     def test_a_reason_excuses_a_rule(self):
         self.registry("old-rule", "new-rule")
-        self.write("tools/gene_fire_waivers.json", json.dumps({"new-rule": "why"}))
+        self.waive(new_rule="why")
         self.commit()
         self.assertEqual(self.said(), "")
+        self.assertEqual(self.stopped(), (0, ""))
+        self.assertEqual(json.loads(gene_fires.WAIVERS.read_text(encoding="utf-8")).keys(), {"_doc", "waivers"})
 
     def test_nothing_is_said_of_other_work_or_where_it_cannot_look(self):
         self.assertEqual(self.said(), "")
@@ -637,6 +645,88 @@ class TheAuthorIsTold(unittest.TestCase):
         (self.repo / "docs/gene_screens/fires/new-rule.json").unlink()
         self.assertEqual(self.said(), "", "a sparse checkout left the record out")
         self.assertEqual(gene_fires.record_advice(self.repo, "no-such-branch"), "")
+
+    def stopped(self, base="trunk"):
+        """What the gate's Rust jobs begin with: its exit code and its notice."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = gene_fires.added_since(self.repo, base)
+        return code, "".join(line for line in out.getvalue().splitlines() if line.startswith("::")) + err.getvalue()
+
+    def test_the_gate_stops_for_the_same_rules_the_author_was_told_of(self):
+        self.assertEqual(self.stopped(), (0, ""))
+        self.registry("old-rule", "new-rule")
+        self.commit()
+        code, notice = self.stopped()
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=A new rule has no record that it fires::new-rule.", notice)
+        self.assertIn("--genes new-rule ", notice)
+        self.record("new-rule")
+        self.commit()
+        self.assertEqual(self.stopped()[0], 1, "a row of zeroes is a rule that never fired")
+        self.record("new-rule", win_delta_pp=1.5)
+        self.commit()
+        self.assertEqual(self.stopped(), (0, ""))
+
+    def test_a_rule_that_is_back_is_left_to_the_whole_ratchet(self):
+        """Its old screens still prove it, and they are not among the files
+        the branch brings."""
+        for remembered in ("docs/gene_ledger.json", "docs/gene_screens/fires/back-again.json"):
+            with self.subTest(remembered=remembered):
+                self.setUp()
+                self.write(remembered, json.dumps({"genes": [{"tag": "back-again"}]}))
+                self.commit()
+                self.git("branch", "-f", "trunk")
+                self.registry("old-rule", "back-again")
+                self.commit()
+                self.assertEqual(self.stopped(), (0, ""))
+                self.registry("old-rule", "back-again", "new-rule")
+                self.commit()
+                self.assertIn("::new-rule.", self.stopped()[1])
+
+    def test_a_rule_that_only_became_screenable_is_not_new(self):
+        with mock.patch.object(gene_fires.genes, "genes_from_text",
+                               side_effect=lambda text: [mock.Mock(tag="old-rule", screenable="new-rule" in text)]):
+            self.registry("old-rule", "new-rule")
+            self.commit()
+            self.assertEqual(self.stopped(), (0, ""))
+
+    def test_the_gate_goes_on_where_it_cannot_tell(self):
+        self.registry("old-rule", "new-rule")
+        self.commit()
+        self.assertEqual(self.stopped("no-such-commit"), (0, ""))
+        self.write("docs/gene_screens/fires/new-rule.json", "not JSON")
+        self.commit()
+        self.assertEqual(self.stopped(), (0, ""), "`repository-ratchets` says what is wrong with it")
+
+    def test_the_gate_fetches_a_record_its_checkout_left_out(self):
+        """The Rust jobs check out no screens at all."""
+        self.registry("old-rule", "new-rule")
+        self.record("new-rule", win_delta_pp=1.5)
+        self.commit()
+        self.git("sparse-checkout", "set", "--no-cone", "/*", "!/docs/gene_screens/")
+        self.assertFalse((self.repo / "docs/gene_screens/fires/new-rule.json").exists())
+        self.assertEqual(self.said(), "", "nothing is fetched for a note")
+        self.assertFalse((self.repo / "docs/gene_screens/fires/new-rule.json").exists())
+        self.assertEqual(self.stopped(), (0, ""))
+        self.assertTrue((self.repo / "docs/gene_screens/fires/new-rule.json").exists(), "it was read, not passed over")
+
+    def test_every_rust_job_asks_before_it_fetches_a_toolchain(self):
+        action = (gene_fires.ROOT / ".github/actions/rust-gate-scope/action.yml").read_text(encoding="utf-8")
+        step = action.split("    - name: Every rule this change adds has its record that it fires\n")[1]
+        self.assertIn('run: python3 tools/gene_fires.py --added-since "$MERGED_MAIN"\n', step)
+        self.assertIn("MERGED_MAIN: ${{ steps.scope.outputs.merged_main }}\n", step)
+        # A push has no such commit, and a change without Rust adds no rule.
+        self.assertIn("if: steps.scope.outputs.rust_gate == 'true' && steps.scope.outputs.merged_main != ''\n", step)
+        jobs = re.split(r"(?m)^  (?=[\w-]+:$)", (gene_fires.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8"))
+        asking = [job for job in jobs if "uses: ./.github/actions/rust-gate-scope\n" in job]
+        self.assertEqual(len(asking), 5)
+        for job in asking:
+            before, after = job.split("uses: ./.github/actions/rust-gate-scope\n")
+            self.assertNotRegex(before, r"(?m)^      - uses: .*toolchain|^        run: .*cargo ")
+            self.assertIn("toolchain", after)
+        # The whole ratchet still runs, on every change.
+        self.assertIn("        run: python3 tools/gene_fires.py --max 0\n", "".join(jobs))
 
 
 class Waivers(unittest.TestCase):

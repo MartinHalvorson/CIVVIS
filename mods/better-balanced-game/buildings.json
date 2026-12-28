@@ -74,6 +74,9 @@
   },
   "flood_barrier": {
     "cost": 120,
+    "effects": {
+      "cost_per_coastal_lowland": null
+    },
     "tech": "scientific_theory"
   },
   "food_market": {
@@ -203,6 +206,12 @@
     "cost": 90,
     "yields": {
       "production": 2
+    }
+  },
+  "stave_church": {
+    "effects": {
+      "holy_site_woods_adjacency": null,
+      "visible_resource_faith": 1
     }
   },
   "stock_exchange": {

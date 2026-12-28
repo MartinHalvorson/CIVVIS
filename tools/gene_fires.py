@@ -88,6 +88,7 @@ import genes  # noqa: E402
 REGISTRY = ROOT / genes.REGISTRY
 SCREENS = ROOT / "docs" / "gene_screens"
 WAIVERS = Path(__file__).resolve().parent / "gene_fire_waivers.json"
+LEDGER = "docs/gene_ledger.json"
 
 # Historical statistics accepted by the gate. With an independent treatment
 # draw, variation here alone does not prove a changed policy action.
@@ -437,50 +438,107 @@ def how_to_record(tags: list[str]) -> str:
             "A rule that these games cannot reach gets a reason in tools/gene_fire_waivers.json instead.")
 
 
-def record_advice(repo: Path, trunk: str = "origin/main") -> str:
-    """What this gate will say of the rules a branch adds, for the machine they
-    are written on, and how to make what is missing; empty when it has nothing
-    to say or cannot tell.
+def rules_without_record(repo: Path, base: str, bring: bool = False) -> list[str]:
+    """The rules `HEAD` has and `base` does not, less those with a waiver and
+    those a file brought since `base` shows changing a game.
 
-    ★ THE GATE'S OTHER JOBS RUN WHATEVER THIS ONE SAYS, about fifteen minutes of
-    runners a push. Of the 47 red runs two sessions had in the 2.3 hours to
-    2026-12-27 04:40Z, 40 were red here, hours after `AGENTS.md` had asked for
-    the record first: a session at work does not read it again. It does read
-    what its own push prints (`tools/civvis_push_guard.py`, a note).
-
-    A rule that `trunk` does not have can only be proven by a file the branch
+    A rule that `base` does not have can only be proven by a file the branch
     brings, so those are all that is read, and only as committed: a record left
-    out of the commit does not reach the gate. A file that a sparse checkout
-    left out cannot be judged, and then nothing is said.
+    out of the commit does not reach the gate. The exception is a rule that was
+    here before and is back, whose old screens still count: the ledger or a
+    probe of its name remembers it, and the whole ratchet judges it.
+
+    Raises when it cannot tell. A record that a sparse checkout left out is one
+    such case, unless `bring` lets it be fetched.
     """
     def git(*args: str) -> str:
         return subprocess.run(("git", "-C", str(repo), *args), capture_output=True,
                               text=True, encoding="utf-8", check=True).stdout
 
-    def rules(revision: str) -> list[str]:
-        return [row.tag for row in genes.genes_from_text(git("show", f"{revision}:{genes.REGISTRY}"))
-                if row.screenable]
+    def rules(revision: str) -> dict[str, bool]:
+        return {row.tag: row.screenable
+                for row in genes.genes_from_text(git("show", f"{revision}:{genes.REGISTRY}"))}
 
+    def at_base(*paths: str) -> list[str]:
+        return git("ls-tree", "-r", "--name-only", base, "--", *paths).splitlines()
+
+    brought = git("diff", "--name-only", "--no-renames", "--diff-filter=d", base, "HEAD", "--",
+                  str(genes.REGISTRY), "docs/gene_screens").splitlines()
+    if str(genes.REGISTRY) not in brought:
+        return []
+    before = rules(base)
+    lacking = {tag for tag, screenable in rules("HEAD").items() if screenable and tag not in before}
+    lacking -= json.loads(git("show", "HEAD:tools/gene_fire_waivers.json"))["waivers"].keys()
+    if lacking:
+        ledger = git("show", f"{base}:{LEDGER}") if at_base(LEDGER) else ""
+        lacking = {tag for tag in lacking if f'"{tag}"' not in ledger}
+    if lacking:
+        probes = at_base(*(f"docs/gene_screens/fires/{tag}.json" for tag in sorted(lacking)))
+        lacking -= {Path(name).stem for name in probes}
+    screens = [name for name in brought if name.endswith(".json")]
+    if lacking and bring:
+        checkout_reports.bring(repo, sorted(set(screens) & set(checkout_reports.left_out(repo))))
+    for name in screens:
+        if lacking:
+            lacking -= {tag for moved, tag in _screen_evidence(repo / name) if moved}
+    return sorted(lacking)
+
+
+#: What `rules_without_record` raises when it cannot tell.
+CANNOT_TELL = (OSError, ValueError, LookupError, AttributeError, TypeError, SystemExit,
+               subprocess.SubprocessError)
+
+
+def record_advice(repo: Path, trunk: str = "origin/main") -> str:
+    """What this gate will say of the rules a branch adds, for the machine they
+    are written on, and how to make what is missing; empty when it has nothing
+    to say or cannot tell.
+
+    ★ THE GATE'S RUST JOBS STOP AT ONCE FOR SUCH A PUSH (`added_since`, below),
+    so its author learns nothing else from it. Of the 47 red runs two sessions
+    had in the 2.3 hours to 2026-12-27 04:40Z, 40 were red here, hours after
+    `AGENTS.md` had asked for the record first: a session at work does not read
+    it again. It does read what its own push prints
+    (`tools/civvis_push_guard.py`, a note).
+    """
     try:
-        base = git("merge-base", trunk, "HEAD").strip()
-        brought = git("diff", "--name-only", "--diff-filter=d", base, "HEAD", "--",
-                      str(genes.REGISTRY), "docs/gene_screens").splitlines()
-        if str(genes.REGISTRY) not in brought:
-            return ""
-        before = set(rules(base))
-        lacking = {tag for tag in rules("HEAD") if tag not in before}
-        lacking -= json.loads(git("show", "HEAD:tools/gene_fire_waivers.json")).keys()
-        for name in brought:
-            if lacking and name.endswith(".json"):
-                lacking -= {tag for moved, tag in _screen_evidence(repo / name) if moved}
-    except (OSError, ValueError, IndexError, AttributeError, SystemExit, subprocess.SubprocessError):
+        base = subprocess.run(("git", "-C", str(repo), "merge-base", trunk, "HEAD"),
+                              capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+        lacking = rules_without_record(repo, base)
+    except CANNOT_TELL:
         return ""
     if not lacking:
         return ""
     return (f"the gate will be red whatever else this push holds: no committed record shows that "
-            f"{', '.join(sorted(lacking))} ever changes a game (`python3 tools/gene_fires.py --max 0`). "
-            "Its other jobs run all the same, on runners everybody waits for. Before the next push, "
-            + how_to_record(sorted(lacking)))
+            f"{', '.join(lacking)} ever changes a game (`python3 tools/gene_fires.py --max 0`). "
+            "Its Rust jobs stop there and compile and test nothing. Before the next push, "
+            + how_to_record(lacking))
+
+
+def added_since(repo: Path, base: str) -> int:
+    """The same question at the start of the gate's Rust jobs
+    (`.github/actions/rust-gate-scope`): 1 when a rule the pull request adds has
+    no record and no waiver.
+
+    ★ IT ONLY EVER STOPS WHAT THE WHOLE RATCHET REFUSES. On 2026-12-26 a push
+    without the record took 15.7 of the gate's 89.1 runner-hours in six hours,
+    to compile and test a change that could not merge (issue #10874). Where it
+    cannot tell it lets the jobs run: `repository-ratchets` reads every screen
+    and still has the verdict.
+    """
+    try:
+        lacking = rules_without_record(repo, base, bring=True)
+    except CANNOT_TELL as error:
+        print(f"cannot tell here whether every new rule has its record ({type(error).__name__}: {error}); "
+              "`repository-ratchets` will")
+        return 0
+    if not lacking:
+        print("every rule this change adds has its record that it fires, or a waiver")
+        return 0
+    print(f"::error title=A new rule has no record that it fires::{named(lacking)}. "
+          "Nothing was compiled or tested: this cannot merge without the record.")
+    print(f"To put it right, {how_to_record(lacking[:5])}", file=sys.stderr)
+    return 1
 
 
 def main() -> int:
@@ -492,7 +550,12 @@ def main() -> int:
                         help="write the survey as JSON instead of prose")
     parser.add_argument("--prune-proven", action="store_true",
                         help="delete the waivers a committed screen row now proves, then exit")
+    parser.add_argument("--added-since", metavar="COMMIT",
+                        help="judge only the rules HEAD has and COMMIT does not, by the files "
+                             "brought since (the gate's Rust jobs begin with it), then exit")
     args = parser.parse_args()
+    if args.added_since:
+        return added_since(ROOT, args.added_since)
     if args.prune_proven:
         pruned = prune_proven_waivers()
         print(f"deleted {len(pruned)} waiver(s) a committed screen now proves"

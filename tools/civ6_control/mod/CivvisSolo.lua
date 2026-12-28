@@ -161,8 +161,45 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	end
 	surprises[pid] = nil;
 end);
+-- In Clans a camp stays on the map even after somebody enters it.
+-- The Spearman has UNITAI_EXPLORE as well as CLASS_ANTI_CAVALRY
+-- (Units.xml). Keep that defender in place before the tactical wander
+-- pass. Never redirect a field unit, create a replacement or change
+-- the tribe's raid. Check the camp afresh after a raid or conversion.
+local function holdClanSentry(pid)
+	if type(X.CivvisSoloSeats) ~= "table" or not next(X.CivvisSoloSeats)
+			or not Players[pid]:IsBarbarian() or GameConfiguration.IsAnyMultiplayer() then return; end
+	if not GameInfo.UnitCommands.UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE then return; end
+	local camp = GameInfo.Improvements.IMPROVEMENT_BARBARIAN_CAMP;
+	if not camp then return; end
+	local tribes = Game.GetBarbarianManager and Game.GetBarbarianManager();
+	local canQuery = tribes and tribes.GetTribeIndexAtLocation and tribes.GetTribeType;
+	for _, unit in Players[pid]:GetUnits():Members() do
+		local kind = GameInfo.Units[unit:GetType()];
+		if kind and kind.PromotionClass == "PROMOTION_CLASS_ANTI_CAVALRY" and unit:GetMovesRemaining() > 0 then
+			local x, y = unit:GetX(), unit:GetY();
+			local plot = Map.GetPlot(x, y);
+			if plot and plot:GetImprovementType() == camp.Index then
+				-- TreatWithTribePopup.lua:27,239. An anti-cavalry unit
+				-- can be a raider in a tribe with melee defenders.
+				-- On Mac the gameplay script may lack those UI queries.
+				-- Only the camp Spearman gets the fallback. An explicit
+				-- non-defender or invalid tribe always takes precedence.
+				local guard = kind.UnitType == "UNIT_SPEARMAN";
+				if canQuery then
+					local index = tribes:GetTribeIndexAtLocation(x, y);
+					local tribe = index and index >= 0 and GameInfo.BarbarianTribes[tribes:GetTribeType(index)];
+					guard = tribe and tribe.DefenderTag == "CLASS_ANTI_CAVALRY";
+				end
+				if guard then UnitManager.FinishMoves(unit); end
+			end
+		end
+	end
+end
+
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	local mine = ours(pid);
+	if not mine then pcall(holdClanSentry, pid); end
 	if not mine and Players[pid]:IsHuman() then
 		-- The person's own turn lasts as long as they like. The seat after it is
 		-- marked when they end it (CivvisSoloMark.lua, endPerson): until then

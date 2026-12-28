@@ -384,6 +384,27 @@ mod tests {
     }
 
     #[test]
+    fn a_forecast_purchase_leaves_the_route_open_for_an_observed_trader() {
+        let (mut g, ai, origin, _, rear, _) = blocked_departure();
+        let uid = g.spawn_test_unit("trader", 0, g.cities[&origin].pos);
+        g.units.get_mut(&uid).unwrap().moves_left = 0.0;
+        assert!(!ai.start_zero_movement_trader_route(&mut g, 0, uid, GrandStrategy::Expansion));
+        assert!(g.routes.is_empty());
+        assert!(g.units.contains_key(&uid));
+
+        Arc::make_mut(&mut g.host_unit_facts).insert(
+            uid,
+            crate::game::HostUnitFacts {
+                civ6_id: Some(65536),
+                ..Default::default()
+            },
+        );
+        assert!(ai.start_zero_movement_trader_route(&mut g, 0, uid, GrandStrategy::Expansion));
+        assert_eq!(g.routes.len(), 1);
+        assert_eq!(g.routes[0].dest, rear);
+    }
+
+    #[test]
     fn an_occupied_departure_uses_another_host_quoted_direction() {
         let (g, ai, origin, front, rear, _) = blocked_departure();
         assert_eq!(

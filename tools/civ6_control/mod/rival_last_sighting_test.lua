@@ -39,9 +39,9 @@ local function tile(visible, farm)
     return {x=3,y=6,t="TERRAIN_GRASS",vis=visible,im=farm,yl={3,1},o=4,unknown="private"}
 end
 local function board(size)
-    return {public_stats={city_count=2,population=8},
-        rivals={{player=4,public_stats={city_count=3,population=size+9,wonder_count=2},cities={{id=11,x=3,y=6,pop=size,defenses={hp=10}}}}},
-        minors={{player=5,cities={{id=12,x=9,y=2,pop=size}}}},
+    return {public_stats={city_count=2,population=8,suzerain_count=1},
+        rivals={{player=4,public_stats={city_count=3,population=size+9,wonder_count=2,suzerain_count=3},cities={{id=11,x=3,y=6,pop=size,defenses={hp=10}}}}},
+        minors={{player=5,suzerain=4,cities={{id=12,x=9,y=2,pop=size}}}},
         cities={{id=7,pop=8}}}
 end
 -- A missing switch on an older save, false, zero and malformed options do
@@ -51,6 +51,7 @@ for _, value in ipairs({{}, {false}, {0}, {"1"}, {"true"}}) do
     local original = board(12)
     emit("state", original)
     assert(result == original and result.rivals[1].cities[1].pop == 12)
+    assert(result.rivals[1].public_stats.suzerain_count==3)
     assert(result.rivals[1].public_stats.city_count==3 and result.rivals[1].public_stats.population==21)
 end
 for _, option in ipairs({1,true}) do
@@ -66,6 +67,9 @@ for _, option in ipairs({1,true}) do
     emit("state", initial)
     local stats = result.rivals[1].public_stats
     assert(not stats.city_count and not stats.population, "foreign totals include unseen cities")
+    assert(not stats.suzerain_count and not raw:find('"suzerain_count":3',1,true), "includes unmet city-states")
+    assert(result.minors[1].suzerain==4 and result.public_stats.suzerain_count==1)
+    assert(initial.rivals[1].public_stats.suzerain_count==3)
     assert(stats.wonder_count==2 and result.public_stats.population==8 and result.public_stats.city_count==2)
     assert(not raw:find('"population":22',1,true) and not raw:find('"city_count":3',1,true))
     assert(initial.rivals[1].public_stats.population==22, "preserve the source stats")

@@ -124,7 +124,7 @@ def rotation(rounds):
     return automatic
 
 
-def generate(seed: str, automatic=None):
+def generate(seed: str, automatic=None, *, survivor=None):
     """Reproducible practice choices, independent of Python's hash or random implementation."""
     require(isinstance(seed, str) and seed.strip(), "expected a nonempty practice seed")
     if automatic is None:
@@ -135,7 +135,12 @@ def generate(seed: str, automatic=None):
         return sha256(f"{FORMAT}\0{seed}\0{value}".encode()).digest(), value
 
     maps = sorted(set(MAPS) - blocked_maps, key=rank)
-    chosen = maps.pop()
+    if survivor is not None:
+        require(survivor in maps, "map unavailable for this round")
+        maps.remove(survivor)
+        chosen = survivor
+    else:
+        chosen = maps.pop()
     east_west = chosen == "east_west"
     pool = sorted(LEADERS - blocked_leaders - (MALI if east_west else set()), key=rank)
     rosters = {1: [], 2: []}
@@ -161,13 +166,16 @@ def main():
     action.add_argument("--seed", help="private draft seed, separate from the Firaxis seeds")
     action.add_argument("--check", type=Path, help="verify a JSON draft")
     parser.add_argument("--history", type=Path, help="JSON list of completed private rounds")
+    parser.add_argument("--map", choices=MAPS, help="use the lobby's chosen map for a new practice draft")
     args = parser.parse_args()
+    if args.check and args.map:
+        parser.error("--map requires --seed")
     try:
         bans = rotation(json.loads(args.history.read_text())) if args.history else None
         if args.check:
             draft = validate(json.loads(args.check.read_text()), expected=bans)
         else:
-            draft = generate(args.seed, bans)
+            draft = generate(args.seed, bans, survivor=args.map)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(draft, indent=2, sort_keys=True))
