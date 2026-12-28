@@ -121,6 +121,19 @@ impl Game {
     #[inline(never)]
     fn ability_own_strength(&self, ability: UnitAbility, u: &Unit) -> f64 {
         match ability {
+            // Each league General grants the ability to its owner's
+            // Hetairoi within one tile, including its own. The ability is
+            // on the cavalry before it attacks a unit or city.
+            UnitAbility::Hetairoi
+                if self.base_ruleset.uses_bbg()
+                    && self.great_commanders.iter().any(|commander| {
+                        matches!(commander.leads, Leads::Land(_))
+                            && commander.owner == u.owner
+                            && self.wdist(commander.pos, u.pos) <= 1
+                    }) =>
+            {
+                5.0
+            }
             // `CAROLEAN_UNUSED_MOVEMENT_COMBAT`.
             UnitAbility::Carolean => 3.0 * self.unused_movement(u),
             // `CONQUISTADOR_SPECIFIC_UNIT_COMBAT`, `IncludeCenter`.
@@ -297,11 +310,12 @@ impl Game {
             // `UNIT_GREAT_GENERAL` of any era, and not a Comandante, on the tile
             // under attack or beside it.
             UnitAbility::Hetairoi
-                if self.great_commanders.iter().any(|commander| {
-                    matches!(commander.leads, Leads::Land(_))
-                        && self.is_friendly_player(u.owner, commander.owner)
-                        && self.wdist(commander.pos, ground) <= 1
-                }) =>
+                if !self.base_ruleset.uses_bbg()
+                    && self.great_commanders.iter().any(|commander| {
+                        matches!(commander.leads, Leads::Land(_))
+                            && self.is_friendly_player(u.owner, commander.owner)
+                            && self.wdist(commander.pos, ground) <= 1
+                    }) =>
             {
                 5.0
             }
