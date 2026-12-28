@@ -158,11 +158,13 @@ fn active_frontier_and_border_wall_claims_hold_against_civilian_displacement() {
     let frontier = g.found_city_for(0, (16, 10), None);
     g.record_contact(0, 1);
     g.players[0].techs.insert(crate::name!("masonry"));
-    for dx in 0..4 {
-        g.spawn_test_unit("swordsman", 1, (19 + dx, 10));
+    for pos in [(17, 10), (18, 10), (17, 11), (18, 11)] {
+        g.spawn_test_unit("swordsman", 1, pos);
     }
+    g.board_written();
 
     let mut ai = AdvancedAi::new();
+    ai.enable_defence_holds_under_fire();
     ai.enable_frontier_walls_before_the_surprise();
     ai.remember_frontier_watch_sightings(&g, 0);
     assert!(
