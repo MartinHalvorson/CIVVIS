@@ -252,12 +252,13 @@ impl Game {
             // `COSSACK_LOCAL_COMBAT`.
             UnitAbility::Cossack if self.on_own_land_or_from_beside_it(u, ground) => 5.0,
             // `MALON_RAIDER_TERRITORY_COMBAT_BONUS`: friendly territory, an
-            // ally's and a city-state's of its own among it.
+            // ally's and a city-state's of its own among it. BBG removes it.
             UnitAbility::MalonRaider
-                if self
-                    .wdisk(ground, MALON_RANGE)
-                    .into_iter()
-                    .any(|pos| self.is_friendly_ground(u.owner, pos)) =>
+                if !self.base_ruleset.uses_bbg()
+                    && self
+                        .wdisk(ground, MALON_RANGE)
+                        .into_iter()
+                        .any(|pos| self.is_friendly_ground(u.owner, pos)) =>
             {
                 5.0
             }
