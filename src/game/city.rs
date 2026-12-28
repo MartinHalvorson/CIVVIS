@@ -2060,6 +2060,7 @@ impl Game {
         let city = &self.cities[&cid];
         self.governor_effect(city.owner, cid, crate::name!("city_siege_immunity")) <= 0.0
             && self.district_under_siege(city.owner, city.pos)
+            && self.foreign_governor_effect(city, crate::name!("city_siege_immunity")) <= 0.0
     }
 
     /// Whether two plots share a continent (both known and equal); water and
@@ -5786,6 +5787,7 @@ impl Game {
             };
         if has_outgoing_route {
             self.add_trade_route_yields(cid, city, &mut ys, Some(cs_mask));
+            self.amani_route_bonus(city, &mut ys);
         }
         // A mirrored host can report that a foreign route enters this city
         // while its origin city remains outside our visibility. Such a route

@@ -1,10 +1,44 @@
 {
   "amani": {
+    "effects": {
+      "city_state_route_food": 2,
+      "city_state_route_production": 2
+    },
     "promotions": {
-      "emissary": {
+      "affluence": {
         "effects": {
-          "foreign_city_loyalty": null
+          "luxury_resources": null,
+          "revealed_strategic_per_turn": 2
         }
+      },
+      "emissary": null,
+      "foreign_investor": {
+        "effects": {
+          "city_state_resource_access": null,
+          "favor_per_plaza_tier": 1,
+          "influence_per_plaza_tier": 1
+        }
+      },
+      "local_informants": {
+        "effects": {
+          "nearby_city_loyalty": 4
+        },
+        "requires": [
+          "negotiator"
+        ]
+      },
+      "negotiator": {
+        "effects": {
+          "city_siege_immunity": 1,
+          "garrison_strength": 5
+        },
+        "tier": 1
+      },
+      "puppeteer": {
+        "requires": [
+          "foreign_investor",
+          "local_informants"
+        ]
       }
     }
   },

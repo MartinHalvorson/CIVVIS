@@ -649,6 +649,7 @@ mod leader_spoils;
 /// What Cyrus, Chandragupta, Robert the Bruce and Curtin gain for the ten turns
 /// after a war begins. See `game/leader_wars.rs`.
 mod leader_wars;
+mod league_amani;
 mod league_expanded;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
@@ -2746,10 +2747,12 @@ impl GovernorEffectTable {
         }
     }
 
-    /// The Governor with a title for `effect`, where the rules give it to one of them.
-    fn first_with(&self, effect: Name) -> Option<Name> {
-        let sources = self.by_effect.get(effect.id() as usize)?;
-        sources.first().map(|source| source.governor)
+    /// BBG can give the same regional bonus to more than one Governor.
+    fn governors_with(&self, effect: Name) -> impl Iterator<Item = Name> + '_ {
+        self.by_effect
+            .get(effect.id() as usize)
+            .into_iter()
+            .flat_map(|sources| sources.iter().map(|source| source.governor))
     }
 
     #[inline]

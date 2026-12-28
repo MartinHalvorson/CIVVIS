@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 
+import civ6_bbg_amani as amani
 import civ6_bbg_moksha as moksha
 
 
@@ -16,6 +17,7 @@ def titles(prefix, *names):
 
 
 TREES = {
+    "amani": ("GOVERNOR_THE_AMBASSADOR", amani.TITLES),
     "moksha": ("GOVERNOR_THE_CARDINAL", titles(
         "", ("CARDINAL_BISHOP", None), ("CARDINAL_CITADEL_OF_GOD", "citadel_of_god"),
         ("CARDINAL_PATRON_SAINT", "patron_saint"), ("CARDINAL_DIVINE_ARCHITECT", "divine_architect"),
@@ -86,6 +88,7 @@ PLANTS = {
 
 
 def effects(db, title, *, expanded):
+    diplomat = [] if title in amani.TITLES else None
     cardinal = {}
     result, plants = {}, {}
     for modifier, kind, owner, subject in db.execute("""
@@ -103,6 +106,9 @@ def effects(db, title, *, expanded):
         # The reconstructed stock database can retain XML booleans.
         args = {key: {"true": "1", "false": "0"}.get(str(val), str(val))
                 for key, val in args.items()}
+        if diplomat is not None and not owner:
+            diplomat.append((kind, subject, tuple(sorted(args.items()))))
+            continue
         if not owner and moksha.collect(db, title, kind, subject, args, cardinal):
             continue
         raw = args.pop("Amount", None)
@@ -122,6 +128,10 @@ def effects(db, title, *, expanded):
         if name in result:
             raise ValueError(f"{title}: duplicate {name}")
         result[name] = amount
+    if diplomat is not None:
+        if result or plants or cardinal:
+            raise ValueError(f"{title}: unexpected governor effects")
+        return amani.check(db, title, diplomat)
     result.update(moksha.combine(title, cardinal))
     if plants:
         if plants.keys() != PLANTS or len(set(plants.values())) != 1:
