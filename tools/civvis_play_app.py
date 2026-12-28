@@ -150,9 +150,10 @@ SINGLE_SETUP = "single"
 SINGLE_PLAYER_COMMAND = "single-player"
 SINGLE_STATUS = "single-player.json"
 SINGLE_NOTE = (
-    "Press Play, then start or load a Gathering Storm game in Civ VI. The engine plays up "
-    "to eleven rivals. They use the game difficulty unless you choose separate CIVVIS bonuses "
-    "with CIVVIS AI fix."
+    "Press Play, then start or load a Gathering Storm game in Civ VI. The native engine "
+    "plays up to eleven rivals faster than the in-game script (CIVVIS AI fix v13+ on Steam "
+    "Workshop also runs built-in without this app). Rivals use the game difficulty unless "
+    "you choose separate CIVVIS bonuses with CIVVIS AI fix."
 )
 CROWDED_MAP = "Pangaea.lua"
 CROWDED_MAP_SIZE = "MAPSIZE_TINY"
@@ -1104,8 +1105,8 @@ RESUME_LOBBY_STEPS = (
 SINGLE_STEPS = (
     "Open Single Player. Choose Create Game or Load Game. Saves keep their original bonuses.",
     "With CIVVIS AI fix, pick your rivals under Choose AI. In Advanced Setup → CIVVIS bonuses, "
-    "keep Match game difficulty or pick a level. Version 10 adds Lv 4 with no bonuses "
-    "and supports starts in the Ancient Era and later eras.",
+    "keep Match game difficulty or pick a level (from Lv 4 with no bonuses up to Lv 10, in "
+    "the Ancient Era or later eras).",
     "Press Start Game. To join a game already in progress, save it and load it again.",
 )
 

@@ -157,12 +157,14 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual(screens["lobby"].steps, window.LOBBY_STEPS)
 
     def test_single_player_explains_the_default_override_and_saved_choice(self):
-        for phrase in ("Play", "Gathering Storm", "game difficulty", "CIVVIS bonuses"):
+        for phrase in ("Play", "Gathering Storm", "Steam Workshop", "without this app",
+                       "game difficulty", "CIVVIS bonuses"):
             self.assertIn(phrase, window.SINGLE_NOTE)
         steps = " ".join(window.SINGLE_STEPS)
         for phrase in ("Choose AI", "Ancient Era", "Advanced Setup", "CIVVIS bonuses",
-                       "Match game difficulty", "Lv 4 with no bonuses", "Saves keep"):
+                       "Match game difficulty", "Lv 4 with no bonuses", "Lv 10", "Saves keep"):
             self.assertIn(phrase, steps)
+        self.assertNotIn("Version 10 adds", steps)
 
     def test_single_player_checks_each_living_rival_against_the_chosen_level(self):
         def show(levels, requested=8, **extra):
