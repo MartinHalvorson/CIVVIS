@@ -180,7 +180,9 @@ fn standing_archers_bound_for_crossbows_come_before_a_new_defender() {
         .map(|tech| Name::new(tech))
         .collect();
     g.players[0].techs.extend(machinery);
-    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0]
+        .techs
+        .extend([crate::name!("archery"), crate::name!("writing")]);
     for pos in [(15, 10), (13, 10)] {
         g.spawn_test_unit("archer", 0, pos);
     }
