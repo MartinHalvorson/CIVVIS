@@ -163,21 +163,26 @@ do
     function N.ctz64(l, h) if l == 0 then return 32 + ctz(h) end return ctz(l) end
     function N.popcnt64(l, h) return popcnt(l) + popcnt(h) end
     local function mul64(al, ah, bl, bh)
-        if ah == 0 and bh == 0 then
+        -- The planner often multiplies a byte by a full-width constant.
+        -- Below 2^21 both word products fit, even after adding the carry:
+        -- al*bh + floor(al*bl/2^32) is at most al*2^32, below 2^53.
+        if ah == 0 and al < 2097152 then
             local p = al * bl
-            if p < 9007199254740992 then
-                local l = p % 4294967296
-                return l, (p - l) / 4294967296
-            end
+            local l = p % 4294967296
+            return l, (al * bh + (p - l) / 4294967296) % 4294967296
         end
-        -- Three partial products below 2^53 and what they carry.
+        -- Split the low words into 16-bit halves. The lower three
+        -- terms of their product fit exactly in p (less than 2^49).
         local x, y = al % 65536, bl % 65536
-        local u, v = (al - x) / 65536, (bl - y) / 65536
-        local p = x * y + (x * v + y * u) * 65536
+        local u, v = al - x, bl - y
+        local p = x * bl + u * y
         local l = p % 4294967296
-        local h = u * v + (p - l) / 4294967296
-        if ah ~= 0 then h = h + mul(ah, bl) end
-        if bh ~= 0 then h = h + mul(al, bh) end
+        -- u*v and the carry p-l are multiples of 2^32. Their sum is
+        -- exact even at full width. For each cross product we only need
+        -- the low word, so reuse the same split and reduce h once.
+        local h = (u * v + (p - l)) / 4294967296
+        if ah ~= 0 then h = h + ah * y + (ah % 65536) * v end
+        if bh ~= 0 then h = h + bh * x + (bh % 65536) * u end
         return l, h % 4294967296
     end
     N.mul64 = mul64
