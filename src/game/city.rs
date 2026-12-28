@@ -4504,7 +4504,7 @@ impl Game {
             )
         };
         ys.add(center);
-        if city.is_capital && self.league_team_seat(city.owner) {
+        if self.league_founding_capital(city) {
             ys.production += self.league_capital_production(city.owner, center_tile);
         }
         if is_major {
