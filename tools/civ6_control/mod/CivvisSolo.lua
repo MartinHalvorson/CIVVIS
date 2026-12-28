@@ -185,15 +185,20 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	end
 end);
 
--- After a deal, LocalPlayerTurnEnd can reach the interface after the next
--- turn starts (Windows v13, t42). Also listen on the core, as in
--- PiratesScenario_StartScript.lua. Never borrow a rival after it starts.
-if GameEvents.OnPlayerTurnEnded then
-	GameEvents.OnPlayerTurnEnded.Add(function(pid)
-		if pid ~= nil and pid == person and pid == active and X.CivvisSoloAfter == following and X.CivvisSoloEndPerson then
-			pcall(X.CivvisSoloEndPerson, pid);
-		end
-	end);
+-- After a deal, the interface can still be waiting for LocalPlayerTurnEnd
+-- when the rival opens (Windows v13, t42). On t80 gameplay heard it first,
+-- then PlayerTurnDeactivated with the player's id before the rival started.
+-- A rival can be local while ending its borrowed turn. Ignore that end.
+local function personEnded(pid)
+	if pid ~= nil and pid == active and pid == person and X.CivvisSoloAfter == following and X.CivvisSoloEndPerson then
+		pcall(X.CivvisSoloEndPerson, pid);
+	end
+end
+if Events and Events.LocalPlayerTurnEnd then
+	Events.LocalPlayerTurnEnd.Add(function() personEnded(active); end);
+end
+if Events and Events.PlayerTurnDeactivated then
+	Events.PlayerTurnDeactivated.Add(personEnded);
 end
 
 -- PiratesScenario_StartScript.lua:1240 and :1617 hear every fight this way.

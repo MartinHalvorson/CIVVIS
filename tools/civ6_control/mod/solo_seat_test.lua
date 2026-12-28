@@ -38,7 +38,7 @@ local function game(refuse, set, X0)
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark = {}
-	hooks.ended = {}
+	hooks.coreEnd, hooks.coreDeactivated = {}, {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
 	function g.work(dt)
 		if not g.busy then return end
@@ -265,7 +265,6 @@ local function game(refuse, set, X0)
 		end, HasSentTurnComplete = function() return g.over == true or g.localPlayer == 0 end,
 		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
-			OnPlayerTurnEnded = event(hooks.ended),
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
@@ -300,7 +299,9 @@ local function game(refuse, set, X0)
 		end
 		X.CivvisRivalsAgent = function(id) return "jack", true end
 	end
-	run("CivvisSolo.lua", context())
+	-- The gameplay script and the interface can hear the turn end at different times.
+	run("CivvisSolo.lua", context({ Events = {
+		LocalPlayerTurnEnd = event(hooks.coreEnd), PlayerTurnDeactivated = event(hooks.coreDeactivated) } }))
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
 		SetShutdown = function(_, f) g.shutdown = f end,
 		SetInputHandler = function(_, f) g.input = f end,
@@ -406,26 +407,29 @@ end
 for _, setup in ipairs({ {embedded=true, lineup="mixed"}, {age=1, lineup="mixed"} }) do
 	local h = game(0, setup)
 	fire(h.hooks.loaded); h.open(0)
-	fire(h.hooks.ended, 2)
+	fire(h.hooks.coreDeactivated, 2)
 	assert(h.slot[1] == 1 and not h.told)
-	fire(h.hooks.ended, 0)
+	fire(h.hooks.coreEnd)
 	assert(h.slot[1] == 3 and h.told == 1, "the first rival needs its mark before the interface catches up")
 	h.told = nil
-	fire(h.hooks.ended, 0)
+	fire(h.hooks.coreDeactivated, 0)
 	h.open(1); fire(h.hooks.over)
 	assert(h.X.CivvisSoloOpen.seat == 1 and not h.told)
-	fire(h.hooks.ended, 1)
+	fire(h.hooks.coreEnd); fire(h.hooks.coreDeactivated, 1)
 	assert(h.slot[2] == 1 and not h.told, "the rival handles its own handoff")
 	-- The usual order is still one broadcast, even with both notifications.
 	h = game(0, setup)
 	fire(h.hooks.loaded); h.open(0); h.close(0)
 	assert(h.slot[1] == 3 and h.told == 1)
-	h.told = nil; fire(h.hooks.ended, 0)
+	h.told = nil; fire(h.hooks.coreEnd); fire(h.hooks.coreDeactivated, 0)
 	assert(h.slot[1] == 3 and not h.told)
 	fire(h.hooks.begin)
 	assert(h.slot[1] == 1, "a refused end still hands the person their turn back")
-	h.open(1); h.told = nil; fire(h.hooks.ended, 0); fire(h.hooks.over)
+	h.open(1); h.told = nil; fire(h.hooks.coreEnd); fire(h.hooks.coreDeactivated, 0); fire(h.hooks.over)
 	assert(h.slot[1] == 1 and not h.told, "never reclaim a rival that already started as a computer")
+	h = game(0, setup)
+	fire(h.hooks.loaded); h.open(0); fire(h.hooks.coreDeactivated, 0)
+	assert(h.slot[1] == 3 and h.told == 1, "deactivation alone still reaches the first rival")
 end
 
 -- A seat with something open with the person is not marked in a Firaxis rival's turn: Civ VI
@@ -1941,7 +1945,7 @@ do
 		assert(games == 1 and table.concat(h.log):find('"requested_difficulty":8', 1, true))
 	end
 	local h = early()
-	fire(h.hooks.ended, 0)
+	fire(h.hooks.coreEnd)
 	assert(h.slot[1] == 1 and not h.told)
 	fire(h.hooks.loaded)
 	assert(h.slot[1] == 3 and h.told == 1, "the core's end waits for the roster too")
@@ -1972,13 +1976,13 @@ do
 	for _, opts in ipairs({ { age = 1, lineup = "firaxis" }, { age = 30, lineup = "mixed" },
 			{ age = 1, lineup = "mixed", online = true } }) do
 		h = early(opts)
-		h.close(0); fire(h.hooks.loaded); fire(h.hooks.ended, 0)
+		h.close(0); fire(h.hooks.loaded); fire(h.hooks.coreEnd)
 		assert(h.slot[1] == 1 and h.told == nil)
 	end
 	h = early()
 	h.close(0)
 	local nextGame = game(0, { age = 1, lineup = "mixed" }, h.X)
-	fire(h.hooks.over); fire(h.hooks.loaded); fire(nextGame.hooks.loaded); fire(h.hooks.ended, 0)
+	fire(h.hooks.over); fire(h.hooks.loaded); fire(nextGame.hooks.loaded); fire(h.hooks.coreEnd)
 	assert(nextGame.slot[1] == 1 and h.slot[1] == 1, "a delayed event belongs to its old game")
 	h = early()
 	h.localPlayer = -1
