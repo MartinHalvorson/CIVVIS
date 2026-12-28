@@ -62,14 +62,24 @@ def rated(elo: float, margin: float, games: int, wins: int, **more) -> dict:
 
 def floors() -> dict:
     """The record after 2026-12-23's fits: Prince won no table with the
-    Diplomatic victory off, so every agent's rating there is "at least"."""
+    Diplomatic victory off, so every agent's and stand-in's rating there is
+    "at least"."""
     record = elo_record()
     for row in record["setups"]["continents6_no_diplo"]["strategies"]["rows"]:
         row["bound"] = "lower"
     for row in record["scoreboard"]["rows"]:
-        for figure in [row["self"][key] for key in ("continents6_no_diplo", "continents6_no_diplo_religion") if (row.get("self") or {}).get(key)]:
+        for key in ("continents6_no_diplo", "continents6_no_diplo_religion"):
+            figure = (row.get("self") or {}).get(key)
+            if not figure:
+                continue
             if row["kind"] == "agent":
                 figure["bound"] = "lower"
+            elif row["kind"] == "level" and row["level"] == 4:
+                figure["bound"] = "upper"
+    deity = next(r for r in record["scoreboard"]["rows"] if r["kind"] == "level" and r["level"] == 8)
+    deity["self"]["continents6_no_diplo"] = {
+        "elo": 2150.0, "margin": 45, "bound": "lower", "games": None, "wins": None, "stand": "Deity",
+    }
     return record
 
 
@@ -208,6 +218,10 @@ def hotseat_games() -> dict:
     rival["elo"]["continents6"] = rated(1480, 270, 16, 10)
     board["columns"][0]["hotseat"] = [
         {"opponent": rival["player"], "speed": "Quick", "ours": 3, "theirs": 3, "games": 10, "wins": 9}]
+    board["other_hotseat"] = [
+        {"setup": "10P Pangaea (Large), Diplomatic victory off",
+         "opponent": "Lv 7 (Immortal) RHAI v5.222 Beta",
+         "speed": "Online", "ours": 5, "theirs": 5, "games": 2, "wins": 0}]
     return record
 
 
@@ -532,9 +546,11 @@ class Drawn(unittest.TestCase):
               return [text, box.scrollWidth <= box.clientWidth];
             })()""")
             self.assertTrue(read[1], page)
-            self.assertIn("10 games in the last 30 days", read[0])
+            self.assertIn("12 games in the last 30 days", read[0])
             self.assertIn("CIVVIS won 9 of 10 against Lv 6 (Emperor) RHAI v5.222 Beta", read[0])
             self.assertIn("Quick speed · 3 CIVVIS seats and 3 rival seats", read[0])
+            self.assertIn("Other setups · outside the four rated columns", read[0])
+            self.assertIn("CIVVIS won 0 of 2 against Lv 7 (Immortal) RHAI v5.222 Beta · 10P Pangaea (Large), Diplomatic victory off · Online speed · 5 CIVVIS seats and 5 rival seats", read[0])
             after = self.dev.evaluate(self.FAIR_READ)
             self.assertEqual(after["sorted"], ["continents6"])
             self.assertEqual(after["checks"], [["fair", True], ["cheat", True], ["centaur", False]])
@@ -830,8 +846,14 @@ class Drawn(unittest.TestCase):
             self.assertEqual(read["titles"][0][4], "Lv 4 (Prince) CIVVIS HolyRoller 20261127 · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥1837; won 250 of 400 "
                                                    "self-play tables; Lv 4 (Prince) won none there, so it could be far higher")
             self.assertEqual(read["key"], ["± 95% margin of error, white if over 200", "≥ Lv 4 (Prince) won no table there, so it could be far higher",
-                                           "– not rated there"])
+                                           "≤ has not won there yet, so it could be far lower", "– not rated there"])
             self.assertNotIn("beaten there", json.dumps(read["titles"], ensure_ascii=False))
+            self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
+            cheating = self.dev.evaluate(self.FAIR_READ)
+            [deity_i] = [i for i, row in enumerate(cheating["rows"]) if row[2] == "Lv 8 (Deity) Firaxis"]
+            self.assertEqual(cheating["titles"][deity_i][4],
+                             "Lv 8 (Deity) Firaxis · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥2150; "
+                             "the simulator’s stand-in for it, our agent with Deity’s handicap; Lv 4 (Prince) won none there, so it could be far higher")
 
     def test_home_s_switch_swaps_the_same_table_to_civvis_self_play(self):
         # Operator 2026-12-10: "we should expand the first table with an

@@ -1780,6 +1780,8 @@ class PublicationOverlap(unittest.TestCase):
             published = []
 
             def publish(child_root, child_path, child, **kwargs):
+                # This child has no next batch to use a prebuilt binary.
+                self.assertFalse(kwargs.get("speculate", False))
                 published.append((child_root, child["current"]["id"], kwargs["machine"]))
                 child["current"]["phase"] = "published"
                 child["current"]["publication"] = {"stage": "merged", "pr_number": 5}

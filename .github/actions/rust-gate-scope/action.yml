@@ -89,3 +89,15 @@ runs:
         git diff --no-renames --name-only -z "$base..HEAD" \
           | python3 tools/ci_scope.py --paths0 \
           | tee -a "$GITHUB_OUTPUT"
+    # ★ A NEW RULE WITHOUT ITS RECORD STOPS THE JOB HERE, before a toolchain is
+    # fetched. `repository-ratchets` refuses such a pull request whatever the
+    # Rust jobs find, and in six hours of 2026-12-26 they spent 15.7 of the
+    # gate's 89.1 runner-hours on them (issue #10874, the owner's decision of
+    # 2026-12-28). It reads only what the pull request brings, and lets the job
+    # go on when it cannot tell: the whole check has the verdict.
+    - name: Every rule this change adds has its record that it fires
+      if: steps.scope.outputs.rust_gate == 'true' && steps.scope.outputs.merged_main != ''
+      shell: bash
+      env:
+        MERGED_MAIN: ${{ steps.scope.outputs.merged_main }}
+      run: python3 tools/gene_fires.py --added-since "$MERGED_MAIN"

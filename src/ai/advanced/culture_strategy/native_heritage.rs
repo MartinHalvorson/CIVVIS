@@ -35,7 +35,8 @@ impl AdvancedAi {
         let heritage = crate::name!("cultural_heritage");
         let conservation = crate::name!("conservation");
         if player.civic.is_some()
-            || !player.civics.contains(&crate::name!("cold_war"))
+            || (Self::rock_bands_unlock_at_cold_war(g)
+                && !player.civics.contains(&crate::name!("cold_war")))
             || player.civics.contains(&heritage)
         {
             return None;

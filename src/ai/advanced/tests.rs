@@ -22403,3 +22403,208 @@ fn scout_is_not_scored_as_a_wartime_or_threatened_defender() {
         "frozen rival chair stays bit-identical"
     );
 }
+
+#[test]
+fn religion_seat_does_not_great_work_veto_temple() {
+    let mut g = Game::new_full(2, 24, 16, 88_101, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    install_ai_test_district(&mut g, cid, "holy_site");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 20.0;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: 10,
+    };
+    let counts = EmpireCounts::default();
+    let temple = Item::Building {
+        building: crate::name!("temple"),
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let score = ai.production_value(&g, 0, cid, &temple, &plan, &counts);
+    assert!(
+        score > 0.0,
+        "Religion seat must not Great-Work-veto Temple at -10000 (got {score})"
+    );
+
+    // Non-Religion seat without a religion still vetoes Theater Square Great Work buildings.
+    let amphitheater = Item::Building {
+        building: crate::name!("amphitheater"),
+    };
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let sci_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        ..plan
+    };
+    assert_eq!(
+        sci.production_value(&g, 0, cid, &amphitheater, &sci_plan, &counts),
+        -10_000.0
+    );
+}
+
+#[test]
+fn besieged_city_under_fire_exempts_defender_from_army_ceiling_veto() {
+    let mut g = Game::new_full(2, 24, 16, 88_102, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 50.0;
+    g.players[0].techs.insert(crate::name!("archery"));
+    // Saturate the army ceiling well above desired_military.
+    let city_pos = g.cities[&cid].pos;
+    for pos in g.nbrs(city_pos).into_iter().take(6) {
+        if !g.rules.is_water(&g.map.tiles[&pos]) {
+            g.spawn_test_unit("warrior", 0, pos);
+        }
+    }
+    let counts = EmpireCounts {
+        military: 6,
+        ..EmpireCounts::default()
+    };
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None, // Not the single plan.threatened_city!
+        desired_cities: 4,
+        assessed_turn: 20,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    // Undamaged city at peace hits the army ceiling veto.
+    assert_eq!(
+        ai.production_value(&g, 0, cid, &archer, &plan, &counts),
+        -2_000.0
+    );
+    // Once damaged under fire, the city must not veto its defender at -2000.
+    g.cities.get_mut(&cid).unwrap().hp = 180;
+    let under_fire_score = ai.production_value(&g, 0, cid, &archer, &plan, &counts);
+    assert!(
+        under_fire_score > 0.0,
+        "besieged city under fire must keep positive defender score (got {under_fire_score})"
+    );
+}
+
+#[test]
+fn science_seat_keeps_idle_faith_for_scientists_and_engineers() {
+    let mut g = Game::new_full(2, 24, 16, 88_103, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    install_ai_test_district(&mut g, cid, "theater_square");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("amphitheater"));
+    g.players[0].faith = 2_000.0;
+    g.players[0].gold = 50.0;
+    // Only leave writers affordable via Faith so we verify Science refuses off-lane Faith patronage.
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_idle_faith_patronage();
+    ai.advanced_great_people(&mut g, 0, GrandStrategy::Science);
+    let bought_cultural = g.log.iter().any(|(seat, action)| {
+        *seat == 0
+            && matches!(
+                action,
+                Action::PatronizeGreatPerson { kind, currency }
+                    if currency == "faith" && matches!(kind.as_str(), "writer" | "artist" | "musician" | "general" | "admiral")
+            )
+    });
+    assert!(
+        !bought_cultural,
+        "Science seat must not spend idle Faith on off-lane Writers/Artists/Musicians/Generals/Admirals"
+    );
+}
+
+#[test]
+fn bbg_culture_spending_buys_rock_band_with_space_race_not_cold_war() {
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 88_104, 200, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut g = Game::new_with(options);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    let city_pos = g.cities[&cid].pos;
+    for uid in g.unit_ids_at(city_pos).to_vec() {
+        g.remove_unit(uid);
+    }
+    g.players[0].faith = 2_000.0;
+    // In BBG, Rock Bands unlock at space_race, not cold_war.
+    g.players[0].civics.insert(crate::name!("space_race"));
+    assert!(!g.players[0].civics.contains(&crate::name!("cold_war")));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_engine_faith_price();
+    // Native Recovery seat with no Chapel soldier purchase may also spend spare Faith.
+    let recovery = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: 120,
+    };
+    assert!(
+        ai.culture_lane_spends(&g, 0, &recovery),
+        "native BBG Culture seat with space_race and no Chapel should spend spare Faith"
+    );
+    ai.culture_spending(&mut g, 0);
+    assert!(
+        g.units
+            .values()
+            .any(|unit| unit.owner == 0 && unit.kind == "rock_band"),
+        "BBG Culture seat must buy Rock Band once space_race is unlocked even without cold_war"
+    );
+}
+
+#[test]
+fn culture_seat_skips_faith_patronage_for_great_general() {
+    let mut g = Game::new_full(2, 24, 16, 44_215, 250, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    g.players[0].faith = 1_500.0;
+    // Offer only a Great General so any Faith patronage would have to buy it.
+    g.players[0].live_great_person_offers = Some(BTreeSet::from(["general".to_string()]));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_idle_faith_patronage();
+    ai.advanced_great_people(&mut g, 0, GrandStrategy::Recovery);
+    assert!(
+        (g.players[0].faith - 1_500.0).abs() < 1e-6,
+        "Culture seat must not spend Faith patronizing a Great General"
+    );
+}

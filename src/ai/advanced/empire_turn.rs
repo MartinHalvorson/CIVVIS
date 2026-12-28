@@ -668,15 +668,21 @@ impl AdvancedAi {
         // the corps' purchase city before the corps spends the bank. Exact
         // no-op with the gene off.
         self.religion_seat_buys_the_worship_house(g, pid, plan);
+        let religion_campaign_keeps_faith = self.active_victory_target(g)
+            == Some(VictoryTarget::Religion)
+            && g.players[pid].religion.is_some()
+            && plan.threatened_city.is_none();
         if self.victory_planning && g.victory_conditions.religious {
-            let committed =
-                plan.strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid);
+            let committed = plan.strategy == GrandStrategy::Religion
+                || self.religion_lane_spreads(g, pid)
+                || religion_campaign_keeps_faith;
             if !committed && self.culture_bank_holds_secondary_religion(g, pid) {
                 // Keep `BasicAi::cities` from spending the held Rock Band /
                 // Naturalist Faith on routine Missionaries either.
                 self.base.bank_faith_for_apostle = true;
             } else {
-                let offensive = self.religious_offensive_posture(g, pid, plan.strategy);
+                let offensive = self.religious_offensive_posture(g, pid, plan.strategy)
+                    || religion_campaign_keeps_faith;
                 // A secondary campaign spends only the bank above a substantial
                 // reserve, leaving Culture agents able to buy Naturalists or Rock
                 // Bands and every other plan able to react to an emergency.
@@ -693,7 +699,13 @@ impl AdvancedAi {
         // See `lane_culture_spending`: the Culture reserve that keeps a
         // Naturalist affordable is chosen by this same value.
         self.faith_building_spending(g, pid, self.culture_faith_lane(g, pid, plan));
-        self.military_faith_spending(g, pid, plan);
+        // A Religion-target founder keeps its Faith for Apostles and
+        // Missionaries unless a home city is actually under threat; a distant
+        // war on a Recovery plan must not drain the Apostle war chest on land
+        // units through Grand Master's Chapel.
+        if !religion_campaign_keeps_faith {
+            self.military_faith_spending(g, pid, plan);
+        }
         // Live spectator majors choose an adaptive plan instead of carrying
         // an explicit `victory_target`. Give both modes the same strategic
         // purchase pass; otherwise the adaptive agents are limited to the

@@ -3549,7 +3549,7 @@
       if (modded) {
         tile("Against AI mods", span(modded.p[1]), three(modded.a_turn) ? turnTime(modded.a_turn[1]) + " a turn" : "",
           count(modded.games) + " · " + days(modded.from, modded.to) + (levels(modded) ? " · " + levels(modded) : ""));
-      } else tile("Newest day", span(newest.p[1]), day(newest.day), count(newest.games) + (levels(newest) ? " · " + levels(newest) : ""));
+      } else tile("Newest day", span(newest.p[1]), day(newest.day), count(newest.games) + (levels(newest) ? " · " + levels(newest) : "") + (newest.day < week.to && control.min_games ? " · newest " + fmt(control.min_games) + "+ game day" : ""));
       if (first) {
         // The games are shorter now as well, so a turn's own gain is beside it.
         const turned = three(first.a_turn) && three(week.a_turn) ? first.a_turn[1] / week.a_turn[1] : 0;
@@ -3755,9 +3755,11 @@
           // margin and the day's own goes.
           const newest = faced[faced.length - 1];
           if (newest && newest.day > last.day) {
-            const over = y(lately(newest)), spare = Math.max(0, 14 - Math.abs(over - end)) / 2, side = over <= end ? -1 : 1;
+            const over = y(lately(newest)), spare = Math.max(0, 15 - Math.abs(over - end)) / 2, side = over <= end ? -1 : 1;
             const mods = svg("text", { class: "perf-now", x: x(newest) + 9, y: over + 4 + side * spare });
             mods.textContent = measure.words(lately(newest));
+            mods.style.fill = "var(--series-2)";
+            week.style.fill = "var(--series-3)";
             week.setAttribute("x", x(newest) + 9);
             week.setAttribute("y", end + 4 - side * spare);
             now.remove();

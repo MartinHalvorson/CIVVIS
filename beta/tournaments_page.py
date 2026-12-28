@@ -175,6 +175,15 @@ def description(descriptions: dict, number: int | None, spec: dict) -> str:
     return ""
 
 
+def idea(ideas: dict, number: int | None, spec: dict) -> str:
+    """A tournament's idea blurb, letting a numbered series split out of a
+    shared definition override the definition's own `idea`."""
+    for listed in (ideas.get(str(number)) if number is not None else None, spec.get("idea")):
+        if isinstance(listed, str) and listed.strip():
+            return " ".join(listed.split())
+    return ""
+
+
 #: A tournament's hyperparameters, in the order the page lists them. A
 #: name the definitions file adds outside this list follows them, in the
 #: file's order.
@@ -408,7 +417,8 @@ def by_player(played: list, seated: dict) -> dict | None:
 
 
 def series_view(row: dict, spec: dict, number: int | None, names: list[str], videos: dict, descriptions: dict,
-                listed: dict, seated: dict | None = None, modded: frozenset | set = frozenset()) -> dict:
+                listed: dict, seated: dict | None = None, modded: frozenset | set = frozenset(),
+                ideas: dict | None = None) -> dict:
     """A series as the page draws it: the table's row and its games.
     `number` is the tournament's, or `None` for the benchmark, and `modded`
     the runs whose rivals played an AI mod (`benchmark`)."""
@@ -425,7 +435,7 @@ def series_view(row: dict, spec: dict, number: int | None, names: list[str], vid
         "id": number,
         "description": description(descriptions, number, spec),
         "name": row["tournament"],
-        "idea": spec.get("idea") or "",
+        "idea": idea(ideas or {}, number, spec),
         "hyperparameters": hyperparameters(listed, number, spec),
         "conditions": row["conditions"],
         "note": row["note"],
@@ -633,7 +643,8 @@ def mod_test(rows: list[dict], spec: dict | None, names: list[str], modding) -> 
 
 def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict | None = None,
            descriptions: dict | None = None, listed: dict | None = None, switches=lambda tags: {},
-           seating=lambda tags: {}, modding=lambda tags: {}, tested: dict | None = None) -> dict:
+           seating=lambda tags: {}, modding=lambda tags: {}, tested: dict | None = None,
+           ideas: dict | None = None) -> dict:
     """The page's three lists of tournaments, the benchmark and its
     categories, and the totals over every tournament's games. `videos`,
     `descriptions` and `listed` are the definitions file's own: a result
@@ -650,6 +661,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     started = {row["definition"] for row in series}
     videos = videos if isinstance(videos, dict) else {}
     descriptions = descriptions if isinstance(descriptions, dict) else {}
+    ideas = ideas if isinstance(ideas, dict) else {}
     listed = listed if isinstance(listed, dict) else {}
     benched = lambda row: bool(specs[row["definition"]].get("benchmark")) or row["category"] is not None
     # A category's own definition, inside the one it is a category of.
@@ -669,7 +681,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     modded = {tag for tag, mods in (modding(rated) if rated else {}).items() if mods}
     met = lambda row: frozenset() if defined(row).get("by_player") else modded
     views = [series_view(row, specs[row["definition"]], numbers[row["id"]], names, videos, descriptions, listed,
-                         seated, met(row))
+                         seated, met(row), ideas)
              for row in series if not benched(row)]
     # The benchmark: its newest series (an indefinite definition has one).
     bench = next((series_view(row, specs[row["definition"]], None, names, videos, descriptions, listed, None, met(row))
@@ -704,7 +716,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
             "id": number,
             "description": description(descriptions, number, spec),
             "name": spec.get("name") or "",
-            "idea": spec.get("idea") or "",
+            "idea": idea(ideas, number, spec),
             "hyperparameters": hyperparameters(listed, number, spec),
             "conditions": spec.get("conditions") or "",
             "note": spec.get("note") or "",
@@ -761,7 +773,7 @@ def tournaments(source: pathlib.Path) -> dict | None:
                       defined.get("hyperparameters"), lambda tags: research_page.victories_of(source, tags),
                       lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("by_player")),
                       lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("rival_mods")),
-                      defined.get("mod_test"))
+                      defined.get("mod_test"), defined.get("ideas"))
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"tournaments_page: the tournaments could not be read ({error!r}); no record", file=sys.stderr)
         return None

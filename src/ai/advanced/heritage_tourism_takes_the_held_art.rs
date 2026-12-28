@@ -198,5 +198,38 @@ mod tests {
         seat().strategic_policies(&mut treatment, 0, GrandStrategy::Culture);
         assert!(treatment.players[0].policies.contains(&heritage));
         assert_eq!(treatment.players[0].policies.len(), held.len());
+        assert!(
+            treatment.players[0]
+                .policies
+                .contains(&crate::name!("grand_opera")),
+            "Heritage Tourism must evict filler (such as Ecommerce) rather than Industrial-era Grand Opera: {:?}",
+            treatment.players[0].policies
+        );
+    }
+
+    #[test]
+    fn base_policy_review_keeps_incumbent_heritage_tourism_with_held_art() {
+        let mut g = board(3, true);
+        let heritage = crate::name!("heritage_tourism");
+        g.players[0].policies = [
+            "levee_en_masse",
+            "heritage_tourism",
+            "grand_opera",
+            "ecommerce",
+            "gunboat_diplomacy",
+            "cryptography",
+            "symphonies",
+            "sports_media",
+        ]
+        .into_iter()
+        .map(Name::new)
+        .collect();
+        let w = crate::ai::Weights::default();
+        crate::ai::policy_deck::revise_policy_deck(&mut g, 0, &w, None, true, true, true);
+        assert!(
+            g.players[0].policies.contains(&heritage),
+            "base policy review must not drop incumbent Heritage Tourism when housed art pays for it: {:?}",
+            g.players[0].policies
+        );
     }
 }

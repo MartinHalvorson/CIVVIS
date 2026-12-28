@@ -48,7 +48,7 @@ class Rehearsal(unittest.TestCase):
         self.build()
         standin = self.control / "CivvisControlAgentSeat0.lua"
         saved = standin.read_bytes()
-        self.assertEqual(h.stage(self.control, self.settings, self.content), MODULE)
+        self.assertEqual(h.stage(self.control, self.settings, self.content, turns=2), MODULE)
         self.assertEqual(standin.read_bytes(), saved)
         body = (self.control / "CivvisControlAgentSeat1.lua").read_text()
         self.assertIn("CivvisPracticePort", body)
@@ -95,10 +95,10 @@ class Rehearsal(unittest.TestCase):
                 h.Table(self.content, self.worker, n, 37, opening=body, keep_opening=keep)
         for first, settings in [(1, dict(Save=h.SLOT)), (2, {}), (2, dict(Save="user-save")), ("2", {})]:
             with self.assertRaisesRegex(ValueError, "unexpected Hot Seat start"):
-                h.stage(self.control, settings, self.content, first)
+                h.stage(self.control, settings, self.content, first, turns=24)
         self.settings["Save"] = h.SLOT
         self.build()
-        h.stage(self.control, self.settings, self.content, 23)
+        h.stage(self.control, self.settings, self.content, 23, turns=24)
         text = (self.control / "CivvisControlAgentSeat1.lua").read_text()
         self.assertIn("assert(turn == 23 and frame == 0);", text)
         self.assertNotIn("FIRST_TURN", text)
@@ -106,17 +106,17 @@ class Rehearsal(unittest.TestCase):
     def test_stage_rejects_external_and_shared_files(self):
         self.build()
         with self.assertRaisesRegex(ValueError, "private lab"):
-            h.stage(self.home, self.settings, self.content)
+            h.stage(self.home, self.settings, self.content, turns=2)
         file = self.control / "MainMenu.lua"
         (self.home / "copy").hardlink_to(file)
         with self.assertRaisesRegex(ValueError, "private lab"):
-            h.stage(self.control, self.settings, self.content)
+            h.stage(self.control, self.settings, self.content, turns=2)
         self.assertFalse((self.control / "CivvisPlanner.lua").exists())
 
     @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
     def test_the_port_does_not_reuse_a_decision_across_people_or_turns(self):
         self.build()
-        h.stage(self.control, self.settings, self.content)
+        h.stage(self.control, self.settings, self.content, turns=2)
         body = (self.control / "CivvisControlAgentSeat1.lua").read_text().split("local cfg=CivvisControlConfig or{};")[0]
         program = r"""
 local here, round, hotseat, active, calls, ending = 1, 1, true, true, 0, nil
@@ -178,6 +178,76 @@ assert(calls==1 and p.closing())
                 rows.append(h.PREFIX + "orders " + json.dumps(dict(
                     source="civvis", run="embedded-p1", turn=turn, frame=frame, applied=3, refused=1)))
         return "\n".join(rows)
+
+    def test_handoff_stops_a_reload_before_statistics_advance(self):
+        table = h.Table(self.content, self.worker, 24, 37, opening=b"save")
+        table.logs.mkdir(parents=True)
+        log = table.logs / "Automation.log"
+
+        def handoff(**overrides):
+            event = dict(kind="hotseat_turn", screen="PlayerChange", phase="begin", player=0, turn=25, run="embedded")
+            event.update(overrides)
+            return b"CIVVISJSON " + json.dumps(event).encode() + b"\n"
+
+        # Delayed writes can split a line at any byte boundary.
+        log.write_bytes(b"".join(handoff(**change) for change in [
+            dict(turn=24), dict(turn=26), dict(player=1), dict(phase="end"), dict(run="other"),
+            dict(screen="other"), dict(kind="other"),
+        ]) + handoff()[:-2])
+        self.assertIsNone(table.result(24))
+        # Automation.log ends at the closing brace until another event arrives.
+        with log.open("ab") as f:
+            f.write(b"}")
+        self.assertEqual(table.result(24), "turn 25")
+        with log.open("ab") as f:
+            f.write(b"\n" + handoff())
+        self.assertEqual(table.result(24), "turn 25")
+        self.assertIsNone(table.result(24))
+        with log.open("ab") as f:
+            f.write(handoff() + (h.PREFIX + "failed\n").encode())
+        self.assertEqual(table.result(24), "planner failure")
+
+    def test_cutoff_rejects_either_extra_press_even_without_a_planner_receipt(self):
+        # On a fast reload the poll can arrive after the next sight snapshot
+        # but before its planner response. Neither seat should have started.
+        game = self.records(first=23)
+        for seat in (0, 1):
+            for again in (False, True):
+                with self.subTest(seat=seat, again=again):
+                    event = dict(kind="hotseat_start_turn", turn=25, player=seat, pressed=True, again=again)
+                    self.log.write_text(game + "\nCIVVISJSON " + json.dumps(event))
+                    with self.assertRaisesRegex(ValueError, "handoff"):
+                        h.inspect(self.log, MODULE, 37, 24, 23)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_staged_dialog_stays_closed_to_both_seats_past_the_last_round(self):
+        self.settings["Save"] = h.SLOT
+        self.build()
+        for bad in (True, "24", 22, 41):
+            with self.assertRaisesRegex(ValueError, "unexpected Hot Seat"):
+                h.stage(self.control, self.settings, self.content, 23, turns=bad)
+        h.stage(self.control, self.settings, self.content, 23, turns=24)
+        source = (self.control / "CivvisControlAutoClose.lua").read_text()
+        start = source.index("function CivvisHotseatScreen.press(")
+        press = source[start:source.index("\nend", start) + 4]
+        program = """
+local calls, saves, reports = 0, 0, 0
+function OnOk() calls=calls+1 end
+function report() reports=reports+1 end
+cfg={HotseatHumanSeats={}}
+CivvisHotseatScreen={save=function() saves=saves+1 end, listed=function() return false end,
+    clock=function() return "" end}
+""" + press + """
+for _, via in ipairs({"dialog","cover"}) do
+    for pid=0,1 do
+        assert(CivvisHotseatScreen.press(pid,24,via))
+        assert(not CivvisHotseatScreen.press(pid,25,via))
+        assert(not CivvisHotseatScreen.press(pid,26,via))
+    end
+end
+assert(calls==4 and saves==4 and reports==4)
+"""
+        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True)
 
     def test_receipts_must_follow_their_read_on_the_same_turn(self):
         events = self.records().splitlines()

@@ -17083,6 +17083,7 @@ impl Game {
         // its actions so the next observation sees the latest total and peak.
         self.sync_war_log();
         self.recall_routes_to_enemies();
+        self.recall_governors_from_enemies();
         let ending = self.current;
         self.spies_on_the_run_leave_on_foot(ending);
         self.welcome_the_cities_that_asked(ending);
@@ -17245,6 +17246,7 @@ impl Game {
             // alter a live total at the beginning of the next seat's turn.
             self.sync_war_log();
             self.recall_routes_to_enemies();
+            self.recall_governors_from_enemies();
         }
     }
 

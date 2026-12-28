@@ -292,7 +292,10 @@ pub(crate) fn translate_with_pos(
             promotion,
         } => {
             let governor = mirror::civ6_governor_name(governor.as_str())?;
-            let promotion = mirror::civ6_governor_promotion(promotion.as_str())?;
+            let promotion = mirror::civ6_governor_promotion_for_ruleset(
+                mirror_state.game.base_ruleset,
+                promotion.as_str(),
+            )?;
             seat("governor_promote", format!("{governor},{promotion}"))
         }
 
@@ -328,7 +331,12 @@ pub(crate) fn translate_with_pos(
             match alliance {
                 _ if *peace => bridge.player("peace", *player, "MAKE_PEACE"),
                 _ if !free => None,
-                Some(kind) => bridge.player("alliance", *player, civ6_alliance_type(kind)?),
+                Some(kind) => {
+                    if kind == "military" && state.seat.no_military_alliance == Some(true) {
+                        return None;
+                    }
+                    bridge.player("alliance", *player, civ6_alliance_type(kind)?)
+                }
                 None if *friendship && !open_borders => {
                     bridge.player("friendship", *player, "DECLARE_FRIEND")
                 }
@@ -733,6 +741,33 @@ impl Bridge<'_> {
     /// direction from the passage we buy, even if both sides can already trade.
     fn trade(&self, player: usize, offer: &DealItems, request: &DealItems) -> Option<Order> {
         let game = &self.mirror.game;
+        let seat = &self.state.seat;
+        let touches_gold = offer.gold > 0.0
+            || offer.gold_per_turn > 0.0
+            || request.gold > 0.0
+            || request.gold_per_turn > 0.0;
+        if seat.no_trading_gold == Some(true) && touches_gold {
+            return None;
+        }
+        if seat.no_trading_favor == Some(true)
+            && (offer.diplomatic_favor > 0.0 || request.diplomatic_favor > 0.0)
+        {
+            return None;
+        }
+        if seat.no_trading_strategics == Some(true)
+            && offer
+                .resources
+                .keys()
+                .chain(request.resources.keys())
+                .any(|res| {
+                    game.rules
+                        .resources
+                        .get(res.as_str())
+                        .is_some_and(|spec| spec.class == "strategic")
+                })
+        {
+            return None;
+        }
         let rival = || host_player_target(self.mirror, self.state, player);
         if !request.resources.is_empty() {
             return self.luxury_purchase(player, offer, request);

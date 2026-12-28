@@ -1,22 +1,26 @@
 # CIVVIS AI fix for Civilization VI
 
-**CIVVIS AI fix** is the standalone Workshop build. It was called CIVVIS Rivals
-before December 22, 2026. It is the same Workshop item, so subscriptions and
-saves carry over. Civ VI runs the strategy scripts, evaluates the priorities
-and executes the moves. The subscription contains everything those opponents
-need. The desktop Hot Seat controller is separate.
+In Single Player, **CIVVIS AI fix** gives each computer opponent a strategy.
+Each turn it uses what that rival can see to choose research, manage cities,
+make deals and move units. Civ VI checks each order. The [planner](CIV6_PLANNER.md)
+runs on your computer. You only need the Workshop subscription.
 
-**Version 13** includes the [full Single Player decision code](CIV6_PLANNER.md)
-in the subscription. No background program, account with CIVVIS or separate
-engine download is needed. Check the version in **Additional Content → Mods**.
-Version 12 and earlier use the lighter strategy scripts unless the app is running.
+### Version 15 in Single Player
+
+* Rivals wait for a Friendly opinion and eight turns of contact at Standard
+  speed before asking for friendship. Different rivals space requests out.
+* The trade screen drops one-sided gifts from rivals. Peace deals, alliances
+  and Gold for active aid requests can still reach you.
+* The camera follows visible rival movements and combat. It respects your
+  off-turn combat camera setting, Quick Movement and Quick Combat. Rival
+  alerts stay muted during the brief switch at the end of a turn.
+* In Barbarian Clans, anti-cavalry camp defenders stay on guard. The change
+  leaves scouts and raiding parties in the field alone.
 
 ## Playing
 
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-installs through Steam. These instructions cover the **version 13 build**.
-Version 9 has the original Prince
-bonuses and limits the picker to local Ancient starts. The standalone mod
+installs through Steam. Check the version in **Additional Content → Mods**. The mod
 supports Standard Rules, Rise and Fall and Gathering Storm.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
@@ -53,13 +57,14 @@ build. The name identifies the assigned strategy even if the rival changes
 its immediate goal. **CIVVIS open playbooks** controls recent decisions
 separately. Leave the box unchecked for the usual tooltips.
 
-Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
-Single Player, **CIVVIS active** confirms that the game received the
+Use **Reports → Global → CIVVIS AI fix** after a rival plays. In Single Player, **CIVVIS active** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
-can take longer to play. For faster planning in Gathering Storm, the
-[optional desktop app](#the-full-engine-in-single-player) runs the same
+can take longer to play. You can look around your empire while a rival plans.
+The interface goes away for a moment as each CIVVIS rival ends its turn, for
+Civ VI would show you that rival's totals then. For faster planning in
+Gathering Storm, the [optional desktop app](#the-full-engine-in-single-player) runs the same
 deployment strategies natively. Start a new game to change your lineup.
 
 | Choose AI | What happens |
@@ -482,9 +487,11 @@ What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
 rival makes you stay as the game has them. A war, an alliance, a city or a
 Corporation's Product has no price here, so the game decides, as long as the
 rest of the deal costs the rival little and does not disguise underpriced goods.
-When the optional mod Quick Deals is installed, CIVVIS rivals are quoted with
-the same valuation across Sale, Purchase and Exchange and routed through Details
-for review while stock Firaxis rivals keep their native behavior.
+When the optional mod Quick Deals is installed, the same two answers decide
+there: an offer of a CIVVIS rival is listed only when Civ VI's AI takes it and
+it meets the rival's own price, in Sale, Purchase and Exchange. Its row opens
+the trade screen with those terms for you to accept. The other rivals keep
+Quick Deals' own behavior.
 
 ### Research, cards and envoys
 
@@ -516,11 +523,12 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 13. Single Player includes all eight CIVVIS planners and their unit tactics. No desktop app is required."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 15. Rivals wait before proposing friendship. Improve trade offers, visible combat and movement, and Barbarian Clans camp defense."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
 lua5.1 tools/civ6_control/mod/workshop_bonuses_test.lua
+lua5.1 tools/civ6_control/mod/solo_seat_test.lua --handoff ~/AI-fix-stage/content
 ```
 
 `vdf` puts the mod under `content/` and keeps the SteamCMD item file beside
@@ -748,6 +756,37 @@ available. A successful replay measures agreement on those inputs. Civ VI
 can still refuse an order or resolve combat differently. Keep the journals
 private because they include the rivals’ observations.
 
+### Check what the player sees and hears
+
+Version 13 brought the temporary local player switch to everyone using the
+built-in planner. The old checks could pass while a rival's yields or alerts
+were visible. They verified orders, saves and the observer, while the game
+also draws and plays sounds for the **local player**. A transparent HUD
+does not hide map lenses or silence notifications.
+
+Run this on the Mac used for the [isolated game check](CIV6_PLANNER.md#isolated-game-check-on-macos).
+Keep the report beside the staged content. A new build needs a new report.
+
+```sh
+python3 tools/workshop_trial.py ~/AI-fix-stage/content --turns 5 --live-rules --reload --check-handoffs > ~/AI-fix-stage/handoffs.json
+```
+
+The simulated human samples the HUD, both yield layers and three saved
+sound levels at each local player change and during event processing.
+Two games use unmodified files, with yields on at first and off after
+reload. The lab enables the mixer with master output muted in the disposable
+profile. With audio disabled the game reports 100 for all three levels.
+
+Civ VI reads back saved levels even while temporary volume changes are
+active. A third game traces completed mixer calls in a separate disposable
+copy. All three temporary mutes must precede each switch, and the original
+levels must return with control. The trace is labelled separately and cannot
+stand in for either unmodified game. All three reports must cover the same
+rivals and identify the same input package. Listen for delayed sounds in
+normal play too. Check a saved game from the
+current subscription and open Options during a handoff. Confirm that the
+player's own notifications, camera, sound and map controls return.
+
 ### Publish the existing item
 
 1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
@@ -762,15 +801,17 @@ private because they include the rivals’ observations.
    refuses other files than BUILD, a version that is not newer, and an item that is
    not public or belongs to another account. The change note must begin with
    "Version N. " and the page must say what changed in that version.
+   It requires both handoff runs and the mixer trace and reruns the Lua 5.1
+   handoff test on the staged files for both built-in and app play. Missing
+   imports, a failed test or changed files stop the upload before submission.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
 
    An upload leaves the page's picture alone. `check` says whether there is one
    (`"picture"`), and `workshop_upload.py cover` sends `rivals/preview.jpg` when there
    is none. That makes no new version, so no player downloads anything.
-   Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
-   does the same from the publishing account. Check the item ID, visibility and
-   description while signed out.
+   Use the checked uploader for public updates. Submitting the VDF directly
+   with SteamCMD bypasses the release checks.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
    new match with the default civvis.ai lineup, play through a computer turn and open the report.
@@ -778,13 +819,11 @@ private because they include the rivals’ observations.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 13** on [December 28, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   Build `6cbb43d68859` came from [`eeddf3d8dd`](https://civvis.ai/github/commit/eeddf3d8dda01a6e7bba1f93298874c8c95ccc6c).
-   The downloaded copy matched all 93 files, totaling 48,221,382 bytes
-   under Steam manifest `6479787771208862600`. For the log check above,
-   use that revision with the [tested planner pages](CIV6_PLANNER.md#reusing-the-pages-tested-with-the-site)
-   from [run 52214557223](https://civvis.ai/github/actions/runs/52214557223)
-   or the preserved release cache. A fresh compilation can produce different bytes.
+   Steam published **version 14** on [December 28, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   Build `6c4a905a8b7b` uses the version 13 planners and the [interface changes](https://civvis.ai/github/pull/11995).
+   The downloaded copy matched all 93 files, totaling 48,224,674 bytes
+   under Steam manifest `9033319153903239538`. Use the preserved release
+   package for comparison.
 
    To check just the files after the build artifacts expire, run this from
    the subscription directory (`steamapps/workshop/content/289070/3859997201`).
@@ -801,11 +840,14 @@ private because they include the rivals’ observations.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "2cb08d8ee966de3e04021eb6470ceedccf87894ea4666e2fa6e08034a63dbeba":
-       raise SystemExit("Files differ from the published version 13")
-   print("Verified all 93 files of version 13 (6cbb43d68859)")
+   if hashlib.sha256(encoded).hexdigest() != "03db4f25968ceac29a756fc9b37d087cec23c0e6984edc37c09c71e95820951c":
+       raise SystemExit("Files differ from the published version 14")
+   print("Verified all 93 files of version 14 (6c4a905a8b7b)")
    PYTHON
    ```
+
+   For **version 13** (build `6cbb43d68859`), use digest
+   `2cb08d8ee966de3e04021eb6470ceedccf87894ea4666e2fa6e08034a63dbeba`.
 
    For **version 12** (build
    `8a4d82c14c18`, [published December 26, 2026](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201)),
@@ -1259,9 +1301,12 @@ Saves are ordinary Single Player saves.
 4. After marking the next rival, the game core finishes the current rival's moves.
    The interface waits until that rival is the local player and its orders have
    finished processing before it sends **End Turn**. The observer stays with the
-   person so the map keeps their fog of war. A waiting strip covers the handoff
-   while the rival's totals and map icons are hidden. The person gets control
-   back as the next turn starts.
+   person so the map keeps their fog of war. Before the switch, the mod
+   hides the HUD and both yield layers, filters the rival's notifications
+   and temporarily lowers effects, ambience and speech. Music keeps playing.
+   After the local player returns and pending messages drain, the camera
+   and controls return and the HUD fades in while the next rival plans.
+   A waiting strip appears only for switches lasting at least 0.3 seconds.
 
 **The roster with the app.** On the civvis.ai lineup, the Workshop item
 tells the app which strategy each original opponent drew. If the list is

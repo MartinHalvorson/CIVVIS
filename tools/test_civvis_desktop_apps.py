@@ -4,6 +4,7 @@ import pathlib
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -419,7 +420,10 @@ class DesktopAppsTests(unittest.TestCase):
             with mock.patch.object(supervisor, "SOURCE_ROOT", source):
                 seen = {desktop.runtime_source_snapshot(source)}
                 for name in inputs:
+                    if name.startswith(":(exclude)"):
+                        continue
                     path = source / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
                     if not path.suffix:
                         path.mkdir()
                         path = path / "input"
@@ -428,6 +432,43 @@ class DesktopAppsTests(unittest.TestCase):
                     self.assertEqual(stamp, supervisor.source_snapshot(), name)
                     self.assertNotIn(stamp, seen, name)
                     seen.add(stamp)
+                sibling = source / "src/bin/gene_screen.rs"
+                sibling.parent.mkdir()
+                sibling.write_text("fn main() {}", encoding="utf-8")
+                self.assertEqual(stamp, desktop.runtime_source_snapshot(source))
+                self.assertEqual(stamp, supervisor.source_snapshot())
+
+    def test_an_older_pinned_supervisor_still_hashes_sibling_binaries(self):
+        with tempfile.TemporaryDirectory() as held:
+            source = pathlib.Path(held)
+            (source / "tools").mkdir()
+            (source / "tools/spectator_supervisor.py").write_text(
+                'RUNTIME_INPUTS = ("src",)\n', encoding="utf-8")
+            before = desktop.runtime_source_snapshot(source)
+            (source / "src/bin").mkdir(parents=True)
+            (source / "src/bin/helper.rs").write_text("fn main() {}", encoding="utf-8")
+            self.assertNotEqual(before, desktop.runtime_source_snapshot(source))
+
+    def test_supervisor_starts_in_the_signed_bundle_without_repo_imports_or_writes(self):
+        with tempfile.TemporaryDirectory() as held:
+            folder = pathlib.Path(held)
+            build, resources = folder / "build", folder / "Resources"
+            build.mkdir()
+            resources.mkdir()
+            name = "spectator_supervisor.py"
+            desktop.copy_supervisor(ROOT / "tools" / name, build / name)
+            desktop.copy_supervisor(build / name, resources / name)
+            shutil.rmtree(build)
+            before = sorted(resources.rglob("*"))
+            # -I ignores the caller's user packages and PYTHONPATH. Leave
+            # bytecode enabled to catch writes to signed Resources.
+            result = subprocess.run(
+                [sys.executable, "-I", str(resources / name), "--help"],
+                cwd=folder, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("--port", result.stdout)
+            self.assertEqual(sorted(resources.rglob("*")), before)
 
     def test_a_supervisor_without_the_list_is_refused(self):
         with tempfile.TemporaryDirectory() as held:

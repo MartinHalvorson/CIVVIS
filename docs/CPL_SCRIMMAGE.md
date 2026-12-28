@@ -151,8 +151,37 @@ cannot detect every possible information leak or adjudicate fair play.
 Four per side uses the [Premier League Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
 playing order `1 2 2 1 2 1 1 2`, Standard size and a target of 12 city-states.
 A duel uses two independent seats and the smaller Duel map. Its results
-belong in a separate comparison. Both use [simultaneous planning](SIMULTANEOUS_TURNS.md)
-with a fixed order of execution. There is no live timer or race to click.
+belong in a separate comparison. By default both use
+[simultaneous planning](SIMULTANEOUS_TURNS.md) with a fixed order of
+execution. There is no live timer or race to click.
+
+## Compare turn order
+
+In a duel, select the same turn order as
+[human practice](CPL_DUELS.md#start-a-private-game) with
+`--turn-structure sequential`. Each player sees the effects of the previous
+seat's actions before choosing its own moves. In simultaneous play a unit
+can be lost between planning and execution. The first seat acts first in
+both modes. Always keep both legs of each pair.
+
+This example holds the map, seats and selected PPL rules constant.
+Use an explicit mode in both runs to get the same combat measures.
+
+```sh
+for mode in simultaneous sequential
+do
+  target/release/civvis scrimmage --side-a siege --side-b jack \
+    --map lakes --seed 20450000 --pairs 3 --require-distinct-duel \
+    --duel-no-religious-victory 137 --duel-pacts off --duel-trades ppl \
+    --turn-structure "$mode" > "duels-$mode.jsonl"
+done
+```
+
+Match records by seed and `side_at_seat_zero`. Check that the deals and
+rules match before comparing results. Group by `turn_structure`, and report
+wins, war turns and losses by seat. A lower loss count could reflect less
+time at war. The explicit choice is limited to duels. Sequential seats
+always run one at a time regardless of `--jobs`.
 
 ## Review the deal and result
 
@@ -172,9 +201,11 @@ There is no automatic reroll.
 | `starts.expansion` | Per-seat list of compatible city coordinates and earliest arrival turns with movement left to found. A null entry needs review. |
 | `starts.pl6_review` | Four per side only. Inspect close placements, missing rings, the city-state count, teams on a single continent and excluded wonders. Inspect any flagged housing and expansion routes. |
 | `games[].winner`, `winning_seat`, `victory`, `turn` | Winner A or B follows the agents across the swap. A draw has a null winner. |
-| `games[].orders` | All seats combined. Planned orders split into applied, dropped and unattempted. An elimination or a victory can prevent a plan from reaching execution. |
+| `games[].combat.by_seat` | Explicit turn order. Military units and cities lost to majors by physical seat, including the last action. `combat.units_lost_to_majors` totals both seats. |
+| `games[].logged_actions` | Explicit turn order. Action log length over all players, including city-states and turn endings. |
+| `games[].orders` | Simultaneous play only. All seats combined. Planned orders split into applied, dropped and unattempted. An elimination or a victory can prevent a plan from reaching execution. |
 | `dropped_by_kind`, `unit_conflicts`, `forced` | The first groups rejected actions. The others count unit disagreements and compulsory choices. They can overlap with rejections and should be read separately. |
-| `games[].step_refusals` | First and later refused steps for the same unit during one seat's plan. Add both groups to recover `orders.dropped_by_kind.move`. |
+| `games[].step_refusals` | Simultaneous play only. First and later refused steps for the same unit during one seat's plan. Add both groups to recover `orders.dropped_by_kind.move`. |
 
 A blocked route can leave several later steps out of reach. Inspect the
 first refusals before counting movement mistakes. The report keeps a

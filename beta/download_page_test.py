@@ -102,6 +102,7 @@ class Page(unittest.TestCase):
                     said: [...document.querySelectorAll(".runs dd")].filter((one) => one.offsetHeight && one.textContent.trim()).length,
                     commands: document.querySelectorAll(".runs dt").length,
                     lines: [...document.querySelectorAll("a.get")].map((one) => Math.round(box(one).height)),
+                    copy: Boolean(document.getElementById("build-copy")?.offsetHeight),
                 };
             })()""")
             with self.subTest(width=width):
@@ -109,6 +110,7 @@ class Page(unittest.TestCase):
                 self.assertEqual(drawn["said"], drawn["commands"])
                 # Each download is one line, its arrow at the end of it.
                 self.assertLess(max(drawn["lines"]), 65, drawn["lines"])
+                self.assertTrue(drawn["copy"])
         self.assertEqual(dev.console, [])
 
 
