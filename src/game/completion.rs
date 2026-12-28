@@ -621,10 +621,16 @@ impl Game {
         self.count_a_unit_given_to_a_city(kind, owner, pos);
         if spec.class == "religious" {
             let city = self.city_at(pos).map(|city| &self.cities[&city]);
-            let faith = city.filter(|city| city.owner == owner);
-            if let Some(faith) = faith.and_then(|city| self.city_religion(city)) {
-                let faith = Some(faith.to_string());
-                self.units.get_mut(&given).unwrap().religion = faith;
+            if let Some(city) = city.filter(|city| city.owner == owner) {
+                let cid = city.id;
+                if let Some(faith) = self.city_religion(city).map(str::to_owned) {
+                    self.units.get_mut(&given).unwrap().religion = Some(faith);
+                }
+                // League Mosque and Meenakshi grants can arrive beside an
+                // occupied center. The source city still supplies the charges.
+                if self.base_ruleset.uses_bbg() && self.units[&given].pos != pos {
+                    self.give_spread_charges_of(cid, given);
+                }
             }
         }
         Some(given)

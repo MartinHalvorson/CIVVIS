@@ -117,6 +117,12 @@
       "general": 2
     }
   },
+  "mosque": {
+    "effects": {
+      "missionaries": 1,
+      "religious_unit_spread_charges": 2
+    }
+  },
   "nuclear_power_plant": {
     "yields": {
       "production": 8,
