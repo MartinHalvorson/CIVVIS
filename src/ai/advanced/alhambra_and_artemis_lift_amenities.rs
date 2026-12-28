@@ -259,7 +259,9 @@ mod tests {
 
     #[test]
     fn off_by_default_in_both_controllers() {
-        opt_in_off_in_both_controllers("alhambra-and-artemis-lift-amenities");
+        opt_in_off_in_both_controllers("alhambra-and-artemis-lift-amenities", |ai| {
+            ai.alhambra_and_artemis_lift_amenities
+        });
     }
 
     #[test]
@@ -292,7 +294,7 @@ mod tests {
         }
         g.board_written();
 
-        let mut ai = AdvancedAi::new(0);
+        let mut ai = AdvancedAi::new();
         ai.enable_alhambra_and_artemis_lift_amenities();
         let plan = peace_plan(g.turn);
 

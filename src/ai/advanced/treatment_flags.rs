@@ -1997,6 +1997,8 @@ impl AdvancedAi {
         /// Opt-in gene `breach-counts-nearby-guns`; see
         /// [`Self::breach_counts_nearby_guns`].
         breach_counts_nearby_guns => enable_breach_counts_nearby_guns, disable_breach_counts_nearby_guns;
+        /// Opt-in gene `alhambra-and-artemis-lift-amenities`.
+        alhambra_and_artemis_lift_amenities => enable_alhambra_and_artemis_lift_amenities, disable_alhambra_and_artemis_lift_amenities;
         /// Opt-in gene `peace-asks-a-city`; see [`Self::peace_asks_a_city`].
         peace_asks_a_city => enable_peace_asks_a_city, disable_peace_asks_a_city;
         /// Opt-in gene `capital-prey-opens-a-front-2`; see

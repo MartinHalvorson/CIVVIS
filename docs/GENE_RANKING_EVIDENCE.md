@@ -150,7 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `alhambra-and-artemis-lift-amenities` | off (unmeasured) |  | 1 \| 1 |
+| `alhambra-and-artemis-lift-amenities` | off (unmeasured) | Opt-in gene `alhambra-and-artemis-lift-amenities`. | 1 \| 1 |
 
 ## Removed from the code
 

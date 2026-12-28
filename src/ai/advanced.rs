@@ -4563,6 +4563,8 @@ pub struct AdvancedAi {
     /// once back at `battle_planner::ROTATE_HP`; it still returns to a post
     /// only at `RETURN_HP` (`siege_train::breach_gun_fit`). Off by default.
     breach_counts_nearby_guns: bool,
+    /// `alhambra-and-artemis-lift-amenities`: see `advanced/alhambra_and_artemis_lift_amenities.rs`. Off by default.
+    alhambra_and_artemis_lift_amenities: bool,
     /// `air-volley-needs-a-road`: a cavalry-free volley at a city whose walls
     /// are already down flies only when a melee body can walk to it in two
     /// turns. See `air_city_assault::air_assault_followup_routed`.
@@ -11869,6 +11871,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            alhambra_and_artemis_lift_amenities: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
