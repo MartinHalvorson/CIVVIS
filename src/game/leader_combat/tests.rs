@@ -145,10 +145,10 @@ fn hojo_fights_better_beside_the_coast() {
     game.remove_unit(galley.id);
     let warrior = game.spawn_test_unit("warrior", 0, OURS);
     assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 5.0);
-    // Embarked it defends without.
+    // Embarked it stands in shallow water itself.
     game.relocate(warrior, (6, 4));
     assert!(game.is_embarked(&game.units[&warrior]));
-    assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 0.0);
+    assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 5.0);
     game.remove_unit(warrior);
     // Tokugawa's Japan has none of it.
     observe(&mut game, "LEADER_TOKUGAWA");

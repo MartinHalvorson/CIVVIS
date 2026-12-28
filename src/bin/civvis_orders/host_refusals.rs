@@ -294,7 +294,7 @@ impl HostMoveRefusals {
                 return false;
             }
             if order.kind == "unit"
-                && matches!(
+                && (matches!(
                     verb,
                     "MOVE_TO"
                         | "CAPTURE"
@@ -307,10 +307,13 @@ impl HostMoveRefusals {
                         // the same request on three boards of turn 181 invoked
                         // a ten-turn cooldown after a single turn of refusals.
                         | "BUILD_RAILROAD"
+                        | "BUILD_ROAD"
+                        | "PILLAGE_ROUTE"
+                        | "REPAIR_ROUTE"
                         | "CONTRIBUTE_DISTRICT"
                         | "CONTRIBUTE_BUILDING"
                         | "CONTRIBUTE_WONDER"
-                )
+                ) || verb.starts_with("REMOVE_IMPROVEMENT:"))
             {
                 let contribution = matches!(
                     verb,
@@ -1362,6 +1365,31 @@ mod railroad_tests {
             ..Default::default()
         };
         memory.suppress_same_turn_replays(orders, &state, &mut Default::default());
+    }
+
+    #[test]
+    fn replaying_ground_work_does_not_queue_it_twice() {
+        for verb in [
+            "BUILD_ROAD",
+            "PILLAGE_ROUTE",
+            "REPAIR_ROUTE",
+            "REMOVE_IMPROVEMENT:IMPROVEMENT_FARM",
+        ] {
+            let mut memory = HostMoveRefusals::default();
+            let request = |site| Order {
+                verb: Some(verb.into()),
+                ..rail(ENGINEER, site)
+            };
+            let mut batch = vec![request(SITE)];
+            filter(&mut memory, 180, 0, &mut batch);
+            assert_eq!(batch.len(), 1);
+            batch.push(request((43, 24)));
+            filter(&mut memory, 180, 1, &mut batch);
+            assert_eq!(batch.len(), 1, "{verb}");
+            assert_eq!(batch[0].pos, Some((43, 24)));
+            filter(&mut memory, 181, 0, &mut batch);
+            assert_eq!(batch.len(), 1);
+        }
     }
 
     #[test]

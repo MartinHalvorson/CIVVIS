@@ -593,6 +593,7 @@ fn action_cannot_explore(action: &Action) -> bool {
             | Action::ContributeProject { .. }
             | Action::ContributeDistrict { .. }
             | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. }
     )
 }
 

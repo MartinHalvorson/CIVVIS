@@ -1970,7 +1970,7 @@ fn append_tribute_order_priced(
     let Some(rival) = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war)
+        .filter(|rival| !rival.at_war && friend_price::tribute_target(state, rival))
         .max_by(|a, b| {
             a.military
                 .total_cmp(&b.military)
@@ -2103,7 +2103,11 @@ fn append_neighbour_tribute_order_priced(
     let mut near: Vec<(i32, &civvis::mirror::StateRival)> = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war && rival.military > state.military)
+        .filter(|rival| {
+            !rival.at_war
+                && rival.military > state.military
+                && friend_price::tribute_target(state, rival)
+        })
         .filter_map(|rival| {
             rival
                 .cities
@@ -4925,7 +4929,10 @@ fn spends_unit_action(verb: &str) -> bool {
             | "MOVE_JUMP"
             | "PLUNDER_TRADE_ROUTE"
             | "BUILD_RAILROAD"
-    )
+            | "BUILD_ROAD"
+            | "PILLAGE_ROUTE"
+            | "REPAIR_ROUTE"
+    ) || verb.starts_with("REMOVE_IMPROVEMENT:")
 }
 
 /// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked

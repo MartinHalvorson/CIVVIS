@@ -918,6 +918,67 @@ class TheCommandLine(unittest.TestCase):
         self.assertEqual(how, {"timeout_seconds": 2400.0, "poll_seconds": 20.0})
 
 
+class TheAllowance(unittest.TestCase):
+    """A thousand requests an hour, for every workflow of the repository."""
+
+    def pause(self, left, until, poll=20.0):
+        allowance = ci_gate.Allowance()
+        allowance.hear({"X-RateLimit-Remaining": str(left), "X-RateLimit-Reset": "5000"})
+        return allowance.pause(poll, 5000.0 - until)
+
+    def test_the_less_is_left_the_less_often_it_asks(self):
+        self.assertEqual(self.pause(1000, 1800), 20.0)
+        self.assertEqual(self.pause(900, 3600), 40.0)
+        self.assertEqual(self.pause(300, 1200), 40.0)
+        self.assertEqual(self.pause(40, 1200), 60.0)
+        # Refused: it looks again once the hour has turned, or each minute until then.
+        self.assertEqual(self.pause(0, 1200), 60.0)
+        self.assertEqual(self.pause(0, 30), 32.0)
+        self.assertEqual(self.pause(0, 5), 20.0)
+        # Never sooner than it was told to ask.
+        self.assertEqual(self.pause(0, 30, poll=90.0), 90.0)
+
+    def test_with_nothing_heard_or_the_hour_turned_it_keeps_its_pace(self):
+        self.assertEqual(ci_gate.Allowance().pause(20.0, 0.0), 20.0)
+        self.assertEqual(self.pause(0, 0), 20.0)
+        self.assertEqual(self.pause(0, -100), 20.0)
+
+    def test_an_answer_that_does_not_say_changes_nothing(self):
+        allowance = ci_gate.Allowance()
+        allowance.hear({"X-RateLimit-Remaining": "7", "X-RateLimit-Reset": "5000"})
+        for headers in ({}, None, {"X-RateLimit-Remaining": "1"}, {"X-RateLimit-Remaining": "x", "X-RateLimit-Reset": "1"}):
+            with self.subTest(headers=headers):
+                allowance.hear(headers)
+                self.assertEqual((allowance.left, allowance.renewed_at), (7, 5000.0))
+
+    def test_every_kind_of_answer_is_heard(self):
+        """Read as `urllib` gives them: names in any case, a refusal and a 304 included."""
+        import email.message
+        import io
+        import urllib.error
+        from unittest import mock
+
+        def headers(left):
+            said = email.message.Message()
+            said["x-ratelimit-remaining"], said["x-ratelimit-reset"], said["etag"] = str(left), "5000", '"tag"'
+            return said
+
+        url, cache = "https://api.example/jobs", {}
+        first = io.BytesIO(b'{"jobs": []}')
+        first.headers = headers(3)
+        with mock.patch.object(ci_gate, "ALLOWANCE", ci_gate.Allowance()) as allowance, \
+                mock.patch.object(ci_gate.urllib.request, "urlopen", side_effect=[
+                    first, urllib.error.HTTPError(url, 304, "same", headers(2), io.BytesIO()),
+                    urllib.error.HTTPError(url, 403, "refused", headers(0), io.BytesIO())]):
+            ci_gate.api_json(url, "t", cache=cache)
+            self.assertEqual(allowance.left, 3)
+            ci_gate.api_json(url, "t", cache=cache)
+            self.assertEqual(allowance.left, 2)
+            with self.assertRaises(urllib.error.HTTPError):
+                ci_gate.api_json(url, "t", cache=cache)
+            self.assertEqual(allowance.left, 0)
+
+
 class TheWait(unittest.TestCase):
     def wait(self, readings, timeout_seconds=600.0):
         """Feed `wait` one reading per poll; a reading may be an exception."""
@@ -935,6 +996,14 @@ class TheWait(unittest.TestCase):
             poll_seconds=20.0, sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
             clock=lambda: clock[0], say=said.append)
         return passed, said, clock[0]
+
+    def test_it_asks_less_often_when_told_to(self):
+        clock, readings = [0.0], iter([(ci_gate.PENDING, ["a: queued"])] * 2 + [(ci_gate.PASSED, [])])
+        self.assertTrue(ci_gate.wait(
+            lambda: next(readings), lambda state: state, timeout_seconds=600.0, poll_seconds=20.0,
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds), clock=lambda: clock[0],
+            pause=lambda poll_seconds: poll_seconds + 7, say=lambda line: None))
+        self.assertEqual(clock[0], 54.0)
 
     def test_it_waits_until_the_jobs_pass(self):
         passed, said, waited = self.wait([

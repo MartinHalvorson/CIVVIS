@@ -110,10 +110,17 @@ fn space_race_production_schedules_launch_before_rebalance_and_preserves_frozen_
         "fixture: target is 2 before launch_mars_colony is queued"
     );
 
+    // Both standing pads count, including the one awaiting repair.
+    assert!(ai.science_spaceport_retained_cities(&game, 0).is_empty());
+
     // Planning seat schedules `launch_mars_colony` first (raising target to 3),
     // so `third_pad_city` keeps its third Spaceport without excess-pad thrash.
     let mut live = game.clone();
     ai.space_race_production(&mut live, 0, &plan);
+    assert_eq!(
+        ai.science_spaceport_retained_cities(&live, 0),
+        BTreeSet::from([third_pad_city])
+    );
     assert_eq!(
         live.cities[&healthy_pad_city].queue.first(),
         Some(&Item::Project {

@@ -165,8 +165,10 @@ impl Game {
             | Action::CallSpecialSession { .. }
             | Action::AssignSpy { .. }
             | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. }
             | Action::RejectDeal { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::Denounce { .. }
             | Action::RequestPromise { .. } => Watch::Reaches(ActionReach::UnitOnly),
             Action::Government { .. }

@@ -728,14 +728,14 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
         target,
         thermonuclear: true,
     };
-    // No device yet, and no war yet: both must refuse the order.
+    // No device yet.
     assert!(game.apply(0, &strike).is_err());
     game.players[0]
         .counters
         .insert("project_effect:thermonuclear_devices".to_string(), 1);
     assert!(
-        game.apply(0, &strike).is_err(),
-        "nuking a civilization at peace must be refused"
+        !game.legal_actions(0).contains(&strike),
+        "the menu offers no strike that would start a war"
     );
     game.at_war.insert(pair(0, 1));
 
@@ -835,6 +835,73 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
         .expect("the victim's log names the detonation");
     assert!(victim_entry.important);
     assert_eq!(victim_entry.pos, Some(target));
+}
+
+/// `Base/Assets/UI/WorldInput.lua:2143`: a strike that would change who is at war is
+/// confirmed as a surprise war, and what the confirmation runs is the strike.
+#[test]
+fn a_strike_on_a_civilization_at_peace_declares_the_surprise_war_by_its_launch() {
+    let (mut game, cities) = game_with_capitals(91_802);
+    let (launch, struck) = (cities[0], cities[1]);
+    let target = game.cities[&struck].pos;
+    let blast = game.wdisk(target, 2);
+    game.players[0].explored.extend(blast);
+    game.install_test_silo(launch);
+    let devices = "project_effect:thermonuclear_devices";
+    game.players[0].counters.insert(devices.to_string(), 1);
+    let strike = Action::WmdStrike {
+        city: launch,
+        target,
+        thermonuclear: true,
+    };
+    game.record_contact(0, 1);
+
+    // Where no surprise war could be declared the strike is refused, and nothing is spent.
+    let mut canada = game.clone();
+    canada.players[0].civ = "Canada".to_string();
+    let mut treaty = game.clone();
+    treaty.peace_treaties.insert(pair(0, 1), treaty.turn + 5);
+    for (mut game, why) in [(canada, "no surprise war"), (treaty, "a peace treaty")] {
+        let said = game.apply(0, &strike).unwrap_err();
+        assert!(said.contains("at peace with: "), "{said}");
+        assert!(said.contains(why), "{said}");
+        assert_eq!(game.players[0].counters[devices], 1);
+        assert!(!game.is_at_war(0, 1));
+    }
+
+    // It leaves the world as declaring that war and then striking does.
+    let mut declared = game.clone();
+    declared
+        .apply(0, &Action::DeclareWar { player: 1 })
+        .unwrap();
+    // Their guns fire at it, though there was peace when it was launched.
+    let mut guarded = game.clone();
+    let sam = guarded.spawn_unit("mobile_sam", 1, target);
+    let strength = crate::rules::Rules::edit(&mut guarded.rules);
+    let gun = strength.units.get_mut("mobile_sam").unwrap();
+    gun.anti_air_strength = 500.0;
+    for game in [&mut game, &mut declared, &mut guarded] {
+        game.apply(0, &strike).unwrap();
+        assert!(game.is_at_war(0, 1), "the launch is the declaration");
+        let war = &game.wars[&pair(0, 1)];
+        assert_eq!(war.declared_between(0, 1), Some("surprise_war"));
+        assert_eq!(game.players[0].counters[devices], 0);
+    }
+    assert_eq!(game.cities[&struck].hp, 0);
+    let struck_in_it = |moment: &WarHighlight| moment.kind == "nuclear_strike";
+    assert!((game.wars[&pair(0, 1)].highlights.iter()).any(struck_in_it));
+    for (one, other) in [(0, 1), (1, 0)] {
+        let [ours, theirs] = [&game, &declared].map(|game| &game.players[one]);
+        let weary = |player: &Player| player.war_weariness_by_enemy.get(&other).copied();
+        assert_eq!(weary(ours), weary(theirs));
+        assert_eq!(ours.grievances.get(&other), theirs.grievances.get(&other));
+    }
+    let tired = |game: &Game| game.players[0].war_weariness_by_enemy[&1];
+    assert!(tired(&game) > 0.0, "a launch tires whoever ordered it");
+
+    assert!(guarded.units.contains_key(&sam));
+    assert!(guarded.cities[&struck].hp > 0, "shot down");
+    assert_eq!(tired(&guarded), tired(&game));
 }
 
 /// An SSBN is the reason a device has a range at all rather than a launch

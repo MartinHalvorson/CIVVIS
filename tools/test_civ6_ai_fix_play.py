@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import gc
 import sqlite3
 import sys
 import tempfile
 import unittest
+import weakref
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -63,6 +65,15 @@ class RulesOfARuleset(unittest.TestCase):
         found = play.rules(self.assets, ruleset, self.content, dlc, modes)
         return {row["ThingType"]: row["Cost"] for row in found.db.execute("SELECT * FROM Things")}
 
+    def test_the_sql_hash_function_does_not_keep_discarded_rules_alive(self) -> None:
+        source = play.Rules()
+        a, b, again = source.db.execute("SELECT Make_Hash('A'), Make_Hash('B'), Make_Hash('A')").fetchone()
+        self.assertEqual((a, b, again), (1 << 32, (1 << 32) + 1, source.hash("A")))
+        discarded = weakref.ref(source)
+        del source
+        gc.collect()
+        self.assertIsNone(discarded())
+
     def test_each_ruleset_gets_its_own_files_in_order(self) -> None:
         self.assertEqual(self.things("RULESET_STANDARD"), {"A": 5, "B": 6, "C": 7, "OURS": 2})
         self.assertEqual(self.things("RULESET_EXPANSION_2"), {"A": 5, "B": 60, "C": 70, "PACK": 1, "OURS": 2})
@@ -109,6 +120,43 @@ class RulesOfARuleset(unittest.TestCase):
         (self.content / "Ours.sql").unlink()
         with self.assertRaisesRegex(ValueError, "not in the build"):
             self.things("RULESET_STANDARD")
+
+
+@unittest.skipUnless(find_spec("lupa"), "needs Lua 5.1")
+class GameInfoTest(unittest.TestCase):
+    def test_games_share_only_the_database_rows(self) -> None:
+        from lupa.lua51 import LuaRuntime
+
+        source = play.Rules()
+        self.addCleanup(source.db.close)
+        source.db.executescript(SCHEMA + """
+            INSERT INTO Eras VALUES ('Ancient', 0), ('Modern', 1);
+            INSERT INTO Things VALUES ('Ship', 'Modern', 120, 0);
+        """)
+        queries = []
+        source.db.set_trace_callback(queries.append)
+        for _ in range(2):
+            lua = LuaRuntime()
+            info = play._table(lua, source, "Things")
+            lua.execute("""
+                local t = ...
+                local ship = t.rows[0]
+                assert(ship.Index == 0 and ship.Cost == 120 and ship.Hidden == false)
+                assert(ship == t.names.Ship and ship == t.hashes[ship.Hash])
+                ship.Cost = 1
+                t.names.Ship = nil
+            """, info)
+        self.assertEqual(sum("SELECT *" in q for q in queries), 1)
+
+        # A new rules file changes the database before the next game.
+        with tempfile.TemporaryDirectory() as folder:
+            sql = Path(folder) / "price.sql"
+            sql.write_text("UPDATE Things SET Cost = 250", encoding="utf-8")
+            source.load(sql, strict=True)
+        lua = LuaRuntime()
+        self.assertEqual(play._table(lua, source, "Things").rows[0].Cost, 250)
+        self.assertTrue(play._table(lua, source, "Eras").names.Modern.Hidden)
+        self.assertIsNone(play._table(lua, source, "Absent"))
 
 
 class Outcome(unittest.TestCase):
