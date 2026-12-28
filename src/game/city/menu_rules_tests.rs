@@ -587,7 +587,7 @@ fn a_district_on_flooded_ground_is_finished_but_not_taken_up_again() {
         let civics: Vec<_> = game.rules.civics.keys().copied().collect();
         game.players[0].techs.extend(techs);
         game.players[0].civics.extend(civics);
-        game.board_written();
+        game.query_memo.producible.borrow_mut().clear();
         let offered = |game: &Game| -> Vec<Pos> {
             let items = game.producible_items(0, city).into_iter();
             items
@@ -604,7 +604,7 @@ fn a_district_on_flooded_ground_is_finished_but_not_taken_up_again() {
             pos,
         };
         game.do_produce(0, city, &item(sites[0])).unwrap();
-        game.board_written();
+        game.query_memo.producible.borrow_mut().clear();
         assert_eq!(
             offered(&game),
             [sites[0]],
@@ -614,7 +614,7 @@ fn a_district_on_flooded_ground_is_finished_but_not_taken_up_again() {
 
         game.cities.get_mut(&city).unwrap().production = 7.0;
         game.map.tiles.get_mut(&sites[0]).unwrap().flooded = true;
-        game.board_written();
+        game.query_memo.producible.borrow_mut().clear();
         assert!(offered(&game).is_empty(), "{name}");
         game.stop_work_on_pillaged_ground(city);
         assert_eq!(game.cities[&city].queue, [item(sites[0])], "{name}");
@@ -624,10 +624,11 @@ fn a_district_on_flooded_ground_is_finished_but_not_taken_up_again() {
         assert!(ground.flooded && ground.district.is_some(), "{name}");
         // Set aside, it waits for a Flood Barrier.
         assert!(game.pause_city_production(city));
+        game.query_memo.producible.borrow_mut().clear();
         assert!(offered(&game).is_empty(), "{name}");
         // That drains the ground, and the work paid is still there.
         game.map.tiles.get_mut(&sites[0]).unwrap().flooded = false;
-        game.board_written();
+        game.query_memo.producible.borrow_mut().clear();
         assert_eq!(offered(&game), [sites[0]], "{name}");
         assert_eq!(game.item_invested_production(city, &item(sites[0])), 7.0);
     }
@@ -656,7 +657,7 @@ fn the_first_neighborhood_decides_for_the_others() {
         for at in [first, second] {
             game.map.tiles.get_mut(&at).unwrap().flooded = flooded == Some(at);
         }
-        game.board_written();
+        game.query_memo.producible.borrow_mut().clear();
         assert_eq!(on_offer(&game, city, &market), listed, "{flooded:?}");
     }
 }
@@ -674,16 +675,16 @@ fn a_pillaged_zone_does_not_keep_the_reactor_from_its_repair() {
     game.players[0]
         .techs
         .insert(crate::name!("nuclear_fission"));
-    game.board_written();
+    game.query_memo.producible.borrow_mut().clear();
     let recommission = Item::Project {
         project: crate::name!("recommission_reactor"),
     };
     assert!(on_offer(&game, city, &recommission));
     game.map.tiles.get_mut(&zone).unwrap().pillaged = true;
     game.pillage_buildings(city, works);
-    game.board_written();
+    game.query_memo.producible.borrow_mut().clear();
     assert!(on_offer(&game, city, &recommission));
     game.cities.get_mut(&city).unwrap().center_pillaged = true;
-    game.board_written();
+    game.query_memo.producible.borrow_mut().clear();
     assert!(!on_offer(&game, city, &recommission));
 }
