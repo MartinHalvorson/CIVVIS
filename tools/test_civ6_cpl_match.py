@@ -105,6 +105,19 @@ class MatchChecks(unittest.TestCase):
         control["inputs"]["host"] = "different"
         self.assertTrue(match.compare(game, control))
 
+    def test_pair_requires_both_archived_grids(self):
+        game = self.audit()
+        self.values, self.events = fixture(self.request, control=True)
+        other = self.audit(control=True)
+        for arm in (game, other):
+            arm["requested"]["CaptureGrid"] = True
+        self.assertIn("unmatched opening grid", match.compare(game, other))
+        game["opening"] = {"sha256": "a" * 64}
+        other["opening"] = {"sha256": "b" * 64}
+        self.assertIn("unmatched opening grid", match.compare(game, other))
+        other["opening"] = game["opening"]
+        self.assertFalse(match.compare(game, other))
+
     def test_withhold_paired_outcomes_when_conduct_requires_review(self):
         intervention = self.audit()
         self.values, self.events = fixture(self.request, control=True)
@@ -292,6 +305,7 @@ class MatchChecks(unittest.TestCase):
             self.assertEqual(game.setup["MapScript"], "pangaea_ultima.lua")
             values, _ = fixture(game.setup, control)
             actual = {key: match.value_text(value) for key, value in values.items()}
+            actual["grid"] = "v1"
             for slot, leader in enumerate(draft["seats"]):
                 actual[f"leader.{slot}"] = leader
             self.assertEqual(match.validate_settings(game.setup, actual, control), [])
