@@ -133,7 +133,6 @@ pub(in crate::game) struct Menu<'a> {
     /// Whether a paused order holds strategic resources already.
     has_commitments: bool,
     /// Whether Traders in training elsewhere take up Trade Routes.
-    traders_in_training: TradersInTraining,
     host: HostGate<'a>,
     /// The player's civilization, if it is one with content of its own.
     civ: Option<Name>,
@@ -196,7 +195,6 @@ impl<'a> Menu<'a> {
             minor_or_barb,
             city_owned: city.owner == pid,
             has_commitments: !city.strategic_resource_commitments.is_empty(),
-            traders_in_training: TradersInTraining::Count,
             host: HostGate {
                 blocked: game.blocked_production.get(&cid).filter(|s| !s.is_empty()),
                 offered: game.host_buildable.get(&cid),
@@ -211,13 +209,6 @@ impl<'a> Menu<'a> {
             formations: OnceCell::new(),
             site_scan: OnceCell::new(),
         }
-    }
-
-    /// The same city asked what it could sell. A Trader that another city is
-    /// still training does not stand in the way of a bought one.
-    pub(in crate::game) fn for_sale(mut self) -> Self {
-        self.traders_in_training = TradersInTraining::Ignore;
-        self
     }
 
     /// Whether the city may build `item` now, in the place it names.
@@ -266,12 +257,9 @@ impl<'a> Menu<'a> {
                 is_open_here()
                     && game.can_produce_repair(self.pid, self.cid, self.city, item, repair, pos)
             }
-            Item::Project { project } => {
-                is_open_here()
-                    && tables
-                        .project(rules, project)
-                        .is_some_and(|project| self.may_run(&project))
-            }
+            Item::Project { project } => tables
+                .project(rules, project)
+                .is_some_and(|project| is_open_here() && self.may_run(&project)),
             Item::Product { product } => is_open_here() && self.may_make(product),
             Item::District { district, pos } => {
                 self.is_free_ground(pos)
@@ -289,6 +277,54 @@ impl<'a> Menu<'a> {
         self.tables
             .unit(self.rules, unit)
             .is_some_and(|unit| self.is_open(&unit) && self.is_fit_for(&unit, refund))
+    }
+
+    /// Whether an active live-host queue head for a strategic-resource unit (or
+    /// formation) still meets every non-resource legality check.
+    ///
+    /// Live Civ VI's `BuildQueue:CanProduce(arg, false, true)` asks whether a
+    /// *new* copy can be started from the *remaining* stockpile. Once a city
+    /// starts a strategic-resource unit (Man-at-Arms, Knight, Musketman,
+    /// Bombard, Frigate, Cavalry, Line Infantry, Cuirassier, Tank, etc.), Civ
+    /// VI deducts its upfront resource at queue start and omits the unit from
+    /// `city.buildable` (`host_buildable`) whenever remaining stock falls below
+    /// its cost, even while the city is legally building it. Explicit host
+    /// refusals (`blocked_production`), fallout, enemies on the city,
+    /// obsolescence, open successors, and missing city/district/building
+    /// prerequisites still reject the queue. Always false outside live mirrored
+    /// boards (`host_observed` empty).
+    pub(super) fn offers_live_paid_unit(&self, item: &Item) -> bool {
+        let (game, rules, tables) = (self.game, self.rules, self.tables);
+        if game.host_observed.is_empty()
+            || self.city.queue.first() != Some(item)
+            || !self.allows(item)
+            || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
+            || game.enemy_stops(self.city, item)
+        {
+            return false;
+        }
+        match *item {
+            Item::Unit { unit } => tables.unit(rules, unit).is_some_and(|u| {
+                u.spec.requires_resource.is_some()
+                    && self.is_open(&u)
+                    && !self.is_obsolete(&u)
+                    && !self.successor_is_open(&u)
+                    && self.is_fit_but_for_its_resource(&u)
+            }),
+            Item::Formation { unit, formation } => tables.unit(rules, unit).is_some_and(|u| {
+                let ready = || {
+                    let tier = usize::from(formation).checked_sub(1)?;
+                    self.formations_of(&u).get(tier).copied()
+                };
+                u.spec.requires_resource.is_some()
+                    && self.is_open(&u)
+                    && !self.is_obsolete(&u)
+                    && !self.successor_is_open(&u)
+                    && self.is_fit_but_for_its_resource(&u)
+                    && ready() == Some(true)
+            }),
+            _ => false,
+        }
     }
 
     /// Whether the arena, and the host's own menu, let the city build this. An arena
@@ -677,7 +713,9 @@ impl<'a> Menu<'a> {
             return false;
         }
         if spec.is_wall() {
-            if city.wall_hp < game.city_max_wall_hp(city) {
+            // The most damage to the wall of any of its districts (`2c1588`): a
+            // broken one of the Encampment stops the next tier as well.
+            if game.broken_wall(city) > 0 {
                 return false;
             }
             // STEEL_UNLOCK_URBAN_DEFENSES closes new starts. The
@@ -699,8 +737,7 @@ impl<'a> Menu<'a> {
     }
 
     fn has_trader_slot(&self) -> bool {
-        self.game
-            .has_trader_slot(self.pid, self.cid, self.traders_in_training)
+        self.game.has_trader_slot(self.pid, self.cid)
     }
 
     /// Whether one of this player's own buildings stands in the place of this one.

@@ -914,6 +914,13 @@ is held, a change to tooling too: the site's tests import from `tools/` and
 read files there. For a change to documents or tooling that is three minutes
 where the gate took one.
 
+`control-mod`, the Lua checks and tests of the Steam mod, is held the same way
+and takes a minute. It runs every `tools/civ6_control/mod/*_test.lua`, whatever
+the ones before said, and names those that failed. It was advisory until
+2026-12-27, when a pull request merged with it red for its own change (#11468):
+the job ended at that failure, so for 14 minutes the mod tests after it in the
+alphabet ran for nobody.
+
 When the second line is yours, `why` prints the tests that failed.
 `beta/run_tests.py` has already run each failed test a second time by
 itself, so a failure that reaches the gate happened twice. If it is still

@@ -55,6 +55,56 @@ fn a_late_coast_waters_an_australian_city_and_brings_no_housing_of_its_own() {
     assert_eq!(more, 3.0);
 }
 
+/// No logged city listed a ship once the sea or a thaw had brought it its first open
+/// water, until its Harbor was finished.
+#[test]
+fn a_coast_that_comes_late_launches_no_ships() {
+    let galley = Item::Unit {
+        unit: crate::name!("galley"),
+    };
+    let launches = |game: &mut Game, city: u32| {
+        game.board_written();
+        let owner = game.cities[&city].owner;
+        game.players[owner].techs.insert(crate::name!("sailing"));
+        game.can_produce(owner, city, &galley)
+    };
+    for ice in [false, true] {
+        let (mut game, city, plot) = inland("Rome");
+        assert!(!launches(&mut game, city));
+        let mut early = game.clone();
+        if ice {
+            let tile = game.map.tiles.get_mut(&plot).unwrap();
+            tile.coastal_lowland = 0;
+            tile.terrain = crate::name!("coast");
+            tile.feature = Some(crate::name!("ice"));
+            game.map.polar_thaw = vec![vec![plot]].into();
+            assert!(!launches(&mut game, city));
+            game.apply_climate_phase(1);
+            assert_eq!(game.map.tiles[&plot].feature, None);
+        } else {
+            the_sea_comes(&mut game, plot);
+        }
+        assert!(!launches(&mut game, city), "ice: {ice}");
+        let center = game.cities[&city].pos;
+        assert!(!game.may_start_at(crate::name!("galley"), 0, center));
+        // The next owner finds the water there.
+        let mut taken = game.clone();
+        taken.transfer_city(city, 1, true);
+        assert!(launches(&mut taken, city));
+        crate::game::install_test_district(&mut game, city, "harbor");
+        assert!(launches(&mut game, city));
+        // A city that had open water keeps its port when the sea takes the next tile.
+        let shore = early.map.tiles.get_mut(&plot).unwrap();
+        (shore.terrain, shore.coastal_lowland) = (crate::name!("coast"), 0);
+        let next = (early.nbrs(center).into_iter())
+            .find(|at| *at != plot && !early.rules.is_water(&early.map.tiles[at]))
+            .unwrap();
+        early.map.tiles.get_mut(&next).unwrap().coastal_lowland = 1;
+        the_sea_comes(&mut early, next);
+        assert!(launches(&mut early, city));
+    }
+}
+
 /// The Lighthouses of Pella, Muscat and Nagara Jayasri stood when the sea came
 /// and paid 1 Housing afterwards as before. Those built on such a coast pay 3.
 #[test]

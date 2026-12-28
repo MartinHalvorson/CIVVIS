@@ -1,6 +1,6 @@
 use super::*;
 
-fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
+pub(super) fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
     let mut game = Game::new_full(2, 24, 16, seed, 250, 0, false);
     // Nobody spies on, or ransoms an operative back from, an empire they
     // have never met.
@@ -207,7 +207,8 @@ fn counterspies_reduce_operation_odds_and_successful_siphons_transfer_gold() {
     let attacker_gold = game.players[0].gold;
     game.apply_spy_mission_effect(attacker, &mission, true);
     assert!(game.players[0].gold > attacker_gold);
-    assert!(game.players[1].gold < 200.0);
+    assert_eq!(game.players[1].gold, 200.0);
+    assert!(game.cities[&target].siphoned.owed > 0);
     assert_eq!(game.spies[&attacker].city, Some(target));
     assert_eq!(game.cities[&home].owner, 0);
 }
@@ -816,7 +817,7 @@ fn espionage_pact_uses_its_stock_era_window_and_operation_effects() {
 ///
 /// `level` matches the number of promotions held, so `spy_needs_promotion` is
 /// false and `legal_spy_actions` offers missions rather than promotion cards.
-fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
+pub(super) fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
     let id = game.next_id;
     game.next_id += 1;
     game.spies.insert(
@@ -890,13 +891,19 @@ fn spies_leave_a_city_that_changes_hands_or_is_razed() {
 }
 
 /// "Your agent has exited the city to honor the terms of your new alliance with its owner."
+/// One still on its way arrives all the same.
 #[test]
 fn new_allies_call_their_spies_home() {
     let (mut game, home, target, _) = game_with_spy_cities(88_131);
     let abroad = spy_with(&mut game, 0, target, "");
     let guard = spy_with(&mut game, 1, target, "");
     let visitor = spy_with(&mut game, 1, home, "");
+    let coming = spy_with(&mut game, 0, target, "");
+    let arrives = game.turn + 3;
+    game.spies.get_mut(&coming).unwrap().ready_turn = arrives;
     game.allied_spies_leave(0, 1);
+    assert_eq!(game.spies[&coming].city, Some(target));
+    assert_eq!(game.spies[&coming].ready_turn, arrives);
     assert_eq!(game.spies[&abroad].city, Some(home));
     assert_eq!(game.spies[&guard].city, Some(target));
     assert_eq!(game.spies[&visitor].city, Some(target));
@@ -1126,8 +1133,9 @@ fn a_counterspy_costs_three_levels_and_one_for_each_it_gained() {
     assert_eq!(game.spy_effective_level(plain, &mission), open - 7);
 }
 
-/// The police wait at one finished exit, and the City Center is the only one here
-/// until the city has a Harbor.
+/// The police wait at one finished exit, and the City Center is the only one here until
+/// the city has others. A Commercial Hub counts twice, for the Suguba too, and a plain
+/// Harbor three times.
 #[test]
 fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let (mut game, _home, target, _) = game_with_spy_cities(774_293);
@@ -1138,17 +1146,24 @@ fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let site = city.owned_tiles[0];
     let waits = |game: &mut Game| {
         (0..4_000)
-            .filter(|_| game.police_cover_the_center(target))
+            .filter(|_| game.police_watch(target) == Some(crate::name!("city_center")))
             .count()
     };
     assert_eq!(waits(&mut game), 4_000);
-    for (exit, share) in [("commercial_hub", 3), ("harbor", 6), ("aerodrome", 10)] {
+    for (exit, share) in [("commercial_hub", 5), ("harbor", 14), ("aerodrome", 18)] {
         let city = game.cities.get_mut(&target).unwrap();
         city.districts.insert(Name::new(exit), site);
         let seen = waits(&mut game);
         let expected = 4_000 / share;
         assert!(seen.abs_diff(expected) < 120, "{exit}: {seen} of 4,000");
     }
+    // A Dockyard answers to its own row and to the Harbor's, not to the Cothon's.
+    let city = game.cities.get_mut(&target).unwrap();
+    city.districts.remove(crate::name!("harbor"));
+    city.districts
+        .insert(crate::name!("royal_navy_dockyard"), site);
+    let seen = waits(&mut game);
+    assert!(seen.abs_diff(4_000 / 15) < 80, "Dockyard: {seen} of 4,000");
 }
 
 /// A city-state kills a Spy that anybody else would have captured.
@@ -1567,7 +1582,9 @@ fn only_a_spy_lost_in_peacetime_brings_grievances() {
                     true
                 }
                 Some(agent) if agent.city == Some(home) => {
-                    assert_eq!(agent.ready_turn, game.turn + 4);
+                    // On foot, or from the city's Commercial Hub.
+                    let away = agent.ready_turn - game.turn;
+                    assert!(away == 4 || away == 3, "{away} turns");
                     home_again += 1;
                     false
                 }

@@ -98,6 +98,20 @@ class Transport(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "restarts"):
                 list(worker.frames(path, 0))
 
+    def test_final_scoreboard_never_requests_orders_or_hides_a_restart(self):
+        opening = b'{"kind":"state","turn":50,"terminal_snapshot":false}\n'
+        final = b'{"kind":"state","turn":51,"frame":0,"terminal_snapshot":true}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl"
+            path.write_bytes(opening + final)
+            self.assertEqual(list(worker.frames(path, 0)), [(dict(seat=0, turn=50, frame=0), opening)])
+            path.write_bytes(final)
+            with self.assertRaisesRegex(ValueError, "no state frames"):
+                list(worker.frames(path, 0))
+            path.write_bytes(opening + final + opening)
+            with self.assertRaisesRegex(ValueError, "restarts"):
+                list(worker.frames(path, 0))
+
     def test_tsv_preserves_order_zero_null_and_position(self):
         data = b"21\t2\t2\nunit\t0\tMOVE_TO\t0\t17\nresearch\t\tTECH_ASTROLOGY\t\t\n"
         stamp = dict(turn=21, frame=2)

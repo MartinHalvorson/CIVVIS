@@ -51,6 +51,9 @@ impl AdvancedAi {
     /// The choice for the person on offer in `kind`, whom the seat does not
     /// want.
     pub(super) fn unwanted_person(g: &Game, pid: usize, kind: &str) -> UnwantedPerson {
+        if g.live_great_person_offer_passed(pid, kind) {
+            return UnwantedPerson::Hold;
+        }
         let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
         let price = g.gp_cost(pid, kind);
         if points + f64::EPSILON < price {

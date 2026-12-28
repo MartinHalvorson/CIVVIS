@@ -103,15 +103,19 @@ LONGEST_WAIT_THERE = 2400
 ALL_RUNNERS = 40
 LEFT_FREE = 10
 #: Seconds from one game's end to the next on a runner with its cores all busy:
-#: 3.3 for Deity games of 120 turns (#9654). The standard screen's games, which
-#: may run to turn 250, take as long.
+#: 3.3 for Deity games of 120 turns (#9654).
 SECONDS_A_GAME = 3.5
+#: The same for a game played to its end, as the standard screen's are: 3,400 of
+#: them took two runners 134 and 131 minutes (2026-12-27).
+SECONDS_A_WHOLE_GAME = 4.7
 #: The turns that number is for. Deity games against five RHAI rivals asked to
 #: turn 150 took 3.9 to 4.9 seconds, and to turn 250 6.4 to 7.5 (2,200 games).
 TURNS_OF_A_GAME = 120
 CLOCK_SECONDS_A_GAME = 6.0
-#: The tables of an Elo run: six seats to turn 250, or two that take less.
-ELO_SECONDS_A_TABLE = 4.0
+#: The tables of an Elo run: six seats to turn 250, or two that take less. 3,000
+#: six-player ones took two runners 162 and 147 minutes (2026-12-27). At the 4.0
+#: counted before, the slower was 18 minutes from the end of its job.
+ELO_SECONDS_A_TABLE = 6.5
 #: What a runner is asked to play for, and the most when the gate needs the
 #: others. Some runners are half again as slow as others: of five with 600 games
 #: to turn 150 each, three were done after 40 to 50 minutes and two were stopped
@@ -232,8 +236,11 @@ def unpacked(text: str) -> dict[str, Any]:
 
 
 def seconds_of(args: Sequence[str], program: str) -> float:
-    """What one game of a run costs: more where `--turns` asks for a long one."""
+    """What one game of a run costs: more where it goes on for long. The screen's
+    games go to their end unless `--turns` cuts them."""
     turns = value_of(args, "--turns") or ""
+    if program == "gene_screen" and not turns:
+        return SECONDS_A_WHOLE_GAME
     longer = int(turns) / TURNS_OF_A_GAME if turns.isdigit() else 1.0
     return PROGRAMS[program].seconds_a_game * max(1.0, longer)
 

@@ -396,3 +396,31 @@ fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
         assert!(live.can_produce(0, cid, &sewer));
     }
 }
+
+/// `2c1588` in the installed library: the worst wall of any of the city's
+/// districts stops the next tier, not the City Center's alone.
+#[test]
+fn a_broken_encampment_wall_holds_up_the_next_walls() {
+    let (mut g, cid) = capital();
+    g.players[0].techs.insert(crate::name!("castles"));
+    install_test_district(&mut g, cid, "encampment");
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.push(crate::name!("walls"));
+    (city.wall_hp, city.encampment_wall_hp) = (100, 100);
+    let next = Item::Building {
+        building: crate::name!("medieval_walls"),
+    };
+    let offered = |g: &Game| {
+        g.query_memo.producible.borrow_mut().clear();
+        (
+            g.can_produce(0, cid, &next),
+            g.producible_items(0, cid).contains(&next),
+        )
+    };
+    assert_eq!(offered(&g), (true, true));
+    g.cities.get_mut(&cid).unwrap().encampment_wall_hp = 99;
+    assert_eq!(offered(&g), (false, false));
+    let city = g.cities.get_mut(&cid).unwrap();
+    (city.wall_hp, city.encampment_wall_hp) = (99, 100);
+    assert_eq!(offered(&g), (false, false));
+}

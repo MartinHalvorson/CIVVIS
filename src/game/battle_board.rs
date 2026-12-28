@@ -18,9 +18,6 @@ impl Game {
             + self.matchup_bonus(uid, defender, true)
             + self.ground_strength(attacker, defender.pos)
             + self.vs_bonus(attacker, defender.owner);
-        if self.is_embarked(defender) {
-            return Some((attack, self.strength_afloat(defender)));
-        }
         Some((
             attack,
             self.unit_strength(defender, true)
@@ -59,9 +56,6 @@ impl Game {
                 && defender_is_sea)
         {
             att -= 17.0;
-        }
-        if self.is_embarked(defender) {
-            return Some((att, self.strength_afloat(defender)));
         }
         let def = self.unit_strength(defender, true)
             - self.rules.parameters.fortification(defender.fortify_turns)

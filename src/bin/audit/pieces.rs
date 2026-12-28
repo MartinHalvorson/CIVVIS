@@ -41,7 +41,8 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
         };
         if let Some(peer) = unit.linked_to {
             let together = g.units.get(&peer).is_some_and(|other| {
-                other.linked_to == Some(*id) && other.owner == unit.owner && other.pos == unit.pos
+                // A leader's own link names the first of those it leads.
+                other.linked_to.is_some() && other.owner == unit.owner && other.pos == unit.pos
             });
             if !together {
                 let other = g.units.get(&peer);
@@ -61,14 +62,22 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
         // levied unit stands where the last owner sent it, over an ocean the new
         // one cannot cross yet, when the levy begins and when it ends. Land the
         // sea took is walked until it changes hands, which leaves a unit there.
+        // The Bermuda Triangle keeps whom it finds no Ocean for, and no route
+        // leads to it.
+        // Whoever takes a civilian at sea holds it there until it lands.
         let spec = &g.rules.units[unit.kind];
-        let prize = g.players[unit.owner].is_barbarian && spec.class == "civilian";
+        let waits = |(owner, pos)| owner != unit.owner || pos == unit.pos;
+        let prize = spec.class == "civilian"
+            && (g.players[unit.owner].is_barbarian || before.unit(*id).is_some_and(waits));
         if !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             && unit.kind != "trader"
             && !prize
             && unit.levied_from.is_none()
             && !g.map.get(unit.pos).is_some_and(|tile| tile.submerged)
             && !(g.players[unit.owner].is_city_state() && g.is_embarked(unit))
+            && !(g.is_embarked(unit)
+                && (g.map.get(unit.pos))
+                    .is_some_and(|tile| tile.feature == Some(civvis::name!("bermuda_triangle"))))
             && g.city_at(unit.pos).is_none()
             && !g.unit_can_traverse(*id, unit.pos)
         {
@@ -78,8 +87,11 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                 "a land unit where it cannot stand",
                 id.to_string(),
                 at(&format!(
-                    "on {:?}",
-                    tile.map(|tile| (tile.terrain, tile.feature))
+                    "on {:?}, was {:?}",
+                    tile.map(|tile| (tile.terrain, tile.feature)),
+                    before
+                        .unit(*id)
+                        .map(|(owner, pos)| (&g.players[owner].civ, pos))
                 )),
             );
         }
@@ -370,7 +382,7 @@ fn audit_agreements(g: &Game, before: &Before, reported: &mut Reported, found: &
 
 #[cfg(test)]
 mod tests {
-    use civvis::game::{AllianceState, Game, GameOptions};
+    use civvis::game::{Action, AllianceState, Game, GameOptions};
 
     use super::super::turns::{Before, Reported};
     use super::{audit_pieces, Findings};
@@ -449,6 +461,35 @@ mod tests {
             });
             let fault = "a land unit where it cannot stand".to_string();
             assert_eq!(found.contains(&fault), !sunk, "{found:?}");
+        }
+    }
+
+    /// The Settler a ship takes at sea is its new owner's, who may not know how to embark.
+    #[test]
+    fn a_settler_taken_at_sea_may_stand_there_and_land() {
+        let fault = "a land unit where it cannot stand".to_string();
+        let g = Game::new_with(GameOptions::new(3, 24, 16, 6_107, 250, 0));
+        let settler = g.player_unit_ids(0)[0];
+        assert_eq!(g.units[&settler].kind, "settler");
+        let lands = |g: &Game| {
+            let mut offered = g.legal_actions(0).into_iter();
+            offered.any(|action| matches!(action, Action::Move { unit, .. } if unit == settler))
+        };
+        let sea = civvis::name!("coast");
+        let mut coast = g.map.tiles.iter().filter(|(_, tile)| tile.terrain == sea);
+        let at_sea = coast.find_map(|(&pos, _)| {
+            let mut g = g.clone();
+            g.units.get_mut(&settler).unwrap().pos = pos;
+            lands(&g).then_some(g)
+        });
+        let at_sea = at_sea.expect("a Settler on the Coast can step ashore");
+        let mut theirs = at_sea.clone();
+        theirs.units.get_mut(&settler).unwrap().owner = 1;
+        for (before, stands) in [(&g, false), (&theirs, true), (&at_sea, true)] {
+            let before = Before::read(before, 0);
+            let mut found = Findings::default();
+            audit_pieces(&at_sea, &before, &mut Reported::default(), &mut found);
+            assert_eq!(!found.violations.contains_key(&fault), stands);
         }
     }
 

@@ -65,6 +65,11 @@ IDLE_HOURS = 24
 # longest `timeout-minutes` in this repository is 90. A run still non-terminal
 # past a day is therefore one that cannot finish on its own.
 STUCK_RUN_HOURS = 24
+# GitHub ends every workflow run after 35 days. A record that still says "queued"
+# after that is not a run any more, and nothing can be done about it: on
+# 2026-12-28 GitHub refused to cancel and to force-cancel all six it had, from
+# July to September ("Cannot cancel a workflow run that has not been queued yet").
+DEAD_RUN_HOURS = 35 * 24
 #: How many branches one question to GitHub names (`pulls_of`).
 BRANCHES_A_QUESTION = 50
 #: Rescue snapshots listed, newest first; the older ones are counted. An issue
@@ -151,22 +156,26 @@ def commentless_closes(now: datetime.datetime) -> list[str]:
     pull requests and looking for them there covered a week in August and half
     a day in December: on 2026-12-24 it found none, and four had been closed
     the day before.
+
+    The search only says where to look: its index went on answering "no
+    comments" for an hour after 20 of them had one (2026-12-28). So each one
+    found is asked how many it has now.
     """
     since = now - datetime.timedelta(days=CLOSE_WINDOW_DAYS)
     query = (f"repo:{REPOSITORY} is:pr is:closed is:unmerged comments:0 "
              f"closed:>={since.isoformat(timespec='seconds')}Z")
     found = graphql(f"{{ search(query: {json.dumps(query)}, type: ISSUE, first: 100) "
                     "{ issueCount nodes { ... on PullRequest "
-                    "{ number title closedAt headRefName } } } }")["search"]
+                    "{ number title closedAt headRefName comments { totalCount } } } } }")["search"]
     rows = [
         f"- [#{pull['number']}]({github_url('pull', str(pull['number']))}) "
         f"{pull['headRefName']} closed "
         f"{pull['closedAt'][:16]} with no stated reason — "
         f"{pull['title'][:80]}"
-        for pull in found["nodes"]
+        for pull in found["nodes"] if not pull["comments"]["totalCount"]
     ]
-    if found["issueCount"] > len(rows):
-        rows.append(f"\n_{found['issueCount'] - len(rows)} more are not listed._")
+    if found["issueCount"] > len(found["nodes"]):
+        rows.append(f"\n_{found['issueCount'] - len(found['nodes'])} more are not listed._")
     return rows
 
 
@@ -278,8 +287,10 @@ def stuck_runs(now: datetime.datetime) -> list[str]:
     ⚠ Report the run, never cancel it. A long `in_progress` run can be a real
     build somebody is waiting on; a report that acts on its own findings is
     how a queue tool becomes the outage.
+
+    Records older than any run can be (`DEAD_RUN_HOURS`) are counted in a note.
     """
-    rows = []
+    rows, dead = [], 0
     for status in ("queued", "in_progress"):
         try:
             payload = api(f"/repos/{REPOSITORY}/actions/runs"
@@ -294,10 +305,16 @@ def stuck_runs(now: datetime.datetime) -> list[str]:
                 started.rstrip("Z"))).total_seconds() / 3600
             if age_hours < STUCK_RUN_HOURS:
                 continue
+            if age_hours > DEAD_RUN_HOURS:
+                dead += 1
+                continue
             rows.append(
                 f"- [{run.get('name') or 'run'} #{run['id']}]({_common.source_link(run['html_url'])}) "
                 f"{status} {age_hours / 24:.1f}d on `{run.get('head_branch')}` "
                 f"({run.get('event')}) — {(run.get('display_title') or '')[:70]}")
+    if dead:
+        rows.append(f"\n_{dead} older record(s) still say queued or in progress. GitHub ends a run "
+                    "after 35 days and refuses to cancel these, so they ask for nothing._")
     return rows
 
 
@@ -324,10 +341,12 @@ def compose(now: datetime.datetime) -> tuple[str, bool]:
     ]
     actionable = False
     for title, rows, demands_remedy, remedy in sections:
-        actionable = actionable or (demands_remedy and bool(rows))
+        # A note under the rows, in italics, asks for nothing by itself.
+        listed = any(row.startswith("- ") for row in rows)
+        actionable = actionable or (demands_remedy and listed)
         parts.append(f"\n## {title}\n")
-        parts.append("\n".join(rows) if rows else "Nothing stranded here today.")
-        if rows:
+        parts.append("\n".join(rows if listed else ["Nothing stranded here today.", *rows]))
+        if listed:
             parts.append(f"\n_Remedy: {remedy}_")
     # The rows quote branch names and commit subjects as they were written;
     # the issue is public (`_common.public_text`).

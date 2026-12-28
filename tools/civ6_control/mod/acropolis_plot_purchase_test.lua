@@ -6,6 +6,8 @@ local function stub()
 end
 setmetatable(_G, { __index = function() return stub() end })
 Automation = { Log = function() end }
+CivvisControlConfig = {}
+ExposedMembers = {}
 Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return 67 end }
 GameInfo = setmetatable({ Districts = { DISTRICT_ACROPOLIS = { Index = 12 } } }, { __index = function() return stub() end })
 CityCommandTypes = { PURCHASE = 1, PARAM_PLOT_PURCHASE = "plot", PARAM_X = "x", PARAM_Y = "y" }
@@ -77,6 +79,56 @@ priceFailure = true; ok, why = buy("GOLD_CAP=60.000000"); assert(not ok and why 
 purchaseAllowed = false; ok, why = buy("GOLD_CAP=60.000000"); assert(not ok and why == "cannot_buy_plot" and requests == 2); purchaseAllowed = true
 ok, why = buy("bad-cap"); assert(not ok and why == "invalid_plot_price_cap" and requests == 2)
 prices[11] = 0; ok, why = buy("GOLD_CAP=0.000000"); assert(ok and requests == 3, tostring(why))
+-- An Information Era opening in Single Player, both decisions on the first turn.
+-- The second tile is legal, but 166 - 150 cannot cover the next 20.4023 Gold.
+local cfg = CivvisControlConfig
+local balance, income, maintenance = 316, 7.5977, 40
+local treasury = {
+    GetGoldBalance = function() return balance end,
+    GetGoldYield = function() return income end,
+    GetTotalMaintenance = function() return maintenance end,
+}
+player.GetTreasury = function() return treasury end
+local function attempt(label, expected, reason)
+    local before = requests
+    local sent, detail = buy("GOLD_CAP=150.000000")
+    assert(sent == expected and (expected or detail == reason), label .. ": " .. tostring(detail))
+    assert(requests == before + (expected and 1 or 0), label .. " command count")
+end
+cfg.Hotseat, cfg.CivvisDecides, cfg.SoloSeat, cfg.SoloNamed = true, true, true, true
+prices[11] = 150
+for _, mode in ipairs({"embedded", "companion"}) do
+    cfg.SoloEmbedded, ExposedMembers.CivvisSoloApp = mode == "embedded", mode == "companion"
+    balance, maintenance = 316, 40
+    attempt(mode .. " first plot", true)
+    balance, maintenance = 166, 28
+    attempt(mode .. " second plot", false, "plot_upkeep")
+    prices[11] = 140
+    attempt(mode .. " cheaper host price", true)
+    prices[11] = 150
+end
+balance, income, maintenance = 170, 8, 28
+attempt("exact cover", true)
+income = 7.99
+attempt("fractional shortfall", false, "plot_upkeep")
+balance, income = 150, 28
+attempt("break even", true)
+income = 29
+attempt("positive income", true)
+income = nil
+attempt("unavailable yield", true)
+income, maintenance = 8, math.huge
+attempt("invalid upkeep", true)
+maintenance, balance = 28, 0
+prices[11] = 0
+attempt("free plot during deficit", true)
+prices[11], balance = 150, 166
+ExposedMembers.CivvisSoloApp = false
+attempt("no current companion", true)
+cfg.SoloNamed, cfg.SoloSeat = false, false
+attempt("ordinary Hot Seat", true)
+cfg.Hotseat = false
+attempt("ordinary desktop game", true)
 local file = assert(io.open(here .. "/CivvisControlAgent.lua", "r")); local source = file:read("*a"); file:close()
 assert(source:find("local menu = CivvisMenus.plot_purchases(city);", 1, true), "the observation must reach each exported city")
 print("native plot observations and price-capped purchases: passed")

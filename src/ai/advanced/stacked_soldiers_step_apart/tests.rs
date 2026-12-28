@@ -372,3 +372,63 @@ fn three_on_one_tile_leave_one() {
     assert_ne!(stands[0], stands[1], "the two step onto different tiles");
     assert!(stands.iter().all(|stand| g.wdist(*stand, home) == 1));
 }
+
+#[test]
+fn stacked_builders_religious_units_and_host_great_people_step_apart_safely() {
+    // 1. Two Builders on the capital: one stays, one steps safely off.
+    let (mut g, home) = board();
+    let b1 = spawn(&mut g, "builder", 0, home);
+    let b2 = spawn(&mut g, "builder", 0, home);
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 1);
+    assert_eq!(g.units[&b1].pos, home);
+    assert_eq!(g.wdist(g.units[&b2].pos, home), 1);
+    assert!(g.can_stop(b1, g.units[&b1].pos) && g.can_stop(b2, g.units[&b2].pos));
+
+    // Frozen rival chair stays bit-identical (soldiers only).
+    let (mut fg, fhome) = board();
+    spawn(&mut fg, "builder", 0, fhome);
+    spawn(&mut fg, "builder", 0, fhome);
+    let mut frozen = gene_on();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.step_stacked_soldiers_apart(&mut fg, 0), 0);
+
+    // 2. A Builder sharing the capital with a host-only Great Person steps off.
+    let (mut gp_g, gp_home) = board();
+    let builder = spawn(&mut gp_g, "builder", 0, gp_home);
+    gp_g.great_person_plots.insert(gp_home, 0);
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut gp_g, 0), 1);
+    assert_eq!(gp_g.wdist(gp_g.units[&builder].pos, gp_home), 1);
+
+    // 3. Two Missionaries stacked on a tile: wounded one stays, healthy one
+    // steps off while avoiding rival Apostles.
+    let (mut rel_g, rel_home) = board();
+    rel_g.players[0].religion = Some("Buddhism".into());
+    rel_g.players[1].religion = Some("Hinduism".into());
+    let m1 = spawn(&mut rel_g, "missionary", 0, rel_home);
+    rel_g.units.get_mut(&m1).unwrap().hp = 45;
+    let m2 = spawn(&mut rel_g, "missionary", 0, rel_home);
+    let rival_ap = at(12, 10);
+    spawn(&mut rel_g, "apostle", 1, rival_ap);
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut rel_g, 0), 1);
+    assert_eq!(rel_g.units[&m1].pos, rel_home, "wounded Missionary stays");
+    assert_eq!(rel_g.wdist(rel_g.units[&m2].pos, rel_home), 1);
+    assert!(
+        rel_g.wdist(rel_g.units[&m2].pos, rival_ap) > 2,
+        "healthy Missionary avoids stepping within 2 tiles of rival Apostle"
+    );
+
+    // 4. Civilians refuse to step into an adjacent wartime raider's reach.
+    let (mut danger_g, danger_home) = board();
+    war(&mut danger_g, 0, 1);
+    spawn(&mut danger_g, "builder", 0, danger_home);
+    let mobile = spawn(&mut danger_g, "builder", 0, danger_home);
+    for pos in danger_g.nbrs(danger_home).into_iter().collect::<Vec<_>>() {
+        spawn(&mut danger_g, "warrior", 1, pos);
+    }
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut danger_g, 0), 0);
+    assert_eq!(danger_g.units[&mobile].pos, danger_home);
+}

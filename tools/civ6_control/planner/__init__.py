@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .emit import Output
 from .lower import I32, LIMIT, closing, lower, real
-from .templates import share_bodies
+from .templates import share_bodies, share_jumps
 from .wasm import Module
 
 HERE = Path(__file__).resolve().parent
@@ -132,7 +132,8 @@ end
         yield "M.packed{" + ",".join(batch) + "}\n"
 
 
-# Functions with a hand-written form in Natives.lua, by the end of the symbol
+# Functions with a hand-written form in Natives.lua, or in Tape.lua for the
+# long one that most modules have no use for, by the end of the symbol
 # in the module's name section and their signature. A build without names, or a
 # library that changed its mind, simply keeps the compiled form.
 I = b"\x7f"
@@ -146,6 +147,7 @@ NATIVE = {
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
                      (I, I)),
+    "json_tape": (re.compile(r"6mirror9json_tape3lay$"), (I * 6, I)),
 }
 # These hand what they do not expect to the compiled original.
 WRAPPED = {"ignore_value"}
@@ -208,7 +210,7 @@ def _functions(m: Module):
     # Rust emits many identical helpers. A body refers to functions by
     # absolute index and receives the seat's memory as its first argument.
     # Share its Lua closure while retaining every index for indirect calls.
-    definitions = {}
+    definitions, tables = {}, {}
     for i, body in enumerate(m.code):
         if i in own and own[i] not in WRAPPED:
             yield f"F[{i}]=D.X.{own[i]}\n"
@@ -222,7 +224,7 @@ def _functions(m: Module):
         try:
             # Only rewrite emitted code. The initialized heap can contain
             # arbitrary strings, including exact copies of helper calls.
-            for chunk in Output(lower(m, i)).chunks():
+            for chunk in share_jumps(Output(lower(m, i)).chunks(), tables):
                 yield _shorten(chunk)
         except Exception as exc:
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
@@ -256,12 +258,14 @@ def _chunks(m: Module):
 
 
 def _compact(code: str) -> str:
-    """Drop redundant spaces after choosing which functions share a body."""
+    """Compact generated code after choosing which functions share a body."""
     if '"' in code or "'" in code or "[[" in code or "--" in code:
         return code
-    # These delimiters already separate tokens. Keep line breaks and
-    # leave spaces between names and numerals alone (e.g. 0 then).
-    return code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+    # These delimiters already separate tokens. Keep whitespace between names
+    # and numerals (e.g. 0 then) and the final newline of each fragment so
+    # that search_helpers can still recognize standalone native bindings.
+    code = code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+    return code[:-1].replace(")\n", ")").replace("]\n", "]") + code[-1:]
 
 
 def _pages(m: Module):
@@ -284,6 +288,11 @@ def render(binary: bytes) -> dict[str, str]:
     """Compile only the local build's validated wasm, never a subscriber-supplied module."""
     subprocess.run(["node", "-e", 'new WebAssembly.Module(require("fs").readFileSync(0))'],
                    input=binary, check=True)
+    return _render_validated(binary)
+
+
+def _render_validated(binary: bytes) -> dict[str, str]:
+    """Translate bytes already accepted by WebAssembly.Module in this build or reference test."""
     m = Module.read(binary)
     abi = {"input": (b"\x7f", b"\x7f"), "decide": (b"\x7f", b"\x7f"), "output_len": (b"", b"\x7f")}
     for name, sig in abi.items():
@@ -309,6 +318,7 @@ end
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
+{(HERE / "Tape.lua").read_text(encoding="utf-8") if "json_tape" in natives(m).values() else ""}
 CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
 function CivvisPlannerImage.link(slot,entries)
     for k=1,#entries,2 do

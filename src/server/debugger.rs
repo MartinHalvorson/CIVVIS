@@ -151,6 +151,7 @@ impl Layer {
             | Action::BuyBuilding { .. }
             | Action::BuyDistrict { .. }
             | Action::BuyPlot { .. }
+            | Action::SwapTile { .. }
             | Action::KeepCity { .. }
             | Action::RazeCity { .. }
             | Action::LiberateCity { .. }
@@ -168,7 +169,8 @@ impl Layer {
             | Action::ReassignGovernor { .. }
             | Action::PromoteGovernor { .. }
             | Action::RecruitGreatPerson { .. }
-            | Action::PatronizeGreatPerson { .. } => Layer::Empire,
+            | Action::PatronizeGreatPerson { .. }
+            | Action::PassGreatPerson { .. } => Layer::Empire,
             Action::DeclareWar { .. }
             | Action::DeclareWarWithCasusBelli { .. }
             | Action::MakePeace { .. }
@@ -180,6 +182,7 @@ impl Layer {
             | Action::RequestPromise { .. }
             | Action::DemandGold { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::AcceptDeal { .. }
             | Action::RejectDeal { .. }
             | Action::Trade { .. }
@@ -189,7 +192,8 @@ impl Layer {
             | Action::LevyMilitary { .. }
             | Action::AssignSpy { .. }
             | Action::SpyMission { .. }
-            | Action::PromoteSpy { .. } => Layer::Diplomacy,
+            | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. } => Layer::Diplomacy,
             // Everything else is done by something standing on the map.
             _ => Layer::Units,
         })

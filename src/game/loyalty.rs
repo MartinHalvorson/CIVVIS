@@ -455,8 +455,7 @@ impl Game {
     /// Whether `one` is known not to have met `other`. A live board hears only
     /// whom its own seat has met, so two rivals on it pass for acquainted.
     pub(super) fn known_strangers(&self, one: usize, other: usize) -> bool {
-        !self.has_met(one, other)
-            && (self.observed_leader_types.is_empty() || one == 0 || other == 0)
+        !self.has_met(one, other) && (!self.leaders_come_from_a_host() || one == 0 || other == 0)
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
@@ -549,10 +548,11 @@ impl Game {
         } else {
             0.0
         };
-        let has_active_emergency = self
-            .active_emergencies
-            .iter()
-            .any(|emergency| emergency.ends > self.turn && emergency.target == pid);
+        let has_active_emergency = !self.players[pid].emergency_marks.host_cities.is_empty()
+            || self
+                .active_emergencies
+                .iter()
+                .any(|emergency| emergency.ends > self.turn && emergency.target == pid);
         let (
             governor_loyalty_policy,
             governor_title_loyalty_policy,
@@ -967,16 +967,18 @@ impl Game {
                 delta += 5.0;
             }
         }
-        let check_emergencies = ctx
-            .map(|c| c.has_active_emergency)
-            .unwrap_or(!self.active_emergencies.is_empty());
+        let check_emergencies = ctx.map(|c| c.has_active_emergency).unwrap_or(true);
         if check_emergencies
-            && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn
-                    && emergency.is_a_war()
-                    && emergency.target == pid
-                    && emergency.city == cid
-            })
+            && (self.players[pid]
+                .emergency_marks
+                .host_cities
+                .contains(&cpos)
+                || self.active_emergencies.iter().any(|emergency| {
+                    emergency.ends > self.turn
+                        && emergency.is_a_war()
+                        && emergency.target == pid
+                        && emergency.city == cid
+                }))
         {
             delta += 20.0;
         }

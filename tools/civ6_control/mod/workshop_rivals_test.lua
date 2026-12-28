@@ -1,10 +1,19 @@
 -- Run from the repository root under lua5.1. Exercise the subscriber payload,
 -- including the actual SQL -> game event mapping, without the desktop app.
-local function source(name)
-    if built then return built[name] end -- Python's embedded Lua has no popen
-    local file = assert(io.popen("PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files; print(files()[\"" .. name .. "\"])'"))
-    local text = file:read("*a")
+local payload = built -- Python's embedded Lua supplies the build and has no popen.
+if not payload then
+    -- Read the four files from one build, as in workshop_names_test.lua.
+    payload = {}
+    local file = assert(io.popen([[PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files
+build = files()
+for name in ("CivvisRivals.lua", "CivvisReport.lua", "CivvisPriorities.sql", "CivvisReport.xml"):
+    assert "\x01" not in build[name]
+    print("\x01" + name + "\n" + build[name])']]))
+    for name, text in file:read("*a"):gmatch("\1(%S+)\n([^\1]*)") do payload[name] = text end
     file:close()
+end
+local function source(name)
+    local text = assert(payload[name], "missing AI fix file: " .. name)
     assert(#text > 500, "empty AI fix build: " .. name)
     return text
 end
@@ -64,6 +73,9 @@ local function player(id, human, minor)
     return p
 end
 
+-- Each load still executes the chunk in the current world, creating its own
+-- locals and callbacks. Only the compilation is shared across worlds.
+local run
 local function world(mode, multiplayer, hotseat, network, humanId)
     local h = {turn=1, mode=mode, off={}, faiths={}, properties={}, open=false, blocked={}, scans=0}
     local players, majors, configs = {}, {}, {}
@@ -121,7 +133,7 @@ local function world(mode, multiplayer, hotseat, network, humanId)
     function h:load()
         env.GameEvents={CivvisRivalsActive=signal(), CivvisElsewhere=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
         env.LuaEvents={NewGameInitialized=signal()}
-        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose, siteTable, siteRanks, adaptiveOpening", "CivvisRivals.lua"))
+        run = run or assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose, siteTable, siteRanks, adaptiveOpening", "CivvisRivals.lua"))
         setfenv(run,env)
         self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose, self.siteTable, self.siteRanks, self.adaptiveOpening = run()
     end
@@ -171,6 +183,7 @@ do
     local split = world("split")
     assert(split.env.ExposedMembers.CivvisRivalsAgent(1, {1,3,5}) and not split.env.ExposedMembers.CivvisRivalsAgent(2))
     local mix = world("mixed")
+    assert(getfenv(split.plan) == split.env and getfenv(mix.plan) == mix.env, "each world keeps its own callbacks")
     mix.p.properties.CivvisRivalsMemory1 = "tourist|moonshot|48|2"
     assert(mix.env.ExposedMembers.CivvisRivalsAgent(1) == "moonshot")
     local holy = world("holy")
@@ -1415,6 +1428,26 @@ local function checkStrongHandoff(last)
 end
 checkStrongHandoff(false)
 checkStrongHandoff(true)
+
+-- Civ VI plays a round for a rival whose deal is still open, or whose planner rests
+-- after a fault. A save made in that round keeps the goal the planner goes on with.
+local function checkLentRound()
+    local row = world("strong")
+    local saved, shared = row.players[2].properties, row.env.ExposedMembers
+    saved.CivvisRivalsMemory1 = "holy|holy|0|0"
+    shared.CivvisSoloPlans, shared.CivvisAiFixRest = {[2]="holy"}, ",2,"
+    row.turn = 30
+    row:start(2)
+    assert(saved.CivvisRivalsHistory1, "the round itself is played")
+    assert(saved.CivvisRivalsMemory1 == "holy|holy|0|0", saved.CivvisRivalsMemory1)
+    row:load()
+    assert(shared.CivvisRivalsAgent(2, {1,2,3,4,5}) == "holy", "loaded in that round")
+    shared.CivvisSoloPlans, shared.CivvisAiFixRest = {[2]="holy"}, nil
+    row.turn = 31
+    row:start(2)
+    assert(saved.CivvisRivalsMemory1:match("^holy|moonshot|"), "no planner is there to go on with it")
+end
+checkLentRound()
 
 local function checkPhases()
     local war=world("siege")

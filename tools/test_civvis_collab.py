@@ -1312,6 +1312,23 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(sum("rev-parse" in command for command in asked), 0)
             self.assertEqual(sum("for-each-ref" in command for command in asked), 1)
 
+            # Starting from a dirty feature tree still inspects that tree and
+            # main. Other checkouts keep their distances without a file scan.
+            asked.clear()
+            with mock.patch.object(collab, "run", side_effect=counting):
+                start = collab.worktree_freshness(trees["level"], origin_main, check_other_changes=False)
+            self.assertEqual(sum("status" in command for command in asked), 2)
+            expected = [row.copy() for row in rows]
+            for row in expected:
+                if row["branch"] not in ("main", "level"):
+                    row.pop("dirty", None)
+            self.assertEqual(start, expected)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                collab.print_refresh_report({"worktrees": start})
+            self.assertIn("behind: ahead 0, behind 1, files not checked", out.getvalue())
+            self.assertIn("level: ahead 0, behind 0, dirty", out.getvalue())
+
             # A git that does not know the field: each is walked, same answer.
             with mock.patch.object(collab, "branch_distances", return_value={}):
                 self.assertEqual(collab.worktree_freshness(repo, origin_main), rows)
@@ -1937,6 +1954,74 @@ class DownloadCleanupTests(unittest.TestCase):
             shutil.rmtree(chain.parent)
             subprocess.run(["git", "--git-dir", str(common), "commit-graph", "write", "--reachable"], check=True)
             self.assertEqual(collab.index_commits(common), {})
+
+    def test_writing_the_graph_downloads_nothing(self):
+        """A branch's commits are pruned after its squash merge and stay in the
+        graph's older layers. Git looks each of them up to merge the layers,
+        and a clone with a promisor remote fetched each one: 1.9 GB a commit,
+        84 GB in 11 minutes on 2026-12-27.
+        """
+        offline = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+        with tempfile.TemporaryDirectory() as temporary:
+            source = self.packs(temporary, 1).parent
+            for key in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+                subprocess.run(["git", "-C", str(source), "config", key, "true"], check=True)
+            clone = Path(temporary) / "clone"
+            subprocess.run(["git", "clone", "-q", "--filter=blob:none", source.as_uri(), str(clone)], check=True)
+            common, git = clone / ".git", ["git", "-C", str(clone), "-c", "user.name=T", "-c", "user.email=t@t"]
+            home = subprocess.run([*git, "branch", "--show-current"], check=True, text=True, capture_output=True).stdout.strip()
+            subprocess.run([*git, "switch", "-q", "-c", "merged"], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "the branch's own"], check=True)
+            pruned = subprocess.run([*git, "rev-parse", "HEAD"], check=True, text=True, capture_output=True).stdout.strip()
+            subprocess.run([*git, "push", "-q", "origin", "merged"], check=True)
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            subprocess.run([*git, "switch", "-q", home], check=True)
+            subprocess.run([*git, "branch", "-q", "-D", "merged"], check=True)
+            subprocess.run([*git, "update-ref", "-d", "refs/remotes/origin/merged"], check=True)
+            subprocess.run([*git, "reflog", "expire", "--expire=now", "--all"], check=True)
+            subprocess.run([*git, "prune", "--expire=now"], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "since"], check=True)
+
+            def held():
+                return subprocess.run([*git, "cat-file", "-e", pruned], env=offline, stderr=subprocess.DEVNULL).returncode == 0
+
+            self.assertFalse(held(), "the branch's commit is pruned")
+            chain = common / "objects" / "info" / "commit-graphs" / "commit-graph-chain"
+            old = time.time() - collab.GRAPH_AFTER_SECONDS - 60
+            os.utime(chain, (old, old))
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertFalse(held(), "it was not fetched back")
+            subprocess.run([*git, "commit-graph", "verify", "--no-progress"], check=True, env=offline)
+
+    def test_a_graph_with_a_hole_in_it_is_written_anew(self):
+        """A commit nothing reaches may be here still when its parent is pruned.
+        Git aborts rather than merge a layer that names it."""
+        with tempfile.TemporaryDirectory() as temporary:
+            common = self.packs(temporary, 1)
+            git = ["git", "-C", str(common.parent), "-c", "user.name=T", "-c", "user.email=t@t"]
+
+            def said(*args):
+                return subprocess.run([*git, *args], check=True, text=True, capture_output=True).stdout.strip()
+
+            home = said("branch", "--show-current")
+            said("switch", "-q", "-c", "merged")
+            said("commit", "-q", "--allow-empty", "-m", "parent")
+            parent = said("rev-parse", "HEAD")
+            said("commit", "-q", "--allow-empty", "-m", "child")
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            said("switch", "-q", home)
+            said("branch", "-q", "-D", "merged")
+            said("reflog", "expire", "--expire=now", "--all")
+            (common / "objects" / parent[:2] / parent[2:]).unlink()
+            for number in range(4):  # enough for git to merge the layer before
+                said("commit", "-q", "--allow-empty", "-m", f"since {number}")
+            chain = common / "objects" / "info" / "commit-graphs" / "commit-graph-chain"
+            old = time.time() - collab.GRAPH_AFTER_SECONDS - 60
+            os.utime(chain, (old, old))
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertEqual(len(chain.read_text().split()), 1)
+            self.assertFalse((chain.parent / "commit-graph-chain.lock").exists())
+            said("commit-graph", "verify", "--no-progress")
 
     def test_a_graph_that_cannot_be_written_is_said_and_stops_nothing(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -6218,11 +6303,12 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
         self.assertNotRegex(publish, r"outputs\.built == 'true'\n")
 
     def test_a_check_held_unless_main_is_red_binds_through_a_required_one(self):
-        """`published-build` is in neither of the other lists: it is not
-        advisory, and its failure does not doom the check that reads it,
+        """These two are in neither of the other lists: they are not
+        advisory, and their failure does not doom the check that reads them,
         which may yet find the same failure on `main`. `test_ci_gate.py`
         holds the workflow to the list."""
-        self.assertEqual(collab.HELD_UNLESS_RED_ON_MAIN, {"published-build": "cargo-test"})
+        self.assertEqual(collab.HELD_UNLESS_RED_ON_MAIN,
+                         {"published-build": "cargo-test", "control-mod": "cargo-test"})
         found = self.pull_request_checks()
         for name, through in collab.HELD_UNLESS_RED_ON_MAIN.items():
             with self.subTest(check=name):
@@ -6998,10 +7084,10 @@ class WhyTests(unittest.TestCase):
         fetched.assert_called_once_with("11")
 
     def test_the_first_failed_step_is_named_and_an_advisory_job_is_called_one(self):
-        job = {"name": "control-mod", "job": "14", "url": self.JOB.format(5, 14)}
-        self.assertIn("control-mod", collab.ADVISORY_CHECKS)
-        lines, _, _ = self.why([job], steps=("Compile every mod script under the game's Lua version", "Upload"))
-        self.assertEqual(lines[0], 'why control-mod failed, at "Compile every mod script under the game\'s Lua version" '
+        job = {"name": "live-decisions", "job": "14", "url": self.JOB.format(5, 14)}
+        self.assertIn("live-decisions", collab.ADVISORY_CHECKS)
+        lines, _, _ = self.why([job], steps=("Count the moved orders", "Upload"))
+        self.assertEqual(lines[0], 'why live-decisions failed, at "Count the moved orders" '
                                    f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
 
     def test_the_site_check_is_said_to_hold_unless_main_fails_it_too(self):
@@ -7049,13 +7135,13 @@ class WhyTests(unittest.TestCase):
         return result, out.getvalue().splitlines()
 
     def test_ship_explains_only_what_binds(self):
-        rows = [self.row("control-mod", job=9), self.row("published-build", job=10),
+        rows = [self.row("live-decisions", job=9), self.row("published-build", job=10),
                 self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
         with patch.object(collab, "why_failed", return_value=["why …", "  FAIL x"]) as why:
             _, lines = self.printed(collab.explain_failed_checks, rows)
         self.assertEqual(lines, ["why …", "  FAIL x"])
         # The site's check holds a pull request through `cargo-test`, so it
-        # is explained; the Lua check holds nothing and is not.
+        # is explained; the count of moved orders holds nothing and is not.
         self.assertEqual([job["name"] for job in why.call_args.args[0]],
                          ["published-build", "rust-warnings", "cargo-test"])
         for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS, *collab.HELD_UNLESS_RED_ON_MAIN):
@@ -7163,7 +7249,7 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "install_push_guard"), \
                 mock.patch.object(collab, "install_managed_services",
                                   side_effect=lambda _root: order.append("services")), \
-                mock.patch.object(collab, "refresh_repository", return_value=self.refreshed), \
+                mock.patch.object(collab, "refresh_repository", return_value=self.refreshed) as refresh, \
                 mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
                 mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
                 mock.patch.object(collab, "site_published_without", return_value=[]), \
@@ -7175,6 +7261,8 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
             code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
                                 "--parent", str(self.base), *argv])
         self.assertEqual(code, self.exit_code, out.getvalue())
+        if not code:
+            refresh.assert_called_once_with(self.root, wait_seconds=30.0, check_other_changes=False)
         return order, out.getvalue().splitlines()
 
     shared = "disk:     shared"

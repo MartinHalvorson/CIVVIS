@@ -218,6 +218,8 @@ fn a_stockpile_below_its_cap_takes_a_whole_delivery_and_keeps_the_cap_of_it() {
     }
     assert!(game.strategic_receipts_fit(0, &delivery));
     game.map.tiles.get_mut(&district).unwrap().pillaged = true;
+    let fallen = ["barracks", "armory", "military_academy"].map(Name::new);
+    game.pillage_buildings(city, fallen);
     assert_eq!(game.strategic_stockpile_capacity(0), 25.0);
     assert!(!game.strategic_receipts_fit(0, &delivery));
 }
@@ -265,6 +267,8 @@ fn england_gets_storage_from_each_active_harbor_building() {
             assert_eq!(game.strategic_stockpile_capacity(pid), 35.0);
         }
         game.map.tiles.get_mut(&district).unwrap().pillaged = true;
+        let fallen = ["lighthouse", "shipyard", "seaport"].map(Name::new);
+        game.pillage_buildings(city, fallen);
         assert_eq!(game.strategic_stockpile_capacity(pid), 25.0);
     }
 }
@@ -716,6 +720,40 @@ fn researching_the_retiring_technology_clears_the_order_and_refunds_material() {
 }
 
 #[test]
+fn a_full_stockpile_stays_full_while_its_income_covers_the_fuel() {
+    let mut game = strategic_game();
+    let city = game.player_city_ids(0)[0];
+    let pos = game.cities[&city].pos;
+    let tile = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&tile| tile != pos && !game.rules.is_water(&game.map.tiles[&tile]))
+        .unwrap();
+    game.players[0].techs.insert(crate::name!("refining"));
+    let owned = game.map.tiles.get_mut(&tile).unwrap();
+    owned.resource = Some(crate::name!("oil"));
+    owned.improvement = Some(crate::name!("oil_well"));
+    assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
+    let oil = crate::name!("oil");
+    for _ in 0..2 {
+        game.spawn_unit("infantry", 0, pos);
+    }
+
+    // +3 a turn, 2 burnt: a stock at its cap of 50 is not cut before the fuel.
+    game.players[0].strategic_resources.insert(oil, 50.0);
+    game.process_strategic_resources(0);
+    assert_eq!(game.strategic_stockpile(0, oil), 50.0);
+
+    // Two more units burn more than comes in.
+    for _ in 0..2 {
+        game.spawn_unit("infantry", 0, pos);
+    }
+    game.process_strategic_resources(0);
+    assert_eq!(game.strategic_stockpile(0, oil), 49.0);
+}
+
+#[test]
 fn unpaid_fuel_takes_the_same_strength_from_every_unit_that_burns_it() {
     let mut game = strategic_game();
     let city = game.player_city_ids(0)[0];
@@ -819,4 +857,52 @@ fn a_city_state_works_what_its_suzerain_has_discovered() {
     assert!(game.resource_visible_to(state, coal));
     assert!(rate(&game) > 0.0);
     assert!(!game.resource_visible_to(1, coal), "a rival learns nothing");
+}
+
+/// The rate asked alone and asked with another kind, which is a batch.
+fn rate_both_ways(game: &Game, resource: &str) -> f64 {
+    let alone = game.strategic_resource_rate(0, resource);
+    let asked = [Name::new(resource), crate::name!("horses")];
+    let batch = game.modeled_strategic_resource_rates_batch(0, &asked);
+    assert_eq!(batch[0].1, alone, "{resource} asked with another");
+    alone
+}
+
+/// `a11900` in the installed library adds up all that one source brings and
+/// doubles the sum for Canada's cold ground.
+#[test]
+fn a_cold_source_doubles_a_cards_unit_too() {
+    let mut game = strategic_game();
+    let at = resource_tile(&game, 0);
+    set_resource_tile(&mut game, at, "iron", "mine", false);
+    let card = crate::name!("equestrian_orders");
+    game.players[0].policies.insert(card);
+    for (civ, terrain, rate) in [
+        ("Rome", "tundra", 3.0),
+        ("Canada", "plains", 3.0),
+        ("Canada", "tundra", 6.0),
+        ("Canada", "snow", 6.0),
+    ] {
+        game.players[0].civ = civ.to_string();
+        game.map.tiles.get_mut(&at).unwrap().terrain = Name::new(terrain);
+        assert_eq!(rate_both_ways(&game, "iron"), rate, "{civ} on {terrain}");
+    }
+}
+
+/// The same function counts a source under a district as it does an improved
+/// one, for the source itself and for all that is paid by the source.
+#[test]
+fn a_source_under_a_district_brings_what_an_improved_one_does() {
+    let mut game = strategic_game();
+    let city = game.player_city_ids(0)[0];
+    let site = install_test_district(&mut game, city, "holy_site");
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.resource = Some(crate::name!("iron"));
+    tile.improvement = None;
+    assert_eq!(rate_both_ways(&game, "iron"), 2.0);
+    let card = crate::name!("equestrian_orders");
+    game.players[0].policies.insert(card);
+    assert_eq!(rate_both_ways(&game, "iron"), 3.0);
+    game.players[0].government = Some("corporate_libertarianism".to_string());
+    assert_eq!(rate_both_ways(&game, "iron"), 4.0);
 }

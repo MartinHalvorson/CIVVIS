@@ -160,7 +160,8 @@ impl AdvancedAi {
         deal: &DiplomaticDeal,
         plan: &StrategicPlan,
     ) -> f64 {
-        if let Some(worth) = g.trade_offer_worth(deal) {
+        let goods = g.trade_offer_worth(deal);
+        if let Some(worth) = goods.filter(|_| !deal.peace) {
             return if worth > 0.25 { worth } else { -1.0 };
         }
         let partner = deal.from;
@@ -187,10 +188,10 @@ impl AdvancedAi {
         let deal_turns = g.diplomatic_deal_turns() as f64;
         let offered_gold = deal.give_gold + deal.give_gpt * deal_turns;
         let requested_gold = deal.request_gold + deal.request_gpt * deal_turns;
-        let mut value = offered_gold - requested_gold;
+        let mut value = offered_gold - requested_gold + goods.unwrap_or(0.0);
         if deal.peace {
             let active_conquest_hold = !self.battlefront_observation
-                || offered_gold <= requested_gold
+                || value <= 0.0
                 || self.active_victory_target(g) == Some(VictoryTarget::Domination)
                 || self.rival_victory_pressure(g, partner).progress >= 78
                 || self.domination_front_crushed(g, pid, partner)
@@ -1885,24 +1886,27 @@ impl AdvancedAi {
         self.open_the_planned_war(g, pid, plan, my_power);
     }
 
-    fn dedicate_the_age(&mut self, g: &mut Game, pid: usize) {
+    pub(super) fn dedicate_the_age(&mut self, g: &mut Game, pid: usize) {
         // `religious-seat-dedicates-to-the-evangelists`: a Religion seat takes
         // Exodus of the Evangelists first; any Dedication left is the ordinary
         // chooser's. See `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
         self.dedicate_to_the_evangelists(g, pid);
-        if !self.golden_dedication_serves_the_conquest {
-            crate::ai::choose_dedications(g, pid, self.base.w.dedication_choice);
+        if self.choose_planning_golden_dedications(g, pid) {
             return;
         }
-        let age = g.players[pid].age.clone();
-        for dedication in
-            crate::ai::choose_conquest_dedications(g, pid, self.base.w.dedication_choice)
-        {
-            think!(self.journal(), Diplomacy, Decision,
-                   "Dedicating the {age} age to {}", dedication.as_str();
-                   "golden-dedication-serves-the-conquest: the Golden half a conquest \
-                    spends first, ahead of the alphabetical Exodus of the Evangelists");
+        if self.golden_dedication_serves_the_conquest {
+            let age = g.players[pid].age.clone();
+            for dedication in
+                crate::ai::choose_conquest_dedications(g, pid, self.base.w.dedication_choice)
+            {
+                think!(self.journal(), Diplomacy, Decision,
+                       "Dedicating the {age} age to {}", dedication.as_str();
+                       "golden-dedication-serves-the-conquest: the Golden half a conquest \
+                        spends first, ahead of the alphabetical Exodus of the Evangelists");
+            }
+            return;
         }
+        crate::ai::choose_dedications(g, pid, self.base.w.dedication_choice);
     }
 
     /// The live bank is a reserve for discovery, not an unlimited vault. Keep
@@ -2879,7 +2883,37 @@ impl AdvancedAi {
                 }
                 // `disrupt-before-the-sources`: in a racer's city an offered
                 // Disrupt Rocketry comes before the training step.
-                let training_yields = g.spies[&spy_id].level < 2
+                let urgent_launch_disrupt = current_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| {
+                        reached_mars(&g.players[city.owner].science_projects)
+                            || g.players[city.owner]
+                                .science_projects
+                                .contains("exoplanet_expedition")
+                    })
+                    && legal.iter().any(|action| {
+                        matches!(action, Action::SpyMission { mission, .. } if mission == "disrupt_rocketry")
+                    });
+                let senior_needs_sources = self.plays_planning_rules()
+                    && g.spies[&spy_id].level >= 2
+                    && g.turn + g.standard_duration(12) < g.max_turns
+                    && !urgent_launch_disrupt
+                    && current_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_some_and(|city| {
+                            racer_spy_racers.is_empty() || racer_spy_racers.contains(&city.owner)
+                        })
+                    && legal.iter().any(|action| {
+                        matches!(
+                            action,
+                            Action::SpyMission { mission, .. }
+                                if !matches!(
+                                    mission.as_str(),
+                                    "gain_sources" | "counterspy" | "listening_post"
+                                )
+                        )
+                    });
+                let training_yields = (g.spies[&spy_id].level < 2 || senior_needs_sources)
                     && !prepare
                     && self.training_yields_to_the_disrupt(
                         g,
@@ -2891,7 +2925,7 @@ impl AdvancedAi {
                 if training_yields {
                     self.journal_training_yields(g, spy_id);
                 }
-                if g.spies[&spy_id].level < 2 && !training_yields {
+                if (g.spies[&spy_id].level < 2 || senior_needs_sources) && !training_yields {
                     if let Some(action) = legal.iter().find(|action| {
                         matches!(action, Action::SpyMission { mission, .. } if mission == "gain_sources")
                     }) {

@@ -111,8 +111,8 @@ class TrialTests(unittest.TestCase):
 
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
-        for wanted in ((), modes):
-            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted,
+        for live, wanted in ((False, ()), (True, modes)):
+            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted, live_rules=live,
                            map_script="InlandSea.lua", start_era="ERA_INFORMATION")
 
             def home(*_, **__):
@@ -123,6 +123,7 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual(given, set(wanted))
                 self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
                 self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
+                self.assertIs(front["GameValues"]["CIVVIS_LIVE_RULES"], live)
                 self.assertEqual(front["MapScript"], "InlandSea.lua")
                 self.assertEqual(front["StartEra"], "ERA_INFORMATION")
                 self.assertIn("GameConfiguration.SetStartEra(cfg.StartEra)", w.lab.MENU)

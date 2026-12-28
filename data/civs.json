@@ -767,7 +767,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "note": "Satrapies: Trade Routes between Persia's own cities earn +2 Gold and +1 Culture. One more Trade Route with Political Philosophy. Roads are one level better than usual.\nFall of Babylon: +2 Movement for 10 turns after declaring a Surprise War. Declaring one causes no more Grievances, and fighting it no more war weariness, than a Formal War. A garrison in an occupied city gives 5 more Loyalty.",
+    "note": "Satrapies: Trade Routes between Persia's own cities earn +2 Gold and +1 Culture. One more Trade Route with Political Philosophy. Roads built on its land are one level better than usual.\nFall of Babylon: +2 Movement for 10 turns after declaring a Surprise War. Declaring one causes no more Grievances, and fighting it no more war weariness, than a Formal War. A garrison in an occupied city gives 5 more Loyalty.",
     "traits": [
       "expansionist"
     ]
@@ -1122,7 +1122,7 @@
     "leader": "Gandhi",
     "ability": "dharma",
     "agenda": "peacekeeper",
-    "note": "Dharma: A city has the Follower belief of every religion with a follower there, and +1 Amenity for each of those religions. Missionaries have 2 more charges, and India's Trade Routes spread religion twice as strongly.\nSatyagraha: +5 Faith a turn for each civilization Gandhi has met, India too, that founded a religion and is not at war with him. Those who fight him have twice the war weariness.",
+    "note": "Dharma: A city has the Follower belief of every religion with a follower there, and +1 Amenity for each of those religions. Missionaries have 2 more charges, and India's Trade Routes spread religion twice as strongly.\nSatyagraha: +5 Faith a turn for each civilization Gandhi has met, India too, that founded a religion and is at war with nobody. Those who fight him have twice the war weariness.",
     "traits": [
       "religious_major_civ"
     ]

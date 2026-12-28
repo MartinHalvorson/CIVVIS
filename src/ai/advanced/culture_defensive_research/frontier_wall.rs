@@ -10,13 +10,18 @@ const MAX_BUILD_TURNS: f64 = 4.0;
 
 impl AdvancedAi {
     fn frontier_wall_profile(&self, g: &Game, pid: usize) -> bool {
+        if self.plays_planning_rules() {
+            return pid == crate::game::MIRRORED_SEAT
+                && !g.host_observed.is_empty()
+                && g.at_war_with_a_major(pid);
+        }
         g.difficulty == "deity"
             && g.map_script == crate::setup::MapScript::Pangaea
             && self.native_duel_wall_profile(g, pid)
             && g.is_at_war(pid, 1)
     }
 
-    fn frontier_armor_contact(g: &Game, pid: usize, cid: u32) -> bool {
+    fn frontier_armor_contact(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let center = g.cities[&cid].pos;
         let Some(defense) = g.observed_city_strength.get(&cid).copied() else {
             return false;
@@ -26,7 +31,17 @@ impl AdvancedAi {
         }
         let mut armor = false;
         let mut attackers = 0;
-        for unit in g.units.values().filter(|unit| unit.owner == 1) {
+        let general = self.plays_planning_rules();
+        for unit in g.units.values().filter(|unit| {
+            if general {
+                unit.owner != pid
+                    && g.players[unit.owner].alive
+                    && g.players[unit.owner].is_major()
+                    && g.is_at_war(pid, unit.owner)
+            } else {
+                unit.owner == 1
+            }
+        }) {
             let spec = &g.rules.units[unit.kind];
             if unit.hp < 60
                 || spec.class != "military"
@@ -132,7 +147,7 @@ impl AdvancedAi {
                 g.host_production_turns(cid, &wall)
                     .is_some_and(|eta| 0.0 < eta && eta <= MAX_BUILD_TURNS && *held <= eta)
             })
-            && Self::frontier_armor_contact(g, pid, cid)
+            && self.frontier_armor_contact(g, pid, cid)
     }
 
     pub(in crate::ai::advanced) fn take_frontier_wall_production(
@@ -193,7 +208,7 @@ impl AdvancedAi {
                 || !g.can_produce(pid, cid, &wall)
                 || observed_holds.get(&cid).is_some_and(|eta| *eta <= turns)
                 || Self::frontier_wall_production_hold(g, pid, cid).is_some_and(|eta| eta <= turns)
-                || !Self::frontier_armor_contact(g, pid, cid)
+                || !self.frontier_armor_contact(g, pid, cid)
             {
                 continue;
             }

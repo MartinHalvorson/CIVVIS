@@ -18,7 +18,7 @@ import workshop_trial as trial
 
 STATE = b'{"kind":"state","turn":2}\n'
 ANSWER = b"2\t0\t1\nunit\t15\tFORTIFY\t\t\n"
-HEADER = dict(seat=1, turn=2, frame=0, plan="workshop:jack", format="tsv")
+HEADER = dict(seat=1, turn=2, frame=0, plan="workshop:jack", format="tsv", table="jack:me")
 REQUEST = json.dumps(HEADER, separators=(",", ":")).encode() + b"\n" + STATE
 
 
@@ -141,6 +141,41 @@ port.emit("agent_error", {message="private detail", turn=10}, "private event", 0
         self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()),
                          b"CIVVISLAB replay error 3\n")
 
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_fault_location_keeps_only_the_known_lab_file_and_line(self):
+        live.instrument(self.home, self.lab, self.content)
+        before, _ = self.copy.read_text().split(live.TRACE)
+        code = "local seat, port = 1, {}\nAutomation = {Log=io.write}\n" + before + r"""
+for _, message in ipairs({
+    [[\private\lab name\Mods\CivvisRivals\CivvisSoloBody.lua:3847: function expected instead]],
+    [[C:\private\CivvisSoloMark.lua:54: hidden]],
+    "/private/mod/CivvisSoloBody.lua:92: secret\nCIVVISLAB replay out bad",
+    "CivvisSoloBody.lua:105: hidden",
+    "OtherCivvisSoloBody.lua:12: hidden",
+    "CivvisSoloBody.lua:12broken: hidden",
+    "CivvisSoloBody.lua:0: hidden",
+    "Private.lua:3: /path/CivvisSoloBody.lua:72: hidden",
+    "CivvisSoloBody.lua:123456789: hidden",
+    {}
+}) do port.emit("agent_error", {message=message}, "private line", 0) end
+"""
+        result = subprocess.check_output(["lua5.1", "-"], input=code.encode())
+        prefix = b"CIVVISLAB replay error 1"
+        self.assertEqual(result.splitlines(), [
+            prefix + b" CivvisSoloBody.lua:3847",
+            prefix + b" CivvisSoloMark.lua:54",
+            prefix + b" CivvisSoloBody.lua:92",
+            prefix + b" CivvisSoloBody.lua:105",
+        ] + [prefix] * 6)
+        self.log.write_bytes(record() + result)
+        with self.assertRaisesRegex(ValueError, r"controller error for seat 1 .*CivvisSoloBody\.lua:3847"):
+            live.capture(self.log, [1])
+
+    def test_malformed_fault_does_not_echo_private_log_content(self):
+        self.log.write_bytes(record() + b"CIVVISLAB replay error 1 Secret.lua:42\n")
+        with self.assertRaisesRegex(ValueError, "^malformed controller error$"):
+            live.capture(self.log, [1])
+
     def test_matched_and_mismatched_bytes(self):
         lua = live.ComparedPlanner(self.content)
         lua.digest = hashlib.sha256()
@@ -158,9 +193,9 @@ port.emit("agent_error", {message="private detail", turn=10}, "private event", 0
                 lua.compare(header, state, answer)
 
     def test_ordered_replay_counts_and_checks_receipts(self):
-        def worker(lua, native, events, plans, limit, output):
+        def worker(lua, native, events, plans, limit, output, table):
             self.assertEqual(events.read_bytes(), STATE * len(lua.pending))
-            self.assertEqual((plans, limit, output), (["workshop:jack"], 0, "tsv"))
+            self.assertEqual((plans, limit, output, table), (["workshop:jack"], 0, "tsv", "jack:me"))
             with patch.object(live.worker.PackagedPlanner, "ask", return_value=ANSWER):
                 lua.ask(HEADER, STATE)
             return {plans[0]: dict(frames=1, replans=0, by_kind={"unit": 1})}
@@ -218,9 +253,9 @@ port.emit("agent_error", {message="private detail", turn=10}, "private event", 0
         with self.assertRaises(ValueError):
             live.expected_plans("1=jack", report)
 
-        def worker(lua, native, events, plans, limit, output):
+        def worker(lua, native, events, plans, limit, output, table):
             self.assertEqual(plans, ["workshop:forward"])
-            lua.compare(dict(HEADER, plan=plans[0]), STATE, ANSWER)
+            lua.compare(dict(HEADER, plan=plans[0], table=table), STATE, ANSWER)
             return {plans[0]: dict(frames=1, replans=0, by_kind={"unit": 1})}
 
         def replay():
@@ -229,10 +264,26 @@ port.emit("agent_error", {message="private detail", turn=10}, "private event", 0
         with patch.object(live.ComparedPlanner, "__enter__", lambda lua: lua), \
                 patch.object(live.ComparedPlanner, "__exit__", lambda *_: None), \
                 patch.object(live.worker, "verify_worker", side_effect=worker):
+            with self.assertRaisesRegex(ValueError, "another table"):
+                replay()
+            request = REQUEST.replace(b"jack:me", b"forward:me")
+            self.log.write_bytes(record(req=request))
             with self.assertRaisesRegex(ValueError, "disagree"):
                 replay()
-            self.log.write_bytes(record(req=REQUEST.replace(b"workshop:jack", b"workshop:forward")))
+            self.log.write_bytes(record(req=request.replace(b"workshop:jack", b"workshop:forward")))
             self.assertEqual(replay()["strategies"], 1)
+
+    def test_each_engine_hears_the_saved_draw_and_its_own_place(self):
+        agents = {1: "tourist", 3: "jack", 4: "holy"}
+
+        def heard(table):
+            return live.told_table(json.dumps(dict(HEADER, table=table)).encode() + b"\n" + STATE, agents, 3)
+
+        for table in ("tourist,jack:me,holy", "tourist:no-prophet,jack:no-prophet:me,holy"):
+            self.assertEqual(heard(table), table)
+        for table in ("tourist,jack,holy:me", "jack:me,tourist,holy", "tourist,jack:me", "", None):
+            with self.subTest(table=table), self.assertRaisesRegex(ValueError, "another table"):
+                heard(table)
 
     def test_replay_runs_only_after_game_exit(self):
         t = trial.Trial(self.content, "MAPSIZE_DUEL", "site", trial.RULESETS[0], 2, native=self.home / "worker")

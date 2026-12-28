@@ -117,7 +117,8 @@ class ThePlan(Folder):
             args = ["--games", str(games), *turns]
             return hosted.runners_for(games, hosted.seconds_of(args, "gene_screen"))[1]
 
-        self.assertEqual(least(3000), least(3000, "--turns", "100"))
+        self.assertEqual(least(3000, "--turns", "120"), least(3000, "--turns", "100"))
+        self.assertGreater(least(3000), least(3000, "--turns", "100"), "played to its end")
         self.assertGreater(least(3000, "--turns", "150"), least(3000, "--turns", "100"))
         self.assertGreater(least(2000, "--turns", "250"), least(2000, "--turns", "150"))
 

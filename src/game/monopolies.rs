@@ -47,7 +47,7 @@ impl Game {
             || tile.pillaged
             || !self.players[pid].techs.contains(&crate::name!("economics"))
             || self.controlled_resource_count(pid, resource) < 3
-            || !self.great_person_class_offered_now(pid, "merchant")
+            || !self.may_still_have_great_person(pid, "merchant")
             || self.current_great_person("merchant").is_none_or(|_| {
                 self.players[pid]
                     .gpp
@@ -496,13 +496,17 @@ impl Game {
     }
 
     fn monopoly_connected_holdings(&self) -> Vec<crate::fast_map::FastMap<Name, i32>> {
-        // Walk each city's connected holdings once and count them for its owner.
+        // Walk each city's connected holdings once and count them for its owner. A
+        // city-state's copies need no improvement: the library asks of them only that
+        // the city-state or its Suzerain sees the resource (`1c5030`, `307e30`), and a
+        // luxury is seen from the first turn.
         let mut connected = vec![crate::fast_map::FastMap::default(); self.players.len()];
         let tiles_slice = self.map.tiles.values().as_slice();
         for city in self.cities.values() {
             let Some(counts) = connected.get_mut(city.owner) else {
                 continue;
             };
+            let every_copy = self.players[city.owner].is_city_state();
             for &position in &city.owned_tiles {
                 let tile = match self.map.tiles.index_of(position) {
                     Some(index) => &tiles_slice[index],
@@ -511,7 +515,9 @@ impl Game {
                 let Some(resource) = tile.resource else {
                     continue;
                 };
-                if self.tile_connects_resource(tile, resource, position == city.pos) {
+                if every_copy && !tile.submerged
+                    || self.tile_connects_resource(tile, resource, position == city.pos)
+                {
                     *counts.entry(resource).or_insert(0) += 1;
                 }
             }

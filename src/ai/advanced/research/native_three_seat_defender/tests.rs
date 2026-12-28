@@ -150,3 +150,21 @@ fn keeps_existing_research_and_requires_a_direct_short_host_quote() {
         );
     }
 }
+
+#[test]
+fn live_planning_seat_picks_resource_free_defender_on_general_maps_speeds_and_lanes() {
+    let (mut g, mut ai, _) = under_pressure();
+    g.difficulty = "emperor".into();
+    g.map_script = MapScript::Continents;
+    g.game_speed = GameSpeed::Quick;
+    g.victory_conditions = VictoryConditions::default();
+    ai.victory_target = Some(VictoryTarget::Science);
+    let picked = ai
+        .native_three_seat_defender_goal(&g, 0)
+        .expect("live Science seat on Emperor Continents Quick answers a 27-CS gap");
+    assert_eq!(picked.tech, pike_tech());
+    assert_eq!(picked.unit, crate::name!("pikeman"));
+
+    ai.set_rival_rules_frozen();
+    assert!(ai.native_three_seat_defender_goal(&g, 0).is_none());
+}

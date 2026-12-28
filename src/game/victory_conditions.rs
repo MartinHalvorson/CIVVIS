@@ -432,6 +432,69 @@ fn playing_on_can_wait_for_the_next_victory_or_run_indefinitely() {
     assert!(untouched.decided.is_none());
 }
 
+/// Two civilizations have won and the world is played on past both. What won
+/// them is still true, so each asks for its crown again every turn; with only
+/// the last result remembered, the first ended the world on the next turn, then
+/// the second did, and no further turn could be played (2026-12-27).
+#[test]
+fn playing_on_past_a_second_victory_does_not_bring_back_the_first() {
+    let mut game = game_with_capitals(3, 90_102, 200);
+    game.record_contact(0, 1);
+    game.record_contact(0, 2);
+    game.players[1].culture_lifetime = 1_000.0;
+    game.players[0].tourism_lifetime = 90_000.0;
+    let play_a_turn = |game: &mut Game| {
+        for _ in 0..3 {
+            if !game.is_finished() {
+                game.do_end_turn();
+            }
+        }
+    };
+    play_a_turn(&mut game);
+    assert_eq!(game.winner, Some(0));
+    assert_eq!(game.victory_type.as_deref(), Some("culture"));
+    assert!(game.play_on(PlayOnMode::UntilNextVictory));
+    assert!(game.set_winner(1, "diplomatic"));
+    assert!(game.play_on(PlayOnMode::UntilNextVictory));
+
+    let from = game.turn;
+    for _ in 0..4 {
+        play_a_turn(&mut game);
+    }
+    assert_eq!(game.winner, None, "a result already given came back");
+    assert_eq!(game.turn, from + 4);
+    assert!(!game.set_winner(1, "diplomatic"));
+
+    // Every result played past is remembered by a save, and one written before
+    // they were kept still opens.
+    let mut raw = serde_json::to_value(&game).expect("a played-on game saves");
+    let reloaded: Game = serde_json::from_value(raw.clone()).expect("and loads");
+    assert_eq!(reloaded.decided, game.decided);
+    let decided = raw["decided"].as_object_mut().unwrap();
+    assert!(decided.remove("earlier").is_some());
+    let older: Game = serde_json::from_value(raw).expect("an older save loads");
+    assert!(older.decided.unwrap().earlier.is_empty());
+
+    // The same winner another way, and another winner the same way, are new.
+    assert!(game.clone().set_winner(1, "culture"));
+    assert!(game.clone().set_winner(0, "diplomatic"));
+    assert!(game.set_winner(2, "culture"));
+}
+
+/// A team's victory is announced under all its names, so a second member who
+/// meets the same condition has nothing new to announce.
+#[test]
+fn playing_on_past_a_teams_victory_does_not_repeat_it_for_a_teammate() {
+    let mut game = game_with_capitals(3, 90_103, 200);
+    game.players[0].team = Some(1);
+    game.players[1].team = Some(1);
+    assert!(game.set_winner(0, "culture"));
+    assert!(game.play_on(PlayOnMode::UntilNextVictory));
+    assert!(!game.set_winner(1, "culture"));
+    assert!(game.clone().set_winner(1, "science"));
+    assert!(game.set_winner(2, "culture"));
+}
+
 /// Remove a civilization from the board the way a conquest would leave it.
 fn wipe_out(game: &mut Game, pid: usize) {
     let cities: Vec<u32> = game.player_city_ids(pid);
@@ -442,6 +505,26 @@ fn wipe_out(game: &mut Game, pid: usize) {
         game.remove_unit(unit);
     }
     game.check_elimination(pid);
+}
+
+/// One more turn after conquering everyone: with no barbarians and no
+/// city-states left, nobody else is alive to pass the turn to. It never
+/// advanced, and End Turn did nothing (2026-12-27).
+#[test]
+fn the_last_player_alive_can_go_on_ending_its_turn() {
+    let mut game = game_with_capitals(2, 90_103, 200);
+    wipe_out(&mut game, 1);
+    assert_eq!(game.players.iter().filter(|player| player.alive).count(), 1);
+    if !game.is_finished() {
+        assert!(game.set_winner(0, "domination"));
+    }
+    assert!(game.play_on(PlayOnMode::Indefinite));
+    let from = game.turn;
+    for ended in 1..=3 {
+        game.apply(0, &Action::EndTurn).expect("its own turn");
+        assert_eq!((game.current, game.turn), (0, from + ended));
+        assert!(!game.is_finished());
+    }
 }
 
 /// "Last civ standing" on the site: every other result is refused, nobody can

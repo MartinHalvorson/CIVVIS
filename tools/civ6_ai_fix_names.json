@@ -124,6 +124,7 @@
 "GetLocalPlayer": "brg",
 "GetMajorityReligion": "brg",
 "GetMapSize": "brga",
+"GetMaxAmount": "brg",
 "GetMaxDamage": "brg",
 "GetMaxMoves": "brg",
 "GetMaxTurns": "brga",

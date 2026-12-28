@@ -1368,29 +1368,34 @@ Religion seat gives its race up once a rival it has met holds to a faith of its
 own. So the table spoiled its own crusade: in 520 six-player games beside a
 strong person that seat was still on Religion at the end in 84, and won 6.
 
-Beside one person the other computer seats now found no religion, and the seat
-dealt Religion plays its race to the end. In a game among computers nothing
+Beside people the other computer seats now found no religion, and the seat dealt
+Religion plays its race to the end. In a game among computers nothing
 changes. Nor does it in teams, where people are as many as computers or more,
 where Religion is closed, where no seat is dealt it, or on a live Civilization VI
 board.
 
 Measured as before: one seat alone had King's bonuses and counted as the person,
 every victory open, default seats without bonuses, the same maps with the rule
-and without. Games the person won, of 24 on each row:
+and without. Games the person won, on the same 42 maps for each opening, none of
+them used while the rule was made:
 
-| Players | It opens on | Without | With |
-|---|---|---:|---:|
-| 6 | Science | 14 | **1** |
-| 6 | Conquest | 17 | **4** |
-| 6 | Diplomacy | 14 | **7** |
-| 6 | Religion | 11 | **1** |
-| 6 | Culture | 5 | **2** |
-| 6 | all five | 61 of 120 | **15 of 120** |
-| 4 | all five | 73 of 120 | **38 of 120** |
-| 3 | all five | 81 of 120 | 75 of 120 |
+| It opens on | 6 players: without | with | 4 players: without | with | 3 players: without | with |
+|---|---:|---:|---:|---:|---:|---:|
+| Science | 28 | **3** | 27 | **12** | 38 | 23 |
+| Conquest | 34 | **11** | 23 | **16** | 39 | 31 |
+| Diplomacy | 25 | **11** | 29 | **25** | 34 | 36 |
+| Religion | 24 | **3** | 22 | **10** | 26 | 30 |
+| Culture | 13 | **5** | 18 | **15** | 23 | 33 |
+| all, of 210 | 124 | **33** | 119 | **78** | 160 | 153 |
 
-With three players only the Diplomacy seat is left to stand aside, and the
-difference is within chance.
+With six players 97 games went to the person only without the rule and 6 only with
+it, with four 61 and 20 (counted by map, z 10.3 and 4.9). With three only the
+Diplomacy seat is left to stand aside, and the difference is within chance (35 and
+28). The maps
+the rule was made on said the same: 61 to 15, 73 to 38 and 81 to 75, of 120.
+
+A person without bonuses, on Prince with six players, won 7 of 200 games without
+the rule and none with it.
 
 Two people at the table, each stood in for in the same way (either one's wins, 24
 maps for each of the five plans):
@@ -1403,9 +1408,9 @@ maps for each of the five plans):
 So it holds where computers outnumber people. With five or more players and other
 numbers of people that is an assumption.
 
-The Religion seat wins most of those games, around turn 130. A person set on
-conquest or Diplomacy often finishes by Science, which is why Science wins count
-on those rows too.
+With six players the Religion seat wins most of those games, around turn 130. A
+person set on conquest or Diplomacy often finishes by Science, which is why
+Science wins count on those rows too.
 
 **The person's own faith is answered at once.** On the first maps the rule alone
 made a person who plays for Religion stronger, 12 of 24 games against 10: with
@@ -1681,6 +1686,26 @@ In half of the games at King, Emperor and Deity Diplomacy was closed as well, an
 made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
 staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
 
+### With six players and Diplomacy closed it stays on Science (2026-12-27)
+
+A Rock Band's concert no longer counts through the percentages of a turn's own Tourism
+(#11413). In the first 10,000 tournament games with that and the rest of the day's
+changes, Culture decided 35.4% of the games and Science 36.4%; in the 10,000 before, 42.5%
+and 30.9%. So the switch to Culture was played again on a main that has it (`5088d9a81`): one
+assigned Science seat a game, both ways on the same maps, six players at Prince,
+Diplomacy closed in every game and Religion too in half of them (Online speed,
+Continents, random civilizations). Games it won:
+
+| Lobby | Maps | Leaves for Culture | Stays on Science | Only staying : only leaving | z |
+|---|---:|---:|---:|---:|---:|
+| Diplomacy closed | 150 | 18 | **24** | 13 : 7 | +1.3 |
+| Diplomacy and Religion closed | 150 | 28 | **32** | 13 : 9 | +0.9 |
+| Together | 300 | 46 | **56** | 26 : 16 | +1.5 |
+
+That is within chance. It stays because the rule set before the last games were in was to
+stay if it did at least as well: a Science seat then plays its own race, and one more
+strategy plays Science. Tables of other sizes were not played again and keep leaving.
+
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
 The rules above and below this section kept an assigned Science or Diplomacy seat on its
@@ -1854,6 +1879,10 @@ followed the rule named:
 | Domination | Science, ProdMaxxer | 300 | 48 | 66 | 52 : 34 | +1.9 |
 | Science | Domination, ProdMaxxer | 300 | **68** | 54 | 25 : 39 | -1.8 |
 | Domination | ProdMaxxer | 300 | 57 | 75 | 48 : 30 | +2.0 |
+
+On the main with this rule the Science seat was played again on 300 new maps, beside a
+Domination seat and a ProdMaxxer that leave for Diplomacy: it won 56 when it left for
+Culture and 46 when it left for Diplomacy (36 maps to 26, z -1.3 for Diplomacy).
 
 ProdMaxxer's own rows are in `docs/PRODUCTION_FIRST.md`.
 

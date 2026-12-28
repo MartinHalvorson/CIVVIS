@@ -163,18 +163,18 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
               AND GroupId='BasicGameOptions' AND Visible AND NOT ReadOnly
         """).fetchone():
             raise ValueError("Show CIVVIS strategies must be an unchecked box on the basic Create Game screen")
-        for param, setting, label in (
-            ("CivvisQuickTurns", "CIVVIS_QUICK_TURNS", "Faster CIVVIS turns"),
-            ("CivvisLiveRules", "CIVVIS_LIVE_RULES", "CIVVIS experimental tactics"),
+        for param, setting, label, default in (
+            ("CivvisQuickTurns", "CIVVIS_QUICK_TURNS", "Faster CIVVIS turns", "0"),
+            ("CivvisLiveRules", "CIVVIS_LIVE_RULES", "CIVVIS competition tactics", "1"),
         ):
             if not db.execute("""
                 SELECT 1 FROM Parameters WHERE ParameterId=? AND Domain='bool'
                   AND ConfigurationId=? AND ConfigurationGroup='Game'
-                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly AND CAST(DefaultValue AS TEXT)='0'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly AND CAST(DefaultValue AS TEXT)=?
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
-            """, (param, setting)).fetchone():
-                raise ValueError(f"{label} must be off by default and available only in Single Player")
+            """, (param, setting, default)).fetchone():
+                raise ValueError(f"{label} must default to {default} and be available only in Single Player")
         if options.get("CivvisNetworkLineup") != (bench_setup or {}).get("lineup", "firaxis") or not db.execute("""
             SELECT 1 FROM Parameters WHERE ParameterId='CivvisNetworkLineup' AND ConfigurationId='CIVVIS_LINEUP'
               AND GroupId='GameOptions' AND Domain='CivvisLineups' AND Visible AND NOT ReadOnly
