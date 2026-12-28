@@ -120,7 +120,7 @@ impl AdvancedAi {
                 };
                 let spec = g.rules.units.get(unit)?;
                 let turns = g.host_production_turns(capital, &item)?;
-                let base_limit = if idle_reinforcement { 2.0 } else { 3.0 };
+                let base_limit: f64 = if idle_reinforcement { 2.0 } else { 3.0 };
                 let max_turns = if general {
                     base_limit.max(g.game_speed.scale(base_limit))
                 } else {
