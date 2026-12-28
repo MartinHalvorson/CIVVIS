@@ -2407,7 +2407,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         threatened: bool,
     ) -> f64 {
-        if !self.plays_planning_rules() {
+        if !self.plays_planning_rules() || !g.at_war_with_a_major(pid) {
             return if threatened { 320.0 } else { 0.0 };
         }
         let city = &g.cities[&cid];
@@ -2415,11 +2415,27 @@ impl AdvancedAi {
         if threatened {
             return if unwalled { 1_450.0 } else { 650.0 };
         }
-        if !unwalled || !g.at_war_with_a_major(pid) {
+        if !unwalled {
+            return 0.0;
+        }
+        let our_power = g.military_power(pid).max(1.0);
+        let strongest_enemy_power = g
+            .players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid && rival.alive && rival.is_major() && g.is_at_war(pid, rival.id)
+            })
+            .map(|rival| g.military_power(rival.id))
+            .fold(0.0_f64, f64::max);
+        // Only price unthreatened frontier/Recovery walls when an enemy major
+        // actually fields a credible military threat, so an uncontested
+        // offensive siege does not divert a safe home city from its first
+        // wall-breaker.
+        if strongest_enemy_power < our_power * 0.5 {
             return 0.0;
         }
         if plan.strategy == GrandStrategy::Recovery {
-            return 780.0;
+            return 580.0;
         }
         let near_enemy_city = g.cities.values().any(|other| {
             other.owner != pid
@@ -2428,7 +2444,7 @@ impl AdvancedAi {
                 && g.wdist(city.pos, other.pos) <= 10
         });
         if near_enemy_city {
-            return 780.0;
+            return 580.0;
         }
         let near_enemy_army = g.units.values().any(|unit| {
             unit.owner != pid
@@ -2439,7 +2455,7 @@ impl AdvancedAi {
                 && g.unit_visible_to(unit.id, pid)
         });
         if near_enemy_army {
-            780.0
+            580.0
         } else {
             0.0
         }
@@ -2610,6 +2626,14 @@ mod siege_role_and_walls_tests {
     #[test]
     fn conquest_trains_bounded_siege_and_wartime_unwalled_cities_value_walls() {
         let (mut g, home) = recovery_defense_board();
+        // Remove Steel in the walls sub-check so Urban Defenses do not already
+        // give `home` 400 wall HP, and give the enemy a real army so the war
+        // threat is credible.
+        let mut unwalled_g = g.clone();
+        unwalled_g.players[0].techs.remove(&crate::name!("steel"));
+        unwalled_g.spawn_test_unit("knight", 1, (13, 8));
+        unwalled_g.spawn_test_unit("knight", 1, (14, 9));
+        unwalled_g.board_written();
         let rival_city = g.player_city_ids(1)[0];
         let walls = Item::Building {
             building: crate::name!("walls"),
@@ -2627,20 +2651,27 @@ mod siege_role_and_walls_tests {
             target_city: None,
             threatened_city: None,
             desired_cities: 3,
-            assessed_turn: g.turn,
+            assessed_turn: unwalled_g.turn,
         };
-        let counts = ai.counts(&g, 0);
-        let recovery_walls = ai.production_value(&g, 0, home, &walls, &recovery, &counts);
+        let unwalled_counts = ai.counts(&unwalled_g, 0);
+        let recovery_walls =
+            ai.production_value(&unwalled_g, 0, home, &walls, &recovery, &unwalled_counts);
         assert!(
-            recovery_walls > 40.0,
+            recovery_walls > 35.0,
             "unwalled Recovery city must value Ancient Walls positively (got {recovery_walls:.1})"
         );
         let threatened_recovery = StrategicPlan {
             threatened_city: Some(home),
             ..recovery.clone()
         };
-        let threatened_walls =
-            ai.production_value(&g, 0, home, &walls, &threatened_recovery, &counts);
+        let threatened_walls = ai.production_value(
+            &unwalled_g,
+            0,
+            home,
+            &walls,
+            &threatened_recovery,
+            &unwalled_counts,
+        );
         assert!(
             threatened_walls > 90.0 && threatened_walls > recovery_walls,
             "threatened unwalled city must prioritize Ancient Walls (got {threatened_walls:.1})"
@@ -2648,6 +2679,7 @@ mod siege_role_and_walls_tests {
 
         // Conquest with an offensive target still trains siege guns up to the cap,
         // then vetoes surplus siege once 2 are already fielded.
+        let counts = ai.counts(&g, 0);
         let conquest = StrategicPlan {
             strategy: GrandStrategy::Conquest,
             target_player: Some(1),
@@ -2672,7 +2704,7 @@ mod siege_role_and_walls_tests {
         let mut frozen = ai;
         frozen.set_rival_rules_frozen();
         assert_eq!(
-            frozen.production_value(&g, 0, home, &walls, &recovery, &counts),
+            frozen.production_value(&unwalled_g, 0, home, &walls, &recovery, &unwalled_counts),
             0.0,
             "frozen rival chair preserves legacy 0.0 unthreatened wall score"
         );

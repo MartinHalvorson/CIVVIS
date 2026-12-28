@@ -21609,8 +21609,7 @@ impl AdvancedAi {
                     } else {
                         force_gap
                     };
-                    let siege_not_field_defender =
-                        partition_land_roles && (spec.siege || spec.promotion_class == "recon");
+                    let siege_not_field_defender = partition_land_roles && spec.siege;
                     let role_gap = if force_gap <= 0.0 {
                         0.0
                     } else if naval {
