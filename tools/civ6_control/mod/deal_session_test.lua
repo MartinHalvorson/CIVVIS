@@ -116,6 +116,12 @@ local function lastEvent(kind)
 	end
 	return nil
 end
+local function lastAnswer()
+	for i = #events, 1, -1 do
+		if events[i]:find('"kind":"deal_session"', 1, true)
+				and events[i]:find('"phase":"answered"', 1, true) then return events[i] end
+	end
+end
 local function eventField(line, key)
 	if line == nil then return nil end
 	local quoted = line:match('"' .. key .. '":"([^"]*)"')
@@ -270,6 +276,14 @@ end
     check("acceptance closes the session once", #sessions.closed, 1);
     answer(DealProposalAction.ADJUSTED);
     check("a late echo of the quote sends nothing", #fair.sends, 2);
+
+    workSession();
+    TURN = TURN + 1;
+    answer(DealProposalAction.REJECTED);
+    check("a late quote refreshes the wait", trade.pending[3].turn, TURN);
+    answer(DealProposalAction.ADJUSTED);
+    check("a late quote answers the original ask", eventField(lastEvent("deal_closed"), "asked_turn"), tostring(TURN - 1));
+    TURN = TURN - 1;
 
     local financed = workSession({ ceiling = 500, goldCap = 227, gptCap = 20,
         incoming = quote(13, 105, 12) });
@@ -687,6 +701,9 @@ check("nonanswers do not reset the stand-down count", trade.unanswered, 2)
 onStatement(3, 7, { StatementType = "MAKE_DEAL", SessionID = 901, DealAction = DealProposalAction.ADJUSTED })
 check("a fair answer is accepted", sale.sends[2] and sale.sends[2][1], "accepted")
 check("the close is in the ledger", eventField(lastEvent("deal_closed"), "gold"), "90")
+check("the session names the sale", eventField(lastAnswer(), "session_kind"), "sell")
+check("the session carries the original item", eventField(lastAnswer(), "asked_verb"), "RESOURCE_DYES=1")
+check("the session names its opening turn", eventField(lastAnswer(), "asked_turn"), tostring(TURN))
 check("the session is closed by us", sessions.closed[1], 901)
 check("the session is forgotten", trade.sessions[3], nil)
 check("the closer is released", holds[#holds] and holds[#holds].open, false)
@@ -750,6 +767,7 @@ check("a peace greeting does not submit another deal", #peace.sends, 1)
 onStatement(5, 7, { StatementType = "MAKE_DEAL", SessionID = 903, DealAction = DealProposalAction.ACCEPTED })
 check("an accepted peace is enacted by our ACCEPTED", peace.sends[2] and peace.sends[2][1], "accepted")
 check("the peace answer is in the ledger", eventField(lastEvent("peace_response"), "accepted"), "true")
+check("a peace answer keeps its kind", eventField(lastAnswer(), "session_kind"), "peace")
 check("the answer is not called enacted before a host frame",
 	eventField(lastEvent("peace_response"), "enacted"), "false")
 check("the accepted session waits for the host frame", trade.sessions[5] ~= nil, true)
@@ -1328,6 +1346,7 @@ do
 	onStatement(3, 7, { StatementType = "MAKE_DEAL", SessionID = 1400,
 		DealAction = DealProposalAction.REJECTED })
 	check("the refused alliance is waiting for its counter", trade.sessions[3].counter_wait ~= nil, true)
+	check("an alliance answer keeps its kind", eventField(lastAnswer(), "session_kind"), "alliance")
 	trade.ask(7, 4, "EQUALIZE", "trade", TURN)
 	activeClock = activeClock + 0.3
 	queue.requestEndTurn(TURN, { REASON = "UserForced" })
@@ -1450,16 +1469,46 @@ do
 	check("…holds no turn", trade.turnHold, nil)
 	check("…and leaves no session", trade.sessions[33], nil)
 
-	-- A trade ask keeps its late question: none of 161 hung.
-	TURN = 613
-	local lateTrade = fixture()
-	trade.ask(7, 34, "EQUALIZE", "trade", TURN)
-	activeClock = activeClock + 8.1
-	check("a queued trade opening stops holding", trade.holdsEndTurn(TURN), false)
-	onStatement(7, 34, { StatementType = "MAKE_DEAL", SessionID = 1407 })
-	check("a late trade session still puts its question",
-		lateTrade.sends[1] and lateTrade.sends[1][1], "equalize")
-	trade.close(7, 34, "test_late_trade")
+	-- A trade ask is closed too. On a computer whose sessions open slowly
+	-- late trade asks hung 3 rival turns in 90, and none in 223 once closed
+	-- (issue #9425). Its retry wait and its pending offer go with it.
+	for at, order in ipairs({
+		{ kind = "sell", subject = "34", verb = "RESOURCE_DYES=1", x = 60 },
+		{ kind = "buy", subject = "34", verb = "OPEN_BORDERS", x = 90 },
+	}) do
+		local name = "a late " .. order.kind
+		TURN = 613 + 10 * at
+		trade.asked[34], trade.pending[34] = 590, nil
+		local lateTrade, lateTrader = fixture()
+		check(name .. " is ordered", applyOrder(lateTrader, 7, order, TURN), true)
+		check(name .. " starts its retry wait", trade.asked[34], TURN)
+		activeClock = activeClock + 8.1
+		check(name .. " opening stops holding", trade.holdsEndTurn(TURN), false)
+		local session = 1500 + at
+		onStatement(7, 34, { StatementType = "MAKE_DEAL", SessionID = session })
+		check(name .. " puts no question", #lateTrade.sends, 0)
+		check(name .. " says why", eventField(lastEvent("deal_session"), "why"), "opened_after_end_turn")
+		check(name .. " leaves no pending offer", trade.pending[34], nil)
+		check(name .. " gives its retry wait back", trade.asked[34], 590)
+		onStatement(34, 7, { StatementType = "MAKE_DEAL", SessionID = session,
+			StatementSubType = "NONE", ResponseType = DiplomacyResponseTypes.ACKNOWLEDGE })
+		check(name .. " closes on the acknowledgement", sessions.closed[#sessions.closed], session)
+		check(name .. " leaves no session", trade.sessions[34], nil)
+		check(name .. " holds no turn", trade.turnHold, nil)
+		TURN = TURN + 1
+		check(name .. " is asked again the next turn", applyOrder(lateTrader, 7, order, TURN), true)
+		onStatement(7, 34, { StatementType = "MAKE_DEAL", SessionID = session + 50 })
+		check(name .. " asked in time puts its question",
+			lateTrade.sends[1] and lateTrade.sends[1][1], "equalize")
+		trade.close(7, 34, "test_late_trade")
+	end
+	-- A luxury ask waits for the last luxury ask, so that marker goes back as well.
+	trade.asked[34], trade.asked["luxury:34"] = 640, 640
+	trade.pending[34] = { asked_before = 600, luxury_before = false, direction = "buy" }
+	check("a luxury ask gives back", trade.restoreAskMarker("buy", 34), true)
+	check("…the rival's marker", trade.asked[34], 600)
+	check("…and the luxury's, which was never asked", trade.asked["luxury:34"], nil)
+	trade.asked[34] = nil
 
 	-- ── The counter after a refusal is waited for three seconds ──
 	-- 406 counters came inside 0.62 s and 25 more inside 0.7 s; the one that

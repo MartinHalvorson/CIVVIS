@@ -255,12 +255,7 @@ impl Game {
 
     /// Set `uid` down on `to`: out of its formation, with no movement left.
     fn come_down(&mut self, uid: u32, to: Pos) {
-        if let Some(peer) = self.units[&uid].linked_to {
-            self.units.get_mut(&uid).unwrap().linked_to = None;
-            if let Some(other) = self.units.get_mut(&peer) {
-                other.linked_to = None;
-            }
-        }
+        self.unlink(uid);
         self.units.update_in_place(&uid, |unit| {
             unit.moves_left = 0.0;
             unit.acted = true;

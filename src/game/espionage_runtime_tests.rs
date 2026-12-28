@@ -1,6 +1,6 @@
 use super::*;
 
-fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
+pub(super) fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
     let mut game = Game::new_full(2, 24, 16, seed, 250, 0, false);
     // Nobody spies on, or ransoms an operative back from, an empire they
     // have never met.
@@ -40,6 +40,57 @@ fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
         .push(crate::name!("market"));
     game.players[0].explored.insert(game.cities[&target].pos);
     (game, cities[0], target, district)
+}
+
+/// A Spy in a city that turns free keeps every mission, and unrest there makes the city
+/// lean to the Spy's owner.
+#[test]
+fn a_spy_in_a_city_turned_free_wins_it_over() {
+    let (mut game, _, target, _) = game_with_spy_cities(88_131);
+    let (spy, center) = (900, game.cities[&target].pos);
+    game.spies.insert(
+        spy,
+        Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: BTreeSet::new(),
+            city: Some(target),
+            ready_turn: game.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let offered = |game: &Game| -> BTreeSet<String> {
+        game.spy_operation_actions(&game.spies[&spy], &game.cities[&target])
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::SpyMission { mission, .. } => Some(mission),
+                _ => None,
+            })
+            .collect()
+    };
+    let before = offered(&game);
+    assert!(before.contains("foment_unrest") && before.contains("siphon_funds"));
+
+    let free = game.ensure_free_city_player();
+    game.cities.get_mut(&target).unwrap().owner = free;
+    assert_eq!(offered(&game), before);
+
+    let loyalty = game.cities[&target].loyalty;
+    let mission = SpyMission {
+        kind: "foment_unrest".to_string(),
+        city: target,
+        target: center,
+        started: game.turn,
+        ends: game.turn,
+    };
+    game.apply_spy_mission_effect(spy, &mission, true);
+    let city = &game.cities[&target];
+    assert_eq!(city.loyalty, loyalty - 20.0);
+    assert_eq!(city.free_city_pressure[&0], 100.0);
 }
 
 #[test]
@@ -156,7 +207,8 @@ fn counterspies_reduce_operation_odds_and_successful_siphons_transfer_gold() {
     let attacker_gold = game.players[0].gold;
     game.apply_spy_mission_effect(attacker, &mission, true);
     assert!(game.players[0].gold > attacker_gold);
-    assert!(game.players[1].gold < 200.0);
+    assert_eq!(game.players[1].gold, 200.0);
+    assert!(game.cities[&target].siphoned.owed > 0);
     assert_eq!(game.spies[&attacker].city, Some(target));
     assert_eq!(game.cities[&home].owner, 0);
 }
@@ -665,6 +717,7 @@ fn captured_spies_remain_imprisoned_until_a_release_trade() {
     assert!(game.legal_spy_actions(0, spy_id).is_empty());
 
     game.players[0].gold = 500.0;
+    game.players[0].gold_per_turn = 10.0;
     assert!(game.quick_deals(0).iter().any(|deal| {
         deal.partner == 1
             && deal.category == "recover_spy"
@@ -764,7 +817,7 @@ fn espionage_pact_uses_its_stock_era_window_and_operation_effects() {
 ///
 /// `level` matches the number of promotions held, so `spy_needs_promotion` is
 /// false and `legal_spy_actions` offers missions rather than promotion cards.
-fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
+pub(super) fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
     let id = game.next_id;
     game.next_id += 1;
     game.spies.insert(
@@ -787,6 +840,73 @@ fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
         },
     );
     id
+}
+
+/// Of 170 Spies of ours whose city changed hands in the logs, 158 stood in our capital in
+/// the next row, their mission dropped, and many were sent out again the same turn.
+#[test]
+fn spies_leave_a_city_that_changes_hands_or_is_razed() {
+    let (mut base, home, capital, _) = game_with_spy_cities(88_131);
+    let mut sites: Vec<Pos> = base.map.tiles.keys().copied().collect();
+    sites.sort_unstable();
+    let site = sites.into_iter().find(|site| {
+        let free = |city: &City| base.wdist(city.pos, *site) > 3;
+        base.cities.values().all(free) && !base.rules.is_water(&base.map.tiles[site])
+    });
+    let target = base.found_city_for(1, site.unwrap(), None);
+    let busy = spy_with(&mut base, 0, target, "");
+    let guard = spy_with(&mut base, 1, target, "");
+    let coming = spy_with(&mut base, 0, target, "");
+    let elsewhere = spy_with(&mut base, 0, capital, "");
+    let held = spy_with(&mut base, 0, target, "");
+    base.spies.get_mut(&coming).unwrap().ready_turn = base.turn + 3;
+    base.spies.get_mut(&held).unwrap().captured_by = Some(1);
+    base.spies.get_mut(&busy).unwrap().mission = Some(SpyMission {
+        kind: "siphon_funds".to_string(),
+        city: target,
+        target: base.cities[&target].pos,
+        started: base.turn,
+        ends: base.turn + 4,
+    });
+
+    let mut kept = base.clone();
+    kept.capture_city(target, 0);
+    kept.do_keep_city(0, target).unwrap();
+    let mut razed = base.clone();
+    razed.capture_city(target, 0);
+    razed.do_raze_city(0, target).unwrap();
+    let mut freed = base.clone();
+    freed.revolt_to_free_cities(target, 0);
+    for game in [&kept, &razed, &freed] {
+        assert_eq!(game.spies[&busy].city, Some(home));
+        assert_eq!(game.spies[&busy].mission, None);
+        assert_eq!(game.spies[&busy].ready_turn, game.turn);
+        assert_eq!(game.spies[&guard].city, Some(capital));
+        assert_eq!(game.spies[&elsewhere].city, Some(capital));
+        assert_eq!(game.spies[&held].captured_by, Some(1));
+        // One still travelling turns back at its owner's next turn.
+        assert_eq!(game.spies[&coming].city, Some(home));
+        assert_eq!(game.spies[&coming].ready_turn, game.turn + 1);
+    }
+}
+
+/// "Your agent has exited the city to honor the terms of your new alliance with its owner."
+/// One still on its way arrives all the same.
+#[test]
+fn new_allies_call_their_spies_home() {
+    let (mut game, home, target, _) = game_with_spy_cities(88_131);
+    let abroad = spy_with(&mut game, 0, target, "");
+    let guard = spy_with(&mut game, 1, target, "");
+    let visitor = spy_with(&mut game, 1, home, "");
+    let coming = spy_with(&mut game, 0, target, "");
+    let arrives = game.turn + 3;
+    game.spies.get_mut(&coming).unwrap().ready_turn = arrives;
+    game.allied_spies_leave(0, 1);
+    assert_eq!(game.spies[&coming].city, Some(target));
+    assert_eq!(game.spies[&coming].ready_turn, arrives);
+    assert_eq!(game.spies[&abroad].city, Some(home));
+    assert_eq!(game.spies[&guard].city, Some(target));
+    assert_eq!(game.spies[&visitor].city, Some(target));
 }
 
 #[test]
@@ -1013,8 +1133,9 @@ fn a_counterspy_costs_three_levels_and_one_for_each_it_gained() {
     assert_eq!(game.spy_effective_level(plain, &mission), open - 7);
 }
 
-/// The police wait at one finished exit, and the City Center is the only one here
-/// until the city has a Harbor.
+/// The police wait at one finished exit, and the City Center is the only one here until
+/// the city has others. A Commercial Hub counts twice, for the Suguba too, and a plain
+/// Harbor three times.
 #[test]
 fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let (mut game, _home, target, _) = game_with_spy_cities(774_293);
@@ -1025,17 +1146,24 @@ fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let site = city.owned_tiles[0];
     let waits = |game: &mut Game| {
         (0..4_000)
-            .filter(|_| game.police_cover_the_center(target))
+            .filter(|_| game.police_watch(target) == Some(crate::name!("city_center")))
             .count()
     };
     assert_eq!(waits(&mut game), 4_000);
-    for (exit, share) in [("commercial_hub", 3), ("harbor", 6), ("aerodrome", 10)] {
+    for (exit, share) in [("commercial_hub", 5), ("harbor", 14), ("aerodrome", 18)] {
         let city = game.cities.get_mut(&target).unwrap();
         city.districts.insert(Name::new(exit), site);
         let seen = waits(&mut game);
         let expected = 4_000 / share;
         assert!(seen.abs_diff(expected) < 120, "{exit}: {seen} of 4,000");
     }
+    // A Dockyard answers to its own row and to the Harbor's, not to the Cothon's.
+    let city = game.cities.get_mut(&target).unwrap();
+    city.districts.remove(crate::name!("harbor"));
+    city.districts
+        .insert(crate::name!("royal_navy_dockyard"), site);
+    let seen = waits(&mut game);
+    assert!(seen.abs_diff(4_000 / 15) < 80, "Dockyard: {seen} of 4,000");
 }
 
 /// A city-state kills a Spy that anybody else would have captured.
@@ -1169,7 +1297,7 @@ fn every_espionage_promotion_changes_an_outcome() {
     );
     fired.insert("ace_driver");
 
-    // Disguise: one turn to reach a foreign city however far it is.
+    // Disguise: no time to settle in.
     let far = spy_with(&mut game, 0, home, "");
     let hidden = spy_with(&mut game, 0, home, "disguise");
     for spy in [far, hidden] {
@@ -1349,7 +1477,9 @@ fn a_city_may_keep_the_spy_it_queued_in_the_last_free_slot() {
 }
 
 /// 1,246 live Online trips: 3 turns to a city with no way in but its City
-/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome. Disguise takes the
+/// settling off, and so does Bodyguard of Lies in a Golden Age: to a city with no way in,
+/// 8 of 52 logged trips took the longer time under it, and 494 of 1,130 without.
 #[test]
 fn a_spy_travels_by_the_destinations_best_way_in() {
     let (mut game, home, target, hub) = game_with_spy_cities(774_290);
@@ -1364,7 +1494,24 @@ fn a_spy_travels_by_the_destinations_best_way_in() {
     assert_eq!(turns(&mut game, "", home, target), 2);
     game.map.tiles.get_mut(&hub).unwrap().pillaged = true;
     assert_eq!(turns(&mut game, "", home, target), 3);
-    assert_eq!(turns(&mut game, "disguise", home, target), 1);
+    assert_eq!(turns(&mut game, "disguise", home, target), 2);
+    let mut slow = game.clone();
+    for (speed, plain, settled) in [
+        (crate::setup::GameSpeed::Quick, 4, 2),
+        (crate::setup::GameSpeed::Standard, 7, 4),
+        (crate::setup::GameSpeed::Marathon, 21, 12),
+    ] {
+        slow.game_speed = speed;
+        assert_eq!(turns(&mut slow, "", home, target), plain, "{speed:?}");
+        assert_eq!(turns(&mut slow, "disguise", home, target), settled);
+    }
+    let mut lies = game.clone();
+    let dedications = &mut lies.players[0].dedications;
+    dedications.insert("bodyguard_of_lies".into());
+    assert_eq!(turns(&mut lies, "", home, target), 3, "no Golden Age");
+    lies.players[0].age = "golden".into();
+    assert_eq!(turns(&mut lies, "", home, target), 2);
+    assert_eq!(turns(&mut lies, "disguise", home, target), 2);
     install_spy_district(&mut game, target, "aerodrome");
     assert_eq!(turns(&mut game, "", home, target), 1);
     // The way back to one's own city needs no settling in.
@@ -1435,7 +1582,9 @@ fn only_a_spy_lost_in_peacetime_brings_grievances() {
                     true
                 }
                 Some(agent) if agent.city == Some(home) => {
-                    assert_eq!(agent.ready_turn, game.turn + 4);
+                    // On foot, or from the city's Commercial Hub.
+                    let away = agent.ready_turn - game.turn;
+                    assert!(away == 4 || away == 3, "{away} turns");
                     home_again += 1;
                     false
                 }

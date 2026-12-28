@@ -416,3 +416,164 @@ fn an_idle_army_sees_the_war_it_began_through() {
         "peace ends the commitment"
     );
 }
+
+#[test]
+fn idle_army_stands_down_during_exoplanet_launch_and_keeps_frozen_parity() {
+    let (mut game, forward) = idle_board();
+    game.victory_conditions.science = true;
+    let ai = idle_army(VictoryTarget::Science);
+    assert_eq!(
+        ai.score_take_pick(&game, 0, false).map(|take| take.city),
+        Some(forward),
+        "before Exoplanet launch, idle army still considers an open paying city"
+    );
+
+    // Queued Exoplanet Expedition keeps the Science seat at home defending its Spaceports.
+    let mut queued = game.clone();
+    let home = queued.player_city_ids(0)[0];
+    queued.cities.get_mut(&home).unwrap().queue = vec![Item::Project {
+        project: crate::name!("exoplanet_expedition"),
+    }];
+    assert_eq!(
+        ai.score_take_pick(&queued, 0, false),
+        None,
+        "queued Exoplanet Expedition stands down idle-army Score campaigns"
+    );
+
+    // Launched Exoplanet Expedition also keeps the Science seat on home defense.
+    let mut launched = game.clone();
+    launched.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    assert_eq!(
+        ai.score_take_pick(&launched, 0, false),
+        None,
+        "flying Exoplanet Expedition stands down idle-army Score campaigns"
+    );
+
+    // Frozen rival chair remains bit-identical.
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen
+            .score_take_pick(&launched, 0, false)
+            .map(|take| take.city),
+        Some(forward),
+        "frozen rival chair preserves pre-fix idle-army selection"
+    );
+}
+
+#[test]
+fn idle_army_stands_down_during_culture_and_diplomacy_closing_windows() {
+    let (mut game, forward) = idle_board();
+    game.victory_conditions.culture = true;
+    game.victory_conditions.diplomatic = true;
+
+    // Culture: before Flight/Computers/Cold War, idle-army still takes an open city.
+    let culture_ai = idle_army(VictoryTarget::Culture);
+    assert_eq!(
+        culture_ai
+            .score_take_pick(&game, 0, false)
+            .map(|take| take.city),
+        Some(forward)
+    );
+
+    // Computers or Cold War stands down Culture regardless of empire size.
+    let mut computers = game.clone();
+    computers.players[0].techs.insert(name!("computers"));
+    assert_eq!(
+        culture_ai.score_take_pick(&computers, 0, false),
+        None,
+        "Computers stands down idle-army Conquest hijacks on Culture seats"
+    );
+
+    let mut cold_war = game.clone();
+    cold_war.players[0].civics.insert(name!("cold_war"));
+    assert_eq!(
+        culture_ai.score_take_pick(&cold_war, 0, false),
+        None,
+        "Cold War stands down idle-army Conquest hijacks on Culture seats"
+    );
+
+    // Flight on a 5+ city empire stands down Culture (022207Z-p4 t166), while
+    // a tiny 1-city Culture seat can still grab a free city at Flight.
+    let mut flight_small = game.clone();
+    flight_small.players[0].techs.insert(name!("flight"));
+    assert_eq!(
+        culture_ai
+            .score_take_pick(&flight_small, 0, false)
+            .map(|take| take.city),
+        Some(forward)
+    );
+    let mut flight_wide = flight_small.clone();
+    for pos in [(6, 2), (6, 22), (18, 2), (18, 22)] {
+        flight_wide.found_city_for(0, pos, None);
+    }
+    assert_eq!(
+        culture_ai.score_take_pick(&flight_wide, 0, false),
+        None,
+        "a 5+ city Culture seat with Flight finishes Tourism instead of flipping to Conquest"
+    );
+
+    // An already-declared idle-army war is still seen through.
+    let mut running_war = culture_ai.clone();
+    running_war.score_take_state.war_base = Some((computers.players[1].civ.clone(), (0, 0, 0, 0)));
+    assert_eq!(
+        running_war
+            .score_take_pick(&computers, 0, false)
+            .map(|take| take.city),
+        Some(forward)
+    );
+
+    // Frozen rival chair stays bit-identical on Culture.
+    let mut frozen_culture = culture_ai;
+    frozen_culture.set_rival_rules_frozen();
+    assert_eq!(
+        frozen_culture
+            .score_take_pick(&computers, 0, false)
+            .map(|take| take.city),
+        Some(forward)
+    );
+
+    // Diplomacy: below closing DVP, idle-army still acts.
+    let diplo_ai = idle_army(VictoryTarget::Diplomacy);
+    game.players[0].dvp = crate::game::DIPLOMATIC_VICTORY_POINTS - 8;
+    assert_eq!(
+        diplo_ai
+            .score_take_pick(&game, 0, false)
+            .map(|take| take.city),
+        Some(forward)
+    );
+
+    // Within 6 DVP of Diplomatic Victory, stand down.
+    let mut closing_dvp = game.clone();
+    closing_dvp.players[0].dvp = crate::game::DIPLOMATIC_VICTORY_POINTS - 6;
+    assert_eq!(
+        diplo_ai.score_take_pick(&closing_dvp, 0, false),
+        None,
+        "within 6 DVP of victory, Diplomacy seats avoid elective war Grievances"
+    );
+
+    // Queued Statue of Liberty also stands down Diplomacy seats.
+    let mut statue = game.clone();
+    let home = statue.player_city_ids(0)[0];
+    statue.cities.get_mut(&home).unwrap().queue = vec![Item::Wonder {
+        wonder: name!("statue_of_liberty"),
+        pos: (7, 12),
+    }];
+    assert_eq!(
+        diplo_ai.score_take_pick(&statue, 0, false),
+        None,
+        "queued Statue of Liberty stands down idle-army elective wars"
+    );
+
+    // Frozen rival chair stays bit-identical on Diplomacy.
+    let mut frozen_diplo = diplo_ai;
+    frozen_diplo.set_rival_rules_frozen();
+    assert_eq!(
+        frozen_diplo
+            .score_take_pick(&closing_dvp, 0, false)
+            .map(|take| take.city),
+        Some(forward)
+    );
+}

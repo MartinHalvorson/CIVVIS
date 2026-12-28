@@ -320,9 +320,15 @@ fn cliffs_stand_on_coastal_hills_and_never_on_flat_coast() {
             .collect();
         let mut cliffed_landmass: BTreeSet<Pos> = BTreeSet::new();
         for area in connected_components(&world, &land) {
+            // Not one a wonder made, which is raised once the cliffs are cut.
             let flat_coast = area.iter().any(|pos| {
                 let tile = &world.tiles[pos];
-                !tile.hills
+                let by_a_wonder = std::iter::once(*pos)
+                    .chain(world.neighbors(*pos))
+                    .filter_map(|at| world.tiles[&at].feature)
+                    .any(|name| rules.features[name].natural_wonder);
+                !by_a_wonder
+                    && !tile.hills
                     && tile.terrain != "mountain"
                     && world
                         .neighbors(*pos)

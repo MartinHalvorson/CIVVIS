@@ -71,9 +71,16 @@ fn an_unfriendly_field_army_triggers_one_funded_upgrade_before_war() {
         });
     }
     for case in [
-        "absent", "hidden", "neutral", "weaker", "immortal", "poor", "blocked",
+        "absent",
+        "hidden",
+        "neutral",
+        "weaker",
+        "frozen immortal",
+        "poor",
+        "blocked",
     ] {
         let mut test = g.clone();
+        let mut test_ai = ai.clone();
         match case {
             "absent" => test.remove_unit(screener),
             "hidden" => {
@@ -83,7 +90,10 @@ fn an_unfriendly_field_army_triggers_one_funded_upgrade_before_war() {
             "weaker" => {
                 Arc::make_mut(&mut test.observed_military_power).insert(1, 562.0);
             }
-            "immortal" => test.difficulty = "immortal".into(),
+            "frozen immortal" => {
+                test.difficulty = "immortal".into();
+                test_ai.set_rival_rules_frozen();
+            }
             "poor" => test.players[0].gold = 124.0,
             "blocked" => {
                 for fact in Arc::make_mut(&mut test.host_unit_facts).values_mut() {
@@ -93,11 +103,20 @@ fn an_unfriendly_field_army_triggers_one_funded_upgrade_before_war() {
             _ => unreachable!(),
         }
         assert!(
-            !ai.clone()
-                .fund_native_duel_emergency_ranged_upgrade(&mut test, 0, &plan),
+            !test_ai.fund_native_duel_emergency_ranged_upgrade(&mut test, 0, &plan),
             "{case}"
         );
     }
+    // Live planning seats trigger the pre-war Archer upgrade across general
+    // difficulties, maps, speeds, and victory conditions.
+    let mut general = g.clone();
+    general.difficulty = "emperor".into();
+    general.map_script = crate::setup::MapScript::Continents;
+    general.game_speed = crate::setup::GameSpeed::Quick;
+    general.victory_conditions = crate::game::VictoryConditions::default();
+    assert!(ai
+        .clone()
+        .fund_native_duel_emergency_ranged_upgrade(&mut general, 0, &plan));
     let mut ai = ai;
     // A quiet duel plays for Score from turn 62, and a seat dealt a victory
     // this lobby lacks holds no live target. The capital still decides it.

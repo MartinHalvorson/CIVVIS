@@ -204,8 +204,8 @@ impl AdvancedAi {
                     return false;
                 }
                 let turns = g.host_production_turns(cid, item).unwrap_or_else(|| {
-                    let per_turn =
-                        g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+                    let per_turn = g.city_production_for_item(cid, item)
+                        * g.item_prod_mult(pid, cid, Some(item));
                     (g.item_cost_for_city(pid, cid, item) - paid) / per_turn
                 });
                 turns <= f64::from(g.standard_duration(10).max(1))

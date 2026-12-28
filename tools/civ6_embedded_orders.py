@@ -46,7 +46,8 @@ def inputs() -> list[str]:
              "deploy/hotseat-force-on.txt", "web/index.html"}
     for pattern in ("src/**/*.rs", "crates/**/Cargo.toml", "crates/**/*.rs", "data/*.json",
                     "data/*.txt", "data/evolved/best.json", "mods/better-balanced-game/*.json",
-                    "mods/modified-future-era/*.json",
+                    "mods/modified-future-era/*.json", "mods/rise-and-fall/*.json",
+                    "mods/standard-rules/*.json",
                     "deploy/lane-force-on/*.txt", "web/assets/*.js", "web/assets/*.png"):
         files.update(p.relative_to(ROOT).as_posix() for p in ROOT.glob(pattern)
                      if p.is_file() and "target" not in p.relative_to(ROOT).parts)
@@ -242,6 +243,10 @@ class Instance:
     def reset(self):
         self.proc.stdin.write(bytes(4))
 
+    def start_match(self, seat: int):
+        """Wasm gets the seat from decision headers. Lua needs it at construction."""
+        self.reset()
+
     def roster(self) -> dict[str, str]:
         """Deployment strategy IDs and handles compiled into this exact worker."""
         result = json.loads(self.ask(dict(format="roster", seat=0, turn=0, plan="civvis")))
@@ -286,8 +291,10 @@ while true do
     if n == 0 then
         seat = nil
         collectgarbage("collect")
+    elseif not seat then
+        -- The first positive word selects a player. Zero always means reset.
+        seat = assert(CivvisPlanner.new(n - 1))
     else
-        seat = seat or CivvisPlanner.new(0)
         local request = assert(io.read(n))
         assert(#request == n)
         local answer = seat:decide(request)
@@ -300,15 +307,39 @@ end
 
 class PackagedPlanner(Instance):
     def __enter__(self):
+        self.actor = None
         self.proc = subprocess.Popen(["lua5.1", "-e", LUA_RUNNER], cwd=self.path,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         return self
+
+    def reset(self):
+        self.actor = None
+        super().reset()
+
+    def _select(self, seat: int):
+        if type(seat) is not int or not 0 <= seat < 2**32 - 1:
+            raise ValueError(f"invalid seat: {seat}")
+        self.proc.stdin.write((seat + 1).to_bytes(4, "little"))
+        self.actor = seat
+
+    def start_match(self, seat: int):
+        self.reset()
+        self._select(seat)
+
+    def ask(self, header: dict, events: bytes = b"") -> bytes:
+        seat = header.get("seat", 0)
+        if self.actor is None:  # Direct requests need no roster or genome probe.
+            self._select(seat)
+        elif header.get("format") not in ("roster", "genome") and seat != self.actor:
+            raise ValueError(f"wrong seat: expected {self.actor}, got {seat}")
+        return super().ask(header, events)
 
 
 def frames(source: Path, limit: int):
     """Pass each decision only the events published by its state line."""
     pending = bytearray()
     last = None
+    terminal = False
     seat = 0
     seen = 0
     with source.open("rb") as f:
@@ -321,6 +352,13 @@ def frames(source: Path, limit: int):
                 seat = data.get("local_player", 0)
             if data.get("kind") != "state":
                 continue
+            # TeamVictory exports the final scores at frame zero, even
+            # after a replan. Like the live brain, never decide on it.
+            if data.get("terminal_snapshot") is True:
+                terminal = True
+                continue
+            if terminal:
+                raise ValueError("recording restarts after a final scoreboard")
             stamp = (data["turn"], data.get("frame", 0))
             if stamp == last:
                 # A retry of an already answered frame contributes observations
@@ -364,6 +402,72 @@ def order_counts(orders: list[dict]) -> Counter:
     return counts
 
 
+WAR_OPENINGS = {f"live_mirror_{rules}_events.jsonl" for rules in ("war", "standard_rules", "rise_and_fall")}
+ASSAULT = "live_mirror_assault_events.jsonl"
+#: Turn 94, where a race makes a difference and nobody who knows nobody takes one up.
+TOLD = "live_mirror_midgame_events.jsonl"
+
+
+def battle_actions(board: dict, orders: list[dict]) -> set[str]:
+    """Count only orders by this seat against targets present on this frame."""
+    from civ6_tactics_ledger import hex_distance
+
+    # These four recordings fight away from the map seam. Follow the ordered
+    # approach to a firing position. The host still decides path and sight.
+    cities = {c["id"]: (c["x"], c["y"]) for c in board["cities"]
+              if c["ranged_strength"] > 0 and c["max_wall_damage"] > c["wall_damage"]}
+    ready = {u["id"]: u for u in board["units"] if u["attacks_remaining"] > 0 and u["moves"] > 0}
+    positions = {key: (u["x"], u["y"]) for key, u in ready.items()}
+    hostiles = {(u["x"], u["y"]) for u in board["hostiles"]}
+    last_cities = {(c["x"], c["y"]) for r in board["rivals"] if r["at_war"] and len(r["cities"]) == 1
+                   for c in r["cities"]}
+    actions = set()
+    for row in orders:
+        kind, subject, verb = row["kind"], row["subject"], row["verb"]
+        target = row["x"], row["y"]
+        if kind == "war" and subject == 3:
+            # The recording shows player 3 switching from peace to war on the next frame.
+            enemy = next((r for r in board["rivals"] if r["player"] == subject), None)
+            if enemy and not enemy["at_war"] and enemy["can_declare"] and (
+                    verb == "DECLARE" or any(d["allowed"] and d["statement"] == verb
+                                             for d in enemy.get("war_declarations", []))):
+                actions.add("declaration")
+        elif kind == "city_strike" and subject in cities and target in hostiles:
+            if 0 < hex_distance(cities[subject], target) <= 2:
+                actions.add("city fire")
+        elif kind == "unit" and subject in ready and None not in target:
+            unit = ready[subject]
+            if not unit.get("class") or unit["class"].startswith("PROMOTION_CLASS_AIR_"):
+                continue
+            distance = hex_distance(positions[subject], target)
+            if verb == "MOVE_TO" and hex_distance((unit["x"], unit["y"]), target) <= unit["moves"]:
+                positions[subject] = target
+            elif verb == "RANGE_ATTACK" and 0 < distance <= unit["range"]:
+                if target in hostiles:
+                    actions.add("ranged fire")
+                if target in last_cities:
+                    actions.add("bombardment")
+            elif (verb == "ATTACK" and distance == 1 and target in last_cities
+                  and unit["combat"] > 0 and unit["range"] == 0):
+                actions.add("melee assault")
+    return actions
+
+
+def require_battle(recording: str, plan: str, actions: set[str]) -> None:
+    """Check exercise of the tactics as well as equality between implementations."""
+    if recording in WAR_OPENINGS:
+        required = {"city fire", "ranged fire"}
+        if plan in ("workshop:siege", "domination"):
+            required.add("declaration")
+    elif recording == ASSAULT:
+        required = {"bombardment", "melee assault"}
+    else:
+        return
+    missing = required - actions
+    if missing:
+        raise ValueError(f"{plan} missed {', '.join(sorted(missing))} on {recording}")
+
+
 def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
     with Instance(wasm) as instance:
         return verify_worker(instance, native, events, plans, limit, output)
@@ -376,34 +480,51 @@ def reply_line(stamp: dict, rows: list[tuple]) -> bytes:
 
 def live_profiles(native: Path, run: Path, plans: list[str]) -> dict[str, list[str]]:
     import civ6_hotseat
-    import civ6_solo
     lanes = sorted({p for p in plans if not p.startswith("workshop:")})
     if not lanes:
         return {}
     table = argparse.Namespace(genome="live")
-    civ6_hotseat.live_genome(table, native, run, lambda _: None, roster=civ6_solo.ROSTER_GENES)
+    civ6_hotseat.live_genome(table, native, run, lambda _: None)
     return {p: civ6_hotseat.seat_treatments(table.treatments, table.lane_treatments, p) for p in lanes}
 
 
-def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
+def replay_table(events: Path, plan: str) -> str | None:
+    """Who else of ours plays in a certified replay, as `civ6_solo.told` writes it. One
+    recording tells the agents without a victory of their own, so every build proves that
+    it hears the table. In the others they choose as if they knew nobody: on the opening
+    turns that is Religion, the one decision that sets them apart from ProdMaxxer."""
+    name = plan.removeprefix("workshop:")
+    if events.name == TOLD and plan != name and name in ("jack", "forward"):
+        return f"tourist,{name}:me,holy"
+    return None
+
+
+def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str,
+                  table: str | None = None) -> dict:
     import civ6_brain
     results = {}
+    battle = (not limit and events.name in WAR_OPENINGS | {ASSAULT}
+              and events.resolve().parent == FIXTURE.parent)
     native = native.resolve()
     with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
         if not plans:
             plans = ["workshop:" + name for name in instance.roster()]
         live = live_profiles(native, run, plans)
+        # The genome probe uses seat zero even for a nonzero player's board.
+        seat = next(frames(events, 1))[0]["seat"]
         for plan in plans:
-            instance.reset()
+            instance.start_match(seat)
             tags = live.get(plan, [])
-            command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False).command()
+            told = table or replay_table(events, plan)
+            command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False, table=told).command()
             header = dict(seat=0, turn=0, frame=0, plan=plan, format="genome")
             genome = json.loads(instance.ask(header))
             genome.pop("revision", None)
             ordered = hashlib.sha256()
             requests = replans = 0
             counts = Counter()
+            actions = set()
             with (run / "events.jsonl").open("wb") as f, subprocess.Popen(
                     command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                 try:
@@ -415,7 +536,7 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
                         if key not in genome or key not in expected or genome[key] != expected[key]:
                             raise ValueError(f"{plan} differs in {key}")
                     for stamp, prefix in frames(events, limit):
-                        header = dict(stamp, plan=plan, format=output)
+                        header = dict(stamp, plan=plan, format=output, **({"table": told} if told else {}))
                         f.write(prefix)
                         f.flush()
                         proc.stdin.write(f"{stamp['turn']}\n".encode())
@@ -432,6 +553,9 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
                                              f"native {reply['orders'][mismatched:mismatched + 1]}, "
                                              f"embedded {actual[mismatched:mismatched + 1]}")
                         counts.update(order_counts(actual))
+                        if battle:
+                            # frames() ends each prefix at this decision's state line.
+                            actions.update(battle_actions(json.loads(prefix.rstrip().rsplit(b"\n", 1)[-1]), actual))
                         ordered.update(reply_line(stamp, [
                             (o["kind"], o.get("subject"), o.get("verb"), o.get("x"), o.get("y")) for o in actual
                         ]))
@@ -450,6 +574,9 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
                                  by_kind=dict(sorted(counts.items())), memory_bytes=instance.memory,
                                  orders_sha256=ordered.hexdigest(),
                                  genome_sha256=hashlib.sha256(json.dumps(genome, sort_keys=True).encode()).hexdigest())
+            if battle:
+                require_battle(events.name, plan, actions)
+                results[plan]["battle_actions"] = sorted(actions)
     return results
 
 

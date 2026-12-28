@@ -1,11 +1,11 @@
-local answerDeal
+local answerDeal, quickDeal
 do
 -- What a CIVVIS rival says to a deal a person puts before it. Civ VI's own AI still answers first. Its price jumps about, and
 -- it let 20 Diplomatic Favor go for one Gold. So what it takes, the rival takes only when the deal is worth it by its own
 -- price (Price.lua), and when it names terms that are too low the rival names its own. What Civ VI's AI refuses stays refused.
 --
 -- A gift is taken as before, and so is what a peace brings. A war or an alliance has no price in Gold: Civ VI's AI decides,
--- as long as the rest of such a deal costs the rival little. DiplomacyDealView_CivvisRivals.lua asks here from the trade screen.
+-- as long as the rest of such a deal costs the rival little. Both DiplomacyDealView_CivvisRivals.lua and QuickDeals.lua ask here.
 local pactCost = 150
 local lanes = {tourist = "culture", holy = "religion", siege = "domination", moonshot = "science", foundry = "science", swing = "diplomacy"}
 
@@ -53,10 +53,12 @@ end
 
 -- The rival's own position. It never looks at anybody else's.
 local function positionOf(player, id)
-    local turn, limit = Game.GetCurrentGameTurn(), GameConfiguration.GetMaxTurns and GameConfiguration.GetMaxTurns() or 0
+    -- The turn after the last one, whatever turn the game began on; 0 without a limit (TopPanel.lua:386).
+    -- `GameConfiguration.GetMaxTurns` is only the box for a chosen limit: 500 at every speed.
+    local left = (Game.GetGameEndTurn and Game.GetGameEndTurn() or 0) - Game.GetCurrentGameTurn()
     local stats, treasury, stock = read(player, "GetStats"), read(player, "GetTreasury"), read(player, "GetResources")
     local seen = {lane = laneOf(player, id), speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier,
-        era = read(Game.GetEras and Game.GetEras(), "GetCurrentEra") or read(player, "GetEra", 0), turnsLeft = limit > turn and limit - turn or 100,
+        era = read(Game.GetEras and Game.GetEras(), "GetCurrentEra") or read(player, "GetEra", 0), turnsLeft = left > 0 and left or 100,
         gold = math.max(read(treasury, "GetGoldBalance", 0), 0), income = read(treasury, "GetGoldYield", 0) - read(treasury, "GetTotalMaintenance", 0),
         favor = math.max(read(player, "GetFavor", 0), 0), military = read(stats, "GetMilitaryStrength", 0), tourism = read(stats, "GetTourism", 0),
         luxuries = {}, stock = {}, accrual = {}, fuel = {}, works = {}, room = {}, cities = {}, cap = 50}
@@ -172,12 +174,332 @@ local function propose(p, from, to, partner, holds, old)
     return true
 end
 
+local function hasTimed(items)
+    for _, item in ipairs(items) do
+        if (item.duration or 0) > 0 then return true end
+    end
+    return false
+end
+
+local function lasting(items)
+    local list = {}
+    for _, item in ipairs(items) do
+        if (item.duration or 0) <= 0 then list[#list+1] = item end
+    end
+    return list
+end
+
+local function lentOf(p, give, get, other)
+    return -Price.net(p, lasting(give), {}, other) - Price.net(p, {}, lasting(get), other)
+end
+
+local function managed(from, to)
+    local player = Players[from]
+    if to ~= Game.GetLocalPlayer() or not inLineup(player, from) or read(player, "IsHuman", false) then return nil end
+    if read(player:GetDiplomacy(), "IsAtWarWith", false, to) then return nil end
+    return player
+end
+
+local function contextOf(from, to)
+    local player = managed(from, to)
+    if not player then return nil end
+    local seen, partner = positionOf(player, from), Players[to]
+    if not partner then return nil end
+    local state = GameInfo.DiplomaticStates[read(read(player, "GetDiplomaticAI"), "GetDiplomaticStateIndex", -1, to)]
+    local friend = state and (state.StateType == "DIPLO_STATE_DECLARED_FRIEND" or state.StateType == "DIPLO_STATE_ALLIED")
+    seen.credit = not friend and math.max(50, seen.gold / 5) or nil
+    return Price.position(seen), {military = read(read(partner, "GetStats"), "GetMilitaryStrength", 0)}, partner
+end
+
+local function evaluate(p, give, get, other)
+    if #give == 0 then return true, true, false end
+    local ours, unpriced = Price.priced(give)
+    local theirs, more = Price.priced(get)
+    if unpriced + more == 0 then return Price.fair(p, ours, theirs, other), true, false end
+    local hasPact, giveGood = false, false
+    for _, item in ipairs(get) do
+        if item.type == "CITY" then return true, false, true end
+        if item.type == "PACT" then hasPact = true end
+    end
+    for _, item in ipairs(give) do
+        if item.type == "PACT" then hasPact = true
+        elseif item.type == "FAVOR" or item.type == "RESOURCE" or item.type == "GREATWORK" or item.type == "AGREEMENT" then
+            giveGood = true
+        elseif not Price.has(item) then
+            hasPact = false
+            break
+        end
+    end
+    local free = (hasPact and not giveGood) and pactCost or 0
+    if p.credit and hasTimed(theirs) and lentOf(p, ours, theirs, other) > p.credit then return false, false, false end
+    return Price.net(p, ours, theirs, other) + free >= Price.margin(p, ours, theirs, other), false, false
+end
+
+local function goldCaps(deal, pid)
+    local maxLump, maxGpt
+    for item in deal:Items() do
+        if item:GetFromPlayerID() == pid and item:GetType() == DealItemTypes.GOLD then
+            if (item:GetDuration() or 0) == 0 then maxLump = read(item, "GetMaxAmount", 0)
+            else maxGpt = read(item, "GetMaxAmount", 0) end
+        end
+    end
+    local function probe(dur)
+        local item = deal:AddItemOfType(DealItemTypes.GOLD, pid)
+        if not item then return 0 end
+        item:SetDuration(dur)
+        local cap = math.max(0, math.floor(read(item, "GetMaxAmount", 0)))
+        deal:RemoveItemByID(item:GetID())
+        return cap
+    end
+    return math.max(0, math.floor(maxLump or probe(0))), math.max(0, math.floor(maxGpt or probe(30)))
+end
+
+local function setGold(deal, pid, lump, gpt)
+    local foundLump, foundGpt, remove = nil, nil, {}
+    for item in deal:Items() do
+        if item:GetFromPlayerID() == pid and item:GetType() == DealItemTypes.GOLD then
+            if (item:GetDuration() or 0) == 0 then
+                if not foundLump and lump > 0 then foundLump = item else remove[#remove+1] = item:GetID() end
+            else
+                if not foundGpt and gpt > 0 then foundGpt = item else remove[#remove+1] = item:GetID() end
+            end
+        end
+    end
+    for _, id in ipairs(remove) do deal:RemoveItemByID(id) end
+    local function apply(existing, amount, dur)
+        if amount <= 0 then return true end
+        local item = existing or deal:AddItemOfType(DealItemTypes.GOLD, pid)
+        if not item then return false end
+        item:SetDuration(dur)
+        local cap = read(item, "GetMaxAmount")
+        if cap and amount > math.floor(cap) then
+            if not existing then deal:RemoveItemByID(item:GetID()) end
+            return false
+        end
+        item:SetAmount(amount)
+        return true
+    end
+    return apply(foundLump, lump, 0) and apply(foundGpt, gpt, 30)
+end
+
+local function withoutGold(items)
+    local out = {}
+    for _, item in ipairs(items) do
+        if item.type ~= "GOLD" then out[#out+1] = item end
+    end
+    return out
+end
+
+local function withAmounts(items, lump, gpt)
+    local out = {}
+    for _, item in ipairs(items) do out[#out+1] = item end
+    if lump > 0 then out[#out+1] = {type = "GOLD", amount = lump, duration = 0} end
+    if gpt > 0 then out[#out+1] = {type = "GOLD", amount = gpt, duration = 30} end
+    return out
+end
+
+local function validWorking(deal)
+    local res = deal:Validate()
+    if res ~= nil and DealValidationResult and res ~= DealValidationResult.VALID then return false end
+    if deal.IsValid then return deal:IsValid() == true end
+    return true
+end
+
+local function quoteQuickDeal(from, to, deal, mode, opts)
+    local p, other = contextOf(from, to)
+    if not p or not deal then return false, false end
+    local factor = math.max(Price.net(p, {}, {{type = "GOLD", amount = 1, duration = 30}}, other), 1)
+    if mode == "purchase" then
+        local give, get = sides(deal, from)
+        local ours, unpriced = Price.priced(give)
+        if #give == 0 or unpriced > 0 or #get > 0 then return false, false end
+        local maxLump, maxGpt = goldCaps(deal, to)
+        local terms = Price.counter(p, ours, {}, other, {gold = maxLump, income = maxGpt})
+        if not terms or not rewrite(deal, from, give, terms.give) or not rewrite(deal, to, get, terms.get) then return false, false end
+        if not validWorking(deal) then return false, false end
+        local finalGive, finalGet = sides(deal, from)
+        return evaluate(p, finalGive, finalGet, other) == true, true
+    elseif mode == "sale" then
+        local give, get = sides(deal, from)
+        local theirs, more = Price.priced(get)
+        if #get == 0 or more > 0 or #give > 0 then return false, false end
+        local worth = Price.net(p, {}, theirs, other)
+        if worth <= 5 or worth == math.huge then return false, false end
+        local budget = worth - math.max(5, 0.05 * worth)
+        if budget < 1 then return false, false end
+        local maxLump, maxGpt = goldCaps(deal, from)
+        local lumpCap = math.min(maxLump, math.floor(p.gold))
+        if p.credit then
+            local lastingGet = math.max(Price.net(p, {}, lasting(theirs), other), 0)
+            lumpCap = math.min(lumpCap, math.max(0, math.floor(p.credit + lastingGet)))
+        end
+        local gptCap = math.min(maxGpt, math.max(0, math.floor(p.income)))
+        local lump = math.max(0, math.min(lumpCap, math.floor(budget)))
+        local gpt = math.max(0, math.min(gptCap, math.floor((budget - lump) / factor)))
+        while (lump > 0 or gpt > 0) and not Price.fair(p, withAmounts({}, lump, gpt), theirs, other) do
+            if lump > 0 then lump = lump - 1 else gpt = gpt - 1 end
+        end
+        if lump == 0 and gpt == 0 then return false, false end
+        if not setGold(deal, from, lump, gpt) or not validWorking(deal) then return false, false end
+        local finalGive, finalGet = sides(deal, from)
+        if not evaluate(p, finalGive, finalGet, other) then return false, false end
+        local equalized = not (lump == maxLump and gpt == maxGpt and lump + gpt * factor < budget - factor)
+        return true, equalized
+    elseif mode == "exchange" then
+        local aiMaxLump, aiMaxGpt = goldCaps(deal, from)
+        local myMaxLump, myMaxGpt = goldCaps(deal, to)
+        local aiLump, aiGpt, myLump, myGpt = 0, 0, 0, 0
+        if opts and opts.isPlayerOTG then
+            local gptCap = math.min(aiMaxGpt, math.max(0, math.floor(p.income)))
+            if gptCap <= 0 or myMaxLump <= 5 then return false, false end
+            aiGpt = math.min(gptCap, math.floor((myMaxLump - math.max(5, 0.05 * myMaxLump)) / factor))
+            if aiGpt <= 0 then return false, false end
+            myLump = math.max(math.ceil(aiGpt * factor / 0.95), math.ceil(aiGpt * factor + 5))
+            while myLump <= myMaxLump and not Price.fair(p, withAmounts({}, 0, aiGpt), withAmounts({}, myLump, 0), other) do
+                myLump = myLump + 1
+            end
+            if myLump > myMaxLump then
+                aiGpt = aiGpt - 1
+                if aiGpt <= 0 then return false, false end
+                myLump = math.max(math.ceil(aiGpt * factor / 0.95), math.ceil(aiGpt * factor + 5))
+                while myLump <= myMaxLump and not Price.fair(p, withAmounts({}, 0, aiGpt), withAmounts({}, myLump, 0), other) do
+                    myLump = myLump + 1
+                end
+            end
+            if myLump <= 0 or myLump > myMaxLump then return false, false end
+        else
+            local lumpCap = math.min(aiMaxLump, math.floor(p.gold))
+            if p.credit then lumpCap = math.min(lumpCap, math.max(0, math.floor(p.credit))) end
+            if lumpCap <= 0 or myMaxGpt <= 0 then return false, false end
+            local maxWorth = myMaxGpt * factor
+            aiLump = math.min(lumpCap, math.floor(maxWorth - math.max(5, 0.05 * maxWorth)))
+            if aiLump <= 0 then return false, false end
+            myGpt = math.max(1, math.ceil(aiLump / (0.95 * factor)), math.ceil((aiLump + 5) / factor))
+            while myGpt <= myMaxGpt and not Price.fair(p, withAmounts({}, aiLump, 0), withAmounts({}, 0, myGpt), other) do
+                myGpt = myGpt + 1
+            end
+            if myGpt > myMaxGpt then return false, false end
+        end
+        if not setGold(deal, from, aiLump, aiGpt) or not setGold(deal, to, myLump, myGpt) or not validWorking(deal) then
+            return false, false
+        end
+        local finalGive, finalGet = sides(deal, from)
+        return evaluate(p, finalGive, finalGet, other) == true, true
+    elseif mode == "mtg" then
+        local give, get = sides(deal, from)
+        local delta = math.floor(opts and opts.delta or 0)
+        if delta == 0 then return false, false end
+        local isPlayerMTG = opts and opts.isPlayerMTG == true
+        local isExchange = opts and opts.isGoldExchange == true
+        local aiMaxLump, aiMaxGpt = goldCaps(deal, from)
+        local myMaxLump, myMaxGpt = goldCaps(deal, to)
+        local function goldOf(items)
+            local l, g = 0, 0
+            for _, item in ipairs(items) do
+                if item.type == "GOLD" then
+                    if (item.duration or 0) > 0 then g = g + item.amount else l = l + item.amount end
+                end
+            end
+            return l, g
+        end
+        local aiLump, aiGpt = goldOf(give)
+        local myLump, myGpt = goldOf(get)
+        local newAiLump, newAiGpt, newMyLump, newMyGpt = aiLump, aiGpt, myLump, myGpt
+        if isExchange then
+            if isPlayerMTG then
+                newMyGpt = math.max(1, math.min(myMaxGpt, myGpt + delta))
+                if newMyGpt == myGpt then return false, false end
+                local lumpCap = math.min(aiMaxLump, math.floor(p.gold))
+                if p.credit then lumpCap = math.min(lumpCap, math.max(0, math.floor(p.credit))) end
+                local worth = newMyGpt * factor
+                newAiLump = math.min(lumpCap, math.floor(worth - math.max(5, 0.05 * worth)))
+                while newAiLump > 0 and not Price.fair(p, withAmounts({}, newAiLump, 0), withAmounts({}, 0, newMyGpt), other) do
+                    newAiLump = newAiLump - 1
+                end
+                if newAiLump <= 0 or newAiLump == aiLump then return false, false end
+                newAiGpt, newMyLump = 0, 0
+            else
+                local gptCap = math.min(aiMaxGpt, math.max(0, math.floor(p.income)))
+                newAiGpt = math.max(1, math.min(gptCap, aiGpt + delta))
+                if newAiGpt == aiGpt then return false, false end
+                newMyLump = math.max(math.ceil(newAiGpt * factor / 0.95), math.ceil(newAiGpt * factor + 5))
+                while newMyLump <= myMaxLump and not Price.fair(p, withAmounts({}, 0, newAiGpt), withAmounts({}, newMyLump, 0), other) do
+                    newMyLump = newMyLump + 1
+                end
+                if newMyLump <= 0 or newMyLump > myMaxLump then return false, false end
+                newAiLump, newMyGpt = 0, 0
+            end
+        elseif isPlayerMTG then
+            local ours, unpriced = Price.priced(withoutGold(give))
+            local theirsBase, more = Price.priced(withoutGold(get))
+            if #ours == 0 or unpriced > 0 or more > 0 then return false, false end
+            newMyGpt = math.max(0, math.min(myMaxGpt, myGpt + delta))
+            if newMyGpt == myGpt then return false, false end
+            local baseNet = Price.net(p, ours, withAmounts(theirsBase, 0, newMyGpt), other)
+            local baseMargin = Price.margin(p, ours, withAmounts(theirsBase, 0, newMyGpt), other)
+            local short = baseMargin - baseNet
+            newMyLump = short > 0 and math.ceil(short) or 0
+            while newMyLump <= myMaxLump and not Price.fair(p, ours, withAmounts(theirsBase, newMyLump, newMyGpt), other) do
+                newMyLump = newMyLump + 1
+            end
+            if newMyLump > myMaxLump or (newMyLump == 0 and newMyGpt == 0) then return false, false end
+        else
+            local theirs, more = Price.priced(withoutGold(get))
+            local oursBase, unpriced = Price.priced(withoutGold(give))
+            if #theirs == 0 or more > 0 or unpriced > 0 then return false, false end
+            local gptCap = math.min(aiMaxGpt, math.max(0, math.floor(p.income)))
+            newAiGpt = math.max(0, math.min(gptCap, aiGpt + delta))
+            if newAiGpt == aiGpt then return false, false end
+            local worth = Price.net(p, oursBase, theirs, other)
+            local budget = worth - math.max(5, 0.05 * worth)
+            local lumpCap = math.min(aiMaxLump, math.floor(p.gold))
+            if p.credit then
+                local lastingGet = math.max(Price.net(p, {}, lasting(theirs), other), 0)
+                lumpCap = math.min(lumpCap, math.max(0, math.floor(p.credit + lastingGet)))
+            end
+            newAiLump = math.max(0, math.min(lumpCap, math.floor(budget - newAiGpt * factor)))
+            while newAiLump > 0 and not Price.fair(p, withAmounts(oursBase, newAiLump, newAiGpt), theirs, other) do
+                newAiLump = newAiLump - 1
+            end
+            if (newAiLump == 0 and newAiGpt == 0) or not Price.fair(p, withAmounts(oursBase, newAiLump, newAiGpt), theirs, other) then
+                return false, false
+            end
+        end
+        if not setGold(deal, from, newAiLump, newAiGpt) or not setGold(deal, to, newMyLump, newMyGpt)
+            or not validWorking(deal) then
+            setGold(deal, from, aiLump, aiGpt)
+            setGold(deal, to, myLump, myGpt)
+            return false, false
+        end
+        local finalGive, finalGet = sides(deal, from)
+        if not evaluate(p, finalGive, finalGet, other) then
+            setGold(deal, from, aiLump, aiGpt)
+            setGold(deal, to, myLump, myGpt)
+            return false, false
+        end
+        return true, true
+    end
+    return false, false
+end
+
+function quickDeal(op, from, to, deal, mode, opts)
+    if op == "managed" then return managed(from, to) ~= nil end
+    if op == "approve" then
+        local p, other = contextOf(from, to)
+        if not p or not deal then return false end
+        local give, get = sides(deal, from)
+        return evaluate(p, give, get, other) == true
+    end
+    if op == "quote" then return quoteQuickDeal(from, to, deal, mode, opts) end
+    return false
+end
+
 -- `action` is how Civ VI's AI answered for the rival `from`. `press` counts the times the person asked the rival for its terms,
 -- and is nil while they put the deal together themselves. Returns the answer to show and the leader's words, false while the
 -- rival waits for Civ VI's word on its own terms, and nil when the answer stands.
 function answerDeal(from, to, action, press)
-    local player, say = Players[from], DealProposalAction
-    if to ~= Game.GetLocalPlayer() or not inLineup(player, from) or read(player:GetDiplomacy(), "IsAtWarWith", false, to) then return end
+    local say = DealProposalAction
+    if not managed(from, to) then return end
     local deal = DealManager.GetWorkingDeal(DealDirection.INCOMING, to, from)
     if not deal then return end
     local mine = press and asked[from] or nil
@@ -202,28 +524,16 @@ function answerDeal(from, to, action, press)
     if not press then vetoed[from] = nil end
     if not fine then return last(say.EQUALIZE_FAILED) end
     if #give == 0 then return end
-    local seen, partner = positionOf(player, from), Players[to]
-    local state = GameInfo.DiplomaticStates[read(read(player, "GetDiplomaticAI"), "GetDiplomaticStateIndex", -1, to)]
-    local friend = state and (state.StateType == "DIPLO_STATE_DECLARED_FRIEND" or state.StateType == "DIPLO_STATE_ALLIED")
-    seen.credit = not friend and math.max(50, seen.gold / 5) or nil
-    local p, treasury = Price.position(seen), read(partner, "GetTreasury")
-    local other = {military = read(read(partner, "GetStats"), "GetMilitaryStrength", 0)}
-    local ours, unpriced = Price.priced(give)
-    local theirs, more = Price.priced(get)
-    local whole, fair = unpriced + more == 0, nil
-    if whole then
-        fair = Price.fair(p, ours, theirs, other)
-    else
-        local free = pactCost
-        for _, item in ipairs(get) do if item.type == "CITY" then return end end
-        for _, item in ipairs(give) do if item.type ~= "PACT" and not Price.has(item) then free = 0 end end
-        fair = Price.net(p, ours, theirs, other) + free >= Price.margin(p, ours, theirs, other)
-    end
+    local p, other, partner = contextOf(from, to)
+    if not p then return end
+    local fair, whole, cityGift = evaluate(p, give, get, other)
+    if cityGift then return end
     if fair then return last(say.ADJUSTED) end
     if not press then
         vetoed[from] = key
         return say.REJECTED, "LOC_DIPLO_DEAL_UNFAIR"
     end
+    local treasury = read(partner, "GetTreasury")
     local income = read(treasury, "GetGoldYield", 0) - read(treasury, "GetTotalMaintenance", 0)
     if whole and not mine.old and propose(p, from, to, other, {gold = read(treasury, "GetGoldBalance", 0), income = income}, key) then return false end
     return say.EQUALIZE_FAILED

@@ -76,6 +76,26 @@ class CompareGamesTest(unittest.TestCase):
         self.assertIn("4 of 4 games played, 20 lines: 0 differ", said)
         self.assertIn("Slotted bastions: in 4 games", said)
 
+    def test_only_the_two_city_yield_counters_may_change_in_the_report(self):
+        def run(name, kept, derived, mode="kept", suffix="", journal=False):
+            report = (f"city yields on the planning views ({mode}): "
+                      f"{kept} answered from what a view kept, {derived} derived{suffix}")
+            script = PLAYS.format(commit=f"c0{name}", secs=1, lost=0, card="bastions")
+            destination = " >> rows.jsonl.journal.5.txt" if journal else ""
+            return self.build(name, script + f'echo "{report}"{destination}\n')
+
+        old = run("a", 603, 11387)
+        status, said = self.compare(old, run("b", 571, 11244))
+        self.assertEqual(status, 0, said)
+        for options in ({"mode": "--no-kept-yields"}, {"suffix": ", 1 lost city"}):
+            status, said = self.compare(old, run("b", 603, 11387, **options))
+            self.assertEqual(status, 1, said)
+            self.assertIn("in the report", said)
+        status, said = self.compare(run("a", 603, 11387, journal=True),
+                                    run("b", 571, 11244, journal=True))
+        self.assertEqual(status, 1, said)
+        self.assertIn("in rows.jsonl.journal.5.txt", said)
+
     def test_a_changed_row_or_reason_is_shown_where_it_starts(self):
         old = self.plays("a")
         for changed, file, text in (({"lost": 3}, "rows.jsonl", '"commit_lost":3'),

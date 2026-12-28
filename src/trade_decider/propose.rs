@@ -320,7 +320,13 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
     if partner.open_borders != Some(true) && partner.enforces_borders != Some(false) {
         let worth = position.value_of_getting(&Item::OpenBorders, Some(partner));
         if worth > 0.0 {
-            if partner.open_borders_granted != Some(true) {
+            // Mutual passage requires both sides to enforce closed borders
+            // (Early Empire): offering our own Open Borders before we have
+            // Early Empire fails host validation (`deal_item_refused:OPEN_BORDERS`)
+            // and blocks the Gold purchase candidate below.
+            if partner.open_borders_granted != Some(true)
+                && position.enforces_borders != Some(false)
+            {
                 out.push(Terms {
                     give: vec![open_borders()],
                     get: vec![open_borders()],
@@ -455,7 +461,7 @@ pub fn propose_where(
     person_window: bool,
     eligible: impl Fn(&StateRival, &Terms) -> bool,
 ) -> Option<Proposal> {
-    propose_with_passage_sales(
+    propose_with_engine_offers(
         position,
         rivals,
         board,
@@ -466,15 +472,92 @@ pub fn propose_where(
     )
 }
 
-/// A grant already priced by the planner competes for the same one proposal
+/// The planner's terms when a peer must answer on its own turn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EngineOffer {
+    GrantPassage(i32),
+    SellGreatWork {
+        name: String,
+        instance: u32,
+        floor: i32,
+    },
+    BuyLuxury {
+        name: String,
+        cash: i32,
+        per_turn: i32,
+    },
+}
+
+impl EngineOffer {
+    fn terms(&self, position: &Position, partner: &StateRival) -> Option<Terms> {
+        let sell = |item, floor: i32| {
+            let annuity = position.annuity(DEAL_TURNS).clamp(1.0, 25.0);
+            Some(Terms {
+                give: vec![item],
+                get: payment(
+                    f64::from(floor),
+                    annuity,
+                    partner.gold.floor() as i64,
+                    partner.gold_per_turn.floor() as i64,
+                )?,
+            })
+        };
+        match self {
+            Self::GrantPassage(floor)
+                if partner.open_borders_granted == Some(false)
+                    && position.enforces_borders != Some(false) =>
+            {
+                sell(open_borders(), *floor)
+            }
+            Self::SellGreatWork {
+                name,
+                instance,
+                floor,
+            } => sell(
+                BoardItem {
+                    kind: "GREATWORK".into(),
+                    name: Some(name.clone()),
+                    instance: Some(i64::from(*instance)),
+                    ..BoardItem::default()
+                },
+                *floor,
+            ),
+            Self::BuyLuxury {
+                name,
+                cash,
+                per_turn,
+            } if *cash >= 0
+                && *per_turn >= 0
+                && (*cash > 0 || *per_turn > 0)
+                && partner.tradeable_luxuries.as_ref()?.contains(name)
+                && !position.luxuries.contains_key(name) =>
+            {
+                let mut give = Vec::new();
+                if *per_turn > 0 {
+                    give.push(BoardItem::gold_per_turn(i64::from(*per_turn)));
+                }
+                if *cash > 0 {
+                    give.push(BoardItem::gold(i64::from(*cash)));
+                }
+                Some(Terms {
+                    give,
+                    get: vec![luxury(name)],
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// An offer already priced by the planner competes for the same one proposal
 /// as any other trade. A CIVVIS peer must decide for itself on its own turn.
-pub fn propose_with_passage_sales(
+pub fn propose_with_engine_offers(
     position: &Position,
     rivals: &[StateRival],
     board: &DealBoard,
     own_works: &BTreeMap<String, String>,
     person_window: bool,
-    passage_sales: &[(usize, i32)],
+    engine_offers: &[(usize, EngineOffer)],
     eligible: impl Fn(&StateRival, &Terms) -> bool,
 ) -> Option<Proposal> {
     let turn = i64::from(position.turn);
@@ -509,24 +592,13 @@ pub fn propose_with_passage_sales(
             continue;
         }
         let mut offers = candidates(position, partner, &history);
-        if !person && partner.open_borders_granted == Some(false) {
-            if let Some(&(_, floor)) = passage_sales
-                .iter()
-                .find(|(buyer, _)| *buyer == partner.player)
-            {
-                let annuity = position.annuity(DEAL_TURNS).clamp(1.0, 25.0);
-                if let Some(pay) = payment(
-                    f64::from(floor),
-                    annuity,
-                    partner.gold.floor() as i64,
-                    partner.gold_per_turn.floor() as i64,
-                ) {
-                    offers.push(Terms {
-                        give: vec![open_borders()],
-                        get: pay,
-                    });
-                }
-            }
+        if !person {
+            offers.extend(
+                engine_offers
+                    .iter()
+                    .filter(|(player, _)| *player == partner.player)
+                    .filter_map(|(_, offer)| offer.terms(position, partner)),
+            );
         }
         for terms in offers {
             if !eligible(partner, &terms) {

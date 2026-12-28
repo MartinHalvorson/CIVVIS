@@ -52,6 +52,15 @@
 //! cities at turn 60 against 4.52, makes 71 production at turn 100 against
 //! 88, and is alive at turn 100 in 85 games against 92.
 //!
+//! **On the rivals as they are now** (2026-12-26, main 0e58cba799: the live
+//! era clock, army strength and losses), 300 fresh maps from 965000000 and
+//! 965100000: 172 won with the rule and 162 without (49 gained, 39 lost, z
+//! 1.07; the bar set before the games was z 1.0). On 192 maps from 961000000
+//! and 962000000 (main dc2a33eae8) it was 102 both ways. The rule pays where
+//! the seat takes a wonder's points (144 of the 300 games: 116 won against
+//! 98) and costs where it does not (156 games: 56 against 64). Cities at turn
+//! 60: 3.83 against 4.39.
+//!
 //! **The race for the Temple** (2026-12-26, read from the real board, never
 //! from a seat's view). On the first 96 maps the seat built it first in 59
 //! games, at a median turn 79, and a rival in 32, at a median turn 109. With
@@ -75,6 +84,16 @@
 //! Deity only, because only Deity is measured: a lane file also reaches the
 //! Hot Seat table's seat of that lane, which shares its table with two more
 //! of our seats, one of them often the Religion seat.
+//!
+//! **Beside a rival of ours that plays for Religion** (2026-12-27) the rule is
+//! off, as it leaves the Great Prophets to that one
+//! (`one_faith_at_the_table.rs`). The Workshop's SwingVote carries the tag with
+//! the competition tactics. It founded a religion in 155 of 160 simulated Deity
+//! games beside HolyRoller. In 160 more on other maps, without the tag,
+//! HolyRoller won 104 games instead of 54, a strong stand-in for the person 14
+//! of 80 instead of 30, and the rivals beat a weak one on turn 93, not 110. The
+//! Temple pays little there: Civilization VI casts its computers' votes in the
+//! World Congress.
 //!
 //! Off, below Deity, on the Religion target, or in a lobby without both
 //! victories, nothing changes.
@@ -129,7 +148,8 @@ impl AdvancedAi {
         if !self.diplomat_founds_for_the_mahabodhi {
             return;
         }
-        let pays = Self::founding_still_pays(g, pid);
+        // Another rival of ours plays for Religion: it is the one to found.
+        let pays = !self.table_has_one_faith && Self::founding_still_pays(g, pid);
         if self.diplomat_founding {
             if self.victory_target != Some(VictoryTarget::Religion) {
                 // Another rule moved the seat. The loan is over.
@@ -151,6 +171,7 @@ impl AdvancedAi {
         // the seat, and this one does not pull it back.
         if self.diplomacy_taken
             || self.lane_lost
+            || self.table_has_one_faith
             || self.victory_target == Some(VictoryTarget::Religion)
             || !Self::founding_lobby(g)
         {

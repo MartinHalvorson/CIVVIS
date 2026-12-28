@@ -47,6 +47,9 @@ settings); it is safe to delete.
   short list of LLVM's passes, and `--cap-lints allow` added to `RUSTFLAGS`
   (a helper that only a switched-off test calls is unused in this build;
   `cargo check --all-targets` is where warnings are read).
+* `--only src` is every test, with the same settings: 11,673 tests built from
+  nothing in 674 s of processor time, where a plain `cargo test --profile ci
+  --lib` took 1,853 (mbp-m5-pro-64, 2026-12-27). Running them took 291 s.
 * The gate runs every test whatever you ran, so a pull request's checklist
   asks for `--changed` and not for the whole suite.
 
@@ -59,6 +62,7 @@ ignore), and the small test modules beside each of them:
     the module's directory      src/game/city/
     its tests by name           src/game/city_tests.rs
     its directory's tests       src/game/tests.rs and src/game/tests/
+    a struct field changed      sibling *_tests.rs files constructing it
 
 (the last two not at the crate's root, where `src/tests.rs` is the whole
 games.) A hundred is where it stops because beside `src/ai/advanced.rs` is
@@ -120,22 +124,22 @@ The tests take 1.4 s where they took 1.1. For a test that plays long games,
 or to time something, set `CARGO_PROFILE_CI_OPT_LEVEL=3`: a level of your
 own is kept, and the list goes only with the tool's.
 
-TWO THINGS TO KNOW ABOUT A RUN ON YOUR OWN MACHINE, any form.
+ON YOUR OWN MACHINE the build lives in `target/harness-share`. An ordinary
+`cargo test` must never mistake a focused test binary for the whole suite.
 
-* It builds into `target/harness-share`, and nowhere else. The tool puts the
-  sources back with the times they had so that cargo takes the build for
-  fresh and runs it. Anywhere another `cargo test` builds, that would be a
-  lie waiting to be believed: a later plain `cargo test` could find "its"
-  build fresh and run a few of the tests as if they were all of them. In a
-  directory nothing else uses, nothing can. (On a gate runner the build
-  stays where the job's next step looks for it.)
-* It rewrites your working tree for the length of the build. A file you
-  change in that time keeps your change: the tool undoes only its own lines
-  in it, tells you the build was not of what is there now, and does not run
-  it. If the process is killed outright, the tree is left as a share builds
-  it: `--undo` turns every `#[cfg(any())]` line back into `#[test]` and
-  touches nothing else. (`tools/test_harness_share.py` fails on such a line,
-  so it cannot be merged.)
+* By default `--changed` and `--only` on macOS and Linux give the compiler a
+  private copy of the library under that directory. Editors and ordinary
+  Cargo builds keep seeing the full sources. The next focused build writes
+  just the files whose contents differ, even when the selection changes.
+  Two focused builds of the same checkout take turns using this copy.
+* A custom command, a configured workspace compiler wrapper, the gate's
+  shares and machines without POSIX file locking use the original build
+  path. It rewrites tests in place for the build and puts them back with
+  their timestamps. If it is killed outright, `--undo` turns the tool's
+  `#[cfg(any())]` lines back into `#[test]`.
+* If you edit the library during a private build, your changes stay in
+  place and the tool stops before running the old tests. An in-place
+  build checks the files it rewrites.
 
 THE GATE'S SHARES. Why: the library's unit tests are one binary, built by one compiler process,
 and that build was the longest thing in the gate and the largest: eight to
@@ -387,9 +391,11 @@ def git(root: Path, *arguments: str) -> str:
     return done.stdout
 
 
-def what_changed(root: Path) -> tuple[str, list[Path]]:
-    """Where this branch left main, and the library's files that differ from
-    it now: committed or not, and new files that git does not ignore."""
+def what_changed(root: Path) -> tuple[str, list[Path], list[str]]:
+    """Read the library and outside changes in the same two Git passes.
+    Count both sides of a rename across the src boundary. Deleted files
+    outside src still matter to their readers inside the library.
+    """
     for main in MAINS:
         try:
             base = git(root, "merge-base", main, "HEAD").strip()
@@ -399,10 +405,12 @@ def what_changed(root: Path) -> tuple[str, list[Path]]:
     else:
         raise Refused(f"--changed needs a git checkout with {' or '.join(MAINS)} in it, to "
                       "know what this branch changed; name the files with --only")
-    names = set(git(root, "diff", "--name-only", "-z", base, "--", "src").split("\0"))
-    names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", "src").split("\0"))
+    names = set(git(root, "diff", "--name-only", "--no-renames", "-z", base).split("\0"))
+    names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
     library = set(library_sources(root))
-    return base, sorted(root / name for name in names if name and root / name in library)
+    inside = sorted(root / name for name in names if name and root / name in library)
+    outside = sorted(name for name in names if name and not name.startswith("src/"))
+    return base, inside, outside
 
 
 #: What is between two double quotes on one line of Rust.
@@ -424,14 +432,6 @@ def workspace_crates(root: Path) -> list[tuple[str, Path]]:
         if matched:
             found.append((matched.group(1), manifest.parent))
     return found
-
-
-def changed_outside(root: Path, base: str) -> list[str]:
-    """The files that differ from `base` and are not under `src/`, by their
-    paths from the root: changed, new (and not ignored), or gone."""
-    names = set(git(root, "diff", "--name-only", "-z", base).split("\0"))
-    names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
-    return sorted(name for name in names if name and not name.startswith("src/"))
 
 
 def _files_reading(root: Path, paths: Sequence[Path], outside: Sequence[str],
@@ -516,6 +516,32 @@ def tests_in(path: Path) -> int:
     return sum(sum(is_test(line) for line in file.read_bytes().split(b"\n")) for file in files)
 
 
+def constructor_tests(root: Path, base: str, changed: Sequence[Path]) -> list[Path]:
+    """A new field can break a fixture without changing any code under test.
+    For example, host_fact_tests.rs builds StateGreatPerson from state.rs.
+    Use the enclosing struct in Git's hunk header as a hint. The full suite
+    in CI still covers cases without that hint and more distant callers.
+    """
+    files = [p for p in changed if p.parent != root / "src" and b"struct " in p.read_bytes()]
+    if not files:
+        return []
+    patch = git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0",
+                "--diff-filter=M", base, "--", *(str(p.relative_to(root)) for p in files))
+    names = set()
+    for hunk in re.split(r"(?m)^@@ [^@\n]* @@[ \t]*", patch)[1:]:
+        head, _, body = hunk.partition("\n")
+        struct = re.match(r"(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+)", head)
+        if struct and re.search(r"(?m)^[+-][ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?\w+\s*:(?!:)", body):
+            names.add(struct[1])
+    if not names:
+        return []
+    literal = re.compile(rb"\b(?:" + "|".join(sorted(names)).encode() + rb")\s*\{")
+    return [p for folder in sorted({p.parent for p in files})
+            for p in sorted(folder.glob("*_tests.rs"))
+            if p not in changed and p.is_file() and literal.search(p.read_bytes())
+            and 0 < tests_in(p) <= NEARBY_MOST]
+
+
 def beside(root: Path, changed: Sequence[Path]) -> list[Path]:
     """The small test modules beside the changed files: for each, the
     module's directory, its tests by name, and (not at the crate's root) its
@@ -583,7 +609,7 @@ def marked(root: Path) -> list[tuple[Path, int]]:
     return found
 
 
-def plan(root: Path, choice: Choice) -> Applied:
+def plan(root: Path, choice: Choice, *, originals: dict[Path, bytes] | None = None) -> Applied:
     """What `choice` would change under `root`. Nothing is written."""
     left = marked(root)
     if left:
@@ -599,6 +625,8 @@ def plan(root: Path, choice: Choice) -> Applied:
     applied = Applied()
     for path in library_sources(root):
         data = path.read_bytes()
+        if originals is not None:
+            originals[path] = data
         rewritten, seen, kept = switch_off(data, choice(path, applied.tests))
         applied.tests += seen
         applied.kept += kept
@@ -745,6 +773,16 @@ def run_workspace_crate_tests(
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if (argv and argv[0] in ("--only", "--changed") and "--" not in argv
+            and os.name == "posix" and not on_a_gate_runner(os.environ)
+            and "RUSTC_WORKSPACE_WRAPPER" not in os.environ and (root / "Cargo.toml").is_file()):
+        import harness_tree
+        with harness_tree.locked(root / OWN_TARGET) as tree:
+            return run(argv, root, tree)
+    return run(argv, root, None)
+
+
+def run(argv: list[str], root: Path, tree: Path | None) -> int:
     if argv == ["--undo"]:
         return undo(root)
     at = argv.index("--") if "--" in argv else len(argv)
@@ -765,12 +803,12 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     def stop(signum, _frame):
         raise Stopped(signum)
 
+    originals: dict[Path, bytes] = {}
     ws_status = 0
     try:
         if by_change:
             what = "changed"
-            base, changed_files = what_changed(root)
-            outside = changed_outside(root, base)
+            base, changed_files, outside = what_changed(root)
             readers = reading(root, outside, but=changed_files)
             ws_crates = changed_workspace_crates(root, outside)
             if not changed_files and not readers and not ws_crates:
@@ -782,6 +820,8 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
             if not changed_files and not readers:
                 return ws_status
             near = beside(root, changed_files)
+            near.extend(p for p in constructor_tests(root, base, changed_files)
+                        if p not in near and not any(parent in p.parents for parent in near))
             here = changed_files + near  # built already, or under a directory that is
             also = [path for path in with_their_tests(list(readers))
                     if not any(other == path or other in path.parents for other in here)]
@@ -808,12 +848,9 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
                 return ws_status
         if only:
             what = what if by_change else "only " + ", ".join(asked[1:])
-            applied = plan(root, the_files(root, asked[1:]))
+            applied = plan(root, the_files(root, asked[1:]), originals=originals if tree else None)
             if not applied.kept:
                 raise Refused(f"no test of the library is in {', '.join(asked[1:])}")
-            if not applied.files:
-                raise Refused("every test of the library is in those paths: that is "
-                              "`cargo test`, and this tool would save nothing")
             command = command or the_gates_command(env)
         else:
             which, of = parse_share(asked[0])
@@ -830,13 +867,21 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     if SHORT_LIST[0] in env.get("RUSTFLAGS", ""):
         say(f"{what}: at opt-level 1 with a short list of LLVM's passes, the quickest build "
             "(CARGO_PROFILE_CI_OPT_LEVEL=3 builds what the release does)")
+    if tree is not None:
+        import harness_tree
+        selected = originals.copy()
+        selected.update({path: data for path, (_, data, _, _) in applied.files.items()})
+        harness_tree.prepare(root, tree, selected)
+        env["RUSTC_WORKSPACE_WRAPPER"] = str(root / "tools/harness_tree.py")
+        say(f"{what}: compiling the selected tests in {tree.relative_to(root)}")
     earlier = {number: signal.signal(number, stop)
                for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     began = time.monotonic()
     changed: list[Path] = []
     try:
         try:
-            applied.write()
+            if tree is None:
+                applied.write()
             built = subprocess.run(with_no_run(command), env=env).returncode
         except FileNotFoundError:
             print(f"harness_share: there is no {command[0]!r} to run", file=sys.stderr)
@@ -844,7 +889,15 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         except Stopped as stopped:
             return 128 + int(stopped.args[0])
     finally:
-        changed = applied.restore()
+        if tree is None:
+            changed = applied.restore()
+        else:
+            # The selected files have private copies too. A new test,
+            # deletion or edit anywhere in the library can change the run.
+            now = set(library_sources(root))
+            changed = sorted((now ^ originals.keys()) | {
+                path for path in now & originals.keys() if path.read_bytes() != originals[path]
+            })
         for number, handler in earlier.items():
             signal.signal(number, handler)
     build_seconds = time.monotonic() - began

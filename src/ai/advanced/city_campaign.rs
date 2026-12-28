@@ -1523,10 +1523,14 @@ mod tests {
         // The siege board also prices opponents outside the major campaign.
         game.players[1].is_minor = true;
         assert!(ai.appraise_neighbour(&game, 0, 1).is_none());
+        // A city-state's city has a strength of its own, so it is compared with itself.
         report(&mut game, Some(15));
-        assert_eq!(ai.siege_requirement(&game, 0, city), behind);
+        let ahead_of_us = ai.siege_requirement(&game, 0, city);
+        report(&mut game, Some(11));
+        let level = ai.siege_requirement(&game, 0, city);
+        assert!(ahead_of_us.strength > level.strength);
         report(&mut game, None);
-        assert_eq!(ai.siege_requirement(&game, 0, city), tied);
+        assert_eq!(ai.siege_requirement(&game, 0, city), level);
     }
 
     #[test]

@@ -55,11 +55,17 @@ fn a_revealed_robot_pair_makes_the_undamaged_original_capital_the_first_defense(
 }
 
 #[test]
-fn alone_hidden_distant_embarked_nonhostile_or_wrong_rules_does_not_override_defense() {
+fn alone_hidden_distant_embarked_nonhostile_or_frozen_rules_does_not_override_defense() {
     for control in [
-        "alone", "hidden", "far", "water", "wounded", "peace", "rules",
+        "alone",
+        "hidden",
+        "far",
+        "water",
+        "wounded",
+        "peace",
+        "frozen rules",
     ] {
-        let (mut g, ai, _, close, next) = warned_capital();
+        let (mut g, mut ai, _, close, next) = warned_capital();
         match control {
             "alone" => g.remove_unit(next),
             "hidden" => {
@@ -73,7 +79,10 @@ fn alone_hidden_distant_embarked_nonhostile_or_wrong_rules_does_not_override_def
             }
             "wounded" => g.units.get_mut(&next).unwrap().hp = 45,
             "peace" => g.at_war.clear(),
-            "rules" => g.victory_conditions.science = true,
+            "frozen rules" => {
+                g.victory_conditions.science = true;
+                ai.set_rival_rules_frozen();
+            }
             _ => unreachable!(),
         }
         assert!(
@@ -82,4 +91,17 @@ fn alone_hidden_distant_embarked_nonhostile_or_wrong_rules_does_not_override_def
             "{control}"
         );
     }
+}
+
+#[test]
+fn live_planning_seat_screens_capital_against_robot_column_on_general_maps_and_rules() {
+    let (mut g, ai, capital, _, _) = warned_capital();
+    g.difficulty = "emperor".into();
+    g.map_script = MapScript::Continents;
+    g.game_speed = GameSpeed::Quick;
+    g.victory_conditions = VictoryConditions::default();
+    assert_eq!(
+        ai.native_duel_robot_pressure(&g, 0, &g.player_vision_frame(0)),
+        Some(capital)
+    );
 }

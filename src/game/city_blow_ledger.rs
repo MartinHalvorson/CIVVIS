@@ -214,7 +214,7 @@ mod tests {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
         let before = g.cities[&cid].hp;
-        g.city_take_damage(1, cid, 40, 1.0, false);
+        g.city_take_damage(1, cid, (40, 40), 1.0, false);
         assert_eq!(g.cities[&cid].hp, before - 40);
         let ledger = ours(&g);
         assert_eq!(ledger.open, [[1, 40], [0, 0], [0, 0]]);
@@ -229,7 +229,7 @@ mod tests {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
         g.cities.get_mut(&cid).unwrap().hp = 25;
-        g.city_take_damage(1, cid, 60, 1.0, false);
+        g.city_take_damage(1, cid, (60, 60), 1.0, false);
         assert_eq!(ours(&g).open[0], [1, 25]);
     }
 
@@ -244,7 +244,7 @@ mod tests {
             .push(crate::name!("walls"));
         g.cities.get_mut(&cid).unwrap().wall_hp = 100;
         let (hp, wall) = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
-        g.city_take_damage(1, cid, 30, 1.0, false);
+        g.city_take_damage(1, cid, (30, 30), 1.0, false);
         let city = &g.cities[&cid];
         let (health, walls) = ((hp - city.hp) as u32, (wall - city.wall_hp) as u32);
         assert!(walls > 0, "the walls took the blow");
@@ -259,7 +259,7 @@ mod tests {
         let cid = g.city_at((6, 12)).expect("our city");
         for turn in [40, 41, 41, 44, 48, 70] {
             g.turn = turn;
-            g.city_take_damage(1, cid, 5, 1.0, false);
+            g.city_take_damage(1, cid, (5, 5), 1.0, false);
         }
         let ledger = ours(&g);
         assert_eq!(ledger.open, [[5, 25], [1, 5], [0, 0]]);
@@ -274,7 +274,7 @@ mod tests {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
         let barbarian = g.barb_pid.expect("the board seats barbarians");
-        g.city_take_damage(barbarian, cid, 40, 1.0, false);
+        g.city_take_damage(barbarian, cid, (40, 40), 1.0, false);
         assert_eq!(ours(&g), CityBlowLedger::default());
     }
 
@@ -283,7 +283,7 @@ mod tests {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
         g.visibility_suppressed = true;
-        g.city_take_damage(1, cid, 40, 1.0, false);
+        g.city_take_damage(1, cid, (40, 40), 1.0, false);
         g.tally_city_lost(0, 1);
         g.tally_city_mending(0, false);
         assert_eq!(ours(&g), CityBlowLedger::default());
@@ -356,7 +356,7 @@ mod tests {
             "{headline}"
         );
         let cid = g.city_at((6, 12)).expect("our city");
-        g.city_take_damage(1, cid, 40, 1.0, false);
+        g.city_take_damage(1, cid, (40, 40), 1.0, false);
         let text = serde_json::to_string(&g).expect("a game serializes");
         let back: Game = serde_json::from_str(&text).expect("a game parses");
         assert_eq!(back.combat_ledger(0).cities, ours(&g));

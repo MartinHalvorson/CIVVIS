@@ -14,12 +14,32 @@ import re
 import tempfile
 
 import civ6_embedded_orders as worker
+import workshop_dispatch as dispatch
 from civ6_control import rivals, solo
 
 # Run in the Mark context itself. The game does not support observing
 # coroutines or their engine tables across UI contexts.
 ANCHOR = "request.input = nil;"
 PREFIX = "CIVVISLAB replay "
+# A caught Lua exception can cost one action while the rest of a turn succeeds.
+# Observe the event as it is emitted, including after the very last decision.
+# Never log the message or its path. Only two filenames and a decimal
+# line can join the seat number. The line refers to the instrumented copy.
+EMIT = "function port.emit(kind, payload, line, queued)"
+ERROR_TRACE = r"""
+    if kind == "agent_error" then
+        local location = "";
+        local message = type(payload) == "table" and payload.message;
+        if type(message) == "string" then
+            local path, row = message:gsub("^%a:", ""):match("^([^:\r\n]+%.lua):([1-9]%d*):");
+            local name = path and path:match("([^/\\]+)$");
+            if (name == "CivvisSoloBody.lua" or name == "CivvisSoloMark.lua") and #row <= 6 then
+                location = " "..name..":"..row;
+            end
+        end
+        Automation.Log("CIVVISLAB replay error "..seat..location.."\n");
+    end
+"""
 TRACE = r'''
 do
     Automation.Log("CIVVISLAB replay start "..request.open.seat.." "..#request.input.." "..#result.."\n");
@@ -40,19 +60,29 @@ end
 
 def instrument(home: Path, staged: Path, content: Path) -> None:
     """Refuse links, non-lab profiles and changes to either copy before inserting the trace."""
-    target = staged / "CivvisSoloMark.lua"
-    source = content / target.name
-    if (not home.name.startswith("civvis-trial-") or not target.resolve().is_relative_to(home.resolve())
-            or target.is_symlink() or target.stat().st_nlink != 1 or target.samefile(source)
-            or target.read_bytes() != source.read_bytes()):
-        raise ValueError("expected the private lab copy of the Mark script")
-    text = target.read_text(encoding="utf-8")
-    if text.count(ANCHOR) != 1:
-        raise ValueError("cannot identify the planner reply in this build")
-    target.write_text(text.replace(ANCHOR, TRACE + ANCHOR), encoding="utf-8")
+    edits = []
+    for name, anchor, insertion in (
+        ("CivvisSoloMark.lua", ANCHOR, TRACE + ANCHOR),
+        ("CivvisSoloBody.lua", dispatch.ANCHOR, dispatch.ANCHOR + dispatch.TRACE),
+    ):
+        target, source = staged / name, content / name
+        if (not home.name.startswith("civvis-trial-") or not target.resolve().is_relative_to(home.resolve())
+                or target.is_symlink() or target.stat().st_nlink != 1 or target.samefile(source)
+                or target.read_bytes() != source.read_bytes()):
+            raise ValueError(f"expected the private lab copy of {name}")
+        text = target.read_text(encoding="utf-8")
+        if text.count(anchor) != 1:
+            raise ValueError(f"cannot identify the trial trace point in {name}")
+        if name == "CivvisSoloMark.lua":
+            if text.count(EMIT) != 1:
+                raise ValueError(f"cannot identify the error hook in {name}")
+            text = text.replace(EMIT, EMIT + ERROR_TRACE)
+        edits.append((target, text.replace(anchor, insertion)))
+    for target, text in edits:
+        target.write_text(text, encoding="utf-8")
 
 
-def capture(log: Path, seats: list[int]) -> dict:
+def capture(log: Path, seats: list[int], *, on_frame=None) -> dict:
     """One entry per completed request. Tabs and trailing empty fields matter."""
     streams = {seat: deque() for seat in seats}
     current = None
@@ -62,13 +92,24 @@ def capture(log: Path, seats: list[int]) -> dict:
             if (len(request), len(answer)) != sizes:
                 raise ValueError(f"incomplete decision trace for seat {current}, "
                                  f"expected bytes {sizes}, got {(len(request), len(answer))}")
-            streams[current].append((bytes(request), bytes(answer)))
+            entry = bytes(request), bytes(answer)
+            streams[current].append(entry)
+            if on_frame is not None:
+                on_frame(current, *entry)
 
     with log.open(encoding="utf-8-sig") as lines:
         for line in lines:
             if not line.startswith(PREFIX):
                 continue
             tag, _, data = line[len(PREFIX):].partition(" ")
+            if tag == "error":
+                fault = re.fullmatch(
+                    r"([0-9]{1,3})(?: (CivvisSolo(?:Body|Mark)\.lua:[1-9][0-9]{0,5}))?", data.rstrip("\n"))
+                if not fault:
+                    raise ValueError("malformed controller error")
+                seat, source = fault.groups()
+                location = f" in instrumented {source}" if source else ""
+                raise ValueError(f"caught controller error for seat {seat}{location}")
             if tag == "start":
                 finish()
                 current, n, m = map(int, data.split())
@@ -104,16 +145,11 @@ class ComparedPlanner(worker.PackagedPlanner):
         self.digest.update(answer)
 
 
-def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
+def expected_agents(draw: str | None, report: dict) -> dict[int, str]:
     """A fixed plan comes from setup. A site draw must match the saved and active seats."""
-    lanes = solo.planner_lanes()
-
-    def worker_plan(name: str) -> str:
-        return lanes[name] if report.get("live_rules") is True else "workshop:" + name
-
     seats, lineup = report["seats"], report["lineup"]
-    if lineup in lanes and draw is None:
-        return {seat: worker_plan(lineup) for seat in seats}
+    if lineup in solo.planner_lanes() and draw is None:
+        return dict.fromkeys(seats, lineup)
     if lineup != "site" or not draw or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw):
         raise ValueError("invalid saved lineup")
     entries = draw.split(",")
@@ -128,13 +164,30 @@ def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
     if (report["ruleset"] == "RULESET_EXPANSION_2" and len(seats) >= len(ranked)
             and set(plans.values()) != ranked):
         raise ValueError("missing ranked strategy in the saved lineup")
-    return {seat: worker_plan(name) for seat, name in plans.items()}
+    return plans
+
+
+def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
+    lanes = solo.planner_lanes()
+    return {seat: lanes[name] if report.get("live_rules") is True else "workshop:" + name
+            for seat, name in expected_agents(draw, report).items()}
+
+
+def told_table(request: bytes, agents: dict[int, str], seat: int) -> str:
+    """What this seat's engine heard of the others. The game alone knows whose civilization
+    can recruit no Great Prophet. The names have to be those of the saved draw."""
+    from civ6_solo import told
+    table = json.loads(request.partition(b"\n")[0]).get("table") or ""
+    if table.replace(":no-prophet", "") != told(agents, seat):
+        raise ValueError(f"seat {seat} heard of another table: {table}")
+    return table
 
 
 def verify(log: Path, content: Path, native: Path, draw: str | None, report: dict) -> dict:
     """Every actual request must use its independently selected strategy."""
-    plans = expected_plans(draw, report)
+    agents, plans = expected_agents(draw, report), expected_plans(draw, report)
     streams = capture(log, report["seats"])
+    handoff = dispatch.verify(log, streams)
     frames = replans = 0
     counts = Counter()
     with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
@@ -145,7 +198,8 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
             with events.open("wb") as out:
                 for request, _ in lua.pending:
                     out.write(request.partition(b"\n")[2])
-            result = worker.verify_worker(lua, native, events, [plan], 0, "tsv")[plan]
+            table = told_table(lua.pending[0][0], agents, seat)
+            result = worker.verify_worker(lua, native, events, [plan], 0, "tsv", table)[plan]
             if lua.pending:
                 raise ValueError(f"unreplayed game decisions for seat {seat}")
             frames += result["frames"]
@@ -153,6 +207,8 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
             counts.update(result["by_kind"])
     if (frames, replans) != (report["decisions"], report["replans"]):
         raise ValueError("decision trace disagrees with game receipts")
-    return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())),
+    if handoff["frames"] != frames or handoff["rows"] + handoff["government_held"] != sum(counts.values()):
+        raise ValueError("dispatcher totals disagree with replay")
+    return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())), dispatch=handoff,
                 frames=frames, replans=replans, rows=sum(counts.values()),
                 by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())

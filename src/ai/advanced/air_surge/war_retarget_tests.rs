@@ -327,6 +327,58 @@ fn an_elective_wing_ends_when_its_seat_is_back_in_a_race_of_its_own() {
 }
 
 #[test]
+fn religion_and_diplomacy_seats_decline_and_stand_down_elective_wings() {
+    for lane in [VictoryTarget::Religion, VictoryTarget::Diplomacy] {
+        // 1. At peace, a Religion or Diplomacy seat does not open an elective
+        // bomber surge, whereas a one-front defensive war still retains the
+        // counter-surge capability and frozen rivals preserve legacy behavior.
+        let (mut g, mut ai) = fixture();
+        g.found_city_for(0, (6, 12), None);
+        ready_wing(&mut g);
+        ai.air_surge_plan = None;
+        ai.retarget(lane);
+        assert!(
+            !ai.air_surge_open(&g, 0),
+            "peaceful {lane:?} seat must not open an elective air surge"
+        );
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(
+            frozen.air_surge_open(&g, 0),
+            "frozen rival chair preserves legacy {lane:?} opening"
+        );
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        assert!(
+            ai.air_surge_open(&g, 0),
+            "defensive one-front war still lets {lane:?} open a counter-surge"
+        );
+
+        // 2. An unstarted elective wing left from an earlier target stands down
+        // when the seat returns to Religion or Diplomacy.
+        let (mut g, mut ai) = fixture();
+        ready_wing(&mut g);
+        ai.retarget(lane);
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        ai.maintain_air_surge(&g, 0);
+        assert!(
+            ai.air_surge_plan.is_none(),
+            "elective wing must stand down on return to {lane:?}"
+        );
+        assert_eq!(
+            ai.air_surge_census.aborts["the seat is back in its own race"],
+            1
+        );
+        frozen.maintain_air_surge(&g, 0);
+        assert!(
+            frozen.air_surge_plan.is_some(),
+            "frozen rival preserves legacy unstarted {lane:?} wing"
+        );
+    }
+}
+
+#[test]
 fn a_seat_back_in_its_race_keeps_the_wing_that_is_at_war() {
     let (mut g, mut ai) = fixture();
     ready_wing(&mut g);
@@ -380,8 +432,10 @@ fn a_surge_from_a_later_campaign_still_ends_after_the_handover() {
 
 #[test]
 fn off_the_live_clock_the_handover_ends_the_surge() {
-    let (g, mut ai) = conquest_at_the_handover();
+    let (mut g, mut ai) = conquest_at_the_handover();
     ai.keeps_its_assignment = false;
+    // With Religion closed the seat goes back to a race of its own, Culture.
+    g.victory_conditions.religious = false;
     ai.hand_over_a_stalled_conquest(&g, 0);
     assert_eq!(ai.conquest_surge_appointed, None);
     ai.maintain_air_surge(&g, 0);

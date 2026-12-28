@@ -13,6 +13,7 @@ local function complete(actor, partner, tier)
 end
 local env = setmetatable({
     cfg = cfg,
+    CivvisSolo = { channel = { costly = function() return false end } },
     CivvisK = {
         guard = function(fn) fn() end,
         attempt = function(fn) return (pcall(fn)) end,
@@ -139,6 +140,17 @@ reset(); throwing = true; check("throwing command stays refused", issue(), false
 check("throw adds no hold", #exports, 1)
 reset(); cfg.Hotseat = true; issue(); newly_revealed = 2; settle()
 check("Hotseat does not wait for the native fence", #exports, 1)
+for _, embedded in ipairs({true, false}) do
+    reset()
+    cfg.Hotseat, cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded = true, true, true, embedded
+    env.ExposedMembers = { CivvisSoloApp = not embedded and {} or nil }
+    issue(); frames.noteStrike(); settle()
+    check("Solo strike replan waits for the Corps", #exports, 0)
+    complete(11, 12, 1); settle()
+    check("Solo sees the raised formation", (exports[1] or {})[11], 1)
+    check("Solo does not plan for a consumed unit", (exports[1] or {})[12], nil)
+    cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded, env.ExposedMembers = nil, nil, nil, nil
+end
 reset(); foreign = 7; issue(11, 12, "FORM_CORPS", foreign); newly_revealed = 2; settle()
 check("no local settlement claim for non-local partner", #exports, 1)
 reset(); issue(); check("with no requested frame turn settlement is unchanged", settle(), true)

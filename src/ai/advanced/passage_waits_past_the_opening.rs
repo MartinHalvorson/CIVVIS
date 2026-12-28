@@ -96,6 +96,15 @@ impl AdvancedAi {
         if g.turn < until {
             return Some(PassageHold::Opening { until });
         }
+        // Declared Friends and Allies cannot declare war on us under Civ VI
+        // rules, so refusing their Open Borders for a military ratio gives
+        // zero war protection while throwing away +25% Culture Tourism and
+        // peaceful transit.
+        if self.plays_planning_rules()
+            && (g.are_friends(pid, partner) || g.alliance_with(pid, partner).is_some())
+        {
+            return None;
+        }
         let hold = Self::military_passage_hold(g, pid, partner)?;
         // `racer-chart-buys-the-passage`: the military clause is waived while
         // `denial-charts-the-racer` hunts a racer whose cities are unseen.

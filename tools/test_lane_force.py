@@ -318,6 +318,7 @@ class ShippedListsTest(unittest.TestCase):
                  "food-focus-grows-the-small-city": ("live",),
                  "racer-names-the-likely-winner": ("live",),
                  "racer-spends-its-idle-favor": ("live",),
+                 "racer-wastes-no-late-ballot": ("live",),
                  "science-seat-races-the-congress": ("science",),
                  "settler-pump-leans-on-production": (),
                  "space-city-leans-on-production": ("science",),

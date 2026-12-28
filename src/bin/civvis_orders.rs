@@ -52,6 +52,7 @@ use civvis::ai::Ai;
 use civvis::ai::UnwantedPerson;
 use civvis::game::Action;
 use civvis::mirror;
+use civvis_foundation::fast_map::FastMap;
 use decision::*;
 use host_ledgers::*;
 use host_log::*;
@@ -78,6 +79,8 @@ mod builder_diagnostics;
 mod builder_operation_refusals;
 #[path = "civvis_orders/builder_work_sites.rs"]
 mod builder_work_sites;
+#[path = "civvis_orders/corporation.rs"]
+mod corporation;
 
 #[path = "civvis_orders/launch_spy_rescue.rs"]
 mod launch_spy_rescue;
@@ -1009,20 +1012,19 @@ fn friendly_held_on_board<'a>(
     mirror_state: &'a civvis::mirror::LiveMirror,
 ) -> impl Fn(i64, (i32, i32), usize) -> bool + 'a {
     let game = &mirror_state.game;
-    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+    let mirror_of: FastMap<i64, u32> = mirror_state
         .civ6_of
         .iter()
         .map(|(mirror, civ6)| (*civ6, *mirror))
         .collect();
-    let mut standing: std::collections::HashMap<(i32, i32), Vec<u32>> =
-        std::collections::HashMap::new();
+    let mut standing: FastMap<(i32, i32), Vec<u32>> = FastMap::default();
     for (uid, unit) in game.units.iter().filter(|(_, unit)| unit.owner == 0) {
         standing
             .entry(civvis::hex::axial_to_offset(unit.pos.0, unit.pos.1))
             .or_default()
             .push(*uid);
     }
-    let mut leaves_at: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
+    let mut leaves_at: FastMap<i64, usize> = FastMap::default();
     for (index, order) in orders.iter().enumerate() {
         if let (true, Some(subject)) = (moves_its_unit(order), order.subject) {
             leaves_at.entry(subject).or_insert(index);
@@ -1404,7 +1406,16 @@ fn passage_sale_floor(
         open_borders: true,
         ..Default::default()
     };
-    if *offer != passage || !worth.is_finite() || worth < 0.0 {
+    if *offer != passage {
+        return None;
+    }
+    quoted_sale_floor(request, worth)
+}
+
+/// Never round a planner quote down when the host asks for a single
+/// integer price. A turn of Gold is worth 25 here, as in `sale_floor`.
+fn quoted_sale_floor(request: &civvis::game::DealItems, worth: f64) -> Option<i32> {
+    if !worth.is_finite() || worth < 0.0 {
         return None;
     }
     let floor = sale_floor(request, worth)?;
@@ -1959,7 +1970,7 @@ fn append_tribute_order_priced(
     let Some(rival) = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war)
+        .filter(|rival| !rival.at_war && friend_price::tribute_target(state, rival))
         .max_by(|a, b| {
             a.military
                 .total_cmp(&b.military)
@@ -2092,7 +2103,11 @@ fn append_neighbour_tribute_order_priced(
     let mut near: Vec<(i32, &civvis::mirror::StateRival)> = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war && rival.military > state.military)
+        .filter(|rival| {
+            !rival.at_war
+                && rival.military > state.military
+                && friend_price::tribute_target(state, rival)
+        })
         .filter_map(|rival| {
             rival
                 .cities
@@ -2226,6 +2241,44 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
         .filter_map(|city| city.amenity_ledger())
         .map(|(amenities, needed)| (needed - amenities).max(0.0))
         .sum()
+}
+
+/// Keep an engine purchase inside the same treasury and income reserves
+/// as our other asks. The engine values Gold per turn at 25 times the
+/// payment, but Civ VI takes whole numbers. Pay the fractional part up
+/// front, rounding down. Never raise the total bid or promise extra income.
+fn luxury_bid(
+    state: &civvis::mirror::StateSnapshot,
+    offer: &civvis::game::DealItems,
+) -> Option<(i32, i32, i32)> {
+    let cash = offer.gold;
+    let gpt = offer.gold_per_turn;
+    let price = cash + 25.0 * gpt;
+    if *offer
+        != (civvis::game::DealItems {
+            gold: cash,
+            gold_per_turn: gpt,
+            ..Default::default()
+        })
+        || !(1.0..=f64::from(LUXURY_BUY_CEILING_MAX)).contains(&price)
+        || cash < 0.0
+        || cash.fract() != 0.0
+        || gpt < 0.0
+    {
+        return None;
+    }
+    let gpt = gpt.floor();
+    let cash = price.floor() - 25.0 * gpt;
+    if state.gold < LUXURY_BUY_GOLD_RESERVE + (cash + gpt) as i64 {
+        return None;
+    }
+    if gpt > 0.0 {
+        let income = state.gold_per_turn?;
+        if !income.is_finite() || income - gpt < LUXURY_BUY_INCOME_FLOOR {
+            return None;
+        }
+    }
+    Some((price as i32, cash as i32, gpt as i32))
 }
 
 /// Why no luxury-purchase order was appended this turn, for the note; `None`
@@ -3866,6 +3919,9 @@ fn append_work_sale_order(
     if state.turn % WORK_SALE_CADENCE != WORK_SALE_PHASE {
         return Some("work_sale_hold:cadence");
     }
+    if work_sale::queued(orders) {
+        return Some("work_sale_hold:already_planned");
+    }
     // One placed work the starved person could replace. Any placed work of
     // the class's own object kind frees a slot that accepted it; base works
     // of one kind carry near-identical yields, so the first is as good as
@@ -4169,6 +4225,10 @@ fn great_person_orders_led(
         let Some(person) = &unit.great_person else {
             continue;
         };
+        if let Some(order) = corporation::assignment(state, unit, person) {
+            orders.push(order);
+            continue;
+        }
         // `generals-lead-the-army`: a General kept for a front walks to its
         // post (or holds beside it) and is never retired while it leads.
         if let Some(post) = led.get(&unit.id) {
@@ -4362,13 +4422,26 @@ fn defer_great_person_plot_conflicts(
                     order.subject == Some(unit.id) && (unit.combat > 0.0 || unit.ranged > 0.0)
                 });
             // A Trade Route uses `pos` to name its destination city, not a
-            // physical hex the Trader will enter in this Lua batch.
+            // physical hex the Trader will enter in this Lua batch. Spy
+            // missions (`SPY_COUNTERSPY`, `SPY_TRAVEL_NEW_CITY`, and offensive
+            // missions) run on the espionage layer and never occupy a Great
+            // Person's land civilian slot — deferring `SPY_COUNTERSPY` on a
+            // Spaceport where a Great Scientist waited for Exoplanet Expedition
+            // left the pad unguarded for 5 turns while a rival Spy disrupted
+            // it (live Game 5 `rhai5-ffa-20261227T140851Z` p5 t212–216). Air
+            // orders (`REBASE`, `PATROL`) likewise occupy the air slot rather
+            // than the land civilian slot, reserving only when a Great Person
+            // on that tile is activating in the same batch.
+            let verb = order.verb.as_deref();
+            let non_stacking_layer =
+                verb == Some("TRADE_ROUTE") || verb.is_some_and(|v| v.starts_with("SPY_"));
+            let air_layer = matches!(verb, Some("REBASE" | "PATROL"));
             let conflicts = order.kind == "unit"
-                && order.verb.as_deref() != Some("TRADE_ROUTE")
+                && !non_stacking_layer
                 && people.iter().any(|(person, pos, activating)| {
                     order.subject != Some(*person)
                         && order.pos == Some(*pos)
-                        && (*activating || !military_move)
+                        && (*activating || (!military_move && !air_layer))
                 });
             if conflicts {
                 deferred += 1;
@@ -4467,7 +4540,9 @@ mod production_hints;
 /// separate, non-mutating order kind: the Lua controller stores them and uses
 /// one only if the corresponding city later raises its production blocker.  A
 /// city with a direct choice is intentionally excluded because replacing its
-/// queue would make the hint race the decision it is meant to follow.
+/// queue would make the hint race the decision it is meant to follow. So is a
+/// city that was given its hint by an earlier look at this turn, while the
+/// queues stand: the controller keeps a hint until the turn ends.
 fn append_next_production_hints(
     ai: &civvis::ai::AdvancedAi,
     planned_game: &civvis::game::Game,
@@ -4495,6 +4570,10 @@ fn append_next_production_hints(
             || orders
                 .iter()
                 .any(|order| order.kind == "produce" && order.subject == Some(city.id))
+            || ai.kept_its_production()
+                && ours
+                    .get(&city.id)
+                    .is_some_and(|lease| deferred_production_hint(lease).is_some())
         {
             continue;
         }
@@ -4850,7 +4929,10 @@ fn spends_unit_action(verb: &str) -> bool {
             | "MOVE_JUMP"
             | "PLUNDER_TRADE_ROUTE"
             | "BUILD_RAILROAD"
-    )
+            | "BUILD_ROAD"
+            | "PILLAGE_ROUTE"
+            | "REPAIR_ROUTE"
+    ) || verb.starts_with("REMOVE_IMPROVEMENT:")
 }
 
 /// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked
@@ -4875,7 +4957,7 @@ fn defer_same_frame_stacked_ranged_attacks(
     {
         return 0;
     }
-    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+    let mirror_of: FastMap<i64, u32> = mirror_state
         .civ6_of
         .iter()
         .map(|(&mirror, &civ6)| (civ6, mirror))
@@ -5002,14 +5084,13 @@ fn resolve_same_frame_move_collisions(
     mirror_state: &civvis::mirror::LiveMirror,
     state: &civvis::mirror::StateSnapshot,
 ) -> usize {
-    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+    let mirror_of: FastMap<i64, u32> = mirror_state
         .civ6_of
         .iter()
         .map(|(&mirror, &civ6)| (civ6, mirror))
         .collect();
     // Final order index for each unit's last MOVE_TO / CAPTURE / SWAP.
-    let mut last_move_index: std::collections::HashMap<i64, usize> =
-        std::collections::HashMap::new();
+    let mut last_move_index: FastMap<i64, usize> = FastMap::default();
     for (index, order) in orders.iter().enumerate() {
         if let (true, Some(unit)) = (moves_its_unit(order), order.subject) {
             last_move_index.insert(unit, index);

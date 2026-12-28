@@ -13,6 +13,7 @@
 mod asked_to_join;
 mod captured_and_governed;
 mod claims;
+pub mod rebels;
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -56,7 +57,6 @@ struct LoyaltyNames {
     governor_loyalty: Name,
     governor_loyalty_per_title: Name,
     no_governor_loyalty: Name,
-    victor: Name,
     nearby_city_loyalty: Name,
     garrison_loyalty: Name,
     formation_garrison_loyalty: Name,
@@ -79,7 +79,6 @@ fn loyalty_names() -> &'static LoyaltyNames {
         governor_loyalty: Name::new("governor_loyalty"),
         governor_loyalty_per_title: Name::new("governor_loyalty_per_title"),
         no_governor_loyalty: Name::new("no_governor_loyalty"),
-        victor: Name::new("victor"),
         nearby_city_loyalty: Name::new("nearby_city_loyalty"),
         garrison_loyalty: Name::new("garrison_loyalty"),
         formation_garrison_loyalty: Name::new("formation_garrison_loyalty"),
@@ -164,6 +163,18 @@ pub(super) fn pressure_balance(domestic: f64, foreign: f64) -> f64 {
     }
 }
 
+/// The row of `LoyaltyLevels` a city is on, 0 for Unrest to 3 for Loyal. The rows run
+/// from whole number to whole number (76 to 100), and the game drops the fraction first
+/// (`2cf144` in the installed library): 75.9 is still Wavering.
+fn loyalty_level(loyalty: f64) -> usize {
+    match loyalty.floor() as i64 {
+        ..=25 => 0,
+        26..=50 => 1,
+        51..=75 => 2,
+        _ => 3,
+    }
+}
+
 impl Game {
     pub(super) fn ensure_free_city_player(&mut self) -> usize {
         if let Some(player) = self.players.iter().find(|player| player.is_free_city) {
@@ -245,41 +256,17 @@ impl Game {
     /// table the game actually runs on. The table wins; do not "fix" this
     /// back from the prose.
     pub(super) fn loyalty_yield_mult(loyalty: f64) -> f64 {
-        if loyalty > 75.0 {
-            1.0
-        } else if loyalty > 50.0 {
-            0.75
-        } else if loyalty > 25.0 {
-            0.50
-        } else {
-            0.0
-        }
+        [0.0, 0.50, 0.75, 1.0][loyalty_level(loyalty)]
     }
 
     /// `LoyaltyLevels.GrowthChange` is the multiplier outright: Loyal 1.0,
     /// Wavering 0.75, Disloyal 0.25, Unrest 0.0.
     pub(super) fn loyalty_growth_mult(loyalty: f64) -> f64 {
-        if loyalty > 75.0 {
-            1.0
-        } else if loyalty > 50.0 {
-            0.75
-        } else if loyalty > 25.0 {
-            0.25
-        } else {
-            0.0
-        }
+        [0.0, 0.25, 0.75, 1.0][loyalty_level(loyalty)]
     }
 
     pub fn loyalty_state(loyalty: f64) -> &'static str {
-        if loyalty > 75.0 {
-            "loyal"
-        } else if loyalty > 50.0 {
-            "wavering"
-        } else if loyalty > 25.0 {
-            "disloyal"
-        } else {
-            "unrest"
-        }
+        ["unrest", "disloyal", "wavering", "loyal"][loyalty_level(loyalty)]
     }
 
     /// Calculate one city's complete per-turn Loyalty change. Keeping this
@@ -349,7 +336,9 @@ impl Game {
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if !owner.is_major()
+                // Its own owner's other cities speak for it, the Free Cities' and
+                // a city-state's too (library `2d8074`).
+                if (!owner.is_major() && source.owner != pid)
                     || freed_by == Some(source.owner)
                     || refused_by.is_some_and(|refused| refused.contains(&source.owner))
                 {
@@ -398,11 +387,15 @@ impl Game {
         // A minor civilization projects no pressure onto its neighbours:
         // the shipped population tooltip drops the "also applies to other
         // cities within 9 tiles" clause for minors. Its own Citizens still
-        // speak for the city they live in, and that is the whole domestic
-        // side of a city-state's or Free City's own balance. Skipping them
+        // speak for the city they live in and for its owner's others: Free
+        // Cities hold each other up. Skipping them
         // outright left every city-state comparing 0 against its
         // neighbours and reading a permanent -20.
-        if (owner.is_minor || owner.is_free_city) && Some(source.id) != own {
+        //
+        // Dramatic Ages has Free Cities press on everybody by
+        // `FREE_CITY_INFLUENCE`; without that mode the row is missing and the
+        // library multiplies by 0 (`2d8340`).
+        if (owner.is_minor || owner.is_free_city) && source.owner != pid && Some(source.id) != own {
             return None;
         }
         let (side, weight) = self.who_presses(pid, source.owner)?;
@@ -462,8 +455,7 @@ impl Game {
     /// Whether `one` is known not to have met `other`. A live board hears only
     /// whom its own seat has met, so two rivals on it pass for acquainted.
     pub(super) fn known_strangers(&self, one: usize, other: usize) -> bool {
-        !self.has_met(one, other)
-            && (self.observed_leader_types.is_empty() || one == 0 || other == 0)
+        !self.has_met(one, other) && (!self.leaders_come_from_a_host() || one == 0 || other == 0)
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
@@ -493,17 +485,7 @@ impl Game {
                 .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
                 .sum::<f64>()
         });
-        let victor = if !player.governor_roster.is_empty() {
-            self.established_governor_city(pid, names.victor)
-                .map(|victor_city| {
-                    (
-                        self.cities[&victor_city].pos,
-                        self.governor_effect(pid, victor_city, names.nearby_city_loyalty),
-                    )
-                })
-        } else {
-            None
-        };
+        let victor = self.governor_loyalty_at_home(pid);
         let mut amani_sources = Vec::new();
         for (diplomat, p) in self.players.iter().enumerate() {
             if diplomat == pid
@@ -566,10 +548,11 @@ impl Game {
         } else {
             0.0
         };
-        let has_active_emergency = self
-            .active_emergencies
-            .iter()
-            .any(|emergency| emergency.ends > self.turn && emergency.target == pid);
+        let has_active_emergency = !self.players[pid].emergency_marks.host_cities.is_empty()
+            || self
+                .active_emergencies
+                .iter()
+                .any(|emergency| emergency.ends > self.turn && emergency.target == pid);
         let (
             governor_loyalty_policy,
             governor_title_loyalty_policy,
@@ -714,13 +697,11 @@ impl Game {
                     delta += bonus;
                 }
             }
-        } else if !player.governor_roster.is_empty() {
-            if let Some(victor_city) = self.established_governor_city(pid, names.victor) {
-                if self.a_governor_reaches(self.cities[&victor_city].pos, cpos) {
-                    // Gathering Storm applies the aura to Victor's own city too,
-                    // despite the Civilopedia saying "other cities."
-                    delta += self.governor_effect(pid, victor_city, names.nearby_city_loyalty);
-                }
+        } else if let Some((victor_pos, bonus)) = self.governor_loyalty_at_home(pid) {
+            if self.a_governor_reaches(victor_pos, cpos) {
+                // Gathering Storm applies the aura to Victor's own city too,
+                // despite the Civilopedia saying "other cities."
+                delta += bonus;
             }
         }
         let occupier = city
@@ -986,16 +967,18 @@ impl Game {
                 delta += 5.0;
             }
         }
-        let check_emergencies = ctx
-            .map(|c| c.has_active_emergency)
-            .unwrap_or(!self.active_emergencies.is_empty());
+        let check_emergencies = ctx.map(|c| c.has_active_emergency).unwrap_or(true);
         if check_emergencies
-            && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn
-                    && emergency.is_a_war()
-                    && emergency.target == pid
-                    && emergency.city == cid
-            })
+            && (self.players[pid]
+                .emergency_marks
+                .host_cities
+                .contains(&cpos)
+                || self.active_emergencies.iter().any(|emergency| {
+                    emergency.ends > self.turn
+                        && emergency.is_a_war()
+                        && emergency.target == pid
+                        && emergency.city == cid
+                }))
         {
             delta += 20.0;
         }
@@ -1009,9 +992,26 @@ impl Game {
     }
 
     /// Whether a city of `pid`'s at `at`, founded by `founder`, is loyal
-    /// whatever presses on it.
+    /// whatever presses on it. The standard rules know no other city.
     pub(super) fn never_revolts(&self, pid: usize, founder: usize, at: Pos) -> bool {
-        self.is_loyal_colony(pid, founder, at) || self.bakuhan_holds(pid, at)
+        !self.rules.parameters.loyalty
+            || self.is_loyal_colony(pid, founder, at)
+            || self.bakuhan_holds(pid, at)
+    }
+
+    /// Where the Governor whose title keeps the player's own cities loyal sits, and what
+    /// it pays: Victor's Garrison Commander, or Amani's Prestige in Rise and Fall.
+    fn governor_loyalty_at_home(&self, pid: usize) -> Option<(Pos, f64)> {
+        if self.players[pid].governor_roster.is_empty() {
+            return None;
+        }
+        let effect = loyalty_names().nearby_city_loyalty;
+        let governor = super::GovernorEffectTable::get(&self.rules).first_with(effect)?;
+        let seat = self.established_governor_city(pid, governor)?;
+        Some((
+            self.cities[&seat].pos,
+            self.governor_effect(pid, seat, effect),
+        ))
     }
 
     /// What `diplomat`'s Amani puts on a city of `pid`'s at `cpos`.
@@ -1081,14 +1081,16 @@ impl Game {
                 (pop_delta, pressure_by_civ)
             };
         // `IDENTITY_PER_TURN_FROM_FREE_CITIES`: a Free City's desire for
-        // independence.
+        // independence. Neither its Amenities nor hunger move it (library
+        // `2cfb38`, `2cfbd0`).
         if self.players[pid].is_free_city {
             delta += 10.0;
-        }
-        delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
-        let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
-        if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
-            delta -= 4.0;
+        } else {
+            delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
+            let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
+            if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
+                delta -= 4.0;
+            }
         }
         delta = self.loyalty_post_starvation_terms(pid, cid, city, cpos, delta, ctx);
 
@@ -1208,6 +1210,7 @@ impl Game {
         happiness_delta: Option<f64>,
     ) -> SpeculativeLoyaltyBounds {
         if ctx.trace_policy_reads
+            || self.opens_in_a_later_era()
             || self.map.tiles.get(&site).is_none()
             || self
                 .observed_city_loyalty_per_turn
@@ -1245,7 +1248,8 @@ impl Game {
                     && self.dedication_active(pid, "hic_sunt_dracones")
                     && foreign_continent
                 {
-                    3
+                    // Three more than the first, as in `stand_city`.
+                    4
                 } else {
                     1
                 };
@@ -1349,8 +1353,20 @@ impl Game {
                 }
             }
         }
-        // `prepare_city_center` clears improvements on `site`; only unowned
-        // first-ring neighbors can contribute improvement loyalty or Missions.
+        // `prepare_city_center` clears improvements on `site`. Of what the city opens on past
+        // the free tiles of its ring, an improvement that brings Loyalty is seldom there.
+        let brings_loyalty = |improvement: Name| {
+            let every = &tf_table.improvement_city_loyalty;
+            every
+                .get(improvement.id() as usize)
+                .is_some_and(|&it| it != 0.0)
+                || foreign_continent && improvement == names.mission
+        };
+        if self.opens_on_more_than_its_free_ring(pid, site, |tile| {
+            !tile.pillaged && tile.improvement.is_some_and(brings_loyalty)
+        }) {
+            return SpeculativeLoyaltyBounds::Unknown;
+        }
         if !tf_table.improvement_city_loyalty.is_empty() {
             if let Some(cidx) = self.map.tiles.index_of(site) {
                 let tiles = self.map.tiles.values().as_slice();
@@ -1586,44 +1602,13 @@ impl Game {
         }
     }
 
-    /// Free Cities immediately field current, generic melee defenders, two for
-    /// a Loyalty revolt ([`FREE_CITY_DEFENDERS`]).
-    /// Their shared seat inherits technology before this is called, so later
-    /// revolts naturally upgrade from Warriors through the melee line.
-    fn free_city_defender(&self, free_cities: usize) -> Option<Name> {
-        self.rules
-            .units
-            .iter()
-            .filter(|(unit, spec)| {
-                spec.class == "military"
-                    && spec.buildable
-                    && spec.unique_to.is_none()
-                    && spec.promotion_class == "melee"
-                    && self.unlocked(free_cities, &spec.tech, &spec.civic)
-                    && !self.unit_is_obsolete(free_cities, unit)
-            })
-            .max_by(|(left_name, left), (right_name, right)| {
-                left.strength
-                    .total_cmp(&right.strength)
-                    .then_with(|| left.cost.total_cmp(&right.cost))
-                    .then_with(|| right_name.cmp(left_name))
-            })
-            .map(|(unit, _)| *unit)
-    }
-
     /// A city declares independence: it passes to the hostile Free Cities
-    /// seat with its Loyalty whole, and `defenders` current melee units stand
-    /// up around it. A Loyalty revolt fields [`FREE_CITY_DEFENDERS`]; a
-    /// civilization that breaks up fields more (`game/black_swan.rs`).
+    /// seat with its Loyalty whole, and `defenders` of the best melee units its
+    /// owner could train there stand up around it (`loyalty/rebels.rs`). A
+    /// Loyalty revolt fields [`FREE_CITY_DEFENDERS`]; a civilization that
+    /// breaks up fields more (`game/black_swan.rs`).
     pub(super) fn revolt_to_free_cities(&mut self, cid: u32, defenders: usize) {
-        let old_owner = self.cities[&cid].owner;
         let free_cities = self.ensure_free_city_player();
-        // A Free City inherits enough civic/technical knowledge
-        // to retain the infrastructure present when it revolts.
-        let techs = self.players[old_owner].techs.clone();
-        let civics = self.players[old_owner].civics.clone();
-        self.players[free_cities].techs.extend(techs);
-        self.players[free_cities].civics.extend(civics);
         let position = self.cities[&cid].pos;
         self.transfer_city(cid, free_cities, false);
         let city = self.cities.get_mut(&cid).unwrap();
@@ -1632,11 +1617,7 @@ impl Game {
         city.occupied_from = None;
         city.free_city_pressure.clear();
         self.reveal(free_cities, position, 3);
-        if let Some(defender) = self.free_city_defender(free_cities) {
-            for _ in 0..defenders {
-                self.place_city_state_starting_unit(&defender, free_cities, position);
-            }
-        }
+        self.raise_defenders(cid, defenders);
     }
 
     /// Apply population pressure and every local Loyalty source. A major city
