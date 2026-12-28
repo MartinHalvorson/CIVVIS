@@ -194,7 +194,7 @@ use super::declaration_needs_a_capture::DECLARE_P;
 use super::*;
 use crate::shared_sort::SharedSort;
 use crate::think;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 /// Strength the edge unit must hold over the city's defence to name it.
 pub(crate) const EDGE_MIN: f64 = 8.0;
@@ -1221,7 +1221,7 @@ impl AdvancedAi {
                    away.len(), plain(unit.as_str()), since + EDGE_RUSH_HOME_TURNS);
         }
         for (uid, home) in away {
-            let goals: HashSet<Pos> = g.wdisk(home, EDGE_RUSH_HOME_TILES).into_iter().collect();
+            let goals: FastSet<Pos> = g.wdisk(home, EDGE_RUSH_HOME_TILES).into_iter().collect();
             let _ = self.edge_rush_march(g, pid, uid, &goals, None);
             for _ in 0..6 {
                 let Some(body) = g.units.get(&uid) else {
@@ -1907,9 +1907,9 @@ impl AdvancedAi {
         uid: u32,
         home: Pos,
         reach: i32,
-    ) -> (HashSet<Pos>, HashSet<Pos>) {
+    ) -> (FastSet<Pos>, FastSet<Pos>) {
         let explored = &g.players[pid].explored;
-        let goals: HashSet<Pos> = g
+        let goals: FastSet<Pos> = g
             .wdisk(home, reach)
             .into_iter()
             .filter(|pos| {
@@ -1929,7 +1929,7 @@ impl AdvancedAi {
                     .and_then(|city| g.players.get(city.owner))
                     .is_some_and(|owner| owner.id != pid && owner.alive && owner.is_major())
         };
-        let by_a_border: HashSet<Pos> = goals
+        let by_a_border: FastSet<Pos> = goals
             .iter()
             .copied()
             .filter(|pos| {
@@ -2073,7 +2073,7 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            let Some(forecast) = self.assault_forecast(g, pid, cid, force) else {
+            let Some(forecast) = self.assault_capture_curve(g, pid, cid, force) else {
                 continue;
             };
             let city = &g.cities[&cid];
@@ -2370,7 +2370,7 @@ impl AdvancedAi {
         g: &mut Game,
         pid: usize,
         uid: u32,
-        goals: &HashSet<Pos>,
+        goals: &FastSet<Pos>,
         avoid: Option<usize>,
     ) -> bool {
         let ready = g
@@ -2446,7 +2446,7 @@ impl AdvancedAi {
                 .map(|cid| g.cities[&cid].pos)
                 .min_by_key(|pos| (g.wdist(*pos, city), *pos));
             if let Some(home) = home {
-                let goals: HashSet<Pos> = g.wdisk(home, EDGE_RUSH_HOME_TILES).into_iter().collect();
+                let goals: FastSet<Pos> = g.wdisk(home, EDGE_RUSH_HOME_TILES).into_iter().collect();
                 walked = self.edge_rush_march(g, pid, uid, &goals, None);
                 for _ in 0..6 {
                     let Some(body) = g.units.get(&uid) else {
@@ -2488,11 +2488,11 @@ impl AdvancedAi {
     /// or has a road to. Round 4: a free stand two tiles out with no road
     /// to it kept three units from ever standing "on their stand", and one
     /// world named Toronto at turn 11 and never declared.
-    fn edge_stand_goals(g: &Game, pid: usize, uid: u32, city: Pos, close: bool) -> HashSet<Pos> {
+    fn edge_stand_goals(g: &Game, pid: usize, uid: u32, city: Pos, close: bool) -> FastSet<Pos> {
         let Some(here) = g.units.get(&uid).map(|body| body.pos) else {
-            return HashSet::new();
+            return FastSet::default();
         };
-        let stands = |near: i32, far: i32| -> HashSet<Pos> {
+        let stands = |near: i32, far: i32| -> FastSet<Pos> {
             g.wdisk(city, far)
                 .into_iter()
                 .filter(|pos| {
@@ -3049,7 +3049,7 @@ impl AdvancedAi {
             // arrived), before the force is spent on it.
             if rush && g.turn > declared && window.rush_hopeless_turn != Some(g.turn) {
                 window.rush_hopeless_turn = Some(g.turn);
-                if let Some(forecast) = self.assault_forecast(g, pid, target.city, &force) {
+                if let Some(forecast) = self.assault_capture_curve(g, pid, target.city, &force) {
                     let p = forecast.p();
                     // A low reading while most of the force is still on the
                     // march is about the march, not the city.
@@ -3309,7 +3309,7 @@ impl AdvancedAi {
                 .filter(|uid| g.units.get(uid).is_some_and(|body| !g.is_embarked(body)))
                 .min_by_key(|uid| (g.wdist(g.units[uid].pos, held), *uid));
             if let Some(uid) = garrison {
-                let goals: HashSet<Pos> = std::iter::once(held).collect();
+                let goals: FastSet<Pos> = std::iter::once(held).collect();
                 let _ = self.edge_rush_march(g, pid, uid, &goals, None);
                 for _ in 0..6 {
                     let Some(body) = g.units.get(&uid) else {
@@ -3374,7 +3374,7 @@ impl AdvancedAi {
                 }
                 continue;
             }
-            let goals: HashSet<Pos> = g.wdisk(held, EDGE_RUSH_HOME_TILES).into_iter().collect();
+            let goals: FastSet<Pos> = g.wdisk(held, EDGE_RUSH_HOME_TILES).into_iter().collect();
             let _ = self.edge_rush_march(g, pid, uid, &goals, None);
             for _ in 0..6 {
                 let Some(body) = g.units.get(&uid) else {
@@ -3545,7 +3545,7 @@ impl AdvancedAi {
                         }
                         break;
                     }
-                    let beside: HashSet<Pos> = g
+                    let beside: FastSet<Pos> = g
                         .wring(pos, 1)
                         .into_iter()
                         .filter(|tile| {

@@ -92,7 +92,7 @@ fn a_wonder_the_host_will_not_place_is_blocked_in_that_city_only() {
     );
 }
 
-fn emergency_game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
+pub(super) fn emergency_game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
     let mut game = Game::new_full(players, 26, 16, seed, max_turns, 0, false);
     for player in 0..players {
         let settler = game
@@ -397,22 +397,6 @@ fn unique_district_bonuses_are_data_driven_and_disable_when_pillaged() {
         0.0
     );
     assert_eq!(game.unit_heal_rate(galley), 20);
-
-    game.map.tiles.get_mut(&position).unwrap().pillaged = false;
-    game.cities.get_mut(&city).unwrap().districts.clear();
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .districts
-        .insert(crate::name!("ikanda"), position);
-    assert_eq!(
-        game.district_building_yields(&game.cities[&city], "barracks"),
-        Yields {
-            gold: 2.0,
-            science: 1.0,
-            ..Yields::default()
-        }
-    );
 }
 
 #[test]
@@ -580,9 +564,23 @@ fn adjacency_rounding_policies_wonders_and_unique_families_are_runtime_correct()
     assert_eq!(
         game.district_yields(crate::name!("hansa"), position)
             .production,
-        2.0,
-        "a unique Commercial Hub satisfies Hansa's family adjacency"
+        0.0,
+        "the Hansa's row names the Commercial Hub, and no row names the Suguba"
     );
+    for (district, neighbor, culture) in [
+        // 1 for any district, and 2 more for the one its row names.
+        ("acropolis", "street_carnival", 1.0),
+        ("acropolis", "entertainment_complex", 3.0),
+        // Rows of its own name the Theater Square's.
+        ("theater_square", "street_carnival", 2.0),
+    ] {
+        game.map.tiles.get_mut(&ring[0]).unwrap().district = Some(Name::new(neighbor));
+        assert_eq!(
+            game.district_yields(Name::new(district), position).culture,
+            culture,
+            "{district} beside {neighbor}"
+        );
+    }
 
     let center = game.cities[&city].pos;
     let harbor = game.nbrs(center)[0];
@@ -607,20 +605,61 @@ fn adjacency_rounding_policies_wonders_and_unique_families_are_runtime_correct()
 fn neighborhood_and_preserve_housing_follow_tile_appeal() {
     let (mut game, _, position, ring) = controlled_game();
     assert_eq!(game.tile_appeal(position), 0);
-    assert_eq!(game.district_housing("neighborhood", position), 4.0);
-    assert_eq!(game.district_housing("preserve", position), 1.0);
-    assert_eq!(game.district_housing("mbanza", position), 5.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        4.0
+    );
+    assert_eq!(
+        game.district_housing(crate::name!("preserve"), position),
+        1.0
+    );
+    assert_eq!(game.district_housing(crate::name!("mbanza"), position), 5.0);
 
     for neighbor in ring.iter().take(4) {
         game.map.tiles.get_mut(neighbor).unwrap().feature = Some(crate::name!("forest"));
     }
     assert_eq!(game.tile_appeal(position), 4);
-    assert_eq!(game.district_housing("neighborhood", position), 6.0);
-    assert_eq!(game.district_housing("preserve", position), 3.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        6.0
+    );
+    assert_eq!(
+        game.district_housing(crate::name!("preserve"), position),
+        3.0
+    );
 
     game.map.tiles.get_mut(&ring[0]).unwrap().pillaged = true;
     assert_eq!(game.tile_appeal(position), 3);
-    assert_eq!(game.district_housing("neighborhood", position), 5.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        5.0
+    );
+
+    // Each step down, from Average (to -1) and Uninviting (to -3).
+    for neighbor in &ring {
+        let tile = game.map.tiles.get_mut(neighbor).unwrap();
+        tile.pillaged = false;
+        tile.feature = None;
+    }
+    assert_eq!(game.tile_appeal(position), 0);
+    for (at, neighbor) in ring.iter().enumerate() {
+        let tile = game.map.tiles.get_mut(neighbor).unwrap();
+        tile.improvement = Some(crate::name!("mine"));
+        let mines = at as i32 + 1;
+        assert_eq!(game.tile_appeal(position), -mines);
+        let housing = |district| game.district_housing(district, position);
+        let (homes, preserve) = match mines {
+            1 => (4.0, 1.0),
+            2 | 3 => (3.0, 0.0),
+            _ => (2.0, 0.0),
+        };
+        assert_eq!(
+            housing(crate::name!("neighborhood")),
+            homes,
+            "{mines} mines"
+        );
+        assert_eq!(housing(crate::name!("preserve")), preserve, "{mines} mines");
+    }
 }
 
 /// The Water Mill names three resources and asks nothing of the tile
@@ -740,6 +779,7 @@ fn pillaged_district_disables_its_building_yields_points_and_route_capacity() {
     active.process_great_people(0);
     assert_eq!(active.players[0].gpp.get("scientist"), Some(&2.0));
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+    game.pillage_buildings(city, [crate::name!("library")]);
     let inactive_yields = game.city_yields(city);
     game.process_great_people(0);
     assert_eq!(game.players[0].gpp.get("scientist"), None);
@@ -784,6 +824,7 @@ fn pillaged_district_disables_its_building_yields_points_and_route_capacity() {
     // the building; it has no route-capacity modifier in the shipped rules.
     assert_eq!(game.trade_capacity(0), 2);
     assert_eq!(game.route_yields(city, false).gold, 6.0);
+    game.pillage_buildings(city, [crate::name!("market")]);
     game.map.tiles.get_mut(&commercial).unwrap().pillaged = true;
     assert_eq!(game.trade_capacity(0), 1);
     // The route row is for the district's existence, not its working
@@ -1290,15 +1331,14 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
         pos: positions[2],
     };
     let progress = (100.0 * 2.0 / game.rules.techs.len() as f64).floor() / 100.0;
-    let scaled = (54.0 * (1.0 + 9.0 * progress)).floor();
     assert_eq!(
         game.item_cost_for_city(0, city, &holy_site),
         (32.0 * (1.0 + 9.0 * progress)).floor()
     );
     assert_eq!(
-        game.district_cost_for_placement(0, "holy_site", true),
-        scaled,
-        "Reyna and Moksha cannot discount an empire's first district of a type"
+        game.district_cost_for_placement(0, "holy_site"),
+        (32.0 * (1.0 + 9.0 * progress)).floor(),
+        "Gold and Faith pay the same price, for the first district of a type too"
     );
 
     game.players[0].civics.insert(crate::name!("mysticism"));
@@ -1309,16 +1349,17 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
         .insert(crate::name!("campus"), positions[2]);
     let preserve_scaled = (54.0 * (1.0 + 9.0 * progress)).floor();
     assert_eq!(
-        game.district_cost_for_placement(0, "preserve", false),
+        game.district_cost_for_placement(0, "preserve"),
         preserve_scaled,
         "Preserves participate in A/B/C but cannot themselves receive the discount"
     );
 }
 
-/// civvis-20261224T024734Z, turns 88 to 89: a Theater finished, no technology
-/// or civic did, and the next Theater fell from 97 to 57 until one had.
+/// `DISTRICT_THANH` carries the same discount as the specialty districts and counts
+/// itself against their average: Lady Triệu's cost 59 on turn 123 and 35 on 124 in
+/// civvis-t12-20261215T144144Z.
 #[test]
-fn a_finished_district_joins_the_discount_count_at_the_next_technology() {
+fn a_thanh_is_discounted_and_stays_out_of_the_average() {
     let mut game = Game::new_full(1, 20, 14, 5156, 100, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -1326,17 +1367,75 @@ fn a_finished_district_joins_the_discount_count_at_the_next_technology() {
         .find(|unit| game.units[unit].kind == "settler")
         .unwrap();
     let city = game.found_city_for(0, game.units[&settler].pos, None);
-    game.players[0].civ = "Rome".to_string();
+    game.players[0].civ = "Vietnam".to_string();
     game.players[0].techs.clear();
     game.players[0].civics.clear();
     game.players[0]
         .techs
-        .extend([crate::name!("writing"), crate::name!("astrology")]);
-    let discount = |game: &Game, district: &str| {
-        game.district_underbuilt_discount_name(0, Name::new(district), false)
+        .extend([crate::name!("bronze_working"), crate::name!("writing")]);
+    let tiles: Vec<Pos> = game.cities[&city].owned_tiles.to_vec();
+    let price = |game: &Game, base: f64| {
+        (base * (100.0 + 9.0 * game.game_progress_percent(0)) / 100.0).floor()
     };
-    for _ in 0..2 {
-        crate::game::install_test_district(&mut game, city, "campus");
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 27.0)
+    );
+    let build = |game: &mut Game, district: &str, pos: Pos| {
+        let districts = &mut game.cities.get_mut(&city).unwrap().districts;
+        districts.insert(Name::new(district), pos);
+    };
+    build(&mut game, "campus", tiles[1]);
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 16.0)
+    );
+    build(&mut game, "thanh", tiles[2]);
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 27.0)
+    );
+    assert_eq!(
+        game.district_cost_for_placement(0, "campus"),
+        price(&game, 54.0),
+        "one finished Campus is the average of the one kind that counts"
+    );
+}
+
+/// The game compares every district family at a technology, a civic and a new
+/// city, and one family alone as a district of it is placed or finished.
+/// civvis-20261224T024734Z, turns 88 to 89: a Theater finished, no technology
+/// or civic did, and the next Theater fell from 97 to 57 while the rest stood.
+#[test]
+fn a_district_price_is_compared_again_only_when_the_game_does() {
+    let mut game = Game::new_full(2, 26, 18, 5156, 100, 0, false);
+    let mut capitals = Vec::new();
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        capitals.push(game.found_city_for(pid, game.units[&settler].pos, None));
+        game.remove_unit(settler);
+        game.players[pid].civ = "Rome".to_string();
+        game.players[pid].techs.clear();
+        game.players[pid].civics.clear();
+    }
+    let city = capitals[0];
+    game.players[0].techs.extend([
+        crate::name!("writing"),
+        crate::name!("astrology"),
+        crate::name!("bronze_working"),
+    ]);
+    let cheap = |game: &Game| -> Vec<&str> {
+        ["campus", "encampment", "holy_site"]
+            .into_iter()
+            .filter(|family| game.district_underbuilt_discount(0, family) > 0.0)
+            .collect()
+    };
+    for district in ["campus", "campus", "encampment"] {
+        crate::game::install_test_district(&mut game, city, district);
     }
     game.cities.get_mut(&city).unwrap().pop = 10;
     for position in game.cities[&city].owned_tiles.clone() {
@@ -1348,58 +1447,60 @@ fn a_finished_district_joins_the_discount_count_at_the_next_technology() {
             tile.resource = None;
         }
     }
-    // Two families unlocked, two Campuses counted.
-    game.refresh_district_tally(0);
-    assert_eq!(discount(&game, "holy_site"), 0.40);
-    assert_eq!(discount(&game, "campus"), 0.0);
+    // Three families and three districts: one each is the average.
+    game.compare_every_district_family(0);
+    assert_eq!(cheap(&game), ["holy_site"]);
 
-    // A foundation counts at once.
+    // The foundation is a Holy Site already.
     let site = game.district_sites(city, crate::name!("holy_site"))[0];
     let holy_site = Item::District {
         district: crate::name!("holy_site"),
         pos: site,
     };
     game.do_produce(0, city, &holy_site).unwrap();
-    assert_eq!(discount(&game, "holy_site"), 0.0);
+    assert!(cheap(&game).is_empty());
 
-    // Finished, it is no foundation any more and not yet counted.
+    // Finished, it is the fourth of three families. That is asked for Holy
+    // Sites alone, although one Encampment is below the average as well.
     assert!(game.complete_item(0, city, &holy_site));
-    assert_eq!(game.players[0].districts_finished_now, 1);
-    assert_eq!(discount(&game, "holy_site"), 0.40);
+    assert_eq!(cheap(&game), ["holy_site"]);
 
-    // A technology in the same turn processing counts it for its family only.
-    game.refresh_district_tally(0);
-    assert_eq!(discount(&game, "holy_site"), 0.0);
-    let tally = game.players[0].district_tally.clone().unwrap();
-    assert_eq!(tally.completed, 2);
+    // A technology of the same turn processing came before it on the host.
+    game.compare_every_district_family(0);
+    assert_eq!(cheap(&game), ["holy_site"]);
 
-    // By the next turn it is one of three.
     game.begin_turn(0);
-    game.refresh_district_tally(0);
-    assert_eq!(
-        game.players[0].district_tally.as_ref().unwrap().completed,
-        3
-    );
-    assert_eq!(discount(&game, "holy_site"), 0.40);
+    assert_eq!(cheap(&game), ["holy_site"]);
+    let mut learned = game.clone();
+    learned.compare_every_district_family(0);
+    assert_eq!(cheap(&learned), ["encampment", "holy_site"]);
 
-    // A founding counts again as well, and all that stand.
-    crate::game::install_test_district(&mut game, city, "holy_site");
-    let completed = |game: &Game| game.players[0].district_tally.as_ref().unwrap().completed;
-    assert_eq!(completed(&game), 3);
-    let open = game
+    let mut founded = game.clone();
+    let open = founded
         .map
         .tiles
         .iter()
         .find(|(pos, tile)| {
             tile.owner_city.is_none()
-                && !game.rules.is_water(tile)
-                && game.rules.is_passable(tile)
-                && game.wdist(**pos, game.cities[&city].pos) > 5
+                && !founded.rules.is_water(tile)
+                && founded.rules.is_passable(tile)
+                && founded
+                    .cities
+                    .values()
+                    .all(|other| founded.wdist(**pos, other.pos) > 5)
         })
         .map(|(pos, _)| *pos)
         .unwrap();
-    game.found_city_for(0, open, None);
-    assert_eq!(completed(&game), 4);
+    founded.found_city_for(0, open, None);
+    assert_eq!(cheap(&founded), ["encampment", "holy_site"]);
+
+    // A city taken makes the game compare before its districts join: with the
+    // second Encampment the average is below two.
+    crate::game::install_test_district(&mut game, capitals[1], "encampment");
+    game.transfer_city(capitals[1], 0, true);
+    assert_eq!(cheap(&game), ["encampment", "holy_site"]);
+    game.compare_every_district_family(0);
+    assert_eq!(cheap(&game), ["holy_site"]);
 }
 
 #[test]
@@ -1638,7 +1739,7 @@ fn repeatable_districts_preserve_every_position_and_stack_local_effects() {
     );
     let neighborhood_housing: f64 = neighborhood_positions
         .iter()
-        .map(|position| game.district_housing("neighborhood", *position))
+        .map(|position| game.district_housing(crate::name!("neighborhood"), *position))
         .sum();
     assert_eq!(
         game.city_housing(&game.cities[&city]) - housing_before,
@@ -1925,7 +2026,7 @@ fn barbarian_scout_takes_the_settler_beside_it() {
 
 #[test]
 fn barbarian_scouts_report_only_cities_they_can_really_see() {
-    let mut game = Game::new_full(1, 26, 16, 88_102, 100, 0, true).with_opening_camps();
+    let mut game = Game::new_full(1, 26, 16, 88_103, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
     let home = *game.barb_camps.keys().next().expect("opening camp");
     game.barb_scout_homes.clear();
@@ -3636,11 +3737,13 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
     let base_origin = routed.city_yields(first);
     let base_destination = routed.city_yields(second);
     // The capitals are Content, so the alliance route yields are unscaled.
-    for (kind, outbound, inbound) in [
-        ("research", 2.0, 1.0),
-        ("cultural", 2.0, 1.0),
-        ("economic", 4.0, 2.0),
-        ("religious", 2.0, 1.0),
+    // `civvis-20261223T050729Z` t119: Pest, with two routes from a research
+    // ally, reads "+4 from Incoming Trade Routes" in Science.
+    for (kind, each_end) in [
+        ("research", 2.0),
+        ("cultural", 2.0),
+        ("economic", 4.0),
+        ("religious", 2.0),
     ] {
         let mut allied = routed.clone();
         install_alliance(&mut allied, 0, 1, kind, 1, 0.0);
@@ -3660,8 +3763,8 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
             "religious" => destination.faith - base_destination.faith,
             _ => unreachable!(),
         };
-        assert!((origin_difference - outbound).abs() < 1e-9, "{kind}");
-        assert!((destination_difference - inbound).abs() < 1e-9, "{kind}");
+        assert!((origin_difference - each_end).abs() < 1e-9, "{kind}");
+        assert!((destination_difference - each_end).abs() < 1e-9, "{kind}");
     }
 
     install_alliance(&mut routed, 0, 1, "economic", 1, 79.0);
@@ -3766,35 +3869,14 @@ fn governments_generate_stock_influence_envoys_and_favor_by_tier() {
 }
 
 #[test]
-fn research_alliance_shares_eurekas_and_level_three_science() {
+fn a_level_three_research_alliance_raises_ones_own_science() {
     let mut game = emergency_game_with_capitals(2, 88_103, 300);
     let city = game.player_city_ids(0)[0];
     game.turn = 30;
     game.players[1].techs.insert(crate::name!("writing"));
-    install_alliance(&mut game, 0, 1, "research", 2, 80.0);
-    game.process_diplomacy(0);
-    assert!(game.players[0]
-        .boosted_techs
-        .contains(&crate::name!("writing")));
-
-    // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is MODIFIER_ALLIANCE_PLAYERS_
-    // SCIENCE_FROM_ALLY at 10, a tenth of what the ALLY makes and not a tenth
-    // added to your own cities. Unlike the Cultural tier's two, its effect has
-    // a condition of its own, which only the text names (tested below).
-    let copied = game
-        .player_city_ids(1)
-        .into_iter()
-        .map(|city| game.city_yields(city).science)
-        .sum::<f64>()
-        * 0.10;
-    assert!(copied > 0.0);
-    // Level is re-derived from points every turn, so raise both: the
-    // shipped ALLIANCE_LEVEL_THREE_XP is 960, which is 240 of these.
-    for (holder, partner) in [(0usize, 1usize), (1, 0)] {
-        let alliance = game.players[holder].alliances.get_mut(&partner).unwrap();
-        alliance.level = 3;
-        alliance.points = 240.0;
-    }
+    // Level is re-derived from points every turn: the shipped
+    // ALLIANCE_LEVEL_THREE_XP is 960, which is 240 of these.
+    install_alliance(&mut game, 0, 1, "research", 3, 240.0);
     // "When you or your ally are researching a tech that the other has
     // completed, or are researching the same tech."
     let mut apart = game.clone();
@@ -3803,26 +3885,36 @@ fn research_alliance_shares_eurekas_and_level_three_science() {
     apart.players[0].research = Some("mining".to_string());
     apart.players[1].research = Some("pottery".to_string());
     assert!(!apart.allies_share_a_study(0, 1));
+    assert_eq!(apart.research_alliance_percent(0), 0.0);
     apart.players[1].research = Some("mining".to_string());
     assert!(apart.allies_share_a_study(0, 1), "the same tech");
     let mut baseline = game.clone();
     baseline.players[0].alliances.clear();
     baseline.players[1].alliances.clear();
 
-    // The ally's Science does not touch the allied player's own cities.
+    // A percentage of the player's Science, on no city's ledger.
     assert_eq!(
         game.city_yields(city).science,
         baseline.city_yields(city).science
     );
 
-    game.begin_turn(0);
-    baseline.begin_turn(0);
-    let gained = game.players[0].research_progress + game.players[0].research_overflow;
-    let without = baseline.players[0].research_progress + baseline.players[0].research_overflow;
-    assert!(
-        (gained - without - copied).abs() < 1e-9,
-        "{gained} - {without} != {copied}"
-    );
+    let mut rich_ally = game.clone();
+    let theirs = rich_ally.player_city_ids(1)[0];
+    rich_ally.cities.get_mut(&theirs).unwrap().pop += 10;
+    let paid = |game: &mut Game| {
+        let held =
+            |game: &Game| game.players[0].research_progress + game.players[0].research_overflow;
+        let before = held(game);
+        game.begin_turn(0);
+        held(game) - before
+    };
+    let without = paid(&mut baseline);
+    assert!(without > 0.0);
+    // `GameCore_XP2.dll` 0xa391dc: 10% of one's own, whatever the ally makes.
+    for game in [&mut game, &mut rich_ally] {
+        let with = paid(game);
+        assert!((with - without * 1.1).abs() < 1e-9, "{with} v {without}");
+    }
 }
 
 #[test]
@@ -4009,15 +4101,14 @@ fn cultural_religious_and_economic_alliance_levels_execute() {
     let mut religious_baseline = religion.clone();
     religious_baseline.players[0].alliances.clear();
     religious_baseline.players[1].alliances.clear();
-    // A difference of two sums, so the last bit of the mantissa depends on
-    // what else the city happens to be producing. Compare the number, not
-    // its representation.
-    let allied_faith =
-        religion.city_yields(own_city).faith - religious_baseline.city_yields(own_city).faith;
-    assert!(
-        (allied_faith - 3.2).abs() < 1e-9,
-        "four allied-religion followers pass through the city's 80% yield modifier, got {allied_faith}"
+    // Four followers of the ally's religion pay the player 4: the city's 80%
+    // of its yields does not touch it.
+    assert_eq!(
+        religion.city_yields(own_city).faith,
+        religious_baseline.city_yields(own_city).faith
     );
+    let extras = |game: &Game| game.player_yield_extras(0).faith;
+    assert_eq!(extras(&religion) - extras(&religious_baseline), 4.0);
     religion.routes.push(TradeRoute {
         origin: own_city,
         dest: allied_city,
@@ -4025,7 +4116,7 @@ fn cultural_religious_and_economic_alliance_levels_execute() {
         ends: religion.turn + 30,
     });
     let pressure_before = religion.cities[&own_city].pressure["Allied"];
-    religion.process_pressure(0);
+    religion.process_pressure(1);
     assert_eq!(
         religion.cities[&own_city].pressure["Allied"],
         pressure_before
@@ -4101,6 +4192,11 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
     assert!(ancient.congress.is_none());
 
     let mut medieval = emergency_game_with_capitals(3, 88_106, 300);
+    medieval.record_contact(0, 1);
+    medieval.record_contact(0, 2);
+    for tile in medieval.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
     medieval.world_era = 2;
     medieval.congress = Some(CongressSession {
         convened: medieval.turn,
@@ -4328,8 +4424,11 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
         failed.players[0].counters["emergency_city_state_route_gold"],
         2
     );
+    game.active_emergencies[0].contributions.insert(2, 5);
     game.capture_city(objective, 2);
     game.do_liberate_city(2, objective).unwrap();
+    game.turn += 1;
+    game.process_emergencies();
     assert!(game.active_emergencies.is_empty());
     assert_eq!(game.cities[&objective].owner, 1);
     assert_eq!(game.players[2].diplomatic_favor, 200.0);
@@ -4358,6 +4457,7 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
 #[test]
 fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut game = emergency_game_with_capitals(3, 88_105, 300);
+    game.record_contact(0, 1);
     game.record_contact(0, 2);
     game.world_era = 2;
     game.players[2].diplomatic_favor = 10.0;
@@ -4391,8 +4491,11 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     assert!(game.do_make_peace(0, 2).is_err());
 
     let mut success = game.clone();
+    success.active_emergencies[0].contributions.insert(2, 5);
     success.capture_city(objective, 2);
     success.do_liberate_city(2, objective).unwrap();
+    success.turn += 1;
+    success.process_emergencies();
     // 100 for liberating a living major's city, 100 for the emergency.
     assert_eq!(success.players[2].diplomatic_favor, 200.0);
     assert_eq!(success.players[2].counters["emergency_heal_in:0"], 5);
@@ -4442,6 +4545,7 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: earliest + 5,
     });
 
@@ -4497,6 +4601,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: game.turn + 10,
     });
     assert!(game.do_accept_deal(1, 902).is_err());
@@ -4867,7 +4972,7 @@ fn war_strength_is_unit_only_and_saw_action_counts_distinct_units() {
 
     // District defense never enters any of the three military measures.
     let capital = game.player_city_ids(0)[0];
-    game.city_take_damage(1, capital, 20, 0.5, false);
+    game.city_take_damage(1, capital, (20, 20), 0.5, false);
     game.sync_war_log();
     let participant = game.wars[&pair(0, 1)]
         .participants

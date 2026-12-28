@@ -90,7 +90,7 @@ fn cyrus_is_faster_for_ten_turns_after_a_surprise_war() {
 }
 
 #[test]
-fn a_surprise_war_of_cyrus_counts_as_a_formal_war() {
+fn declaring_a_surprise_war_costs_cyrus_a_formal_wars_grievances() {
     let charged = |leader: Option<&str>, casus_belli: &str| {
         let (mut g, ids) = board("Persia", leader);
         // Not his enemy's last city, which has a price of its own.
@@ -99,14 +99,16 @@ fn a_surprise_war_of_cyrus_counts_as_a_formal_war() {
         let declared = g.players[1].grievances[&0];
         g.capture_city(ids[1], 0);
         g.do_keep_city(0, ids[1]).unwrap();
-        (declared, g.cities[&ids[1]].occupation_grievance.unwrap())
+        (declared, g.cities[&ids[1]].occupation_charges[&1])
     };
     let nader = Some("LEADER_NADER_SHAH");
     let formal = charged(None, "formal_war");
     assert_eq!(formal.0, 100.0);
     assert!(formal.1 > 0.0);
-    assert_eq!(charged(None, "surprise_war"), formal);
-    assert_eq!(charged(Some("LEADER_CYRUS"), "surprise_war"), formal);
+    // The cap is on the declaration alone. His cities cost a Surprise War's price.
+    let surprise = (formal.0, 1.5 * formal.1);
+    assert_eq!(charged(None, "surprise_war"), surprise);
+    assert_eq!(charged(Some("LEADER_CYRUS"), "surprise_war"), surprise);
     assert_eq!(
         charged(nader, "surprise_war"),
         (1.5 * formal.0, 1.5 * formal.1)
@@ -120,6 +122,18 @@ fn a_surprise_war_of_cyrus_counts_as_a_formal_war() {
     let (mut g, _) = board("Persia", None);
     war(&mut g, 1, 0, "surprise_war");
     assert_eq!(g.players[0].grievances[&1], 150.0);
+}
+
+/// Two of the attacker's cities, and any city of the other's within ten tiles of each.
+#[test]
+fn a_war_of_expansion_counts_the_attackers_cities_alone() {
+    let (mut g, _) = board("India", None);
+    let open = |g: &Game| [(0, 1), (1, 0)].map(|(a, b)| g.territorial_war_available(a, b));
+    assert_eq!(open(&g), [false, false]);
+    g.place_city(0, (10, 17), None);
+    assert_eq!(open(&g), [true, false]);
+    g.place_city(1, (16, 17), None);
+    assert_eq!(open(&g), [true, true]);
 }
 
 #[test]

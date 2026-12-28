@@ -57,7 +57,7 @@
 //! balance of live trades, plus an Amani's share. So a Wine that arrived in
 //! a deal, or from a city-state, counts as held and the tile drops back to
 //! +14 — and an owned but UNIMPROVED tile does not count, which is the whole
-//! premise (`connected_resource_census` requires
+//! premise (`connected_resources` requires
 //! `Game::tile_connects_resource`).
 //!
 //! **Cost.** The Amenity deficit walks every city and reads

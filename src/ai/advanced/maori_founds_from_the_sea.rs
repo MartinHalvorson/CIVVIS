@@ -106,9 +106,13 @@
 //!    turns back within [`VOYAGE_POLAR_ROWS`] of a polar edge. The line is
 //!    kept until the seat holds a city.
 //!
-//! A globe, where the plane does not hold, plays version one's goal. A
-//! Settler on land, a seat with a city and every board with the gene off are
-//! untouched. Grep the journal for `founding-voyage-3:`.
+//! **A simulated game or a named Workshop rival opening at sea** plays version three
+//! whatever the genes say: nothing else in the controller looks for land there.
+//! Ashore, it founds by the rules of `capital-founds-before-it-flees`.
+//!
+//! A globe, where the plane does not hold, plays version one's goal. The
+//! voyage requires an embarked Settler and a seat without a city. Grep
+//! the journal for `founding-voyage-3:`.
 
 use super::*;
 
@@ -140,7 +144,9 @@ pub(super) const VOYAGE_ESCORT_REACH: i32 = 2;
 impl AdvancedAi {
     /// See the module. Returns whether the Settler moved.
     pub(super) fn founding_voyage_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        if !(self.founding_voyage_2 || self.founding_voyage_3) {
+        let holds_a_heading =
+            self.founding_voyage_3 || (!self.founding_voyage_2 && self.opened_at_sea(g, pid));
+        if !(self.founding_voyage_2 || holds_a_heading) {
             return false;
         }
         if !g.player_city_ids(pid).is_empty() {
@@ -151,19 +157,31 @@ impl AdvancedAi {
         let from = g.units.get(&uid).map(|unit| unit.pos);
         // `founding-voyage-3` chooses its own goal; a globe, where its plane
         // does not hold, plays version one's.
-        let sailed = if self.founding_voyage_3 {
+        let sailed = if holds_a_heading {
             self.voyage_3_step(g, pid, uid)
                 .unwrap_or_else(|| self.voyage_step(g, pid, uid))
         } else {
             self.voyage_step(g, pid, uid)
         };
         // `founding-voyage-2` (and three): the escort sails after the Settler.
-        if sailed && (self.founding_voyage_2 || self.founding_voyage_3) {
+        if sailed {
             if let Some(from) = from {
                 self.voyage_escort_follows(g, pid, uid, from);
             }
         }
         sailed
+    }
+
+    /// The Workshop plays the named roster on an observed board. Kupe needs
+    /// the roster's implicit voyage there too. Leave ordinary live experiments
+    /// under their explicit treatment controls, including a withheld voyage.
+    pub fn use_workshop_sea_opening(&mut self) {
+        self.workshop_sea_opening = true;
+    }
+
+    pub(super) fn opened_at_sea(&self, g: &Game, pid: usize) -> bool {
+        (g.host_observed.is_empty() || self.workshop_sea_opening)
+            && crate::mapgen::starts_at_sea(&g.rules, &g.players[pid].civ)
     }
 
     /// Version one's step: see the module.
@@ -197,7 +215,7 @@ impl AdvancedAi {
         let Some(goal) = edge else {
             return false;
         };
-        let goals: HashSet<Pos> = [goal].into_iter().collect();
+        let goals: FastSet<Pos> = [goal].into_iter().collect();
         let Some(next) = g
             .route_step_to_any(uid, &goals)
             .filter(|next| g.can_move(uid, *next))
@@ -231,7 +249,7 @@ impl AdvancedAi {
                 .any(|next| g.map.get(*next).is_none_or(|tile| g.rules.is_unknown(tile)))
         };
         // 1. Land: any known plot the Settler could stand on, however far.
-        let land: HashSet<Pos> = g
+        let land: FastSet<Pos> = g
             .map
             .tiles
             .iter()
@@ -281,7 +299,7 @@ impl AdvancedAi {
             })
             .min_by_key(|pos| (g.wdist(*pos, current), *pos));
         if let Some(goal) = coast {
-            let goals: HashSet<Pos> = [goal].into_iter().collect();
+            let goals: FastSet<Pos> = [goal].into_iter().collect();
             if let Some(next) = g
                 .route_step_to_any(uid, &goals)
                 .filter(|next| g.can_move(uid, *next))
@@ -374,7 +392,7 @@ impl AdvancedAi {
                 ahead(g, turned).map(|goal| (choice + 1, turned, goal))
             })?
         };
-        let goals: HashSet<Pos> = [goal].into_iter().collect();
+        let goals: FastSet<Pos> = [goal].into_iter().collect();
         let next = g
             .route_step_to_any(uid, &goals)
             .filter(|next| g.can_move(uid, *next))?;
@@ -558,7 +576,7 @@ impl AdvancedAi {
         let Some(to) = g.units.get(&settler).map(|unit| unit.pos) else {
             return;
         };
-        let goals: HashSet<Pos> = [to].into_iter().collect();
+        let goals: FastSet<Pos> = [to].into_iter().collect();
         let mut stepped = 0;
         while let Some(unit) = g.units.get(&escort) {
             if unit.pos == to || unit.moves_left <= 0.0 || stepped >= 8 {

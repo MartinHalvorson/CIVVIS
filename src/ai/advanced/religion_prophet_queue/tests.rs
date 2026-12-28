@@ -148,3 +148,22 @@ fn a_founded_or_closed_race_and_other_targets_keep_their_queues() {
         assert!(board.cities[&home].queue.is_empty());
     }
 }
+
+#[test]
+fn arabia_skips_the_prophet_prayers_race() {
+    let (mut g, home) = opening();
+    g.players[0].civ = "Arabia".into();
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    let ai = treatment();
+    let mut plan = ai.assess(&g, 0);
+    plan.threatened_city = None;
+    ai.claim_religion_prophet_queue(&mut g, 0, &plan);
+    assert!(
+        g.cities[&home].queue.is_empty(),
+        "Arabia gets the final Great Prophet automatically and must not lock its capital into Holy Site Prayers"
+    );
+}

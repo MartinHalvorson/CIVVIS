@@ -234,12 +234,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        match self.active_victory_target(g) {
-            None | Some(VictoryTarget::Diplomacy) => true,
-            Some(VictoryTarget::Culture) => self.culture_seat_allies,
-            Some(VictoryTarget::Science) => self.science_seat_allies,
-            Some(_) => false,
-        }
+        self.lane_alliances_cross(g)
     }
 
     /// The living majors at war with `pid`.
@@ -367,6 +362,7 @@ impl AdvancedAi {
                 || self.domination_counter_target(g, pid, id)
                 || self.domination_capital_prey(g, pid, id)
                 || self.nearest_finish_culture_clock(g, id).is_some()
+                || self.culture_leader_bars_pact(g, pid, id)
                 || self.science_denial_refuses_alliance(&science_threats, id)
                 || self.culture_seat_ally_barred(g, pid, id)
                 || self.alliance_refusal_barred(g, pid, id)

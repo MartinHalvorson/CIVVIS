@@ -25,10 +25,10 @@ class CapitalPrivacyTest(unittest.TestCase):
         click.assert_not_called()
 
 
-class DominationCapitalExchangeWiringTest(unittest.TestCase):
-    """The first-meet capital exchange was once gated on the Domination lane the
-    run bakes into the AutoClose script. Every lane takes it now, so the lane
-    is still baked (the agent reads it) but AutoClose no longer asks for it;
+class FirstMeetingWiringTest(unittest.TestCase):
+    """A first meeting is answered the same way on every lane, and no answer
+    tells the rival where we live. The lane is still baked into the AutoClose
+    script (the agent reads it), but AutoClose does not ask for it;
     first_meet_privacy_test.lua drives the Lua side."""
 
     @staticmethod
@@ -55,9 +55,10 @@ class DominationCapitalExchangeWiringTest(unittest.TestCase):
         prelude, _, body = script.partition("}\n\n")
         self.assertIn('VictoryLane = "domination"', prelude)
         self.assertIn("local cfg = CivvisControlConfig or {};", body)
-        # The exchange is answered by its shipped label on every lane.
         self.assertNotIn("cfg.VictoryLane", body)
-        self.assertIn('selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO"', body)
+        self.assertIn('selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT"', body)
+        for ours in ("FIRST_MEET_EXCHANGE_INFO", "FIRST_MEET_NEAR_INITIATOR_POSITIVE"):
+            self.assertNotIn(f'"LOC_DIPLO_CHOICE_{ours}"', body)
 
     def test_no_decider_bakes_no_lane(self):
         config = self._config(civvis_victory="domination")
@@ -79,7 +80,7 @@ class CongressRacerWiringTest(unittest.TestCase):
     `LaneCongressRacer`, read by `CivvisCongressRacer`;
     congress_join_vote_test.lua drives the Lua side."""
 
-    _config = staticmethod(DominationCapitalExchangeWiringTest._config)
+    _config = staticmethod(FirstMeetingWiringTest._config)
 
     def test_the_tag_sets_the_flag_only_when_civvis_decides(self):
         tag = "culture-and-religion-race-the-congress"
@@ -89,6 +90,43 @@ class CongressRacerWiringTest(unittest.TestCase):
         self.assertFalse(self._config(civvis_decides=True, civvis_victory="culture",
                                       civvis_with=[])["LaneCongressRacer"])
         self.assertFalse(self._config(civvis_victory="culture", civvis_with=[tag])["LaneCongressRacer"])
+
+    def test_a_domination_or_own_choice_seat_has_a_tag_of_its_own(self):
+        tag = "domination-and-adaptive-race-the-congress"
+        for lane in ("domination", "civvis"):
+            on = self._config(civvis_decides=True, civvis_victory=lane, civvis_with=[tag])
+            self.assertEqual((on["VictoryLane"], on["OtherCongressRacer"]), (lane, True))
+            self.assertFalse(on["LaneCongressRacer"] or on["ScienceCongressRacer"])
+            self.assertFalse(self._config(civvis_decides=True, civvis_victory=lane,
+                                          civvis_with=[])["OtherCongressRacer"])
+        self.assertIn(tag, civ6_play.MOD_KEY_GENES)
+
+    def test_a_racer_that_spends_its_idle_favor_has_a_flag_on_every_lane(self):
+        tag = "racer-spends-its-idle-favor"
+        for lane in ("science", "culture", "religious", "domination", "diplomatic", "civvis"):
+            self.assertTrue(self._config(civvis_decides=True, civvis_victory=lane,
+                                         civvis_with=[tag])["RacerSpendsIdleFavor"])
+            self.assertFalse(self._config(civvis_decides=True, civvis_victory=lane,
+                                          civvis_with=[])["RacerSpendsIdleFavor"])
+        self.assertIn(tag, civ6_play.MOD_KEY_GENES)
+
+    def test_a_racer_that_wastes_no_late_ballot_has_a_flag_on_every_lane(self):
+        tag = "racer-wastes-no-late-ballot"
+        for lane in ("science", "culture", "religious", "domination", "diplomatic", "civvis"):
+            self.assertTrue(self._config(civvis_decides=True, civvis_victory=lane,
+                                         civvis_with=[tag])["RacerWastesNoBallot"])
+            self.assertFalse(self._config(civvis_decides=True, civvis_victory=lane,
+                                          civvis_with=[])["RacerWastesNoBallot"])
+        self.assertIn(tag, civ6_play.MOD_KEY_GENES)
+
+    def test_a_racer_that_names_the_likely_winner_has_a_flag_on_every_lane(self):
+        tag = "racer-names-the-likely-winner"
+        for lane in ("science", "culture", "religious", "domination", "diplomatic", "civvis"):
+            self.assertTrue(self._config(civvis_decides=True, civvis_victory=lane,
+                                         civvis_with=[tag])["RacerNamesLikelyWinner"])
+            self.assertFalse(self._config(civvis_decides=True, civvis_victory=lane,
+                                          civvis_with=[])["RacerNamesLikelyWinner"])
+        self.assertIn(tag, civ6_play.MOD_KEY_GENES)
 
     def test_a_tag_the_deployment_genome_ships_sets_the_flag_too(self):
         tag = "culture-and-religion-race-the-congress"

@@ -34,6 +34,18 @@ fn board() -> (Game, u32, u32) {
     (g, home, target)
 }
 
+/// The base game has no Loyalty, so no conquest is lost again to a neighbour.
+#[test]
+fn without_loyalty_no_captured_city_is_doomed() {
+    let (mut g, _, target) = board();
+    g.edit_rules().parameters.loyalty = false;
+    for captured in [false, true] {
+        let delta = AdvancedAi::population_loyalty_delta_with_capture(&g, 0, target, captured);
+        assert_eq!(delta, 0.0);
+    }
+    assert_eq!(g.city_loyalty_per_turn(&g.cities[&target]), 0.0);
+}
+
 /// Exercise the actual capture/keep path, so a mirrored AI predicate cannot
 /// claim a win merely because its own assertions agree with one another.
 fn take(mut g: Game, target: u32) -> Game {
@@ -233,6 +245,28 @@ fn an_unfounded_living_major_is_still_a_remaining_domination_opponent() {
     assert!(AdvancedAi::should_defer_city_capture(&g, 0, target));
     g.players[2].alive = false;
     assert!(AdvancedAi::capture_completes_domination(&g, 0, target));
+}
+
+#[test]
+fn a_team_cannot_assume_an_unseen_opponent_already_lost_its_capital() {
+    let (mut g, _, target) = board();
+    g.players[0].team = Some(1);
+    g.players[1].team = Some(2);
+    g.players[2].team = Some(2);
+    let third = g.city_at(at(4, 18)).unwrap();
+    g.cities.get_mut(&third).unwrap().owner = 2;
+    g.spawn_test_unit("knight", 0, at(23, 8));
+    // See the nearby population pressure as well as the target itself.
+    g.spawn_test_unit("scout", 0, at(27, 8));
+    g.players[0].explored.clear();
+    g.players[0].remembered_cities.clear();
+    let mut view = g.player_decision_view(0);
+    assert!(view.cities.contains_key(&target));
+    assert!(!view.cities.contains_key(&third));
+    assert!(!AdvancedAi::capture_completes_domination(&view, 0, target));
+    assert!(AdvancedAi::should_defer_city_capture(&view, 0, target));
+    view.players[2].alive = false;
+    assert!(AdvancedAi::capture_completes_domination(&view, 0, target));
 }
 
 #[test]

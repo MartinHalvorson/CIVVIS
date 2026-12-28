@@ -47,6 +47,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::game::{Action, Game};
+use crate::sphere::trig;
 use serde::{Deserialize, Serialize};
 
 use super::{keyed_roll, reach, NEAR_CITY_TILES};
@@ -130,14 +131,14 @@ fn standing(g: &Game, chair: usize, seat: usize) -> Option<Mood> {
 /// A standard normal draw keyed like the war roll (Box-Muller).
 fn normal(seed: u64, chair: usize, seat: usize, knot: u32) -> f64 {
     let draw = |at: u32| keyed_roll(seed, at, chair, seat, OPINION_SALT);
-    let radius = (-2.0 * (1.0 - draw(2 * knot)).ln()).sqrt();
-    radius * (std::f64::consts::TAU * draw(2 * knot + 1)).cos()
+    let radius = (-2.0 * crate::math::ln(1.0 - draw(2 * knot))).sqrt();
+    radius * trig::cos(std::f64::consts::TAU * draw(2 * knot + 1))
 }
 
 /// A walk from `from` to `to` over `share` in `[0, 1]` that keeps unit variance.
 fn blend(from: f64, to: f64, share: f64) -> f64 {
     let angle = share.clamp(0.0, 1.0) * std::f64::consts::FRAC_PI_2;
-    from * angle.cos() + to * angle.sin()
+    from * trig::cos(angle) + to * trig::sin(angle)
 }
 
 /// The live opinion on the contact turn, our gestures left out (227 contacts):
@@ -331,8 +332,8 @@ pub fn turn_chance(g: &Game, chair: usize, seat: usize, mood: Mood, pct: u32) ->
     if g.turn > 100 {
         logit -= 0.24;
     }
-    logit += (f64::from(pct) / 100.0).ln();
-    Some(1.0 / (1.0 + (-logit).exp()))
+    logit += crate::math::ln(f64::from(pct) / 100.0);
+    Some(1.0 / (1.0 + crate::math::exp(-logit)))
 }
 
 /// One chair's relationships with the measured seats.
@@ -890,7 +891,7 @@ mod tests {
         assert_eq!(joins(Mood::DeclaredFriend), 0.0);
         let odds = |p: Option<f64>| p.map(|p| p / (1.0 - p)).expect("a chance");
         let ratio = odds(chance(Mood::Denounced)) / odds(chance(Mood::Unfriendly));
-        assert!((ratio - 0.77_f64.exp()).abs() < 1e-9, "{ratio}");
+        assert!((ratio - crate::math::exp(0.77)).abs() < 1e-9, "{ratio}");
     }
 
     #[test]

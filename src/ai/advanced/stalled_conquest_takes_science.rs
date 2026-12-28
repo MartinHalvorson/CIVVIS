@@ -40,6 +40,9 @@
 //! at turn 75, and Culture did worse than that (16 of 216 against 25 of 209 in
 //! the same games). `docs/VICTORY_GENES.md`, section 12, has the other tables.
 //!
+//! **With three to six players it goes to Diplomacy** where every victory is
+//! open ([`AdvancedAi::a_race_given_up_goes_to_diplomacy`], 2026-12-27).
+//!
 //! **A duel is left from turn 75 too**, where a better race than Science is open
 //! ([`AdvancedAi::stalled_duel_lane`]).
 //! In teams and on a live board nothing changes, nor for a bench seat told to
@@ -73,18 +76,50 @@ pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
 /// under way is left.
 const IDLE_CONQUEST_PERCENT: u32 = 30;
 
+/// How many rivals a seat may have for a race given up to go to Diplomacy. A
+/// duel has a rule of its own, and larger tables were not measured.
+const CONGRESS_RIVALS: std::ops::RangeInclusive<usize> = 2..=5;
+
 impl AdvancedAi {
-    /// Whether this seat keeps the live game's hand-over: turn 119 and Science.
-    /// A live board does, and so does a bench seat told to play as one
+    /// Whether this seat plays by the rules of a live Civilization VI seat. A
+    /// live board does, and so does a bench seat told to play as one
     /// (`gene_screen --assigned-lanes-stay`).
-    pub(super) fn conquest_keeps_the_live_clock(&self, g: &Game, pid: usize) -> bool {
+    pub(super) fn plays_as_a_live_seat(&self, g: &Game, pid: usize) -> bool {
         self.keeps_its_assignment || super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether this seat keeps the live game's hand-over: turn 119 and Science.
+    pub(super) fn conquest_keeps_the_live_clock(&self, g: &Game, pid: usize) -> bool {
+        self.plays_as_a_live_seat(g, pid)
     }
 
     /// A free-for-all against two rivals or more, off a live Civilization VI
     /// board: the tables a conquest is left early at.
     fn conquest_among_several(&self, g: &Game, pid: usize) -> bool {
         Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && !self.conquest_keeps_the_live_clock(g, pid)
+    }
+
+    /// Whether a race given up among [`CONGRESS_RIVALS`] goes to Diplomacy: on
+    /// level terms with every victory open, off a live board. The World Congress
+    /// is won first there since its leader outbids (#10525).
+    ///
+    /// With three players, on the same 300 maps at Prince, a Domination seat won
+    /// 121 this way and 73 by Culture. In 1,000 games each with half of the
+    /// Domination and Science seats going this way, those won 292 of 1,135 with
+    /// six players against 154 of 1,138, and 231 of 751 with four against 171 of
+    /// 759. Five were not played apart. It pays by how many others are on
+    /// Diplomacy: with six players 50% against 13% where none is, 25% against 10%
+    /// beside one, and nothing beside two or more. No seat can count them in time:
+    /// with three players at turn 75, 28% of the rivals on Diplomacy show more
+    /// Diplomatic points, and 7% of the others.
+    pub(super) fn a_race_given_up_goes_to_diplomacy(&self, g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.diplomatic
+            && rules.religious
+            && Self::on_level_terms(g)
+            && Self::rivals_without_teams(g, pid)
+                .is_some_and(|rivals| CONGRESS_RIVALS.contains(&rivals))
             && !self.conquest_keeps_the_live_clock(g, pid)
     }
 
@@ -147,11 +182,15 @@ impl AdvancedAi {
     }
 
     /// The lane a stalled conquest takes: a duel's own
-    /// ([`Self::stalled_duel_lane`]), Culture where that wins most
+    /// ([`Self::stalled_duel_lane`]), Diplomacy with three to six players
+    /// ([`Self::a_race_given_up_goes_to_diplomacy`]), Culture where that wins most
     /// ([`Self::stalled_conquest_plays_culture`]), then Science, then Culture.
     fn stalled_conquest_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if let Some(lane) = self.stalled_duel_lane(g, pid) {
             return Some(lane);
+        }
+        if self.a_race_given_up_goes_to_diplomacy(g, pid) {
+            return Some(VictoryTarget::Diplomacy);
         }
         if self.stalled_conquest_plays_culture(g, pid) {
             return Some(VictoryTarget::Culture);
@@ -202,7 +241,7 @@ impl AdvancedAi {
     /// `phase_specialization_active` opens for a Domination seat).
     fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
         let base = g.standard_duration(STALLED_CONQUEST_STANDARD);
-        if !self.victory_planning || g.max_turns == 0 {
+        if !self.plays_planning_rules() || g.max_turns == 0 {
             return base;
         }
         let clock = g.max_turns.min(g.game_speed.turn_limit());

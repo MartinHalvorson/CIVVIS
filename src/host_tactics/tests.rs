@@ -337,6 +337,34 @@ fn a_chair_at_rhais_rates_starts_an_assault_rarely_and_goes_on() {
 }
 
 #[test]
+fn a_chair_at_rhais_rates_has_its_ships_governed_and_the_firaxis_ai_does_not() {
+    let mut g = field();
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    let ship = g.spawn_unit("galley", 1, at(10, 6));
+    let governed = |rates: HostRates| {
+        let mut world = g.clone();
+        let host = HostTactics {
+            seed: 7,
+            victims: vec![0],
+            gate: true,
+            rates,
+        };
+        let mut counts = GateCounts::default();
+        let mut share = ReachShare::default();
+        govern(&mut world, 1, &host, &mut counts, &mut share);
+        let held = world
+            .host_gate
+            .as_deref()
+            .and_then(|gate| gate.as_any().downcast_ref::<Gate>())
+            .is_some_and(|gate| gate.hold.contains(&ship));
+        (counts.units, held)
+    };
+    assert_eq!(governed(RHAI_RATES), (1, true));
+    assert_eq!(governed(FIRAXIS_RATES), (0, false));
+}
+
+#[test]
 fn four_units_beside_a_city_of_ours_strike_it_together() {
     let mut g = field();
     let city = at(9, 6);

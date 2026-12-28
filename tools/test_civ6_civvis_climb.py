@@ -968,6 +968,27 @@ class SavedGameDiagnostics(_Harness, unittest.TestCase):
         self.assertEqual(len(paths), 1)
         return json.loads(paths[0].read_text())
 
+    def test_diagnostic_uses_only_the_explicit_bonus_level(self):
+        for level in (None, "0", "1", "4", "6", "match"):
+            flags = [] if level is None else ["--cheat-level", level]
+            with self.subTest(level=level), mock.patch.object(climb, "read_policy_value", return_value="5") as policy:
+                args = climb.build_parser().parse_args(["--attempts", "1", *self.words, *flags])
+                climb.settle_policy(args)
+                policy.assert_not_called()
+                command = climb.play_command(args, "saved", Path("orders.sqlite"), self.orders_bin,
+                                             load_save=self.input)
+                self.assertEqual([command[i + 1] for i, word in enumerate(command) if word == "--cheat-level"],
+                                 [] if level is None else [level])
+
+    def test_fresh_game_reads_the_bonus_policy_once_for_its_continuations(self):
+        args = climb.build_parser().parse_args([])
+        with mock.patch.object(climb, "read_policy_value", return_value="5") as policy:
+            climb.settle_policy(args)
+            for save in (None, self.input):
+                command = climb.play_command(args, "game", Path("orders.sqlite"), self.orders_bin, load_save=save)
+                self.assertEqual(command[command.index("--cheat-level") + 1], "5")
+            policy.assert_called_once_with(climb.ai_bonuses.POLICY_KEY)
+
     def test_initial_launch_uses_archived_bytes_and_is_not_a_fresh_sample(self):
         spawned = []
         test = self
@@ -997,7 +1018,7 @@ class SavedGameDiagnostics(_Harness, unittest.TestCase):
         self.assertEqual(len(spawned), 1)
         self.assertEqual(self.result()["diagnostic"]["label"], "Congress denial replay")
 
-    def test_recovery_inherits_the_label_before_its_player_starts(self):
+    def test_recovery_inherits_the_label_and_explicit_level_before_its_player_starts(self):
         selected = Path(self.tmp.name) / "AutoSave_0207.Civ6Save"
         selected.write_bytes(b"recovery input")
         markers = []
@@ -1006,6 +1027,7 @@ class SavedGameDiagnostics(_Harness, unittest.TestCase):
         class Recording(FakeProc):
             def __init__(self, argv, *args, **kwargs):
                 tag = argv[argv.index("--tag") + 1]
+                test.assertEqual(argv[argv.index("--cheat-level") + 1], "4")
                 markers.append(json.loads((test.runs / tag / "native-diagnostic.json").read_text()))
                 super().__init__(argv, *args, **kwargs)
 
@@ -1013,7 +1035,7 @@ class SavedGameDiagnostics(_Harness, unittest.TestCase):
              mock.patch.object(climb, "wait_watching_the_turn", side_effect=["frozen", "exited"]), \
              mock.patch.object(climb, "_recent_autosaves", return_value=[selected]):
             _, rows = self.climb_with([{"last_turn": 208}, {"last_turn": 221}],
-                                     attempts=1, argv_extra=self.words)
+                                     attempts=1, argv_extra=(*self.words, "--cheat-level", "4"))
         self.assertEqual(rows, [])
         self.assertEqual(len(markers), 2)
         self.assertEqual(markers[0], markers[1])

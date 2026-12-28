@@ -799,6 +799,214 @@ class CatalogImport(unittest.TestCase):
             },
         )
 
+    def test_ignore_rivers_post_combat_yields_and_wonder_proximity_abilities(self):
+        catalog, wiring, skipped = self.build("""\
+<GameInfo>
+  <DynamicModifiers>
+    <Row ModifierType="IGN_RIVER" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_IGNORE_RIVERS" />
+    <Row ModifierType="POST_UNIT" CollectionType="COLLECTION_UNIT_COMBAT"
+         EffectType="EFFECT_ADJUST_UNIT_POST_COMBAT_YIELD" />
+    <Row ModifierType="POST_PLAYER" CollectionType="COLLECTION_PLAYER_COMBAT"
+         EffectType="EFFECT_ADJUST_UNIT_POST_COMBAT_YIELD" />
+    <Row ModifierType="ALL_GRANT_AB" CollectionType="COLLECTION_ALL_UNITS"
+         EffectType="EFFECT_GRANT_ABILITY" />
+    <Row ModifierType="IGN_TERRAIN" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_IGNORE_TERRAIN_COST" />
+    <Row ModifierType="UNIT_CS" CollectionType="COLLECTION_UNIT_COMBAT"
+         EffectType="EFFECT_ADJUST_PLAYER_STRENGTH_MODIFIER" />
+  </DynamicModifiers>
+  <UnitAbilities>
+    <Row UnitAbilityType="ABILITY_IGNORE_CROSSING_RIVERS_COST" Inactive="false" />
+    <Row UnitAbilityType="ABILITY_MANDEKALU" Inactive="false" />
+    <Row UnitAbilityType="ABILITY_ROUGH_RIDER" Inactive="false" />
+    <Row UnitAbilityType="ABILITY_ALPINE_TRAINING" Inactive="true" />
+    <Row UnitAbilityType="ABILITY_ALTITUDE_TRAINING" Inactive="true" />
+  </UnitAbilities>
+  <TypeTags>
+    <Row Type="UNIT_HELICOPTER" Tag="CLASS_HELICOPTER" />
+    <Row Type="ABILITY_IGNORE_CROSSING_RIVERS_COST" Tag="CLASS_HELICOPTER" />
+    <Row Type="UNIT_MALI_MANDEKALU_CAVALRY" Tag="CLASS_MANDEKALU" />
+    <Row Type="ABILITY_MANDEKALU" Tag="CLASS_MANDEKALU" />
+    <Row Type="UNIT_AMERICAN_ROUGH_RIDER" Tag="CLASS_ROUGH_RIDER" />
+    <Row Type="ABILITY_ROUGH_RIDER" Tag="CLASS_ROUGH_RIDER" />
+    <Row Type="ABILITY_ALPINE_TRAINING" Tag="CLASS_MELEE" />
+    <Row Type="ABILITY_ALPINE_TRAINING" Tag="CLASS_RECON" />
+    <Row Type="ABILITY_ALTITUDE_TRAINING" Tag="CLASS_RELIGIOUS_ALL" />
+  </TypeTags>
+  <RequirementSets>
+    <Row RequirementSetId="BOARDING_REQ" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+    <Row RequirementSetId="RR_HOME" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+    <Row RequirementSetId="GOW_HS" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+    <Row RequirementSetId="MATTERHORN_OWN" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+    <Row RequirementSetId="MATTERHORN_SUB" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+    <Row RequirementSetId="EVEREST_OWN" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+    <Row RequirementSetId="EVEREST_SUB" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+    <Row RequirementSetId="PLOT_HILLS" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+  </RequirementSets>
+  <RequirementSetRequirements>
+    <Row RequirementSetId="BOARDING_REQ" RequirementId="REQ_SEA" />
+    <Row RequirementSetId="RR_HOME" RequirementId="REQ_HOME" />
+    <Row RequirementSetId="GOW_HS" RequirementId="REQ_HS" />
+    <Row RequirementSetId="MATTERHORN_OWN" RequirementId="REQ_MAP_M" />
+    <Row RequirementSetId="MATTERHORN_SUB" RequirementId="REQ_LAND" />
+    <Row RequirementSetId="MATTERHORN_SUB" RequirementId="REQ_ADJ_M" />
+    <Row RequirementSetId="EVEREST_OWN" RequirementId="REQ_MAP_E" />
+    <Row RequirementSetId="EVEREST_SUB" RequirementId="REQ_LAND" />
+    <Row RequirementSetId="EVEREST_SUB" RequirementId="REQ_ADJ_E" />
+    <Row RequirementSetId="PLOT_HILLS" RequirementId="REQ_HILLS" />
+  </RequirementSetRequirements>
+  <Requirements>
+    <Row RequirementId="REQ_SEA" RequirementType="REQUIREMENT_OPPONENT_UNIT_DOMAIN_MATCHES" />
+    <Row RequirementId="REQ_HOME" RequirementType="REQUIREMENT_UNIT_ON_HOME_CONTINENT" />
+    <Row RequirementId="REQ_HS" RequirementType="REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES" />
+    <Row RequirementId="REQ_MAP_M" RequirementType="REQUIREMENT_MAP_HAS_FEATURE" />
+    <Row RequirementId="REQ_MAP_E" RequirementType="REQUIREMENT_MAP_HAS_FEATURE" />
+    <Row RequirementId="REQ_LAND" RequirementType="REQUIREMENT_UNIT_DOMAIN_MATCHES" />
+    <Row RequirementId="REQ_ADJ_M" RequirementType="REQUIREMENT_PLOT_ADJACENT_FEATURE_TYPE_MATCHES" />
+    <Row RequirementId="REQ_ADJ_E" RequirementType="REQUIREMENT_PLOT_ADJACENT_FEATURE_TYPE_MATCHES" />
+    <Row RequirementId="REQ_HILLS" RequirementType="REQUIREMENT_PLOT_IS_HILLS" />
+  </Requirements>
+  <RequirementArguments>
+    <Row RequirementId="REQ_SEA" Name="UnitDomain" Value="DOMAIN_SEA" />
+    <Row RequirementId="REQ_MAP_M" Name="FeatureType" Value="FEATURE_MATTERHORN" />
+    <Row RequirementId="REQ_MAP_E" Name="FeatureType" Value="FEATURE_EVEREST" />
+    <Row RequirementId="REQ_LAND" Name="UnitDomain" Value="DOMAIN_LAND" />
+    <Row RequirementId="REQ_ADJ_M" Name="FeatureType" Value="FEATURE_MATTERHORN" />
+    <Row RequirementId="REQ_ADJ_E" Name="FeatureType" Value="FEATURE_EVEREST" />
+  </RequirementArguments>
+  <Modifiers>
+    <Row ModifierId="amph_rivers" ModifierType="IGN_RIVER" />
+    <Row ModifierId="heli_rivers" ModifierType="IGN_RIVER" />
+    <Row ModifierId="boarding_gold" ModifierType="POST_UNIT" SubjectRequirementSetId="BOARDING_REQ" />
+    <Row ModifierId="nihang_faith" ModifierType="POST_UNIT" />
+    <Row ModifierId="mandekalu_gold" ModifierType="POST_UNIT" />
+    <Row ModifierId="rr_culture" ModifierType="POST_UNIT" SubjectRequirementSetId="RR_HOME" />
+    <Row ModifierId="native_gold" ModifierType="POST_PLAYER" />
+    <Row ModifierId="gow_faith" ModifierType="POST_PLAYER" SubjectRequirementSetId="GOW_HS" />
+    <Row ModifierId="matterhorn_grant" ModifierType="ALL_GRANT_AB"
+         OwnerRequirementSetId="MATTERHORN_OWN" SubjectRequirementSetId="MATTERHORN_SUB" />
+    <Row ModifierId="everest_grant" ModifierType="ALL_GRANT_AB"
+         OwnerRequirementSetId="EVEREST_OWN" SubjectRequirementSetId="EVEREST_SUB" />
+    <Row ModifierId="alpine_hills" ModifierType="IGN_TERRAIN" />
+    <Row ModifierId="altitude_hills" ModifierType="IGN_TERRAIN" />
+    <Row ModifierId="alpine_cs" ModifierType="UNIT_CS" SubjectRequirementSetId="PLOT_HILLS" />
+  </Modifiers>
+  <ModifierArguments>
+    <Row ModifierId="amph_rivers" Name="Ignore" Value="true" />
+    <Row ModifierId="heli_rivers" Name="Ignore" Value="true" />
+    <Row ModifierId="boarding_gold" Name="YieldType" Value="YIELD_GOLD" />
+    <Row ModifierId="boarding_gold" Name="PercentDefeatedStrength" Value="100" />
+    <Row ModifierId="nihang_faith" Name="YieldType" Value="YIELD_FAITH" />
+    <Row ModifierId="nihang_faith" Name="PercentDefeatedStrength" Value="50" />
+    <Row ModifierId="mandekalu_gold" Name="YieldType" Value="YIELD_GOLD" />
+    <Row ModifierId="mandekalu_gold" Name="PercentDefeatedStrength" Value="100" />
+    <Row ModifierId="rr_culture" Name="YieldType" Value="YIELD_CULTURE" />
+    <Row ModifierId="rr_culture" Name="PercentDefeatedStrength" Value="50" />
+    <Row ModifierId="native_gold" Name="YieldType" Value="YIELD_GOLD" />
+    <Row ModifierId="native_gold" Name="PercentDefeatedStrength" Value="50" />
+    <Row ModifierId="native_gold" Name="OnlyWhenDefeatedEarlierEraUnit" Value="true" />
+    <Row ModifierId="gow_faith" Name="YieldType" Value="YIELD_FAITH" />
+    <Row ModifierId="gow_faith" Name="PercentDefeatedStrength" Value="50" />
+    <Row ModifierId="matterhorn_grant" Name="AbilityType" Value="ABILITY_ALPINE_TRAINING" />
+    <Row ModifierId="everest_grant" Name="AbilityType" Value="ABILITY_ALTITUDE_TRAINING" />
+    <Row ModifierId="alpine_hills" Name="Ignore" Value="true" />
+    <Row ModifierId="alpine_hills" Name="Type" Value="HILLS" />
+    <Row ModifierId="altitude_hills" Name="Ignore" Value="true" />
+    <Row ModifierId="altitude_hills" Name="Type" Value="HILLS" />
+    <Row ModifierId="alpine_cs" Name="Amount" Value="3" />
+  </ModifierArguments>
+  <UnitPromotionModifiers>
+    <Row UnitPromotionType="PROMOTION_AMPHIBIOUS" ModifierId="amph_rivers" />
+    <Row UnitPromotionType="PROMOTION_BOARDING" ModifierId="boarding_gold" />
+    <Row UnitPromotionType="PROMOTION_NIHANG_FAITH_FOR_VICTORIES" ModifierId="nihang_faith" />
+  </UnitPromotionModifiers>
+  <PolicyModifiers>
+    <Row PolicyType="POLICY_NATIVE_CONQUEST" ModifierId="native_gold" />
+  </PolicyModifiers>
+  <BeliefModifiers>
+    <Row BeliefType="BELIEF_GOD_OF_WAR" ModifierId="gow_faith" />
+  </BeliefModifiers>
+  <GameModifiers>
+    <Row ModifierId="matterhorn_grant" />
+    <Row ModifierId="everest_grant" />
+  </GameModifiers>
+  <UnitAbilityModifiers>
+    <Row UnitAbilityType="ABILITY_IGNORE_CROSSING_RIVERS_COST" ModifierId="heli_rivers" />
+    <Row UnitAbilityType="ABILITY_MANDEKALU" ModifierId="mandekalu_gold" />
+    <Row UnitAbilityType="ABILITY_ROUGH_RIDER" ModifierId="rr_culture" />
+    <Row UnitAbilityType="ABILITY_ALPINE_TRAINING" ModifierId="alpine_hills" />
+    <Row UnitAbilityType="ABILITY_ALPINE_TRAINING" ModifierId="alpine_cs" />
+    <Row UnitAbilityType="ABILITY_ALTITUDE_TRAINING" ModifierId="altitude_hills" />
+  </UnitAbilityModifiers>
+</GameInfo>
+""")
+        self.assertEqual(len(skipped), 1)
+        self.assertIn("gow_faith", skipped[0])
+        self.assertEqual(catalog["amph_rivers"], {"effects": {"ignore_rivers": 1}})
+        self.assertEqual(catalog["heli_rivers"], {"effects": {"ignore_rivers": 1}})
+        self.assertEqual(catalog["boarding_gold"], {"effects": {"gold_from_naval_kill_pct": 100}})
+        self.assertEqual(catalog["nihang_faith"], {"effects": {"faith_on_kill_strength_pct": 50}})
+        self.assertEqual(catalog["mandekalu_gold"], {"effects": {"gold_on_kill_strength_pct": 100}})
+        self.assertEqual(
+            catalog["rr_culture"],
+            {"effects": {"culture_on_home_continent_kill_strength_pct": 50}},
+        )
+        self.assertEqual(catalog["native_gold"], {"effects": {"earlier_era_kill_gold_pct": 50}})
+        self.assertEqual(
+            catalog["matterhorn_grant"],
+            {
+                "collection": "all_units",
+                "abilities": ["alpine_training"],
+                "requirements": {
+                    "all": [
+                        {"unit_domain": "land"},
+                        {"plot_adjacent_feature": "matterhorn"},
+                    ],
+                    "any": [
+                        {"unit_tag": "class_melee"},
+                        {"unit_tag": "class_recon"},
+                    ],
+                },
+            },
+        )
+        self.assertEqual(
+            catalog["everest_grant"],
+            {
+                "collection": "all_units",
+                "abilities": ["altitude_training"],
+                "requirements": {
+                    "all": [
+                        {"unit_domain": "land"},
+                        {"plot_adjacent_feature": "mount_everest"},
+                        {"unit_tag": "class_religious_all"},
+                    ],
+                },
+            },
+        )
+        self.assertEqual(
+            catalog["alpine_cs"],
+            {
+                "collection": "all_units",
+                "effects": {"hills_combat_strength": 3},
+                "requirements": {
+                    "all": [
+                        {"plot_is_hills": True},
+                        {"unit_ability": "alpine_training"},
+                    ],
+                },
+            },
+        )
+        self.assertEqual(
+            wiring["features"],
+            {
+                "matterhorn": ["alpine_cs", "alpine_hills", "matterhorn_grant"],
+                "mount_everest": ["altitude_hills", "everest_grant"],
+            },
+        )
+        self.assertEqual(wiring["promotions"]["trehsool_mukh"], ["nihang_faith"])
+        self.assertEqual(wiring["policies"]["native_conquest"], ["native_gold"])
+
     def test_the_catalog_text_is_byte_stable_and_integral(self):
         text = civ6_modifiers.catalog_json(
             {"b": {"effects": {"z": 2.0, "a": 1.0}}, "a": {"effects": {"m": -3.0}}}

@@ -88,7 +88,7 @@ fn on_its_plot(
 fn our_menu(game: &civvis::game::Game, cid: u32) -> std::collections::BTreeSet<String> {
     game.producible_items(0, cid)
         .iter()
-        .filter_map(|item| civ6_live_build_name(item, game))
+        .filter_map(|item| civ6_live_build_name(item, game, cid))
         .collect()
 }
 

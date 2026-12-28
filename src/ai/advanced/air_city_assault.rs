@@ -94,7 +94,17 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> BTreeSet<u32> {
-        let reserved = self.plan_coordinated_air_city_assault(g, pid, plan);
+        self.plan_air_assault_with_taker(g, pid, plan, None)
+    }
+
+    pub(super) fn plan_air_assault_with_taker(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        taker: Option<u32>,
+    ) -> BTreeSet<u32> {
+        let reserved = self.plan_coordinated_air_city_assault(g, pid, plan, taker);
         if reserved.is_empty() {
             self.deliver_air_surge_opening(g, pid, plan)
         } else {
@@ -107,6 +117,7 @@ impl AdvancedAi {
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
+        deferred: Option<u32>,
     ) -> BTreeSet<u32> {
         self.air_city_assault = None;
         let mut reserved = BTreeSet::new();
@@ -146,7 +157,27 @@ impl AdvancedAi {
                     g.cities[&cid].hp, AIR_ASSAULT_TAKER_REACH);
                 continue;
             }
-            let Some((taker, actions)) = self.air_assault_best_capture(g, pid, cid, &takers) else {
+            // Kutaisi, single-20261224T140811Z-p1, turns 127–129. Replanning
+            // after each airstrike traded the adjacent cavalry's capture for
+            // armor three tiles away. The host refused its first move each time.
+            // Retest the deferred attack on this board. Any need to move,
+            // exposure or failed hold leaves the usual search in charge.
+            let direct = deferred
+                .filter(|uid| {
+                    Some(cid) == plan.target_city
+                        && takers.contains(uid)
+                        && g.wdist(g.units[uid].pos, target) == 1
+                })
+                .and_then(|uid| {
+                    let actions = self.air_assault_capture(g, pid, uid, cid)?;
+                    (matches!(actions.as_slice(), [Action::Attack { .. }])
+                        && self.capture_holdable(g, pid, cid, uid))
+                    .then_some((uid, actions))
+                });
+            let hold_checked = direct.is_some();
+            let Some((taker, actions)) =
+                direct.or_else(|| self.air_assault_best_capture(g, pid, cid, &takers))
+            else {
                 // ★★ THE BREACH WAS GUARDED, NOT FAR. Live King
                 // 20260930T211803Z, Edirne at one health turns 188-191: the
                 // approach tiles stood in 200-459 danger from the Ottoman
@@ -211,7 +242,7 @@ impl AdvancedAi {
                 continue;
             };
             // `capture-holds-the-ring`: see `capture_holdable`.
-            if !self.capture_holdable(g, pid, cid, taker) {
+            if !hold_checked && !self.capture_holdable(g, pid, cid, taker) {
                 crate::think!(self.journal(), Military, Decision,
                     "Holding off the capture of {}", g.cities[&cid].name;
                     "a hostile that can retake it stands within two tiles and too few of ours could end the turn beside it";
@@ -278,6 +309,11 @@ impl AdvancedAi {
         // After an observed volley, the aircraft may be spent but the cavalry
         // still has its capture/retreat decision. Never scout for spent planes.
         if !ready && !visible {
+            if let Some((scout, wing)) = self.scout_native_air_city(g, pid, plan, target, &aircraft)
+            {
+                reserved.insert(scout);
+                reserved.extend(wing);
+            }
             return reserved;
         }
         if ready
@@ -628,6 +664,106 @@ impl AdvancedAi {
         reserved
     }
 
+    /// T94 at Wihkasko-Kiseyin: all four bombers were classified as
+    /// unavailable before a spotter could be considered. Native fog can
+    /// justify a single step onto observed dry ground, never a blind sortie.
+    fn scout_native_air_city(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        target: Pos,
+        aircraft: &[u32],
+    ) -> Option<(u32, Vec<u32>)> {
+        let (visible, left) = self.air_assault_observation.as_ref()?;
+        if *left < 2 || plan.threatened_city.is_some() || g.air_city_fog_only.is_empty() {
+            return None;
+        }
+        let wing: Vec<_> = aircraft
+            .iter()
+            .copied()
+            .filter(|uid| {
+                let unit = &g.units[uid];
+                unit.moves_left > 0.0
+                    && unit.attacks_left > 0
+                    && !unit.acted
+                    && g.air_city_fog_only.contains(&(*uid, target))
+            })
+            .collect();
+        if wing.is_empty() {
+            return None;
+        }
+        // A single adjacent step from the third ring. Never leave a soldier
+        // embarked, walk through fog, or claim a guard or garrison.
+        let soldiers = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| {
+                let unit = &g.units[uid];
+                let spec = &g.rules.units[unit.kind];
+                spec.class == "military"
+                    && spec.is_melee_capable()
+                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    && unit.hp >= 60
+                    && unit.moves_left > 0.0
+                    && !unit.acted
+                    && unit.linked_to.is_none()
+                    && g.wdist(unit.pos, target) == 3
+                    && g.city_at(unit.pos).is_none()
+                    && !self.guard_is_reserved_for_civilian(*uid)
+            })
+            .take(4)
+            .collect::<Vec<_>>();
+        for uid in soldiers {
+            for spot in g.map.neighbors(g.units[&uid].pos) {
+                if g.wdist(spot, target) != 2
+                    || !visible.contains(&spot)
+                    || g.city_at(spot).is_some()
+                    || !g.unit_ids_at(spot).is_empty()
+                    || g.rules.is_water(&g.map.tiles[&spot])
+                {
+                    continue;
+                }
+                let step = Action::Move {
+                    unit: uid,
+                    to: spot,
+                };
+                let mut probe = g.speculative_clone();
+                if probe.apply(pid, &step).is_err()
+                    || probe.is_embarked(&probe.units[&uid])
+                    || !probe.unit_would_see_from(uid, spot, target)
+                    || self.air_assault_danger(&probe, pid, spot, uid)
+                        >= f64::from(probe.units[&uid].hp) * 0.5
+                {
+                    continue;
+                }
+                // Price one possible sortie after the step, on the probe alone.
+                // Every real pair stays blocked until a fresh host board.
+                if !wing.iter().any(|plane| {
+                    std::sync::Arc::make_mut(&mut probe.blocked_strikes).remove(&(*plane, target));
+                    let value = self.air_strike_value(&probe, pid, *plane, target, plan);
+                    value.is_finite() && value > 0.0
+                }) {
+                    continue;
+                }
+                g.apply(pid, &step).ok()?;
+                self.air_city_assault = Some(AirCityAssault {
+                    target,
+                    cavalry: Some(uid),
+                    spot,
+                    moved_to_spot: true,
+                    aircraft: Vec::new(),
+                });
+                crate::think!(self.journal(), Military, Decision,
+                    "A soldier seeks sight of the wing's objective";
+                    "unit {} steps to {:?}; the bombers wait for fresh host sight", uid, spot;
+                    target);
+                return Some((uid, wing));
+            }
+        }
+        None
+    }
+
     fn air_assault_opening(
         &self,
         g: &Game,
@@ -867,6 +1003,22 @@ impl AdvancedAi {
         self.capture_from_ring(g, pid, uid, cid, None)
     }
 
+    /// Use the same survival threshold for the march and the capture.
+    pub(super) fn air_assault_retained_hp(&self) -> i32 {
+        // `wounded-taker-finishes-the-breach`: a taker down to
+        // BREACH_TAKER_MIN_HP may strike the blow that takes the city. Live
+        // Emperor civvis-20261006T151813Z (game 242) held Tüngliyou at walls
+        // 0 and one health from turn 155 to 158, "city captured false" each
+        // turn, its reserved Pike and Shot beside it at 29 health, one under
+        // the 30 a taker had to keep. The danger at the city is no bar: a
+        // garrison is not a combat target (`DangerField`).
+        if self.wounded_taker_finishes_the_breach {
+            BREACH_TAKER_MIN_HP
+        } else {
+            AIR_ASSAULT_BREACH_TAKER_HP
+        }
+    }
+
     /// With a floor on the required blow, the actual ring step must leave
     /// enough damage on a low roll and enough health on a high reply.
     /// Existing air maneuvers continue to use their observed-board test.
@@ -885,18 +1037,7 @@ impl AdvancedAi {
         let mut ring = g.wdisk(target, 1);
         ring.retain(|pos| *pos != target);
         ring.sort_by_key_shared(|pos| (g.wdist(g.units[&uid].pos, *pos), *pos));
-        // `wounded-taker-finishes-the-breach`: a taker down to
-        // BREACH_TAKER_MIN_HP may strike the blow that takes the city. Live
-        // Emperor civvis-20261006T151813Z (game 242) held Tüngliyou at walls
-        // 0 and one health from turn 155 to 158, "city captured false" each
-        // turn, its reserved Pike and Shot beside it at 29 health, one under
-        // the 30 a taker had to keep. The danger at the city is no bar: a
-        // garrison is not a combat target (`DangerField`).
-        let min_hp = if self.wounded_taker_finishes_the_breach {
-            BREACH_TAKER_MIN_HP
-        } else {
-            30
-        };
+        let min_hp = self.air_assault_retained_hp();
         let mut refused = [0usize; 5];
         let mut worst_danger = 0.0_f64;
         for stand in ring {

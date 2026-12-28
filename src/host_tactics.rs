@@ -18,6 +18,7 @@
 //! seat's units stood. It observes only.
 //!
 //! **The switch** ([`HostTactics::gate`]) governs a chair's land fighters
+//! (and, on [`RHAI_RATES`], its ships)
 //! within [`MAX_GAP`] tiles of a measured seat's unit, at the start of the
 //! chair's turn, with draws per unit per turn hashed from the game seed. The
 //! chair's AI may neither strike a measured seat's unit with a governed unit
@@ -129,6 +130,9 @@ pub struct HostRates {
     pub assault_factor: f64,
     /// The factor on the fitted chance to step toward us.
     pub close_factor: f64,
+    /// Whether the chair's ships are governed as its land fighters are. See
+    /// [`RHAI_RATES`].
+    pub ships: bool,
 }
 
 /// The Firaxis AI: the rates above, on the units in exact reach.
@@ -139,6 +143,7 @@ pub const FIRAXIS_RATES: HostRates = HostRates {
     open_reach: false,
     assault_factor: 1.0,
     close_factor: 1.0,
+    ships: false,
 };
 
 /// ⭐ RHAI v5 (2026-12-22): the same rates on the 35 live 6-player Deity games
@@ -164,6 +169,15 @@ pub const FIRAXIS_RATES: HostRates = HostRates {
 /// `siege_holds` is above the live 427/627: drawn at 0.9, a struck city was
 /// struck again 54% to 65% of the time. `docs/CHEAT_SCALE.md` compares the
 /// resulting attacks, including the gap at sea.
+///
+/// **Its ships are governed too (2026-12-26).** A fifth to a quarter of the live
+/// blows on our City Centers are a ship's, and a chair's own AI landed 1% to 2%
+/// of its blows with one, whether or not it had ships. Live RHAI's ships strike
+/// a city in reach at least as often as its land units of the same kind (49
+/// Deity games: a melee ship 9% when it must move and 31% when it need not, a
+/// melee land unit 8% and 24%; a ranged ship 7% and 46%, a ranged land unit 4%
+/// and 25%). A governed ship draws on the land units' rates, which is on the
+/// low side for a ranged ship that need not move.
 pub const RHAI_RATES: HostRates = HostRates {
     assault: [0.1346, 0.2593, 0.3762, 0.5342, 0.5426, 0.5463],
     strike: [[0.2516, 0.4858], [0.1868, 0.6340]],
@@ -171,6 +185,7 @@ pub const RHAI_RATES: HostRates = HostRates {
     open_reach: true,
     assault_factor: 0.2,
     close_factor: 1.6,
+    ships: true,
 };
 
 /// ⭐ THE SIEGE TRAIN: of the live host's land fighters at war within reach
@@ -575,6 +590,14 @@ fn effective(base: f64, hp: i32) -> f64 {
 /// `dice::mean_damage`.
 fn mean_damage(att: f64, def: f64) -> f64 {
     crate::game::expected_damage(att, def)
+}
+
+/// A ship that can strike.
+fn ship(g: &Game, unit: &Unit) -> bool {
+    let spec = &g.rules.units[unit.kind];
+    spec.class == "military"
+        && spec.domain.as_deref() == Some("sea")
+        && (spec.is_melee_capable() || spec.has_ranged_attack())
 }
 
 /// A land unit that can strike, on land.
@@ -1195,7 +1218,10 @@ fn govern(
     let mut ours: Vec<u32> = g
         .player_unit_ids(pid)
         .into_iter()
-        .filter(|uid| land_fighter(g, &g.units[uid]))
+        .filter(|uid| {
+            let unit = &g.units[uid];
+            land_fighter(g, unit) || (host.rates.ships && ship(g, unit))
+        })
         .collect();
     ours.sort_by_key_shared(|uid| (!shooter(g, &g.units[uid]), *uid));
     let strikers = assault(g, pid, host, &ours, &victim_plots, *share, counts);
@@ -1261,11 +1287,11 @@ fn govern(
                     .map(|t| target_utility(&t.features) as f64)
                     .collect();
                 let top = utility.iter().copied().fold(f64::MIN, f64::max);
-                let total: f64 = utility.iter().map(|u| (u - top).exp()).sum();
+                let total: f64 = utility.iter().map(|u| crate::math::exp(u - top)).sum();
                 let mut left = draw(host.seed, turn, uid, 2) * total;
                 let mut pick = exact.len() - 1;
                 for (k, u) in utility.iter().enumerate() {
-                    left -= (u - top).exp();
+                    left -= crate::math::exp(u - top);
                     if left < 0.0 {
                         pick = k;
                         break;

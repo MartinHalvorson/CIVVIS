@@ -1,4 +1,4 @@
-//! A major at war is asked for peace every second turn, whatever happens to our
+//! A major at war is asked for peace every turn, whatever happens to our
 //! cities, and a plain "no" does not silence the asks after it.
 
 use super::*;
@@ -48,11 +48,19 @@ fn sent(target: i64, boards: impl Iterator<Item = StateSnapshot>) -> Vec<u32> {
 }
 
 #[test]
-fn a_major_is_asked_every_second_turn_with_or_without_a_city_under_attack() {
-    let every_second: Vec<u32> = (50..64).step_by(2).collect();
-    assert_eq!(sent(2, (50..64).map(|turn| board(turn, 0.0))), every_second);
+fn a_major_is_asked_every_turn_with_or_without_a_city_under_attack() {
+    let every_turn: Vec<u32> = (50..64).collect();
+    assert_eq!(sent(2, (50..64).map(|turn| board(turn, 0.0))), every_turn);
     let hit_every_turn = |turn: u32| board(turn, f64::from(turn));
-    assert_eq!(sent(2, (50..64).map(hit_every_turn)), every_second);
+    assert_eq!(sent(2, (50..64).map(hit_every_turn)), every_turn);
+}
+
+#[test]
+fn a_major_is_asked_once_in_a_turn_of_many_frames() {
+    let frames = (50..53)
+        .flat_map(|turn| [turn; 3])
+        .map(|turn| board(turn, 0.0));
+    assert_eq!(sent(2, frames), [50, 51, 52]);
 }
 
 #[test]
@@ -70,7 +78,7 @@ fn a_city_state_and_a_hotseat_table_keep_the_mods_five_turns() {
 fn a_reloaded_game_is_asked_at_once() {
     // The save of turn 52 is loaded on turn 55.
     let reloaded = (50..55).chain(52..56).map(|turn| board(turn, 0.0));
-    assert_eq!(sent(2, reloaded), [50, 52, 54, 52, 54]);
+    assert_eq!(sent(2, reloaded), [50, 51, 52, 53, 54, 52, 53, 54, 55]);
 }
 
 #[test]

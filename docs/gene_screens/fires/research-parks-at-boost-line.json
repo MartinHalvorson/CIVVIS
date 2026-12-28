@@ -1,0 +1,33 @@
+{
+  "kind": "gene_screen_analysis",
+  "profile": "rhai-5-live-whole",
+  "mode": "paired",
+  "hosted_run_id": 52040963191,
+  "commit": "c9db7b55d6ca",
+  "games": 300,
+  "pairs": 150,
+  "seats": 300,
+  "seed_window": [
+    98300000,
+    98300149
+  ],
+  "genes": [
+    {
+      "tag": "research-parks-at-boost-line",
+      "pairs": 150,
+      "seats": 300,
+      "n_off": 150,
+      "n_on": 150,
+      "win_off": 0.44666666666666666,
+      "win_on": 0.44666666666666666,
+      "win_delta_pp": 0.0,
+      "win_se_pp": 4.3349678555584275,
+      "win_z": 0.0,
+      "share_delta_pp": 0.0,
+      "share_se_pp": 0.0,
+      "share_z": 0.0,
+      "adjusted_se_pp": 4.3349678555584275,
+      "read": "+"
+    }
+  ]
+}

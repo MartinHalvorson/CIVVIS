@@ -8,122 +8,122 @@
   "ratings": {
     "civ6:deity": {
       "bound": "",
-      "elo": 1636.8,
-      "games": 120,
-      "margin95": 186.0,
-      "sd": 94.9,
-      "wins": 39
+      "elo": 1665.6,
+      "games": 240,
+      "margin95": 174.0,
+      "sd": 88.8,
+      "wins": 53
     },
     "civ6:emperor": {
       "bound": "",
-      "elo": 1351.2,
-      "games": 120,
-      "margin95": 202.0,
-      "sd": 103.2,
-      "wins": 10
+      "elo": 1408.3,
+      "games": 240,
+      "margin95": 203.0,
+      "sd": 103.7,
+      "wins": 14
     },
     "civ6:immortal": {
       "bound": "",
-      "elo": 1477.2,
-      "games": 120,
+      "elo": 1570.8,
+      "games": 240,
       "margin95": 182.0,
-      "sd": 92.9,
-      "wins": 19
+      "sd": 92.7,
+      "wins": 33
     },
     "civ6:prince": {
       "bound": "",
       "elo": 1000.0,
-      "games": 353,
+      "games": 705,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 3
     },
     "forward": {
       "bound": "",
-      "elo": 1545.5,
-      "games": 357,
-      "margin95": 180.0,
-      "sd": 91.6,
-      "wins": 79
+      "elo": 1678.5,
+      "games": 713,
+      "margin95": 169.0,
+      "sd": 86.3,
+      "wins": 172
     },
     "foundry": {
       "bound": "",
-      "elo": 1539.4,
-      "games": 356,
-      "margin95": 183.0,
-      "sd": 93.6,
-      "wins": 77
+      "elo": 1639.6,
+      "games": 718,
+      "margin95": 168.0,
+      "sd": 85.9,
+      "wins": 143
     },
     "holy": {
       "bound": "",
-      "elo": 1564.3,
-      "games": 359,
-      "margin95": 178.0,
-      "sd": 91.0,
-      "wins": 86
+      "elo": 1672.5,
+      "games": 710,
+      "margin95": 175.0,
+      "sd": 89.2,
+      "wins": 165
     },
     "jack": {
       "bound": "",
-      "elo": 1579.3,
-      "games": 370,
-      "margin95": 180.0,
-      "sd": 91.9,
-      "wins": 98
+      "elo": 1695.9,
+      "games": 728,
+      "margin95": 172.0,
+      "sd": 87.5,
+      "wins": 193
     },
     "moonshot": {
       "bound": "",
-      "elo": 1547.3,
-      "games": 366,
-      "margin95": 177.0,
-      "sd": 90.5,
-      "wins": 83
+      "elo": 1677.7,
+      "games": 717,
+      "margin95": 167.0,
+      "sd": 85.5,
+      "wins": 173
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 754.3,
-      "games": 366,
-      "margin95": 173.0,
-      "sd": 88.3,
+      "elo": 751.6,
+      "games": 740,
+      "margin95": 167.0,
+      "sd": 85.0,
       "wins": 0
     },
     "siege": {
       "bound": "",
-      "elo": 1546.7,
-      "games": 358,
-      "margin95": 179.0,
-      "sd": 91.1,
-      "wins": 79
+      "elo": 1684.3,
+      "games": 718,
+      "margin95": 171.0,
+      "sd": 87.1,
+      "wins": 175
     },
     "stock": {
       "bound": "",
       "elo": 1000.0,
-      "games": 353,
+      "games": 705,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 3
     },
     "swing": {
       "bound": "",
-      "elo": 1481.1,
-      "games": 362,
-      "margin95": 179.0,
-      "sd": 91.5,
-      "wins": 58
+      "elo": 1650.8,
+      "games": 722,
+      "margin95": 170.0,
+      "sd": 86.7,
+      "wins": 153
     },
     "tourist": {
       "bound": "",
-      "elo": 1568.5,
-      "games": 358,
-      "margin95": 177.0,
-      "sd": 90.4,
-      "wins": 89
+      "elo": 1666.2,
+      "games": 723,
+      "margin95": 169.0,
+      "sd": 86.3,
+      "wins": 163
     },
     "wheels": {
       "bound": "upper",
-      "elo": 759.7,
-      "games": 355,
-      "margin95": 173.0,
-      "sd": 88.4,
+      "elo": 754.2,
+      "games": 726,
+      "margin95": 168.0,
+      "sd": 85.7,
       "wins": 0
     }
   },
@@ -136,14 +136,22 @@
     {
       "run": "2026-12-25-1a55947",
       "tables": 360
+    },
+    {
+      "run": "2026-12-26-b7b4472",
+      "tables": 360
+    },
+    {
+      "run": "2026-12-27-2663b94",
+      "tables": 360
     }
   ],
   "setup": "continents6-diplomacy",
   "speed": "online",
-  "tables": 720,
+  "tables": 1440,
   "turns": 250,
   "victories": {
-    "diplomatic": 720
+    "diplomatic": 1440
   },
   "victory_conditions": [
     "diplomatic"

@@ -24,6 +24,11 @@
 //! not measured. Each is a named constant so that a measurement can replace it
 //! in one place. Nothing here reads another seat's valuation; what a partner
 //! will take is found by offer and counter-offer, never computed.
+//!
+//! ★ THE WORKSHOP MOD HAS ITS OWN COPY, in Lua
+//! (`tools/civ6_control/rivals/Price.lua`): a CIVVIS rival answers a person's
+//! trade by it. Change both together. One test on each side holds them to the
+//! prices in `data/fixtures/trade_price/cases.jsonl`.
 
 use super::{Deal, Item};
 use crate::ai::VictoryTarget;
@@ -521,6 +526,10 @@ pub struct Position {
     /// Unset, the market's [`FAVOR_GOLD_PER_POINT`] stands; a Diplomacy seat
     /// never reads it.
     pub idle_favor_gold: Option<f64>,
+    /// Whether this seat enforces closed borders (`CIVIC_EARLY_EMPIRE`), so
+    /// the host allows it to offer `OPEN_BORDERS` in a deal. `None` when a
+    /// trimmed board carries neither completed civics nor an active civic.
+    pub enforces_borders: Option<bool>,
     pub cities: Vec<CityMood>,
 }
 
@@ -570,6 +579,16 @@ impl Position {
         for (fuel, a_turn) in &fuel_burn {
             *strategic_needs.entry(fuel.clone()).or_insert(0.0) += a_turn * f64::from(DEAL_TURNS);
         }
+        let enforces_borders = if state.civics.is_empty() && state.civic.is_none() {
+            None
+        } else {
+            Some(
+                state
+                    .civics
+                    .iter()
+                    .any(|civic| civic == "CIVIC_EARLY_EMPIRE"),
+            )
+        };
         let max_turns = u32::try_from(state.seat.max_turns).unwrap_or(0);
         Position {
             turn: state.turn,
@@ -596,6 +615,7 @@ impl Position {
             great_works,
             great_work_room: BTreeMap::new(),
             idle_favor_gold: None,
+            enforces_borders,
             cities,
         }
     }

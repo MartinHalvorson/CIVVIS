@@ -16,10 +16,12 @@ local db = {
     { ResourceType = horses, Hash = 70, PrereqTech = "TECH_ANIMAL_HUSBANDRY" },
     { ResourceType = site, Hash = 71, PrereqCivic = "CIVIC_NATURAL_HISTORY" },
     { ResourceType = "RESOURCE_WHEAT", Hash = 72 },
+    { ResourceType = "RESOURCE_OIL", Hash = 73, PrereqTech = "TECH_REFINING" },
   }),
   Technologies = {
     TECH_ANIMAL_HUSBANDRY = { Index = 0 }, TECH_STIRRUPS = { Index = 1 },
     TECH_REPLACEABLE_PARTS = { Index = 2 }, TECH_ROBOTICS = { Index = 3 },
+    TECH_REFINING = { Index = 5 },
   },
   Civics = { CIVIC_NATURAL_HISTORY = { Index = 4 } },
   Improvements = { [pasture] = { Index = 8 } },
@@ -29,7 +31,8 @@ local db = {
     { ImprovementType = pasture, PrereqTech = "TECH_ROBOTICS" },
   }),
 }
-local learned, blocked, failed = {}, {}, {}
+-- The game shows no Oil until Refining or James Young.
+local learned, blocked, failed = {}, { [73] = true }, {}
 local player = {
   GetTechs = function() return { HasTech = function(_, id)
     if failed[id] then error("temporarily unreadable") end
@@ -119,6 +122,13 @@ blocked[71] = nil
 assert(sweep(11, 1) == 1 and rows[6].r == site, "civic unlocks follow the same path")
 sweep(12)
 assert(rows[1].r == horses and rows[6].r == site and sweep(13) == 0)
+ground[5].resource = 4
+sweep(16)
+assert(rows[5] and not rows[5].r, "Oil stays hidden before Refining")
+blocked[73] = nil
+assert(sweep(17) == 1 and rows[5].r == "RESOURCE_OIL" and not learned[5],
+  "James Young shows Oil without Refining, on the next look")
+ground[5].resource = 3
 cfg.TileYields, db.Improvement_BonusYieldChanges, learned = false, nil, {}
 export = chunk()
 sweep(1)

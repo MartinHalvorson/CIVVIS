@@ -3,7 +3,7 @@ use super::*;
 /// Two empires on grassland, with a city each, and one city-state. Seat 0 has
 /// seen none of it, and a volcanic wonder nobody has found stands in the open.
 fn unseen_world() -> (Game, usize, Pos) {
-    let mut game = Game::new_full(2, 60, 26, 7_120, 300, 1, false);
+    let mut game = Game::new_full(2, 60, 26, 7_121, 300, 1, false);
     for tile in game.map.tiles.values_mut() {
         *tile = crate::world::Tile::new(tile.pos);
         tile.terrain = crate::name!("grassland");

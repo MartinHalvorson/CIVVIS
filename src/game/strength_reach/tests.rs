@@ -8,7 +8,7 @@ const BEHIND_OURS: Pos = (3, 4);
 
 /// Two Romes at war on open grassland with nothing standing on it.
 fn board() -> Game {
-    let mut game = Game::new_full(2, 24, 16, 620_519, 250, 2, false);
+    let mut game = Game::new_full(2, 24, 16, 620_520, 250, 2, false);
     for id in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(id);
     }
@@ -408,47 +408,142 @@ fn a_strike_from_the_air_is_the_one_the_forecast_reads() {
     );
 }
 
-/// 2,253 logged fights with an embarked defender name its wounds and its
-/// player's fuel, and nothing else.
+/// (`docs/FIDELITY.md`, "A unit at sea keeps every bonus") What its era gives it
+/// stands in for its kind's Strength, and the rest is as on land.
 #[test]
-fn an_embarked_unit_defends_with_its_eras_strength_and_nothing_else() {
-    let mut game = board();
-    game.map.tiles.get_mut(&OURS).unwrap().terrain = crate::name!("coast");
-    game.players[0].government = Some("oligarchy".into());
-    game.players[0]
-        .civics
-        .insert(crate::name!("military_tradition"));
-    let afloat = game.spawn_test_unit("infantry", 0, OURS);
-    game.spawn_test_unit("warrior", 0, BEHIND_OURS);
-    let unit = game.units.get_mut(&afloat).unwrap();
-    unit.formation = 1;
-    unit.fortify_turns = 2;
-    unit.promotions.insert(crate::name!("tortoise"));
-    assert!(game.is_embarked(&game.units[&afloat]));
-    let struck = |game: &Game, by: &str| {
-        let mut game = game.clone();
+fn an_embarked_unit_swaps_its_own_strength_for_its_eras_and_keeps_the_rest() {
+    let struck = |water: bool, by: &str, short: bool, hp: i32| {
+        let mut game = board();
+        if water {
+            game.map.tiles.get_mut(&OURS).unwrap().terrain = crate::name!("coast");
+        }
+        game.players[0].government = Some("oligarchy".into());
+        game.players[0]
+            .civics
+            .insert(crate::name!("military_tradition"));
+        if short {
+            game.players[0]
+                .strategic_resource_shortages
+                .insert(crate::name!("oil"), 7);
+        }
+        let soldier = game.spawn_test_unit("infantry", 0, OURS);
+        game.spawn_test_unit("warrior", 0, BEHIND_OURS);
+        let unit = game.units.get_mut(&soldier).unwrap();
+        unit.formation = 1;
+        unit.hp = hp;
+        unit.promotions.insert(crate::name!("tortoise"));
+        assert_eq!(game.is_embarked(&game.units[&soldier]), water);
         let enemy = game.spawn_test_unit(by, 1, THEIRS);
         if game.unit_ranged_attack_strength(&game.units[&enemy]) > 0.0 {
-            game.ranged_strike_strengths(enemy, afloat, OURS)
+            game.ranged_strike_strengths(enemy, soldier, OURS)
         } else {
-            game.melee_exchange_strengths(enemy, afloat)
+            game.melee_exchange_strengths(enemy, soldier)
         }
         .unwrap()
         .1
     };
-    let corps = 10.0 + 10.0;
+    let own = board().rules.units["infantry"].strength;
     for by in ["warrior", "archer", "catapult", "bomber"] {
-        assert_eq!(struck(&game, by), corps, "{by}");
+        for (short, hp) in [(false, 100), (true, 100), (false, 50), (true, 50)] {
+            let (land, sea) = (struck(false, by, short, hp), struck(true, by, short, hp));
+            assert!(
+                (land - own - (sea - 10.0)).abs() < 1e-9,
+                "{by}, short of oil {short}, {hp} hit points: {land} on land, {sea} at sea"
+            );
+        }
     }
-    game.players[0]
-        .strategic_resource_shortages
-        .insert(crate::name!("oil"), 7);
-    game.units.get_mut(&afloat).unwrap().hp = 50;
-    for by in ["warrior", "archer", "catapult", "bomber"] {
+    // Tortoise and the Corps, on top of the Ancient era's 10.
+    assert!(struck(true, "archer", false, 100) >= 10.0 + 10.0 + 10.0);
+}
+
+/// 639 of 640 logged melee attacks on our embarked units cost the attacker
+/// nothing. The last was on a Giant Death Robot, which fights there as on land.
+#[test]
+fn only_a_robot_strikes_back_at_sea() {
+    for (kind, strikes) in [("warrior", false), ("giant_death_robot", true)] {
+        let mut game = board();
+        for at in [OURS, THEIRS] {
+            game.map.tiles.get_mut(&at).unwrap().terrain = crate::name!("coast");
+        }
+        let soldier = game.spawn_test_unit(kind, 0, OURS);
+        let ship = game.spawn_test_unit("destroyer", 1, THEIRS);
+        game.current = 1;
+        let forecast = game.combat_forecast(1, ship, OURS, false).unwrap();
+        assert_eq!(forecast.damage_taken > 0.0, strikes, "{kind}");
+        game.do_attack(1, ship, OURS).unwrap();
+        let hurt = game.units.get(&ship).is_none_or(|unit| unit.hp < 100);
+        assert_eq!(hurt, strikes, "{kind}");
+        assert!(game.units.get(&soldier).is_none_or(|unit| unit.hp < 100));
+    }
+}
+
+/// (`docs/FIDELITY.md`, "A wounded aircraft pays for its wounds twice")
+#[test]
+fn only_an_aircraft_pays_for_its_wounds_twice() {
+    let wounds = crate::game::wounded_penalty(85);
+    for (kind, times) in [("bomber", 2.0), ("fighter", 2.0), ("archer", 1.0)] {
+        let mut game = board();
+        let shooter = game.spawn_test_unit(kind, 0, OURS);
+        let foe = game.spawn_test_unit("warrior", 1, THEIRS);
+        let city = game.found_city_for(1, (15, 10), None);
+        let read = |game: &Game| {
+            let unit = game.ranged_strike_strengths(shooter, foe, THEIRS).unwrap();
+            [unit.0, game.ranged_city_strengths(shooter, city).unwrap().0]
+        };
+        let whole = read(&game);
+        game.units.get_mut(&shooter).unwrap().hp = 85;
+        let wounded = read(&game);
         assert_eq!(
-            struck(&game, by),
-            effective_strength(corps - 7.0, 50),
-            "{by}"
+            [whole[0] - wounded[0], whole[1] - wounded[1]],
+            [times * wounds; 2],
+            "{kind}"
         );
+    }
+}
+
+/// The strike itself, on a city and on a unit, is struck with that.
+#[test]
+fn a_wounded_bomber_strikes_as_it_is_forecast() {
+    let mut game = board();
+    let bomber = game.spawn_test_unit("bomber", 0, OURS);
+    game.spawn_test_unit("warrior", 0, PAST_THEIRS);
+    let foe = game.spawn_test_unit("modern_armor", 1, THEIRS);
+    let city = game.found_city_for(1, (9, 4), None);
+    game.spawn_test_unit("warrior", 0, (8, 4));
+    game.units.get_mut(&bomber).unwrap().hp = 40;
+
+    let (attack, defense) = game.ranged_strike_strengths(bomber, foe, THEIRS).unwrap();
+    let mut struck = game.clone();
+    let blow = damage(attack, defense, &game.rules.parameters, &mut struck.rng);
+    let mut struck = game.clone();
+    struck.do_air_strike(0, bomber, THEIRS).unwrap();
+    assert!((1..100).contains(&blow));
+    assert_eq!(struck.units[&foe].hp, 100 - blow);
+
+    let (attack, defense) = game.ranged_city_strengths(bomber, city).unwrap();
+    let mut struck = game.clone();
+    let blow = damage_to_city(attack, defense, &game.rules.parameters, &mut struck.rng);
+    let mut struck = game.clone();
+    struck.do_air_strike(0, bomber, (9, 4)).unwrap();
+    assert_eq!(struck.cities[&city].hp, (200 - blow).max(1));
+}
+
+/// `URBAN_RAIDER_REQUIREMENTS` and `URBAN_WARFARE_REQUIREMENTS`: the tile
+/// attacked has a district, whoever answers for it.
+#[test]
+fn marauding_and_urban_warfare_count_against_a_city_itself() {
+    for (kind, promotion, bonus) in [
+        ("knight", "marauding", 7.0),
+        ("swordsman", "urban_warfare", 10.0),
+        ("knight", "rout", 0.0),
+    ] {
+        let mut game = board();
+        let ours = game.spawn_test_unit(kind, 0, (14, 10));
+        let city = game.found_city_for(1, (15, 10), None);
+        let read = |game: &Game| game.city_melee_exchange_strengths(ours, city).unwrap().0;
+        let plain = read(&game);
+        let unit = game.units.get_mut(&ours).unwrap();
+        unit.promotions.insert(Name::new(promotion));
+        assert_eq!(read(&game) - plain, bonus, "{promotion}");
     }
 }

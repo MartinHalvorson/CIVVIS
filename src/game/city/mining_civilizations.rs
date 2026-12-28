@@ -9,27 +9,26 @@ impl Game {
     /// applying item-specific bonuses. Keep the ordinary yield memo intact.
     pub(crate) fn city_production_for_item(&self, cid: u32, item: &Item) -> f64 {
         let city = &self.cities[&cid];
-        let training = matches!(item, Item::Unit { .. } | Item::Formation { .. });
-        let current = matches!(
-            city.queue.first(),
-            Some(Item::Unit { .. } | Item::Formation { .. })
-        );
-        if current == training || !self.owns_civ_unique(city.owner, "Mali") || self.is_arena() {
+        let order = OrderKind::of(Some(item));
+        let current = OrderKind::of(city.queue.first());
+        if current == order
+            || self.is_arena()
+            || self.order_production_pct(city, order) == self.order_production_pct(city, current)
+        {
             return self.city_yields(cid).production;
         }
-        // The other class is unique for the life of this read-only scope.
-        let memo = &self.query_memo.alternate_production;
-        if let Some((id, rate)) = memo.get() {
-            if id == cid {
+        let memo = &self.memo.alternate_production;
+        if let Some((id, kind, rate)) = memo.get() {
+            if (id, kind) == (cid, order) {
                 return rate;
             }
         }
         let _scope = self.query_memo();
         let base = self.city_yields_before_palace(cid, None);
         let rate = self
-            .city_yields_for_training(cid, base, true, Some(training))
+            .city_yields_for_order(cid, base, true, Some(order))
             .production;
-        memo.set(Some((cid, rate)));
+        memo.set(Some((cid, order, rate)));
         rate
     }
 
@@ -109,13 +108,7 @@ impl Game {
             return 0.0;
         }
         let desert = crate::name!("desert");
-        city.owned_tiles
-            .iter()
-            .filter(|&position| {
-                let tile = &self.map.tiles[position];
-                tile.terrain == desert && !tile.hills
-            })
-            .count() as f64
+        self.count_tiles_in_reach(city, |tile| tile.terrain == desert && !tile.hills)
     }
 }
 

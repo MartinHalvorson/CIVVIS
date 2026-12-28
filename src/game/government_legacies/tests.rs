@@ -4,7 +4,7 @@
 use super::*;
 
 fn board(government: &str) -> (Game, u32) {
-    let mut g = Game::new_full(2, 24, 16, 207, 200, 0, false);
+    let mut g = Game::new_full(2, 24, 16, 208, 200, 0, false);
     let cid = g.found_city_for(0, (6, 8), None);
     g.install_government(0, government);
     (g, cid)
@@ -70,7 +70,8 @@ fn a_card_pays_its_governments_own_numbers_and_every_one_is_added() {
                 continue;
             }
             assert_eq!(value, government[&key], "{card}: {key}");
-            if key != "combat_strength" {
+            // Strength is added to each unit, not to the player.
+            if !key.ends_with("combat_strength") {
                 assert_eq!(value, summed[&key], "{card}: {key} is dropped");
             }
         }

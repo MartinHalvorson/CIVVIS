@@ -40,7 +40,8 @@
 use super::*;
 
 impl AdvancedAi {
-    /// The rivals at war with us that are no front: the faith war's, and
+    /// The rivals at war with us that are no front: the faith war's, the one
+    /// fought over its Culture race (`advanced/culture_leader_war.rs`), and
     /// under version 2 the religious interception's and every major none of
     /// whose cities we have located. Empty with both versions off.
     pub(super) fn no_front_rivals(&self, g: &Game, pid: usize) -> Vec<usize> {
@@ -50,6 +51,7 @@ impl AdvancedAi {
                 exempt.push(war.rival);
             }
         }
+        exempt.extend(self.culture_leader_at_war(g, pid));
         exempt.retain(|rival| g.is_at_war(pid, *rival));
         // `prey-war-is-kept`: a faith war on prey is a front. See
         // `advanced/prey_war_is_kept.rs`.

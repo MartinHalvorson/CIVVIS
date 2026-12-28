@@ -55,8 +55,14 @@ impl Rows {
         self.chart.map_or(wm.height, |chart| chart.rows())
     }
 
+    /// Whether the world has columns and rows: a flat one, or a globe drawn on
+    /// a chart.
+    pub fn is_a_grid(self, wm: &WorldMap) -> bool {
+        self.chart.is_some() || wm.sphere().is_none()
+    }
+
     /// The column and row a tile stands in, as a script counts them.
-    fn plot(self, wm: &WorldMap, pos: Pos) -> (i32, i32) {
+    pub fn plot(self, wm: &WorldMap, pos: Pos) -> (i32, i32) {
         match (self.chart, wm.sphere()) {
             (Some(chart), Some(sphere)) => chart.plot(sphere, pos),
             (None, Some(sphere)) => {

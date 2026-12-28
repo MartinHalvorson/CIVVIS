@@ -214,12 +214,15 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
+        let visible = g.player_vision_frame(pid);
         !g.units.values().any(|unit| {
             let spec = &g.rules.units[unit.kind];
             unit.owner == rival
                 && spec.class == "military"
                 && spec.promotion_class != "recon"
                 && spec.domain.as_deref() != Some("air")
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
                 && homes
                     .iter()
                     .any(|home| g.wdist(*home, unit.pos) <= FAITH_STRIKE_QUIET_TILES)

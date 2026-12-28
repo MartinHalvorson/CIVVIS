@@ -1,5 +1,6 @@
 //! What each kind of gift pays when its Great Person retires.
 use super::*;
+use crate::game::great_commanders::field::tests::{commander, retire_wherever_they_can};
 
 /// A city with the districts, and `id` on offer and paid for.
 fn offer(id: &str, districts: &[&str]) -> (Game, u32) {
@@ -11,11 +12,7 @@ fn offer(id: &str, districts: &[&str]) -> (Game, u32) {
 }
 
 /// The same for seat 0 of `game`, whose first city this founds.
-pub(in crate::game::great_people) fn offer_in(
-    mut game: Game,
-    id: &str,
-    districts: &[&str],
-) -> (Game, u32) {
+pub(in crate::game) fn offer_in(mut game: Game, id: &str, districts: &[&str]) -> (Game, u32) {
     game.players[0].civ = "Rome".into();
     let settler = game
         .player_unit_ids(0)
@@ -27,6 +24,19 @@ pub(in crate::game::great_people) fn offer_in(
         install_test_district(&mut game, city, district);
     }
     let kind = game.rules.great_people[id].kind.clone();
+    if kind == "admiral" {
+        // They come to a city on the coast.
+        let beside = game.nbrs(game.cities[&city].pos);
+        let bare = |at: &Pos| game.map.tiles[at].district.is_none();
+        let harbor = game.cities[&city]
+            .districts
+            .get(crate::name!("harbor"))
+            .copied();
+        let shore = harbor.or_else(|| beside.into_iter().find(bare)).unwrap();
+        let tile = game.map.tiles.get_mut(&shore).unwrap();
+        tile.terrain = crate::name!("coast");
+        (tile.feature, tile.hills, tile.resource) = (None, false, None);
+    }
     let earlier: Vec<String> = game
         .rules
         .great_people
@@ -45,6 +55,7 @@ pub(in crate::game::great_people) fn retire(game: &mut Game, id: &str) {
     let kind = game.rules.great_people[id].kind.clone();
     game.claim_great_person(0, &kind, None)
         .unwrap_or_else(|why| panic!("{id}: {why}"));
+    retire_wherever_they_can(game, 0, id);
 }
 
 fn blocker(id: &str, districts: &[&str]) -> Option<String> {
@@ -149,7 +160,13 @@ fn an_admirals_ship_appears_beside_a_coastal_city() {
         }
         game.players[0].techs.insert(crate::name!("sailing"));
         retire(&mut game, id);
-        assert!(game.units.values().any(|unit| unit.kind == kind), "{id}");
+        let ship = game.units.values().find(|unit| unit.kind == kind);
+        let farther = if id == "hanno_the_navigator" {
+            2.0
+        } else {
+            0.0
+        };
+        assert_eq!(ship.expect(id).bonus_moves, farther, "{id}");
     }
 }
 
@@ -158,14 +175,12 @@ fn an_admirals_promotion_goes_to_a_ship_and_a_generals_to_the_army() {
     let (mut game, city) = offer("clancy_fernando", &[]);
     let pos = game.cities[&city].pos;
     let warrior = game.spawn_unit("warrior", 0, pos);
-    assert!(game
-        .great_person_blocker(0, "admiral")
-        .unwrap()
-        .contains("sea unit"));
     let galley = game.spawn_unit("galley", 0, pos);
     retire(&mut game, "clancy_fernando");
     assert!(game.promotion_pending(galley));
     assert!(!game.promotion_pending(warrior));
+    assert_eq!(game.units[&galley].xp_bonus_pct, 200.0);
+    assert_eq!(game.units[&warrior].xp_bonus_pct, 0.0);
 
     let (mut game, city) = offer("john_monash", &[]);
     let pos = game.cities[&city].pos;
@@ -174,6 +189,43 @@ fn an_admirals_promotion_goes_to_a_ship_and_a_generals_to_the_army() {
     retire(&mut game, "john_monash");
     assert!(game.promotion_pending(tank));
     assert!(!game.promotion_pending(galley));
+    assert_eq!(game.units[&tank].xp_bonus_pct, 75.0);
+}
+
+/// `GREATPERSON_REVEAL_OIL`: seven Oil plots showed in a game without Refining.
+#[test]
+fn james_young_shows_oil_before_refining() {
+    let (mut game, city) = offer("james_young", &["campus"]);
+    game.cities.get_mut(&city).unwrap().pop = 10;
+    let at = (game.nbrs(game.cities[&city].pos).into_iter())
+        .find(|pos| game.map.tiles[pos].district.is_none())
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&at).unwrap();
+    tile.terrain = crate::name!("desert");
+    (tile.feature, tile.hills) = (None, false);
+    tile.resource = Some(crate::name!("oil"));
+    let oil = crate::name!("oil");
+    let bars_a_site = |game: &Game| {
+        !game
+            .district_sites(city, crate::name!("holy_site"))
+            .contains(&at)
+    };
+    game.players[0].techs.insert(crate::name!("astrology"));
+    assert!(!game.resource_visible_to(0, oil) && !bars_a_site(&game));
+    let page = serde_json::to_string(&crate::obs::observation(&game, 0)).unwrap();
+    assert!(!page.contains("\"resource\":\"oil\""));
+    let mut told = game.clone();
+    retire(&mut game, "james_young");
+    told.set_used_great_people(0, &["james_young".to_string()].into());
+    for game in [&game, &told] {
+        assert!(game.resource_visible_to(0, oil) && bars_a_site(game));
+        assert!(!game.players[0].techs.contains(&crate::name!("refining")));
+        for hidden in ["coal", "aluminum", "uranium"] {
+            assert!(!game.resource_visible_to(0, hidden), "{hidden}");
+        }
+        let page = serde_json::to_string(&crate::obs::observation(game, 0)).unwrap();
+        assert!(page.contains("\"resource\":\"oil\""), "the map draws it");
+    }
 }
 
 #[test]
@@ -403,14 +455,23 @@ fn tesla_adds_to_every_regional_building_of_his_district_and_its_reach() {
     let plant = crate::name!("coal_power_plant");
     install_test_district(&mut game, near, "industrial_zone");
     game.cities.get_mut(&near).unwrap().buildings.push(plant);
-    let mut own = Yields::default();
-    game.add_building_adjacency(&game.cities[&near], &game.rules.buildings[&plant], &mut own);
-    let slot = slots.iter().find(|slot| slot.building == plant).unwrap();
-    assert_eq!(
-        game.regional_gift_reaching(&game.cities[&near], slot),
-        (2.0 - own.production).max(0.0)
+    let own = game.own_power_plant_production(&game.cities[&near]);
+    let better = |game: &Game| has[1] - regional(game, near);
+    assert_eq!(better(&game), own.min(2.0));
+    assert_eq!(regional(&game, city), has[0]);
+    // Both, in a city with Vertical Integration: 54 of 54 live readings.
+    game.turn = 10;
+    game.players[0].governor_roster.insert(
+        "magnus".to_string(),
+        GovernorState {
+            city: Some(near),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: ["vertical_integration".to_string()].into(),
+        },
     );
-    assert_eq!(game.regional_gift_reaching(&game.cities[&city], slot), 2.0);
+    game.sync_governor_cities(0);
+    assert_eq!(better(&game), 0.0);
 }
 
 #[test]
@@ -513,9 +574,10 @@ fn a_general_who_steadies_a_city_goes_to_the_least_loyal() {
         let gained = game.city_loyalty_per_turn(&game.cities[&target]) - had;
         assert!((gained - amount).abs() < 1e-9, "{id}: {gained}");
     }
-    let harbor = blocker("togo_heihachiro", &[]).unwrap();
-    assert!(harbor.to_lowercase().contains("harbor"), "{harbor}");
-    assert_eq!(blocker("sudirman", &[]), None);
+    // Without a Harbor he comes all the same, and has nowhere to do it.
+    let (mut game, _) = offer("togo_heihachiro", &[]);
+    retire(&mut game, "togo_heihachiro");
+    assert!(commander(&game, "togo_heihachiro").is_some());
 }
 
 #[test]
@@ -789,12 +851,37 @@ fn kenzo_tange_pays_adjacency_in_tourism() {
         let at = *game.cities[&city].districts.get(district).unwrap();
         game.district_adjacency(district, at, None)
     };
-    let expected = beside(&game, "campus").science + beside(&game, "commercial_hub").gold / 2.0;
+    // Each yield pays in whole numbers.
+    let expected = beside(&game, "campus").science.trunc()
+        + (beside(&game, "commercial_hub").gold / 2.0).trunc();
     assert!(expected >= 2.0, "{expected}");
     let before = game.tourism_per_turn(0);
     retire(&mut game, "kenzo_tange");
     let gained = game.tourism_per_turn(0) - before;
     assert!((gained - expected).abs() < 1e-6, "{gained} of {expected}");
+
+    // His second charge in the same city: Aduatuca drew 14 more, and 14 again.
+    let gifts = game.rules.great_people["kenzo_tange"].gifts.clone();
+    game.leave_keepsakes(city, gifts.as_deref().unwrap());
+    game.board_written();
+    let twice = 2.0 * beside(&game, "campus").science.trunc()
+        + beside(&game, "commercial_hub").gold.trunc();
+    let gained = |game: &Game| game.tourism_per_turn(0) - before;
+    assert!((gained(&game) - twice).abs() < 1e-6, "{twice}");
+
+    // `RunOnce`: the Holy Site Ancyra finished a turn after him paid 5 Faith and
+    // no Tourism. Here the Campus is the one that came later.
+    let known = game.cities[&city].tourist_districts.clone();
+    let late = |game: &mut Game, known: Vec<(Pos, i16)>| {
+        game.cities.get_mut(&city).unwrap().tourist_districts = known;
+        game.board_written();
+        gained(game)
+    };
+    let without = known.iter().copied().filter(|(at, _)| *at != campus);
+    let hub = beside(&game, "commercial_hub").gold.trunc();
+    assert_eq!(late(&mut game, without.collect()), hub);
+    // A save that does not say which has every district pay.
+    assert_eq!(late(&mut game, Vec::new()), twice);
 }
 
 #[test]
@@ -923,9 +1010,11 @@ fn a_live_board_is_told_what_the_new_people_left() {
                 ("marina_raskova".into(), at),
                 ("stamford_raffles".into(), at),
                 ("dwight_eisenhower".into(), at),
+                ("zhang_qian".into(), at),
             ],
         );
     }
+    assert_eq!(game.cities[&city].great_person_foreign_route_gold, 2.0);
     let counters = &game.players[0].counters;
     for (key, amount) in [
         ("naval_sight", 1),
@@ -960,8 +1049,7 @@ fn al_zahrawi_heals_every_land_unit_five_more() {
     assert_eq!([0, 1, 2].map(|i| after[i] - before[i]), [5, 5, 0]);
 }
 
-/// `ActionRequiresCompletedDistrictType`, and Joan of Arc's
-/// `ActionRequiresPlayerRelicSlot`.
+/// `ActionRequiresCompletedDistrictType`.
 #[test]
 fn each_person_retires_where_their_row_says() {
     for (id, district) in [
@@ -973,19 +1061,11 @@ fn each_person_retires_where_their_row_says() {
         ("john_jacob_astor", "commercial_hub"),
         ("john_rockefeller", "commercial_hub"),
         ("melitta_bentz", "commercial_hub"),
-        ("ferdinand_magellan", "harbor"),
     ] {
         let why = blocker(id, &["campus"]).expect(id).to_lowercase();
         assert!(why.contains(&district.replace('_', " ")), "{id}: {why}");
         assert_eq!(blocker(id, &[district]), None, "{id}");
     }
-
-    assert_eq!(blocker("joan_of_arc", &[]), None, "the Palace has a slot");
-    let (mut game, _) = offer("joan_of_arc", &[]);
-    let held = &mut game.players[0].counters;
-    held.insert("great_work:relic".to_string(), 1);
-    let why = game.great_person_blocker(0, "general").unwrap();
-    assert!(why.contains("relic"), "{why}");
 }
 
 /// The count of the luxury rose by one the turn after in 16 logged games of 18.
@@ -1007,9 +1087,7 @@ fn colaeus_and_magellan_send_home_the_luxury_they_retire_on() {
     assert_eq!(held(&game), [0, 0]);
     retire(&mut game, "colaeus");
     assert_eq!(held(&game), [1, 0], "the nearest they lack");
-    assert!(game
-        .empire_luxury_names_uncached(0)
-        .contains(&crate::name!("silk")));
+    assert!(game.amenity_kinds(0).contains(&crate::name!("silk")));
     let luxury = game.luxury_to_send_home(0).unwrap();
     assert_eq!(luxury.as_str(), "wine", "and then the other");
     game.keep_luxury_at_the_capital(0, luxury);
@@ -1069,5 +1147,5 @@ fn medicis_bank_holds_two_great_works() {
     let bank = crate::name!("bank");
     let there = game.cities.get_mut(&city).unwrap();
     there.pillaged_buildings.insert(bank);
-    assert_eq!(any(&game), before, "none in a pillaged Bank");
+    assert_eq!(any(&game), before + 2, "and keeps them through pillage");
 }

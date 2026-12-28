@@ -32,9 +32,9 @@ baseline with optional game modes excluded, read from the installed load order.
 
 | Status | Effects | Rows |
 |---|---:|---:|
-| implemented | 85 | 1,653 |
+| implemented | 87 | 1,666 |
 | partial | 1 | 14 |
-| unmodelled | 550 | 1,092 |
+| unmodelled | 548 | 1,079 |
 | out-of-scope | 1 | 149 |
 
 ### The two routes now agree on every imported value
@@ -59,12 +59,12 @@ The compiled `Cache/DebugGameplay.sqlite` is a smaller ruleset than the install
 walk when built without optional mods — and a larger one when a live game last
 compiled an AI mod alongside Gathering Storm — because it is whatever the game
 last compiled for itself rather than a chosen content set in a chosen order.
-Both routes emit a byte-identical `data/modifiers.json` (`86` bundles over `18`
-effects across `79` wired objects). The installed load-order ratchet now sits
-at `1,106`:
+Both routes emit a byte-identical `data/modifiers.json` (`101` bundles over `22`
+effects across `88` wired objects). The installed load-order ratchet now sits
+at `1,093`:
 
 ```sh
-python3 tools/civ6_modifiers.py --max-unmodelled 1106           # installed load order
+python3 tools/civ6_modifiers.py --max-unmodelled 1093           # installed load order
 python3 tools/civ6_modifiers.py --check-catalog                 # catalog, wiring & tree_effects audit
 ```
 
@@ -76,7 +76,7 @@ hermetic fixtures pin the importer's translations, refusals, and structural
 
 `tools/modifier_coverage.json` holds those judgements with a reason each.
 They are seeded by reading the engine for each effect family. **Every covered
-row is verified row by row** — all 1,667 of them, against the shipped
+row is verified row by row** — all 1,680 of them, against the shipped
 `Modifiers` tables. Each entry's note records what was checked and what it
 found. Anything absent from the file
 counts as unmodelled, so newly shipped content raises the backlog rather than
@@ -245,26 +245,31 @@ reading:
    no consumer reads would be inert data counted as fidelity.
 2. **A row carrying an unsupported requirement set is refused.**
    `ModifierRequirement` covers player facts (government, civilization,
-   religion, pantheon, Secret Society, age, policies, technologies, civics) plus
+   religion, pantheon, Secret Society, age, policies, technologies, civics),
    unit state and identity (`unit_embarked`, `unit_wounded`, `unit_kind`,
-   `unit_tag`, `unit_promotion_class`, `unit_domain`). Plot predicates such as
-   the Diplomatic Quarter's `PLOT_ADJACENT_DISTRICT_TYPE_MATCHES` and
-   `COLLECTION_COUNT_ATLEAST` remain refused rather than emitted
-   unconditionally.
-3. **Only `COLLECTION_OWNER` and `COLLECTION_PLAYER` are statically folded.**
-   Bundles carrying requirements or unit-scoped collections (`player_units`)
-   are wired under `contextual_modifiers` on `data/civs.json`, `data/techs.json`,
-   and `data/wonders.json` and evaluated dynamically against `ModifierContext`
-   rather than flattened into static `effects` maps. Innate unit abilities
-   (`UnitAbilities.Inactive = false`) resolve through `TypeTags` onto
-   `data/units.json`, while inactive abilities remain gated on explicit
-   `GRANT_ABILITY` chains.
+   `unit_tag`, `unit_promotion_class`, `unit_domain`, `unit_ability`), and
+   plot predicates (`plot_adjacent_feature`, `plot_is_hills`). Unsupported plot
+   predicates such as the Diplomatic Quarter's
+   `PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, God of War's 8-tile Holy Site
+   requirement, and `COLLECTION_COUNT_ATLEAST` remain refused rather than
+   emitted unconditionally.
+3. **Only `COLLECTION_OWNER` and `COLLECTION_PLAYER` (plus combat-scoped
+   post-combat yield rows) are statically folded.**
+   Bundles carrying requirements or unit-scoped collections (`player_units`,
+   `all_units`) are wired under `contextual_modifiers` on `data/civs.json`,
+   `data/features.json`, `data/techs.json`, and `data/wonders.json` and
+   evaluated dynamically against `ModifierContext` rather than flattened into
+   static `effects` maps. Innate unit abilities (`UnitAbilities.Inactive = false`)
+   resolve through `TypeTags` onto `data/units.json`, while inactive abilities
+   remain gated on explicit `GRANT_ABILITY` chains (including `GameModifiers`
+   Natural Wonder proximity grants).
 
-The catalog now spans **18 effects, 86 bundles, and 79 wired objects** across
-eleven data files (`buildings.json`, `civics.json`, `civs.json`, `districts.json`,
-`governments.json`, `great_people.json`, `promotions.json`, `techs.json`,
-`units.json`, `wonders.json`, and `modifiers.json`), with install XML and
-`DebugGameplay.sqlite` emitting byte-identical JSON:
+The catalog now spans **22 effects, 101 bundles, and 88 wired objects** across
+thirteen data files (`buildings.json`, `civics.json`, `civs.json`, `districts.json`,
+`features.json`, `governments.json`, `great_people.json`, `policies.json`,
+`promotions.json`, `techs.json`, `units.json`, `wonders.json`, and
+`modifiers.json`), with install XML and `DebugGameplay.sqlite` emitting
+byte-identical JSON:
 
 - **First slice (10 effects, 40 bundles):** `GRANT_INFLUENCE_TOKEN`,
   `ADJUST_PLAYER_DIPLOMATIC_VICTORY_POINTS`,
@@ -326,6 +331,40 @@ eleven data files (`buildings.json`, `civics.json`, `civs.json`, `districts.json
     `class_settler`), and `GITARJA_RELIGIOUS_NO_EMBARK_DISEMBARK_COST`
     (`Indonesia`: `class_religious_all`), evaluated through class-level unit
     tags on `ModifierContext`.
+- **Fourth slice (+2 promoted effects, +15 bundles, −13 open rows, `1,106 → 1,093`):**
+  - **`ADJUST_UNIT_IGNORE_RIVERS` (`2` rows, both imported):**
+    `AMPHIBIOUS_BONUS_IGNORE_RIVERS` (`PROMOTION_AMPHIBIOUS` → `promotions.json`)
+    and `MOD_IGNORE_CROSSING_RIVERS_COST` (`ABILITY_IGNORE_CROSSING_RIVERS_COST`
+    on `CLASS_HELICOPTER` → `units.json` `helicopter`, replacing the hardcoded
+    `ignores_river_movement_cost` flag; its inactive religious twin continues
+    via Missionary Zeal's `religious_flat_movement`). Evaluated in both
+    `MovementTables` river-crossing movement and melee river-attack waivers.
+  - **`ADJUST_UNIT_POST_COMBAT_YIELD` (`11` rows in XML, `7` in cache; 6
+    modelled-owner rows imported without double-counting):**
+    `BOARDING_GOLD_FROM_NAVAL_VICTORY` (`boarding`, 100% Gold vs `DOMAIN_SEA`),
+    `NIHANG_FAITH_FOR_VICTORIES` (`trehsool_mukh`, 50% Faith),
+    `MANDEKALU_POST_COMBAT_GOLD` (`mandekalu_cavalry`, 100% Gold),
+    `ROUGH_RIDER_POST_COMBAT_CULTURE` (`rough_rider`, 50% Culture on home
+    continent), `NATIVECONQUEST_ADJUSTPOSTCOMBATYIELD` (`native_conquest`,
+    50% Gold vs earlier-era units), and `TRAIT_LEADER_FAITH_KILLS` (`Georgia` /
+    Tamar, 50% Faith while preserving BBG's 100% override). The other 5 rows
+    (`GOD_OF_WAR_FAITH_KILLS_MODIFIER`, Gorgo's `UNIQUE_LEADER_CULTURE_KILLS`,
+    and Varangian Harald's 3 `HARALD_LEVIED_UNITS_*` rows) also execute in
+    combat resolution.
+  - **Natural Wonder proximity unit abilities (`GameModifiers` +
+    `COLLECTION_ALL_UNITS` + `PLOT_ADJACENT_FEATURE_TYPE_MATCHES`, +7 bundles
+    closing the remaining 2/8 `ADJUST_UNIT_IGNORE_TERRAIN_COST` rows):**
+    `MATTERHORN_ADJACENT_UNITS_GRANT_ABILITY` (`ABILITY_ALPINE_TRAINING`),
+    `ALPINE_TRAINING_IGNORE_HILLS`, and `ALPINE_TRAINING_COMBAT_HILLS` (+3 CS on
+    Hills) wire onto `data/features.json` `matterhorn.contextual_modifiers`;
+    `EVEREST_ADJACENT_UNITS_GRANT_ABILITY` (`ABILITY_ALTITUDE_TRAINING`) and
+    `ALTITUDE_TRAINING_IGNORE_HILLS` wire onto `mount_everest.contextual_modifiers`;
+    and `GIANTS_CAUSEWAY_GRANT_UNIT_ABILITY` (`ABILITY_SPEAR_OF_FIONN`) +
+    `SPEAR_OF_FIONN_ADJUST_COMBAT_STRENGTH` wire onto
+    `giants_causeway.contextual_modifiers`. Both XML and `DebugGameplay.sqlite`
+    (`GameModifiers` added to `OWNER_TABLES`) emit byte-identical JSON, and
+    `src/game/wonder_visits.rs` evaluates persistent ability grants and effects
+    directly from the imported bundles.
 
 `src/game/modifier_tests.rs` proves each slice lands in a running game rather
 than only in the ruleset.
@@ -336,32 +375,36 @@ Static catalog parity proves rules numbers match; dynamic differential replay
 proves multi-turn state transitions stay deterministic and localize drift to an
 exact `(turn, phase, occurrence)` frame and RFC 6901 JSON pointer:
 
-- **`tests/fixtures/differential/`:** carries the compact transition spine
-  (`golden.jsonl`, turns 0–1), a 6-turn multi-subsystem corpus
-  (`multi_turn_golden.jsonl` / `multi_turn_candidate.jsonl` /
-  `multi_turn_manifest.json`, turns 0–5, 18 frames covering yields, city growth,
-  combat, orders, religion, diplomacy, and conditional modifiers under
-  reordered transport metadata and set fields), and a sanitized 5-turn
-  live-mirror bridge capture corpus (`live_mirror_events.jsonl`,
-  `live_mirror_golden.jsonl` / `live_mirror_candidate.jsonl` /
-  `live_mirror_manifest.json`, turns 1–5, 15 frames projected directly through
-  `LiveMirror::new` and `LiveMirror::sync`).
+- **`tests/fixtures/differential/`:** carries four checked-in corpora:
+  1. Compact transition spine (`golden.jsonl`, turns 0–1).
+  2. 6-turn multi-subsystem corpus (`multi_turn_*`, turns 0–5, 18 frames).
+  3. Sanitized early-game 5-turn live-mirror bridge capture (`live_mirror_*`,
+     turns 1–5, 15 frames projected directly through `LiveMirror::new` and
+     `LiveMirror::sync`).
+  4. Sanitized mid-game 4-turn live-mirror bridge capture
+     (`live_mirror_midgame_events.jsonl`, `live_mirror_midgame_golden.jsonl` /
+     `live_mirror_midgame_candidate.jsonl` / `live_mirror_midgame_manifest.json`,
+     turns 94–97, 12 frames covering active combat HP/XP, diplomatic war and
+     6 city-states with live envoy changes, and 4 founded religions with active
+     per-city follower and pressure growth).
 - **`.github/workflows/tests.yml` (`repository-ratchets`):** runs both
   `python3 tools/check_differential_golden.py` (glob-discovering every
-  `*manifest.json` corpus and executing 14 semantic, structural, and
-  live-mirror fault-injection probes via `tools/civ6_differential.py`) and
+  `*manifest.json` corpus and executing 18 semantic, structural, early-mirror,
+  and mid-game combat/diplomacy/religion fault-injection probes via
+  `tools/civ6_differential.py`) and
   `python3 tools/civ6_differential.py` directly on the multi-turn corpus,
   graduating `civ6_differential.py` out of `CANNOT_RUN_IN_CI` in
   `tools/test_ci_wiring.py`.
-- **`tests/differential_replay.rs` (`rust-target-tests`):** drives both
-  deterministic multi-turn headless `Game` replays and the sanitized 5-turn
-  Civ VI bridge `events.jsonl` stream through `LiveMirror::new` +
-  `LiveMirror::sync`, serializes canonical JSONL transition traces, and runs
-  `tools/civ6_differential.py` to assert both zero drift against the verified
-  golden mirror trace and exact JSON-pointer localization under injected
-  modifier and mirror-sync drift (`unique_leader_add_spy_capacity`,
-  `porta_do_cerco_extra_sight`, synced mirror treasury `/gold`, and synced
-  unit/city state).
+- **`tests/differential_replay.rs` (`rust-target-tests`):** drives deterministic
+  multi-turn headless `Game` replays plus both early-game (turns 1–5) and
+  mid-game (turns 94–97) sanitized Civ VI bridge `events.jsonl` streams through
+  `LiveMirror::new` + `LiveMirror::sync`, serializes canonical JSONL transition
+  traces, and runs `tools/civ6_differential.py` to assert zero drift against
+  both verified golden mirror traces and exact JSON-pointer localization under
+  injected modifier and mirror-sync drift (`unique_leader_add_spy_capacity`,
+  `porta_do_cerco_extra_sight`, synced treasury `/gold`, unit coordinates,
+  city pop, mid-game combat HP `/units/0/hp`, envoy counts
+  `/diplomacy/envoys/*`, and religion followers `/cities/0/religion_followers/*`).
 - **`tools/test_civ6_differential.py`:** discovered automatically by
   `tools/run_tool_tests.py`, pinning JSON-pointer escaping, non-finite number
   rejection, strict type checking, turn windowing, and end-to-end golden
@@ -373,13 +416,14 @@ The remaining backlog is genuinely long-tailed and its head is content CIVVIS
 does not model — Great Person individuals, Commemorations, and unique
 civilization traits. Two slices stand out next:
 
-- **Natural Wonder proximity training (`PLOT_ADJACENT_FEATURE_TYPE_MATCHES`)**:
-  adding plot-adjacency feature triggers and persistent unit-ability awards
-  would import Matterhorn (`ABILITY_ALPINE_TRAINING`) and Mount Everest
-  (`ABILITY_ALTITUDE_TRAINING`) directly from `GameModifiers`.
-- **Unit post-combat and river waivers:** `ADJUST_UNIT_IGNORE_RIVERS` and
-  `ADJUST_UNIT_POST_COMBAT_YIELD` (`ability_kill_yields`, 11 rows across
-  Mandekalu Cavalry, Rough Rider, and promotions).
+- **Plot-entry Natural Wonder triggers (`PLOT_FEATURE_TYPE_MATCHES`)**:
+  extending `ModifierRequirement` with `plot_feature` would import Fountain of
+  Youth (`FOUNTAIN_OF_YOUTH_UNITS_GRANT_ABILITY` → `ABILITY_WATER_OF_LIFE`) and
+  Bermuda Triangle directly from `GameModifiers`.
+- **Policy-card trade multipliers (`ADJUST_PLAYER_TRADE_ROUTE_YIELD_MODIFIER`)**:
+  importing Letters of Marque / trade-route percentage multipliers and
+  city-happiness yield modifiers (`ADJUST_CITY_HAPPINESS_YIELD`, Scotland's
+  4 active rows) from `data/modifiers.json`.
 
 `ADJUST_PLAYER_TRADE_ROUTE_YIELD_MODIFIER`'s 12 rows on `PolicyModifiers` are
 all Letters of Marque's, which the CIVVIS deck has had since 2026-12-25

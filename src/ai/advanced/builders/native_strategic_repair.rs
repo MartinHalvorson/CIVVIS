@@ -214,6 +214,150 @@ impl AdvancedAi {
         }
         acted.then_some(true)
     }
+
+    /// Nearest safe Builder within `PLANNING_REPAIR_DISTANCE` tiles and
+    /// `PLANNING_REPAIR_TURNS` travel turns for a Fog-of-War clean repair job.
+    fn planning_strategic_repair_delegate(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+    ) -> Option<(u32, usize, u32)> {
+        const PLANNING_REPAIR_DISTANCE: i32 = 6;
+        const PLANNING_REPAIR_STEPS: usize = 8;
+        const PLANNING_REPAIR_TURNS: u32 = 3;
+        let visible = g.player_vision_frame(pid);
+        let reach = self.barbarian_reach(g, pid, pos, civilian_safety::REACH_SCAN_RADIUS);
+        let visible_hostiles: Vec<_> = g
+            .units
+            .values()
+            .filter(|u| {
+                u.owner != pid
+                    && u.hp > 0
+                    && g.is_at_war(pid, u.owner)
+                    && g.sees(&visible, u.pos)
+                    && g.unit_visible_to(u.id, pid)
+                    && g.wdist_capped(u.pos, pos, 8) <= 8
+                    && g.rules.units[u.kind].class == "military"
+                    && g.rules.units[u.kind].domain.as_deref() != Some("air")
+            })
+            .map(|u| (u.pos, g.threat_reach(u.id)))
+            .collect();
+        let safe_tile = |uid: u32, tile_pos: Pos| {
+            g.map.get(tile_pos).is_some_and(|t| {
+                !t.flooded
+                    && !t.submerged
+                    && t.owner_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_none_or(|city| city.owner == pid)
+            }) && self.civilian_safe_at(g, pid, uid, tile_pos, &reach)
+                && !visible_hostiles.iter().any(|(from, moves)| {
+                    g.wdist_capped(*from, tile_pos, 2) <= 2 || moves.contains(&tile_pos)
+                })
+        };
+        g.units
+            .values()
+            .filter_map(|u| {
+                if u.owner != pid
+                    || u.kind != "builder"
+                    || u.moves_left <= 0.0
+                    || u.charges <= 0
+                    || u.linked_to.is_some()
+                    || self.builder_support.contains_key(&u.id)
+                    || g.wdist_capped(u.pos, pos, PLANNING_REPAIR_DISTANCE)
+                        > PLANNING_REPAIR_DISTANCE
+                    || !safe_tile(u.id, u.pos)
+                    || !safe_tile(u.id, pos)
+                {
+                    return None;
+                }
+                if u.pos == pos {
+                    return Some((0, 0, u.id));
+                }
+                let path = g.route_preview(u.id, pos)?;
+                let &(end, arrival) = path.last()?;
+                (end == pos
+                    && arrival <= PLANNING_REPAIR_TURNS
+                    && path.len() <= PLANNING_REPAIR_STEPS
+                    && path.iter().all(|&(step, _)| safe_tile(u.id, step)))
+                .then_some((arrival, path.len(), u.id))
+            })
+            .min()
+    }
+
+    /// General zero-charge Builder repair of pillaged strategic resource tiles
+    /// (Oil, Aluminum, Coal, Niter, Iron, Horses, Uranium) — and pillaged
+    /// Luxuries when any city has negative amenities — across all lanes and
+    /// map shapes under `plays_planning_rules()`.
+    pub(in crate::ai::advanced) fn planning_strategic_repair_step(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if !self.plays_planning_rules() {
+            return None;
+        }
+        let current = g.units.get(&uid)?.pos;
+        let amenity_deficit = g
+            .player_city_ids(pid)
+            .into_iter()
+            .any(|cid| g.city_amenity_surplus(&g.cities[&cid]) < 0);
+        let (_, _, _, pos, resource) = g
+            .wdisk(current, 6)
+            .into_iter()
+            .filter_map(|pos| {
+                let tile = g.map.get(pos)?;
+                let resource = tile.resource?;
+                let improvement = tile.improvement?;
+                if tile.flooded
+                    || tile.submerged
+                    || g.repairable_improvement_owner(pos) != Some(pid)
+                    || !Self::improvement_connects(g, improvement.as_str(), resource.as_str())
+                {
+                    return None;
+                }
+                let class = g.rules.resources.get(resource)?.class.as_str();
+                let priority = match class {
+                    "strategic" => 0u8,
+                    "luxury" if amenity_deficit => 1u8,
+                    _ => return None,
+                };
+                if self.builder_targets.iter().any(|(other, target)| {
+                    *other != uid
+                        && *target == pos
+                        && g.units.get(other).is_some_and(|unit| {
+                            unit.owner == pid
+                                && unit.kind == "builder"
+                                && g.wdist_capped(unit.pos, pos, 6) <= 6
+                        })
+                }) {
+                    return None;
+                }
+                let (turns, steps, nearest) =
+                    self.planning_strategic_repair_delegate(g, pid, pos)?;
+                (nearest == uid).then_some((priority, turns, steps, pos, resource))
+            })
+            .min()?;
+        let acted = if current == pos {
+            g.apply(pid, &Action::RepairImprovement { unit: uid })
+                .is_ok()
+        } else {
+            g.route_step(uid, pos, 0)
+                .is_some_and(|step| self.base.path_move(g, pid, uid, step))
+        };
+        if acted {
+            if current == pos {
+                self.builder_targets.remove(&uid);
+            } else {
+                self.builder_targets.insert(uid, pos);
+            }
+            crate::think!(self.journal(), Expansion, Decision,
+                "Builder repairs pillaged {resource} improvement at zero charge cost";
+                "planning-strategic-repair: restores strategic or needed luxury supply before spending Builder charges elsewhere"; pos);
+        }
+        acted.then_some(true)
+    }
 }
 
 #[cfg(test)]

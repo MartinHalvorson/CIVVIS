@@ -60,7 +60,7 @@
 //! (z +2.6); breakups +0.6 a game (z +2.3; 0.38 -> 0.40 a concert); 2 Culture
 //! wins of 40 in each arm.
 
-use crate::ai::BasicAi;
+use crate::ai::{BandTour, BasicAi};
 use crate::game::{Action, Game};
 use crate::Pos;
 
@@ -90,19 +90,22 @@ impl BasicAi {
     /// `band-plays-the-stage-at-hand`: play, or walk to, a stage at hand
     /// instead of the tour's stage when the trip there is longer than its
     /// levels are worth ([`stands_in`]). `Some(acted)` when the gene took the
-    /// step, `None` to leave the band to its tour.
+    /// step, `None` to leave the band to its `tour`; `ordered` is set when
+    /// something was tried first, so that the tour is out of date.
     pub(crate) fn rock_band_stage_at_hand(
         &self,
         g: &mut Game,
         pid: usize,
         uid: u32,
         here: Pos,
+        tour: &BandTour,
+        ordered: &mut bool,
     ) -> Option<bool> {
-        let ranked = self.rock_band_ranked_venues(g, pid, uid);
+        let ranked = &tour.stages;
         let moves = g.unit_max_moves(uid).max(1.0);
         let trip = |g: &Game, pos: Pos| {
-            g.route_distance(uid, pos, 0)
-                .map(|distance| distance as f64 / moves)
+            let steps = tour.lengths.to(g, pos)?;
+            Some(steps as f64 / moves)
         };
         // The stage the tour would walk to: its first, past any host whose
         // land walked a band nowhere (`band-plays-what-it-can-reach`).
@@ -114,7 +117,8 @@ impl BasicAi {
             return None;
         }
         let target_trip = trip(g, target)?;
-        if self.rock_band_native_short_tour(g, pid, uid, here, target, target_trip, &ranked) {
+        *ordered = !g.host_observed.is_empty();
+        if self.rock_band_native_short_tour(g, pid, uid, here, target, target_trip, ranked) {
             return Some(true);
         }
         if target_trip <= SAME_LEVEL_TRIP_TURNS {
@@ -129,7 +133,7 @@ impl BasicAi {
         // breaking ties.
         // A stage in enemy land is at hand only if the soldiers there let the
         // band play it this turn. See `advanced/bands_in_wartime.rs`.
-        let held = Self::rock_band_enemy_stages_out_of_reach(g, pid, uid, &ranked);
+        let held = Self::rock_band_enemy_stages_out_of_reach(g, pid, uid, ranked);
         let mut at_hand: Option<(i32, Pos)> = None;
         for pos in ranked
             .iter()
@@ -151,6 +155,7 @@ impl BasicAi {
         }
         match (here_level, at_hand) {
             (Some(level), at_hand) if at_hand.is_none_or(|(best, _)| level >= best) => {
+                *ordered = true;
                 if g.apply(pid, &Action::PerformConcert { unit: uid }).is_err() {
                     return None;
                 }
@@ -162,6 +167,7 @@ impl BasicAi {
                 Some(true)
             }
             (_, Some((level, stage))) => {
+                *ordered = true;
                 let next = g.route_step(uid, stage, 0)?;
                 if !self.path_move(g, pid, uid, next) {
                     return None;

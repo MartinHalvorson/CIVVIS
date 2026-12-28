@@ -44,7 +44,7 @@ impl Shop<'_, '_> {
     ) -> Option<f64> {
         let game = self.buyer.game;
         let spec = game.rules.units.get_interned(unit)?;
-        if unit == crate::name!("spy") || formation > 2 {
+        if formation > 2 || unit == crate::name!("spy") && !self.sells_spies(formation, currency) {
             return None;
         }
         // ★ The host's own answer first, for the standard formation the menu
@@ -95,7 +95,7 @@ impl Shop<'_, '_> {
             && single_for_faith
             && buyer.is_suzerain_of(&buyer.lahore, "Lahore")
         {
-            return true;
+            return game.purchase_slot_open(self.city, unit);
         }
         let item = match formation {
             0 => Item::Unit { unit },
@@ -122,7 +122,15 @@ impl Shop<'_, '_> {
                     && (unit != crate::name!("inquisitor")
                         || buyer.player.counters.get("inquisition").copied() > Some(0))
             }
-            FaithOnly::WarriorMonk => buyer.has_warrior_monks() && has_its_building(),
+            // The city's religion sells them, whoever founded it; in India any religion with
+            // a follower there does.
+            FaithOnly::WarriorMonk => {
+                let effect = crate::name!("warrior_monks_in_city");
+                let religion = game.city_religion(self.city);
+                let sold = religion.is_some_and(|it| game.religion_belief_effect(it, effect) > 0.0)
+                    || game.minority_follower_belief_effect(self.city, effect) > 0.0;
+                sold && has_its_building()
+            }
             FaithOnly::Traveller => true,
         }
     }
@@ -148,6 +156,14 @@ impl Shop<'_, '_> {
             || (spec.faith_purchasable && is_land_soldier(spec) && self.buyer.faith_buys_soldiers())
             || Game::exalted_goddess_naval(self.buyer.player, spec)
             || Game::aksumite_archaeologist(self.buyer.player, &unit)
+            || unit == crate::name!("spy")
+    }
+
+    /// Nobody buys a Spy with Gold, and only Wu Zetian buys one with Faith.
+    fn sells_spies(&self, formation: u8, currency: Currency) -> bool {
+        currency == Currency::Faith
+            && formation == 0
+            && self.buyer.game.led_by_wu_zetian(self.buyer.pid)
     }
 
     fn model_unit_price(
@@ -229,7 +245,8 @@ impl Shop<'_, '_> {
         })
     }
 
-    /// The purchase of `unit`, where the city sells it and its owner has the price.
+    /// The purchase of `unit`, where the city sells it, its owner has the price and the
+    /// resource it takes, and there is room for it.
     /// `keep` shares the price with whoever asks next under the same [`QueryMemo`].
     pub(in crate::game::actions) fn unit_purchase(
         &self,
@@ -241,11 +258,15 @@ impl Shop<'_, '_> {
         let price = || self.unit_price(unit, formation, currency);
         let price = if keep {
             let key = (self.buyer.pid, self.cid, unit, formation, currency);
-            remembered(&self.buyer.game.query_memo.purchase_price, key, price)
+            self.buyer.game.memo.purchase_price.remembered(key, price)
         } else {
             price()
         };
-        self.is_affordable(price?, currency).then(|| Action::Buy {
+        let game = self.buyer.game;
+        let sold = self.is_affordable(price?, currency)
+            && game.has_purchase_resource(self.cid, unit, formation)
+            && game.has_room_for_purchase(self.cid, unit);
+        sold.then(|| Action::Buy {
             city: self.cid,
             unit,
             formation,
@@ -256,6 +277,20 @@ impl Shop<'_, '_> {
     /// Every unit the city sells that its owner can pay for, in the ruleset's order, one
     /// size and one currency after another.
     pub(in crate::game::actions) fn add_units(&self, keep: bool, purchases: &mut Vec<Action>) {
+        // The host quotes single units only. Where the city can sell a
+        // Corps, Army, Fleet or Armada we must still interleave them in
+        // ruleset order, even for units whose single price is absent.
+        if let Some(names) = self.host_offers("unit:") {
+            if !self.menu.allows_formations() {
+                let units = &self.buyer.game.rules.units;
+                for (&unit, _) in names.filter_map(|name| units.get_key_value(name)) {
+                    for currency in Currency::ALL {
+                        purchases.extend(self.unit_purchase(unit, 0, currency, keep));
+                    }
+                }
+                return;
+            }
+        }
         for &unit in self.buyer.game.rules.units.keys() {
             let Some(largest) = self.largest_for_sale(unit) else {
                 continue;

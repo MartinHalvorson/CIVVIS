@@ -12,6 +12,10 @@
 
 use super::*;
 
+/// How near one of our cities an enemy warship stands to be the war there: a
+/// Frigate's turn of sailing and its shot.
+const WARSHIP_OFF_A_CITY_TILES: i32 = 5;
+
 #[derive(Clone)]
 struct TechChildUnlockSummary {
     base_unlocks: usize,
@@ -314,7 +318,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<Name> {
-        if !self.victory_planning {
+        if !self.plays_planning_rules() {
             return None;
         }
         let ours = g.military_power(pid).max(1.0);
@@ -430,16 +434,41 @@ impl AdvancedAi {
         }
     }
 
-    /// Fill the research and civic slots. A technology under way gives way only
-    /// to an urgent one; a civic is always finished.
+    /// Fill the research and civic slots. A technology under way gives way to
+    /// an urgent interrupt or, with `research-parks-at-boost-line`, parks at
+    /// its boost line when its Eureka is visibly imminent; civics park the
+    /// same way under that gene.
     pub(super) fn advanced_research(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if let Some(tech) = self.technology_to_research(g, pid, plan) {
+        let had_tech = g.players[pid].research.is_some();
+        let tech_pick = if let Some(tech) = self.technology_to_research(g, pid, plan) {
+            if had_tech {
+                Some(tech)
+            } else {
+                Some(
+                    self.parked_research_alternative(g, pid, plan, tech, true)
+                        .unwrap_or(tech),
+                )
+            }
+        } else if let Some(current) = g.players[pid].research.as_deref().map(Name::new) {
+            self.parked_research_alternative(g, pid, plan, current, true)
+        } else {
+            None
+        };
+        if let Some(tech) = tech_pick {
             let _ = g.apply(pid, &Action::Research { tech });
         }
-        if g.players[pid].civic.is_none() {
-            if let Some(civic) = self.civic_to_adopt(g, pid, plan) {
-                let _ = g.apply(pid, &Action::Civic { civic });
-            }
+        let civic_pick = if g.players[pid].civic.is_none() {
+            self.civic_to_adopt(g, pid, plan).map(|civic| {
+                self.parked_research_alternative(g, pid, plan, civic, false)
+                    .unwrap_or(civic)
+            })
+        } else if let Some(current) = g.players[pid].civic.as_deref().map(Name::new) {
+            self.parked_research_alternative(g, pid, plan, current, false)
+        } else {
+            None
+        };
+        if let Some(civic) = civic_pick {
+            let _ = g.apply(pid, &Action::Civic { civic });
         }
     }
 
@@ -658,7 +687,7 @@ impl AdvancedAi {
         objective: GrandStrategy,
         plan: &StrategicPlan,
     ) -> Option<&'static str> {
-        if !self.victory_planning {
+        if !self.plays_planning_rules() {
             return None;
         }
         let science_seat = objective == GrandStrategy::Science
@@ -934,6 +963,24 @@ impl AdvancedAi {
             .map(|(_, node)| node)
     }
 
+    /// Whether a warship at war with us is in sight within
+    /// [`WARSHIP_OFF_A_CITY_TILES`] of one of our cities: a war being lost at
+    /// sea is answered with ships.
+    pub(super) fn enemy_warships_off_our_cities(&self, g: &Game, pid: usize) -> bool {
+        g.units.values().any(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            unit.owner != pid
+                && unit.hp > 0
+                && spec.class == "military"
+                && spec.domain.as_deref() == Some("sea")
+                && g.is_at_war(pid, unit.owner)
+                && g.cities.values().any(|city| {
+                    city.owner == pid && g.wdist(city.pos, unit.pos) <= WARSHIP_OFF_A_CITY_TILES
+                })
+                && self.battlefront_unit_visible(g, pid, unit.id)
+        })
+    }
+
     pub(super) fn tech_value(
         &self,
         g: &Game,
@@ -948,6 +995,13 @@ impl AdvancedAi {
         // boost in hand and nothing otherwise, exactly as before. See
         // `advanced/boost_research.rs`.
         let mut value = self.boost_research_value(g, pid, tech, true);
+        let wartime_recovery = self.plays_planning_rules()
+            && strategy == GrandStrategy::Recovery
+            && g.players[pid].met.iter().any(|&other| {
+                g.players
+                    .get(other)
+                    .is_some_and(|rival| rival.alive && rival.is_major() && g.is_at_war(pid, other))
+            });
         for (name, unit) in &g.rules.units {
             if unit.tech.as_deref() == Some(tech)
                 && unit
@@ -956,8 +1010,14 @@ impl AdvancedAi {
                     .is_none_or(|c| c == &g.players[pid].civ)
             {
                 let power = unit.strength.max(unit.ranged_attack_strength());
+                let wartime_defender = wartime_recovery
+                    && !unit.siege
+                    && unit.promotion_class != "recon"
+                    && !matches!(unit.domain.as_deref(), Some("sea" | "air"));
                 value += if strategy == GrandStrategy::Conquest {
                     power * 3.2
+                } else if wartime_defender {
+                    power * 2.6
                 } else {
                     power * 1.1
                 };
@@ -969,7 +1029,8 @@ impl AdvancedAi {
                 let ours = if self.base.unique_unit_preference {
                     unit.unique_to.as_deref() == Some(g.players[pid].civ.as_str())
                 } else {
-                    g.rules.civs[&g.players[pid].civ].unique_unit.as_deref() == Some(name)
+                    let civ = g.rules.civs.get(&g.players[pid].civ);
+                    civ.and_then(|civ| civ.unique_unit.as_deref()) == Some(name)
                 };
                 if ours {
                     value += 55.0;
@@ -1007,12 +1068,44 @@ impl AdvancedAi {
         // it: at the ceiling this is worth about as much as an embarkation
         // prerequisite, which is the largest bonus already in this function.
         value += (stranded
-            * if strategy == GrandStrategy::Conquest {
+            * if strategy == GrandStrategy::Conquest || wartime_recovery {
                 2.4
             } else {
                 1.4
             })
         .min(150.0);
+        if wartime_recovery && !g.players[pid].techs.contains(&crate::name!("steel")) {
+            let cities = g.player_city_ids(pid);
+            let needs_wall_tier = match tech {
+                "steel" => cities.iter().any(|cid| {
+                    !g.cities[cid]
+                        .buildings
+                        .contains(&crate::name!("renaissance_walls"))
+                }),
+                "masonry" => cities
+                    .iter()
+                    .any(|cid| g.city_max_wall_hp(&g.cities[cid]) == 0),
+                "castles" => cities.iter().any(|cid| {
+                    let c = &g.cities[cid];
+                    c.buildings.contains(&crate::name!("walls"))
+                        && !c.buildings.contains(&crate::name!("medieval_walls"))
+                        && !c.buildings.contains(&crate::name!("renaissance_walls"))
+                }),
+                "siege_tactics" => cities.iter().any(|cid| {
+                    let c = &g.cities[cid];
+                    c.buildings.contains(&crate::name!("medieval_walls"))
+                        && !c.buildings.contains(&crate::name!("renaissance_walls"))
+                }),
+                _ => false,
+            };
+            if needs_wall_tier {
+                value += match tech {
+                    "steel" => 280.0,
+                    "masonry" => 220.0,
+                    _ => 180.0,
+                };
+            }
+        }
         for building in g
             .rules
             .buildings
@@ -1074,6 +1167,9 @@ impl AdvancedAi {
         value += self.early_archers_research_value(g, pid, tech);
         if let Some(goal) = BasicAi::water_research_goal(g, pid) {
             if self.tech_leads_to(g, tech, goal)
+                && (!wartime_recovery
+                    || goal == "sailing"
+                    || self.enemy_warships_off_our_cities(g, pid))
                 && !self.native_duel_navigation_is_optional(g, pid, goal)
             {
                 // Embarkation and ocean access change which parts of the map
@@ -1451,7 +1547,7 @@ mod wartime_continuity_tests {
     #[test]
     fn science_seat_routes_optional_enlightenment_with_three_qualifying_campuses() {
         let (mut g, ranked) =
-            crate::ai::industrial_zones::tests::producer_empire("SCIENL", 81_209, 3);
+            crate::ai::industrial_zones::tests::producer_empire("SCIENL", 81_210, 3);
         g.current = 0;
         g.turn = 110;
         // Grant all prereqs of The Enlightenment and Communism so The

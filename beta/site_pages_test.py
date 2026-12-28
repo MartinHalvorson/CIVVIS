@@ -14,6 +14,7 @@ The server's tests keep what the simulator and the site share: the shim
 from __future__ import annotations
 
 import pathlib
+import re
 import unittest
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -75,26 +76,20 @@ class Home(Page):
              'rest.">AI Debugger</a>\n'
              '      <a class="site-link" href="./" aria-current="page">Home</a>\n'
              '      <div class="site-folder">\n'
-             '        <a class="site-link" href="../charts/general/" title="Charts read off the CIVVIS AI agents&#8217; '
-             'games, and the thought exercises played on the simulator.">Other</a>\n'
+             '        <a class="site-link" href="../charts/general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>\n'
              '        <div class="site-menu">\n'
              '          <a class="site-link sub-link" href="../charts/general/" '),
             ('track changes over time.">ELO Rankings</a>\n'
-             '          <a class="site-link sub-link" href="../charts/tournaments/" title="Series of verification games '
-             'against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
+             '          <a class="site-link sub-link" href="../charts/tournaments/" title="Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.">Tournaments</a>\n'
              '          <a class="site-link sub-link" href="../charts/win-analytics/" '),
             ('CIVVIS Performance</a>\n'
              '          <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s '
              'milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
-             '          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents '
-             'added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
+             '          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts that AI agents made on their own and the developer has not reviewed yet.">Unreviewed Gen AI Charts</a>\n'
              '          <span class="site-group">Thought exercises</span>\n'
-             '          <a class="site-link sub-link" href="../edge-of-tomorrow" title="You play one civilization, with a '
-             'jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
-             '          <a class="site-link sub-link" href="../doctor-strange" title="One world, two timelines: the same game '
-             'played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
-             '          <a class="site-link sub-link" href="../moneyball" title="Only the numbers: pick a player strategy by '
-             'its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>\n'
+             '          <a class="site-link sub-link" href="../edge-of-tomorrow" title="Play one civilization, and jump back to a checkpoint when a timeline goes wrong.">CIVVIS: Edge of Tomorrow</a>\n'
+             '          <a class="site-link sub-link" href="../doctor-strange" title="Branch one world into parallel timelines and simulate rival AI strategies side by side.">Doctor Strange\'s CIVVIS</a>\n'
+             '          <a class="site-link sub-link" href="../moneyball" title="Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.">CIVVIS: Moneyball</a>\n'
              '        </div>\n'
              '      </div>\n'
              '    </nav>\n'),
@@ -136,6 +131,27 @@ class Home(Page):
             '<ul class="utility-lists" aria-label="Top playlists">',
             '<script type="application/json" id="home-videos">null</script>',
         ))
+
+    def test_every_page_s_report_button_opens_the_form_that_needs_no_account(self):
+        # Until 2026-12-25 every other page's button opened GitHub's form,
+        # which asks for a GitHub account: few who play the game have one.
+        self.holds(self.landing, (
+            'if (location.hash !== "#report" || dialog.open',
+            'addEventListener("hashchange", byName);\n    byName();',
+            # GitHub's refusal reaches the page as a 502, not a 503.
+            'answer.status >= 500',
+        ))
+        linked = 0
+        for path in sorted(BETA.glob("*.html")):
+            text = path.read_text(encoding="utf-8")
+            address = re.search(r'<link rel="canonical" href="https://civvis\.ai/([^"]*)">', text)
+            if "Suggest Feature / Report Issue" not in text or path.name == "landing.html":
+                continue
+            with self.subTest(page=path.name):
+                self.assertIn(f'<a class="utility-link" href="{"../" * address[1].count("/")}home/#report">', text)
+                self.assertNotIn("issues/new", text)
+                linked += 1
+        self.assertEqual(linked, 10)
 
     def test_what_left_the_page_stays_away(self):
         # The speed timeline went to CIVVIS Performance on 2026-11-24, the
@@ -218,14 +234,12 @@ class Charts(Page):
         # since 2026-12-25, opens General.
         self.holds(self.performance, (
             ('      <div class="site-folder">\n'
-             '        <a class="site-link" href="../general/" title="Charts read off the CIVVIS AI agents&#8217; games, '
-             'and the thought exercises played on the simulator.">Other</a>\n'
+             '        <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>\n'
              '        <div class="site-menu">\n'
              '          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS '
              'self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
              '          <a class="site-link sub-link" href="../elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>\n'
-             '          <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against '
-             'Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
+             '          <a class="site-link sub-link" href="../tournaments/" title="Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.">Tournaments</a>\n'
              '          <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games '
              'against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>\n'
              '          <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the '
@@ -236,8 +250,7 @@ class Charts(Page):
              '          <a class="site-link sub-link" href="./" aria-current="page">CIVVIS Performance</a>\n'
              '          <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones '
              'along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
-             '          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added '
-             'on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
+             '          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts that AI agents made on their own and the developer has not reviewed yet.">Unreviewed Gen AI Charts</a>\n'
              '          <span class="site-group">Thought exercises</span>\n'),
         ))
         self.holds(page("research.html"), (
@@ -259,8 +272,7 @@ class Charts(Page):
                  'Interpretability</a>\n'),
             ))
         self.holds(self.interpretability, (
-            ('        <a class="site-link" href="../general/" title="Charts read off the CIVVIS AI agents&#8217; games, '
-             'and the thought exercises played on the simulator.">Other</a>\n'
+            ('        <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>\n'
              '        <div class="site-menu">\n'
              '          <a class="site-link sub-link" href="../general/" '),
         ))

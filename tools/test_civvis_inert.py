@@ -118,6 +118,15 @@ class EffectReads(unittest.TestCase):
     def test_a_name_inside_a_nested_call_is_not_the_key(self):
         self.assertEqual(self.reads('self.policy_effect(lookup(name!("nope")), other)'), [])
 
+    def test_a_table_of_keys(self):
+        table = (
+            'fn effect(self) -> Name {\n    match self {\n        Self::Food => name!("trade_food"),\n'
+            '        Self::Gold => {\n            name!("trade_gold")\n        }\n    }\n}\n'
+        )
+        after = 'fn district() -> Name {\n    name!("campus")\n}\n'
+        self.assertEqual(self.reads(table + after), ["trade_food", "trade_gold"])
+        self.assertEqual(sorted(inert.name_literals({"src/x.rs": table + after})), ["campus"])
+
 
 class NameLiterals(unittest.TestCase):
     def names(self, text):
@@ -149,7 +158,7 @@ class AuditNames(unittest.TestCase):
 
 
 class BothRulesets(unittest.TestCase):
-    """The game's rules and the league's changes to them ship together."""
+    """The game's rules and what others change in them ship together."""
 
     def test_a_folder_is_read_without_its_manifest(self):
         card = '{"siege": {"effects": {"siege_production_pct": 50}}}'
@@ -160,7 +169,7 @@ class BothRulesets(unittest.TestCase):
             self.assertIn("siege", inert.data_strings(Path(root) / "league"))
 
     def test_the_league_ships_effects_of_its_own(self):
-        game, league = (set(inert.effect_keys(root)) for root in inert.SHIPPED_RULES)
+        game, league, *_ = (set(inert.effect_keys(root)) for root in inert.SHIPPED_RULES)
         self.assertGreater(len(game), 500)
         self.assertIn("siege_production_pct", league - game)
 

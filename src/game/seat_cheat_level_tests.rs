@@ -222,7 +222,7 @@ fn a_new_era_gives_no_free_boosts_at_any_rung() {
 fn a_mods_era_boosts_follow_the_seats_own_level() {
     let mut g = table("prince", &[(1, 6), (2, 0)]);
     let top = 6;
-    std::sync::Arc::make_mut(&mut g.rules)
+    g.edit_rules()
         .cheat_scale
         .get_mut("lv10")
         .unwrap()

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -143,6 +144,49 @@ class TheRealTree(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 codemap.print_gene(tag)
             self.assertIn(f"armed for a lane (deploy/lane-force-on/): {said}\n", out.getvalue())
+
+    def test_a_gene_says_what_it_was_worth_in_self_play(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root)
+            self.assertIn("no batch report in this checkout", codemap.self_play("anvil", repo))
+            reports = repo / codemap.REPORTS
+            reports.mkdir(parents=True)
+
+            def batch(started, helps, profile):
+                rows = [{"tag": tag, "win_delta_pp": effect, "win_se_pp": 0.2}
+                        for tag, effect in (("anvil", helps), ("bellows", 0.1), ("clinker", -helps))]
+                (reports / f"2026-01-01-standard-continuous-60000-total-seats-{started}-0a1b.json").write_text(
+                    json.dumps({"games": 10_000, "profile": profile, "genes": rows}))
+
+            batch("20260101T000000Z", 90.0, {"player_contract": "an older field"})
+            batch("20260101T010000Z", 0.5, {"player_contract": "now"})
+            batch("20260101T020000Z", 1.5, {"player_contract": "now"})
+            self.assertEqual(codemap.self_play("anvil", repo),
+                             "helps: +1.00 points of a seat's win rate with it on (z +7.1), newest 20,000 games")
+            self.assertTrue(codemap.self_play("clinker", repo).startswith("hurts: -1.00 points"))
+            self.assertTrue(codemap.self_play("bellows", repo).startswith("no effect shown: +0.10 points"))
+            self.assertEqual(codemap.self_play("tongs", repo), "not dealt in the newest 20,000 games")
+
+    def test_a_gene_says_what_it_was_worth_at_deity(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root)
+            self.assertIn("not known here", codemap.at_deity("anvil", repo))
+            path = repo / codemap.DEITY
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"games": 6560, "played": "2026-12-26", "rules": {
+                "anvil": [5.9, 1.5, 5.0], "bellows": [-5.0, 1.5, -3.1], "clinker": [-7.0, 1.5, -4.6]}}))
+            self.assertEqual(codemap.at_deity("anvil", repo),
+                             "helps: +5.9 ± 1.5 points of win rate with it on (z +5.0, 4 needed), "
+                             "6,560 simulated games of 2026-12-26")
+            self.assertTrue(codemap.at_deity("bellows", repo).startswith("no effect shown: -5.0"))
+            self.assertTrue(codemap.at_deity("clinker", repo).startswith("hurts: -7.0"))
+            self.assertTrue(codemap.at_deity("tongs", repo).startswith("not measured"))
+
+    def test_the_deity_study_names_rules_this_build_has(self):
+        study = json.loads((codemap.REPO / codemap.DEITY).read_text(encoding="utf-8"))
+        known = set(codemap.gene_rows(codemap.REPO))
+        self.assertGreater(len(known & set(study["rules"])), 400)
+        self.assertTrue(all(len(row) == 3 and row[1] > 0 for row in study["rules"].values()))
 
     def test_a_turn_has_its_known_steps_in_order(self):
         steps = codemap.turn_order()

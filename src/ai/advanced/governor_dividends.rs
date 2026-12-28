@@ -15,6 +15,34 @@ pub(super) struct ObservedGovernorPost {
 }
 
 impl AdvancedAi {
+    /// Observe the roster before moving anyone. A proposed post on the
+    /// planning board tells us nothing about which move the host accepted.
+    pub(super) fn plan_governors(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if self.live_governor_assignment_adapter {
+            self.observe_governor_posts(g, pid);
+        } else {
+            self.remembered_governor_posts.clear();
+        }
+        // A reciprocal launch exchange must precede any title operation.
+        if self.relocate_pingala_for_launch(g, pid, plan) {
+            return;
+        }
+        let start = self.live_governor_assignment_adapter.then(|| g.log.len());
+        self.strategic_governors(g, pid, plan);
+        self.relocate_governors_for_dividends(g, pid, plan);
+        // The control bridge sends just the first governor operation. A
+        // move after an appointment or promotion must remain available
+        // when we replan from the next host frame.
+        if let Some(start) = start {
+            if let Some((_, Action::ReassignGovernor { governor, .. })) = g.log.since(start).next()
+            {
+                if let Some(post) = self.remembered_governor_posts.get_mut(governor.as_str()) {
+                    post.last_request = Some(g.turn);
+                }
+            }
+        }
+    }
+
     /// The live mirror reports an established governor at only the minimum
     /// establishment age on every fresh board. Preserve the earliest observed
     /// assignment bound while its physical post stays unchanged. This is an
@@ -80,6 +108,22 @@ impl AdvancedAi {
             age.max(g.turn.saturating_sub(post.assignment_bound))
         })
     }
+
+    pub(super) fn governor_can_move_after(
+        &self,
+        g: &Game,
+        pid: usize,
+        governor: &str,
+        turns: u32,
+    ) -> bool {
+        self.governor_residence_age(g, pid, governor) >= turns
+            && !(self.live_governor_assignment_adapter
+                && self
+                    .remembered_governor_posts
+                    .get(governor)
+                    .is_some_and(|post| post.last_request == Some(g.turn)))
+    }
+
     /// Enable this independently screenable governor relocation.
     pub fn enable_magnus_follows_settlers(&mut self) {
         self.magnus_follows_settlers = true;
@@ -158,12 +202,7 @@ impl AdvancedAi {
             .max(1);
         let residence = g.standard_duration(20).max(settle);
         if state.disabled_until > g.turn
-            || self.governor_residence_age(g, pid, governor) < residence
-            || (self.live_governor_assignment_adapter
-                && self
-                    .remembered_governor_posts
-                    .get(governor)
-                    .is_some_and(|post| post.last_request == Some(g.turn)))
+            || !self.governor_can_move_after(g, pid, governor, residence)
             || !self.governor_dividend_safe_city(g, pid, current, plan)
         {
             return None;
@@ -262,20 +301,10 @@ impl AdvancedAi {
         best.map(|(_, cid)| cid)
     }
 
-    pub(super) fn relocate_governors_for_dividends(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) {
+    fn relocate_governors_for_dividends(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let enabled = self.pingala_earns_the_launch
             || self.pingala_follows_research
             || self.magnus_follows_settlers;
-        if enabled && self.live_governor_assignment_adapter {
-            self.observe_governor_posts(g, pid);
-        } else {
-            self.remembered_governor_posts.clear();
-        }
         if !enabled
             || self.base.minor
             || self.base.barb
@@ -305,11 +334,6 @@ impl AdvancedAi {
                 )
                 .is_ok()
                 {
-                    if let Some(post) = self.remembered_governor_posts.get_mut(governor) {
-                        // An asynchronous host assignment can still show
-                        // the old post on another frame of this turn.
-                        post.last_request = Some(g.turn);
-                    }
                     think!(self.journal(), Government, Decision,
                         "Moving {} to {}", governor, g.cities[&city].name;
                         "the governor-dividend gene found a safe, timely replacement job");

@@ -47,6 +47,10 @@ pub(super) fn drop_repeated_orders(
         dropped("attack_sent_this_turn", attacks, "; ");
     }
     if ai.purchases_and_founds_go_once_a_turn_enabled() {
+        let spent = refusals
+            .purchases_and_founds
+            .drop_spent_settlers(orders, state);
+        dropped("settler_already_founded", spent, "; ");
         let (purchases, founds) = refusals.purchases_and_founds.keep(orders, state);
         dropped("purchase_on_unpaid_board", purchases, "; ");
         dropped("found_sent_this_turn", founds, "; ");
@@ -94,7 +98,7 @@ fn drop_fortify_after_a_move(
             .collect();
     let mut acted_same_frame: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
     for (row, &(unit, verb)) in rows.iter().enumerate() {
-        if matches!(verb, "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PILLAGE") {
+        if spends_unit_action(verb) {
             acted_same_frame.insert(unit);
         } else if verb == "FORTIFY" && acted_same_frame.contains(&unit) {
             dropped.insert(places[row]);

@@ -511,11 +511,11 @@ an interval, the question every treatment PR ends on: *does the agent win more
 with this on than off?*
 
 ```sh
-cargo build --profile ci --features developer-tools --bin gene_screen
-target/ci/gene_screen --list                                # the genes, in bit order (64 on 2026-08-19)
-target/ci/gene_screen --games 600 --jobs 8 --out screen.jsonl
+cargo build --profile games --features developer-tools --bin gene_screen
+target/games/gene_screen --list                             # the genes, in bit order (64 on 2026-08-19)
+target/games/gene_screen --games 600 --jobs 8 --out screen.jsonl
                                                             # ↑ THE screen: no profile flags
-target/ci/gene_screen --analyze screen.jsonl [more.jsonl ...]  # re-read, merge, re-table
+target/games/gene_screen --analyze screen.jsonl [more.jsonl ...]  # re-read, merge, re-table
 ```
 
 ## ⭐ A screen carries the binary it played, and a source proves it (2026-08-23)
@@ -1124,6 +1124,46 @@ and armed carries the risk on its own, with no further action by anyone. If a
 gene PR cannot be merged today, **take it out of ready** rather than leaving a
 stale premise armed against a ranking that moves four times a day.
 
+## Left early, scored from the board
+
+For an initial comparison of two openings, keep the usual turn limit and
+add `--trace --stop-at 125` to each sequential `gene_screen` run. Use
+the same maps and settings and change only the rule under test. The AI
+still plans for the full game. Each unfinished game stops after recording
+the board at the start of turn 125. Games won earlier retain their result.
+Use a separate output file for each version.
+
+```sh
+python3 tools/score_games.py candidate.jsonl --against baseline.jsonl
+```
+
+The score is an estimated chance of winning, expressed as a percentage.
+The reported gain is the mean difference in percentage points over paired
+maps. The ± figure is one standard error across those maps. It omits
+model error. At least 30 seeds with matching starting land must be shared.
+Use `--turn 125` to compare a full run with one stopped at 125. The
+ordinary `--analyze` command refuses stopped batches.
+
+| Field with one measured seat | Default turn | Other fitted turn |
+|---|---:|---:|
+| King or Emperor duel, Domination target, one RHAI 5 rival | 125 | 150 |
+| Deity, six players, five RHAI 5 rivals | 150 | 125 |
+
+The logistic models in `tools/score_games.json` compare the seat's economy,
+army and progress with its rivals. A seat with no cities scores zero. On
+split samples the estimated effect of an opening in duels missed its win
+effect by roughly 1–2 points. For changes to when armies attack, the miss
+was 4–7 points. In six-player tests it was about 4 points at turn 125 and
+2 points at turn 150. More maps reduce sampling noise but cannot reveal a
+late decision that has yet to happen.
+
+Confirm gains in whole games. Use whole games from the start for changes
+to the endgame or the timing of a war. See [Surrogate endpoints](SURROGATE_ENDPOINT.md)
+for other limits of early measures. To estimate fresh weights from complete
+traced games of one field, run
+`python3 tools/score_games.py --fit --turn 125 full.jsonl`. Check them
+on separate versions and maps before replacing any weights.
+
 ## Cost
 
 The same run prices the runtime cost of every gene without adding a timer to
@@ -1169,6 +1209,16 @@ probe:
 
 The batch's closing lines say which of the three ran and how many yields the
 views answered from what they had kept.
+
+**Beside a live game.** While Civilization VI plays a recorded game on the same
+computer (a run's `events.jsonl` under `~/civvis-civ6-runs` grew in the last
+five minutes), every batch there shares one set of places, six fewer than the
+computer has cores, and each simulated game waits for one
+(`src/bin/gene_screen/room.rs`). Civ VI's worker threads get a core only when
+nothing else wants one: on 2026-12-26 four batches of four jobs held all 16
+cores, and a filmed turn went from 90 seconds to nine minutes. The rows are the
+same and `secs` does not count the wait. `CIVVIS_GAME_PLACES=0` turns it off for
+a batch, and another number is the places there are.
 
 ## The rows file
 
@@ -2138,6 +2188,13 @@ target/ci/gene_screen --games 6 --jobs 6 --genes <tag> \
 target/ci/gene_screen --analyze target/<tag>.jsonl \
   --json docs/gene_screens/fires/<tag>.json
 ```
+
+Make the record before the first push that has the rule in the registry: ten
+seconds of games once `gene_screen` is built. The pre-push hook names a rule
+that lacks it, with these commands filled in (`gene_fires.record_advice`). A
+push without it is red at this gate whatever else it holds, and the gate's
+other jobs run all the same: on 2026-12-26 that was 47 of 80 red gate runs in
+six hours, 36 of them with nothing else red (`AGENTS.md`).
 
 The current independent treatment draw requires care: a nonzero contrast can
 come from different seeds or seats even when the candidate changes no action.
@@ -3365,6 +3422,14 @@ recorded barbarian rungs. Historical headers without that field remain
 explicitly unrecorded, not retroactively labeled Deity. Keep existing
 Immortal batches separate from new Emperor-default batches.
 
+`--barbarian-difficulty RUNG` (2026-12-26) plays the Barbarians at another rung,
+for a probe that stands for a table below Deity. A batch played with it is a
+probe: the ledger does not take it. At the filmed Hot Seat tables, which play
+Prince, 30 of our seats lost 0.83 Builders and 0.17 Settlers each to Barbarians
+in a whole game. The same line-up on 80 simulated maps had lost 3.97 and 0.62 by
+turn 151 with Deity Barbarians, and 2.70 and 0.48 with Prince ones, which also
+killed half as many of our units (1.7 against 3.4 a seat).
+
 **What the Deity rung means changed on 2026-12-13.** Until then it set the
 raid band and the spawn rate, and the Barbarians fought with the first half of
 the leading seat's technology count: on a board of six Prince seats, whose
@@ -3537,25 +3602,147 @@ Duel, only Conquest and Score on) had no screen, while the live seat stood at
 
 ```
 gene_screen --players 2 --width 44 --height 26 --city-states 3 --map pangaea \
-  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace \
-  --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 \
-  --victories domination,score --target-mix domination,civvis \
-  --difficulty-rotate prince:1,king:1 --out rows.jsonl
+  --turns 250 --victories domination,score --target-mix domination \
+  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 \
+  --rival-mod rhai-5-live --rival-live-yields --rival-host-tactics \
+  --rival-luxury-sales 60 --rival-peace-rate 65 --rival-war-pace 120 \
+  --difficulty king --trace --out rows.jsonl
 ```
 
-With `--deployment-genome`, 30 games a level (seeds 61000000+), against the 40
-live RHAI v5 duels that ended 2026-12-20 to 2026-12-21:
+**The rival's wars, 2026-12-27.** In a duel the chair opens wars on a clock
+fitted on the 64 live duels against v5, and 120 plays it as it stands
+([the numbers](gene_screens/rival_war_pace.md#a-duel-has-its-own-clock-2026-12-27)).
+Before, King duels saw almost no war opened in turns 110 to 139. Rows from
+before that day are another field: do not pair them with new ones.
 
-| Level | Screen wins | Live wins | Screen: lost to Domination | Live: lost to Conquest |
-|---|---|---|---|---|
-| Deity | 0 of 30 | 0 of 16 | 25 of 30 | 13 of 16 |
-| Emperor | 0 of 30 | 0 of 7 | 25 of 30 | 6 of 7 |
-| Prince | 14 of 30 | 2 of 5 | 1 of 16 losses | 3 of 3 losses (one recorded as an elimination) |
+**Corrected on 2026-12-25.** The recipe here before had neither
+`--rival-live-yields` nor the live army, and its rival made about twice what a
+real one does. Medians at Emperor, 40 games a column against the 28 live RHAI
+duels of December (these screen games had the goal `civvis`):
 
-The seat never won at Emperor or above, so screen wins at Prince and King.
-⚠ At Prince the ending differs: the screen's rival mostly wins on Score, the
-live one by taking the capital, so a gene that only defends the capital reads
-weaker here than it would live.
+| Emperor | Live | Before | Now |
+|---|---:|---:|---:|
+| The rival's Science, turn 50 / 100 | 31 / 94 | 66 / 193 | 38 / 111 |
+| The rival's Production, turn 50 / 100 | 77 / 250 | 182 / 689 | 92 / 298 |
+| The rival's military strength, turn 100 | 1,070 | not read | 1,014 |
+| First war, turn | 86 | 58 | 76 |
+| Our wins | 0 of 28 | 0 of 40 | 1 of 40 |
+
+**Corrected again on 2026-12-27: read this first.** Half of the 128 "live RHAI
+duels" the duel's rival was fitted to were against RHAI 3.2.8 (`rival_mods`
+says `rhai`), half against v5 (`rhai-5`), and v5 is far stronger. The rival's
+army is now read from the 64 v5 duels alone. It also settles at their pace,
+where it stopped at ten cities, and makes their Production and Culture a citizen
+(`rival_army`'s `DUEL_ARMY`, `rival_cities`' `DUEL_CITIES`, `rival_yield_curve`'s
+`RHAI_IN_A_DUEL`; `tools/rhai_rival_size.py --duels`). Means at Emperor, 100
+games a column on the same maps, against 13 live duels, 10 of them still played
+at turn 150:
+
+| Emperor, turn 100 / 150 | Live v5 | Before | Now |
+|---|---:|---:|---:|
+| The rival's cities | 14.2 / 18.6 | 10.2 / 11.6 | 12.0 / 16.2 |
+| The rival's army | 1,349 / 2,121 | 1,040 / 1,856 | 1,272 / 1,990 |
+| The rival's Production | 299 / 1,018 | 293 / 548 | 293 / 875 |
+| The rival's Science | 114 / 286 | 111 / 219 | 106 / 237 |
+| Our wins | 0 of 13 | 15 of 100 | 14 of 100 |
+
+At Deity (40 games against 24 duels) the rival holds 14.4 cities at turn 100 and
+20.3 at turn 150 (live 16.3 and 21.9, before 10.9 and 12.7) and makes 1,687
+Production at turn 150 (live 1,657, before 1,025). At King, where only 7 duels
+were read, it runs ahead: 177 Production at turn 100 against 147.
+
+Rows from before and after this must not be compared, and every "live" figure of
+a duel further down is a mean over both versions. Against v5 alone the live seat
+won 3 of 7 at Prince, 2 of 7 at King and none of 50 from Emperor up.
+
+**The rival's army and wonders (2026-12-26).** In a two-player game
+`rhai-5-live` now keeps the army of a live duel's rival and races for wonders as
+it does (`rival_army`'s `DUEL_ARMY`, `rival_wonders`). It read its army off the
+six-player tables before, and at King it hardly built a wonder, so the seat won
+most of the games that went to the tally. King, against 15 live duels:
+
+| King | Live | Before | Now |
+|---|---:|---:|---:|
+| The rival's wonders, turn 100 / 150 / 200 | 4.3 / 9.1 / 13.8 | 0.2 / 1.5 / 4.8 | 5.0 / 10.9 / 17.2 |
+| The rival's army, turn 50 / 100 / 150 | 220 / 583 / 901 | 316 / 785 / 1,197 | 239 / 669 / 1,042 |
+| Our wins | 5 of 15 (33%) | 189 of 300 (63%) | 380 of 900 (42%) |
+
+**The seat's opening (2026-12-26).** Until this date `rhai-5-live` gave the seat
+its Deity opening at King, Emperor and Immortal too: Oligarchy first and four
+Archers (`outgunned-seat-opens-armed`), where the live seat takes the Classical
+Republic. The rule asks for a rival 4 Combat Strength above us, and it read the
+rung's own 1 to 3 together with the 3 this mod adds. Every King and Emperor
+figure above this line and in the next two tables is from such games. Deity
+games were right. With the live seat's own opening it wins 278 of 600 at King
+(46%) and 13 of 300 at Emperor (4%).
+
+**Screen at King.** The seat wins 19 of 300 at Emperor (6%) and 0 of 60 at
+Deity; live it won 0 of 28 and 0 of 45. A King game costs about 6 core-seconds.
+Production decides: with a free share added to every city for the whole game,
+the seat wins at Emperor
+
+| Free Production | Wins at Emperor |
+|---|---:|
+| none | 19 of 300 (6%) |
+| +25% | 15 of 60 (25%) |
+| +50% | 35 of 60 (58%) |
+| +100% | 55 of 60 (92%) |
+
+**Read a defence at Emperor, not at King.** The rival opens every war here, 2.2
+a game at King and 2.4 at Emperor. How the capital falls is right at Emperor:
+
+| Losses by Conquest, Emperor | Live, 22 | Screen, 264 |
+|---|---:|---:|
+| No other city lost before | 23% | 17% |
+| One or two lost before | 41% | 48% |
+| Three or more lost before | 36% | 35% |
+| Cities we still hold at the end, median | 6 | 6 |
+
+Saving the capital is not yet a win. On 300 King maps our cities trained
+soldiers from turn 110 until the rival's army was at most 0.9 of ours. That cut
+those losses from 121 to 82 (z -4.8) and left the wins at 125 against 128.
+The 52 saved games stood at 65% of the rival's Score, and 6 of them were won.
+
+**Saving the capital and growing first is one (`duel-grows-first-then-guards`,
+2026-12-26).** That army (from turn 110), no Walls to turn 60 and one city
+building the Colosseum from turn 85 each did what they should and won no
+clear number of games alone. Together, on maps none of them had been tried on:
+
+| | Without | With | z |
+|---|---:|---:|---:|
+| King, wins of 600 | 278 | 321 | +3.9 |
+| King, our capital taken | 204 | 111 | -7.2 |
+| Emperor, wins of 300 | 13 | 17 | +1.3 |
+| Emperor, our capital taken | 267 | 234 | -4.6 |
+
+Those games were played with a test version. The rule as merged, on 1,000
+further duels:
+
+| | Without | With | z |
+|---|---:|---:|---:|
+| King, wins of 600 | 346 | 358 | +1.1 |
+| King, our capital taken | 185 | 122 | -5.5 |
+| Deity, wins of 200 | 6 | 3 | -1.3 |
+| Deity, our capital taken | 183 | 179 | -1.2 |
+
+So it saves the capital, and wins between 2 and 7 more King games in 100; half
+of the King maps were played on the live rule list of 2026-12-26, where it won
+178 of 300 with and without. Without early Walls a few more capitals fall before
+turn 110 (King 4 to 8 of 1,200, Emperor 19 to 27 of 300, Deity 27 to 37 of 200).
+
+In the first set, of the 81 King games it turned into wins, 42 had been lost on Score and 39 by
+conquest; 38 went the other way.
+
+⚠ Still off:
+
+- At Prince the seat wins 50 of 60, live 9 of 15.
+- At King 367 of its 520 losses are conquests (71%), live 2 of 10. Do not judge
+  a rule that defends the capital at King.
+- At Emperor the rival still holds two cities fewer than a live v5 at turns 100
+  and 150, and four fewer at turn 175 (17.4 against 21.8).
+- Give the goal `domination`, as the live duels had. `civvis` and `science`
+  turn into Score here, and a Score seat orders 2.2 Holy Sites by turn 60,
+  where 105 live duels for Domination had 0.01.
 
 **`--trace`** writes every major's economy at turns 10–100 by tens, 125, 150,
 175, 200 and 225 onto its row as `trace` (cities, population, the five yields
@@ -3779,6 +3966,53 @@ are not.
 ⚠ Still off with it: about 0.5 wars and 0.35 lost cities too many by turn 100, the
 median rival win 9 turns late, and one Science win 18 turns before the first live
 one. The simulated rivals also sell our seat more luxuries than live ones do.
+
+**RHAI's Culture race (2026-12-26).** The field of RHAI kept the Tourism its chairs
+made, because RHAI's had not been read. It now has (`RHAI_TOURISM` in
+`src/game/rival_yield_curve.rs`: 46 live six-player Deity games of 12-16 to 12-24,
+the rivals' Tourism over the rivals' citizens, the median game), and at Deity the
+field follows it as the unmodded field follows `TOURISM`. A RHAI citizen draws 0.82
+Tourism a turn at turn 100 and 2.39 at turn 150, about four fifths of the unmodded
+AI's; the chairs made 0.32 and 1.03. Tourism decides one thing, a Culture victory.
+Live RHAI won on Culture in 5 of 46 whole games (turns 109, 126, 143, 154 and 160,
+all with the Diplomatic victory off, our seat alive and weak each time) and the
+chairs in none of 200 while our seat lived. Below Deity RHAI's Tourism is unread
+and the field keeps its own. `rhai-5-live-whole` with our seat playing as a live
+seat (see below), 200 maps a row, seeds 942000000+, one build of `8b76fdd595`
+with and without it:
+
+| 200 maps, whole games | Live, 46 games | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| Tourism a turn a rival makes, turn 100 / 125 / 150 | 79 / 158 / 283 | 29 / 62 / 128 | **63 / 132 / 289** |
+| The visitors the nearest rival has, of those it needs (median game), turn 100 / 125 / 150 | 11% / 20% / 29% | 3% / 8% / 14% | **10% / 21% / 33%** |
+| Games where it has half or more, turn 125 / 150 | 8% / 28% | 0% / 1% | **1% / 20%** |
+| A rival has won on Culture by turn 125 / 150 / the end, our seat alive | 2% / 7% / 11% | 0% / 0% / 0% | **0% / 0% / 2%** |
+| Our seat wins | | 107 | **98** |
+| Rivals win by (our seat dead or alive) | | Science 77, Diplomacy 14, Culture 1, Religion 1 | **Science 88, Diplomacy 6, Culture 7, Religion 1** |
+
+`python3 tools/rhai_culture_race.py --rows FILE` prints the live rows and any batch
+played with `--trace`. A live game ends when our seat dies and a simulated one plays
+on, so the tool counts a simulated Culture win only while our seat is alive.
+
+The rivals now draw the visitors live ones do. Their Culture wins stay rarer
+than live, because the live winners ran away with 14 to 24 cities and the largest
+chair holds 16.5 at turn 150: 7 of 200 games end in a rival's Culture
+victory, on turns 146 to 190.
+
+**A bench seat lost games to its own war on the Culture leader.** A bench seat
+refuses friendship with a rival that runs away with the Culture race and goes to
+war with it at a quarter of the race (`culture_leader_war.rs`); a live seat does
+neither. With the rivals' Tourism at the live rate that war cost a bench seat 24
+of 200 whole games (105 to 81: it won only before on 35 maps and only after
+on 11). Its own declarations rose from 0.15 to 0.42 a game, and on those 35 maps
+it lost 4.1 cities where it had lost 1.0. So `rhai-5-live-whole` passes
+`--assigned-lanes-stay` since this change, the measured seat plays the rules a
+live seat plays, and the rows above are played that way. With the flag the
+Tourism costs our seat 9 of 200 games, which is within chance (107 to 98: 28
+maps won only without it, 19 only with it), and 7 games end in the loss the
+change is there to bring, a rival's Culture victory. With the Tourism on, the
+flag is worth 17 games (81 to 98: 12 maps won only without it, 29 only with
+it). Without the Tourism the flag changes nothing (105 and 107).
 
 #### ⭐ Luxuries as a live seat gets them: `--rival-luxury-sales PCT` (2026-12-24)
 

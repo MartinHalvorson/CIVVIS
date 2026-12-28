@@ -257,6 +257,49 @@ do
 	dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
 	activate(1);
 	eq(Players[1]:GetProperty("CivvisHandicapLevel"), nil);
+	-- A refusal in the middle of a package leaves earlier attachments
+	-- on the player. The next turn hook must not grant them twice.
+	for _, failure in ipairs({ "refused", "before", "after" }) do
+		local p = human(true);
+		Players[1] = p;
+		local attach = p.AttachModifierByID;
+		function p:AttachModifierByID(id)
+			if #self.mods == 3 then
+				if failure == "refused" then return false; end
+				if failure == "after" then attach(self, id); end
+				error("interrupted");
+			end
+			attach(self, id);
+		end
+		activate(1);
+		eq(#p.mods, failure == "after" and 4 or 3);
+		eq(p:GetProperty("CivvisHandicapLevel"), nil);
+		eq(p.count, 2);
+		p.AttachModifierByID = attach;
+		-- The first three are Deity effects. Never mix them with a
+		-- different package if another script asks before the retry.
+		CivvisControlConfig.HotseatAgentCheatLevels["1"] = 2;
+		dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+		activate(1);
+		eq(#p.mods, failure == "after" and 4 or 3);
+		eq(p:GetProperty("CivvisHandicapLevel"), nil);
+		load(true);
+		activate(1);
+		activate(1);
+		local seen = {};
+		for _, id in ipairs(p.mods) do assert(not seen[id], id); seen[id] = true; end
+		if failure == "refused" then
+			eq(#p.mods, 7);
+			eq(p:GetProperty("CivvisHandicapLevel"), 4);
+			eq(p:GetProperty("CivvisHandicapPartial"), nil);
+			eq(p.count, 6);
+		else
+			-- There is no way to tell which side of the attachment threw.
+			eq(#p.mods, failure == "after" and 4 or 3);
+			eq(p:GetProperty("CivvisHandicapLevel"), nil);
+			eq(p.count, 2);
+		end
+	end
 	UnitManager.InitUnitValidAdjacentHex = origInit;
 	GameInfo.Modifiers = origMods;
 end

@@ -100,3 +100,28 @@ fn the_balance_is_ten_for_each_time_over() {
     assert_eq!(pressure_balance(0.0, 1.0), -20.0);
     assert_eq!(pressure_balance(90.0, 30.0), 20.0);
 }
+
+/// Free Cities stand by each other and press on nobody else: `FREE_CITY_INFLUENCE` is
+/// a row of the Dramatic Ages mode alone. Neither hunger nor Amenities move them.
+#[test]
+fn free_cities_stand_by_each_other() {
+    let (mut g, ours, theirs) = neighbours();
+    let free = g.ensure_free_city_player();
+    meet(&mut g, 0, 1);
+    for pid in 0..2 {
+        meet(&mut g, pid, free);
+    }
+    let [at, there] = [ours, theirs].map(|city| g.cities[&city].pos);
+    g.cities.get_mut(&theirs).unwrap().owner = free;
+    assert_eq!(g.citizen_pressures(0, at, Some(ours)).1, 0.0);
+    let alone = g.citizen_pressures(free, there, Some(theirs)).0;
+    g.cities.get_mut(&ours).unwrap().owner = free;
+    // Four Citizens at four tenths, by their neighbour's own seven.
+    let both = g.citizen_pressures(free, there, Some(theirs));
+    assert_eq!((both.0 - alone, both.1), (4.0 * 4.0, 0.0));
+
+    let fed = g.loyalty_change_for_city(free, theirs).delta;
+    g.cities.get_mut(&theirs).unwrap().pop = 30;
+    let more = g.loyalty_change_for_city(free, theirs).delta;
+    assert_eq!([fed, more], [30.0; 2]);
+}

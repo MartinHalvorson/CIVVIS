@@ -1515,6 +1515,120 @@ fn shared_exploration_keeps_the_newest_memory_without_copying_units() {
     );
 }
 
+/// Members end up knowing what the plain way gives them: pool everything any
+/// of them knows, then hand all of it to each.
+#[test]
+fn pooled_maps_hold_what_everyone_knows_newest_first() {
+    let improvements = ["farm", "mine", "camp"];
+    let mut rng = crate::rng::Rng::new(20_261_225);
+    let mut pick = |upto: usize| rng.randint(0, upto as i32 - 1) as usize;
+    let (mut restamped, mut told) = (0, 0);
+    for round in 0..40u64 {
+        let mut game = Game::new_full(4, 26, 16, 91_100 + round, 250, 0, false);
+        let tiles: Vec<Tile> = game.map.tiles.values().cloned().collect();
+        let mut sites = tiles.iter().filter(|tile| {
+            let terrain = &game.rules.terrains[&tile.terrain];
+            !terrain.water && terrain.passable
+        });
+        let sites: Vec<Pos> = (0..3)
+            .filter_map(|_| sites.nth(25))
+            .map(|t| t.pos)
+            .collect();
+        let cities: Vec<u32> = sites
+            .iter()
+            .map(|&pos| game.found_city_for(3, pos, None))
+            .collect();
+        for seat in 0..3 {
+            let everything = game.player_visibility(seat);
+            for city in &cities {
+                if pick(3) > 0 {
+                    let mut seen =
+                        game.remember_city_for_viewer(&game.cities[city], seat, &everything);
+                    seen.seen_turn = pick(4) as u32;
+                    seen.pop = pick(9) as i32;
+                    game.players[seat].remembered_cities.insert(*city, seen);
+                }
+            }
+            for tile in &tiles {
+                if pick(3) == 0 {
+                    continue;
+                }
+                let mut tile = *tile;
+                if pick(4) == 0 {
+                    tile.improvement = Some(Name::new(improvements[pick(3)]));
+                }
+                let seen = pick(5) as u32;
+                let memory = RememberedTile {
+                    tile,
+                    owner: (pick(8) == 0).then(|| pick(4)),
+                    seen_turn: seen,
+                };
+                let player = &mut game.players[seat];
+                player.explored.insert(tile.pos);
+                player.remembered_tiles.remember(tile.pos, memory, seen);
+            }
+        }
+        let members: &[usize] = [&[0, 1][..], &[1, 0], &[0, 1, 2], &[2, 0, 1]][round as usize % 4];
+        let mut pooled: BTreeMap<Pos, (RememberedTile, u32)> = BTreeMap::new();
+        let mut towns: BTreeMap<u32, RememberedCity> = BTreeMap::new();
+        let mut explored: BTreeSet<Pos> = BTreeSet::new();
+        for &member in members {
+            let seat = &game.players[member];
+            explored.extend(seat.explored.iter());
+            for (pos, tile) in seat.remembered_tiles.iter() {
+                let seen = seat.remembered_tiles.seen_turn(pos);
+                if pooled.get(pos).is_none_or(|(_, old)| seen > *old) {
+                    pooled.insert(*pos, (*tile, seen));
+                }
+            }
+            for (id, town) in &seat.remembered_cities {
+                if towns
+                    .get(id)
+                    .is_none_or(|old| town.seen_turn > old.seen_turn)
+                {
+                    towns.insert(*id, town.clone());
+                }
+            }
+        }
+        let before = game.clone();
+        game.share_visibility_memories(members);
+        for (seat, was) in before.players.iter().enumerate() {
+            let now = &game.players[seat];
+            if !members.contains(&seat) {
+                assert!(now.remembered_tiles == was.remembered_tiles);
+                assert_eq!(now.explored, was.explored);
+                continue;
+            }
+            assert_eq!(now.explored.to_btree(), explored, "round {round}");
+            assert_eq!(now.remembered_tiles.len(), pooled.len());
+            for (pos, (tile, seen)) in &pooled {
+                // Its own sighting stands against one no newer.
+                let own = was.remembered_tiles.get(pos);
+                let own_seen = was.remembered_tiles.seen_turn(pos);
+                let keeps = own.filter(|_| own_seen >= *seen);
+                let (tile, seen) = keeps.map_or((tile, *seen), |own| (own, own_seen));
+                let known = &now.remembered_tiles[pos];
+                assert_eq!(known.owner, tile.owner, "round {round}, {pos:?}");
+                assert!(known.tile == tile.tile, "round {round}, {pos:?}");
+                assert_eq!(now.remembered_tiles.seen_turn(pos), seen);
+                if keeps.is_none() {
+                    let same =
+                        own.is_some_and(|own| own.tile == tile.tile && own.owner == tile.owner);
+                    restamped += usize::from(same);
+                    told += usize::from(!same);
+                }
+            }
+            for (id, town) in &towns {
+                let own = was.remembered_cities.get(id);
+                let kept = own.filter(|own| own.seen_turn >= town.seen_turn);
+                assert!(now.remembered_cities[id] == *kept.unwrap_or(town));
+            }
+            assert_eq!(now.remembered_cities.len(), towns.len());
+        }
+    }
+    assert!(restamped > 1_000 && told > 1_000, "{restamped} {told}");
+}
+
 #[test]
 fn fog_uses_last_seen_tiles_and_cities_and_never_remembers_units() {
     let (mut game, origin) = controlled_game(91_003);
@@ -1955,6 +2069,35 @@ fn a_contact_that_changes_in_sight_is_recorded_again() {
     assert_eq!(game.players[0].turn_units.len(), 2);
 }
 
+/// The attacker that dies takes its sight with it. What it did to the unit it
+/// struck is still what the seat last saw: the page drew a Warrior at 71 that
+/// the blow had left at 49.
+#[test]
+fn a_fatal_attack_is_remembered_with_the_damage_it_did() {
+    let (mut game, origin) = controlled_game(91_007);
+    game.set_fog_memory(true);
+    let near = along(&game, origin, 1);
+    let attacker = game.spawn_unit("warrior", 0, origin);
+    let struck = game.spawn_unit("warrior", 1, near);
+    game.units.get_mut(&attacker).unwrap().hp = 1;
+    game.at_war.insert((0, 1));
+    game.current = 0;
+    game.refresh_player_visibility(0);
+    game.apply(
+        0,
+        &Action::Attack {
+            unit: attacker,
+            target: near,
+        },
+    )
+    .expect("the attack is legal");
+    assert!(!game.units.contains_key(&attacker));
+    let left = game.units[&struck].hp;
+    assert!(left < 100, "the blow landed");
+    assert!(!game.player_visibility(0).contains(&near));
+    assert_eq!(game.players[0].turn_units[&struck].hp, left);
+}
+
 /// A City Center's vantage raises what a viewer standing there sees, not how
 /// tall the tile stands to anyone else. The host refused every range-2 shot a
 /// flat archer took at a Hills city across a Hills tile (`can_start=false`),
@@ -2015,6 +2158,27 @@ fn kept_map_geometry_answers_what_a_fresh_fold_does() {
         first,
         "undoing the write gives the first stamp back"
     );
+}
+
+/// A board that starts from kept ground has what a sight ray reads of it, and folds
+/// its own writes from there.
+#[test]
+fn a_board_opened_on_kept_ground_has_its_geometry() {
+    let (mut ground, center) = controlled_game(63_201);
+    ground.close_ground();
+    let first = ground.map_vision_geometry_stamp();
+    let (mut board, since) = ground.open_ground();
+    let folded_at = |game: &Game| {
+        let kept = game.vision_frames.map_geometry.borrow();
+        kept.as_ref().map(|kept| kept.chain)
+    };
+    assert_eq!(folded_at(&board), Some(since));
+    assert_eq!(board.map_vision_geometry_stamp(), first);
+    board.map.tiles.get_mut(&center).unwrap().feature = Some(crate::name!("forest"));
+    let wooded = board.map_vision_geometry_stamp();
+    assert_ne!(wooded, first);
+    ground.map.tiles.get_mut(&center).unwrap().feature = Some(crate::name!("forest"));
+    assert_eq!(ground.map_vision_geometry_stamp(), wooded);
 }
 
 /// The roster keeps its half of `memory_world_stamp` (`Cities::memory_stamp`)
@@ -2567,4 +2731,35 @@ fn a_hills_city_never_shoots_over_mountains_or_wooded_hills() {
         !game.unit_has_line_of_sight(ranger, target),
         "even a Ranger in a Hills City Center cannot fire through a Mountain"
     );
+}
+
+/// `bee710`: the ground alone stops one, whatever grows on it or is it.
+#[test]
+fn a_sentry_sees_past_every_feature() {
+    let (mut game, origin) = controlled_game(91_020);
+    let blocker = along(&game, origin, 1);
+    let target = along(&game, origin, 2);
+    let scout = game.spawn_unit("scout", 0, origin);
+    let sentry = game.spawn_unit("scout", 0, origin);
+    let learned = &mut game.units.get_mut(&sentry).unwrap().promotions;
+    learned.insert(crate::name!("sentry"));
+    for feature in ["forest", "jungle", "yosemite"] {
+        game.map.tiles.get_mut(&blocker).unwrap().feature = Some(Name::new(feature));
+        let mut game = game.clone();
+        game.board_written();
+        assert!(
+            !game.unit_visible_tiles(scout).contains(&target),
+            "{feature}"
+        );
+        assert!(
+            game.unit_visible_tiles(sentry).contains(&target),
+            "{feature}"
+        );
+        game.map.tiles.get_mut(&blocker).unwrap().hills = true;
+        game.board_written();
+        assert!(
+            !game.unit_visible_tiles(sentry).contains(&target),
+            "{feature} on a Hill"
+        );
+    }
 }

@@ -112,12 +112,11 @@ fn boosted_bargain_v2_does_not_interrupt_a_forced_lane_goal() {
 /// value and finishes in one turn.
 #[test]
 fn boosted_bargain_v2_breaks_only_a_close_unforced_fallback() {
-    let (mut game, city, _) = empire_with_a_capital(71_164);
+    let (mut game, city, _) = empire_with_a_capital(71_166);
     game.cities.get_mut(&city).expect("capital").pop = 60;
     game.players[0].research = None;
-    game.players[0]
-        .boosted_techs
-        .insert(crate::name!("animal_husbandry"));
+    // The capital is on the coast, which brings Sailing's Eureka.
+    game.players[0].boosted_techs = [crate::name!("animal_husbandry")].into_iter().collect();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Recovery,
         target_player: None,
@@ -1774,4 +1773,60 @@ fn wartime_defense_lifeline_crosses_ancient_era_backlog() {
         Some("ballistics"),
         "unresearched Ancient backlog must not block wartime Ballistics"
     );
+}
+
+/// `rhai5-ffa-20261227T061532Z` seat 5, turn 222: at war with Rifling known,
+/// Advanced Ballistics wants Replaceable Parts and Steel. Steel goes first,
+/// because it also walls every city, and nothing else in the plan moves.
+#[test]
+fn a_wartime_upgrade_that_needs_steel_takes_steel_first() {
+    let (mut g, plan) = wartime_lifeline_board((16, 10));
+    let goal = "advanced_ballistics";
+    let ancestors: Vec<Name> = g.rules.tech_ancestors[goal]
+        .iter()
+        .map(|tech| Name::new(tech))
+        .collect();
+    for tech in ancestors {
+        if !matches!(tech.as_str(), "steel" | "replaceable_parts") {
+            g.players[0].techs.insert(tech);
+        }
+    }
+    g.world_era = 6;
+    // Field Cannons: their successor is the Machine Gun, of Advanced Ballistics.
+    for pos in [(7, 10), (5, 10), (6, 11)] {
+        g.spawn_test_unit("field_cannon", 0, pos);
+    }
+    // Replaceable Parts is the cheaper step, so the plain order takes it.
+    g.players[0]
+        .boosted_techs
+        .insert(crate::name!("replaceable_parts"));
+    let pick = |g: &Game, ai: &mut AdvancedAi| {
+        let mut g = g.clone();
+        g.players[0].research = None;
+        ai.advanced_research(&mut g, 0, &plan);
+        g.players[0].research.clone()
+    };
+    let mut ai = AdvancedAi::new();
+    assert_eq!(
+        ai.wartime_modernization_tech(&g, 0).as_deref(),
+        Some(goal),
+        "the board asks for the upgrade itself"
+    );
+    assert_eq!(pick(&g, &mut ai).as_deref(), Some("steel"));
+
+    // With Renaissance Walls round every city Steel adds none: plain order.
+    let mut walled = g.clone();
+    for cid in walled.player_city_ids(0) {
+        walled
+            .cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("renaissance_walls"));
+    }
+    assert_eq!(pick(&walled, &mut ai).as_deref(), Some("replaceable_parts"));
+
+    // Steel known: the other half of the upgrade follows.
+    g.players[0].techs.insert(crate::name!("steel"));
+    assert_eq!(pick(&g, &mut ai).as_deref(), Some("replaceable_parts"));
 }

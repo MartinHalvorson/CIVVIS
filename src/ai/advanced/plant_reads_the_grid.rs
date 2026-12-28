@@ -72,7 +72,8 @@ fn fuel_each_turn(g: &Game, pid: usize, fuel: &str) -> f64 {
         + g.strategic_stockpile(pid, Name::new(fuel)) / PLANT_FUEL_HORIZON_TURNS
 }
 
-/// The Power `city` still needs after its renewables.
+/// The Power `city` lacks now, after its renewables and what the plants gave
+/// it last turn.
 pub(super) fn power_short(g: &Game, city: &City) -> f64 {
     (g.city_power_demand(city) - g.city_power_supply(city)).max(0.0)
 }
@@ -207,36 +208,92 @@ impl AdvancedAi {
         let pid = city.owner;
         let mut ours: Vec<&City> = g.cities.values().filter(|c| c.owner == pid).collect();
         ours.sort_by_key_shared(|c| c.id);
-        // Plants already burning: their zone, and the fuel they burn.
-        let burning: Vec<(Pos, &str)> = FUELLED_PLANTS
-            .iter()
-            .filter(|(burnt, _, _)| fuel_each_turn(g, pid, burnt) > 0.0)
-            .flat_map(|(burnt, _, built)| {
-                let built = Name::new(built);
-                ours.iter()
-                    .filter(move |c| {
-                        c.buildings.contains(&built) && !c.pillaged_buildings.contains(&built)
-                    })
-                    .filter_map(|c| zone_site(g, c))
-                    .map(|site| (site, *burnt))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
         let serves = |site: Pos, other: &City| g.wdist(site, other.pos) <= spec.regional_range;
         let units = |other: &City| (power_short(g, other) / per_unit).ceil();
-        let mut budget = fuel_each_turn(g, pid, fuel);
-        for other in ours.iter().copied() {
-            if burning
-                .iter()
-                .any(|(site, burnt)| *burnt == fuel && serves(*site, other))
-            {
-                budget -= units(other);
+        let (standing_powered, mut budget): (BTreeSet<u32>, f64) = if self.plays_planning_rules() {
+            // Track each standing fuel type's actual finite budget so an
+            // oversubscribed Coal plant does not claim cities it leaves dark
+            // and block Oil or Nuclear plants from lighting them. A city it
+            // lights already goes on burning its fuel.
+            let mut powered = BTreeSet::new();
+            let mut candidate_budget = fuel_each_turn(g, pid, fuel);
+            for (burnt, _, built) in FUELLED_PLANTS {
+                let built_name = Name::new(built);
+                let Some(burnt_spec) = g.rules.buildings.get_interned(built_name) else {
+                    continue;
+                };
+                let burnt_per_unit = burnt_spec
+                    .effects
+                    .get("power_generated")
+                    .copied()
+                    .unwrap_or(0.0);
+                let mut burnt_budget = fuel_each_turn(g, pid, burnt);
+                let sites: Vec<Pos> = ours
+                    .iter()
+                    .filter(|c| {
+                        c.buildings.contains(&built_name)
+                            && !c.pillaged_buildings.contains(&built_name)
+                    })
+                    .filter_map(|c| zone_site(g, c))
+                    .collect();
+                if !sites.is_empty() && burnt_per_unit > 0.0 && burnt_budget > 0.0 {
+                    for other in ours.iter().copied() {
+                        let short = g.city_plant_power_need(other);
+                        if short <= 0.0
+                            || powered.contains(&other.id)
+                            || !sites
+                                .iter()
+                                .any(|site| g.wdist(*site, other.pos) <= burnt_spec.regional_range)
+                        {
+                            continue;
+                        }
+                        let need = (short / burnt_per_unit).ceil();
+                        if burnt_budget >= need {
+                            burnt_budget -= need;
+                            powered.insert(other.id);
+                        }
+                    }
+                }
+                if burnt == fuel {
+                    candidate_budget = burnt_budget;
+                }
             }
-        }
+            (powered, candidate_budget)
+        } else {
+            // Frozen rival chairs keep the pre-fix unlimited-standing-fuel read.
+            let burning: Vec<(Pos, &str)> = FUELLED_PLANTS
+                .iter()
+                .filter(|(burnt, _, _)| fuel_each_turn(g, pid, burnt) > 0.0)
+                .flat_map(|(burnt, _, built)| {
+                    let built = Name::new(built);
+                    ours.iter()
+                        .filter(move |c| {
+                            c.buildings.contains(&built) && !c.pillaged_buildings.contains(&built)
+                        })
+                        .filter_map(|c| zone_site(g, c))
+                        .map(|site| (site, *burnt))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            let mut budget = fuel_each_turn(g, pid, fuel);
+            let mut powered = BTreeSet::new();
+            for other in ours.iter().copied() {
+                if burning
+                    .iter()
+                    .any(|(site, burnt)| *burnt == fuel && serves(*site, other))
+                {
+                    budget -= units(other);
+                }
+                if burning.iter().any(|(site, _)| serves(*site, other)) {
+                    powered.insert(other.id);
+                }
+            }
+            (powered, budget)
+        };
         let mut covered_regional: BTreeSet<(u32, Name)> = BTreeSet::new();
         for other in ours.iter().copied() {
-            let already_powered = power_short(g, other) <= 0.0
-                || burning.iter().any(|(site, _)| serves(*site, other));
+            let already_powered =
+                power_short(g, other) <= 0.0 || standing_powered.contains(&other.id);
             if !already_powered {
                 continue;
             }
@@ -251,7 +308,7 @@ impl AdvancedAi {
         let mut switched = Yields::default();
         let mut reach = 0;
         for other in ours.iter().copied() {
-            if !serves(origin, other) || burning.iter().any(|(site, _)| serves(*site, other)) {
+            if !serves(origin, other) || standing_powered.contains(&other.id) {
                 continue;
             }
             let need = units(other);

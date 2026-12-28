@@ -4,16 +4,25 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod all_lane_return;
+pub(super) use all_lane_return::UpgradeReturnBill;
+
+/// The cards that cheapen an upgrade, the latest first. The middle one is the league's.
+const UPGRADE_CARDS: [&str; 3] = [
+    "force_modernization",
+    "military_standardization",
+    "professional_army",
+];
 const DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE: i32 = 60;
 const DUEL_EMERGENCY_UPGRADE_CITY_RADIUS: i32 = 2;
 const DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS: i32 = 3;
 const DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN: f64 = 10.0;
 
 impl AdvancedAi {
-    /// Bring an obsolete, otherwise available land combat unit back to upgrade
-    /// ground before its ordinary campaign march takes it farther away. This
-    /// prepares a future offer; it never overrides a host refusal or upgrades
-    /// after moving. Escorts, ready assaults and nearby combat keep priority.
+    /// Bring an obsolete, otherwise available combat unit back to upgrade
+    /// ground before its ordinary march takes it farther away. This prepares
+    /// a future offer; it never overrides a host refusal or upgrades after
+    /// moving. Escorts, ready assaults and nearby combat keep priority.
     pub(super) fn domination_upgrade_return_step(
         &mut self,
         g: &mut Game,
@@ -21,6 +30,9 @@ impl AdvancedAi {
         uid: u32,
         plan: &StrategicPlan,
     ) -> Option<bool> {
+        if self.plays_planning_rules() {
+            return self.all_lane_upgrade_return_step(g, pid, uid, plan);
+        }
         if self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || plan.threatened_city.is_some()
             || self.guard_is_bound_to_any_settler(uid)
@@ -195,23 +207,28 @@ impl AdvancedAi {
     }
 
     fn upgrade_return_near_combat(g: &Game, pid: usize, pos: Pos) -> bool {
+        let visible = g.player_vision_frame(pid);
+        let explored = &g.players[pid].explored;
         g.units.values().any(|other| {
             g.is_at_war(pid, other.owner)
+                && g.sees(&visible, other.pos)
+                && g.unit_visible_to(other.id, pid)
                 && (g.wdist(pos, other.pos) <= 1
                     || (g.rules.units[other.kind].class == "military"
                         && g.wdist(pos, other.pos) <= 6))
-        }) || g
-            .cities
-            .values()
-            .any(|city| g.is_at_war(pid, city.owner) && g.wdist(pos, city.pos) <= 3)
-            || g.map.tiles.values().any(|tile| {
-                tile.district == Some(crate::name!("encampment"))
-                    && g.wdist(pos, tile.pos) <= 3
-                    && tile
-                        .owner_city
-                        .and_then(|cid| g.cities.get(&cid))
-                        .is_some_and(|city| g.is_at_war(pid, city.owner))
-            })
+        }) || g.cities.values().any(|city| {
+            g.is_at_war(pid, city.owner)
+                && explored.contains(&city.pos)
+                && g.wdist(pos, city.pos) <= 3
+        }) || g.map.tiles.values().any(|tile| {
+            tile.district == Some(crate::name!("encampment"))
+                && explored.contains(&tile.pos)
+                && g.wdist(pos, tile.pos) <= 3
+                && tile
+                    .owner_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| g.is_at_war(pid, city.owner))
+        })
     }
 
     /// Existing land combat units with an unlocked, materially stronger direct
@@ -264,7 +281,7 @@ impl AdvancedAi {
                 .get(&uid)
                 .and_then(|facts| facts.maintenance)
                 .unwrap_or(g.rules.units[unit.kind].maintenance);
-            bill > discount
+            Game::upkeep_after(bill, discount) > 0.0
         });
         if !saves_upkeep {
             return false;
@@ -320,20 +337,18 @@ impl AdvancedAi {
         let held = g.players[pid]
             .policies
             .iter()
-            .any(|card| matches!(card.as_str(), "professional_army" | "force_modernization"));
+            .any(|card| UPGRADE_CARDS.contains(&card.as_str()));
         if need < 2 && !(held && need > 0) {
             return None;
         }
         let available = g.available_policies(pid);
-        ["force_modernization", "professional_army"]
-            .into_iter()
-            .find(|card| {
-                available.contains(&Name::new(card))
-                    || g.players[pid].policies.contains(&Name::new(card))
-            })
+        UPGRADE_CARDS.into_iter().find(|card| {
+            available.contains(&Name::new(card))
+                || g.players[pid].policies.contains(&Name::new(card))
+        })
     }
 
-    /// Upgrade discount card (`force_modernization` or `professional_army`)
+    /// Upgrade discount card (one of `UPGRADE_CARDS`)
     /// across every victory lane. Domination delegates directly to
     /// `domination_upgrade_policy`; other lanes slot the card whenever they
     /// have standing combat units ready to upgrade and the Gold to capture
@@ -343,16 +358,19 @@ impl AdvancedAi {
         if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
             return self.domination_upgrade_policy(g, pid);
         }
-        if !self.victory_planning || !g.players[pid].is_major() {
+        if !self.plays_planning_rules() || !g.players[pid].is_major() {
             return None;
         }
         let available = g.available_policies(pid);
-        let card = ["force_modernization", "professional_army"]
-            .into_iter()
-            .find(|c| {
-                let name = Name::new(c);
-                available.contains(&name) || g.players[pid].policies.contains(&name)
-            })?;
+        let card = UPGRADE_CARDS.into_iter().find(|c| {
+            let name = Name::new(c);
+            available.contains(&name) || g.players[pid].policies.contains(&name)
+        })?;
+        let discount = g.rules.policies[card]
+            .effects
+            .get("upgrade_gold_discount_pct")
+            .copied()
+            .unwrap_or(0.0);
         let held = g.players[pid].policies.contains(&Name::new(card));
         let is_force_mod = card == "force_modernization";
 
@@ -411,7 +429,7 @@ impl AdvancedAi {
             let (discounted_gold, gold_saving) = if held {
                 (current_gold, current_gold)
             } else {
-                let d = (current_gold * 0.5).max(5.0);
+                let d = (current_gold * (1.0 - discount / 100.0)).max(5.0);
                 (d, current_gold - d)
             };
             let res_saving = if is_force_mod && !held {
@@ -458,17 +476,19 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         let v = &g.victory_conditions;
+        let duel_profile = g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.diplomatic
+            && !v.religious
+            && crate::mirror::modeled_major_player_count(g) == 2;
+        let general = self.plays_planning_rules();
         if pid != crate::game::MIRRORED_SEAT
             || self.native_duel_emergency_upgrade_turn == Some(g.turn)
             || g.host_observed.is_empty()
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.diplomatic
-            || v.religious
-            || crate::mirror::modeled_major_player_count(g) != 2
+            || (!general && !duel_profile)
         {
             return false;
         }
@@ -481,8 +501,20 @@ impl AdvancedAi {
         let capital_column = self
             .native_capital_crossbow_watch(g, pid)
             .filter(|(_, threat)| match threat {
-                CapitalCrossbowThreat::Siege => g.is_at_war(pid, 1),
-                CapitalCrossbowThreat::FieldArmy => !g.is_at_war(pid, 1),
+                CapitalCrossbowThreat::Siege => {
+                    if general {
+                        g.at_war_with_a_major(pid)
+                    } else {
+                        g.is_at_war(pid, 1)
+                    }
+                }
+                CapitalCrossbowThreat::FieldArmy => {
+                    if general {
+                        !g.at_war_with_a_major(pid)
+                    } else {
+                        !g.is_at_war(pid, 1)
+                    }
+                }
                 CapitalCrossbowThreat::HoldBill => false,
             });
         if !wartime_plan && capital_column.is_none() {

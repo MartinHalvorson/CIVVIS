@@ -89,8 +89,13 @@ fn the_last_mines_of_apprenticeship_earn_the_premium() {
     assert_eq!(ai.science_road_builder_premium(&g, site, "farm"), 0.0);
     assert_eq!(
         science_ai(false).science_road_builder_premium(&g, site, "mine"),
+        SCIENCE_ROAD_IMPROVEMENT_PREMIUM,
+        "victory-planning Science seat activates road Eureka builder claims"
+    );
+    assert_eq!(
+        AdvancedAi::legacy().science_road_builder_premium(&g, site, "mine"),
         0.0,
-        "off"
+        "legacy controller remains an exact no-op"
     );
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.enable_science_road_builds_its_eurekas();
@@ -187,11 +192,11 @@ fn two_banks_short_another_target_or_off_claims_nothing() {
     ai.claim_science_road_builds(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue, before, "two short");
     let (mut g, cities) = bank_board();
-    let off = science_ai(false);
-    let plan = off.assess(&g, 0);
+    let legacy = AdvancedAi::legacy();
+    let plan = legacy.assess(&g, 0);
     let before = g.cities[&cities[0]].queue.clone();
-    off.claim_science_road_builds(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cities[0]].queue, before, "off");
+    legacy.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[0]].queue, before, "legacy controller off");
     let (mut g, cities) = bank_board();
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.enable_science_road_builds_its_eurekas();
@@ -216,4 +221,275 @@ fn a_campus_head_is_never_displaced() {
     let plan = ai.assess(&g, 0);
     ai.claim_science_road_builds(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue.first(), Some(&library));
+}
+
+#[test]
+fn post_rocketry_launch_eurekas_price_aluminum_mines_and_protect_spaceport_heads() {
+    let (mut g, site) = mine_board(0, 2);
+    know(&mut g, &["rocketry", "composites"]);
+    let tile = g.map.tiles.get_mut(&site).unwrap();
+    tile.resource = Some(name!("aluminum"));
+    tile.improvement = None;
+
+    let active = science_ai(false);
+    assert!(
+        g.available_techs(0).contains(&name!("nanotechnology")),
+        "nanotechnology should be researchable after composites"
+    );
+    assert_eq!(
+        active.science_road_builder_premium(&g, site, "mine"),
+        SCIENCE_ROAD_IMPROVEMENT_PREMIUM,
+        "post-Rocketry Aluminum Mine earns the launch-era Eureka builder premium"
+    );
+    assert_eq!(
+        AdvancedAi::legacy().science_road_builder_premium(&g, site, "mine"),
+        0.0,
+        "legacy controller stays unchanged past Rocketry"
+    );
+
+    let (g, cities) = bank_board();
+    let spaceport_project = Item::Project {
+        project: name!("launch_earth_satellite"),
+    };
+    let coal_power_plant = Item::Building {
+        building: name!("coal_power_plant"),
+    };
+    assert!(!AdvancedAi::science_road_head_may_defer(
+        &g,
+        0,
+        cities[0],
+        &spaceport_project,
+        false
+    ));
+    assert!(!AdvancedAi::science_road_head_may_defer(
+        &g,
+        0,
+        cities[0],
+        &coal_power_plant,
+        false
+    ));
+}
+
+#[test]
+fn science_road_eureka_build_holds_against_campus_and_granary_claims() {
+    let (mut g, cities) = bank_board();
+    let cap = cities[0];
+    crate::game::install_test_district(&mut g, cap, "campus");
+    g.players[0].techs.insert(name!("pottery"));
+    // Start with a Granary present so `claim_campus_building` is actively armed
+    // on `cap` (`granary_first` is false).
+    if !g.cities[&cap].buildings.contains(&name!("granary")) {
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .buildings
+            .push(name!("granary"));
+    }
+
+    let mut ai = science_ai(true);
+    ai.enable_campus_building_claims_the_queue();
+    ai.enable_granary_claims_the_bound_queue();
+    let bank = Item::Building {
+        building: name!("bank"),
+    };
+    let plan = ai.assess(&g, 0);
+    ai.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cap].queue.first(), Some(&bank));
+    assert!(
+        ai.science_road_build_holds(&g, 0, cap, &plan, &bank),
+        "active Science planning seat holds its claimed Eureka build"
+    );
+    assert!(
+        !AdvancedAi::legacy().science_road_build_holds(&g, 0, cap, &plan, &bank),
+        "legacy controller stays unchanged"
+    );
+    let mut frozen = science_ai(true);
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.science_road_build_holds(&g, 0, cap, &plan, &bank),
+        "frozen rival chair stays bit-identical"
+    );
+
+    // Confirm `claim_campus_building` is armed on `cap`, then verify it leaves
+    // the Eureka Bank intact.
+    assert!(
+        ai.campus_building_claim_item(&g, 0, cap, &plan).is_some(),
+        "fixture: Campus building claim must be armed on cap"
+    );
+    ai.claim_campus_building(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cap].queue.first(),
+        Some(&bank),
+        "claim_campus_building must not displace a short Science-road Eureka build"
+    );
+
+    // Now put `cap` at its housing cap without a Granary so
+    // `claim_bound_granaries` is armed, and verify it also leaves the Bank.
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != "granary");
+    let housing = g.city_housing(&g.cities[&cap]);
+    g.cities.get_mut(&cap).unwrap().pop = (housing.ceil() as i32).max(2);
+    assert!(
+        ai.bound_granary_item(&g, 0, cap, &plan).is_some(),
+        "fixture: bound Granary claim must be armed on cap"
+    );
+    ai.claim_bound_granaries(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cap].queue.first(),
+        Some(&bank),
+        "claim_bound_granaries must not displace a short Science-road Eureka build"
+    );
+}
+
+#[test]
+fn claim_science_road_builds_skips_paused_district_and_near_done_heads_on_planning_seats() {
+    let (mut g, cities) = bank_board();
+    let cap = cities[0];
+    let second = cities[2];
+    let bank = Item::Building {
+        building: name!("bank"),
+    };
+    // Make `second` a valid fallback Bank builder, slightly slower than `cap`.
+    crate::game::install_test_district(&mut g, second, "commercial_hub");
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .buildings
+        .push(name!("market"));
+    g.cities.get_mut(&second).unwrap().queue.clear();
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        second,
+        crate::rules::Yields {
+            production: 30.0,
+            ..Default::default()
+        },
+    );
+
+    // Put a 2-turn paused Campus foundation in `cap` (Game 5 p5 t84 Angkor Thom).
+    let cap_pos = g.cities[&cap].pos;
+    let site = g.cities[&cap]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| {
+            *pos != cap_pos
+                && g.map.get(*pos).is_some_and(|t| {
+                    t.district.is_none()
+                        && t.district_foundation.is_none()
+                        && t.wonder.is_none()
+                        && t.terrain != "water"
+                        && t.terrain != "coast"
+                        && t.terrain != "ocean"
+                        && t.terrain != "mountain"
+                })
+        })
+        .expect("owned buildable tile in capital");
+    {
+        let tile = g.map.tiles.get_mut(&site).unwrap();
+        tile.resource = None;
+        tile.improvement = None;
+        tile.feature = None;
+        tile.district_foundation = Some(crate::world::DistrictFoundation {
+            district: name!("campus"),
+            cost: 40.0,
+        });
+    }
+    let paused_campus = Item::District {
+        district: name!("campus"),
+        pos: site,
+    };
+    g.cities.get_mut(&cap).unwrap().pop = 10;
+    {
+        let menu = std::sync::Arc::make_mut(&mut g.host_buildable)
+            .entry(cap)
+            .or_default();
+        menu.insert(
+            Game::production_block_key(&paused_campus),
+            crate::game::HostMenuEntry {
+                cost: Some(40.0),
+                turns: Some(2.0),
+            },
+        );
+        menu.insert(
+            Game::production_block_key(&bank),
+            crate::game::HostMenuEntry {
+                cost: Some(120.0),
+                turns: Some(3.0),
+            },
+        );
+    }
+
+    let mut ai = science_ai(true);
+    ai.enable_paused_district_finishes();
+    ai.enable_near_done_work_finishes();
+    assert!(
+        ai.paused_district_finish_item(&g, 0, cap).is_some(),
+        "fixture: paused district finish must be armed on cap"
+    );
+    assert!(
+        g.can_produce(0, cap, &bank) && g.can_produce(0, second, &bank),
+        "fixture: both cap and second must be able to build Bank"
+    );
+
+    // Planning seat skips `cap` (leaving its paused district intact) and
+    // routes the Eureka Bank to `second` instead of bouncing on `cap`.
+    let mut planning_board = g.clone();
+    let plan = ai.assess(&planning_board, 0);
+    ai.claim_science_road_builds(&mut planning_board, 0, &plan);
+    assert_ne!(
+        planning_board.cities[&cap].queue.first(),
+        Some(&bank),
+        "planning seat must not overwrite a city with a 2-turn paused district"
+    );
+    assert_eq!(
+        planning_board.cities[&second].queue.first(),
+        Some(&bank),
+        "Eureka build should route to the next eligible city"
+    );
+
+    // Frozen rival chair preserves legacy behavior bit-identically.
+    let mut frozen_board = g.clone();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let plan = frozen.assess(&frozen_board, 0);
+    frozen.claim_science_road_builds(&mut frozen_board, 0, &plan);
+    assert_eq!(
+        frozen_board.cities[&cap].queue.first(),
+        Some(&bank),
+        "frozen rival chair stays unchanged"
+    );
+
+    // Clear the paused district and host menu, then test a near-done non-urgent head on `cap`.
+    g.map.tiles.get_mut(&site).unwrap().district_foundation = None;
+    std::sync::Arc::make_mut(&mut g.host_buildable).clear();
+    let granary = Item::Building {
+        building: name!("granary"),
+    };
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != "granary");
+    g.cities.get_mut(&cap).unwrap().queue = vec![granary.clone()];
+    g.cities.get_mut(&cap).unwrap().production =
+        (g.item_cost_for_city(0, cap, &granary) - 10.0).max(1.0);
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.near_done_head_holds(&g, 0, cap, &plan, &granary),
+        "fixture: near-done Granary must hold on cap"
+    );
+    ai.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cap].queue.first(),
+        Some(&granary),
+        "planning seat spares a near-done head from a non-urgent Eureka building"
+    );
+    assert_eq!(
+        g.cities[&second].queue.first(),
+        Some(&bank),
+        "Eureka Bank routes cleanly to the second eligible city"
+    );
 }

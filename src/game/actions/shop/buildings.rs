@@ -104,6 +104,7 @@ impl Shop<'_, '_> {
         *self.has_jesuit_education.get_or_init(|| {
             let effect = crate::name!("faith_purchase_science_culture_buildings");
             game.city_religion(self.city)
+                .filter(|_| !game.beliefs_wait(self.city))
                 .is_some_and(|religion| game.religion_belief_effect(religion, effect) > 0.0)
                 || game.minority_follower_belief_effect(self.city, effect) > 0.0
         })
@@ -125,6 +126,20 @@ impl Shop<'_, '_> {
         ) {
             discount += 50.0;
         }
+        // `BBG_PURCHASE_CHEAPER_BUILDING_*`, the league's Jesuit Education.
+        if matches!(
+            building.as_str(),
+            "library"
+                | "university"
+                | "research_lab"
+                | "amphitheater"
+                | "art_museum"
+                | "archaeological_museum"
+                | "broadcast_center"
+        ) {
+            let effect = crate::name!("science_culture_building_discount_pct");
+            discount += game.city_religion_belief_effect(self.city, effect);
+        }
         // A Flood Barrier grows dearer to build with every tile it guards, and
         // is sold at the price of one.
         let basis = if spec.effects.contains_key("cost_per_coastal_lowland") {
@@ -140,13 +155,16 @@ impl Shop<'_, '_> {
         Game::round_purchase_cost(price)
     }
 
-    /// The buildings a list has to ask the price of: any may stand on the host's menu, and
-    /// without one the city sells only what it could build.
+    /// Only buildings named on the host menu can have a price. Without
+    /// that menu the city sells only what it could build.
     fn building_candidates(&self) -> &[Name] {
         let game = self.buyer.game;
         self.building_candidates.get_or_init(|| {
-            if game.host_purchasable.contains_key(&self.cid) {
-                game.rules.buildings.keys().copied().collect()
+            if let Some(names) = self.host_offers("building:") {
+                names
+                    .filter_map(|name| game.rules.buildings.get_key_value(name))
+                    .map(|(&building, _)| building)
+                    .collect()
             } else {
                 self.menu.buildings().collect()
             }

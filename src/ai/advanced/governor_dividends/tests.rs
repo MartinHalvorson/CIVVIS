@@ -131,7 +131,7 @@ fn counterfactuals_leave_the_real_governor_and_yields_unchanged() {
 fn clipped_native_post(template: &Game, turn: u32, governor: &str) -> Game {
     let mut g = template.clone();
     g.turn = turn;
-    let establish = g.standard_duration(g.rules.governors[governor].establish_turns);
+    let establish = g.governor_establishment_turns(g.rules.governors[governor].establish_turns);
     g.players[0]
         .governor_roster
         .get_mut(governor)
@@ -149,12 +149,13 @@ fn native_fresh_boards_eventually_relocate_despite_clipped_establishment_age() {
     let mut moved = None;
     for turn in template.turn..=template.turn + review * 2 {
         let mut fresh = clipped_native_post(&template, turn, "pingala");
-        let establish = fresh.standard_duration(fresh.rules.governors["pingala"].establish_turns);
+        let establish =
+            fresh.governor_establishment_turns(fresh.rules.governors["pingala"].establish_turns);
         assert!(
             turn - fresh.players[0].governor_roster["pingala"].assigned_turn
                 < fresh.standard_duration(20)
         );
-        ai.relocate_governors_for_dividends(&mut fresh, 0, &plan);
+        ai.plan_governors(&mut fresh, 0, &plan);
         if fresh.players[0].governor_roster["pingala"].city == Some(new) {
             assert!(turn - (template.turn - establish) >= fresh.standard_duration(20));
             moved = Some(turn);
@@ -166,8 +167,41 @@ fn native_fresh_boards_eventually_relocate_despite_clipped_establishment_age() {
     // The host may still show the old post on another frame while assignment
     // is in flight. One request per turn, even though the old residence is mature.
     let mut lagged = clipped_native_post(&template, turn, "pingala");
-    ai.relocate_governors_for_dividends(&mut lagged, 0, &plan);
+    ai.plan_governors(&mut lagged, 0, &plan);
     assert_eq!(lagged.players[0].governor_roster["pingala"].city, Some(old));
+}
+
+#[test]
+fn a_promotion_leaves_the_deferred_assignment_for_the_next_frame() {
+    let (mut host, mut ai, plan, old, new) = board("pingala", &["researcher"]);
+    ai.enable_pingala_follows_research();
+    ai.live_governor_assignment_adapter = true;
+    let mut first = host.clone();
+    first.players[0]
+        .counters
+        .insert("district_governor_titles".into(), 1);
+    let start = first.log.len();
+    ai.plan_governors(&mut first, 0, &plan);
+    let mut orders = first.log.since(start);
+    assert!(matches!(
+        orders.next(),
+        Some((_, Action::PromoteGovernor { .. }))
+    ));
+    assert!(matches!(
+        orders.next(),
+        Some((_, Action::ReassignGovernor { .. }))
+    ));
+
+    // The host has only received the promotion. Replan in the same turn.
+    let pingala = host.players[0].governor_roster.get_mut("pingala").unwrap();
+    pingala.promotions = first.players[0].governor_roster["pingala"]
+        .promotions
+        .clone();
+    let mut next = host.clone();
+    ai.plan_governors(&mut next, 0, &plan);
+    assert_eq!(next.players[0].governor_roster["pingala"].city, Some(new));
+    ai.plan_governors(&mut host, 0, &plan);
+    assert_eq!(host.players[0].governor_roster["pingala"].city, Some(old));
 }
 
 #[test]
@@ -175,10 +209,11 @@ fn native_replan_frames_do_not_count_as_residence_turns() {
     let (template, mut ai, plan, old, _) = board("pingala", &["researcher"]);
     ai.enable_pingala_follows_research();
     ai.live_governor_assignment_adapter = true;
-    let establish = template.standard_duration(template.rules.governors["pingala"].establish_turns);
+    let establish =
+        template.governor_establishment_turns(template.rules.governors["pingala"].establish_turns);
     for _ in 0..30 {
         let mut fresh = clipped_native_post(&template, template.turn, "pingala");
-        ai.relocate_governors_for_dividends(&mut fresh, 0, &plan);
+        ai.plan_governors(&mut fresh, 0, &plan);
         assert_eq!(fresh.players[0].governor_roster["pingala"].city, Some(old));
         assert_eq!(ai.governor_residence_age(&fresh, 0, "pingala"), establish);
     }
@@ -190,7 +225,8 @@ fn native_post_clock_survives_city_id_remapping_but_not_a_different_post() {
     ai.live_governor_assignment_adapter = true;
     let first = clipped_native_post(&template, template.turn, "pingala");
     ai.observe_governor_posts(&first, 0);
-    let establish = first.standard_duration(first.rules.governors["pingala"].establish_turns);
+    let establish =
+        first.governor_establishment_turns(first.rules.governors["pingala"].establish_turns);
     let mut remapped = clipped_native_post(&template, template.turn + 1, "pingala");
     let mut city = remapped.cities.remove(&old).unwrap();
     let replacement_id = old + 10000;
@@ -247,7 +283,7 @@ fn native_post_clock_resets_for_neutralization_missing_posts_and_clock_rollback(
         .unwrap()
         .disabled_until = 0;
     ai.observe_governor_posts(&g, 0);
-    let establish = g.standard_duration(g.rules.governors["pingala"].establish_turns);
+    let establish = g.governor_establishment_turns(g.rules.governors["pingala"].establish_turns);
     assert_eq!(ai.governor_residence_age(&g, 0, "pingala"), establish);
     g.players[0]
         .governor_roster
@@ -296,7 +332,7 @@ fn ordinary_governor_cooldowns_ignore_native_observation_memory() {
         template.turn + template.standard_duration(16),
         "pingala",
     );
-    ai.relocate_governors_for_dividends(&mut g, 0, &plan);
+    ai.plan_governors(&mut g, 0, &plan);
     assert_eq!(g.players[0].governor_roster["pingala"].city, Some(old));
     assert!(ai.remembered_governor_posts.is_empty());
 }

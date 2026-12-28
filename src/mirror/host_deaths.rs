@@ -1,6 +1,7 @@
 //! Host combat deaths keyed by player and stable unit id, read only up to the
 //! selected state line so later results cannot leak backwards.
 
+use super::{combat_line_may_match_in_log, line_ranges_containing_rc, EVENTS_READ};
 use std::collections::BTreeMap;
 
 /// A host combat result, keyed by both player and stable unit id.
@@ -80,6 +81,43 @@ impl HostDeaths {
             .cloned()
             .collect()
     }
+}
+
+/// The deaths of a prefix of the kept log. A game has hundreds of blows, and
+/// each board is told of all of them.
+#[derive(Default)]
+pub(super) struct Kept {
+    deaths: HostDeaths,
+    /// Every line that starts before this byte has been observed.
+    pub(super) seen: usize,
+}
+
+/// The deaths known at the board of `turn` whose line starts at `board`. That
+/// line counts as well.
+pub(super) fn through(raw: &str, board: usize, turn: u32) -> Vec<HostUnitDeath> {
+    // Not left in the log meanwhile: the readers below borrow it themselves.
+    let mut kept = EVENTS_READ
+        .with_borrow_mut(|slot| {
+            let read = slot.as_mut().filter(|read| read.is_current_text(raw))?;
+            Some(std::mem::take(&mut read.deaths))
+        })
+        .filter(|kept| kept.seen <= board + 1)
+        .unwrap_or_default();
+    let ranges = line_ranges_containing_rc(raw, "\"combat\"");
+    let new = ranges.partition_point(|&(start, _)| start < kept.seen);
+    for &range in ranges[new..].iter().take_while(|range| range.0 <= board) {
+        if combat_line_may_match_in_log(raw, range) {
+            kept.deaths.observe(&raw[range.0..range.1]);
+        }
+    }
+    kept.seen = board + 1;
+    let deaths = kept.deaths.through(turn);
+    EVENTS_READ.with_borrow_mut(|slot| {
+        if let Some(read) = slot.as_mut().filter(|read| read.is_current_text(raw)) {
+            read.deaths = kept;
+        }
+    });
+    deaths
 }
 
 #[cfg(test)]

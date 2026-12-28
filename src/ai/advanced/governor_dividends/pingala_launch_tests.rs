@@ -227,7 +227,9 @@ fn lost_research_dividends_can_outweigh_the_launch() {
 fn lagged_native_frame_does_not_repeat_exchange() {
     let (mut g, mut ai, plan, _, _) = board();
     let mut stale = g.clone();
+    ai.observe_governor_posts(&g, 0);
     assert!(ai.relocate_pingala_for_launch(&mut g, 0, &plan));
+    ai.observe_governor_posts(&stale, 0);
     assert!(!ai.relocate_pingala_for_launch(&mut stale, 0, &plan));
 }
 
@@ -263,8 +265,8 @@ fn native_post_clock_requires_history_and_survives_the_ordinary_pass() {
             .unwrap()
             .assigned_turn = g.turn - 5;
     }
-    assert!(!ai.relocate_pingala_for_launch(&mut g, 0, &plan));
-    ai.relocate_governors_for_dividends(&mut g, 0, &plan);
+    ai.plan_governors(&mut g, 0, &plan);
+    assert_eq!(g.players[0].governor_roster["pingala"].city, Some(old));
     assert!(ai.remembered_governor_posts.contains_key("pingala"));
     g.turn += 20;
     for name in ["pingala", "magnus"] {
@@ -274,7 +276,7 @@ fn native_post_clock_requires_history_and_survives_the_ordinary_pass() {
             .unwrap()
             .assigned_turn = g.turn - 5;
     }
-    assert!(ai.relocate_pingala_for_launch(&mut g, 0, &plan));
+    ai.plan_governors(&mut g, 0, &plan);
     assert_eq!(g.players[0].governor_roster["pingala"].city, Some(new));
     assert_eq!(g.players[0].governor_roster["magnus"].city, Some(old));
 }

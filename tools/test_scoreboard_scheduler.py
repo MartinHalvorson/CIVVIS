@@ -896,5 +896,180 @@ class HotseatBatchPlannerTest(unittest.TestCase):
                 self.assertNotIn("--fast-turns", item["command"])
 
 
+class RefreshScoreboardSnapshotTest(unittest.TestCase):
+    """Hermetic tests for `tools/refresh_scoreboard_snapshot.py` and end-to-end unblocking."""
+
+    def setUp(self) -> None:
+        self.board = _sample_scoreboard("2026-12-20T00:00:00Z")
+
+    def test_refresh_stamps_generated_utc_atomically_from_raw_and_elo_envelope(self):
+        import refresh_scoreboard_snapshot as refresher  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_src = root / "raw_board.json"
+            env_src = root / "elo_envelope.json"
+            out_path = root / "scoreboard-live.json"
+
+            raw_src.write_text(json.dumps(self.board), encoding="utf-8")
+            env_src.write_text(json.dumps({"scoreboard": self.board, "unlisted": []}), encoding="utf-8")
+
+            fixed_now = 1_790_000_000.0
+            summary = refresher.refresh_snapshot(output_path=out_path, source_json=raw_src, now=fixed_now)
+            self.assertTrue(summary["written"])
+            self.assertEqual(summary["columns"], 4)
+            self.assertEqual(summary["rows"], len(self.board["rows"]))
+            written = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(written["generated_utc"], refresher._format_utc(fixed_now))
+            self.assertEqual(len(written["columns"]), 4)
+            # Zero temp files left behind.
+            self.assertEqual(
+                sorted(p.name for p in root.iterdir()),
+                ["elo_envelope.json", "raw_board.json", "scoreboard-live.json"],
+            )
+
+            # Idempotent re-run from an elo_page envelope advances generated_utc cleanly.
+            later = fixed_now + 600.0
+            summary2 = refresher.refresh_snapshot(output_path=out_path, source_json=env_src, now=later)
+            self.assertEqual(summary2["generated_utc"], refresher._format_utc(later))
+            written2 = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(written2["generated_utc"], refresher._format_utc(later))
+            self.assertNotIn("unlisted", written2)
+
+            # --check-only validates without writing or modifying output.
+            out_path.unlink()
+            with redirect_stdout(io.StringIO()) as out:
+                rc = refresher.main(["--source-json", str(env_src), "--output", str(out_path), "--check-only", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertFalse(json.loads(out.getvalue())["written"])
+            self.assertFalse(out_path.exists())
+
+    def test_refresh_failure_preserves_prior_valid_snapshot_and_exits_nonzero(self):
+        import refresh_scoreboard_snapshot as refresher  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_path = root / "scoreboard-live.json"
+            prior_payload = refresher.stamp_generated_utc(self.board, now=1_789_999_000.0)
+            prior_bytes = json.dumps(prior_payload, indent=2) + "\n"
+            out_path.write_text(prior_bytes, encoding="utf-8")
+
+            bad_json = root / "bad.json"
+            bad_json.write_text("{corrupt", encoding="utf-8")
+            empty_cols = root / "empty_cols.json"
+            empty_cols.write_text(json.dumps({"columns": [], "rows": self.board["rows"]}), encoding="utf-8")
+            unknown_cols = root / "unknown_cols.json"
+            unknown_cols.write_text(
+                json.dumps({"columns": [{"key": "bogus_col"}], "rows": self.board["rows"]}),
+                encoding="utf-8",
+            )
+            missing_rows = root / "missing_rows.json"
+            missing_rows.write_text(json.dumps({"columns": self.board["columns"], "rows": []}), encoding="utf-8")
+
+            fail_cmd = f"{shlex.quote(sys.executable)} -c 'import sys; sys.stderr.write(\"export failed\\n\"); sys.exit(9)'"
+            bad_stdout_cmd = f"{shlex.quote(sys.executable)} -c 'print(\"not-json\")'"
+
+            for argv in (
+                ["--source-json", str(bad_json), "--output", str(out_path)],
+                ["--source-json", str(empty_cols), "--output", str(out_path)],
+                ["--source-json", str(unknown_cols), "--output", str(out_path)],
+                ["--source-json", str(missing_rows), "--output", str(out_path)],
+                ["--source-json", str(root / "does-not-exist.json"), "--output", str(out_path)],
+                ["--source-cmd", fail_cmd, "--output", str(out_path)],
+                ["--source-cmd", bad_stdout_cmd, "--output", str(out_path)],
+            ):
+                with self.subTest(argv=argv), redirect_stderr(io.StringIO()) as err:
+                    rc = refresher.main(argv)
+                self.assertEqual(rc, 1)
+                self.assertIn("refresh_scoreboard_snapshot:", err.getvalue())
+                # Prior valid snapshot is byte-for-byte untouched and no temp files remain.
+                self.assertEqual(out_path.read_text(encoding="utf-8"), prior_bytes)
+                self.assertFalse(any(p.name.endswith(".tmp") for p in root.iterdir()))
+
+    def test_end_to_end_stale_to_refreshed_unblocks_scoreboard_scheduler(self):
+        repo = Path(__file__).resolve().parent.parent
+        refresher_script = repo / "tools" / "refresh_scoreboard_snapshot.py"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_file = root / "upstream_elo.json"
+            board_path = root / "scoreboard-live.json"
+            policy_path = root / "policy"
+            original_policy = "CIVVIS_TAG_PREFIX=civvis-t10-\nCIVVIS_SEAT_LEADER=random\n"
+            policy_path.write_text(original_policy, encoding="utf-8")
+
+            # Upstream export has old columns[].to (simulating a quiet day) inside an elo_page envelope.
+            stale_iso = "2020-01-01T00:00:00Z"
+            source_file.write_text(
+                json.dumps({"scoreboard": _sample_scoreboard(stale_iso)}),
+                encoding="utf-8",
+            )
+            # Local snapshot is stale both in mtime and embedded timestamp -> blocked (exit 3).
+            board_path.write_text(json.dumps(_sample_scoreboard(stale_iso)), encoding="utf-8")
+            old_mtime = time.time() - 72 * 3600
+            os.utime(board_path, (old_mtime, old_mtime))
+
+            with redirect_stderr(io.StringIO()):
+                rc_stale = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc_stale, sched.EXIT_STALE_SCOREBOARD)
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original_policy)
+
+            # Now invoke scoreboard_scheduler with refresh_scoreboard_snapshot.py as --refresh-cmd!
+            refresh_cmd = (
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(refresher_script))} "
+                f"--source-json {shlex.quote(str(source_file))} --output {{scoreboard}}"
+            )
+            with redirect_stdout(io.StringIO()) as out:
+                rc_ok = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--refresh-cmd", refresh_cmd,
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                    "--json",
+                ])
+            self.assertEqual(rc_ok, 0)
+            payload = json.loads(out.getvalue())
+            self.assertTrue(payload["scoreboard_freshness"]["fresh"])
+            self.assertTrue(payload["scoreboard_freshness"]["refreshed"])
+            self.assertEqual(payload["scoreboard_freshness"]["embedded_source"], "generated_utc")
+            refreshed_board = json.loads(board_path.read_text(encoding="utf-8"))
+            self.assertIn("generated_utc", refreshed_board)
+            updated_policy = policy_path.read_text(encoding="utf-8")
+            self.assertIn("CIVVIS_TAG_PREFIX=civvis-t10-", updated_policy)
+            self.assertIn("CIVVIS_SEAT_VICTORY_MIX=", updated_policy)
+
+            # Also verify --source-cmd exporter mode works end-to-end via CIVVIS_SCOREBOARD_PATH (no {scoreboard} token).
+            board_path.unlink()
+            policy_path.write_text(original_policy, encoding="utf-8")
+            exporter = root / "emit_elo.py"
+            exporter.write_text(
+                f"import pathlib; print(pathlib.Path({str(source_file)!r}).read_text(encoding='utf-8'))\n",
+                encoding="utf-8",
+            )
+            source_cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(exporter))}"
+            refresh_via_cmd = (
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(refresher_script))} "
+                f"--source-cmd {shlex.quote(source_cmd)}"
+            )
+            with redirect_stdout(io.StringIO()) as out2:
+                rc_cmd = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--refresh-cmd", refresh_via_cmd,
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                    "--json",
+                ])
+            self.assertEqual(rc_cmd, 0)
+            self.assertTrue(json.loads(out2.getvalue())["scoreboard_freshness"]["refreshed"])
+            self.assertTrue(board_path.is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

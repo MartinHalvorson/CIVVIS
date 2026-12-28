@@ -288,6 +288,7 @@ impl AdvancedAi {
                     && !asked_recently(*partner)
                     // `alliance-remembers-the-refusal`. Never off.
                     && !self.alliance_refusal_barred(g, pid, *partner)
+                    && !self.culture_leader_bars_pact(g, pid, *partner)
                     && !self.only_opposing_team(g, pid, *partner)
                     && grievance(pid, *partner) < COALITION_GRIEVANCE_CEILING
                     && self.rival_victory_pressure(g, *partner).progress < 82
@@ -419,9 +420,9 @@ impl AdvancedAi {
                 .contains(&crate::name!("foreign_trade"))
         };
         g.has_met(pid, partner)
-            && g.has_met(partner, target)
             && foreign_trade(pid)
-            && foreign_trade(partner)
+            && g.host_joint_war(pid, partner, target)
+                .unwrap_or_else(|| g.has_met(partner, target) && foreign_trade(partner))
             && !g.is_at_war(pid, partner)
             && !g.denounced_active(pid, partner)
             && !g.denounced_active(partner, pid)

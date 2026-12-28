@@ -507,7 +507,7 @@ impl AdvancedAi {
     /// won on Culture at 181 with 102 foreign tourists against our 52
     /// domestic, at peace with us all game.
     pub(crate) fn culture_counter_due(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.culture_counter_declares
+        (self.culture_counter_declares || self.plays_planning_rules())
             && self.urgent_victory_threat(g, rival)
             && self.culture_lane_threat(g, rival)
             && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
@@ -523,7 +523,7 @@ impl AdvancedAi {
     /// on Culture at 175 at peace with us. In game 61 Norway's Tourism rose
     /// from 266 to 404 within six turns of a peace.
     pub(crate) fn culture_embargo_target(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.culture_counter_declares {
+        if !self.culture_counter_declares && !self.plays_planning_rules() {
             return None;
         }
         g.players
@@ -594,9 +594,22 @@ impl AdvancedAi {
     /// fighting". Its Tourism rose from 266 to 404 within six turns of the
     /// peace, and it won on Culture at 234.
     pub(crate) fn culture_lane_threat(&self, g: &Game, rival: usize) -> bool {
-        self.culture_counter_declares
-            && self.deny_leaders
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+        let pid = g.current;
+        let on = self.culture_counter_declares || self.plays_planning_rules();
+        let is_dom = self.active_victory_target(g) == Some(VictoryTarget::Domination);
+        // On non-Domination victory-planning seats, only counter a rival's
+        // Culture lane when we hold at least military parity (avoiding losing
+        // wars against stronger rivals) and, if we are ourselves racing
+        // Culture, only when the rival is ahead of us (so we do not cancel
+        // our own winning Open Borders / Trade Route Tourism).
+        let lane_ok = is_dom
+            || (self.victory_planning
+                && g.military_power(pid) >= g.military_power(rival).max(1.0)
+                && (self.active_victory_target(g) != Some(VictoryTarget::Culture)
+                    || self.rival_culture_progress(g, rival)
+                        > self.rival_culture_progress(g, pid)));
+        on && self.deny_leaders
+            && lane_ok
             && Self::victory_strategy_enabled(g, GrandStrategy::Culture)
             && self.rival_culture_progress(g, rival)
                 >= super::culture_strategy::CULTURE_THREAT_PRESSURE
@@ -911,7 +924,8 @@ impl AdvancedAi {
             peak: self.peak_rival_power(g, target),
             steady: self.steady_rival_power(g, target),
             our_production: crate::ai::BasicAi::seat_production_per_turn(g, pid),
-            their_production: crate::ai::BasicAi::seat_production_per_turn(g, target),
+            their_production: Self::rival_production_reading(g, target)
+                .unwrap_or_else(|| crate::ai::BasicAi::seat_production_per_turn(g, target)),
         }
     }
 
@@ -922,7 +936,9 @@ impl AdvancedAi {
     /// cities in view, and its total is the host's public Production, carried
     /// as the production term of `observed_yield_adjustments`; the mirror
     /// leaves that term at zero when the host does not report it, and the
-    /// fogged view never fills it. `None` then: there is no reading.
+    /// fogged view never fills it. The host has not reported it since #10702:
+    /// among several rivals it is then estimated from the figures the game
+    /// shows (`one_war/public_production.rs`). `None` where that fails too.
     pub(crate) fn rival_production_reading(g: &Game, rival: usize) -> Option<f64> {
         let partial = g.observed_public_empire_stats.contains_key(&rival)
             || g.observed_yield_adjustments.contains_key(&rival);
@@ -930,7 +946,9 @@ impl AdvancedAi {
             .observed_yield_adjustments
             .get(&rival)
             .is_some_and(|adjustment| adjustment.production != 0.0);
-        (!partial || reported).then(|| crate::ai::BasicAi::seat_production_per_turn(g, rival))
+        (!partial || reported)
+            .then(|| crate::ai::BasicAi::seat_production_per_turn(g, rival))
+            .or_else(|| public_production::estimate(g, rival))
     }
 
     /// `parity-reads-the-front`: `target`'s Production a turn in its cities
@@ -1472,6 +1490,8 @@ impl AdvancedAi {
         enemies.to_vec()
     }
 }
+
+mod public_production;
 
 #[cfg(test)]
 mod culture_counter_tests;

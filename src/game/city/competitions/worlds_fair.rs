@@ -1,5 +1,5 @@
 //! What the World's Fair pays beside Diplomatic Favor and Victory Points.
-use super::{CompetitionTier, Game};
+use super::{CompetitionFinish, CompetitionTier, Game};
 use crate::game::great_people::GP_KIND_NAMES;
 
 /// `StartEraType` ERA_INDUSTRIAL and `EndEraType` ERA_INFORMATION of both
@@ -7,20 +7,21 @@ use crate::game::great_people::GP_KIND_NAMES;
 const INSPIRED_ERAS: [usize; 2] = [4, 7];
 
 impl Game {
-    /// `WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS` pays Gold 100 points in
-    /// every Great Person class, whatever the game speed.
-    /// `WORLD_FAIR_TOP_TIER_CULTURE` gives Gold and Silver two random
-    /// Inspirations and `WORLD_FAIR_BOTTOM_TIER_CULTURE` gives Bronze one
+    /// `WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS` pays first place 100 points
+    /// in every Great Person class, whatever the game speed.
+    /// `WORLD_FAIR_TOP_TIER_CULTURE` gives two random Inspirations and
+    /// `WORLD_FAIR_BOTTOM_TIER_CULTURE` one
     /// (`docs/FIDELITY.md`, "What the World's Fair pays").
-    pub(super) fn award_worlds_fair(&mut self, pid: usize, tier: CompetitionTier) {
-        if tier == CompetitionTier::Gold {
+    pub(super) fn award_worlds_fair(&mut self, pid: usize, finish: CompetitionFinish) {
+        if finish.first {
             for kind in GP_KIND_NAMES {
                 *self.players[pid].gpp.entry(kind.to_string()).or_insert(0.0) += 100.0;
             }
         }
-        let inspirations = match tier {
-            CompetitionTier::Gold | CompetitionTier::Silver => 2,
-            CompetitionTier::Bronze => 1,
+        let inspirations = match finish.tier {
+            Some(CompetitionTier::Top) => 2,
+            Some(CompetitionTier::Bottom) => 1,
+            None => return,
         };
         self.grant_boosts_in_eras(pid, inspirations, false, INSPIRED_ERAS);
     }

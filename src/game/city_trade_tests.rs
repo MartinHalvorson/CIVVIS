@@ -127,3 +127,33 @@ fn city_terms_reject_capitals_last_city_duplicates_and_explicit_great_works() {
         )
         .is_err());
 }
+
+/// Both leave a traded city by the nearest tile that takes them, a soldier
+/// not by one where a soldier of its own stands.
+#[test]
+fn a_linked_pair_leaves_a_traded_city_together_or_unlinked() {
+    let mut game = game_with_capitals(89_101);
+    let city = found_remote_city(&mut game, 0, "Trade City");
+    let center = game.cities[&city].pos;
+    let warrior = game.spawn_unit("warrior", 0, center);
+    let builder = game.spawn_unit("builder", 0, center);
+    game.do_link_units(0, warrior, builder).unwrap();
+    let items = DealItems {
+        cities: vec![city],
+        ..DealItems::default()
+    };
+
+    let mut together = game.clone();
+    together.transfer_city_items(0, 1, &items);
+    let nearest = together.units[&warrior].pos;
+    assert_ne!(nearest, center);
+    assert_eq!(together.units[&builder].pos, nearest);
+    assert_eq!(together.units[&warrior].linked_to, Some(builder));
+
+    game.spawn_unit("warrior", 0, nearest);
+    game.transfer_city_items(0, 1, &items);
+    assert_eq!(game.units[&builder].pos, nearest);
+    assert_ne!(game.units[&warrior].pos, nearest);
+    assert_eq!(game.units[&warrior].linked_to, None);
+    assert_eq!(game.units[&builder].linked_to, None);
+}

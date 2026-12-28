@@ -40,6 +40,7 @@
 //!   half the time.
 
 use crate::ai::BasicAi;
+use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use crate::Pos;
@@ -74,6 +75,7 @@ impl BasicAi {
         pid: usize,
         uid: u32,
         ranked: Vec<Pos>,
+        lengths: &RouteLengths,
     ) -> Vec<Pos> {
         if !Self::rock_band_below_level_three(g, uid) {
             return ranked;
@@ -84,7 +86,7 @@ impl BasicAi {
             .map(|pos| {
                 let group = match Self::rock_band_level_class(g, pid, uid, pos) {
                     LEVEL_THREE => {
-                        let near = g.route_distance(uid, pos, 0).is_some_and(|distance| {
+                        let near = lengths.to(g, pos).is_some_and(|distance| {
                             distance as f64 / moves <= LEVEL_THREE_TRIP_TURNS
                         });
                         if near {

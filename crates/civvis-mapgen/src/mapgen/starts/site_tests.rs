@@ -1,6 +1,5 @@
 //! [`SiteTests`] on boards built for them, and on whole rolled worlds.
 
-use super::sites::{appeal, draw_by_appeal};
 use super::*;
 use crate::mapgen::resources::top_up_production;
 
@@ -257,7 +256,7 @@ fn a_ring_short_of_production_gets_one_resource_and_one_short_of_food_none() {
 fn rolled_majors_pass_the_scripts_tests() {
     let rules = Rules::embedded();
     let size = &crate::setup::CIV6_MAP_SIZES[2];
-    let (mut all, mut passed, mut on_hills, mut dry) = (0, 0, 0, 0);
+    let (mut all, mut asked, mut passed, mut on_hills, mut dry) = (0, 0, 0, 0, 0);
     for script in [
         MapScript::Continents,
         MapScript::Pangaea,
@@ -300,7 +299,14 @@ fn rolled_majors_pass_the_scripts_tests() {
             );
             for start in &spawns[..size.default_players] {
                 all += 1;
-                passed += usize::from(tests.major(*start) == MAJOR_TESTS);
+                let every_test = tests.major(*start) == MAJOR_TESTS;
+                if script == MapScript::TiltedAxis {
+                    // Its script names no polar rows, and no plot passes.
+                    assert!(!every_test, "{start:?} passes on Tilted Axis");
+                } else {
+                    asked += 1;
+                    passed += usize::from(every_test);
+                }
                 on_hills += usize::from(wm.tiles[start].hills);
                 if !tests.has_water(*start) {
                     // `__SetStartMajor` asks for room from the other
@@ -311,7 +317,7 @@ fn rolled_majors_pass_the_scripts_tests() {
             }
         }
     }
-    assert!(passed * 100 >= all * 98, "{passed} of {all} pass");
+    assert!(passed * 100 >= asked * 98, "{passed} of {asked} pass");
     assert!(dry * 100 <= all, "{dry} of {all} without water");
     assert!(
         (all * 35..all * 65).contains(&(on_hills * 100)),
@@ -319,24 +325,15 @@ fn rolled_majors_pass_the_scripts_tests() {
     );
 }
 
-/// A bare site is taken now and then, and a wooded Hill on a river beside a
-/// Mountain 3.7 x 3.1 x 3.0 x 2.2 times as often.
+/// `Map.GetPlotXY` does not read the range the scripts hand it.
 #[test]
-fn a_site_is_drawn_by_the_ground_it_stands_on() {
-    let mut wm = board("grassland");
-    let sites = [(4, 8), (12, 8)].map(|(col, row)| hex::offset_to_axial(col, row));
-    assert_eq!(appeal(&wm, sites[0]), 10_000);
-    let best = wm.tiles.get_mut(&sites[1]).unwrap();
-    best.hills = true;
-    best.feature = Some(crate::name!("forest"));
-    best.river_edges[0] = true;
-    let beside = wm.neighbors(sites[1])[3];
-    wm.tiles.get_mut(&beside).unwrap().terrain = "mountain".into();
-    assert_eq!(appeal(&wm, sites[1]), 37 * 31 * 30 * 22);
-    let mut rng = Rng::new(5);
-    let bare = (0..7_800)
-        .filter(|_| draw_by_appeal(&wm, &sites, &mut rng) == Some(sites[0]))
-        .count();
-    assert!((60..=145).contains(&bare), "{bare} of 7,800, about 102");
-    assert_eq!(draw_by_appeal(&wm, &[], &mut rng), None);
+fn the_scripts_walk_a_slanted_square() {
+    let wm = WorldMap::new(44, 26);
+    let at = hex::offset_to_axial(0, 12);
+    for (radius, plots) in [(2, 25), (3, 49), (4, 81)] {
+        let walked = sites::script_square(&wm, at, radius);
+        assert_eq!(walked.len(), plots);
+        let furthest = walked.iter().map(|plot| wm.distance(at, *plot)).max();
+        assert_eq!(furthest, Some(2 * radius));
+    }
 }

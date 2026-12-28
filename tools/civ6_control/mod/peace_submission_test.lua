@@ -250,8 +250,8 @@ check("retry respects Firaxis gold maximum", submitted and capped.goldAmount, 12
 check("capped retry sends direct proposal", capped.sendArgs[1], "proposed")
 
 -- Without a deciding process the full five-turn window stands.  A seat whose
--- process paces its own asks (five turns, two in a quiet war) keeps only a
--- two-turn floor here, and a hotseat keeps the full window.
+-- process paces its own asks (every turn, five for a city-state) keeps only a
+-- one-turn floor here, and a hotseat keeps the full window.
 local function askAgain(subject, gap)
 	local _, first = fixture()
 	peaceOrder(3, subject, first, 80)
@@ -262,10 +262,10 @@ submitted, reason = askAgain(31, 2)
 check("two turns on, the old window still holds", submitted, false)
 check("the held ask is named", reason, "peace_cooldown")
 CivvisControlConfig.CivvisDecides = true
-submitted = askAgain(32, 2)
-check("a deciding seat may ask again after two turns", submitted, true)
-submitted, reason = askAgain(33, 1)
-check("a deciding seat never asks on the next turn", submitted, false)
+submitted = askAgain(32, 1)
+check("a deciding seat may ask again on the next turn", submitted, true)
+submitted, reason = askAgain(33, 0)
+check("a deciding seat never asks twice in a turn", submitted, false)
 check("the floor is the same cooldown", reason, "peace_cooldown")
 CivvisControlConfig.PeaceQuietRetryTurns = 5
 submitted = askAgain(34, 2)

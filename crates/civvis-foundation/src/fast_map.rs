@@ -10,13 +10,30 @@ use std::hash::{BuildHasherDefault, Hasher};
 /// It has no random state, so it hashes the same everywhere it runs, wasm
 /// included. A map it serves must never be iterated for anything a game can
 /// observe: the order its buckets fall in is not the order of its keys.
+///
+/// The standard library's own maps draw their keys at random, and in a browser
+/// from the addresses of two values. There, where a map's entries fall, and
+/// with it which of the map's functions a turn enters, depends on where the
+/// engine's memory lies. The site's engine is split by the functions its
+/// opening worlds enter (`beta/engine_halves.mjs`), counted on an engine whose
+/// memory lies a little differently, and a build now and then could not be
+/// split (2026-12-27). So everything the browser runs takes [`FastMap`] and
+/// [`FastSet`]: `shipping_code_draws_no_random_hash_keys`.
 #[derive(Default, Clone, Copy)]
 pub struct FastHasher(u64);
 
 impl FastHasher {
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     #[inline]
     fn mix(&mut self, word: u64) {
         self.0 = (self.0.rotate_left(29) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+
+    /// See [`crate::residues`].
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    #[inline]
+    fn mix(&mut self, word: u64) {
+        self.0 = crate::residues::Key::from(self.0).with(word).state();
     }
 }
 
@@ -70,7 +87,14 @@ impl Hasher for FastHasher {
         self.mix(value as u64);
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    #[inline]
+    fn finish(&self) -> u64 {
+        u64::from(crate::residues::Key::from(self.0).hash())
+    }
+
     /// MurmurHash3's 64-bit finalizer.
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     #[inline]
     fn finish(&self) -> u64 {
         let mut hash = self.0;
@@ -99,6 +123,73 @@ mod tests {
         let mut hasher = FastHasher::default();
         value.hash(&mut hasher);
         hasher.finish()
+    }
+
+    /// Shipping files that may name std's own types, each with its reason.
+    const NOT_RANDOM: [(&str, &str); 4] = [
+        (
+            "crates/civvis-foundation/src/fast_map.rs",
+            "makes the two types",
+        ),
+        (
+            "crates/civvis-foundation/src/name.rs",
+            "the names' registry has a fixed hasher of its own",
+        ),
+        (
+            "src/game/pathfinding.rs",
+            "a route takes its goals however the caller hashes them",
+        ),
+        ("src/game/combat_scenarios.rs", "tests, all of it"),
+    ];
+
+    /// The rule of this module, held by walking the source: a map with random
+    /// keys enters other functions of its own from one run to the next.
+    #[test]
+    fn shipping_code_draws_no_random_hash_keys() {
+        let word = |line: &str, name: &str| {
+            line.match_indices(name).any(|(at, _)| {
+                let part = |c: char| c.is_alphanumeric() || c == '_';
+                !line[..at].ends_with(part) && !line[at + name.len()..].starts_with(part)
+            })
+        };
+        let named = |source: &str| -> Vec<usize> {
+            (1..)
+                .zip(source.lines())
+                .filter(|(_, line)| {
+                    ["HashMap", "HashSet", "RandomState"]
+                        .iter()
+                        .any(|name| word(line, name))
+                })
+                .map(|(number, _)| number)
+                .collect()
+        };
+        assert_eq!(
+            named("let a = HashSet::new();\nmy_HashMap\nHashMapped"),
+            [1]
+        );
+
+        let sources = crate::shared_sort::tests::shipping_sources();
+        let mut offences = Vec::new();
+        for (file, source) in &sources {
+            if !NOT_RANDOM.iter().any(|(path, _)| path == file) {
+                offences.extend(named(source).iter().map(|line| format!("{file}:{line}")));
+            }
+        }
+        assert!(
+            offences.is_empty(),
+            "these lines name std's randomly keyed map or set, which can keep the site's \
+             engine from being split in two: take `crate::fast_map`'s `FastMap` or `FastSet` \
+             (`default()` in place of `new()`): {offences:#?}"
+        );
+        for (path, reason) in NOT_RANDOM {
+            assert!(
+                sources
+                    .iter()
+                    .any(|(file, source)| file == path && !named(source).is_empty()),
+                "{path} is excused ({reason}) and names neither type any more: \
+                 take it off NOT_RANDOM"
+            );
+        }
     }
 
     #[test]

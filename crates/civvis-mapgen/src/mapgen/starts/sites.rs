@@ -21,69 +21,25 @@ pub(super) const MINOR_TESTS: u8 = 4;
 /// `START_MIN_Y` and `START_MAX_Y`, the percent of the rows at each pole no
 /// major starts in. Every map script CIVVIS draws passes 15 for both, but for
 /// Highlands, which passes 5, and Tilted Axis, whose poles are not at its
-/// edges and which passes neither.
-fn polar_rows_percent(script: MapScript) -> i32 {
-    if script == MapScript::Highlands {
-        5
-    } else {
-        15
-    }
-}
-
-/// How often the game takes a site over a bare one, in tenths, for each thing
-/// it has going for it. They multiply.
+/// edges and which passes neither (`None`).
 ///
-/// `StartPositioner.GetPlotFertility`, which puts a region's plots in order,
-/// is compiled. These are read off 455 recorded starts on 2026-12-24, each set
-/// against the plots within four of it that pass the same tests: the odds of
-/// a conditional choice, whose exponents are 1.30 for Hills, 1.13 for a river,
-/// 1.10 for a Mountain, 0.78 for Woods and 0.82 for Rainforest, give or take
-/// 0.12 to 0.23. That is near one for each point of the plot's own yield, and
-/// for the shipped `RIVER_FERTILITY` and `MOUNTAIN_ADJACENT_FERTILITY` of 1.
-/// Plains or Grassland, Floodplains, the coast and every yield in the rings
-/// around it came out at nothing.
-const HILLS_APPEAL: u64 = 37;
-const RIVER_APPEAL: u64 = 31;
-const MOUNTAIN_APPEAL: u64 = 30;
-const WOODS_APPEAL: u64 = 22;
-
-/// The weight a site is drawn with, by the ground it stands on.
-pub(super) fn appeal(wm: &WorldMap, pos: Pos) -> u64 {
-    let tile = &wm.tiles[&pos];
-    let beside_a_mountain = || {
-        wm.neighbors(pos)
-            .into_iter()
-            .filter_map(|neighbor| wm.get(neighbor))
-            .any(|tile| tile.terrain == "mountain")
-    };
-    let wooded = matches!(tile.feature.as_deref(), Some("forest" | "jungle"));
-    [
-        (tile.hills, HILLS_APPEAL),
-        (tile.has_river(), RIVER_APPEAL),
-        (beside_a_mountain(), MOUNTAIN_APPEAL),
-        (wooded, WOODS_APPEAL),
-    ]
-    .into_iter()
-    .map(|(has, odds)| if has { odds } else { 10 })
-    .product()
+/// `__GetValidAdjacent` answers no wherever both are zero for a major, so no
+/// plot of a Tilted Axis map passes it, and every start there is one that got
+/// as far as the test before.
+fn polar_rows_percent(script: MapScript) -> Option<i32> {
+    match script {
+        MapScript::Highlands => Some(5),
+        MapScript::TiltedAxis => None,
+        _ => Some(15),
+    }
 }
 
-/// One of `sites`, each as likely as its [`appeal`].
-pub(super) fn draw_by_appeal(wm: &WorldMap, sites: &[Pos], rng: &mut Rng) -> Option<Pos> {
-    let weights: Vec<u64> = sites.iter().map(|site| appeal(wm, *site)).collect();
-    let whole = weights.iter().sum::<u64>();
-    if whole == 0 {
-        return None;
-    }
-    // Not `below`: a `usize` is 32 bits in the browser.
-    let mut left = rng.next_u64() % whole;
-    for (site, weight) in sites.iter().zip(weights) {
-        if left < weight {
-            return Some(*site);
-        }
-        left -= weight;
-    }
-    None
+/// The script's `WATER` argument.
+pub(super) fn is_a_water_map(script: MapScript) -> bool {
+    matches!(
+        script,
+        MapScript::SmallContinents | MapScript::Islands | MapScript::Fjords | MapScript::WaterWorld
+    )
 }
 
 /// What stands on a site and the plots around it.
@@ -99,8 +55,8 @@ pub(super) struct SiteTests<'a> {
     rules: &'a Rules,
     wm: &'a WorldMap,
     rows: Rows,
-    polar_rows_percent: i32,
-    /// The script's `WATER` argument, which lets more of the ring be sea.
+    polar_rows_percent: Option<i32>,
+    /// [`is_a_water_map`], which lets more of the ring be sea.
     water_map: bool,
     /// The Start Position setting, which only a major's tests read.
     position: StartPosition,
@@ -126,13 +82,7 @@ impl<'a> SiteTests<'a> {
             rows,
             polar_rows_percent: polar_rows_percent(script),
             position,
-            water_map: matches!(
-                script,
-                MapScript::SmallContinents
-                    | MapScript::Islands
-                    | MapScript::Fjords
-                    | MapScript::WaterWorld
-            ),
+            water_map: is_a_water_map(script),
             // `math.ceil(major * 1.25) + math.floor(major * 1.5)`.
             wants_luxury: (made_for * 5).div_ceil(4) + made_for * 3 / 2 > majors + minors,
         }
@@ -162,9 +112,10 @@ impl<'a> SiteTests<'a> {
         tests.iter().take_while(|test| test()).count() as u8
     }
 
-    /// `__LuxuryBuffer`: a luxury within two plots.
+    /// `__LuxuryBuffer`: a luxury within two plots, as the script walks them
+    /// ([`script_square`]).
     pub(super) fn luxury_near(&self, pos: Pos) -> bool {
-        self.wm.disk(pos, 2).into_iter().any(|plot| {
+        script_square(self.wm, pos, 2).into_iter().any(|plot| {
             self.wm
                 .get(plot)
                 .and_then(|tile| tile.resource)
@@ -189,12 +140,11 @@ impl<'a> SiteTests<'a> {
     /// The first test of `__GetValidAdjacent`. The script counts rows from
     /// zero and refuses `y <= min` and `y > height - max`.
     pub(super) fn clear_of_the_poles(&self, pos: Pos) -> bool {
-        let rows = self.rows.count(self.wm);
-        let polar = if self.rows.plots_to_pole(pos).is_some() {
-            0
-        } else {
-            (rows * self.polar_rows_percent + 99) / 100
+        let Some(percent) = self.polar_rows_percent else {
+            return false;
         };
+        let rows = self.rows.count(self.wm);
+        let polar = (rows * percent + 99) / 100;
         let row = self.rows.row(self.wm, pos);
         row > polar && row <= rows - polar
     }
@@ -238,7 +188,7 @@ impl<'a> SiteTests<'a> {
     /// Legendary setting does not ask.
     pub(super) fn clear_of_wonders(&self, pos: Pos, floor: i32) -> bool {
         self.position == StartPosition::Legendary
-            || !self.wm.disk(pos, floor).into_iter().any(|plot| {
+            || !script_square(self.wm, pos, floor).into_iter().any(|plot| {
                 self.wm
                     .get(plot)
                     .and_then(|tile| tile.feature)
@@ -252,6 +202,29 @@ impl<'a> SiteTests<'a> {
             .resource
             .is_none_or(|resource| self.rules.resources[resource].class == "bonus")
     }
+}
+
+/// The plots a script's loop over `dx` and `dy` from `-radius` to `radius`
+/// reaches, west to east and in each column south to north.
+///
+/// The scripts call `Map.GetPlotXY` with the radius as a last argument it does
+/// not read, so nothing clips the square. On the slant of the game's hex axes
+/// it is 25 plots for 2 where a disk has 19, and its two sharp corners lie
+/// twice the radius away. Only `Map.GetPlotXYWithRangeCheck` keeps to the disk.
+/// A globe has no such axes and takes the disk.
+pub(super) fn script_square(wm: &WorldMap, centre: Pos, radius: i32) -> Vec<Pos> {
+    script_walk(wm, centre, -radius, radius)
+}
+
+/// [`script_square`] over a range that need not be the same both ways.
+pub(super) fn script_walk(wm: &WorldMap, centre: Pos, low: i32, high: i32) -> Vec<Pos> {
+    if wm.sphere().is_some() {
+        return wm.disk(centre, high.max(-low));
+    }
+    (low..=high)
+        .flat_map(|dx| (low..=high).map(move |dy| (centre.0 + dx, centre.1 + dy)))
+        .filter_map(|plot| wm.get(wm.folded(plot)).map(|tile| tile.pos))
+        .collect()
 }
 
 impl Ring {

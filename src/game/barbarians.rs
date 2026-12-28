@@ -93,7 +93,7 @@ impl Game {
     }
 
     /// How many camps the world wants now: `barbarian_camp_target`, times the
-    /// share of the land no full civilization sees, rounded down. The game logs
+    /// share of the land no civilization sees, rounded down. The game logs
     /// all four numbers every turn (`Barbarians.csv`); 466 turns of four games
     /// all fit (docs/FIDELITY.md, "Barbarian camps and soldiers, as logged").
     pub(super) fn barbarian_camps_wanted(&self, watched: &TileBits) -> usize {
@@ -112,16 +112,24 @@ impl Game {
         most * dark / land.max(1)
     }
 
-    /// Everything a full civilization can currently see: what the game's
-    /// "No Visibility" counts, and where a camp may not appear. City-states
-    /// are not asked. 6 of 32 logged camps rose two or three tiles from one's
-    /// city.
-    ///
+    /// Everything the civilizations and the Free Cities can currently see: what
+    /// the game's "No Visibility" counts. City-states are not asked.
+    pub(super) fn watched_by_civilizations(&self) -> TileBits {
+        self.watched_by(|player| player.is_major() || player.is_free_city)
+    }
+
+    /// Everything anyone at all can currently see, city-states and Barbarians
+    /// among them: where a camp may not appear. In 330 recorded games none of
+    /// 9,988 land plots within two tiles of a city-state's city ever had one.
+    pub(super) fn watched_by_anyone(&self) -> TileBits {
+        self.watched_by(|_| true)
+    }
+
     /// The engine's own terrain-aware sight rather than a disk around each
     /// pair of eyes. Asked on nearly every turn, so it reads the cached frames.
-    pub(super) fn watched_by_the_majors(&self) -> TileBits {
+    fn watched_by(&self, looks: impl Fn(&Player) -> bool) -> TileBits {
         let mut watched = TileBits::with_capacity(self.map.tiles.len());
-        for player in self.players.iter().filter(|player| player.is_major()) {
+        for player in self.players.iter().filter(|player| looks(player)) {
             watched.union_with(&self.player_vision_frame(player.id));
         }
         watched
@@ -306,7 +314,7 @@ impl Game {
             };
             self.barb_scout_homes.insert(unit, home);
             if let Some(prize) = self.barbarian_scout_prize(unit) {
-                self.relocate(unit, prize);
+                self.barbarian_scout_steps(unit, prize);
                 self.resolve_entered_units(unit, prize);
                 continue;
             }
@@ -327,6 +335,13 @@ impl Game {
         }
     }
 
+    /// One tile of a Scout's own errand. A naval camp's Galley may have a
+    /// captured Settler in its charge, whom it leaves where it was.
+    fn barbarian_scout_steps(&mut self, scout: u32, to: Pos) {
+        self.unlink(scout);
+        self.relocate(scout, to);
+    }
+
     /// A Scout walks toward `to` for its whole turn, not one tile of it: live
     /// Scouts cover two or three tiles on 39% of the turns they are watched.
     fn barbarian_scout_walks(&mut self, scout: u32, to: Pos, stop_range: i32) {
@@ -339,7 +354,7 @@ impl Game {
             if !first && (cost > left || cost <= 0.0) {
                 return;
             }
-            self.relocate(scout, step);
+            self.barbarian_scout_steps(scout, step);
             // It takes a Builder or Settler it walks onto, and stops there.
             let owner = self.units[&scout].owner;
             let here = self.unit_ids_at(step).iter();
@@ -883,25 +898,33 @@ impl Game {
             self.roll_goody_reward(owner, Some(uid), pos);
         }
         bump(&mut self.players[owner], "camps");
+        self.a_camp_was_cleared(owner, pos);
         true
     }
 
     // ------------------------------------------------------------- queries
 
+    /// Whether `u` can turn Barbarians to its side now: an Apostle with Heathen Conversion,
+    /// or a melee unit of Qin (Unifier)'s.
+    pub(super) fn may_convert_barbarians(&self, u: &Unit) -> bool {
+        let apostle = || {
+            u.kind == "apostle"
+                && u.charges > 0
+                && self.promotion_effect(u, crate::name!("convert_barbarians")) > 0.0
+        };
+        u.moves_left > 0.0 && (apostle() || self.wins_over_barbarians(u))
+    }
+
     pub(super) fn do_convert_barbarians(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let apostle = self.own_unit(pid, uid)?;
-        if apostle.kind != "apostle"
-            || apostle.moves_left <= 0.0
-            || apostle.charges <= 0
-            || self.promotion_effect(&apostle, crate::name!("convert_barbarians")) <= 0.0
-        {
-            return Err("Apostle cannot convert Barbarians".into());
+        let converter = self.own_unit(pid, uid)?;
+        if !self.may_convert_barbarians(&converter) {
+            return Err("this unit cannot convert Barbarians".into());
         }
         let Some(barbarian) = self.barb_pid else {
             return Err("this game has no Barbarians".into());
         };
         let targets: Vec<u32> = self
-            .wdisk(apostle.pos, 1)
+            .wdisk(converter.pos, 1)
             .into_iter()
             .flat_map(|position| self.units_at(position))
             .filter(|other| self.units[other].owner == barbarian)
@@ -912,11 +935,13 @@ impl Game {
         for target in targets {
             self.transfer_unit_owner(target, pid);
         }
-        let apostle = self.units.get_mut(&uid).unwrap();
-        apostle.charges -= 1;
-        apostle.moves_left = 0.0;
-        apostle.acted = true;
-        if apostle.charges <= 0 {
+        // The Unifier's soldier has one charge (`QIN_MELEE_UNIT_SPREAD_CHARGE`).
+        let soldier = self.wins_over_barbarians(&converter);
+        let converter = self.units.get_mut(&uid).unwrap();
+        converter.charges -= 1;
+        converter.moves_left = 0.0;
+        converter.acted = true;
+        if soldier || converter.charges <= 0 {
             self.remove_unit(uid);
         }
         Ok(())

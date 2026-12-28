@@ -111,6 +111,22 @@ local function canSlot(culture, row)
         and (not culture.CanPolicyBeSlotted or read(culture, "CanPolicyBeSlotted", nil, row.Hash) == true)
 end
 
+-- At turn start GetCurrentProductionTypeHash can be zero even though
+-- item zero is already a wall. Read that entry the way ProductionHelper.lua
+-- (98-155, 183-186) reads the items after it. Keep unknown orders protected.
+local function queuedBeforeProduction(queue, settler)
+    local entry, orders = read(queue, "GetAt", nil, 0), CityProductionDirectives
+    if type(entry) ~= "table" or entry.Directive == nil or not orders then return false end
+    if entry.Directive == orders.CONSTRUCT then
+        local building = entry.BuildingType and GameInfo.Buildings[entry.BuildingType]
+        return building and (building.OuterDefenseHitPoints or 0) <= 0
+    elseif entry.Directive == orders.TRAIN then
+        local unit = settler and entry.UnitType and GameInfo.Units[entry.UnitType]
+        return true, unit and unit.Hash == settler.Hash
+    end
+    return entry.Directive == orders.ZONE or entry.Directive == orders.PROJECT
+end
+
 -- Limes doubles wall production, including the Tsikhe. Keep it when
 -- besieged, building walls, or unable to rule out a wall in the queue.
 -- Also report whether a Settler is already in production.
@@ -123,10 +139,16 @@ local function wallsIdle(player)
         if read(center, "IsUnderSiege") ~= false then return false end
         local queue = read(city, "GetBuildQueue")
         local size, hash = read(queue, "GetSize"), read(queue, "GetCurrentProductionTypeHash")
-        if (size ~= 0 and size ~= 1) or type(hash) ~= "number" or (size == 1 and hash == 0) then return false end
-        local building = GameInfo.Buildings[hash]
-        if building and (building.OuterDefenseHitPoints or 0) > 0 then return false end
-        if size == 1 and settler and hash == settler.Hash then training = true end
+        if (size ~= 0 and size ~= 1) or type(hash) ~= "number" then return false end
+        if size == 1 and hash == 0 then
+            local idle, queuedSettler = queuedBeforeProduction(queue, settler)
+            if not idle then return false end
+            if queuedSettler then training = true end
+        else
+            local building = GameInfo.Buildings[hash]
+            if building and (building.OuterDefenseHitPoints or 0) > 0 then return false end
+            if size == 1 and settler and hash == settler.Hash then training = true end
+        end
         found = true
     end
     return found, training
@@ -144,6 +166,17 @@ local function beforeWalls(player)
         and GameInfo.Technologies[current] ~= nil and read(techs, "HasTech", nil, masonry.Index) == false
 end
 
+local function unitDiscount(player, discount)
+    local units, total = read(player, "GetUnits"), 0
+    if units and units.Members then
+        for _, unit in units:Members() do
+            local info = unitInfo(unit)
+            if info then total = total + math.min(discount, info.Maintenance or 0) end
+        end
+    end
+    return total
+end
+
 -- Use the same net income as the top bar. Look ahead eight turns because
 -- the rival may finish several turns in the red before its next free change.
 local function shortOfGold(player, held)
@@ -154,13 +187,7 @@ local function shortOfGold(player, held)
     -- The top bar already includes an active discount. Estimate the cost
     -- of dropping it from each unit's base upkeep before spending a wildcard.
     local discount = held.POLICY_LEVEE_EN_MASSE and 2 or held.POLICY_CONSCRIPTION and 1
-    local units = discount and read(player, "GetUnits")
-    if units and units.Members then
-        for _, unit in units:Members() do
-            local info = unitInfo(unit)
-            if info then cost = cost + math.min(discount, info.Maintenance or 0) end
-        end
-    end
+    if discount then cost = cost + unitDiscount(player, discount) end
     return cost > income and gold <= 8 * (cost - income)
 end
 
@@ -181,14 +208,13 @@ end
 -- Use a vacancy first. For upkeep we can also give up idle Limes.
 -- If the yield pass filled the last wildcard, take back its smallest
 -- gain. Never take an incumbent card or the other military choice for it.
-local function militarySlot(player, slots, total, upkeep)
-    local empty, wild, limes, gain
+local function militarySlot(player, slots, total, limes)
+    local empty, wild, gain
     for i = 0, total - 1 do
         local slot = slots[i]
         if slot.kind == "SLOT_MILITARY" or slot.kind == "SLOT_WILDCARD" then
             if not slot.row then
                 if slot.kind == "SLOT_MILITARY" then empty = slot else wild = slot end
-            elseif upkeep and slot.row.PolicyType == "POLICY_LIMES" then limes = slot
             elseif slot.newYield and (not gain or slot.worth < gain.worth) then gain = slot end
         end
     end
@@ -196,11 +222,11 @@ local function militarySlot(player, slots, total, upkeep)
 end
 
 -- Cut up to two Gold per unit with Levée en Masse, one with Conscription.
-local function cutUpkeep(player, culture, slots, total, held)
+local function cutUpkeep(player, culture, slots, total, held, limes)
     if held.POLICY_CONSCRIPTION or held.POLICY_LEVEE_EN_MASSE then return false end
     local paid = read(read(player, "GetTreasury"), "GetUnitMaintenance")
     if not (type(paid) == "number" and paid > 0) then return false end
-    local target = militarySlot(player, slots, total, true)
+    local target = militarySlot(player, slots, total, limes)
     if not target then return false end
     for _, name in ipairs({"POLICY_LEVEE_EN_MASSE", "POLICY_CONSCRIPTION"}) do
         local row = GameInfo.Policies[name]
@@ -252,7 +278,39 @@ local function equipContractors(slots, total, card, short)
 end
 
 -- The slots of the government screen's request, or nil when the rival's own choice stands.
-local function betterCards(player, culture, job)
+-- Heritage Tourism doubles the base Tourism of housed Art and Artifacts.
+-- Use the same cutoff as heritage_tourism_takes_the_held_art.rs. Read the
+-- rival's own occupied slots as GreatWorksOverview.lua:195-210 does.
+local heritageYield = {
+    GREATWORKOBJECT_SCULPTURE = 2, GREATWORKOBJECT_PORTRAIT = 2,
+    GREATWORKOBJECT_LANDSCAPE = 2, GREATWORKOBJECT_RELIGIOUS = 2,
+    GREATWORKOBJECT_ARTIFACT = 3,
+}
+local function holdsEnoughArt(player)
+    if not GameInfo.GreatWorks then return false end
+    local gain = 0
+    for _, city in player:GetCities():Members() do
+        local built = city:GetBuildings()
+        if built and built.GetNumGreatWorkSlots then
+            for row in GameInfo.Buildings() do
+                if built:HasBuilding(row.Index) then
+                    for slot = 0, read(built, "GetNumGreatWorkSlots", 0, row.Index) - 1 do
+                        local work = read(built, "GetGreatWorkInSlot", -1, row.Index, slot)
+                        if work >= 0 then
+                            local kind = read(built, "GetGreatWorkTypeFromIndex", -1, work)
+                            local info = kind >= 0 and GameInfo.GreatWorks[kind]
+                            gain = gain + (info and heritageYield[info.GreatWorkObjectType] or 0)
+                            if gain >= 8 then return true end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function betterCards(player, culture, job, asleep)
     local slots, held, total = {}, {}, read(culture, "GetNumPolicySlots")
     if type(total) ~= "number" or total <= 0 then return nil end
     for i = 0, total - 1 do
@@ -266,6 +324,10 @@ local function betterCards(player, culture, job)
         if row then held[row.PolicyType] = true end
     end
     local worth, short = cardWorth(player, held), shortOfGold(player, held)
+    if (job == "TOUR" or job == "STAGE") and (held.POLICY_HERITAGE_TOURISM
+        or canSlot(culture, GameInfo.Policies.POLICY_HERITAGE_TOURISM)) and holdsEnoughArt(player) then
+        worth.POLICY_HERITAGE_TOURISM = math.huge
+    end
     local bastions = GameInfo.Policies.POLICY_BASTIONS
     local defend = not held.POLICY_BASTIONS and canSlot(culture, bastions)
         and bastions.GovernmentSlotType == "SLOT_MILITARY"
@@ -276,12 +338,18 @@ local function betterCards(player, culture, job)
     local changed = supply and not held[supply.PolicyType] and canSlot(culture, supply)
         and equipContractors(slots, total, supply, short)
     cityStateCards(player, culture, held, worth)
+    -- Skyscrapers unlocks with Civil Engineering. Use its wonder bonus
+    -- while the city has a legal Statue bid, and keep it during the build.
+    if job == "STATUE" then worth.POLICY_SKYSCRAPERS = 15 end
     -- Only consider switching from Diplomatic League to another diplomatic card
     -- if the rival is out of Envoys (CityStates.lua:635).
     local idleLeague = held.POLICY_DIPLOMATIC_LEAGUE and read(read(player, "GetInfluence"), "GetTokensToGive") == 0
-    local settlerSlot
+    local settlerSlot, limes
     for _, slot in pairs(slots) do
         local name = slot.row and slot.row.PolicyType
+        if name == "POLICY_LIMES" and (slot.kind == "SLOT_MILITARY" or slot.kind == "SLOT_WILDCARD") then
+            limes = slot
+        end
         slot.worth = name and (worth[name] or plainCard[name] or 5) or 0
         -- When short of Gold, leave Limes to cutUpkeep. A yield card can
         -- otherwise take its wildcard only if no city needs the wall bonus.
@@ -327,9 +395,9 @@ local function betterCards(player, culture, job)
             slots[best].row, slots[best].worth, changed = card.row, card.worth, true
         end
     end
-    if short and cutUpkeep(player, culture, slots, total, held) then changed = true end
+    if short and cutUpkeep(player, culture, slots, total, held, limes) then changed = true end
     if defend and siege then
-        local target = militarySlot(player, slots, total, false)
+        local target = militarySlot(player, slots, total)
         if target then target.row, changed = bastions, true end
     end
     -- Only spend the idle wildcard if all other cards would stay in place.
@@ -337,7 +405,7 @@ local function betterCards(player, culture, job)
         local card = GameInfo.Policies.POLICY_COLONIZATION
         if canSlot(culture, card) then settlerSlot.row, changed = card, true end
     end
-    if not changed then return nil end
+    if not changed and not asleep then return nil end
     local clear, add = {}, {}
     for i = 0, total - 1 do
         -- Confirm is disabled until every slot is filled. Leave the whole
@@ -372,6 +440,21 @@ local function cardWindow(id)
     return player, culture
 end
 
+-- A new government leaves the cards in their slots and takes their effects away
+-- until they are slotted again. The screen clears and fills every slot each time
+-- (GovernmentScreen.lua:1559-1570), so a person never meets this. The game's own
+-- AI changes one card and leaves the rest: in 384 recorded games a quarter of all
+-- card turns were lost. So this is the government of each rival's last whole set,
+-- and under another the set goes out again, also where it stays as it is.
+local sentUnder = {}
+local function sendCards(id, player, culture, job)
+    local government = read(culture, "GetCurrentGovernment")
+    local clear, add = betterCards(player, culture, job, sentUnder[id] ~= government)
+    if not clear then return end
+    culture:RequestPolicyChanges(clear, add)
+    sentUnder[id] = government
+end
+
 -- The gameplay callback can see the previous turn's deck. In Single Player
 -- the rival's own policy changes reach the UI before PlayerTurnActivated
 -- (UnitFlagManager.lua:2044). By deactivation a request is already too late.
@@ -386,8 +469,7 @@ local function onCardTurn(id)
     if not pending or pending.turn ~= turn then return end
     local player, culture = cardWindow(id)
     if not player or read(player, "IsTurnActive") ~= true then return end
-    local clear, add = betterCards(player, culture, pending.job)
-    if clear then culture:RequestPolicyChanges(clear, add) end
+    sendCards(id, player, culture, pending.job)
 end
 
 local waitForCards = false
@@ -412,6 +494,5 @@ local function chooseCards(id, job, turn)
         pendingCards[id] = {turn = turn, job = job}
         return
     end
-    local clear, add = betterCards(player, culture, job)
-    if clear then culture:RequestPolicyChanges(clear, add) end
+    sendCards(id, player, culture, job)
 end

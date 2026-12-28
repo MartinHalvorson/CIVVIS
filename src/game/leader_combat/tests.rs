@@ -1,8 +1,17 @@
 use super::*;
+use crate::setup::BaseRuleset;
 
 /// Two Romes on open grassland, nothing standing on it.
 fn board(civ: &str) -> Game {
-    let mut game = Game::new_full(2, 20, 14, 591_106, 250, 0, false);
+    board_by(BaseRuleset::Civ6, civ)
+}
+
+pub(super) fn board_by(base_ruleset: BaseRuleset, civ: &str) -> Game {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 20, 14, 591_106, 250, 0)
+    });
     for id in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(id);
     }
@@ -28,12 +37,12 @@ fn board(civ: &str) -> Game {
     game
 }
 
-const OURS: Pos = (4, 4);
-const THEIRS: Pos = (5, 4);
+pub(super) const OURS: Pos = (4, 4);
+pub(super) const THEIRS: Pos = (5, 4);
 
 /// What seat 0 has over a Rome in the same place, striking and struck, with a
 /// Warrior and with an Archer: `[strikes, shoots, is struck, is shot at]`.
-fn edge(game: &Game) -> [f64; 4] {
+pub(super) fn edge(game: &Game) -> [f64; 4] {
     let strengths = |mut game: Game, civ: Option<&str>| {
         if let Some(civ) = civ {
             game.players[0].civ = civ.into();
@@ -62,11 +71,11 @@ fn edge(game: &Game) -> [f64; 4] {
     std::array::from_fn(|i| with[i] - without[i])
 }
 
-fn observe(game: &mut Game, leader: &str) {
+pub(super) fn observe(game: &mut Game, leader: &str) {
     Arc::make_mut(&mut game.observed_leader_types).insert(0, leader.to_string());
 }
 
-fn set(game: &mut Game, at: Pos, change: impl FnOnce(&mut Tile)) {
+pub(super) fn set(game: &mut Game, at: Pos, change: impl FnOnce(&mut Tile)) {
     change(game.map.tiles.get_mut(&at).unwrap());
 }
 
@@ -109,11 +118,12 @@ fn lady_six_sky_fights_better_within_six_tiles_of_her_capital() {
 
 #[test]
 fn ambiorix_counts_the_fighters_beside_his_foot() {
+    // The unit he fights stands beside his own, and counts.
     let mut game = board("Gaul");
-    assert_eq!(edge(&game), [0.0; 4]);
+    assert_eq!(edge(&game), [2.0; 4]);
     game.spawn_test_unit("warrior", 0, (3, 4));
     game.spawn_test_unit("builder", 0, (4, 5));
-    assert_eq!(edge(&game), [2.0; 4]);
+    assert_eq!(edge(&game), [4.0; 4]);
     // `ABILITY_AMBIORIX_NEIGHBOR_COMBAT_BONUS` leaves the cavalry out.
     let knight = game.spawn_test_unit("knight", 0, OURS);
     assert_eq!(game.leader_unit_strength(&game.units[&knight]), 0.0);
@@ -135,10 +145,10 @@ fn hojo_fights_better_beside_the_coast() {
     game.remove_unit(galley.id);
     let warrior = game.spawn_test_unit("warrior", 0, OURS);
     assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 5.0);
-    // Embarked it defends without.
+    // Embarked it stands in shallow water itself.
     game.relocate(warrior, (6, 4));
     assert!(game.is_embarked(&game.units[&warrior]));
-    assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 0.0);
+    assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 5.0);
     game.remove_unit(warrior);
     // Tokugawa's Japan has none of it.
     observe(&mut game, "LEADER_TOKUGAWA");

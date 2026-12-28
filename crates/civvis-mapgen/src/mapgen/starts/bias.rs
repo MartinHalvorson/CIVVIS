@@ -40,12 +40,34 @@ pub fn assign_starts_by_bias(
     civs: &[String],
     rng: &mut Rng,
 ) {
-    let biases: Vec<Option<&StartBias>> = civs
+    // The starts at sea are theirs alone, and come after the others.
+    let afloat = |site: &Pos| wm.get(*site).is_some_and(|tile| rules.is_water(tile));
+    let ashore = sites.iter().take_while(|site| !afloat(site)).count();
+    let mut at_sea = sites[ashore..].to_vec();
+    let mut on_land: Vec<usize> = Vec::with_capacity(ashore);
+    let mut dealt: Vec<(usize, Pos)> = Vec::with_capacity(sites.len());
+    for (seat, civ) in civs.iter().enumerate().take(sites.len()) {
+        if !at_sea.is_empty() && starts_at_sea(rules, civ) {
+            dealt.push((seat, at_sea.remove(0)));
+        } else {
+            on_land.push(seat);
+        }
+    }
+    let biases: Vec<Option<&StartBias>> = on_land
         .iter()
-        .map(|civ| major_bias(rules, civ))
-        .take(sites.len())
+        .map(|seat| major_bias(rules, &civs[*seat]))
         .collect();
-    deal(wm, sites, &biases, false, rng);
+    deal(wm, &mut sites[..ashore], &biases, false, rng);
+    dealt.extend(on_land.into_iter().zip(sites.iter().copied()));
+    for (seat, site) in dealt {
+        sites[seat] = site;
+    }
+}
+
+/// Whether a civilization opens at sea where the map has room for it.
+pub fn starts_at_sea(rules: &Rules, civ: &str) -> bool {
+    leader_roster::uses_civ6_mechanics(civ)
+        && rules.civs.get(civ).is_some_and(|civ| civ.starts_at_sea)
 }
 
 /// Deal the city-states' starts among them.
@@ -235,12 +257,7 @@ impl Lists {
 /// The starts on a list that answer a row. Features and terrain put the start
 /// with the most of it first; the others keep their order.
 fn answers(wm: &WorldMap, list: &[Pos], wanted: &Wanted<'_>, minor: bool) -> Vec<Pos> {
-    let near = |start: Pos, range: i32, high: i32| -> Vec<Pos> {
-        wm.disk(start, range)
-            .into_iter()
-            .filter(|plot| offset_walk_reaches(wm, start, *plot, -range, high, range))
-            .collect()
-    };
+    let near = |start: Pos, range: i32, high: i32| sites::script_walk(wm, start, -range, high);
     let holds = |plot: Pos, test: &dyn Fn(&Tile) -> bool| wm.get(plot).is_some_and(test);
     match wanted {
         Wanted::Resource(resources) => {
