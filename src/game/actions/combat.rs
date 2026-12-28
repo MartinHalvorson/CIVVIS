@@ -1520,6 +1520,9 @@ impl Game {
             && unit.moves_left + 1e-9 >= price
             && tile.road > 0
             && tile.district.is_none()
+            && !tile.owner_city.is_some_and(|id| {
+                self.league_pillage_spent(pid, id) && self.cities.contains_key(&id)
+            })
             && self.city_at(unit.pos).is_none()
             && (self.territory_owner_at(unit.pos))
                 .is_none_or(|owner| owner != pid && self.is_at_war(pid, owner))
@@ -1533,6 +1536,7 @@ impl Game {
         }
         let price = self.pillage_price(&unit);
         self.map.tiles.get_mut(&unit.pos).unwrap().pillage_road();
+        self.note_league_pillage(pid, unit.pos);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.moves_left = (unit.moves_left - price).max(0.0);
         unit.acted = true;

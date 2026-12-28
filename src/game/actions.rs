@@ -1303,6 +1303,7 @@ impl Game {
             return Err("Isolationism forbids settling new cities".into());
         }
         let cid = self.found_city_for(pid, u.pos, None);
+        self.note_league_settlement(cid);
         self.break_promises_on_settlement(pid, self.cities[&cid].pos);
         if self.empire_building_sum(pid, |building| {
             building
@@ -2816,6 +2817,7 @@ impl Game {
         if city.owner == pid
             || (require_war && !self.is_at_war(pid, city.owner))
             || self.city_at(pos).is_some()
+            || self.league_pillage_spent(pid, city.id)
         {
             return false;
         }
@@ -3042,6 +3044,7 @@ impl Game {
                 return Err("district is already fully pillaged".to_string());
             }
         };
+        self.note_league_pillage(pid, pos);
         self.scatter_aircraft_from(pos);
         if award_spoils {
             self.grant_pillage_reward(pid, uid, &source, improvement, coastal);
@@ -3972,7 +3975,7 @@ impl Game {
 
     /// The spread charges that `cid`'s buildings add go with the unit it sold. `spawn_unit`
     /// has given it those of the city it stands in, which may be another of its owner's or none.
-    fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
+    pub(super) fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
         let unit = &self.units[&uid];
         if !units::carries_spread_charges(&self.rules.units[unit.kind], unit.kind.as_str()) {
             return;

@@ -704,6 +704,25 @@ local function warn(open)
 	told = open;
 end
 
+-- Once the planner has stopped (CivvisSoloEmbedded.lua, `stop`) the rivals are Civ VI's
+-- until the save is loaded again, and only the Reports list shows it. The person is told
+-- once, for fifteen seconds of their own turn, in the same line.
+local running = { ready = true, active = true, ["missed turn"] = true };
+local stopped = 0;
+local function handedBack(dt)
+	local state = X.CivvisRivalsEngine;
+	if stopped == nil or cfg.SoloEmbedded ~= true or state == nil or running[state] then return; end
+	if stopped == 0 then
+		Controls.NoticeText:SetText("CIVVIS stopped, and Civ VI now plays your rivals. Load your save to bring CIVVIS back.");
+		Controls.Notice:SetHide(false);
+	end
+	stopped = stopped + dt;
+	if stopped >= 15 then
+		stopped = nil;
+		Controls.Notice:SetHide(true);
+	end
+end
+
 -- The turn is played: the seat after it is marked, and End Turn pressed until the game
 -- takes it.
 --
@@ -823,6 +842,7 @@ ContextPtr:SetUpdate(function(dt)
 		if cfg.SoloEmbedded == true then CivvisEmbedded.advance(nil, dt); end
 		since, seat = nil, nil;
 		if home() == nil then return; end
+		pcall(handedBack, dt);
 		pcall(unheard, dt);
 		pcall(unanswered, dt);
 		if not busy then pcall(unseenOffer, dt); end
@@ -862,15 +882,16 @@ ContextPtr:SetUpdate(function(dt)
 end);
 local function afterPerson(me)
 	-- This one's turn is the very next, with nobody's in between.
-	local nextSeat = X.CivvisSoloAfter(me);
-	if nextSeat ~= nil then mark(nextSeat, true); end
+	local nextSeat = X.CivvisSoloAfter(me, true);
+	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() ~= SlotStatus.SS_TAKEN then
+		mark(nextSeat, true);
+	end
 end
--- The person has ended their turn and the next player's has not begun: the last
--- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
-Events.LocalPlayerTurnEnd.Add(function()
+-- Either the core or the interface can be first. Only broadcast once.
+local function endPerson(expected)
 	if X.CivvisSoloMark ~= thisMark then return; end
 	local me = home();
-	if me == nil then return; end
+	if me == nil or (expected ~= nil and me ~= expected) then return; end
 	local loading = X.CivvisSoloLoading;
 	if cfg.RequireHarness == true and loading then
 		-- On a fast reload the human turn can end before either load event
@@ -883,7 +904,9 @@ Events.LocalPlayerTurnEnd.Add(function()
 		return;
 	end
 	afterPerson(me);
-end);
+end
+X.CivvisSoloEndPerson = endPerson;
+Events.LocalPlayerTurnEnd.Add(function() endPerson(); end);
 -- Both load callbacks can precede a usable local ID. Only retry here
 -- after one of them has requested a roster and found none.
 local retryRoster;

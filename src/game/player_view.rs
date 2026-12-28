@@ -2205,6 +2205,7 @@ impl Game {
             let faith = self.majority_religion_of(other).unwrap_or_default();
             shared_h.bytes(faith.as_bytes());
         }
+        self.districts_paying_elsewhere(other, |fact| shared_h.u64(fact));
         self.cities.with_ids_for_owner(other, |cids| {
             shared_h.usize(cids.len());
             out_city_sigs.reserve(cids.len());
@@ -2575,6 +2576,7 @@ impl Game {
         cgk.u64(owner_tile_epoch);
         cgk.u64(per_city_player_stamp);
         cgk.u64(ctx.routes_stamp[other].finish());
+        self.districts_paying_elsewhere(other, |fact| cgk.u64(fact));
         // A project's price rises with every technology and civic, and it turns no more
         // Production into its yield than it costs.
         cgk.u64(self.game_progress_percent(other).to_bits());

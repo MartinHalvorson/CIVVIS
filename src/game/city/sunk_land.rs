@@ -222,7 +222,7 @@ impl Game {
             }
         }
         if bonuses.mother_russia {
-            Self::add_mother_russia_plot(land.was, yields);
+            self.add_mother_russia_plot(city, land.pos, land.was, yields);
         }
         asked
     }
