@@ -72,7 +72,8 @@ fn fuel_each_turn(g: &Game, pid: usize, fuel: &str) -> f64 {
         + g.strategic_stockpile(pid, Name::new(fuel)) / PLANT_FUEL_HORIZON_TURNS
 }
 
-/// The Power `city` still needs after its renewables.
+/// The Power `city` lacks now, after its renewables and what the plants gave
+/// it last turn.
 pub(super) fn power_short(g: &Game, city: &City) -> f64 {
     (g.city_power_demand(city) - g.city_power_supply(city)).max(0.0)
 }
@@ -212,7 +213,8 @@ impl AdvancedAi {
         let (standing_powered, mut budget): (BTreeSet<u32>, f64) = if self.plays_planning_rules() {
             // Track each standing fuel type's actual finite budget so an
             // oversubscribed Coal plant does not claim cities it leaves dark
-            // and block Oil or Nuclear plants from lighting them.
+            // and block Oil or Nuclear plants from lighting them. A city it
+            // lights already goes on burning its fuel.
             let mut powered = BTreeSet::new();
             let mut candidate_budget = fuel_each_turn(g, pid, fuel);
             for (burnt, _, built) in FUELLED_PLANTS {
@@ -236,7 +238,7 @@ impl AdvancedAi {
                     .collect();
                 if !sites.is_empty() && burnt_per_unit > 0.0 && burnt_budget > 0.0 {
                     for other in ours.iter().copied() {
-                        let short = power_short(g, other);
+                        let short = g.city_plant_power_need(other);
                         if short <= 0.0
                             || powered.contains(&other.id)
                             || !sites

@@ -1035,10 +1035,11 @@ impl AdvancedAi {
         // Observation Balloons, Drones) do not defend a homeland in Recovery,
         // and range-support balloons should not displace peacetime Science,
         // Culture, or Expansion builds just because an idle siege gun stands at
-        // home. Anti-air (handled above) and field healers stay eligible.
+        // home. Anti-air (handled above) and field healers stay eligible, and
+        // so does all of it for a siege that goes on through Recovery.
         if self.plays_planning_rules()
             && (is_breach || siege_range > 0.0)
-            && (plan.strategy == GrandStrategy::Recovery
+            && ((plan.strategy == GrandStrategy::Recovery && !self.a_siege_goes_on(g, pid))
                 || (siege_range > 0.0
                     && plan.strategy != GrandStrategy::Conquest
                     && target_cities.is_empty()))
@@ -2374,11 +2375,15 @@ impl AdvancedAi {
         city_count: usize,
         threatened: bool,
         offensive_conquest: bool,
+        siege_goes_on: bool,
     ) -> bool {
-        if plan.strategy == GrandStrategy::Recovery || threatened {
+        if threatened {
             return true;
         }
-        if plan.strategy != GrandStrategy::Conquest && plan.target_city.is_none() {
+        if !siege_goes_on
+            && (plan.strategy == GrandStrategy::Recovery
+                || (plan.strategy != GrandStrategy::Conquest && plan.target_city.is_none()))
+        {
             return true;
         }
         let desired_siege = if offensive_conquest {

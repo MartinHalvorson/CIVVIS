@@ -21422,6 +21422,7 @@ impl AdvancedAi {
                                 city_count,
                                 threatened,
                                 offensive_conquest,
+                                self.a_siege_goes_on(g, pid),
                             ))
                     {
                         return -2_000.0;
@@ -21542,6 +21543,7 @@ impl AdvancedAi {
                                     city_count,
                                     threatened,
                                     offensive_conquest,
+                                    self.a_siege_goes_on(g, pid),
                                 ))
                         {
                             return -2_000.0;
