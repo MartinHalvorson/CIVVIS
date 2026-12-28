@@ -2820,6 +2820,16 @@ impl BasicAi {
     }
 
     pub(super) fn explore_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
+        self.explore_step_with_dry_land(g, pid, uid, false)
+    }
+
+    fn explore_step_with_dry_land(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        keep_land_dry: bool,
+    ) -> bool {
         if self.village_collection_step(g, pid, uid) {
             return true;
         }
@@ -2828,9 +2838,12 @@ impl BasicAi {
         // moment embarkation unlocks, so from that turn on the unexplored
         // ocean is a legal exploration goal for the whole army. That is how a
         // Crossbowman leaves the capital tile and spends the next 47 turns
-        // pacing between two sea hexes. A land unit explores land.
-        let dry_only =
-            self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
+        // pacing between two sea hexes. A land unit explores land (while Recon
+        // units may still cross water under `keep_land_dry` to chart oceans).
+        let is_land = g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
+        let dry_only = is_land
+            && (self.come_ashore
+                || (keep_land_dry && Self::unit_doctrine(g, uid) != UnitDoctrine::Recon));
         let mut goal = self.exploration_goal(g, pid, uid, dry_only);
         if self.explore_dead_targets {
             // ★★★★ A goal this unit was already sent at, from this very tile,
@@ -3017,11 +3030,28 @@ impl BasicAi {
     /// Targets persist across turns, avoiding random-looking oscillation; a
     /// new post is selected only after the old one is reached or invalidated.
     pub(super) fn patrol_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
+        self.patrol_step_with_dry_land(g, pid, uid, false)
+    }
+
+    pub(super) fn patrol_step_with_dry_land(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        keep_land_dry: bool,
+    ) -> bool {
         let current = g.units[&uid].pos;
+        let domain = g.rules.units[g.units[&uid].kind]
+            .domain
+            .as_deref()
+            .unwrap_or("land");
+        let avoid_embark = keep_land_dry && domain != "sea" && !g.is_embarked(&g.units[&uid]);
+        let wet_step =
+            |pos: Pos| avoid_embark && g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile));
         let previous = self.patrol_targets.get(&uid).copied();
         if let Some(target) = previous {
             if target != current && self.patrol_tile(g, pid, uid, target) {
-                let next = g.route_step(uid, target, 0);
+                let next = g.route_step(uid, target, 0).filter(|pos| !wet_step(*pos));
                 if next.is_some_and(|next| self.waits_for_tomorrow(g, uid, next)) {
                     return true;
                 }
@@ -3039,10 +3069,6 @@ impl BasicAi {
             self.patrol_targets.remove(&uid);
         }
 
-        let domain = g.rules.units[g.units[&uid].kind]
-            .domain
-            .as_deref()
-            .unwrap_or("land");
         let posts = self.patrol_posts_for(g, pid, uid, domain, false);
         if posts.is_empty() {
             return false;
@@ -3071,6 +3097,9 @@ impl BasicAi {
             else {
                 continue;
             };
+            if wet_step(next) {
+                continue;
+            }
             if self.waits_for_tomorrow(g, uid, next) {
                 self.patrol_targets.insert(uid, target);
                 return true;
@@ -3964,8 +3993,24 @@ impl BasicAi {
         uid: u32,
         at_war: bool,
     ) -> bool {
+        self.peacetime_step_with_dry_land(g, pid, uid, at_war, false)
+    }
+
+    /// Like [`Self::peacetime_step`], and when `keep_land_dry` is set:
+    /// - idle non-Recon land castaways come ashore instead of lingering at sea,
+    /// - wartime fallback units honor `at_war` instead of wandering off to explore,
+    /// - non-Recon fallback explorers stay on dry land (Recon still charts oceans),
+    /// - dry homeland patrol units never step into coastal water to reach a post.
+    pub(super) fn peacetime_step_with_dry_land(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        at_war: bool,
+        keep_land_dry: bool,
+    ) -> bool {
         let upos = g.units[&uid].pos;
-        let at_war = at_war && self.come_ashore;
+        let at_war = at_war && (self.come_ashore || keep_land_dry);
         if self.minor && (!self.barb || !self.barbarian_tactics) {
             let cities = g.player_city_ids(pid);
             if cities.is_empty() {
@@ -4034,11 +4079,18 @@ impl BasicAi {
         }
         // ...and coming ashore has to outrank exploring for the units that
         // have no upgrade waiting too, which is most of them. See
-        // `disembark_step`.
-        if self.come_ashore && self.disembark_step(g, pid, uid) {
+        // `disembark_step`. Under `keep_land_dry`, only non-Recon combat units
+        // are recalled ashore so Scouts/Skirmishers keep charting oceans.
+        let is_non_recon_land = g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
+            && Self::unit_doctrine(g, uid) != UnitDoctrine::Recon;
+        if (self.come_ashore || (keep_land_dry && is_non_recon_land))
+            && self.disembark_step(g, pid, uid)
+        {
             return true;
         }
-        if self.should_explore(g, pid, uid, at_war) && self.explore_step(g, pid, uid) {
+        if self.should_explore(g, pid, uid, at_war)
+            && self.explore_step_with_dry_land(g, pid, uid, keep_land_dry)
+        {
             return true;
         }
         if self.modernization_step(g, pid, uid) {
@@ -4049,7 +4101,7 @@ impl BasicAi {
         if let Some(acted) = self.retainers_garrison_step(g, pid, uid) {
             return acted;
         }
-        if self.patrol_step(g, pid, uid) {
+        if self.patrol_step_with_dry_land(g, pid, uid, keep_land_dry) {
             return true;
         }
         self.fortify_or_stop(g, pid, uid)
