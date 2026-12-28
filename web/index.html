@@ -4676,12 +4676,11 @@
   @media (max-width: 720px) {
     body { display: block; }
     #maparea { height: 100%; }
-    #side { position: fixed; inset: 132px auto 8px 8px; width: min(390px, calc(100% - 16px)); min-width: 0; flex-basis: auto; height: auto; max-height: calc(100dvh - 140px); border: 1px solid #40584f; border-radius: 16px; }
+    #side { position: fixed; z-index: 35; inset: 132px auto 8px 8px; width: min(390px, calc(100% - 16px)); min-width: 0; flex-basis: auto; height: auto; max-height: calc(100dvh - 140px); border: 1px solid #40584f; border-radius: 16px; }
     #side.sidebar-width-custom { width: min(var(--sidebar-width), calc(100% - 16px)); min-width: 0; flex-basis: auto; }
     body.sidebar-hidden #side { width: min(390px, calc(100% - 16px)); transform: translateX(calc(-100% - 16px)); opacity: 0; }
     #map-controls-dock { right: 0; }
     #ubar { min-width: 0; width: calc(100% - 28px); bottom: 18px; }
-    #trade { inset: 2% 8px; }
     .trade-balance { display: none; }
     #tradelist { grid-template-columns: 1fr; padding-inline: 10px; }
   }
@@ -4715,6 +4714,7 @@
      column before a second column becomes a sliver. */
   @container map-stage (max-width: 760px) {
     #empire, #diplomacy, #cityscreen, #tree, #pedia, #trade { border-radius: 14px; }
+    #empire, #diplomacy, #tree, #pedia, #trade { inset: 4px 6px; }
     .empire-head, .diplo-head, .city-head, .trade-head { gap: 10px; padding: 12px 13px 10px; }
     .empire-body, .diplo-body { padding: 12px 13px 15px; }
     /* Twelve tabs stacked beside the title left no room for the screen under
@@ -4726,7 +4726,7 @@
     /* A stage this narrow has no edge to dock against: the two panels stack
        into one sheet over the map, the city above what it can build. */
     #cityscreen.open {
-      inset: var(--workspace-block-inset) var(--workspace-inline-inset);
+      inset: 4px 6px;
       display: flex; flex-direction: column; overflow: hidden; pointer-events: auto;
       border: 1px solid #536c63;
       background: radial-gradient(circle at 12% 0, #1d322df5, #091310fc 58%);
@@ -4740,6 +4740,10 @@
     .city-build { flex: 1; min-height: 0; }
     .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .diplo-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    #pedia { padding: 12px 13px; }
+    #pediahead { flex-wrap: wrap; row-gap: 8px; }
+    #pediahead b { margin-right: auto; }
+    #pediaq { order: 3; flex: 1 0 100%; }
     #pediabody { grid-template-columns: minmax(104px, .5fr) minmax(0, 1fr); gap: 8px; }
     #pediadetail .pedia-fact { flex-direction: column; gap: 1px; }
     #pediadetail .pedia-fact span:empty { display: none; }
