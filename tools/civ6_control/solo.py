@@ -191,12 +191,13 @@ def _embedded_settings() -> dict:
         raise ValueError("gene_ledger.json and the engine disagree on " + ", ".join(changed))
 
     settings = app.play.build_parser().parse_args([
-        "--tag", "embedded", "--civvis-decides", "--civvis-victory", "civvis"])
+        "--tag", "embedded", "--civvis-decides", "--civvis-victory", "civvis",
+        "--wc-join-competitions"])
     # A named engine uses the deployment genome. The app also enables
     # host-side switches from the live and Hot Seat lists, including
     # diplomacy and contact replans. Match those in the dispatcher only.
     settings.civvis_with = (app.hotseat.force_tags(app.hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
-                            + list(app.ROSTER_GENES) + app.hotseat.hotseat_treatments())
+                            + app.hotseat.hotseat_treatments())
     settings.civvis_shipped_with = sorted(set(app.play.MOD_KEY_GENES) & deployed)
     for arm in app.play.read_tree_mod_arms(app.play.TREE_MOD_ARMS_FILE):
         entry = app.play.TREE_MOD_ARMS.get(arm)
@@ -205,7 +206,7 @@ def _embedded_settings() -> dict:
             setattr(settings, key, value)
     own = app.persons_own(app.play.build_config(settings))
     # The standalone worker compiles these files. Only a seat explicitly
-    # playing experimental tactics may use its own additions after the deal.
+    # playing competition tactics may use its own additions after the deal.
     loader = app.play.lane_force
     shared = settings.civvis_with + settings.civvis_shipped_with
     lanes = {lane: loader.additions(loader.parse(loader.lane_file(lane).read_text(encoding="utf-8")), shared)[0]

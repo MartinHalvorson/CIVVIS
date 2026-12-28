@@ -26,6 +26,15 @@ pub(crate) fn terrestrial_laser_key(city: u32) -> String {
     format!("terrestrial_laser:{city}")
 }
 
+/// The same for its Lagrange Laser Stations.
+pub(crate) fn lagrange_laser_key(city: u32) -> String {
+    format!("lagrange_laser:{city}")
+}
+
+/// Lagrange Laser Stations a player has built in cities that are no longer theirs, or not
+/// without a break, on that player's `counters`.
+const LAGRANGE_LASERS_LOST: &str = "lagrange_lasers_lost";
+
 /// The counter that names the city a player's Exoplanet Expedition left from,
 /// on that player's `counters`. See `Game::expedition_light_year`.
 pub(crate) const EXPEDITION_CITY: &str = "expedition_city";
@@ -85,7 +94,13 @@ impl Game {
             .collect()
     }
 
+    /// The Power a city's buildings ask for. Only a major civilization's city
+    /// asks for any (`329a3c`): a city-state's and a Free City's have none, so
+    /// they burn no fuel and their buildings pay as powered ones.
     pub fn city_power_demand(&self, city: &City) -> f64 {
+        if !self.players[city.owner].is_major() {
+            return 0.0;
+        }
         city.buildings
             .iter()
             .filter(|building| {
@@ -171,6 +186,33 @@ impl Game {
             .copied()
             .unwrap_or(0)
             .max(0)
+    }
+
+    /// The Lagrange Laser Stations that push `pid`'s ship.
+    pub(super) fn lagrange_laser_stations(&self, pid: usize) -> i64 {
+        let count = |key: &str| self.players[pid].counters.get(key).copied().unwrap_or(0);
+        (count("project:lagrange_laser_station") - count(LAGRANGE_LASERS_LOST)).max(0)
+    }
+
+    /// `cid` has a new owner, and so is a new city to the game. Every project's effects are
+    /// fixed to the city that finished it (`d9ae20`), so what its laser stations and the
+    /// launch of the Expedition gave is gone, for good.
+    pub(super) fn ground_the_ship_of(&mut self, cid: u32) {
+        let (terrestrial, lagrange) = (terrestrial_laser_key(cid), lagrange_laser_key(cid));
+        for player in self.players.iter_mut() {
+            player.counters.remove(&terrestrial);
+            if let Some(built) = player.counters.remove(&lagrange) {
+                *player
+                    .counters
+                    .entry(LAGRANGE_LASERS_LOST.to_string())
+                    .or_insert(0) += built;
+            }
+            if let Some(launched_from) = player.counters.get_mut(EXPEDITION_CITY) {
+                if *launched_from == i64::from(cid) {
+                    *launched_from = -1;
+                }
+            }
+        }
     }
 
     pub(super) fn city_renewable_power(&self, city: &City) -> f64 {

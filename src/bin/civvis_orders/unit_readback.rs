@@ -106,6 +106,39 @@ impl<'a> UnitReadback<'a> {
                     )
                 })
             }
+            "BUILD_ROAD" | "PILLAGE_ROUTE" | "REPAIR_ROUTE" | "REMOVE_IMPROVEMENT" => {
+                let Some(site) = order.pos else {
+                    return Verdict::failed("no_work_site");
+                };
+                // A walk may precede the work. Neither the starting tile nor
+                // the loss of the unit proves anything about the destination.
+                let Some(p) = tiles
+                    .plot_later_in_turn(site, turn, before.frame)
+                    .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)))
+                    .filter(|p| p.vis)
+                else {
+                    return Verdict::Unverifiable;
+                };
+                let route = p.rt.as_deref().is_some_and(|rt| !rt.is_empty());
+                match self.op {
+                    "BUILD_ROAD" => Verdict::of(
+                        !p.rp
+                            && matches!(
+                                p.rt.as_deref(),
+                                Some(
+                                    "ROUTE_ANCIENT_ROAD"
+                                        | "ROUTE_MEDIEVAL_ROAD"
+                                        | "ROUTE_INDUSTRIAL_ROAD"
+                                        | "ROUTE_MODERN_ROAD"
+                                )
+                            ),
+                        "no_road",
+                    ),
+                    "PILLAGE_ROUTE" => Verdict::of(route && p.rp, "route_not_pillaged"),
+                    "REPAIR_ROUTE" => Verdict::of(route && !p.rp, "route_not_repaired"),
+                    _ => Verdict::of(p.im.is_none() && !p.np, "not_removed"),
+                }
+            }
             "COASTAL_RAID" => {
                 // The raider stays at sea. The proof is the shore tile it named.
                 let shore = order.pos.and_then(|pos| tiles.plot(pos));
@@ -145,6 +178,22 @@ impl<'a> UnitReadback<'a> {
 
             "REPAIR" => {
                 verify_builder_repair(turn, before.frame, self.id, order.pos, tiles, evidence)
+            }
+            // A Merchant can also disappear by using its normal effect.
+            // Only the requested upgrade proves the Corporation was founded.
+            "IMPROVE" if self.arg == "IMPROVEMENT_CORPORATION" => {
+                let Some(site) = order.pos else {
+                    return Verdict::failed("no_destination");
+                };
+                match tiles
+                    .plot_later_in_turn(site, turn, before.frame)
+                    .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)))
+                {
+                    Some(plot) => {
+                        Verdict::of(plot.im.as_deref() == Some(self.arg), "no_improvement")
+                    }
+                    None => Verdict::Unverifiable,
+                }
             }
             "IMPROVE"
             | "DESIGNATE_PARK"

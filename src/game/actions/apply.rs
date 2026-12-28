@@ -53,6 +53,10 @@ impl Action {
                 | Action::TradeRoute { .. }
                 | Action::TransferTrader { .. }
                 | Action::BuildRailroad { .. }
+                | Action::BuildRoad { .. }
+                | Action::PillageRoad { .. }
+                | Action::RepairRoad { .. }
+                | Action::RemoveImprovement { .. }
                 | Action::Spread { .. }
                 | Action::TheologicalAttack { .. }
                 | Action::CondemnHeretic { .. }
@@ -125,6 +129,7 @@ impl Game {
             .blow_lands_on()
             .and_then(|target| self.blow_at(pid, target));
         self.carry_out(pid, action)?;
+        self.count_from_this_offer(pid, action);
         self.weary_of(pid, action, blow);
         self.settle(pid, action, before);
         Ok(())
@@ -160,6 +165,9 @@ impl Game {
                 return Err("resolve the captured city's fate first".into());
             }
         }
+        if self.offers_too_soon(pid, action) {
+            return Err("the last offer to them was too short a time ago".into());
+        }
         // The empire game is off on a battlefield, for every seat alike —
         // refused here as well as left out of `legal_actions`, so an AI that
         // picks its own research or sues for its own peace gets the same
@@ -189,6 +197,11 @@ impl Game {
             | Action::Pillage { unit }
             | Action::RepairImprovement { unit }
             | Action::ClearContamination { unit }
+            | Action::BuildRailroad { unit }
+            | Action::BuildRoad { unit }
+            | Action::PillageRoad { unit }
+            | Action::RepairRoad { unit }
+            | Action::RemoveImprovement { unit }
             | Action::CoastalRaid { unit, .. }
             | Action::AirRebase { unit, .. }
             | Action::Paradrop { unit, .. }
@@ -349,6 +362,7 @@ impl Game {
                 currency,
             } => self.do_buy_district(pid, *city, district, *pos, currency),
             Action::BuyPlot { city, pos, .. } => self.do_buy_plot(pid, *city, *pos),
+            Action::SwapTile { city, pos } => self.do_swap_tile(pid, *city, *pos),
             Action::Research { tech } => self.do_research(pid, tech),
             Action::Civic { civic } => self.do_civic(pid, civic),
             Action::DeclareWar { player } => self.do_declare_war(pid, *player),
@@ -392,6 +406,11 @@ impl Game {
                 *peace,
                 alliance.as_deref(),
             ),
+            Action::PeaceTerms {
+                player,
+                offer,
+                request,
+            } => self.do_offer_peace_terms(pid, *player, offer, request),
             Action::AcceptDeal { deal } => self.do_accept_deal(pid, *deal),
             Action::RejectDeal { deal } => self.do_reject_deal(pid, *deal),
             Action::Trade {
@@ -412,6 +431,7 @@ impl Game {
                 target,
             } => self.do_spy_mission(pid, *spy, mission, *target),
             Action::PromoteSpy { spy, promotion } => self.do_promote_spy(pid, *spy, promotion),
+            Action::SpyEscape { spy, by } => self.do_spy_escape(pid, *spy, *by),
             Action::ChooseDedication { dedication } => self.do_choose_dedication(pid, dedication),
             Action::Fortify { unit } => self.do_fortify(pid, *unit),
             Action::UpgradeUnit { unit } => self.do_upgrade_unit(pid, *unit),
@@ -432,6 +452,7 @@ impl Game {
             Action::PatronizeGreatPerson { kind, currency } => {
                 self.do_patronize_great_person(pid, kind, currency)
             }
+            Action::PassGreatPerson { kind } => self.do_pass_great_person(pid, kind),
             Action::ChoosePantheon { belief } => self.do_choose_pantheon(pid, belief),
             Action::ChooseSecretSociety { society } => self.do_choose_secret_society(pid, society),
             Action::AssignGovernor { city } => self.do_assign_governor(pid, *city),
@@ -474,6 +495,10 @@ impl Game {
             Action::AimMassDriver { site, ore } => self.do_aim_mass_driver(pid, *site, *ore),
             Action::MassDriverStrike { target } => self.do_mass_driver_strike(pid, *target),
             Action::BuildRailroad { unit } => self.do_build_railroad(pid, *unit),
+            Action::BuildRoad { unit } => self.do_build_road(pid, *unit),
+            Action::PillageRoad { unit } => self.do_pillage_road(pid, *unit),
+            Action::RepairRoad { unit } => self.do_repair_road(pid, *unit),
+            Action::RemoveImprovement { unit } => self.do_remove_improvement(pid, *unit),
             Action::EncampmentStrike { city, target } => {
                 self.do_encampment_strike(pid, *city, *target)
             }

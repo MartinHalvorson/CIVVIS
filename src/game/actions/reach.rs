@@ -165,8 +165,10 @@ impl Game {
             | Action::CallSpecialSession { .. }
             | Action::AssignSpy { .. }
             | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. }
             | Action::RejectDeal { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::Denounce { .. }
             | Action::RequestPromise { .. } => Watch::Reaches(ActionReach::UnitOnly),
             Action::Government { .. }
@@ -194,7 +196,10 @@ impl Game {
                 let (others, own) = self.blow_stamps(pid);
                 Watch::Blow { others, own }
             }
-            Action::BuildRailroad { .. } => self.watch_land(pid, None),
+            Action::BuildRailroad { .. }
+            | Action::BuildRoad { .. }
+            | Action::PillageRoad { .. }
+            | Action::RepairRoad { .. } => self.watch_land(pid, None),
             Action::Improve { unit, .. } | Action::RepairImprovement { unit }
                 if self
                     .units

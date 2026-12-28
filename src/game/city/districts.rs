@@ -483,6 +483,24 @@ impl Game {
         self.district_yields(dname, dpos)
     }
 
+    /// The part of its yields that counts as a district's adjacency where that is paid
+    /// again as Tourism: all but Nan Madol's Culture. The game keeps a change to a
+    /// district's yields (`+0x110`) apart from its adjacency and its base (`4e4288`).
+    pub(in crate::game) fn district_adjacency_for_city(
+        &self,
+        city: &City,
+        dname: Name,
+        dpos: Pos,
+    ) -> Yields {
+        self.map
+            .tiles
+            .index_of(dpos)
+            .map_or_else(Yields::default, |index| {
+                let tiles = self.map.tiles.values().as_slice();
+                self.district_yields_for_city_site(city, dname, index, false, tiles)
+            })
+    }
+
     pub(super) fn district_yields_uncached(&self, dname: Name, dpos: Pos) -> Yields {
         self.district_yields_uncached_at(dname, dpos, None)
     }
@@ -558,12 +576,6 @@ impl Game {
         let Some(city) = owner_city else {
             return ys;
         };
-        // The row asks about the city: the Dockyard's own tile is water,
-        // which no continent holds.
-        let foreign_gold = district.foreign_continent_gold;
-        if foreign_gold != 0.0 && self.on_foreign_continent(city.owner, city.pos) {
-            ys.gold += foreign_gold;
-        }
         // Nan Madol's Culture for a district on the coast or beside it.
         let on_coast = tables.kinds.ground(plot).has(Kinds::COAST);
         let by_the_sea = |around: Surroundings| on_coast || around.has(Kinds::COAST);
@@ -577,7 +589,7 @@ impl Game {
             Some(around) => by_the_sea(around) && nan_madol(),
             None => nan_madol() && by_the_sea(look()),
         };
-        if pays {
+        if pays && !city.sunk_land.is_inland_to_nan_madol(plot.pos) {
             ys.culture += 2.0;
         }
         ys

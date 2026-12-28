@@ -249,6 +249,10 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
 }
 
 fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
+    // Only a replan keeps the queues of the frame before it. The last frame of
+    // our turn before is none: a turn has passed, and the live seat weighs its
+    // production on every turn's first look. See `advanced/standing_production.rs`.
+    ai.expect_standing_production(false);
     // Production orders the authoritative board refused this turn. A view
     // can offer what the board will not build — a wonder site on a strategic
     // resource the seat has not revealed yet is one measured case — and
@@ -589,6 +593,7 @@ fn action_cannot_explore(action: &Action) -> bool {
             | Action::ContributeProject { .. }
             | Action::ContributeDistrict { .. }
             | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. }
     )
 }
 

@@ -156,8 +156,10 @@ jobs:
   kept-answers:
     name: Every kept answer is the one the engine would work out now
     runs-on: ubuntu-latest
-    # Forty games are about twenty minutes on four cores, after the build.
-    timeout-minutes: 90
+    # Forty Deity games are about twenty minutes on four cores, after the build, and
+    # two hundred games of every kind about as long. The rule checker's two hundred
+    # should take about an hour. Each finding is reported alone.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -169,5 +171,9 @@ jobs:
             target
           key: cargo-kept-answers-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: cargo-kept-answers-${{ runner.os }}-
-      - run: cargo build --profile ci --locked --features developer-tools --bin gene_screen
+      - run: cargo build --profile ci --locked --features developer-tools --bin gene_screen --bin civvis --bin audit
       - run: python3 tools/self_checks.py --jobs 4
+      - run: python3 tools/self_checks.py --shapes 200 --jobs 4
+        if: ${{ !cancelled() }}
+      - run: python3 tools/self_checks.py --rules 200 --jobs 4
+        if: ${{ !cancelled() }}

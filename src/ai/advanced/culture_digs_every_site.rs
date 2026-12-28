@@ -386,13 +386,17 @@ impl AdvancedAi {
                 .into_iter()
                 .map(|(site, _)| site)
                 .filter(|site| !self.dig_dead_sites.contains_key(site))
-                .filter(|site| g.route_step(uid, *site, 0).is_some())
                 .map(|site| Self::dig_site_rank(g, pid, current, site))
                 .collect()
         };
         sites.sort_unstable();
         let barred_for = g.standard_duration(DEAD_SITE_STANDARD_TURNS).max(1);
         for (_, _, site) in sites {
+            // A road is planned only to the site whose turn it is: the first one mostly is the
+            // one it goes to. A site no road leads to is passed over and not barred.
+            if g.route_step(uid, site, 0).is_none() {
+                continue;
+            }
             if self.base.step_toward(g, pid, uid, site) {
                 return true;
             }

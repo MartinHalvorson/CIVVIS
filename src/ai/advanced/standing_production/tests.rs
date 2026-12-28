@@ -78,9 +78,10 @@ fn a_frame_that_keeps_its_production_still_orders_the_units() {
     let begin = game.log.len();
     let home = city(&game);
     let queue = format!("{:?}", game.cities[&home].queue);
-    ai.production_stands = true;
+    ai.expect_standing_production(true);
     ai.plan_observed_turn(&mut game, 0);
     assert!(!ai.production_stands, "used up");
+    assert!(ai.kept_its_production());
     let orders: Vec<Action> = game
         .log
         .since(begin)
@@ -107,7 +108,26 @@ fn an_idle_city_is_given_work_whatever_the_flag_says() {
     let (mut game, mut ai) = planned();
     let home = city(&game);
     game.cities.get_mut(&home).unwrap().queue.clear();
-    ai.production_stands = true;
+    ai.expect_standing_production(true);
     ai.plan_observed_turn(&mut game, 0);
     assert!(!game.cities[&home].queue.is_empty());
+    assert!(!ai.kept_its_production());
+}
+
+/// A new turn is no replan. Without a unit nothing is seen or hit, so each turn
+/// here is a single frame, and nothing has been ordered since the queue was chosen.
+#[test]
+fn the_first_look_of_a_turn_weighs_production_anew() {
+    let (mut game, mut ai) = planned();
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let home = city(&game);
+    for turn in 0..3 {
+        assert_eq!(game.current, 0);
+        assert!(!game.cities[&home].queue.is_empty(), "turn {turn}");
+        crate::ai::player::take_turn(&mut ai, &mut game, 0);
+        assert!(!ai.kept_its_production(), "turn {turn}");
+        game.apply(1, &Action::EndTurn).expect("the other seat");
+    }
 }

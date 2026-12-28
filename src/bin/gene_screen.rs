@@ -13110,14 +13110,31 @@ mod tests {
         let mut finished = 0;
         for &seat in &majors {
             // What it built is read off the same board: a seat that holds a
-            // city makes something a turn.
+            // city makes something a turn, unless each of them is in unrest,
+            // where a city makes nothing.
             let (districts, production) = unit_ledger::built(&world, seat);
             let own = world.cities.values().filter(|city| city.owner == seat);
             assert_eq!(
                 districts,
                 own.map(|city| city.districts.len()).sum::<usize>()
             );
-            assert_eq!(production > 0.0, !world.player_city_ids(seat).is_empty());
+            let mut own = world.cities.values().filter(|city| city.owner == seat);
+            let works = own.any(|city| Game::loyalty_state(city.loyalty) != "unrest");
+            let holds = !world.player_city_ids(seat).is_empty();
+            assert!(
+                if works {
+                    production > 0.0
+                } else {
+                    holds || production == 0.0
+                },
+                "seat {seat} makes {production} a turn with {:?}",
+                world
+                    .cities
+                    .values()
+                    .filter(|city| city.owner == seat)
+                    .map(|city| (&city.name, city.pop, city.loyalty))
+                    .collect::<Vec<_>>()
+            );
             finished += districts;
             let before = ais[seat].strategy_census().last_orders.deaths();
             ais[seat].settle_last_orders(&world, seat);

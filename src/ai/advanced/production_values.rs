@@ -643,11 +643,21 @@ impl AdvancedAi {
         // immediate host payoff must remain outside the normal "build the
         // Library first" cap: a competition that ends before the building is
         // complete cannot be resumed later.
+        let skip_host_competition = self.plays_planning_rules()
+            && (plan.strategy == GrandStrategy::Recovery
+                || plan.threatened_city == Some(cid)
+                || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4));
         value
-            + host_competition_gpp_scores
-                .into_iter()
-                .map(|(kind, score)| self.host_competition_score_value(g, pid, kind, score, turns))
-                .sum::<f64>()
+            + if skip_host_competition {
+                0.0
+            } else {
+                host_competition_gpp_scores
+                    .into_iter()
+                    .map(|(kind, score)| {
+                        self.host_competition_score_value(g, pid, kind, score, turns)
+                    })
+                    .sum::<f64>()
+            }
     }
 
     /// What Bread and Circuses is worth to `city`: the loyalty it saves there.
@@ -741,7 +751,7 @@ impl AdvancedAi {
     /// `min_power` (skipping recon units and formations). Prefers ranged
     /// defenders slightly (+3 tiebreak) since garrisoned shooters strike
     /// besiegers without taking counter-damage.
-    fn best_affordable_emergency_land_buy(
+    pub(super) fn best_affordable_emergency_land_buy(
         g: &Game,
         purchases: &[Action],
         city_id: u32,
@@ -767,6 +777,7 @@ impl AdvancedAi {
                 if spec.class != "military"
                     || !matches!(spec.domain.as_deref(), None | Some("land"))
                     || spec.promotion_class == "recon"
+                    || (spec.siege && !g.host_observed.is_empty())
                 {
                     return None;
                 }
@@ -958,6 +969,7 @@ impl AdvancedAi {
             if desired == 0 || counts.air_defense >= desired {
                 return -10_000.0;
             }
+            let can_train = g.can_train(pid, cid);
             let best_available = g
                 .rules
                 .units
@@ -965,7 +977,7 @@ impl AdvancedAi {
                 .filter(|(name, candidate)| {
                     candidate.class == "support"
                         && candidate.anti_air_strength > 0.0
-                        && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+                        && can_train(**name)
                 })
                 .map(|(_, candidate)| candidate.anti_air_strength)
                 .fold(0.0_f64, f64::max);
@@ -1009,8 +1021,27 @@ impl AdvancedAi {
                 .iter()
                 .any(|city| g.city_allows_siege_support(city.id, kind))
         };
+        let siege_range = spec
+            .effects
+            .get("adjacent_siege_range")
+            .copied()
+            .unwrap_or(0.0);
         if is_breach
             && (!super::super::siege_support::has_attackers(g, pid) || !useful_breach(unit))
+        {
+            return -10_000.0;
+        }
+        // Offensive wall-breach and siege-range support units (Rams, Towers,
+        // Observation Balloons, Drones) do not defend a homeland in Recovery,
+        // and range-support balloons should not displace peacetime Science,
+        // Culture, or Expansion builds just because an idle siege gun stands at
+        // home. Anti-air (handled above) and field healers stay eligible.
+        if self.plays_planning_rules()
+            && (is_breach || siege_range > 0.0)
+            && (plan.strategy == GrandStrategy::Recovery
+                || (siege_range > 0.0
+                    && plan.strategy != GrandStrategy::Conquest
+                    && target_cities.is_empty()))
         {
             return -10_000.0;
         }
@@ -1059,13 +1090,7 @@ impl AdvancedAi {
             })
             .count();
         let max_range_support = if counts.siege >= 4 { 2 } else { 1 };
-        if (spec
-            .effects
-            .get("adjacent_siege_range")
-            .copied()
-            .unwrap_or(0.0)
-            > 0.0
-            && range_support_count >= max_range_support)
+        if (siege_range > 0.0 && range_support_count >= max_range_support)
             || (spec.effects.get("adjacent_heal").copied().unwrap_or(0.0) > 0.0
                 && has_capability("adjacent_heal"))
             || (is_breach
@@ -1085,11 +1110,6 @@ impl AdvancedAi {
             "siege_tower" => 800.0,
             _ => 0.0,
         };
-        let siege_range = spec
-            .effects
-            .get("adjacent_siege_range")
-            .copied()
-            .unwrap_or(0.0);
         let siege_bombard = spec
             .effects
             .get("adjacent_siege_bombard")
@@ -1410,6 +1430,13 @@ impl AdvancedAi {
                 .then(|| self.paused_district_finish_item(g, pid, city))
                 .flatten()
                 .map(|(item, _, _)| item);
+            if self.plays_planning_rules()
+                && paused_finish
+                    .as_ref()
+                    .is_some_and(|paused| committed.as_ref() != Some(paused))
+            {
+                continue;
+            }
             let finish_sortie = total_damage == 0
                 && committed.as_ref().is_some_and(|head| {
                     self.capital_sortie_holds_the_queue(g, pid, city, head, &defence)

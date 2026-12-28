@@ -42,7 +42,7 @@ class EmbeddedController(unittest.TestCase):
 
         deployed = genes.deployment_genome()
         live = app.hotseat.force_tags(app.hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
-        shared = set(live) | set(app.hotseat.hotseat_treatments()) | set(app.ROSTER_GENES) | deployed
+        shared = set(live) | set(app.hotseat.hotseat_treatments()) | deployed
         lanes = {name: [tag for tag in app.play.lane_force.read(name) if tag not in shared]
                  for name in app.play.lane_force.lane_files()}
         # Replaying the Rust worker cannot see Lua-only effects of a new lane tag.
@@ -68,11 +68,14 @@ class EmbeddedController(unittest.TestCase):
             root = Path(folder)
             (root / "runtime").mkdir()
             (root / "decider").touch()
-            settings, _, _ = app.seat_settings(
+            settings, armed, _ = app.seat_settings(
                 app.parser().parse_args(["--person"]), "embedded", root / "db",
                 root / "decider", root / "runtime", lambda _: None)
+            self.assertEqual(set(armed), (set(live) | set(app.hotseat.hotseat_treatments())) - deployed)
             desktop = solo.seat_sets(app.persons_own(settings), {})
         base = solo._embedded_settings()
+        self.assertTrue(base["WcJoinCompetitions"])
+        self.assertTrue(desktop[1]["WcJoinCompetitions"])
         self.assertEqual(base["SoloCongressLanes"], {lane: True for lane, _ in keys})
         self.assertEqual(desktop[1]["SoloCongressLanes"], base["SoloCongressLanes"])
         solo.workshop.rows_for(desktop[1], 1)  # the app's settings transport only accepts flat tables
@@ -128,7 +131,7 @@ class EmbeddedController(unittest.TestCase):
         lua.globals().other = base["LaneCongressRacer"]
         lua.globals().race = enabled and base["SoloCongressLanes"].get("religious", False)
         lua.execute(r"""
-            local X, loaded, opened = {}, 0, 0
+            local X, loaded, opened, rules = {}, 0, 0, "RULESET_EXPANSION_2"
             local quiet = function() end
             local event = {Add=quiet, Remove=quiet}
             local listeners = {}
@@ -141,6 +144,7 @@ class EmbeddedController(unittest.TestCase):
                 IsAnyMultiplayer=function() return false end,
                 GetValue=function(key)
                     if key == "CIVVIS_LIVE_RULES" then return extra end
+                    if key == "RULESET" then return rules end
                     if key == "CIVVIS_QUICK_TURNS" then return quick end
                     return "site"
                 end,
@@ -270,6 +274,19 @@ class EmbeddedController(unittest.TestCase):
             declare(a, 1, 0, war)
             declare(a, 1, 2)
             declare(b, 2, 1)
+
+            -- The same files in a scenario and in the tutorial: no planner is loaded and no seat opens,
+            -- even when a save names a lineup.
+            for _, other in ipairs({"RULESET_SCENARIO_NUBIA", "RULESET_TUTORIAL"}) do
+                rules, loaded, opened, listeners = other, 0, 0, {}
+                X.CivvisSoloPlanner, X.CivvisRivalsEngine = nil, nil
+                local early = context("CivvisSoloAgent1")
+                local scenario = context("CivvisSoloMark")
+                X.CivvisSoloPlanner = {wants=function() return true end, connect=function() error("a seat opened") end}
+                invitation()
+                assert(loaded == 0 and opened == 0 and not early.CivvisSolo, other)
+                assert(not scenario.CivvisEmbedded and not X.CivvisRivalsEngine, other)
+            end
         """)
 
 
@@ -298,7 +315,8 @@ class EmbeddedController(unittest.TestCase):
                     CivvisControlConfig=config, Events=events, LuaEvents=events, ExposedMembers=X,
                     CivvisStatic={attach=function() return true end}, DB={Query=function() return {{age=1}} end},
                     Game={GetLocalPlayer=function() return 0 end}, ContextPtr={}, UI={}, print=quiet,
-                    GameConfiguration={IsAnyMultiplayer=function() return false end,GetValue=function() return "siege" end},
+                    GameConfiguration={IsAnyMultiplayer=function() return false end,GetValue=function(key)
+                        return key=="RULESET" and "RULESET_EXPANSION_2" or "siege" end},
                     PlayerConfigurations={[1]={IsParticipant=function() return true end,
                         GetCivilizationLevelTypeID=function() return 3 end}},
                     CivilizationLevelTypes={CIVILIZATION_LEVEL_FULL_CIV=3},
@@ -478,6 +496,7 @@ class EmbeddedController(unittest.TestCase):
                             IsAnyMultiplayer=function() return false end,
                             GetValue=function(key)
                                 if key=="CIVVIS_LIVE_RULES" then return options.extra end
+                                if key=="RULESET" then return "RULESET_STANDARD" end
                                 return mode
                             end
                         },

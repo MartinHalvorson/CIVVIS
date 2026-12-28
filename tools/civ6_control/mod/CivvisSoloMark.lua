@@ -379,6 +379,7 @@ local function sameTerms(a, b)
 			if not used[i] and item.from == term.from and item.kind == term.kind
 					and item.sub == term.sub and item.value == term.value
 					and item.war_type == term.war_type
+					and item.locked == term.locked
 					and item.amount == term.amount and item.duration == term.duration then
 				used[i], found = true, true;
 				break;
@@ -398,6 +399,7 @@ local function readTerms(from, to, expected)
 		local owner, kind = item:GetFromPlayerID(), item:GetType();
 		if (owner ~= from and owner ~= to) or kind == nil then return nil; end
 		local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
+		if item.IsLocked ~= nil and item:IsLocked() == true then term.locked = true; end
 		if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
 			term.sub, term.value = item:GetSubType(), item:GetValueType();
 			if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes and DealAgreementTypes.JOINT_WAR
@@ -424,15 +426,24 @@ local function lay(from, to, items)
 	DealManager.ClearWorkingDeal(DealDirection.OUTGOING, from, to);
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, from, to);
 	for _, term in ipairs(items) do
-		local item = deal:AddItemOfType(term.kind, term.from);
+		local city = DealItemTypes.CITIES ~= nil and term.kind == DealItemTypes.CITIES;
+		local item;
+		if city then
+			if type(term.sub) ~= "number" or type(term.value) ~= "number" then return false; end
+			local receiver = term.from == from and to or from;
+			item = deal:AddItemOfType(term.kind, term.from, receiver, term.sub, term.value);
+		else
+			item = deal:AddItemOfType(term.kind, term.from);
+		end
 		if item == nil then return false; end
 		if term.kind ~= DealItemTypes.GOLD and term.kind ~= DealItemTypes.FAVOR then
 			if term.sub ~= nil then item:SetSubType(term.sub); end
 			if term.value ~= nil then item:SetValueType(term.value); end
 		end
-		item:SetDuration(term.duration);
+		if not city then item:SetDuration(term.duration); end
 		if term.war_type ~= nil then item:SetParameterValue("WarType", term.war_type); end
-		if (term.amount or 0) > 0 then
+		if term.locked and item.SetLocked ~= nil then item:SetLocked(true); end
+		if not city and (term.amount or 0) > 0 then
 			item:SetAmount(term.amount);
 			if item:GetAmount() ~= term.amount then return false; end
 		end
@@ -546,16 +557,47 @@ local function word(seat, me, turn)
 	end
 	return nil;
 end
+local function isPeaceDeal(items)
+	local peace = DealAgreementTypes and DealAgreementTypes.MAKE_PEACE;
+	if peace == nil or type(items) ~= "table" then return false; end
+	for _, term in ipairs(items) do
+		if term.kind == DealItemTypes.AGREEMENTS and term.sub == peace then return true; end
+	end
+	return false;
+end
+local function isAllianceDeal(items)
+	local alliance = DealAgreementTypes and DealAgreementTypes.ALLIANCE;
+	if alliance == nil or type(items) ~= "table" then return false; end
+	for _, term in ipairs(items) do
+		if term.kind == DealItemTypes.AGREEMENTS and term.sub == alliance then return true; end
+	end
+	return false;
+end
 X.CivvisSoloSpeak = function(me)
 	local turn, offered = Game.GetCurrentGameTurn(), false;
 	telling, showing, hearer = {}, nil, me;
 	for seat = 0, 62 do
 		local ask = word(seat, me, turn);
 		if ask ~= nil then
-			local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
+			local peace = ask.kind == "MAKE_DEAL" and isPeaceDeal(ask.items);
+			local alliance = ask.kind == "MAKE_DEAL" and isAllianceDeal(ask.items);
+			local offer = (ask.kind == "MAKE_DEAL" and not peace)
+				or ask.kind == "DECLARE_FRIEND"
+				or ask.kind == "DIPLOMATIC_DELEGATION"
+				or ask.kind == "RESIDENT_EMBASSY";
 			local last = offers[seat];
 			local wait = offer and (offered or (last ~= nil and turn - last < (tonumber(cfg.SoloOfferTurns) or 6)));
-			if not wait and say(seat, ask) and offer then offered, offers[seat] = true, turn; end
+			if not wait and say(seat, ask) then
+				if offer then offered, offers[seat] = true, turn; end
+				if alliance then
+					local allied = X.CivvisSoloAllied or {};
+					X.CivvisSoloAllied = allied;
+					local prev = allied[seat];
+					if prev == nil or prev.turn ~= turn then
+						allied[seat] = { turn = turn, times = (prev ~= nil and prev.times or 0) + 1 };
+					end
+				end
+			end
 		end
 	end
 end
@@ -897,7 +939,7 @@ local function rivals()
 		end
 	end
 	table.sort(order);
-	local lineup = GameConfiguration.GetValue("CIVVIS_LINEUP");
+	local lineup = CivvisSoloLineup();
 	local found, list, others = {}, {}, ",";
 	for i, id in ipairs(order) do
 		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
@@ -924,6 +966,24 @@ local function prophetExclusions()
 		if traits[row.TraitType] then civs[row.CivilizationType] = true; end
 	end
 	return leaders, civs;
+end
+
+-- The seats of `list` that can recruit no Great Prophet. Some game contexts
+-- lack rule tables: use the Kongo fallback there, and for an unknown leader.
+local function withoutProphet(list)
+	local ok, leaders, civs = pcall(prophetExclusions);
+	if not ok then leaders, civs = { LEADER_MVEMBA = true }, {}; end
+	local barred = {};
+	for _, id in ipairs(list) do
+		local config = PlayerConfigurations[id];
+		local civ = config:GetCivilizationTypeName();
+		local known, leader = pcall(config.GetLeaderTypeName, config);
+		local unknown = not known or not leader or leader == "";
+		if civs[civ] or leaders[leader] or (unknown and civ == "CIVILIZATION_KONGO") then
+			barred[#barred + 1] = id;
+		end
+	end
+	return barred;
 end
 
 -- Keep every original rival in the lineup for the opening rotation and
@@ -990,25 +1050,12 @@ local function announce(list, lineup, agents)
 		if bonuses == "fair4" then races = races .. ',"fair_prince":true'; end
 	end
 	pcall(function()
-		local open, barred = {}, {};
+		local open = {};
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
 			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
 		end
-		-- Some game contexts lack rule tables. Keep the seed and victories
-		-- even there, and use the Kongo fallback only for an unknown leader.
-		local ok, leaders, civs = pcall(prophetExclusions);
-		if not ok then leaders, civs = { LEADER_MVEMBA = true }, {}; end
-		for _, id in ipairs(list) do
-			local config = PlayerConfigurations[id];
-			local civ = config:GetCivilizationTypeName();
-			local known, leader = pcall(config.GetLeaderTypeName, config);
-			local unknown = not known or not leader or leader == "";
-			if civs[civ] or leaders[leader] or (unknown and civ == "CIVILIZATION_KONGO") then
-				barred[#barred + 1] = id;
-			end
-		end
 		races = races .. string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
-			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
+			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(withoutProphet(list), ","));
 	end);
 	pcall(function()
 		if X.CivvisSoloLoad then
@@ -1045,7 +1092,7 @@ local function start()
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloLoad = nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
-	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
+	X.CivvisSoloWelcome, X.CivvisSoloWooed, X.CivvisSoloAllied = nil, nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	if not found then return "waiting for player"; end
@@ -1053,7 +1100,9 @@ local function start()
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
 	if cfg.SoloEmbedded == true then
-		if #list == 0 or not CivvisEmbedded.start(list, others) then return; end
+		if #list == 0 then return; end
+		local ok, barred = pcall(withoutProphet, list);
+		if not CivvisEmbedded.start(list, others, ok and barred or {}) then return; end
 		X.CivvisSoloSeats = found;
 		return true;
 	end

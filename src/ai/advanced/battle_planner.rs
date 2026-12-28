@@ -3885,22 +3885,85 @@ impl AdvancedAi {
             return false;
         }
         let from = g.units[&uid].pos;
-        if field.danger(from, uid) <= NO_DANGER || g.is_embarked(&g.units[&uid]) {
+        if g.is_embarked(&g.units[&uid]) {
             return false;
         }
-        let destination = g
-            .reachable(uid)
-            .into_iter()
-            .filter(|pos| {
-                *pos != from && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
-            })
-            .filter(|pos| {
-                !g.unit_ids_at(*pos)
+        let in_danger = field.danger(from, uid) > NO_DANGER;
+        if !in_danger && !self.plays_planning_rules() {
+            return false;
+        }
+        let destination = if in_danger {
+            g.reachable(uid)
+                .into_iter()
+                .filter(|pos| {
+                    *pos != from && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                })
+                .filter(|pos| {
+                    !g.unit_ids_at(*pos)
+                        .iter()
+                        .any(|other| g.is_at_war(pid, g.units[other].owner))
+                })
+                .filter(|pos| field.danger(*pos, uid) <= NO_DANGER)
+                .min_by_key(|pos| (g.wdist(from, *pos), *pos))
+        } else {
+            // Live Game 6 (`rhai5-ffa-20261227T182221Z`, seat 0, T67-T152): a
+            // 3-move Scout standing at 0 danger 3 tiles from a slower or
+            // fortified hostile still has a vetoed suicide strike in reach,
+            // freezing it in place for 85+ turns if we refuse to step away.
+            // Step strictly farther from every visible war hostile onto safe
+            // dry ground so the Scout exits strike range and resumes exploring.
+            let vis = g.player_vision_frame(pid);
+            let hostiles: Vec<Pos> = g
+                .units
+                .values()
+                .filter(|other| {
+                    other.owner != pid
+                        && g.is_at_war(pid, other.owner)
+                        && g.sees(&vis, other.pos)
+                        && g.unit_visible_to(other.id, pid)
+                })
+                .map(|other| other.pos)
+                .collect();
+            let hostile_cities: Vec<Pos> = g
+                .cities
+                .values()
+                .filter(|city| {
+                    city.owner != pid && g.is_at_war(pid, city.owner) && g.sees(&vis, city.pos)
+                })
+                .map(|city| city.pos)
+                .collect();
+            let min_hostile_dist = |pos: Pos| {
+                hostiles
                     .iter()
-                    .any(|other| g.is_at_war(pid, g.units[other].owner))
-            })
-            .filter(|pos| field.danger(*pos, uid) <= NO_DANGER)
-            .min_by_key(|pos| (g.wdist(from, *pos), *pos));
+                    .chain(hostile_cities.iter())
+                    .map(|threat| g.wdist(pos, *threat))
+                    .min()
+            };
+            let Some(here_dist) = min_hostile_dist(from) else {
+                return false;
+            };
+            g.reachable(uid)
+                .into_iter()
+                .filter(|pos| {
+                    *pos != from && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                })
+                .filter(|pos| {
+                    !g.unit_ids_at(*pos)
+                        .iter()
+                        .any(|other| g.is_at_war(pid, g.units[other].owner))
+                })
+                .filter(|pos| field.danger(*pos, uid) <= NO_DANGER)
+                .filter_map(|pos| {
+                    let dist = min_hostile_dist(pos)?;
+                    (dist > here_dist).then_some((dist, g.wdist(from, pos), pos))
+                })
+                .max_by(|a, b| {
+                    a.0.cmp(&b.0)
+                        .then_with(|| a.1.cmp(&b.1))
+                        .then_with(|| b.2.cmp(&a.2))
+                })
+                .map(|(_, _, pos)| pos)
+        };
         destination.is_some_and(|to| self.base.path_walk_to(g, pid, uid, to))
     }
 
@@ -5633,27 +5696,33 @@ impl AdvancedAi {
             .into_iter()
             .filter(|tile| *tile == slot || !reserved.contains(tile))
             .collect();
+        let stay_dry = self.plays_planning_rules()
+            && !g.is_embarked(unit)
+            && g.rules.units[unit.kind].domain.as_deref() != Some("sea")
+            && g.same_dry_landmass(unit.pos, slot);
         let roll = self.slots_survive_the_roll;
-        let mut keyed: Vec<(bool, bool, i32, Pos)> = free
+        let mut keyed: Vec<(bool, bool, bool, i32, Pos)> = free
             .iter()
             .map(|tile| {
                 let removed = roll && field.upper_danger(*tile, uid) >= hp;
                 let lethal = field.danger(*tile, uid) >= hp;
-                (removed, lethal, g.wdist(*tile, slot), *tile)
+                let embarks = stay_dry && g.map.get(*tile).is_some_and(|t| g.rules.is_water(t));
+                (removed, lethal, embarks, g.wdist(*tile, slot), *tile)
             })
             .collect();
         keyed.sort_unstable();
         let here_removed = roll && field.upper_danger(unit.pos, uid) >= hp;
         let here_lethal = field.danger(unit.pos, uid) >= hp;
-        let unbounded = keyed.first().map(|(_, _, _, tile)| *tile);
+        let unbounded = keyed.first().map(|(_, _, _, _, tile)| *tile);
         let bounded = keyed
             .iter()
-            .find(|(removed, lethal, _, tile)| {
+            .find(|(removed, lethal, embarks, _, tile)| {
                 pace_floor.is_none_or(|floor| g.wdist(*tile, target) >= floor)
                     && (!*removed || here_removed)
                     && (!*lethal || here_lethal)
+                    && (!*embarks || here_removed || here_lethal)
             })
-            .map(|(_, _, _, tile)| *tile);
+            .map(|(_, _, _, _, tile)| *tile);
         match bounded {
             Some(tile) => (tile, unbounded != Some(tile)),
             None => (unit.pos, unbounded.is_some_and(|tile| tile != unit.pos)),

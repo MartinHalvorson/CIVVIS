@@ -52,6 +52,7 @@ local function game(mode, quick, rules)
             end)))
         end},
         CivvisSoloLive=function() return mode == "app" end,
+        CivvisSoloLineup=function() return mode == "scenario" and "firaxis" or mode end,
     }
     if mode == "no_threads" then env.coroutine = false end
     function env.include(name)
@@ -120,7 +121,7 @@ do
 end
 
 -- Skip the include altogether while the desktop app is in charge.
-for _, mode in ipairs({"app", "multiplayer", "firaxis", "missing", "old", "no_threads"}) do
+for _, mode in ipairs({"app", "multiplayer", "firaxis", "scenario", "missing", "old", "no_threads"}) do
     local g = game(mode)
     assert(not g.scheduler and not g.X.CivvisSoloPlanner and g.live() == (mode == "app"), mode)
     if mode ~= "old" then assert(g.loaded == 0, mode) end
@@ -157,6 +158,27 @@ for _, value in ipairs({true, 1, false, 0, "1"}) do
     end
 end
 
+-- Every board says who else of ours plays, in the order of the seats, which of
+-- them this one is and who can found no religion. One seat may be a computer
+-- player of Civ VI's own. A new engine can take over on any turn.
+for _, rules in ipairs({false, true}) do
+    local h = game(nil, false, rules)
+    local players = {[1]=h.agent(1), [2]=h.agent(2), [4]=h.agent(4)}
+    assert(h.scheduler.start({1,2,4}, ",3,", {2,3}))
+    for seat, told in pairs({[1]="moonshot:me,forward:no-prophet,forward",
+            [2]="moonshot,forward:no-prophet:me,forward", [4]="moonshot,forward:no-prophet,forward:me"}) do
+        for turn = 10, 11 do
+            h.open(seat, turn)
+            h.response, h.work = turn.."\t0\t0\n", 0
+            if turn == 10 then players[seat].send("seat", {local_player=seat}) end
+            players[seat].send("state", {turn=turn})
+            h.frame()
+            assert(players[seat].CivvisOrdersReady(turn) == 0)
+            assert(h.inputs[#h.inputs].input:match('^[^\n]+,"table":"([^"]+)"}\n') == told, told)
+        end
+    end
+end
+
 local g = game()
 local a, b = g.agent(1), g.agent(2)
 assert(g.scheduler.start({1,2}) and g.live() and g.loaded == 1 and not next(g.starts))
@@ -178,7 +200,7 @@ assert(not a.CivvisOrdersReady(10))
 g.frame()
 assert(a.CivvisOrdersReady(10) == 2 and not b.CivvisOrdersReady(10))
 local input = g.inputs[1].input
-assert(input:match('^{"seat":1,"turn":10,"frame":0,"plan":"workshop:moonshot","format":"tsv"}\n'))
+assert(input:match('^{"seat":1,"turn":10,"frame":0,"plan":"workshop:moonshot","format":"tsv","table":"moonshot:me,forward"}\n'))
 assert(input:match('"kind":"seat".-"kind":"tiles".-"kind":"state".-\n$') and input:find("首都",1,true))
 local rows = a.CivvisFetchOrders(10)
 assert(rows[1].kind == "unit" and rows[1].subject == 131073 and rows[1].verb == "MOVE_TO")

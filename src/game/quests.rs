@@ -13,6 +13,10 @@
 //! * It is over, and pays nothing, when it can no longer be done, and when the
 //!   two go to war.
 //!
+//! The installed library has the rest: the Envoy comes the moment the thing is
+//! done, a unit or a district counts as it appears, however many there were, and
+//! a city-state does not ask again for the kind it was last content with.
+//!
 //! The outpost quest names no outpost. Any within five tiles of the
 //! city-state's capital will do, at once, for the civilization that destroys it
 //! while asked; and the quest is over when none is left there.
@@ -45,7 +49,8 @@ pub struct CityStateQuest {
     #[serde(default)]
     pub era: usize,
     /// The value of the counter the quest watches, as it stood when the quest
-    /// was issued. What was done before being asked does not pay.
+    /// was issued, for a Great Person. What was done before being asked does
+    /// not pay.
     #[serde(default)]
     pub mark: i64,
 }
@@ -170,20 +175,12 @@ impl Game {
     }
 
     /// How many districts of `family` stand in `pid`'s cities.
-    pub(crate) fn quest_district_count(&self, pid: usize, family: &str) -> i64 {
+    fn quest_district_count(&self, pid: usize, family: &str) -> i64 {
         self.cities
             .values()
             .filter(|city| city.owner == pid)
             .flat_map(|city| city.districts.keys())
             .filter(|district| self.district_family(**district) == family)
-            .count() as i64
-    }
-
-    /// How many of `unit` stand under `pid`'s flag.
-    pub(crate) fn quest_unit_count(&self, pid: usize, unit: &str) -> i64 {
-        self.units
-            .values()
-            .filter(|held| held.owner == pid && held.kind == unit)
             .count() as i64
     }
 
@@ -332,12 +329,10 @@ impl Game {
             offer(new("clear_barbarian_camp", String::new(), 0));
         }
         if let Some(unit) = pick_name(self.quest_unit_candidates(pid)) {
-            let mark = self.quest_unit_count(pid, &unit);
-            offer(new("train_unit_type", unit, mark));
+            offer(new("train_unit_type", unit, 0));
         }
         if let Some(district) = pick_name(self.quest_district_candidates(pid)) {
-            let mark = self.quest_district_count(pid, &district);
-            offer(new("zone_district_type", district, mark));
+            offer(new("zone_district_type", district, 0));
         }
         if let Some(tech) = pick_name(self.quest_tech_candidates(pid)) {
             offer(new("trigger_tech_boost", tech, 0));
@@ -370,10 +365,9 @@ impl Game {
                     route.owner == pid && route.ends > self.turn && theirs.contains(&route.dest)
                 })
             }
-            // Paid as the outpost falls: `a_camp_was_cleared`.
-            "clear_barbarian_camp" => false,
-            "train_unit_type" => self.quest_unit_count(pid, &quest.target) > quest.mark,
-            "zone_district_type" => self.quest_district_count(pid, &quest.target) > quest.mark,
+            // Paid as the outpost falls (`a_camp_was_cleared`), and as the unit or
+            // the district appears (`quest_is_met`).
+            "clear_barbarian_camp" | "train_unit_type" | "zone_district_type" => false,
             "trigger_tech_boost" => player.boosted_techs.contains(&Name::new(&quest.target)),
             "trigger_civic_boost" => player.boosted_civics.contains(&Name::new(&quest.target)),
             "recruit_great_person_class" => {
@@ -409,6 +403,47 @@ impl Game {
         format!("quest_ended:{minor}")
     }
 
+    /// Under this key a civilization's counters hold which of [`QUEST_KINDS`],
+    /// from 1, it last did for `minor`.
+    fn quest_done_key(minor: usize) -> String {
+        format!("quest_done:{minor}")
+    }
+
+    /// The kind of the last quest `pid` did for `minor`. The game leaves that kind
+    /// out of its next draw there (`6c688c` in the installed library). One that
+    /// ended undone may come again.
+    fn last_quest_done(&self, pid: usize, minor: usize) -> Option<&'static str> {
+        let nth = *self.players[pid]
+            .counters
+            .get(&Self::quest_done_key(minor))?;
+        let at = usize::try_from(nth).ok()?.checked_sub(1)?;
+        QUEST_KINDS.get(at).copied()
+    }
+
+    /// `pid` has just done what a quest of `kind` that names `what` asks for:
+    /// every city-state that wants it from them sends its Envoy at once. A unit
+    /// is a new one however it came: in 660 logged games 454 quests for a unit
+    /// were done as one appeared, 117 of them by an upgrade.
+    pub(super) fn quest_is_met(&mut self, pid: usize, kind: &str, what: &str) {
+        let asked: Vec<usize> = self.players[pid]
+            .quests
+            .iter()
+            .filter(|(_, quest)| quest.kind == kind && quest.target == what)
+            .map(|(minor, _)| *minor)
+            .collect();
+        for minor in asked {
+            self.quest_is_met_by(pid, minor, kind);
+        }
+    }
+
+    /// `pid` has just done what `minor` asks for, if its quest is of `kind`.
+    pub(super) fn quest_is_met_by(&mut self, pid: usize, minor: usize, kind: &str) {
+        let asks = (self.players[pid].quests.get(&minor)).is_some_and(|quest| quest.kind == kind);
+        if asks && self.has_met_city_state(pid, minor) && !self.is_at_war(pid, minor) {
+            self.pay_quest(pid, minor);
+        }
+    }
+
     /// No open quest with `minor`, and none before the next world era.
     fn end_quest(&mut self, pid: usize, minor: usize) {
         let ended = self.world_era as i64 + 1;
@@ -428,9 +463,11 @@ impl Game {
         {
             return;
         }
+        let last = self.last_quest_done(pid, minor);
         let chosen = self
             .available_quests(pid, minor)
             .into_iter()
+            .filter(|quest| Some(quest.kind.as_str()) != last)
             .min_by_key(|quest| self.quest_key(pid, minor, era, 1, &quest.kind));
         match chosen {
             Some(quest) => {
@@ -484,6 +521,11 @@ impl Game {
             return;
         };
         self.end_quest(pid, minor);
+        if let Some(at) = QUEST_KINDS.iter().position(|kind| *kind == quest.kind) {
+            self.players[pid]
+                .counters
+                .insert(Self::quest_done_key(minor), at as i64 + 1);
+        }
         self.envoy_arrives(pid, minor);
         let state = self.players[minor].civ.clone();
         self.note_important(
@@ -885,32 +927,105 @@ mod tests {
         assert!(!maori.1.iter().any(|kind| kind == "writer"));
     }
 
-    #[test]
-    fn a_district_that_stood_before_the_quest_does_not_finish_it() {
-        let (mut game, minor, city) = game_with_city_state(31_011);
-        let capital = game.player_city_ids(0)[0];
-        let sites: Vec<Pos> = game.cities[&capital].owned_tiles.clone();
-        let _ = city;
-        game.cities
-            .get_mut(&capital)
-            .unwrap()
-            .districts
-            .insert(crate::name!("campus"), sites[0]);
+    /// The game with its city-state met, which asks seat 0 for `target`.
+    fn asked_for(seed: u64, kind: &str, target: &str) -> (Game, usize) {
+        let (mut game, minor, city) = game_with_city_state(seed);
+        meet(&mut game, 0, city);
         let quest = CityStateQuest {
-            kind: "zone_district_type".into(),
-            target: "campus".into(),
-            mark: game.quest_district_count(0, "campus"),
+            kind: kind.into(),
+            target: target.into(),
             ..CityStateQuest::default()
         };
-        assert_eq!(quest.mark, 1);
-        assert!(!game.quest_done(0, minor, &quest));
-        let second = game.found_city_for(0, sites[1], None);
-        game.cities
-            .get_mut(&second)
-            .unwrap()
-            .districts
-            .insert(crate::name!("campus"), sites[2]);
-        assert!(game.quest_done(0, minor, &quest));
+        game.players[0].quests.insert(minor, quest);
+        (game, minor)
+    }
+
+    /// Whether the quest is over, and the Envoys it brought.
+    fn paid(game: &Game, minor: usize, before: i64) -> (bool, i64) {
+        let over = game.city_state_quest(0, minor).is_none();
+        (over, game.raw_envoys_at(0, minor) - before)
+    }
+
+    #[test]
+    fn a_new_unit_finishes_its_quest_at_once_whatever_was_lost_before() {
+        let (mut game, minor) = asked_for(31_014, "train_unit_type", "archer");
+        let home = game.cities[&game.player_city_ids(0)[0]].pos;
+        let before = game.raw_envoys_at(0, minor);
+        game.spawn_test_unit("warrior", 0, home);
+        game.spawn_test_unit("archer", 1, home);
+        assert_eq!(paid(&game, minor, before), (false, 0));
+        game.spawn_test_unit("archer", 0, home);
+        assert_eq!(paid(&game, minor, before), (true, 1));
+
+        // One already stands and falls: the next one counts all the same.
+        let old = game.player_unit_ids(0);
+        let quest = CityStateQuest {
+            kind: "train_unit_type".into(),
+            target: "archer".into(),
+            ..CityStateQuest::default()
+        };
+        game.players[0].quests.insert(minor, quest);
+        for unit in old {
+            game.remove_unit(unit);
+        }
+        game.spawn_test_unit("archer", 0, home);
+        assert_eq!(paid(&game, minor, before), (true, 2));
+    }
+
+    #[test]
+    fn a_district_finishes_its_quest_as_it_becomes_ours_and_not_by_standing() {
+        let (mut game, minor) = asked_for(31_011, "zone_district_type", "campus");
+        let (ours, theirs) = (game.player_city_ids(0)[0], game.player_city_ids(1)[0]);
+        let before = game.raw_envoys_at(0, minor);
+        for city in [ours, theirs] {
+            crate::game::install_test_district(&mut game, city, "campus");
+        }
+        game.check_city_state_quests(0);
+        assert_eq!(paid(&game, minor, before), (false, 0), "it stood before");
+        game.transfer_city(theirs, 0, true);
+        assert_eq!(paid(&game, minor, before), (true, 1));
+    }
+
+    #[test]
+    fn a_boost_finishes_its_quest_at_once() {
+        for (kind, node) in [
+            ("trigger_tech_boost", "writing"),
+            ("trigger_civic_boost", "craftsmanship"),
+        ] {
+            let (mut game, minor) = asked_for(31_015, kind, node);
+            let before = game.raw_envoys_at(0, minor);
+            game.grant_eureka(0, crate::name!("masonry"));
+            assert_eq!(paid(&game, minor, before), (false, 0), "{kind}");
+            game.grant_eureka(0, crate::name!("writing"));
+            game.grant_civic_inspiration(0, crate::name!("craftsmanship"));
+            assert_eq!(paid(&game, minor, before), (true, 1), "{kind}");
+        }
+    }
+
+    /// Which of the eight came first among the asked is one draw in all, less the
+    /// kind done last. A quest that ended undone may be asked for again.
+    #[test]
+    fn a_city_state_does_not_ask_twice_running_for_what_was_done() {
+        let kind = "send_trade_route";
+        let mut again = [0, 0];
+        for (at, done) in [(0, true), (1, false)] {
+            for seed in 0..60 {
+                let (mut game, minor) = asked_for(31_016, kind, "");
+                if done {
+                    game.quest_is_met_by(0, minor, kind);
+                } else {
+                    game.end_quest(0, minor);
+                }
+                assert_eq!(game.city_state_quest(0, minor), None);
+                game.seed = seed;
+                game.world_era += 1;
+                game.check_city_state_quests(0);
+                let next = game.city_state_quest(0, minor).unwrap();
+                again[at] += u32::from(next.kind == kind);
+            }
+        }
+        assert_eq!(again[0], 0);
+        assert!(again[1] > 0);
     }
 
     /// Two outposts near the city-state and one six tiles off, seat 0 and seat

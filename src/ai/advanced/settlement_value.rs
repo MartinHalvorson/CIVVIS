@@ -1683,13 +1683,16 @@ impl AdvancedAi {
         })
     }
 
-    /// Fill the turn-scoped atlas for the supplied positions. The atlas is
-    /// deliberately disabled outside an active controller turn: public
-    /// advice/evaluator calls can mutate a game between queries without
-    /// passing through this controller's lifecycle, and those callers retain
-    /// the original uncached semantics.
+    /// A live queue forecast has its own controller and board for one
+    /// production pass. Ordinary advice can change boards between queries
+    /// and must still compute fresh values outside a turn.
+    pub(super) fn settlement_atlas_active(&self) -> bool {
+        self.battlefront_frame.is_some() || self.settlement_atlas.borrow().production_preview
+    }
+
+    /// Fill the atlas for the supplied positions.
     pub(super) fn settlement_atlas_values(&self, g: &Game, pid: usize, positions: &[Pos]) {
-        if self.battlefront_frame.is_none() || positions.is_empty() {
+        if !self.settlement_atlas_active() || positions.is_empty() {
             return;
         }
         let explored = self.settlement_explored(g, pid);
@@ -1936,7 +1939,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn settlement_atlas_value(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if self.battlefront_frame.is_none() {
+        if !self.settlement_atlas_active() {
             return self.settlement_static_value_uncached(g, pid, pos);
         }
         self.settlement_atlas_values(g, pid, &[pos]);
@@ -2224,7 +2227,7 @@ impl AdvancedAi {
         });
         let base = hit.unwrap_or_else(|| {
             let value = self.settlement_atlas_value(g, pid, pos);
-            if self.battlefront_frame.is_some() {
+            if self.settlement_atlas_active() {
                 checked.set(Some(self.settlement_atlas.borrow().revision));
             }
             value
@@ -3662,6 +3665,8 @@ mod founding_yields_tests;
 mod maya_ring_tests;
 #[cfg(test)]
 mod native_scout_retreat_tests;
+#[cfg(test)]
+mod preview_tests;
 #[cfg(test)]
 mod rival_city_fog_tests;
 

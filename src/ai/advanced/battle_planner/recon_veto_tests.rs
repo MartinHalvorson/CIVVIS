@@ -165,3 +165,74 @@ fn escaped_scout_resumes_exploration_on_later_turns() {
     );
     assert_eq!(g.units[&enemy].hp, 100);
 }
+
+#[test]
+fn zero_danger_vetoed_scout_steps_clear_of_slower_hostile_and_resumes_exploring() {
+    let (mut g, mut ai, scout, old_enemy) = fixture();
+    // Place the 2-move fortified Spearman 3 tiles away with a civilian spotter
+    // keeping it visible: the Spearman cannot strike the Scout next turn
+    // (`danger == 0`), yet the 3-move Scout has a fatal melee blow in reach so
+    // `plan_battle` puts it in `doomed`.
+    g.remove_unit(old_enemy);
+    let enemy = g.spawn_test_unit("spearman", 1, (11, 8));
+    {
+        let unit = g.units.get_mut(&enemy).unwrap();
+        unit.fortified = true;
+        unit.fortify_turns = 2;
+    }
+    let _spotter = g.spawn_test_unit("builder", 0, (10, 10));
+    let origin = g.units[&scout].pos;
+    let mut field = DangerField::with_reach(&g, 0, true);
+    assert!(
+        field.danger(origin, scout) <= NO_DANGER,
+        "fixture must place the scout at zero reply danger"
+    );
+
+    // Frozen rival chair stays bit-identical (does not take the zero-danger step).
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.escape_vetoed_recon(&mut g, 0, scout, &mut field));
+    assert_eq!(g.units[&scout].pos, origin);
+
+    // Planning seat steps clear of the hostile onto safe dry ground and resumes
+    // exploring on subsequent turns instead of freezing forever.
+    g.players[0].explored = g.wdisk(origin, 4).into_iter().collect();
+    let known = g.players[0].explored.len();
+    let plan = StrategicPlan {
+        strategy: super::super::GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: 0,
+    };
+    let mut positions = Vec::new();
+    for _ in 0..6 {
+        g.turn += 1;
+        let moves = g.unit_max_moves(scout);
+        let unit = g.units.get_mut(&scout).unwrap();
+        unit.moves_left = moves;
+        unit.attacks_left = 1;
+        unit.moved = false;
+        unit.acted = false;
+        ai.plan_battle(&mut g, 0, &plan);
+        for _ in 0..8 {
+            if ai.battle_planner_claims(scout) || g.units[&scout].moves_left <= 0.0 {
+                break;
+            }
+            if ai.distance_scout_step(&mut g, 0, scout) != Some(true) {
+                break;
+            }
+        }
+        positions.push(g.units[&scout].pos);
+    }
+    assert!(
+        g.players[0].explored.len() > known + 6,
+        "zero-danger vetoed scout stayed frozen instead of exploring: {positions:?}"
+    );
+    assert!(
+        g.wdist(origin, g.units[&scout].pos) >= 4,
+        "scout failed to leave contact range: {positions:?}"
+    );
+    assert_eq!(g.units[&enemy].hp, 100);
+}

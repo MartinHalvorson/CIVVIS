@@ -362,8 +362,9 @@ pub struct FeaturePlacement {
     /// Woods, Ik-Kil wants Rainforest).
     #[serde(default)]
     pub adjacent_feature: Vec<Name>,
-    /// `Feature_NotNearFeatures`: no neighbour may carry one of these. Every
-    /// shipped row names Sea Ice, keeping the water wonders out of the pack.
+    /// `Feature_NotNearFeatures`: none of these may lie near, and near is a
+    /// distance that grows with the map. Every shipped row names Sea Ice,
+    /// keeping the water wonders in warm seas.
     #[serde(default)]
     pub avoid_feature: Vec<Name>,
     /// `NoAdjacentFeatures`: no neighbour may carry *any* feature.
@@ -1336,6 +1337,24 @@ pub struct CityKeepsakes {
     /// adds it once more when the factory is repaired.
     #[serde(skip_serializing_if = "is_zero")]
     pub electronics_left: i16,
+    /// The religion most of its people followed when it came to its owner from
+    /// somebody else, and how many of them did. The religion's beliefs do nothing here
+    /// until either is different.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub came_following: Option<(Name, i16)>,
+    /// 1 where its Holy Site was finished while they waited.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub holy_site_came_later: i16,
+    /// Percent of a building's own yield that Rationalism, Free Market, Grand Opera and
+    /// Simultaneum, in this order, gave this city for a district's adjacency on the day it
+    /// came to its owner. The game forgets it at once, and still takes it away again with
+    /// the card.
+    #[serde(skip_serializing_if = "no_cards")]
+    pub cards_forgotten: [i16; 4],
+}
+
+fn no_cards(forgotten: &[i16; 4]) -> bool {
+    *forgotten == [0; 4]
 }
 
 fn is_zero(count: &i16) -> bool {
@@ -1367,7 +1386,8 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 28] {
+    fn fields(&self) -> [i16; 32] {
+        let [science, gold, culture, faith] = self.cards_forgotten;
         [
             self.housing,
             self.amenities,
@@ -1397,6 +1417,10 @@ impl CityKeepsakes {
             self.water_came_late,
             self.lighthouse_came_first,
             self.electronics_left,
+            science,
+            gold,
+            culture,
+            faith,
         ]
     }
 
@@ -1469,9 +1493,13 @@ impl CityKeepsakes {
             .sent_home
             .iter()
             .map(|kept| kept.map_or(0, |luxury| 1 + u64::from(luxury.id())));
+        let waiting = self.came_following.map_or(0, |(religion, followers)| {
+            (1 + u64::from(religion.id())) << 16 | u64::from(followers as u16)
+        });
         (self.fields().iter())
             .map(|&field| u64::from(field as u16))
             .chain(sent_home)
+            .chain([waiting])
             .fold(1, |stamp: u64, field| {
                 stamp
                     .wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -4439,134 +4467,61 @@ static ACTIVE_VALUES: OnceLock<BTreeMap<String, serde_json::Value>> = OnceLock::
 static VARIANTS: [OnceLock<Arc<Rules>>; 2 * crate::setup::BaseRuleset::ALL.len()] =
     [const { OnceLock::new() }; 2 * crate::setup::BaseRuleset::ALL.len()];
 
-/// The Modified Future Era, as the same kind of JSON overlay any mod is.
-///
-/// It is embedded from `mods/modified-future-era/` rather than copied into
-/// `data/`, so there is one source of truth for it: the lobby setting loads
-/// these bytes, and `--mods mods/modified-future-era` loads the same folder
-/// off disk. Growing it is editing those files, not this array.
-pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
-    (
-        "projects",
-        include_str!("../../../mods/modified-future-era/projects.json"),
-    ),
-    (
-        "resources",
-        include_str!("../../../mods/modified-future-era/resources.json"),
-    ),
-];
-
-/// The numbers of Better Balanced Game, embedded from
-/// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
-/// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = [
-    (
-        "abilities",
-        include_str!("../../../mods/better-balanced-game/abilities.json"),
-    ),
-    (
-        "beliefs",
-        include_str!("../../../mods/better-balanced-game/beliefs.json"),
-    ),
-    (
-        "buildings",
-        include_str!("../../../mods/better-balanced-game/buildings.json"),
-    ),
-    (
-        "civics",
-        include_str!("../../../mods/better-balanced-game/civics.json"),
-    ),
-    (
-        "civs",
-        include_str!("../../../mods/better-balanced-game/civs.json"),
-    ),
-    (
-        "disasters",
-        include_str!("../../../mods/better-balanced-game/disasters.json"),
-    ),
-    (
-        "districts",
-        include_str!("../../../mods/better-balanced-game/districts.json"),
-    ),
-    (
-        "features",
-        include_str!("../../../mods/better-balanced-game/features.json"),
-    ),
-    (
-        "goody_huts",
-        include_str!("../../../mods/better-balanced-game/goody_huts.json"),
-    ),
-    (
-        "governments",
-        include_str!("../../../mods/better-balanced-game/governments.json"),
-    ),
-    (
-        "governors",
-        include_str!("../../../mods/better-balanced-game/governors.json"),
-    ),
-    (
-        "great_people",
-        include_str!("../../../mods/better-balanced-game/great_people.json"),
-    ),
-    (
-        "improvements",
-        include_str!("../../../mods/better-balanced-game/improvements.json"),
-    ),
-    (
-        "modifiers",
-        include_str!("../../../mods/better-balanced-game/modifiers.json"),
-    ),
-    (
-        "parameters",
-        include_str!("../../../mods/better-balanced-game/parameters.json"),
-    ),
-    (
-        "policies",
-        include_str!("../../../mods/better-balanced-game/policies.json"),
-    ),
-    (
-        "projects",
-        include_str!("../../../mods/better-balanced-game/projects.json"),
-    ),
-    (
-        "promotions",
-        include_str!("../../../mods/better-balanced-game/promotions.json"),
-    ),
-    (
-        "resources",
-        include_str!("../../../mods/better-balanced-game/resources.json"),
-    ),
-    (
-        "techs",
-        include_str!("../../../mods/better-balanced-game/techs.json"),
-    ),
-    (
-        "terrains",
-        include_str!("../../../mods/better-balanced-game/terrains.json"),
-    ),
-    (
-        "tree_effects",
-        include_str!("../../../mods/better-balanced-game/tree_effects.json"),
-    ),
-    (
-        "units",
-        include_str!("../../../mods/better-balanced-game/units.json"),
-    ),
-    (
-        "wonders",
-        include_str!("../../../mods/better-balanced-game/wonders.json"),
-    ),
-];
-
-/// The files of an overlay folder under `mods/`, embedded.
+/// Native builds read the files in the checkout. WebAssembly reads the
+/// same files with insignificant whitespace removed by the build script.
 macro_rules! overlay_files {
     ($folder:literal, $($file:literal),* $(,)?) => {
         [$((
             $file,
-            include_str!(concat!("../../../mods/", $folder, "/", $file, ".json")),
+            {
+                #[cfg(target_arch = "wasm32")]
+                { include_str!(concat!(env!("OUT_DIR"), "/mods/", $folder, "/", $file, ".json")) }
+                #[cfg(not(target_arch = "wasm32"))]
+                { include_str!(concat!("../../../mods/", $folder, "/", $file, ".json")) }
+            },
         )),*]
     };
 }
+
+/// The Modified Future Era, as the same kind of JSON overlay any mod is.
+///
+/// It is embedded from `mods/modified-future-era/` rather than copied into
+/// `data/`, so there is one source of truth for it: the lobby setting loads
+/// these rules, and `--mods mods/modified-future-era` loads the same folder
+/// off disk. Growing it is editing those files, not this array.
+pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] =
+    overlay_files!("modified-future-era", "projects", "resources",);
+
+/// The numbers of Better Balanced Game, embedded from
+/// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
+/// writes that folder.
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = overlay_files!(
+    "better-balanced-game",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "disasters",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "terrains",
+    "tree_effects",
+    "units",
+    "wonders",
+);
 
 /// What Rise and Fall does otherwise than Gathering Storm, and the base game
 /// otherwise than both. `tools/civ6_older_rules_overlay.py` writes the folders
@@ -5345,6 +5300,11 @@ impl RuleSheet {
                     .collect()
             })
             .collect();
+    }
+
+    /// Take every civic's ancestry again after replacing observed prerequisites.
+    pub fn index_civic_ancestors(&mut self) {
+        self.civic_ancestors = ancestry(&self.civics);
     }
 
     /// Build the one authoritative unlock list from each content object's

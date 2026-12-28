@@ -84,6 +84,43 @@ fn spare(
     })
 }
 
+/// Whether `deal` is a one-way lump-Gold Aid Request gift from a fellow CIVVIS
+/// rival who is an active member of an ongoing Aid Emergency targeting us.
+fn aid_gift_accept(state: &StateSnapshot, rival: &StateRival, deal: &Value) -> bool {
+    if !deal["give"].as_array().is_some_and(Vec::is_empty) {
+        return false;
+    }
+    let Some([item]) = deal["get"].as_array().map(Vec::as_slice) else {
+        return false;
+    };
+    let Some(amount) = item["amount"].as_i64() else {
+        return false;
+    };
+    if item["type"] != "GOLD"
+        || item["duration"].as_u64() != Some(0)
+        || !(1..=i64::from(i32::MAX)).contains(&amount)
+        || (amount as f64) > rival.gold
+    {
+        return false;
+    }
+    let me = i64::from(state.seat.local_player);
+    let sender = rival.player as i64;
+    state
+        .emergencies
+        .as_deref()
+        .into_iter()
+        .flatten()
+        .any(|crisis| {
+            matches!(
+                crisis.kind.as_str(),
+                "EMERGENCY_SEND_AID" | "EMERGENCY_SEND_MILITARY_AID"
+            ) && crisis.target == me
+                && crisis.begun
+                && crisis.turns_left >= 0
+                && crisis.members.contains(&sender)
+        })
+}
+
 fn reply(mirror: &LiveMirror, state: &StateSnapshot, board: &Value, deal: &Value) -> Option<Order> {
     let from = deal["from"].as_u64()?;
     let player = usize::try_from(from).ok()?;
@@ -105,8 +142,19 @@ fn reply(mirror: &LiveMirror, state: &StateSnapshot, board: &Value, deal: &Value
     if parties.next()?["kind"] != "civvis" || parties.next().is_some() {
         return None;
     }
-    let get = side(&deal["get"])?;
     let rival = state.rivals.iter().find(|r| r.player == player)?;
+    if rival.at_war || rival.person == Some(true) {
+        return None;
+    }
+    if aid_gift_accept(state, rival, deal) {
+        return Some(Order {
+            kind: "deal",
+            subject: Some(player as i64),
+            verb: Some("ACCEPT".to_owned()),
+            pos: Some((id, 0)),
+        });
+    }
+    let get = side(&deal["get"])?;
     let give = if get.open_borders {
         side(&deal["give"])?
     } else {
@@ -115,9 +163,7 @@ fn reply(mirror: &LiveMirror, state: &StateSnapshot, board: &Value, deal: &Value
     if !give.open_borders && !get.open_borders && give.resources.is_empty() {
         return None;
     }
-    if rival.at_war
-        || rival.person == Some(true)
-        || (give.open_borders && rival.open_borders_granted != Some(false))
+    if (give.open_borders && rival.open_borders_granted != Some(false))
         || (get.open_borders && rival.open_borders != Some(false))
     {
         return None;

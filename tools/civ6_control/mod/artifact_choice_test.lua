@@ -67,4 +67,65 @@ UI.RequestPlayerOperation = function(pid, op, params)
     requests[#requests + 1] = { pid = pid, op = op, chosen = params.player_one }
 end
 assert(choose(0, true) and requests[#requests].chosen == 3, 'second-choice fallback uses TargetPlayerID')
-print('Artifact choice: pending, absent, unavailable, player zero, target fallback and failed request passed')
+
+-- Verify museum-theming selection: when the Archaeologist's home Archaeological
+-- Museum already holds a same-era artifact from ActingPlayerID, choose TargetPlayerID
+-- to avoid duplicating civilizations and maximize +100% theming bonus.
+local prefersTarget = rawget(_G, 'CivvisArtifactPrefersTarget')
+assert(type(prefersTarget) == 'function', 'auto-close helper exported')
+GameInfo = {
+    Buildings = { BUILDING_MUSEUM_ARTIFACT = { Index = 55 } },
+    Eras = { [0] = { EraType = 'ERA_ANCIENT' }, [1] = { EraType = 'ERA_CLASSICAL' } },
+    GreatWorks = {
+        [100] = { EraType = 'ERA_ANCIENT' },
+        [101] = { EraType = 'ERA_CLASSICAL' },
+    },
+}
+local gwOwners = { [10] = 7, [11] = 3 }
+local gwTypes = { [10] = 100, [11] = 100 }
+Game.GetGreatWorkPlayer = function(index) return gwOwners[index] end
+local homeSlots, otherSlots = { [0] = 10, [1] = -1, [2] = -1 }, { [0] = -1, [1] = -1, [2] = -1 }
+local function makeCity(id, slots)
+    return {
+        GetID = function() return id end,
+        GetBuildings = function()
+            return {
+                HasBuilding = function(_, idx) return idx == 55 end,
+                GetNumGreatWorkSlots = function(_, idx) return idx == 55 and 3 or 0 end,
+                GetGreatWorkInSlot = function(_, idx, slot) return idx == 55 and (slots[slot] or -1) or -1 end,
+                GetGreatWorkTypeFromIndex = function(_, gwIndex) return gwTypes[gwIndex] end,
+            }
+        end,
+    }
+end
+local citiesList = { makeCity(1001, homeSlots), makeCity(1002, otherSlots) }
+unit.GetArchaeologyHomeCity = function() return 1001 end
+Players[0].GetCities = function()
+    return {
+        Members = function()
+            local i = 0
+            return function()
+                i = i + 1
+                if citiesList[i] then return i, citiesList[i] end
+            end
+        end,
+    }
+end
+
+artifact = { Type = 3, ActingPlayerID = 7, TargetPlayerID = 3, ActingPlayerEra = 0 }
+assert(prefersTarget(0) == true, 'home museum duplicate on ActingPlayerID flips preference to TargetPlayerID')
+assert(choose(0) and requests[#requests].chosen == 3, 'home museum theming chooses distinct civilization (TargetPlayerID)')
+assert(choose(0, true) and requests[#requests].chosen == 7, 'retry flips cleanly to alternate choice (ActingPlayerID)')
+
+-- Goody Hut / Barbarian Camp / Heroic Relic (bNoChoice) must never pick TargetPlayerID.
+artifact = { Type = 2, ActingPlayerID = 7, TargetPlayerID = 3, ActingPlayerEra = 0 }
+assert(prefersTarget(0) == false, 'bNoChoice artifact never prefers TargetPlayerID')
+assert(choose(0) and requests[#requests].chosen == 7, 'bNoChoice artifact always uses ActingPlayerID')
+
+-- Empty home museum falls back to empire-wide same-era diversity tiebreaker.
+homeSlots[0] = -1
+otherSlots[0] = 10 -- player 7 already represented in another museum in ERA_ANCIENT
+artifact = { Type = 3, ActingPlayerID = 7, TargetPlayerID = 3, ActingPlayerEra = 0 }
+assert(choose(0) and requests[#requests].chosen == 3, 'empire-wide diversity breaks home-museum ties')
+
+print('Artifact choice: pending, absent, unavailable, player zero, target fallback, theming and failed request passed')

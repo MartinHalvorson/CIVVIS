@@ -126,7 +126,7 @@ impl Game {
         if !self.holds_a_prisoner(pid, kind, pos) {
             return;
         }
-        let uid = self.spawn_unit(kind.as_str(), pid, pos);
+        let uid = self.arming_no_city(pid, |game| game.spawn_unit(kind.as_str(), pid, pos));
         let Some(unit) = self.units.get_mut(&uid) else {
             return;
         };

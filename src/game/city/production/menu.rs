@@ -72,10 +72,11 @@ impl HostGate<'_> {
     /// What is in the queue is exempt: its head is what the host itself reports as in
     /// production, listed or not.
     fn allows(&self, city: &City, item: &Item) -> bool {
-        if let Some(blocked) = self.blocked {
-            if blocked.contains(Game::production_block_key(item).as_str()) {
-                return false;
-            }
+        let key = Game::production_key(item);
+        let text = OnceCell::new();
+        let text = || text.get_or_init(|| key.to_block_string()).as_str();
+        if self.blocked.is_some_and(|blocked| blocked.contains(text())) {
+            return false;
         }
         if let Item::District { district, pos } = item {
             let plots = self.plots.and_then(|plots| plots.get(district));
@@ -86,8 +87,7 @@ impl HostGate<'_> {
         let Some(offered) = self.offered.filter(|_| Game::host_menu_gates(item)) else {
             return true;
         };
-        let key = Game::production_key(item);
-        offered.contains_key(key.to_block_string().as_str())
+        offered.contains_key(text())
             || city
                 .queue
                 .iter()
@@ -223,27 +223,34 @@ impl<'a> Menu<'a> {
     /// Whether the city may build `item` now, in the place it names.
     pub(in crate::game) fn offers(&self, item: &Item) -> bool {
         let (game, rules, tables) = (self.game, self.rules, self.tables);
-        if !self.allows(item)
-            || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
-            || game.enemy_stops(self.city, item)
-        {
-            return false;
-        }
+        // Asked after the tree, which closes most of what is asked about: a look at
+        // the host's menu makes a text of the item and searches for it.
+        let is_open_here = || {
+            self.allows(item)
+                && !(game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
+                && !game.enemy_stops(self.city, item)
+        };
         match *item {
             Item::Unit { unit } => tables
                 .unit(rules, unit)
-                .is_some_and(|unit| self.is_open(&unit) && self.may_train(&unit)),
+                .is_some_and(|unit| self.is_open(&unit) && is_open_here() && self.may_train(&unit)),
             Item::Formation { unit, formation } => tables.unit(rules, unit).is_some_and(|unit| {
-                let ready = usize::from(formation)
-                    .checked_sub(1)
-                    .and_then(|tier| self.formations_of(&unit).get(tier).copied());
-                ready == Some(true)
-                    && self.is_open(&unit)
+                let ready = || {
+                    let tier = usize::from(formation).checked_sub(1)?;
+                    self.formations_of(&unit).get(tier).copied()
+                };
+                self.is_open(&unit)
+                    && ready() == Some(true)
+                    && is_open_here()
                     && self.may_train_formation(&unit, self.may_train_alone(&unit), item)
             }),
-            Item::Building { building } => tables
-                .building(rules, building)
-                .is_some_and(|building| self.may_build(&building)),
+            Item::Building { building } => {
+                tables.building(rules, building).is_some_and(|building| {
+                    self.unlocked(&building.spec.tech, &building.spec.civic)
+                        && is_open_here()
+                        && self.may_build(&building)
+                })
+            }
             Item::Wonder { wonder, pos } => {
                 self.is_free_ground(pos)
                     && !self.player.is_minor
@@ -251,21 +258,24 @@ impl<'a> Menu<'a> {
                         .wonders
                         .get_interned(wonder)
                         .is_some_and(|spec| game.unlocked(self.pid, &spec.tech, &spec.civic))
+                    && is_open_here()
                     && !game.wonder_built_name(wonder)
                     && game.wonder_sites(self.cid, &wonder).contains(&pos)
             }
             Item::Repair { repair, pos } => {
-                game.can_produce_repair(self.pid, self.cid, self.city, item, repair, pos)
+                is_open_here()
+                    && game.can_produce_repair(self.pid, self.cid, self.city, item, repair, pos)
             }
             Item::Project { project } => tables
                 .project(rules, project)
-                .is_some_and(|project| self.may_run(&project)),
-            Item::Product { product } => self.may_make(product),
+                .is_some_and(|project| is_open_here() && self.may_run(&project)),
+            Item::Product { product } => is_open_here() && self.may_make(product),
             Item::District { district, pos } => {
                 self.is_free_ground(pos)
                     && tables
                         .district(rules, district)
                         .is_some_and(|district| self.may_have(&district))
+                    && is_open_here()
                     && game.district_sites(self.cid, district).contains(&pos)
             }
         }
@@ -276,6 +286,54 @@ impl<'a> Menu<'a> {
         self.tables
             .unit(self.rules, unit)
             .is_some_and(|unit| self.is_open(&unit) && self.is_fit_for(&unit, refund))
+    }
+
+    /// Whether an active live-host queue head for a strategic-resource unit (or
+    /// formation) still meets every non-resource legality check.
+    ///
+    /// Live Civ VI's `BuildQueue:CanProduce(arg, false, true)` asks whether a
+    /// *new* copy can be started from the *remaining* stockpile. Once a city
+    /// starts a strategic-resource unit (Man-at-Arms, Knight, Musketman,
+    /// Bombard, Frigate, Cavalry, Line Infantry, Cuirassier, Tank, etc.), Civ
+    /// VI deducts its upfront resource at queue start and omits the unit from
+    /// `city.buildable` (`host_buildable`) whenever remaining stock falls below
+    /// its cost, even while the city is legally building it. Explicit host
+    /// refusals (`blocked_production`), fallout, enemies on the city,
+    /// obsolescence, open successors, and missing city/district/building
+    /// prerequisites still reject the queue. Always false outside live mirrored
+    /// boards (`host_observed` empty).
+    pub(super) fn offers_live_paid_unit(&self, item: &Item) -> bool {
+        let (game, rules, tables) = (self.game, self.rules, self.tables);
+        if game.host_observed.is_empty()
+            || self.city.queue.first() != Some(item)
+            || !self.allows(item)
+            || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
+            || game.enemy_stops(self.city, item)
+        {
+            return false;
+        }
+        match *item {
+            Item::Unit { unit } => tables.unit(rules, unit).is_some_and(|u| {
+                u.spec.requires_resource.is_some()
+                    && self.is_open(&u)
+                    && !self.is_obsolete(&u)
+                    && !self.successor_is_open(&u)
+                    && self.is_fit_but_for_its_resource(&u)
+            }),
+            Item::Formation { unit, formation } => tables.unit(rules, unit).is_some_and(|u| {
+                let ready = || {
+                    let tier = usize::from(formation).checked_sub(1)?;
+                    self.formations_of(&u).get(tier).copied()
+                };
+                u.spec.requires_resource.is_some()
+                    && self.is_open(&u)
+                    && !self.is_obsolete(&u)
+                    && !self.successor_is_open(&u)
+                    && self.is_fit_but_for_its_resource(&u)
+                    && ready() == Some(true)
+            }),
+            _ => false,
+        }
     }
 
     /// Whether the arena, and the host's own menu, let the city build this. An arena
@@ -664,7 +722,9 @@ impl<'a> Menu<'a> {
             return false;
         }
         if spec.is_wall() {
-            if city.wall_hp < game.city_max_wall_hp(city) {
+            // The most damage to the wall of any of its districts (`2c1588`): a
+            // broken one of the Encampment stops the next tier as well.
+            if game.broken_wall(city) > 0 {
                 return false;
             }
             // STEEL_UNLOCK_URBAN_DEFENSES closes new starts. The

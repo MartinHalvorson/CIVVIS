@@ -49,6 +49,7 @@ pub(in crate::game) mod placed_districts;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
+pub(super) mod sunk_land;
 pub(in crate::game) use production::Menu;
 /// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
 mod leader_yields;
@@ -1699,6 +1700,17 @@ fn with_worked_yield_tables<R>(
 }
 
 impl City {
+    /// How many of Kenzo Tange's charges reached the district at `plot`. A save
+    /// from before [`City::tourist_districts`] knows only how many there were.
+    pub(crate) fn tourism_charges_at(&self, plot: Pos) -> i16 {
+        if self.tourist_districts.is_empty() {
+            return self.keepsakes.adjacency_tourism;
+        }
+        (self.tourist_districts.iter())
+            .find(|(at, _)| *at == plot)
+            .map_or(0, |(_, charges)| *charges)
+    }
+
     /// Its Wonders that pay: every one it has but those in `ruined`.
     #[inline]
     pub(crate) fn working_wonders(&self) -> impl Iterator<Item = (&Name, &Pos)> {
@@ -1721,8 +1733,17 @@ impl Game {
     /// wonders and Oasis block settlement (`Features.Settlement=false`).
     /// The four fire features in `GranColombia_Maya_Expansion2.xml` also
     /// prevent founding until the forest or jungle regrows.
+    ///
+    /// A City Center is a District, and a tile holds one of them or one Wonder, standing or
+    /// begun. The third ring of a city is open to another across a channel, so without this
+    /// a second city stood on the first one's Entertainment Complex (2026-12-27).
     pub(crate) fn terrain_allows_founding(&self, tile: &crate::world::Tile) -> bool {
-        !self.rules.is_water(tile)
+        let built_on = tile.district.is_some()
+            || tile.wonder.is_some()
+            || tile.district_foundation.is_some()
+            || tile.wonder_foundation.is_some();
+        !built_on
+            && !self.rules.is_water(tile)
             && self.rules.is_passable(tile)
             && !self.tile_is_natural_wonder(tile)
             && !matches!(
@@ -4306,7 +4327,7 @@ impl Game {
         let ys =
             self.city_yields_before_districts_with_cs(cid, weights, Some(cs_mask), tables, names);
         let base = self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask), names);
-        self.city_yields_for_training_with_cs(
+        self.city_yields_for_order_with_cs(
             cid,
             base,
             apply_observation,
@@ -4586,11 +4607,12 @@ impl Game {
                     })
             }
         };
-        if coastal(city.pos) {
+        let pays = |pos: Pos| coastal(pos) && !city.sunk_land.is_inland_to_nan_madol(pos);
+        if pays(city.pos) {
             ys.culture += 2.0;
         }
         for wonder_pos in city.wonders.values() {
-            if coastal(*wonder_pos) {
+            if pays(*wonder_pos) {
                 ys.culture += 2.0;
             }
         }
@@ -4781,7 +4803,7 @@ impl Game {
         ys: Yields,
         apply_observation: bool,
     ) -> Yields {
-        self.city_yields_for_training(cid, ys, apply_observation, None)
+        self.city_yields_for_order(cid, ys, apply_observation, None)
     }
 
     #[inline(never)]
@@ -4837,24 +4859,16 @@ impl Game {
         any.then_some(out)
     }
 
-    fn city_yields_for_training(
+    fn city_yields_for_order(
         &self,
         cid: u32,
         ys: Yields,
         apply_observation: bool,
-        training: Option<bool>,
+        order: Option<OrderKind>,
     ) -> Yields {
         let tables = worked_yield_tables(&self.rules);
         let names = CityYieldNames::get();
-        self.city_yields_for_training_with_cs(
-            cid,
-            ys,
-            apply_observation,
-            training,
-            None,
-            tables,
-            names,
-        )
+        self.city_yields_for_order_with_cs(cid, ys, apply_observation, order, None, tables, names)
     }
 
     #[cold]
@@ -5069,11 +5083,16 @@ impl Game {
                 }
             }
         };
-        for &belief in beliefs {
+        let wait = self.beliefs_wait(city);
+        for &belief in beliefs.iter().filter(|_| !wait) {
             add(majority.unwrap_or_default(), belief);
         }
         if dharma {
             self.each_minority_follower_belief(city, |religion, belief, _| add(religion, belief));
+        }
+        if wait && need_districts && !self.holy_site_beliefs_wait(city) {
+            let rows = (beliefs.iter()).filter_map(|&belief| tables.belief_city_yield(belief));
+            work_ethic += rows.map(|row| row[4]).sum::<f64>();
         }
         let pays = |building: &Yields| *building != Yields::default();
         if need_buildings && (choral_music != 0.0 || pays(&shrine) || pays(&temple)) {
@@ -5508,12 +5527,12 @@ impl Game {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn city_yields_for_training_with_cs(
+    fn city_yields_for_order_with_cs(
         &self,
         cid: u32,
         mut ys: Yields,
         apply_observation: bool,
-        training: Option<bool>,
+        order: Option<OrderKind>,
         precomputed_cs_mask: Option<u16>,
         tables: &WorkedYieldTables,
         names: &CityYieldNames,
@@ -5894,22 +5913,8 @@ impl Game {
         // "+7 from Worked Tiles", total 7, while the model paid it **0**.
         let band = band + (Self::loyalty_yield_mult(city.loyalty) - 1.0) * 100.0;
         pct.production += band;
-        // TRAIT_LESS_UNIT_PRODUCTION is on the city's Production ledger.
-        // At t44 of civvis-t11-20261208T215049Z a Settler earned 11 base
-        // with -10% Amenities and -30% here, giving 6.6. Colonization
-        // then applied to that rate, for 10 progress. The building penalty
-        // instead belongs to item_prod_mult and leaves the ledger alone.
-        if is_major
-            && training.unwrap_or_else(|| {
-                matches!(
-                    city.queue.first(),
-                    Some(Item::Unit { .. } | Item::Formation { .. })
-                )
-            })
-            && self.owns_civ_unique(city.owner, "Mali")
-        {
-            pct.production -= 30.0;
-        }
+        let order = order.unwrap_or_else(|| OrderKind::of(city.queue.first()));
+        pct.production += self.order_production_pct(city, order);
         pct.gold += band;
         pct.science += band;
         pct.culture += band;
@@ -6835,12 +6840,12 @@ impl Game {
             .and_then(|city| self.cities.get(&city))
             .map(|city| city.owner);
         if territory_owner.is_some_and(|owner| {
+            // The game asks only for an Archaeologist on the site (`bcb318`), and an
+            // enemy's border stops nobody.
             owner != pid
-                && (self.is_at_war(pid, owner)
-                    || (!self.has_open_borders(pid, owner)
-                        && self
-                            .empire_wonder_effect(pid, crate::name!("archaeologist_open_borders"))
-                            <= 0.0))
+                && !self.is_at_war(pid, owner)
+                && !self.has_open_borders(pid, owner)
+                && self.empire_wonder_effect(pid, crate::name!("archaeologist_open_borders")) <= 0.0
         }) {
             return None;
         }

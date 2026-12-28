@@ -103,6 +103,8 @@ pub(crate) const STEP_OUT_NEAR_ENEMY: i64 = 1;
 pub(crate) const STEP_OUT_OWN_GROUND: i64 = 1;
 
 const BREACHED_CAPITAL_GARRISON_HP: i32 = 80;
+const NEAR_BREACH_WALL_HP: i32 = 25;
+const UNWALLED_BREACH_GARRISON_HP: i32 = 120;
 const BREACHED_CAPITAL_GARRISON_MARGIN: f64 = 8.0;
 const BREACHED_CAPITAL_TAKER_RADIUS: i32 = 2;
 
@@ -269,9 +271,13 @@ impl AdvancedAi {
 
     /// At Tenochtitlan t59, moving the healthy Eagle Warrior out of the
     /// center left only an Archer and the native defense fell from 31 to 21
-    /// at 20 HP. Preserve the existing preference until a taker can exploit
-    /// the breach. `unit_strength(false)` reads the same underlying unit
-    /// strength used by the city formula, without fortify/terrain bonuses.
+    /// at 20 HP. Likewise in Series 3 Game 6 p2 t100 (Angkor Thom, 169 HP,
+    /// 13/100 wall HP), stepping the full-health Swordsman out dropped city
+    /// defense from 52 to 39 and the capital fell the next turn. Preserve the
+    /// existing shooter preference until a taker can exploit a breached or
+    /// near-breached city. `unit_strength(false)` reads the same underlying
+    /// unit strength used by the city formula, without fortify/terrain
+    /// bonuses.
     fn breached_native_garrison_keeper(
         &self,
         g: &Game,
@@ -280,31 +286,39 @@ impl AdvancedAi {
         soldiers: &[u32],
         shooter: u32,
     ) -> Option<u32> {
-        let rules = &g.victory_conditions;
         let city = &g.cities[&cid];
-        if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || !rules.domination
-            || !rules.score
-            || rules.science
-            || rules.culture
-            || rules.diplomatic
-            || rules.religious
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || !g.is_at_war(pid, 1)
-            || !city.is_capital
-            || city.original_owner != pid
-            || city.hp <= 0
-            || city.hp > BREACHED_CAPITAL_GARRISON_HP
-            || city.wall_hp > 0
-            || !g
-                .observed_city_max_wall_hp
-                .get(&cid)
-                .is_some_and(|hp| *hp > 0)
-        {
+        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() || city.hp <= 0 {
+            return None;
+        }
+        let majors = crate::mirror::modeled_major_player_count(g);
+        let has_walls_record = g
+            .observed_city_max_wall_hp
+            .get(&cid)
+            .is_some_and(|hp| *hp > 0);
+        let duel_breach = {
+            let rules = &g.victory_conditions;
+            majors == 2
+                && g.difficulty == "deity"
+                && g.map_script == crate::setup::MapScript::Pangaea
+                && g.game_speed == crate::setup::GameSpeed::Online
+                && rules.domination
+                && rules.score
+                && !rules.science
+                && !rules.culture
+                && !rules.diplomatic
+                && !rules.religious
+                && g.is_at_war(pid, 1)
+                && city.is_capital
+                && city.original_owner == pid
+                && city.hp <= BREACHED_CAPITAL_GARRISON_HP
+                && city.wall_hp == 0
+                && has_walls_record
+        };
+        let multiplayer_breach = self.plays_planning_rules()
+            && majors >= 3
+            && ((has_walls_record && city.wall_hp <= NEAR_BREACH_WALL_HP)
+                || (!has_walls_record && city.hp <= UNWALLED_BREACH_GARRISON_HP));
+        if !duel_breach && !multiplayer_breach {
             return None;
         }
         let land_taker = |unit: &crate::game::Unit| {
@@ -316,7 +330,12 @@ impl AdvancedAi {
                 && !g.is_embarked(unit)
         };
         if !g.units.values().any(|unit| {
-            unit.owner == 1
+            let enemy_owner = if duel_breach {
+                unit.owner == 1
+            } else {
+                unit.owner != pid && g.is_at_war(pid, unit.owner)
+            };
+            enemy_owner
                 && unit.hp > 0
                 && g.wdist_capped(unit.pos, city.pos, BREACHED_CAPITAL_TAKER_RADIUS)
                     <= BREACHED_CAPITAL_TAKER_RADIUS

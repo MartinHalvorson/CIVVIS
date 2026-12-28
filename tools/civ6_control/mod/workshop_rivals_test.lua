@@ -1,10 +1,19 @@
 -- Run from the repository root under lua5.1. Exercise the subscriber payload,
 -- including the actual SQL -> game event mapping, without the desktop app.
-local function source(name)
-    if built then return built[name] end -- Python's embedded Lua has no popen
-    local file = assert(io.popen("PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files; print(files()[\"" .. name .. "\"])'"))
-    local text = file:read("*a")
+local payload = built -- Python's embedded Lua supplies the build and has no popen.
+if not payload then
+    -- Read the four files from one build, as in workshop_names_test.lua.
+    payload = {}
+    local file = assert(io.popen([[PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files
+build = files()
+for name in ("CivvisRivals.lua", "CivvisReport.lua", "CivvisPriorities.sql", "CivvisReport.xml"):
+    assert "\x01" not in build[name]
+    print("\x01" + name + "\n" + build[name])']]))
+    for name, text in file:read("*a"):gmatch("\1(%S+)\n([^\1]*)") do payload[name] = text end
     file:close()
+end
+local function source(name)
+    local text = assert(payload[name], "missing AI fix file: " .. name)
     assert(#text > 500, "empty AI fix build: " .. name)
     return text
 end
@@ -64,6 +73,9 @@ local function player(id, human, minor)
     return p
 end
 
+-- Each load still executes the chunk in the current world, creating its own
+-- locals and callbacks. Only the compilation is shared across worlds.
+local run
 local function world(mode, multiplayer, hotseat, network, humanId)
     local h = {turn=1, mode=mode, off={}, faiths={}, properties={}, open=false, blocked={}, scans=0}
     local players, majors, configs = {}, {}, {}
@@ -80,14 +92,13 @@ local function world(mode, multiplayer, hotseat, network, humanId)
     function gc.GetValue(key)
         -- No value at all, not nil, for a setting the game was not begun with, as Civ VI does.
         local own = {CIVVIS_LINEUP="mode", CIVVIS_OPEN_BOOK="open", CIVVIS_BONUSES="bonuses",
-            CIVVIS_SHOW_STRATEGIES="showStrategies"}
+            CIVVIS_SHOW_STRATEGIES="showStrategies", RULESET="ruleset"}
         if own[key] then
             if h[own[key]] ~= nil then return h[own[key]] end
             return
         end
         if key == "GAME_MODE" then return network or hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "GAME_HANDICAP" then return h.difficulty end
-        if key == "RULESET" then return h.ruleset end
         return 0
     end
     local info = {
@@ -122,7 +133,7 @@ local function world(mode, multiplayer, hotseat, network, humanId)
     function h:load()
         env.GameEvents={CivvisRivalsActive=signal(), CivvisElsewhere=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
         env.LuaEvents={NewGameInitialized=signal()}
-        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose, siteTable, siteRanks, adaptiveOpening", "CivvisRivals.lua"))
+        run = run or assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose, siteTable, siteRanks, adaptiveOpening", "CivvisRivals.lua"))
         setfenv(run,env)
         self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose, self.siteTable, self.siteRanks, self.adaptiveOpening = run()
     end
@@ -155,9 +166,24 @@ do
     end
     assert(not world("site", true, true).env.ExposedMembers.CivvisRivalsAgent)
     assert(not world("firaxis").env.ExposedMembers.CivvisRivalsAgent)
+    -- The tutorial, the scenarios and the rulesets of other mods keep the opponents made for them, in one
+    -- seat and in Hot Seat, whatever lineup a save names.
+    for rules, ours in pairs({RULESET_STANDARD=true, RULESET_EXPANSION_1=true, RULESET_EXPANSION_2=true, RULESET_TUTORIAL=false,
+            RULESET_SCENARIO_VIKINGS=false, RULESET_EXPANSION=false, RULESET_EXPANSION_2_OF_A_MOD=false}) do
+        for _, hotseat in ipairs({false, true}) do
+            local row = world("holy", hotseat, hotseat)
+            row.ruleset, row.env.ExposedMembers = rules, {}
+            row:load()
+            row:start(0) row:start(1)
+            assert((next(row.p.properties) ~= nil) == ours, rules)
+            assert((row.env.ExposedMembers.CivvisRivalsAgent ~= nil) == (ours and not hotseat), rules)
+            assert(row:active(1, "FOUND") == ours, rules)
+        end
+    end
     local split = world("split")
     assert(split.env.ExposedMembers.CivvisRivalsAgent(1, {1,3,5}) and not split.env.ExposedMembers.CivvisRivalsAgent(2))
     local mix = world("mixed")
+    assert(getfenv(split.plan) == split.env and getfenv(mix.plan) == mix.env, "each world keeps its own callbacks")
     mix.p.properties.CivvisRivalsMemory1 = "tourist|moonshot|48|2"
     assert(mix.env.ExposedMembers.CivvisRivalsAgent(1) == "moonshot")
     local holy = world("holy")

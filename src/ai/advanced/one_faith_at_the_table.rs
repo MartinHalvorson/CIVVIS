@@ -20,24 +20,29 @@
 //! friendship with the person, soldiers at home against the Missionaries, and
 //! war at the first city that turns. With that it was 2.
 //!
-//! Only beside one person. In a game among computers a seat that founds nothing
-//! hands the game to another, and more people were not tried. With Religion
-//! closed, in teams, where no computer seat is dealt Religion and on a live
-//! Civilization VI board nothing changes. A seat with a religion already keeps
-//! it.
+//! It holds beside two people too, where computers outnumber them: with six
+//! players two such seats won 94 of 120 games without the rule and 77 with it.
+//! With four they won 98 and 104, so there it is off.
+//!
+//! In a game among computers a seat that founds nothing hands the game to
+//! another, so there it is off. With Religion closed, in teams, where no computer
+//! seat is dealt Religion and on a live Civilization VI board nothing changes,
+//! unless the seats are told that they are all ours (`a_race_each.rs`). A seat
+//! with a religion already keeps it.
 
 use super::*;
 
 impl AdvancedAi {
-    /// Whether one person is at the table and one of the computer seats was dealt
-    /// Religion. Asked once, when the seats open.
+    /// Whether people are at the table, more computers than people are, and one
+    /// of the computer seats was dealt Religion. Asked once, when the seats open.
     pub(super) fn a_computer_plays_for_religion(g: &Game, pid: usize) -> bool {
         let majors = || g.players.iter().filter(|p| p.is_major());
+        let people = majors().filter(|p| g.is_human_seat(p.id)).count();
         g.victory_conditions.religious
             && !g.is_human_seat(pid)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && !super::battle_planner::mirrored_board(g, pid)
-            && majors().filter(|p| g.is_human_seat(p.id)).count() == 1
+            && (1..=(majors().count() - 1) / 2).contains(&people)
             && majors()
                 .filter(|p| p.alive && !g.is_human_seat(p.id))
                 .any(|p| {
