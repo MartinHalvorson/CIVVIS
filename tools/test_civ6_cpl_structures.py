@@ -76,6 +76,76 @@ class Structures(unittest.TestCase):
             WHERE DistrictType IN ('DISTRICT_SUK_DZONG','DISTRICT_CVS_TAINO_UI','DISTRICT_LIME_TEO_TOLLAN')
         """)), {"DISTRICT_SUK_DZONG": 35, "DISTRICT_CVS_TAINO_UI": 35, "DISTRICT_LIME_TEO_TOLLAN": 25})
 
+    @unittest.skipUnless(DATABASE, "needs the CPL lab gameplay database")
+    def test_active_movement_defense_training_and_purchase_rules(self):
+        db = sqlite3.connect(Path(DATABASE).resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        self.addCleanup(db.close)
+
+        def arguments(group):
+            return set(db.execute("""
+                SELECT Name, Value FROM RequirementSetRequirements
+                JOIN RequirementArguments USING(RequirementId) WHERE RequirementSetId=?
+            """, (group,)))
+
+        movement, = db.execute("""
+            SELECT SubjectRequirementSetId, SubjectStackLimit, CAST(Value AS INTEGER)
+            FROM BuildingModifiers JOIN Modifiers USING(ModifierId) JOIN ModifierArguments USING(ModifierId)
+            WHERE BuildingType='BUILDING_MER_HLAIW' AND ModifierType='MODIFIER_PLAYER_UNITS_ADJUST_MOVEMENT'
+            AND Name='Amount'
+        """)
+        self.assertEqual(movement[1:], (1, 1))
+        classes = "BBG_REQUIREMENT_UNIT_IS_NON_CAVALRY"
+        self.assertEqual(arguments(movement[0]), {
+            ("MinDistance", "0"), ("MaxDistance", "6"), ("RequirementSetId", classes)})
+        self.assertEqual(arguments(classes), {
+            ("UnitPromotionClass", f"PROMOTION_CLASS_{c}")
+            for c in ("MELEE", "RANGED", "ANTI_CAVALRY", "RECON", "SIEGE")})
+
+        defense, = db.execute("""
+            SELECT SubjectRequirementSetId, CAST(Value AS INTEGER)
+            FROM TraitModifiers JOIN Modifiers USING(ModifierId) JOIN ModifierArguments USING(ModifierId)
+            WHERE TraitType='TRAIT_CIVILIZATION_DISTRICT_SUK_DZONG' AND Name='Amount'
+        """)
+        self.assertEqual(defense[1], 5)
+        self.assertEqual(arguments(defense[0]), {
+            ("DistrictType", "DISTRICT_SUK_DZONG"), ("MinRange", "0"), ("MaxRange", "0")})
+        self.assertEqual(list(db.execute("""
+            SELECT Inverse FROM RequirementSetRequirements JOIN Requirements USING(RequirementId)
+            WHERE RequirementSetId=? AND RequirementType='REQUIREMENT_PLAYER_IS_ATTACKING'
+        """, (defense[0],))), [(1,)])
+
+        training, = db.execute("""
+            SELECT parent.SubjectRequirementSetId, child.SubjectRequirementSetId, CAST(amount.Value AS INTEGER)
+            FROM TraitModifiers JOIN Modifiers parent USING(ModifierId)
+            JOIN ModifierArguments attach USING(ModifierId) JOIN Modifiers child ON child.ModifierId=attach.Value
+            JOIN ModifierArguments amount ON amount.ModifierId=child.ModifierId
+            WHERE TraitType='TRAIT_LEADER_SUK_CAPTURE_OF_CHANGAN' AND amount.Name='Amount'
+        """)
+        self.assertEqual(training[2], -1)
+        self.assertEqual(arguments(training[1]), {("UnitDomain", "DOMAIN_LAND")})
+        worship = "SUK_CAPTURE_OF_CHANGAN_HAS_WORSHIP_BUILDING_REQUIREMENTS"
+        self.assertEqual(arguments(training[0]), {
+            ("DistrictType", "DISTRICT_SUK_DZONG"), ("DistrictType", "DISTRICT_ENCAMPMENT"),
+            ("RequirementSetId", worship)})
+        buildings = structures.read(structures.ROOT / "data/buildings.json")
+        self.assertEqual(arguments(worship), {
+            ("BuildingType", f"BUILDING_{k.upper()}") for k, b in buildings.items() if b.get("worship_belief")})
+
+        districts = dict(db.execute("""
+            SELECT Value, SubjectRequirementSetId FROM TraitModifiers JOIN Modifiers USING(ModifierId)
+            JOIN ModifierArguments USING(ModifierId) WHERE TraitType='TRAIT_CIVILIZATION_SUK_DHARMA_KINGS'
+            AND ModifierType='MODIFIER_SUK_DHARMA_KINGS_ENABLE_BUILDING_FAITH_PURCHASE' AND Name='DistrictType'
+        """))
+        self.assertEqual(set(districts), {f"DISTRICT_{d}" for d in (
+            "AERODROME", "CAMPUS", "COMMERCIAL_HUB", "DIPLOMATIC_QUARTER", "ENCAMPMENT",
+            "ENTERTAINMENT_COMPLEX", "HARBOR", "HOLY_SITE", "INDUSTRIAL_ZONE", "PRESERVE",
+            "THEATER", "WATER_ENTERTAINMENT_COMPLEX")})
+        mountain = "SUK_DHARMA_KINGS_ADJACENT_MOUNTAIN_REQUIREMENTS"
+        for district, group in districts.items():
+            self.assertEqual(arguments(group), {("DistrictType", district), ("RequirementSetId", mountain)})
+        self.assertEqual(arguments(mountain), {("TerrainType", f"TERRAIN_{terrain}_MOUNTAIN")
+                                               for terrain in ("GRASS", "PLAINS", "DESERT", "TUNDRA", "SNOW")})
+
 
 if __name__ == "__main__":
     unittest.main()

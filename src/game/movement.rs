@@ -1236,6 +1236,8 @@ struct AllowanceConditions {
 /// Ground that speeds up one civilization's units, or one kind of unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FavoredGround {
+    /// Theodoric's five eligible land classes near an active Hlaiw.
+    Hlaiw,
     /// Kiviuq grants Recon one extra point when starting on tundra or snow.
     Boreal,
     /// `ABILITY_TRIEU_FEATURES`: Vietnam's land units in Woods, Rainforest and
@@ -2322,6 +2324,8 @@ impl Game {
             Some(FavoredGround::Berserker)
         } else if u.kind == names.malon_raider && self.base_ruleset.uses_bbg() {
             Some(FavoredGround::MalonRaider)
+        } else if self.hlaiw_unit(u) {
+            Some(FavoredGround::Hlaiw)
         } else {
             None
         }
@@ -2331,6 +2335,7 @@ impl Game {
         let names = movement_names();
         let landowner = || tile.owner_city.and_then(|city| self.cities.owner_of(city));
         match ground {
+            FavoredGround::Hlaiw => u8::from(self.near_hlaiw(owner, tile.pos)),
             FavoredGround::Boreal => u8::from(Self::boreal_tile(tile)),
             FavoredGround::Trieu { abroad } => {
                 let wooded = tile.feature.is_some_and(|feature| {
@@ -2436,6 +2441,9 @@ impl Game {
             let naval = self.naval_move_terms(u);
             if embarked {
                 moves += naval.embarked_movement_tree + naval.embarked_government;
+                if self.base_ruleset == BaseRuleset::CplPractice && self.jahazi_escort(u) {
+                    moves += 1.0;
+                }
                 if naval.embarks_faster {
                     moves += 2.0;
                 }

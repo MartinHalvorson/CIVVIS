@@ -85,7 +85,13 @@ impl Shop<'_, '_> {
         if spec.worship_belief.is_some() {
             return true;
         }
-        match family_of(game, spec).map_or("", Name::as_str) {
+        let Some(family) = family_of(game, spec) else {
+            return false;
+        };
+        if game.tibetan_faith_purchase(self.city, family) {
+            return true;
+        }
+        match family.as_str() {
             "city_center" | "encampment" => buyer.is_suzerain_of(&buyer.valletta, "Valletta"),
             "commercial_hub" => game.buys_commercial_buildings_with_faith(buyer.pid),
             "campus" | "theater_square" => {

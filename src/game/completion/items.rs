@@ -103,6 +103,9 @@ impl Game {
             self.cities.get_mut(&cid).unwrap().pop -= 1;
         }
         self.janissary_takes_a_citizen(pid, cid, &unit);
+        if self.base_ruleset == BaseRuleset::CplPractice && unit == "gadrauht" {
+            self.gadrauht_takes_a_citizen(pid, cid);
+        }
         bump(&mut self.players[pid], &format!("trained:{unit}"));
         if formation == 1 {
             bump(&mut self.players[pid], "corps");
