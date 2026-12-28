@@ -436,12 +436,23 @@ NOTES = {
         (
             "Great Artist, Merchant and Musician points come 50% faster.",
             "Great Artist, Writer and Musician points come 50% faster. "
-            "Nzinga Mbande also earns Great Merchant points 50% faster.",
+            "Nzinga Mbande also earns Great Merchant points 50% faster. Her cities with "
+            "an Mbanza earn 15% more Gold and Culture. Each adjacent Mbanza pays a "
+            "Commercial Hub +2 Gold and a Theater Square +2 Culture.",
         ),
         (
             "When a religion that most of its cities follow takes on a belief, Kongo gets "
             "what the belief gives the founder.",
             "Each city following a religion earns +1 Gold and +0.2 Culture per citizen.",
+        ),
+    ],
+    "civs/Korea": [
+        (
+            "A city with a Governor makes 3% more Science and Culture for each of the Governor's "
+            "titles, the first included.",
+            "A Governor gives the city +1 Amenity. Each title of an established Governor adds "
+            "30% Science to Campus buildings. Feudalism grants a title. From then on, cities "
+            "Seondeok founded make 10% less of each yield without a Governor.",
         ),
     ],
     "civs/Macedon": [
@@ -1398,6 +1409,80 @@ def leader_beliefs_match(tables: dict) -> bool:
     }
 
 
+def hwarang_matches(tables: dict) -> bool:
+    """Assignment suffices for the Amenity. The Science grants require establishment."""
+    civic = (None, (("REQUIREMENT_PLAYER_HAS_CIVIC", "0", (("CivicType", "CIVIC_FEUDALISM"),), None),))
+    governed = "REQUIREMENT_CITY_HAS_GOVERNOR"
+    rows = {
+        "AMENITY_WITH_GOV": (
+            "PLAYER_CITIES_ADJUST_AMENITIES_FROM_GOVERNORS", None,
+            (None, ((governed, "0", (), None),)), [("Amount", "1")]),
+        "GOV_TITLE_FEUDALISM": ("PLAYER_ADJUST_GOVERNOR_POINTS", None, civic, [("Delta", "1")]),
+        "MINUS_AFTER_FEUDALISM_SEOWON_NO_GOV": (
+            "PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER_GRANCOLOMBIA_MAYA", civic,
+            ("REQUIREMENTSET_TEST_ALL", ((governed, "1", (), None),
+                                         ("REQUIREMENT_CITY_IS_ORIGINAL_OWNER", "0", (), None))),
+            [("Amount", "-10, -10, -10, -10, -10, -10"),
+             ("YieldType", "YIELD_PRODUCTION, YIELD_FOOD, YIELD_SCIENCE, YIELD_CULTURE, YIELD_GOLD, YIELD_FAITH")]),
+    }
+    for count in range(1, 7):
+        title = (governed + "_WITH_X_TITLES", "0", (("Amount", str(count)), ("Established", "1")), None)
+        rows[f"YIELD_SEOWON_BUILDING_FOR_{count}_GOV_TITLE"] = (
+            "PLAYER_CITIES_ADJUST_BUILDING_YIELD_MODIFIERS_FOR_DISTRICT", None, (None, (title,)),
+            [("Amount", "30"), ("DistrictType", "DISTRICT_CAMPUS"), ("YieldType", "YIELD_SCIENCE")])
+    attached = {name for trait, name in tables["TraitModifiers"] if trait == "TRAIT_LEADER_HWARANG"}
+    return attached == {"BBG_SEONDEOK_" + key for key in rows} and all(
+        ability_values.circumstances(tables, "BBG_SEONDEOK_" + key, set()) == {
+            "type": "MODIFIER_" + kind, "once": ("0", "0"), "for whom": owner,
+            "to what": target, "arguments": args,
+        } for key, (kind, owner, target, args) in rows.items()
+    )
+
+
+def mbande_matches(tables: dict, path: Path) -> bool:
+    """Only Mbande gets the Mbanza grants. Her old continent bonuses are gone."""
+    leader = "TRAIT_LEADER_NZINGA_MBANDE"
+    grants = {name for trait, name in tables["TraitModifiers"] if trait == leader}
+    if grants.intersection({"TRAIT_SAME_CONTINENT_YIELD", "TRAIT_FOREIGN_CONTINENT_YIELD"}):
+        return False
+    district = ("REQUIREMENT_CITY_HAS_DISTRICT", "0", (("DistrictType", "DISTRICT_MBANZA"),), None)
+    for kind in ("GOLD", "CULTURE"):
+        name = f"BBG_MODIFIER_MBANZA_ADD{kind}YIELD"
+        if name not in grants or ability_values.circumstances(tables, name, set()) != {
+            "type": "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER", "once": ("0", "0"),
+            "for whom": None, "to what": (None, (district,)),
+            "arguments": [("Amount", "15"), ("YieldType", "YIELD_" + kind)],
+        }:
+            return False
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        for rule, district_name, kind in (
+            ("COMMERCIAL_HUB", "COMMERCIAL_HUB", "GOLD"), ("THEATRE", "THEATER", "CULTURE"),
+        ):
+            row = f"BBG_MBANDE_{rule}_MBANZA"
+            awards = list(connection.execute("""
+                SELECT DistrictType, YieldType, YieldChange, TilesRequired, AdjacentDistrict
+                FROM District_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId=ID
+                WHERE ID=?
+            """, (row,)))
+            if awards != [("DISTRICT_" + district_name, "YIELD_" + kind, 2, 1, "DISTRICT_MBANZA")]:
+                return False
+            allowed = set(connection.execute("""
+                SELECT CivilizationType FROM CivilizationTraits EXCEPT
+                SELECT CivilizationType FROM CivilizationTraits JOIN ExcludedAdjacencies USING (TraitType)
+                WHERE YieldChangeId=?
+            """, (row,)))
+            excluded = set(connection.execute("""
+                SELECT LeaderType FROM LeaderTraits JOIN ExcludedAdjacencies USING (TraitType)
+                WHERE YieldChangeId=? AND LeaderType IN ('LEADER_NZINGA_MBANDE','LEADER_MVEMBA')
+            """, (row,)))
+            if allowed != {("CIVILIZATION_KONGO",)} or excluded != {("LEADER_MVEMBA",)}:
+                return False
+    finally:
+        connection.close()
+    return True
+
+
 def nkisi_rewards_match(tables: dict) -> bool:
     """Check the Great Work and Great Person bonuses in game/leader_great_works.rs."""
     nkisi, mbande = "TRAIT_CIVILIZATION_NKISI", "TRAIT_LEADER_NZINGA_MBANDE"
@@ -1549,6 +1634,10 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Philip or Mvemba has different religion modifiers")
     if not nkisi_rewards_match(modded.tables):
         problems.append("Kongo has different Great Work or Great Person rewards")
+    if not hwarang_matches(modded.tables):
+        problems.append("Seondeok has different Governor rewards")
+    if not mbande_matches(modded.tables, modded_path):
+        problems.append("Nzinga Mbande has different Mbanza rewards")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
