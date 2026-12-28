@@ -71,6 +71,20 @@ impl AdvancedAi {
         {
             return None;
         }
+        if self.plays_planning_rules() {
+            let own_power = g.military_power(pid);
+            let outgunned_on_other_front = g.players.iter().any(|other| {
+                other.id != pid
+                    && other.id != rival
+                    && other.alive
+                    && other.is_major()
+                    && g.is_at_war(pid, other.id)
+                    && g.military_power(other.id) > own_power
+            });
+            if outgunned_on_other_front {
+                return None;
+            }
+        }
         self.siege_forecast_lands.iter().find_map(|(pos, run)| {
             let city = g.city_at(*pos)?;
             (g.cities[&city].owner == rival
