@@ -551,6 +551,21 @@ explicitFortify()
 check("sentry: no Wake recovery in hot seat", commands(50), "")
 check("sentry: hot seat keeps its old path", queue.pendingCount(), 0)
 
+cfg.SoloSeat, cfg.SoloNamed = true, true
+for _, embedded in ipairs({true, false}) do
+    cfg.SoloEmbedded = embedded
+    ExposedMembers = { CivvisSoloApp = not embedded and {} or nil }
+    u = sentry()
+    explicitFortify()
+    check("Solo wakes an unfortified sentry", commands(50), "UNITCOMMAND_WAKE")
+    drain()
+    check("Solo waits until the sentry wakes", ops(50), "")
+    u.activity = "awake"
+    drain()
+    check("Solo retries the ordered fortification", ops(50), "UNITOPERATION_FORTIFY")
+    check("Solo fortification drains", queue.pendingCount(), 0)
+end
+
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))
 	os.exit(1)
