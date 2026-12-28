@@ -119,6 +119,217 @@ fn the_hlaiw_replaces_the_shrine_and_pays_a_quarter_per_citizen() {
 }
 
 #[test]
+fn hlaiw_range_starts_at_the_holy_site_and_counts_once_in_pathfinding_too() {
+    let (mut g, home) = board("LEADER_MER_THEODORIC");
+    let site = install_test_district(&mut g, home, "holy_site");
+    let hlaiw = crate::name!("hlaiw");
+    g.cities.get_mut(&home).unwrap().buildings.push(hlaiw);
+    let six = g
+        .wdisk(site, 6)
+        .into_iter()
+        .find(|p| g.wdist(HOME, *p) == 7)
+        .unwrap();
+    let seven = g
+        .wdisk(HOME, 6)
+        .into_iter()
+        .find(|p| g.wdist(site, *p) == 7)
+        .unwrap();
+    for kind in [
+        "warrior",
+        "archer",
+        "spearman",
+        "scout",
+        "catapult",
+        "horseman",
+        "knight",
+        "warrior_monk",
+        "battering_ram",
+        "builder",
+    ] {
+        let id = g.spawn_test_unit(kind, 0, six);
+        let base = g.unit_base_max_moves_at(id, seven);
+        let bonus = matches!(
+            kind,
+            "warrior" | "archer" | "spearman" | "scout" | "catapult"
+        );
+        let expected = if bonus { base + 1.0 } else { base };
+        assert_eq!(g.unit_max_moves_for(&g.units[&id]), expected, "{kind}");
+        {
+            let mut allowance = g.flood_allowance(id);
+            for (at, moves) in [(seven, base), (six, expected), (site, expected)] {
+                assert_eq!(
+                    allowance(g.step_position(&g.units[&id], at)),
+                    moves,
+                    "{kind}"
+                );
+            }
+        }
+        g.remove_unit(id);
+    }
+    let warrior = g.spawn_test_unit("warrior", 0, HOME);
+    let one = g.unit_base_max_moves(warrior);
+    g.leader_pool = LeaderPool::ExpandedHistorical;
+    assert_eq!(g.unit_base_max_moves(warrior), one - 1.0);
+    g.leader_pool = LeaderPool::Civ6;
+    let second = g.found_city_for(0, (12, 8), None);
+    let other_site = install_test_district(&mut g, second, "holy_site");
+    g.cities.get_mut(&second).unwrap().buildings.push(hlaiw);
+    assert_eq!(g.unit_base_max_moves(warrior), one);
+    g.pillage_buildings(home, [hlaiw]);
+    assert_eq!(g.unit_base_max_moves(warrior), one);
+    g.map.tiles.get_mut(&other_site).unwrap().pillaged = true;
+    assert_eq!(g.unit_base_max_moves(warrior), one - 1.0);
+}
+
+#[test]
+fn only_defenders_on_a_friendly_dzong_get_five_strength() {
+    let (mut g, home) = board(TRISONG);
+    let dzong = install_test_district(&mut g, home, "dzong");
+    let ours = g.spawn_test_unit("warrior", 0, dzong);
+    let foe = g.spawn_test_unit("warrior", 1, HOME);
+    let bow = g.spawn_test_unit("archer", 1, NEXT);
+    let strengths = |g: &Game| {
+        (
+            g.melee_exchange_strengths(ours, foe).unwrap().0,
+            g.melee_exchange_strengths(foe, ours).unwrap().1,
+            g.ranged_strike_strengths(bow, ours, dzong).unwrap().1,
+        )
+    };
+    let defended = strengths(&g);
+    g.leader_pool = LeaderPool::ExpandedHistorical;
+    let (attack, melee, ranged) = strengths(&g);
+    assert_eq!(defended, (attack, melee + 5.0, ranged + 5.0));
+    g.leader_pool = LeaderPool::Civ6;
+    g.map.tiles.get_mut(&dzong).unwrap().district = Some(crate::name!("holy_site"));
+    assert_eq!(g.dzong_defense(&g.units[&ours]), 0.0);
+    let tile = g.map.tiles.get_mut(&dzong).unwrap();
+    tile.district = Some(crate::name!("dzong"));
+    tile.owner_city = None;
+    assert_eq!(g.dzong_defense(&g.units[&ours]), 0.0);
+}
+
+#[test]
+fn trisong_promotes_land_units_only_when_the_training_city_has_all_three() {
+    let (mut g, home) = board(TRISONG);
+    let dzong = install_test_district(&mut g, home, "dzong");
+    let camp = install_test_district(&mut g, home, "encampment");
+    let train = |g: &mut Game, kind| {
+        let id = g.spawn_test_unit(kind, 0, HOME);
+        g.apply_training_district_effects(home, id);
+        let unit = &g.units[&id];
+        let promoted = unit.xp == Game::promotion_threshold(unit.level);
+        g.remove_unit(id);
+        promoted
+    };
+    assert!(!train(&mut g, "warrior"));
+    let wat = crate::name!("wat");
+    g.cities.get_mut(&home).unwrap().buildings.push(wat);
+    assert!(train(&mut g, "horseman"));
+    assert!(!train(&mut g, "galley"));
+    assert!(!train(&mut g, "fighter"));
+    for at in [camp, dzong] {
+        g.map.tiles.get_mut(&at).unwrap().pillaged = true;
+        assert!(!train(&mut g, "warrior"));
+        g.map.tiles.get_mut(&at).unwrap().pillaged = false;
+    }
+    assert!(g.complete_item(
+        0,
+        home,
+        &Item::Unit {
+            unit: crate::name!("warrior")
+        }
+    ));
+    let unit = g
+        .units
+        .values()
+        .find(|unit| unit.kind == "warrior")
+        .unwrap();
+    assert_eq!(unit.xp, Game::promotion_threshold(unit.level));
+    g.pillage_buildings(home, [wat]);
+    assert!(!train(&mut g, "warrior"));
+}
+
+#[test]
+fn only_the_twelve_dharma_kings_districts_accept_faith_beside_mountains() {
+    let (g, home) = board(TRISONG);
+    for family in [
+        "aerodrome",
+        "campus",
+        "commercial_hub",
+        "diplomatic_quarter",
+        "encampment",
+        "entertainment_complex",
+        "harbor",
+        "holy_site",
+        "industrial_zone",
+        "preserve",
+        "theater_square",
+        "water_park",
+        "government_plaza",
+        "neighborhood",
+    ] {
+        let mut city = g.clone();
+        let at = install_test_district(&mut city, home, family);
+        let beside = city.nbrs(at).into_iter().find(|p| *p != HOME).unwrap();
+        city.map.tiles.get_mut(&beside).unwrap().terrain = crate::name!("mountain");
+        let eligible = !matches!(family, "government_plaza" | "neighborhood");
+        assert_eq!(
+            city.tibetan_faith_purchase(&city.cities[&home], Name::new(family)),
+            eligible,
+            "{family}"
+        );
+    }
+}
+
+#[test]
+fn tibetan_faith_purchases_check_the_district_neighbor_and_respect_the_host_menu() {
+    let (mut g, home) = board(TRISONG);
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].faith = 1000.0;
+    let dzong = install_test_district(&mut g, home, "dzong");
+    let mountain = crate::name!("mountain");
+    let far = g
+        .nbrs(HOME)
+        .into_iter()
+        .find(|p| g.wdist(dzong, *p) == 2)
+        .unwrap();
+    g.map.tiles.get_mut(&far).unwrap().terrain = mountain;
+    assert_eq!(g.building_faith_purchase_cost(0, home, "shrine"), None);
+    let near = g
+        .nbrs(dzong)
+        .into_iter()
+        .find(|p| g.wdist(HOME, *p) == 2)
+        .unwrap();
+    g.map.tiles.get_mut(&near).unwrap().terrain = mountain;
+    let building = crate::name!("shrine");
+    let cost = Game::round_purchase_cost(
+        g.building_price_basis(0, home, &Item::Building { building }) * 2.0 * 0.9,
+    );
+    assert_eq!(
+        g.building_faith_purchase_cost(0, home, "shrine"),
+        Some(cost)
+    );
+    assert!(g
+        .legal_faith_building_purchases(0)
+        .contains(&Action::BuyBuilding {
+            city: home,
+            building,
+            currency: "faith".into(),
+        }));
+    assert_eq!(g.building_faith_purchase_cost(0, home, "monument"), None);
+    let mut host = g.clone();
+    host.replace_host_menus(
+        BTreeMap::new(),
+        BTreeMap::from([(home, BTreeMap::new())]),
+        BTreeMap::new(),
+    );
+    assert_eq!(host.building_faith_purchase_cost(0, home, "shrine"), None);
+    g.do_buy_building(0, home, "shrine", "faith").unwrap();
+    assert_eq!(g.players[0].faith, 1000.0 - cost);
+    assert!(g.cities[&home].buildings.contains(&building));
+}
+
+#[test]
 fn coffee_house_needs_an_arena_and_themes_three_different_creators() {
     let (mut g, home) = board("LEADER_MER_MARIA_THERESA");
     g.players[0]

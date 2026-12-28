@@ -14827,6 +14827,7 @@ impl Game {
                 s -= self.fionn_strength(u);
             }
             s += self.belief_defense_strength(u);
+            s += self.dzong_defense(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
             // Montezuma's is for attacks.
