@@ -229,11 +229,13 @@ RHAI_LIVE_MARKS = {
     "alive_100": LiveMark("alive at t100", 0.67, 0.48, 36),
 }
 
-#: Whole games also need rivals that finish on time: 29 live Deity games against
-#: RHAI v5 (2026-12-12..24, six players) that a rival won by Science.
+#: Whole games also need rivals that finish on time: the ten six-player Deity
+#: games that a rival on RHAI v5.222 won by Science (2026-12-20 to 12-27). This
+#: read 174.2 of 29 games before. The ladder holds these ten, and twelve against
+#: RHAI v3.2.8 (`rhai` there, 12-12 to 12-16), which wins later, at turn 177.
 RHAI_WHOLE_GAME_MARKS = {
     **RHAI_LIVE_MARKS,
-    "rival_science_turn": LiveMark("turn of a rival's Science win", 174.2, 14.7, 29),
+    "rival_science_turn": LiveMark("turn of a rival's Science win", 165.7, 16.0, 10),
 }
 
 RHAI_LIVE_ARGS = (
@@ -251,12 +253,13 @@ RHAI_LIVE_ARGS = (
 
 
 #: Whole games: the same calibrated RHAI chairs, plus space projects dear enough
-#: that their launch comes when a live one does. 480 until 2026-12-26: the chairs
-#: then grew to the live city and wonder counts and launched at turn 167. Of the
-#: two prices measured that day, 620 and 700, 700 is nearer the live turn.
+#: that their launches come when live ones do. The price is the middle one of a
+#: deal: each chair pays its own for each project (`src/game/rival_space_prices.rs`).
+#: 700 for all alike until 2026-12-27, when a chair's ship left 17 turns after a
+#: live rival's; 280 was the nearest of 220, 280, 350 and 450 (docs/CHEAT_SCALE.md).
 RHAI_WHOLE_GAME_ARGS = (
     *RHAI_LIVE_ARGS,
-    "--rival-victory-pace", "700",
+    "--rival-victory-pace", "280",
     "--turns", "250",
     "--trace",
 )
@@ -321,7 +324,7 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=250,
         reference_note=(
-            "The rivals' finish fitted 2026-12-25 and again 2026-12-26 to 29 live Science wins of RHAI v5.222 "
+            "The rivals' space race fitted 2026-12-27 to 39 live six-player games against RHAI v5.222 "
             "(docs/DEITY_GENE_SCREEN.md)."
         ),
         live_reference=RHAI_WHOLE_GAME_MARKS,
@@ -2587,7 +2590,7 @@ def short_field_warning(profile: Profile, turns: int | None) -> str | None:
     if profile.name != "rhai-5-live" or (turns or profile.default_turns) <= 130:
         return None
     return ("rhai-5-live is fitted to turn 120: in longer games its rivals win by Science near turn 130, "
-            "where live ones do near 174. Play whole games on --profile rhai-5-live-whole.")
+            "where live ones do near 166. Play whole games on --profile rhai-5-live-whole.")
 
 
 def run_screen(args: argparse.Namespace) -> dict[str, Any]:

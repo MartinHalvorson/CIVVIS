@@ -63,6 +63,20 @@ class Rollout(unittest.TestCase):
         }}''')
         return manifest, dict(result=1, consumer_app_id=app, file_size=str(size), manifest="123")
 
+    def test_public_companion_needs_a_verified_release_and_keeps_the_other_verdicts(self):
+        with self.assertRaisesRegex(ValueError, "trusted companion"):
+            self.check(public_companion=True)
+        with patch("workshop_delivery.check") as check:
+            self.assertNotIn("companion", self.check())
+            check.assert_not_called()
+            for match in (False, True, None):
+                check.return_value = {"verified": True, "matched": match}
+                report = self.check(companion=self.root, public_companion=True)
+                self.assertTrue(report["installed"]["exact"])
+                self.assertEqual(report["approved_vs_site"], self.proof)
+                self.assertIs(report["matched"], match is True)
+                check.assert_called_with(self.root, status.digests(self.package), public=True)
+
     def test_public_check_uses_installed_manifest_even_if_the_available_version_is_newer(self):
         from civ6_control import steam_workshop
         _, row = self.workshop()
@@ -224,7 +238,38 @@ const changed = (path,arg) => {
   if (arg?.seed === 4294967295) reply.players.reverse();
   return reply;
 };
-assert.equal(rollout(changed,folder).deals_match, false);
+assert.equal(drift.deals, 3);
+assert.deepEqual(drift.deal_differences, []);
+const reordered = rollout(changed,folder);
+assert.equal(reordered.deals_match, false);
+assert.deepEqual(reordered.deal_differences, [
+  {seats:2,seed:4294967295,workshop:['right','left'],site:['left','right'],same_opponents:true},
+]);
+const mixed = (path,arg) => {
+  const reply = changed(path,arg);
+  if (arg?.seed === 1) reply.players[1].ai_agent = 'stock';
+  return reply;
+};
+const draws = rollout(mixed, folder);
+assert.equal(draws.deals_match, false);
+assert.equal(draws.deals, 3);
+assert.equal(draws.error, undefined);
+assert.deepEqual(draws.differences, drift.differences);
+assert.deepEqual(draws.deal_differences, [
+  {seats:2,seed:1,workshop:['left','right'],site:['stock','right'],same_opponents:false},
+  ...reordered.deal_differences,
+]);
+// A broken later response must not look like a completed comparison.
+const partial = rollout((path,arg) => {
+  const reply = mixed(path,arg);
+  if (arg?.seed === 2147483648) reply.seed = 0;
+  return reply;
+}, folder);
+assert.ok(partial.error);
+assert.equal(partial.deals_match, null);
+assert.equal(partial.deals, undefined);
+assert.equal(partial.deal_differences, undefined);
+assert.deepEqual(partial.differences, drift.differences);
 roster.push({name:'new',username:'New'});
 assert.equal(rollout(site,folder).picker_match, false);
 """)

@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 mod core_probe;
+mod scrimmage;
 
 use civvis::ai::{run_game, AdvancedAi, Ai};
 use civvis::game::{
@@ -259,7 +260,7 @@ fn world_age(args: &[String]) -> WorldAge {
 fn base_ruleset(args: &[String]) -> BaseRuleset {
     let id = arg_text(args, "--ruleset", BaseRuleset::default().id());
     BaseRuleset::from_id(&id).unwrap_or_else(|| {
-        let known = setup::BASE_RULESETS.map(|spec| spec.id).join(", ");
+        let known = BaseRuleset::ALL.map(BaseRuleset::id).join(", ");
         eprintln!("unknown ruleset {id:?}; choose one of: {known}");
         std::process::exit(2);
     })
@@ -824,6 +825,15 @@ fn main() {
         None => {}
     }
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("help");
+    // This command accepts a closed set of match settings. In particular,
+    // reject --mods before any process-wide rule changes can be installed.
+    if cmd == "scrimmage" {
+        if let Err(reason) = scrimmage::run(&args[1..]) {
+            eprintln!("scrimmage: {reason}");
+            std::process::exit(2);
+        }
+        return;
+    }
     // Mods replace the ruleset for the whole process, so they have to be
     // installed before anything reads it.
     let mod_paths = civvis::mods::parse_arg(&arg_text(&args, "--mods", ""));
@@ -2300,6 +2310,7 @@ fn print_help() {
   civvis play                               Play in your browser (Ctrl+C here stops it)
   civvis play --spectate                    Watch the AI play every side
   civvis simulate --players 8 --turns 500   Play one whole game and print the result
+  civvis scrimmage --side-a siege --side-b jack   Play a duel twice without bonuses
   civvis soak --games 24                    Play 24 games at once and flag anything odd
   civvis benchmark                          Turns a second on this computer
   civvis pedia archer                       Look up a unit, building or rule
@@ -2313,7 +2324,8 @@ Every command and flag:
 
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
-    "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
+    "usage: civvis <simulate|scrimmage|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
+              [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --inspect-starts] \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
               [--map land_only|lakes|inland_sea|seven_seas|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|continents_islands|small_continents|primordial|tilted_axis|highlands|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
@@ -2332,7 +2344,7 @@ fn usage() -> &'static str {
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \
               [--victories science,culture,religious,diplomatic,domination,score] \
               [--start-era ancient|classical|medieval|renaissance|industrial|modern|atomic|information|future|random] \
-              [--future-era classic|modified] [--ruleset civ6|bbg] \
+              [--future-era classic|modified] [--ruleset civ6|bbg|cpl_practice|rise_and_fall|standard] \
               [--civs Rome,\"Ramses II\" (civilizations or leaders, the seats in order; --civ is the same)] \
               [--cheat-levels 5 or 0,5,-,6 (every AI seat, or seat by seat)] \
               [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \
@@ -2408,6 +2420,7 @@ mod tests {
         let (program, _) = source.split_once("\nmod tests {").unwrap();
         let read: BTreeSet<&str> = program
             .lines()
+            .chain(include_str!("scrimmage.rs").lines())
             .filter(|line| !line.trim_start().starts_with("//"))
             .flat_map(|line| line.split('"').skip(1).step_by(2))
             .filter(|word| word.len() > 2 && word.starts_with("--"))

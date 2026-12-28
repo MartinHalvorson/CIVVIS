@@ -2967,22 +2967,41 @@ class CatchUpPublishTests(unittest.TestCase):
 class BoundedLedgerFetchTests(unittest.TestCase):
     """A stalled ledger fetch ends: its whole process group is killed."""
 
+    def test_lock_uses_a_query_only_probe_on_windows(self):
+        import civ6_env
+        with TemporaryDirectory() as tmp:
+            with patch.object(civ6_ladder, "_git_dir_path", return_value=Path(tmp)):
+                lock = civ6_ladder._ledger_fetch_lock(Path(tmp), None)
+            lock.path.mkdir()
+            (lock.path / "pid").write_text("4760\n")
+            with patch.object(civ6_env, "on_windows", return_value=True), \
+                    patch.object(civ6_env, "_windows_pid_alive", side_effect=[True, False]) as probe, \
+                    patch.object(os, "kill", side_effect=AssertionError("unsafe Windows signal")):
+                with self.assertRaisesRegex(RuntimeError, "in flight"):
+                    with lock:
+                        self.fail("took a live lock")
+                with lock:
+                    self.assertEqual(int((lock.path / "pid").read_text()), os.getpid())
+                self.assertEqual(probe.call_args_list, [call(4760), call(4760)])
+            self.assertFalse(lock.path.exists())
+
     def test_a_timeout_kills_the_grandchild_too(self):
-        # `git fetch` leaves `git-remote-https` running when only `git` is
-        # killed; a shell that backgrounds a sleeper stands in for it.
+        import civ6_env
+        # A second Python process stands in for git-remote-https on all hosts.
         with TemporaryDirectory() as tmp:
             pidfile = Path(tmp) / "grandchild.pid"
-            script = f"sleep 30 & echo $! > {pidfile}; wait"
+            script = ("import pathlib, subprocess, sys; "
+                      "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+                      "pathlib.Path(sys.argv[1]).write_text(str(p.pid)); p.wait()")
             started = time.monotonic()
             with self.assertRaisesRegex(RuntimeError, "process group was killed"):
-                civ6_ladder._run_bounded(["sh", "-c", script], env=dict(os.environ),
-                                         stdin=None, timeout=0.5)
+                civ6_ladder._run_bounded([sys.executable, "-c", script, str(pidfile)],
+                                         env=dict(os.environ), stdin=None,
+                                         timeout=3 if os.name == "nt" else 0.5)
             self.assertLess(time.monotonic() - started, 10)
             grandchild = int(pidfile.read_text())
             for _ in range(40):
-                try:
-                    os.kill(grandchild, 0)
-                except ProcessLookupError:
+                if not civ6_env.pid_alive(grandchild):
                     break
                 time.sleep(0.05)
             else:
@@ -3056,7 +3075,7 @@ class BoundedLedgerFetchTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             _, work = self._ledger_pair(tmp)
             lock = work / ".git" / civ6_ladder.LEDGER_FETCH_LOCK
-            sleeper = subprocess.Popen(["sleep", "30"])
+            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
             try:
                 lock.mkdir()
                 (lock / "pid").write_text(f"{sleeper.pid}\n")

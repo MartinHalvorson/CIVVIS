@@ -257,10 +257,49 @@ def _chunks(m: Module):
     yield from _links(m)
 
 
+# A direct call on its own line followed by unreachable, often a failed
+# bounds check. The slot may be a template argument. Only take simple
+# arguments so we cannot absorb another call or a result assignment.
+_TRAP_CALL = re.compile(r"(?m)^F\[(\d+|K\d+)\]\((m(?:,[\w.,\[\]+*/%^-]+)?)\)\nh\(\)$")
+
+
+# Arithmetic without calls or multiple results. A leading sum may lose
+# its parentheses before another + or - (left associative) or a comparison.
+# A product on the right of + or - binds more tightly than either one.
+_ARITHMETIC = re.compile(r"\(([\w\[\]+*/%^-]+)\)(?=[\]),+*/%<>=~-])")
+
+
+def _ungroup_term(match: re.Match[str]) -> str:
+    code, body = match.string, match[1]
+    at = match.start()
+    if not at:
+        return match[0]
+    before, after = code[at - 1], code[match.end()]
+    if before == " " and after in "<>=~":
+        prefix = code[code.rfind("\n", 0, at) + 1:at]
+        return body if prefix in ("if ", "elseif ") else match[0]
+    # Start of an assignment, comparison, argument or array index.
+    leading = before in "=(,["
+    if leading and after in "+-<>=~":
+        return body
+    if "+" in body or "-" in body:
+        return match[0]
+    if leading and after in "*/%":
+        return body
+    if before in "+-" and after not in "*/%" and at > 1:
+        previous = code[at - 2]
+        if previous.isalnum() or previous in "_])":
+            return body
+    return match[0]
+
+
 def _compact(code: str) -> str:
     """Compact generated code after choosing which functions share a body."""
     if '"' in code or "'" in code or "[[" in code or "--" in code:
         return code
+    if "\nh()" in code:
+        code = _TRAP_CALL.sub(r"h(\1,\2)", code)
+    code = _ARITHMETIC.sub(_ungroup_term, code)
     # These delimiters already separate tokens. Keep whitespace between names
     # and numerals (e.g. 0 then) and the final newline of each fragment so
     # that search_helpers can still recognize standalone native bindings.

@@ -343,6 +343,39 @@ and the number of government switches held back. Only the lab copy contains
 this diagnostic. Dispatch occurs before the game's legality checks and the
 unit queue, so a matching row can still be refused by the host.
 
+Read `replay.outcomes` to check what the next board showed. For each seat,
+the replay matches the planner's verdicts to orders from every frame of the
+previous turn. It checks subjects, order labels, multiplicity and the totals.
+`by_kind` separates unit actions from policy settings. A verified policy
+setting says nothing about whether a move landed.
+
+- `verified` and `failed` count the planner's checks against the next board.
+  A checked turn can also contain `unverifiable` rows. Orders on the last
+  recorded turn remain `pending`.
+- `failures` keeps the seat, turn and kind. A failed research or civic choice
+  is marked `superseded` only when a later frame selected the choice seen
+  on the next board and that choice got a positive verdict.
+- A failed move can share a unit with a later move to a different tile.
+  `redirects` reports whether the next board shows the unit at the last
+  target. A missing unit gives a null result. Multiple moves in one frame
+  can be a planned chain and are excluded. A redirect never cancels a failure.
+* `move_signals.matched` counts individual move requests with an observed
+  refusal or a step that went nowhere. It separates capture safeguards for
+  builders and settler escorts, exhausted movement, zones of control and
+  missing paths. The seat, turn, decision frame, unit and destination must
+  pick out one earlier order. A repeated receipt counts once. Unmatched
+  events are counted separately.
+* `move_signals.failed` groups failed movement verdicts by the planner's
+  next-board diagnosis. These counts can overlap the receipts above.
+  A verdict omits the destination. A held move may be redirected, and a
+  route can still succeed after a failed attempt. Keep the two counts separate.
+
+These verdicts cover the planner's original requests, including settings and
+any government order held back before dispatch. Keep their totals separate
+from host return codes and queue retries. A unit's verdict omits the target
+tile, so two identical labels on one unit cannot be assigned to individual
+destinations from those labels alone.
+
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened
 seats, completed turns, controller status and actual host receipts. Check
@@ -379,6 +412,62 @@ the selected ruleset and lineup, and complete in-game dispatch receipts
 for every CIVVIS seat. With the default lineup it compares the active draw
 with the save property and requires the same assignments on reload. Only
 aggregate results leave the scratch profiles.
+
+For a **no-bonus trial**, use at least two rounds with CIVVIS in every
+computer seat. Leave the human at Prince. Stock Prince for a computer
+includes bonuses, so checking that all the players say Prince is insufficient.
+
+```sh
+python3 tools/workshop_trial.py /tmp/CivvisRelease --turns 4 --reload \
+  --live-rules --no-bonuses --compare-native target/release/civvis_orders
+```
+
+The lab requests **Lv 4 (Prince) - No bonuses** (`fair4`) and hides strategies
+and playbooks. It checks the game's resolved setting, the marker for the
+standard opening with AI bonuses removed, and each rival's receipt for
+zero attachments. On reload each rival must carry that setting from the
+save. At human turn boundaries the observer checks the Prince rows and
+the saved properties on every seat. A stock Prince grant also says level
+zero, but leaves a level property and fails the check. Split games can
+contain stock rivals and are excluded. An opening saved under different
+bonus rules cannot supply a matched trial.
+
+A passing `no_bonuses` record checks the difficulty settings and grants.
+With both flags above, the private copy also reports `replay.sight` by
+seat. A second reader asks Civ VI which plots that seat has revealed
+and which it sees now. It checks those answers against each exported
+plot, including updates on replans. For rival, city-state and hostile
+units it checks both current tile visibility and the visibility of the
+individual unit at that location. Missing checks fail the comparison.
+
+The normal planner still receives other computer players' strategy
+assignments and Prophet restrictions. This can determine who pursues
+Religion. A no-bonus setting alone leaves that coordination in place.
+To study independent opponents in the lab, add `--independent-seats` and
+choose a map with multiple rivals.
+
+```sh
+python3 tools/workshop_trial.py /tmp/CivvisRelease --map-size MAPSIZE_STANDARD \
+  --lineup site --live-rules --no-bonuses --independent-seats --reload \
+  --compare-native target/release/civvis_orders
+```
+
+The lab keeps the saved draw but gives each planner only its own entry,
+including any restriction on recruiting a Prophet. The comparison checks
+that entry against the draw, then checks every request and reply against
+the packaged Lua and native planner. The change applies only to the
+temporary profile. `tested.independent_seats` marks the experiment so
+release coverage rejects it. The live subscription and the desktop app
+keep their normal lineup. This isolates one source of information. It
+does not make the initial draw independent or conceal every opponent.
+
+Counts are observations. The same tile can appear on several frames.
+Zero foreign units means the recording did not exercise that check.
+This covers the exported plots' visibility flags and unit sightings.
+It cannot establish whether every value on a remembered tile is current
+or stale, or what other information a strategy receives. A computer
+drives the lab's human seat. Use separate, agreed exhibition games to
+evaluate a challenge against people.
 
 For a fresh game with `--lineup mixed`, `--lineup strong` or `--lineup split`,
 add `--compare-native target/release/civvis_orders --reload`. After the

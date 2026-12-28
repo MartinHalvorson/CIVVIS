@@ -688,6 +688,42 @@ exact installation and all four comparisons to pass. Even then
 fresh logs to verify what the game loaded, and the isolated game check
 above to verify real orders and handoffs.
 
+When the draw comparison finishes, `approved_vs_site.deals` counts every
+tested seed and player count. Each entry in `deal_differences` gives the
+seed, number of seats and both lineups in seat order. If `same_opponents`
+is true, the same strategies took different seats. Otherwise at least one
+strategy changed. An empty list means every tested draw matched. If a
+request fails before the comparison finishes, the list is absent and
+`deals_match` stays null. The release check still stops on the first
+mismatch.
+
+### Check the desktop downloads against the same planner
+
+Use the checkout that built the release, with the trusted inputs from the
+`archive-parity` job of [the bundle workflow](../.github/workflows/hotseat-bundle.yml).
+In `RELEASE/archives` keep each platform ZIP beside its matching JSON receipt.
+In `RELEASE/workshop-reports` keep `reference.json`, `parity.json` and
+`planner.json` from that release. Keep these inputs separate from public
+downloads.
+
+```sh
+python3 tools/workshop_status.py STAGE/content --public-steam \
+  --companion RELEASE --public-companion
+```
+
+`companion.verified` requires the recorded planner pages, picker and rivals
+script to match the approved Workshop files. It repeats the archive gate's
+checks of the reference replay, each platform's receipts and the actual
+files in each ZIP. Omit `--public-companion` to check just the local bundles
+alongside Steam and the website.
+
+With `--public-companion`, the GitHub CLI reads the public Hot Seat release
+metadata. `companion.matched` also requires GitHub's SHA-256 digests for
+the exact set of archives and their checksum file. A replaced, missing or
+extra download fails the combined check. Unavailable metadata leaves the
+result unverified. This reads no executable from the public release. A
+different ZIP alone does not establish which decisions have changed.
+
 ### Publish the existing item
 
 1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:

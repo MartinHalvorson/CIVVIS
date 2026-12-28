@@ -58,6 +58,7 @@ import time
 
 import civ6_lab as lab
 import workshop_game
+import workshop_fair
 from workshop_live_replay import ASSIGNED_LINEUPS
 from civ6_control import gamelock, install, operator_presence, rivals, solo
 from civ6_control.rivals.verify import START_ERAS, _resolved_setup, verify
@@ -159,7 +160,8 @@ end)
 """
 
 
-def gate_human(control: Path, turns: int, *, relative: bool = False, assigned: bool = False) -> None:
+def gate_human(control: Path, turns: int, *, relative: bool = False, assigned: bool = False,
+               fair_players: int = 0) -> None:
     """Dismiss the load screen as usual. Never drive a borrowed rival turn.
 
     The statistics file advances on the next human turn. Stop there to
@@ -207,6 +209,8 @@ end)
     info.write_text(ordered, encoding="utf-8")
     if assigned:
         observe += ASSIGNMENTS
+    if fair_players:
+        observe += workshop_fair.OBSERVER.replace("LAST_SEAT", str(fair_players - 1))
     file.write_text(text.replace(guard, "rivals = true").replace(gate, view) + observe, encoding="utf-8")
 
 
@@ -269,10 +273,16 @@ class Trial(lab.Game):
     def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
                  first: int = 1, opening: bytes | None = None, native: Path | None = None,
                  clock: int = 3, live_rules: bool = False, modes: Iterable[str] = (),
-                 map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA):
+                 map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False,
+                 independent_seats: bool = False):
         super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
         self.first, self.opening, self.native, self.clock = first, opening, native, clock
         self.live_rules, self.modes = live_rules, sorted(set(modes))
+        if no_bonuses and (lineup == "split" or turns <= first):
+            raise ValueError("no-bonus trials require all CIVVIS rivals and at least two rounds")
+        if independent_seats and (not no_bonuses or not native):
+            raise ValueError("independent rivals require --compare-native and --no-bonuses")
+        self.no_bonuses, self.independent_seats = no_bonuses, independent_seats
         self.map_script, self.start_era = map_script, start_era
         self.later_start = first == 1 and start_era != DEFAULT_ERA
         self.draw = None
@@ -310,6 +320,9 @@ class Trial(lab.Game):
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
         # Exercise both profiles explicitly, even if the menu default changes.
         config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
+        if self.no_bonuses:
+            config["GameValues"].update(CIVVIS_BONUSES="fair4", CIVVIS_OPEN_BOOK=False,
+                                        CIVVIS_SHOW_STRATEGIES=False)
         front = {k: config[k] for k in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                         "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
                  if config.get(k) is not None}
@@ -329,12 +342,17 @@ class Trial(lab.Game):
             raise RuntimeError("expected a clean lab profile")
         lab.install_mods(self.root, None, config, front)
         gate_human(mods / "CivvisControl", self.until, relative=self.later_start,
-                   assigned=self.record_assignments())
+                   assigned=self.record_assignments(), fair_players=SIZES[self.size] if self.no_bonuses else 0)
         staged = shutil.copytree(self.content, mods / "CivvisRivals", symlinks=True)
         self.tested = tested_files(staged, self.native)
         if self.native:
             import workshop_live_replay
-            workshop_live_replay.instrument(lab.LAB, staged, self.content)
+            if self.independent_seats:
+                # This changes a planner input. Release coverage requires an
+                # exact match with tested_files and must reject this experiment.
+                self.tested["independent_seats"] = True
+            workshop_live_replay.instrument(lab.LAB, staged, self.content, check_sight=self.no_bonuses,
+                                             independent=self.independent_seats)
 
     def launch_command(self) -> list[str]:
         available()
@@ -403,7 +421,7 @@ class Trial(lab.Game):
         if (f"GameplayScripts - Registering {script.resolve()}" not in log
                 or "Applying Component - CivvisPlanner (ImportFiles)" not in log):
             raise ValueError("game did not register this profile's staged planner")
-        lineup, _ = _resolved_setup(self.out)
+        lineup, bonuses = _resolved_setup(self.out)
         with (self.out / "events.jsonl").open(encoding="utf-8") as events:
             controllers = [e for e in map(json.loads, events) if e.get("kind") == "seat"]
         if (len(controllers) != 1 or controllers[0].get("local_player") != 0
@@ -424,6 +442,11 @@ class Trial(lab.Game):
                              assigned=self.record_assignments())
         report = {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
                   "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
+        if self.no_bonuses:
+            if self.number == 1 and bonuses != "fair4":
+                raise ValueError("game did not resolve the no-bonus setting")
+            report["no_bonuses"] = workshop_fair.verify(records, SIZES[self.size], self.first, self.until,
+                                                        reload=self.number != 1)
         if self.native:
             # Check the recorded inputs here, independently of the later output comparison.
             from workshop_live_replay import capture
@@ -466,12 +489,13 @@ def profile():
 
 def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int,
             clock: int = 3, *, live_rules: bool = False, modes: Iterable[str] = (),
-            map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA) -> dict:
+            map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False) -> dict:
     """Start each measurement on the same human turn of the same unmodified game."""
     requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
     modes = sorted(set(modes))
     info = folder / "opening.json"
-    settings = dict(live_rules=live_rules, modes=modes, map_script=map_script, start_era=start_era)
+    settings = dict(live_rules=live_rules, modes=modes, map_script=map_script, start_era=start_era,
+                    no_bonuses=no_bonuses)
     if not folder.exists():
         with profile():
             start = Trial(content, size, lineup, ruleset, 3, **settings)
@@ -498,6 +522,7 @@ def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, r
     body = save.read_bytes()
     digest = hashlib.sha256(body).hexdigest()
     if (not body or digest != details.get("sha256")
+            or details.get("no_bonuses", False) is not no_bonuses
             or details.get("map_script", DEFAULT_MAP) != map_script
             or details.get("start_era", DEFAULT_ERA) != start_era
             or details.get("live_rules", False) is not live_rules or details.get("modes", []) != modes
@@ -535,6 +560,10 @@ def main() -> None:
                    help="e.g. ERA_INFORMATION. Count --turns from the start of that era")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
     p.add_argument("--live-rules", action="store_true", help="use competition tactics instead of the site settings")
+    p.add_argument("--no-bonuses", action="store_true",
+                   help="verify Prince with no bonuses on every CIVVIS rival, including after a reload")
+    p.add_argument("--independent-seats", action="store_true",
+                   help="private experiment where no rival hears the others' strategy assignments")
     p.add_argument("--game-mode", action="append", default=[], choices=MODES,
                    help="play with this optional game mode (repeat it for several)")
     args = p.parse_args()
@@ -550,6 +579,10 @@ def main() -> None:
             p.error("a recorded comparison requires a fresh game with a supported lineup and at least two rounds")
         if not args.compare_native.is_file() or not shutil.which("lua5.1"):
             p.error("a recorded comparison requires a native worker and lua5.1")
+    if args.independent_seats and not (args.no_bonuses and args.compare_native):
+        p.error("--independent-seats requires --compare-native and --no-bonuses")
+    if args.no_bonuses and (args.turns < 2 or args.lineup == "split"):
+        p.error("--no-bonuses requires all CIVVIS rivals and at least two rounds")
     if args.opening and args.turns >= 499:
         p.error("a saved opening allows at most 498 rounds")
     if args.reload and args.turns < 3:
@@ -561,12 +594,13 @@ def main() -> None:
     signal.signal(signal.SIGTERM, halt)
     verify(args.content)
     settings = dict(clock=args.clock, live_rules=args.live_rules, modes=args.game_mode,
-                    map_script=args.map, start_era=args.start_era)
+                    map_script=args.map, start_era=args.start_era, no_bonuses=args.no_bonuses)
     if args.opening:
         result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns,
                          **settings)
         print(json.dumps(result, indent=2))
         return
+    settings["independent_seats"] = args.independent_seats
     with profile():
         trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
                       native=args.compare_native, **settings)

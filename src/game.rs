@@ -10613,6 +10613,9 @@ pub struct GameOptions {
     pub start_position: StartPosition,
     /// The lobby's World Age: New, Standard or Old. Read once, likewise.
     pub world_age: WorldAge,
+    /// A preset can leave specific natural wonders out of map generation.
+    /// No need to save this list once the world exists.
+    pub excluded_natural_wonders: &'static [&'static str],
     pub difficulty: String,
     /// The difficulty the BARBARIAN seat plays by — its raid band and spawn
     /// cadence — independent of `difficulty`. See
@@ -10867,6 +10870,7 @@ impl GameOptions {
             map_poles: MapPoles::default(),
             start_position: StartPosition::default(),
             world_age: WorldAge::default(),
+            excluded_natural_wonders: &[],
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
             speed: default_speed(),
@@ -12988,14 +12992,15 @@ impl Game {
 
     /// The factor on `project`'s cost for `pid`: `ai_space_project_cost_pct`
     /// over 100 for a space race project (the four launches and the laser
-    /// stations) built by a handicapped AI major, else 1. Always 1 when the option is unset, which every live game
-    /// and every save written before it is.
+    /// stations) built by a handicapped AI major, times what the seat was dealt
+    /// (`rival_space_prices`), else 1. Always 1 when the option is unset, which
+    /// every live game and every save written before it is.
     pub fn space_project_cost_scale(&self, pid: usize, project: &str) -> f64 {
         match self.ai_space_project_cost_pct {
             Some(pct)
                 if Self::is_space_race_project(project) && self.calibrated_rival_seat(pid) =>
             {
-                f64::from(pct) / 100.0
+                f64::from(pct) / 100.0 * self.dealt_space_price(pid, project)
             }
             _ => 1.0,
         }
@@ -13221,7 +13226,7 @@ impl Game {
                 pct.science = (100.0 + pct.science) * f64::from(keep) / 100.0 - 100.0;
             }
         }
-        self.on_the_live_curve(pct)
+        self.on_the_live_curve(pid, pct)
     }
 
     /// Everything bought with a stockpiled yield scales by the game speed:
@@ -17396,6 +17401,7 @@ mod government_deck;
 #[cfg(test)]
 mod district_mechanics;
 mod rival_luxury_sales;
+mod rival_space_prices;
 mod rival_yield_curve;
 pub use rival_yield_curve::RivalYieldCurve;
 

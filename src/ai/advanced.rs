@@ -108,11 +108,14 @@ mod exalted_goddess_buys_the_coastal_guard;
 /// `production-first`: grow Production through the early and middle game, then
 /// turn it on a victory. See `advanced/production_first.rs`.
 mod production_first;
+mod production_first_crews_repair_and_synergize;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
 mod reads_the_line_up;
 mod regional_production_commitments;
+#[cfg(test)]
+mod siege_never_displaces_field_defenders_tests;
 
 /// Local strength ratio a force group needs before it will advance or press an
 /// attack unsupported. Below it the group holds on its own account, whatever
@@ -6595,6 +6598,11 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// `every-lane-beelines-match-point-dvp`: any planning seat at Diplomatic
+    /// match point (16 DVP, or 14 once the Statue is gone) beelines Seasteads
+    /// and Global Warming Mitigation unless its Exoplanet ship is flying. See
+    /// `advanced/diplo_match_point_research.rs`. Off by default.
+    every_lane_beelines_match_point_dvp: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -7525,6 +7533,9 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in `production-first-crews-repair-and-synergize`. Off by default;
+    /// see `advanced/production_first_crews_repair_and_synergize.rs`.
+    production_first_crews_repair_and_synergize: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11903,6 +11914,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            every_lane_beelines_match_point_dvp: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
@@ -11912,6 +11924,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            production_first_crews_repair_and_synergize: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,

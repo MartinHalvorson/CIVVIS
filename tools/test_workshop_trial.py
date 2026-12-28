@@ -72,6 +72,8 @@ class TrialTests(unittest.TestCase):
                 w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, live_rules=True)
             with self.assertRaisesRegex(ValueError, "settings"):
                 w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, modes=w.MODES[:1])
+            with self.assertRaisesRegex(ValueError, "settings"):
+                w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, no_bonuses=True)
             roster[0] = "1=siege"
             with self.assertRaisesRegex(ValueError, "assignment"):
                 compare()
@@ -109,10 +111,67 @@ class TrialTests(unittest.TestCase):
                     compare(**mismatch)
             self.assertEqual(len(starts), 3)
 
+    def test_no_bonuses_requires_all_civvis_and_a_second_observation(self):
+        for turns, lineup in [(4, "split"), (1, "site")]:
+            with self.assertRaisesRegex(ValueError, "all CIVVIS"):
+                w.Trial(self.root, "MAPSIZE_TINY", lineup, w.RULESETS[0], turns, no_bonuses=True)
+
+    def test_only_traced_no_bonus_games_request_sight_receipts(self):
+        import workshop_live_replay
+
+        stage = self.root / "stage"
+        stage.mkdir()
+        for fair, native in ((True, None), (False, self.root / "worker"), (True, self.root / "worker")):
+            game = w.Trial(stage, "MAPSIZE_DUEL", "site", w.RULESETS[0], 3,
+                           native=native, no_bonuses=fair)
+            mods = game.root / w.lab.DOCUMENTS / "Mods"
+
+            def home(*_, **__):
+                mods.mkdir(parents=True)
+
+            with (patch.object(w, "available"), patch.object(w.lab, "make_home", home),
+                  patch.object(w.lab, "install_mods"), patch.object(w, "gate_human"),
+                  patch.object(w, "tested_files"), patch.object(workshop_live_replay, "instrument") as tap):
+                game.prepare()
+            if native:
+                tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=fair, independent=False)
+            else:
+                tap.assert_not_called()
+            w.shutil.rmtree(game.root)
+
+    def test_independent_experiment_requires_both_checks_and_cannot_qualify_a_release(self):
+        import workshop_coverage
+        import workshop_live_replay
+
+        stage, worker = self.root / "stage", self.root / "worker"
+        stage.mkdir()
+        for fair, native in ((True, None), (False, worker)):
+            with self.assertRaisesRegex(ValueError, "independent rivals"):
+                w.Trial(stage, "MAPSIZE_TINY", "site", w.RULESETS[0], 3, native=native,
+                        no_bonuses=fair, independent_seats=True)
+        game = w.Trial(stage, "MAPSIZE_TINY", "site", w.RULESETS[0], 3, native=worker,
+                       no_bonuses=True, independent_seats=True)
+        mods = game.root / w.lab.DOCUMENTS / "Mods"
+        signed = dict(package_sha256="a" * 64, native_sha256="b" * 64)
+
+        def home(*_, **__):
+            mods.mkdir(parents=True)
+
+        with (patch.object(w, "available"), patch.object(w.lab, "make_home", home),
+              patch.object(w.lab, "install_mods"), patch.object(w, "gate_human"),
+              patch.object(w, "tested_files", return_value=signed.copy()),
+              patch.object(workshop_live_replay, "instrument") as tap):
+            game.prepare()
+        tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=True, independent=True)
+        self.assertEqual(game.tested, dict(signed, independent_seats=True))
+        with self.assertRaisesRegex(ValueError, "another Workshop package"):
+            workshop_coverage.coverage([dict(tested=game.tested, replay={})], signed, "build")
+
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
         for live, wanted in ((False, ()), (True, modes)):
-            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted, live_rules=live,
+            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 2, modes=wanted,
+                           live_rules=live, no_bonuses=live,
                            map_script="InlandSea.lua", start_era="ERA_INFORMATION")
 
             def home(*_, **__):
@@ -124,6 +183,13 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
                 self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
                 self.assertIs(front["GameValues"]["CIVVIS_LIVE_RULES"], live)
+                self.assertEqual(front["Difficulty"], "DIFFICULTY_PRINCE")
+                if live:
+                    self.assertEqual(front["GameValues"]["CIVVIS_BONUSES"], "fair4")
+                    self.assertIs(front["GameValues"]["CIVVIS_OPEN_BOOK"], False)
+                    self.assertIs(front["GameValues"]["CIVVIS_SHOW_STRATEGIES"], False)
+                else:
+                    self.assertNotIn("CIVVIS_BONUSES", front["GameValues"])
                 self.assertEqual(front["MapScript"], "InlandSea.lua")
                 self.assertEqual(front["StartEra"], "ERA_INFORMATION")
                 self.assertIn("GameConfiguration.SetStartEra(cfg.StartEra)", w.lab.MENU)

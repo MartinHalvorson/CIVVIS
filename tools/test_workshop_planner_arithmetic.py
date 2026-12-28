@@ -50,6 +50,43 @@ end
         self.assertEqual(planner._shorten("x=(y+2147483648)%4294967296"), "x=(y+2^31)%2^32")
         self.assertEqual(planner._shorten("x=(y%16777216)/65536"), "x=(y%2^24)/2^16")
 
+    def test_only_arithmetic_with_unchanged_grouping(self):
+        pairs = [
+            ("x=(a+(b*4))%2^32", "x=(a+b*4)%2^32"),
+            ("x=(a-b)+c", "x=a-b+c"),
+            ("m[(x*2)/4]=s-(t%2^16)+z", "m[x*2/4]=s-t%2^16+z"),
+            ("x=f((a+b)-c,m[q]-(z/8))", "x=f(a+b-c,m[q]-z/8)"),
+            ("if (q%2^16)~=0 then", "if q%2^16~=0 then"),
+        ]
+        for source, short in pairs:
+            self.assertEqual(planner._compact(source), short)
+        for keep in [
+            "x=(a+b)*c", "x=(x-z)/4", "x=(a-b)%2^32", "x=(a*b)^2",
+            "x=a-(b+c)+d", "x=a/(b*c)+d", "x=a+(b*c)^2", "x=a-(b*c)/d",
+            "x=-(a*b)+c", "x=a+(-b*c)+d", "x=f(x+y)+z", "a,b=(f())",
+            'x="m[(a*2)/4]"', "-- x=(a-b)+c",
+        ]:
+            self.assertEqual(planner._compact(keep), keep)
+
+    @unittest.skipUnless(shutil.which("luac5.1"), "needs luac5.1")
+    def test_compacted_arithmetic_emits_the_same_instructions(self):
+        body = """local x,y,z,m=...
+x=(x+(z*4))%2^32
+m[(y*16)/4]=(x-y)-z
+if (x%2^16)~=0 then
+x=(m[y]+x)-z
+elseif (y-z)>=x then
+x=m[x]-(y*7)+z
+end
+return x/(y*z),x-(y-z),x+(y*z)^2
+"""
+        def bytecode(text):
+            return subprocess.check_output(["luac5.1", "-s", "-o", "-", "-"], input=text.encode())
+
+        short = planner._compact(body)
+        self.assertLess(len(short), len(body))
+        self.assertEqual(bytecode(short), bytecode(body))
+
     @unittest.skipUnless(shutil.which("lua5.1"), "needs lua5.1")
     def test_spaces_between_tokens_survive_compaction(self):
         body = ("if (x==0 or y[1]) and x~=y[2] then\nreturn (x-1)*2\nend\n"
