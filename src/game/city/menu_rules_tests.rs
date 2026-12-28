@@ -675,7 +675,9 @@ fn a_pillaged_zone_does_not_keep_the_reactor_from_its_repair() {
         .techs
         .insert(crate::name!("nuclear_fission"));
     game.board_written();
-    let recommission = project("recommission_reactor");
+    let recommission = Item::Project {
+        project: crate::name!("recommission_reactor"),
+    };
     assert!(on_offer(&game, city, &recommission));
     game.map.tiles.get_mut(&zone).unwrap().pillaged = true;
     game.pillage_buildings(city, works);
