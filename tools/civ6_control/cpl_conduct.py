@@ -266,7 +266,11 @@ class Review:
                 production[row[1]].append(turn)
         if (not (self.path / "Cultural_Identity.csv").exists()
                 and self.transfers.quiet(last, self.holds)):
-            self.counts["verified_turns_without_transfers"] = last - 1
+            if self.transfers.events:
+                self.counts["verified_major_removals"] = len(self.transfers.events)
+                self.counts["verified_turns_without_city_state_transfers"] = last - 1
+            else:
+                self.counts["verified_turns_without_transfers"] = last - 1
             return
         changes = []
         for turn, row in self.rows("Cultural_Identity.csv", ["Turn", "EventType", "CityName", "Owner"]):

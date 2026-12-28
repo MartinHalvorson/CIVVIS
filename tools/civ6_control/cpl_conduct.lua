@@ -105,8 +105,25 @@ function CplConduct.watch(starts, count, emit)
         if not event or not event.Add then return end
         event.Add(function(owner, id)
             changes = changes + 1
-            emit("CPLCITY " .. Game.GetCurrentGameTurn() .. " " .. kind .. " " ..
-                 tostring(owner) .. " " .. tostring(id))
+            local line = "CPLCITY " .. Game.GetCurrentGameTurn() .. " " .. kind .. " " ..
+                         tostring(owner) .. " " .. tostring(id)
+            -- A minor can destroy a major's city without transferring a
+            -- city-state or causing Firaxis to open Cultural_Identity.csv.
+            -- Check all original plots in the callback, between turn samples.
+            if kind == "removed" and type(owner) == "number" and owner >= 0 and owner < count then
+                local intact = {}
+                for _, minor in ipairs(capitals) do
+                    local ok, current = pcall(holding, minor)
+                    if ok and current == tostring(minor.id) then
+                        intact[#intact + 1] = minor.name .. "=" .. current
+                    end
+                end
+                if #intact == #capitals and #capitals > 0 then
+                    table.sort(intact)
+                    line = line .. " " .. table.concat(intact, ",")
+                end
+            end
+            emit(line)
         end)
         observers = observers + 1
     end
