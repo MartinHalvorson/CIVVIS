@@ -96,6 +96,9 @@ mod domination_governors;
 mod domination_modernization;
 mod domination_siege_milestones;
 mod duel_settlement_age;
+/// `emergencies-require-power-or-aid`: see
+/// `advanced/emergencies_require_power_or_aid.rs`.
+mod emergencies_require_power_or_aid;
 mod empire_turn;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
@@ -5974,6 +5977,11 @@ pub struct AdvancedAi {
     /// toward us the host reads as Neutral or warmer, the plan's target
     /// first. See `advanced/embassy_capital.rs`.
     embassy_finds_the_capital: bool,
+    /// Opt-in gene `emergencies-require-power-or-aid`: requires military parity
+    /// (and guards near-victory Congress tempo) for war emergencies while
+    /// keeping Aid Requests supported. See
+    /// `advanced/emergencies_require_power_or_aid.rs`. Off by default.
+    emergencies_require_power_or_aid: bool,
     /// `embassy-finds-the-capital`: the turn each rival was last asked for
     /// an Embassy, so one refusal does not hold the next rival back.
     embassy_capital_asks: BTreeMap<usize, u32>,

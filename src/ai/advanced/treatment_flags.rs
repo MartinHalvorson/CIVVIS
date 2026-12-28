@@ -2329,6 +2329,9 @@ impl AdvancedAi {
         /// Opt-in gene `embassy-finds-the-capital`; see
         /// `AdvancedAi::embassy_finds_the_capital`.
         embassy_finds_the_capital => enable_embassy_finds_the_capital, disable_embassy_finds_the_capital;
+        /// Opt-in gene `emergencies-require-power-or-aid`; see
+        /// `advanced/emergencies_require_power_or_aid.rs`.
+        emergencies_require_power_or_aid => enable_emergencies_require_power_or_aid, disable_emergencies_require_power_or_aid;
         /// Opt-in gene `embassy-finds-the-capital-2`; see
         /// `advanced/embassy_capital.rs`.
         embassy_finds_the_capital_2 => enable_embassy_finds_the_capital_2, disable_embassy_finds_the_capital_2;

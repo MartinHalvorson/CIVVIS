@@ -2517,6 +2517,11 @@ pub const GENES: &[Gene] = &[
     // capitals would have been revealed and 16 a median 7 turns sooner. See
     // `advanced/embassy_capital.rs`.
     Gene { tag: "embassy-finds-the-capital", field: "embassy_finds_the_capital", kind: Kind::OptIn, enable: AdvancedAi::enable_embassy_finds_the_capital, disable: AdvancedAi::disable_embassy_finds_the_capital },
+    // `emergencies-require-power-or-aid`: stops outgunned or near-victory seats
+    // from voting into war emergencies or spending 30 Favor on war Special
+    // Sessions that defer regular World Congress. See
+    // `advanced/emergencies_require_power_or_aid.rs`.
+    Gene { tag: "emergencies-require-power-or-aid", field: "emergencies_require_power_or_aid", kind: Kind::OptIn, enable: AdvancedAi::enable_emergencies_require_power_or_aid, disable: AdvancedAi::disable_emergencies_require_power_or_aid },
     // Version two of `embassy-finds-the-capital`: a Science aim sends the
     // capital-revealing Resident Embassy too, the rival knowing the most
     // technologies first. A Spy travels only to a city we have seen; in 22 of

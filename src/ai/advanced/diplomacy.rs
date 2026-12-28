@@ -921,6 +921,10 @@ impl AdvancedAi {
         if g.are_friends(pid, proposal.target) || g.are_allied(pid, proposal.target) {
             return Some("B:oppose".to_string());
         }
+        if self.emergencies_require_power_or_aid && self.plays_planning_rules() {
+            let support = self.guarded_war_emergency_support(g, pid, proposal, strategy);
+            return Some(if support { "A:support" } else { "B:oppose" }.to_string());
+        }
         let grievance = g.players[pid]
             .grievances
             .get(&proposal.target)
@@ -943,9 +947,7 @@ impl AdvancedAi {
         while let Some(request) = g
             .requests_open_to(pid)
             .into_iter()
-            .find(|request| {
-                self.request_choice(g, pid, request, strategy).as_deref() == Some("A:support")
-            })
+            .find(|request| self.may_call_guarded_special_session(g, pid, request, strategy))
             .map(|request| request.id)
         {
             if g.apply(pid, &Action::CallSpecialSession { request })
