@@ -1,0 +1,60 @@
+{
+  "coffee_house": {
+    "amenity": 2,
+    "civic": "the_enlightenment",
+    "cost": 290,
+    "district": "entertainment_complex",
+    "great_work_slots": {
+      "any": 3
+    },
+    "maintenance": 2,
+    "regional_range": 6,
+    "replaces": "zoo",
+    "requires": [
+      "arena"
+    ],
+    "unique_to": "Austria",
+    "yields": {}
+  },
+  "hlaiw": {
+    "citizen_slots": 1,
+    "cost": 70,
+    "district": "holy_site",
+    "great_person_points": {
+      "prophet": 1
+    },
+    "maintenance": 1,
+    "replaces": "shrine",
+    "tech": "astrology",
+    "unique_to": "Goths",
+    "yields": {
+      "culture": 1,
+      "faith": 1
+    }
+  },
+  "pillar_tomb": {
+    "cost": 60,
+    "district": "city_center",
+    "effects": {
+      "full_loyalty_culture": 1,
+      "loyalty_per_turn": 1
+    },
+    "replaces": "monument",
+    "unique_to": "Swahili",
+    "yields": {
+      "culture": 1
+    }
+  },
+  "royal_tomb": {
+    "citizen_slots": 1,
+    "cost": 90,
+    "district": "campus",
+    "great_person_points": {
+      "scientist": 1
+    },
+    "replaces": "library",
+    "tech": "writing",
+    "unique_to": "Phoenicia",
+    "yields": {}
+  }
+}

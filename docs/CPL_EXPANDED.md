@@ -43,3 +43,29 @@ These checks cover identity and selected powers. They do not certify every
 unit, structure, economic effect or scripted event. The private Firaxis
 game loads the actual gameplay mods. Use its records when verifying an
 Expanded interaction.
+
+## Economic rules in private practice
+
+The [economy tests](../src/game/league_expanded/economy/tests.rs) exercise
+the rules below. To check the active modifiers against a private game,
+set `CIVVIS_CPL_DATABASE` as above and run
+`python3 -m unittest tools/test_civ6_cpl_economy.py`.
+
+| Leader | What the simulator applies |
+|---|---|
+| Anacaona | Two additional writing slots per Arena. Gold rises 5%, 10% or 15% at a surplus of 3, 5 or 8 Amenities. |
+| Olympias | A city with Basilikoi Paides and a Holy Site gains 0.5 Science per citizen. Finishing the second grants an Envoy in either construction order. |
+| Stanislaw II | Improved plots and visible strategic resources beside an Encampment gain 1 Food. Barracks or Stable add Culture, Armory adds Science and Military Academy adds Production. Each yield applies once. |
+| Ahiram | Each improved local luxury plot in the origin city adds 2 Gold and 0.5 Production to an international route. |
+| Spearthrower Owl | Each type of city-state under his suzerainty adds yields to domestic and international routes, tripled at two or more of that type. The first Pochteca Enclave earns one Governor Title. |
+| Maria Theresa | An established governor earns one Influence per turn. A matching district in the capital gives a noncapital district 1 Housing for the eleven types in the host database. |
+| Al-Hasan | Each Harbor adjacent to a completed wonder adds one route. Unimproved Reefs produce 1 extra Production after Sailing. |
+| Trisong Detsen | Mountains gain yields from districts within two tiles. Established governors give 5% Faith per title, including appointment. |
+| Vercingetorix | Mines grant 1 Culture from Bronze Working. Ambiorix keeps the border expansion from building a Mine. |
+
+Tests check the active rows and simulator calculations separately. The local
+luxury count uses the simulator's improved-resource inventory. The database
+does not establish how the host counts duplicate deposits or an unimproved
+resource under a city. Compare private turn records before treating those
+cases as verified. In existing BBG-only games the base league mod removes
+mine Culture from Gaul and the Expanded leader is unavailable.

@@ -419,6 +419,9 @@ impl Game {
         if let Some(kind) = kind {
             self.add_improvement_yields(tables, pid, pos, tile, kind, beside.partners, &mut yields);
         }
+        if self.base_ruleset == BaseRuleset::CplPractice && self.players[pid].civ == "Thule" {
+            self.hunters_house_neighbors(pid, pos, tile, city_center, &mut yields);
+        }
         // Nazca Lines deliberately have no workable yield of their own. Their
         // value is the pattern they create around them, so apply every active
         // neighbouring line to this tile rather than teaching the governor to
@@ -435,6 +438,7 @@ impl Game {
         if tile.drought {
             self.apply_drought_food_penalty(tile, &mut yields);
         }
+        self.expanded_plot_yields(pid, pos, tile, &mut yields);
         yields
     }
 
@@ -590,6 +594,12 @@ impl Game {
             ImpYieldKind::FishingBoats => {
                 yields.food += research(names.fishing_boats_food);
                 yields.gold += research(names.fishing_boats_gold);
+                if tile.jahazi_boats
+                    && self.base_ruleset == BaseRuleset::CplPractice
+                    && self.owns_civ_unique(pid, "Swahili")
+                {
+                    yields.gold += 2.0;
+                }
                 // Colonialism's +1 Production (Improvement_BonusYieldChanges,
                 // the row a duplicate Id hid from the audit — see
                 // civ6_fidelity.py TABLE_KEYS).

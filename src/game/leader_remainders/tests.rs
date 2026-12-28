@@ -93,6 +93,32 @@ fn a_kill_pays_more_in_the_league() {
 }
 
 #[test]
+fn league_tamar_earns_one_faith_per_active_envoy_without_needing_a_religion() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, _, minor) = seat("Georgia", None);
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let income = if rules.uses_bbg() { 6.0 } else { 0.0 };
+        assert_eq!(g.player_policy_yields(0).faith, income);
+        play_as(&mut g, "Georgia", Some("LEADER_TRAJAN"));
+        assert_eq!(g.player_policy_yields(0).faith, 0.0);
+        play_as(&mut g, "Georgia", Some("LEADER_TAMAR"));
+        g.players[0]
+            .counters
+            .insert("emergency_gold_per_envoy".into(), 1);
+        let paid = g.player_policy_yields(0);
+        assert_eq!((paid.gold, paid.faith), (6.0, income));
+        g.players[minor].alive = false;
+        assert_eq!(g.player_policy_yields(0), Yields::default());
+    }
+}
+
+#[test]
 fn a_levy_brings_the_raven_king_two_envoys() {
     for (civ, envoys) in [("Hungary", 8), ("Rome", 6)] {
         let (mut g, _, minor) = seat(civ, None);

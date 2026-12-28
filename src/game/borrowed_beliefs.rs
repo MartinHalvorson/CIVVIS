@@ -15,12 +15,18 @@
 //! What he is paid follows the religion most of his cities have now, and stops
 //! while they have none. `docs/FIDELITY.md`, "Mvemba shares a belief if his
 //! cities were there first".
+//!
+//! BBG removes the sharing trait. It pays each converted city in
+//! `add_religion_belief_city_yields`. Ignore any copies in older league saves.
 
 use super::*;
 
 impl Game {
     /// `founder`'s religion has just taken on `belief`.
     pub(super) fn share_new_belief(&mut self, founder: usize, belief: Name) {
+        if self.base_ruleset.uses_bbg() {
+            return;
+        }
         let sharers: Vec<usize> = (0..self.players.len())
             .filter(|&pid| pid != founder && self.shares_the_religion_of(pid, founder))
             .collect();
@@ -38,7 +44,7 @@ impl Game {
     /// A unit is asked anew when it is made, and an upgrade makes a new one.
     pub(super) fn share_beliefs_with_new_unit(&mut self, uid: u32) {
         let owner = self.units[&uid].owner;
-        if !self.seats_mvemba(owner) {
+        if self.base_ruleset.uses_bbg() || !self.seats_mvemba(owner) {
             return;
         }
         let shared: Vec<Name> = self
@@ -69,7 +75,7 @@ impl Game {
             let beliefs = self.players[founder].religion_beliefs.as_slice();
             return Some((religion, beliefs));
         }
-        if player.borrowed_beliefs.is_empty() {
+        if player.borrowed_beliefs.is_empty() || self.base_ruleset.uses_bbg() {
             return None;
         }
         let beliefs = player.borrowed_beliefs.as_slice();
@@ -84,7 +90,7 @@ impl Game {
         if self.players[unit.owner].religion.is_some() {
             return self.religion_that_pays(unit.owner);
         }
-        if unit.shared_beliefs.is_empty() {
+        if unit.shared_beliefs.is_empty() || self.base_ruleset.uses_bbg() {
             return None;
         }
         let beliefs = unit.shared_beliefs.as_slice();

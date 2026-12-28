@@ -103,6 +103,9 @@ impl Game {
             self.cities.get_mut(&cid).unwrap().pop -= 1;
         }
         self.janissary_takes_a_citizen(pid, cid, &unit);
+        if self.base_ruleset == BaseRuleset::CplPractice && unit == "gadrauht" {
+            self.gadrauht_takes_a_citizen(pid, cid);
+        }
         bump(&mut self.players[pid], &format!("trained:{unit}"));
         if formation == 1 {
             bump(&mut self.players[pid], "corps");
@@ -179,6 +182,7 @@ impl Game {
         let faith_pct =
             self.governor_effect(pid, cid, crate::name!("building_completion_faith_pct"));
         self.players[pid].faith += spec.cost * faith_pct / 100.0;
+        self.expanded_completion(cid, building);
     }
 
     /// Add a new tier of walls to the City Center and to every district that defends itself.
@@ -291,6 +295,7 @@ impl Game {
         if effect("unlock_apprenticeship") > 0.0 {
             self.teach_apprenticeship(pid);
         }
+        self.expanded_completion(cid, district);
         self.send_convert_apostle(pid, cid, district);
         self.emancipation_raises_a_unit(pid, cid, district);
         // `MAJOR_PLAYERS_ACTIVATE_PRESERVE_CULTURE_BOMB`, `CaptureOwnedTerritory` False.

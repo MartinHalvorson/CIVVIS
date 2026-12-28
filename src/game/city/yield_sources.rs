@@ -108,6 +108,9 @@ impl Game {
             }
             let district = districts.first(row.seat);
             let mut yields = row.own;
+            if self.base_ruleset == BaseRuleset::CplPractice {
+                self.premier_building_yields(city, *building, &districts, &mut yields);
+            }
             if row.faith_per_era != 0.0 {
                 let built = city.building_eras.get(building).copied();
                 let eras = (self.world_era).saturating_sub(built.unwrap_or(self.world_era));

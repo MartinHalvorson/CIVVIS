@@ -47,6 +47,7 @@ pub(super) mod parks;
 mod passages;
 /// The districts of one city, looked up once. See `game/city/placed_districts.rs`.
 pub(in crate::game) mod placed_districts;
+mod premier_structures;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
@@ -485,6 +486,8 @@ enum ImpYieldKind {
     Polder,
     Stepwell,
     TerraceFarm,
+    Conuco,
+    HuntersHouse,
 }
 
 impl ImpYieldKind {
@@ -526,6 +529,8 @@ impl ImpYieldKind {
             "polder" => Self::Polder,
             "stepwell" => Self::Stepwell,
             "terrace_farm" => Self::TerraceFarm,
+            "conuco" => Self::Conuco,
+            "hunters_house" => Self::HuntersHouse,
             _ => Self::Other,
         }
     }
@@ -2500,6 +2505,8 @@ impl Game {
         let plantation_name = names.plantation;
         let fishing_boats_name = names.fishing_boats;
         match imp_kind {
+            ImpYieldKind::Conuco => self.conuco_yields(pid, pos, tile, yields),
+            ImpYieldKind::HuntersHouse => self.hunters_house_yields(pid, pos, tile, yields),
             ImpYieldKind::Seastead => {
                 let effects = &self.rules.improvements["seastead"].effects;
                 let adjacent_boats = self
@@ -5089,6 +5096,18 @@ impl Game {
             }
         };
         let wait = self.beliefs_wait(city);
+        // BBG adds this grant to every Follower belief. Its amount counts
+        // the city's entire population, even when only a majority converted.
+        if !wait
+            && self.base_ruleset.uses_bbg()
+            && self.seats_mvemba(city.owner)
+            && beliefs
+                .iter()
+                .any(|&b| self.rules.beliefs.follower.get_interned(b).is_some())
+        {
+            ys.gold += f64::from(city.pop);
+            ys.culture += 0.2 * f64::from(city.pop);
+        }
         for &belief in beliefs.iter().filter(|_| !wait) {
             add(majority.unwrap_or_default(), belief);
         }
@@ -5680,6 +5699,7 @@ impl Game {
         if let Some(row) = leader {
             self.add_leader_yields(row, city, &mut ys);
         }
+        self.expanded_city_yields(city, &mut ys);
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
@@ -5718,7 +5738,8 @@ impl Game {
             && (!city.buildings.is_empty()
                 || !city.wonders.is_empty()
                 || !city.districts.is_empty()
-                || tables.belief_pays_by_follower)
+                || tables.belief_pays_by_follower
+                || (self.base_ruleset.uses_bbg() && self.seats_mvemba(city.owner)))
         {
             follower_production_pct =
                 self.add_religion_belief_city_yields(city, tables, names, &mut ys);
@@ -5796,6 +5817,7 @@ impl Game {
         if let Some(row) = leader {
             self.add_leader_yield_pct(row, city, &mut pct);
         }
+        self.expanded_city_percentages(city, &mut pct);
         // Dark Age cards buy their strength with an empire-wide penalty.
         if has_policy_effects {
             if let Some(fp) = fast_policies {
@@ -6714,6 +6736,15 @@ impl Game {
                     continue;
                 }
                 if name == crate::name!("great_wall") && !self.wall_may_stand(pid, pos) {
+                    continue;
+                }
+                // Check the actual leader even for a cached list of Builder
+                // options, whose key deliberately describes a civilization.
+                if (name == crate::name!("conuco")
+                    && !self.expanded_leader_is(pid, "LEADER_CVS_ANACAONA"))
+                    || (name == crate::name!("hunters_house")
+                        && !self.expanded_leader_is(pid, "LEADER_LIME_THULE_DAVE"))
+                {
                     continue;
                 }
                 if !spec.requires_adjacent_resource_classes.is_empty()

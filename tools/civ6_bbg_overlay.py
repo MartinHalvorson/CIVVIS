@@ -399,6 +399,7 @@ NOTES = {
         ),
     ],
     "civs/Georgia": [
+        ("counts as two.", "counts as two. Each Envoy at a city-state earns +1 Faith."),
         ("Faith worth 50%", "Faith worth 100%"),
     ],
     "civs/Germany": [
@@ -409,10 +410,31 @@ NOTES = {
         ("brings 2 Envoys", "brings an Envoy"),
     ],
     "civs/Japan": [
+        (
+            "A district has +1 adjacency for each district beside it, twice the usual.",
+            "Each adjacent district gives +1 adjacency. Under Tokugawa, Commercial Hubs and "
+            "Harbors get +1 for every two instead. Rivers give no Gold to Japan's Commercial "
+            "Hubs. Tokugawa's domestic Trade Routes gain +0.5 Science and +0.5 Culture per "
+            "specialty district at the destination, rising to +1 Science at Education and "
+            "+1 Culture at Humanism.",
+        ),
         ("+5 Combat Strength", "+3 Combat Strength"),
     ],
     "civs/Khmer": [
         ("+1 Amenity and +1 Faith for each citizen", "+1 Amenity"),
+    ],
+    "civs/Kongo": [
+        ("+4 Gold and +1 Faith", "+4 Gold and +2 Faith"),
+        (
+            "Great Artist, Merchant and Musician points come 50% faster.",
+            "Great Artist, Writer and Musician points come 50% faster. "
+            "Nzinga Mbande also earns Great Merchant points 50% faster.",
+        ),
+        (
+            "When a religion that most of its cities follow takes on a belief, Kongo gets "
+            "what the belief gives the founder.",
+            "Each city following a religion earns +1 Gold and +0.2 Culture per citizen.",
+        ),
     ],
     "civs/Macedon": [
         (
@@ -460,6 +482,7 @@ NOTES = {
         ),
     ],
     "civs/Spain": [
+        ("other religions completely.", "other religions completely. Missionaries cost 25% less."),
         ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
     ],
     "civs/Sumeria": [
@@ -1088,6 +1111,135 @@ def monks_purchase_matches(tables: dict) -> bool:
     }
 
 
+def envoy_faith_matches(tables: dict) -> bool:
+    """Tamar receives the same per-Envoy grant as Merchant Confederation in Faith."""
+    grant = "BBG_GEORGIA_FAITH_PER_ENVOY"
+    return (("TRAIT_LEADER_RELIGION_CITY_STATES", grant) in tables["TraitModifiers"]
+            and ability_values.circumstances(tables, grant, set()) == {
+                "type": "MODIFIER_PLAYER_ADJUST_YIELD_CHANGE_PER_USED_INFLUENCE_TOKEN",
+                "once": ("0", "0"), "for whom": None, "to what": None,
+                "arguments": [("Amount", "1"), ("YieldType", "YIELD_FAITH")],
+            })
+
+
+def tokugawa_routes_match(tables: dict) -> bool:
+    """Only Education and Humanism are attached. Chemistry and Radio are unused."""
+    active = {
+        name for trait, name in tables["TraitModifiers"]
+        if trait == "TRAIT_LEADER_TOKUGAWA" and "DOMESTIC" in name
+    }
+    for resource, unlock, kind, argument, prefix in (
+        ("SCIENCE", "EDUCATION", "TECHNOLOGY", "TechnologyType", "TECH"),
+        ("CULTURE", "HUMANISM", "CIVIC", "CivicType", "CIVIC"),
+    ):
+        base = f"TOKUGAWA_POSITIVE_DOMESTIC_{resource}_DISTRICTS"
+        bonus = f"BBG_{base}_{unlock}"
+        requirement = (f"REQUIREMENT_PLAYER_HAS_{kind}", "0", ((argument, f"{prefix}_{unlock}"),), None)
+        for name, when in ((base, None), (bonus, (None, (requirement,)))):
+            if name not in active or ability_values.circumstances(tables, name, set()) != {
+                "type": "MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_YIELD_PER_SPECIALTY_DISTRICT_FOR_DOMESTIC",
+                "once": ("0", "0"), "for whom": when, "to what": None,
+                "arguments": [("Amount", "0.5"), ("YieldType", "YIELD_" + resource)],
+            }:
+                return False
+            active.remove(name)
+    return not active
+
+
+def japanese_gold_matches(tables: dict, path: Path) -> bool:
+    """Check the individual exceptions before the audit selects the common adjacency."""
+    japan, hojo = "TRAIT_CIVILIZATION_ADJACENT_DISTRICTS", "TRAIT_LEADER_DIVINE_WIND"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        exclusions = set(connection.execute(
+            "SELECT TraitType, YieldChangeId FROM ExcludedAdjacencies "
+            "WHERE YieldChangeId IN ('River_Gold', 'District_Gold') AND TraitType IN (?, ?, ?)",
+            (japan, hojo, "TRAIT_LEADER_TOKUGAWA"),
+        ))
+    finally:
+        connection.close()
+    if exclusions != {(japan, "River_Gold"), (hojo, "District_Gold")}:
+        return False
+    for district in ("COMMERCIAL_HUB", "HARBOR"):
+        name = "TRAIT_ADJACENT_DISTRICTS_" + district.replace("_", "") + "_ADJACENCYGOLD"
+        owners = {trait for trait, grant in tables["TraitModifiers"] if grant == name}
+        row = ability_values.circumstances(tables, name, set())
+        if owners != {hojo} or row != {
+            "type": "MODIFIER_PLAYER_CITIES_DISTRICT_ADJACENCY", "once": ("0", "0"),
+            "for whom": None, "to what": None,
+            "arguments": [("Amount", "1"), ("Description", "LOC_DISTRICT_DISTRICT_1_GOLD"),
+                          ("DistrictType", "DISTRICT_" + district), ("YieldType", "YIELD_GOLD")],
+        }:
+            return False
+    return True
+
+
+def leader_beliefs_match(tables: dict) -> bool:
+    """Check the two leader bonuses which cannot be given to every buyer or convert."""
+    traits = tables["TraitModifiers"]
+    price = "HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER"
+    if (("TRAIT_LEADER_EL_ESCORIAL", price) not in traits
+            or ("TRAIT_LEADER_EL_ESCORIAL", "HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER") in traits
+            or ("TRAIT_LEADER_RELIGIOUS_CONVERT", "TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION") in traits):
+        return False
+    always = {"once": ("0", "0"), "for whom": None}
+    if ability_values.circumstances(tables, price, set()) != {
+        **always, "type": "MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST", "to what": None,
+        "arguments": [("Amount", "25"), ("UnitType", "UNIT_MISSIONARY")],
+    } or tables["Modifiers"][price,].get("SubjectStackLimit"):
+        return False
+
+    followers = {
+        row["BeliefType"] for row in tables["Beliefs"].values()
+        if row["BeliefClassType"] == "BELIEF_CLASS_FOLLOWER"
+    }
+    grants = set()
+    for resource, amount in (("GOLD", "1"), ("CULTURE", "0.2")):
+        grant = f"BBG_KONGO_{resource}_PER_POPULATION_CONVERTED"
+        grants.update((belief, grant) for belief in followers)
+        child = grant + "_MODIFIER"
+        if ability_values.circumstances(tables, grant, set()) != {
+            **always, "type": "MODIFIER_ALL_CITIES_ATTACH_MODIFIER",
+            "to what": (None, (("REQUIREMENT_CITY_FOLLOWS_RELIGION", "0", (), None),)),
+            "arguments": [("ModifierId", child)],
+        } or ability_values.circumstances(tables, child, set()) != {
+            **always, "type": "MODIFIER_SINGLE_CITY_ADJUST_CITY_YIELD_PER_POPULATION",
+            "to what": (None, (("REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES", "0",
+                                (("LeaderType", "LEADER_MVEMBA"),), None),)),
+            "arguments": [("Amount", amount), ("YieldType", f"YIELD_{resource}")],
+        }:
+            return False
+    return bool(grants) and grants == {
+        (belief, modifier) for belief, modifier in tables["BeliefModifiers"]
+        if modifier.startswith(ability_values.FOR_KONGO)
+    }
+
+
+def nkisi_rewards_match(tables: dict) -> bool:
+    """Check the Great Work and Great Person bonuses in game/leader_great_works.rs."""
+    nkisi, mbande = "TRAIT_CIVILIZATION_NKISI", "TRAIT_LEADER_NZINGA_MBANDE"
+    always = {"once": ("0", "0"), "for whom": None, "to what": None}
+    for kind in ("RELIC", "ARTIFACT", "SCULPTURE"):
+        name = "TRAIT_GREAT_WORK_FAITH_" + kind
+        actual = ability_values.circumstances(tables, name, set())
+        if (nkisi, name) not in tables["TraitModifiers"] or actual != {
+            **always, "type": "MODIFIER_PLAYER_CITIES_ADJUST_GREATWORK_YIELD",
+            "arguments": [("GreatWorkObjectType", "GREATWORKOBJECT_" + kind),
+                          ("YieldChange", "2"), ("YieldType", "YIELD_FAITH")],
+        }:
+            return False
+    for kind in ("WRITER", "MERCHANT", "ARTIST", "MUSICIAN"):
+        name = f"TRAIT_DOUBLE_{kind}_POINTS"
+        owners = {trait for trait, modifier in tables["TraitModifiers"] if modifier == name}
+        actual = ability_values.circumstances(tables, name, set())
+        if owners != {mbande if kind == "MERCHANT" else nkisi} or actual != {
+            **always, "type": "MODIFIER_PLAYER_ADJUST_GREAT_PERSON_POINTS_PERCENT",
+            "arguments": [("Amount", "50"), ("GreatPersonClassType", "GREAT_PERSON_CLASS_" + kind)],
+        }:
+            return False
+    return True
+
+
 def marsh_wonders_match(tables: dict) -> bool:
     """The two conditions implemented in game/city/tile_yields.rs, including the
     unchanged Production amount. A different wonder or a new condition needs review."""
@@ -1107,6 +1259,16 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     stock = fidelity.load_cache_database(stock_path)
     modded = fidelity.load_cache_database(modded_path)
     ours, problems = Ours(), []
+    if not tokugawa_routes_match(modded.tables):
+        problems.append("Tokugawa has different domestic trade modifiers")
+    if not japanese_gold_matches(modded.tables, modded_path):
+        problems.append("Japan has different Gold adjacency")
+    if not envoy_faith_matches(modded.tables):
+        problems.append("Tamar has different envoy income")
+    if not leader_beliefs_match(modded.tables):
+        problems.append("Philip or Mvemba has different religion modifiers")
+    if not nkisi_rewards_match(modded.tables):
+        problems.append("Kongo has different Great Work or Great Person rewards")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)

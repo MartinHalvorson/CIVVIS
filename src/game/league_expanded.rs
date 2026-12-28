@@ -36,7 +36,39 @@ impl Game {
     }
 }
 
+mod economy;
 mod powers;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fixture {
+    use super::*;
+    pub(super) const HOME: Pos = (4, 4);
+
+    pub(super) fn board(leader: &str) -> Game {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset: BaseRuleset::CplPractice,
+            randomize_civs: true,
+            civs: vec![leader.to_string(), "LEADER_TRAJAN".to_string()],
+            barbarians: false,
+            ..GameOptions::new(2, 36, 24, 591106, 250, 2)
+        });
+        assert_eq!(game.premier_leader(0).unwrap().leader.host, leader);
+        for id in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(id);
+        }
+        game.map.clear_rivers();
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+            tile.improvement = None;
+            tile.district = None;
+            tile.owner_city = None;
+        }
+        game
+    }
+}
