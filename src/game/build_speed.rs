@@ -352,6 +352,7 @@ impl BuildSpeed<'_> {
     fn add_building(&mut self, building: Name) {
         let game = self.game;
         let family = game.district_family_of_building(building);
+        self.add(game.emissary_production(self.city, family, true));
         let is_wall = game.rules.is_wall(building);
         self.add(
             self.industry()
@@ -419,6 +420,7 @@ impl BuildSpeed<'_> {
             self.add(game.civ_effect(pid, crate::name!("dam_district_production_pct")));
         }
         self.add(game.city_state_district_production_pct(pid, family.as_str()));
+        self.add(game.emissary_production(self.city, family, false));
     }
 
     fn add_wonder(&mut self, wonder: Name, pos: Pos) {

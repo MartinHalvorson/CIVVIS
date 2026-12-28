@@ -44,6 +44,26 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("city_siege_immunity", "The city cannot be put under siege"),
     ("city_state_envoys", "Counts as {} Envoy{s} in a city-state"),
     (
+        "trade_route_envoys",
+        "Each Envoy sent to a city-state connected by a trade route adds {} more",
+    ),
+    (
+        "nearby_commercial_district_production_pct",
+        "+{}% Production toward Commercial Hubs and Harbors in your cities within 15 tiles",
+    ),
+    (
+        "nearby_commercial_building_production_pct",
+        "+{}% Production toward City Center, Commercial Hub and Harbor buildings in your cities within 15 tiles",
+    ),
+    (
+        "nearby_levied_unit_strength",
+        "+{} Combat Strength for your levied units within 10 tiles",
+    ),
+    (
+        "suzerain_favor_per_city_state",
+        "Each eligible city-state pays its Suzerain +{} Diplomatic Favor per turn",
+    ),
+    (
         "city_state_envoys_multiplier",
         "Your Envoys in the city-state count double",
     ),
@@ -736,8 +756,14 @@ mod tests {
     fn every_governor_effect_has_words() {
         let rules = Rules::shipped();
         let older = Rules::base(crate::setup::BaseRuleset::RiseAndFall);
+        let league = Rules::base(crate::setup::BaseRuleset::CplPractice);
         let mut used = std::collections::BTreeSet::new();
-        for spec in rules.governors.values().chain(older.governors.values()) {
+        for spec in rules
+            .governors
+            .values()
+            .chain(older.governors.values())
+            .chain(league.governors.values())
+        {
             let own = spec.effects.iter();
             let earned = spec.promotions.values().flat_map(|row| row.effects.iter());
             used.extend(own.chain(earned).map(|(key, _)| key.to_string()));
