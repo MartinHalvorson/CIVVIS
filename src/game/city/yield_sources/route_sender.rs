@@ -128,6 +128,7 @@ struct RouteSender<'a> {
 /// What the sending city adds to each of its routes to another player.
 struct Abroad {
     gold: f64,
+    faith: f64,
     production: f64,
     gold_per_specialty_district: f64,
     gold_per_luxury: f64,
@@ -165,7 +166,12 @@ impl Game {
 impl<'a> RouteSender<'a> {
     fn new(game: &'a Game, city: &'a City, cs_mask: Option<u16>) -> Self {
         let owner = city.owner;
-        let wanted = CS_BONUS_CHINGUETTI | CS_BONUS_HUNZA | CS_BONUS_KUMASI | CS_BONUS_VENICE;
+        let wanted = CS_BONUS_CHINGUETTI
+            | CS_BONUS_HUNZA
+            | CS_BONUS_KUMASI
+            | CS_BONUS_VENICE
+            | CS_BONUS_MOGADISHU
+            | CS_BONUS_SINGAPORE;
         let route_cards = &BuildingYieldTables::get(&game.rules).route_cards;
         Self {
             game,
@@ -254,7 +260,9 @@ impl<'a> RouteSender<'a> {
         if self.suzerain_of & CS_BONUS_CHINGUETTI != 0 {
             // The religion founded, or else the one of most of the empire's cities
             // (`GameCore_XP2.dll` 0xa4e9c4), whatever this city itself follows.
-            if let Some(religion) = game.religion_or_majority_of(self.owner) {
+            if game.base_ruleset.uses_bbg() {
+                adds.faith += 4.0;
+            } else if let Some(religion) = game.religion_or_majority_of(self.owner) {
                 adds.faith += game.religious_followers_in_city(city, religion);
             }
         }
@@ -290,6 +298,7 @@ impl<'a> RouteSender<'a> {
         let abroad = self.abroad.get_or_init(|| self.adds_abroad());
         route.gold += game.route_way_gold(self.city.id, dest);
         route.gold += abroad.gold;
+        route.faith += abroad.faith;
         route.production += abroad.production;
         // E-Commerce pays only on international routes.
         route.gold += self.card(RouteCard::InternationalGold);
@@ -302,7 +311,11 @@ impl<'a> RouteSender<'a> {
         // is worth what the far city actually owns.
         let mut per_luxury = self.card(RouteCard::InternationalLuxuryGold) + abroad.gold_per_luxury;
         if self.suzerain_of & CS_BONUS_VENICE != 0 {
-            per_luxury += 1.0;
+            per_luxury += if game.base_ruleset.uses_bbg() {
+                2.0
+            } else {
+                1.0
+            };
         }
         if per_luxury != 0.0 {
             route.gold += per_luxury * game.route_resources(dest, "luxury");
@@ -344,12 +357,25 @@ impl<'a> RouteSender<'a> {
         // SPECIALTY DISTRICT in the destination, international routes
         // only — not a flat 3 on every route.
         let reformed = game.dedication_active(self.owner, "reform_the_coinage");
+        let (gold, faith) = game.trading_dome_origin_yields(city);
+        // In BBG, Singapore attaches to each international route, including
+        // two routes to the same player. Stock counts distinct major partners.
+        let bbg_bonus = |mask| {
+            if game.base_ruleset.uses_bbg() && self.suzerain_of & mask != 0 {
+                2.0
+            } else {
+                0.0
+            }
+        };
         Abroad {
-            gold: game.trading_dome_origin_route_gold_for_city(city)
+            gold: gold
                 + game.origin_land_route_gold(city)
-                + self.religious_community_gold(),
+                + self.religious_community_gold()
+                + bbg_bonus(CS_BONUS_MOGADISHU),
+            faith,
             production: game
-                .city_building_effect(city, crate::name!("international_route_production")),
+                .city_building_effect(city, crate::name!("international_route_production"))
+                + bbg_bonus(CS_BONUS_SINGAPORE),
             gold_per_specialty_district: if reformed { 3.0 } else { 0.0 },
             gold_per_luxury,
         }
@@ -395,7 +421,11 @@ impl<'a> RouteSender<'a> {
                     && game.district_is_active(city, district, **position)
             });
             let districts = active.count() as f64;
-            adds.culture += 2.0 * districts;
+            adds.culture += if game.base_ruleset.uses_bbg() {
+                2.0 + districts
+            } else {
+                2.0 * districts
+            };
             adds.gold += districts;
         }
         adds
