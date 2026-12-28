@@ -329,3 +329,82 @@ fn teammates_sign_each_kind_of_alliance_and_one_at_a_time() {
     assert!(game.are_allied(0, 1));
     assert_eq!(alliance_kinds_offered(&game, 0, 1), kinds);
 }
+
+#[test]
+fn premier_faith_victory_waits_for_the_fourth_opponent_and_skips_secular_teammates() {
+    use crate::setup::{
+        BaseRuleset, GameSpeed, MapScript, MapTopology, StartPosition, TurnStructure, WorldAge,
+        PREMIER_EXCLUSIONS, PREMIER_TEAMS,
+    };
+
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset: BaseRuleset::CplPractice,
+        map_script: MapScript::Lakes,
+        map_topology: MapTopology::Flat,
+        start_position: StartPosition::Balanced,
+        world_age: WorldAge::New,
+        excluded_natural_wonders: PREMIER_EXCLUSIONS,
+        disaster_intensity: 0,
+        turn_structure: TurnStructure::Simultaneous,
+        speed: GameSpeed::Online.id().to_string(),
+        teams: PREMIER_TEAMS.map(Some).to_vec(),
+        difficulty: "prince".into(),
+        seat_cheat_levels: (0..8).map(|seat| (seat, 0)).collect(),
+        barbarians: false,
+        ..GameOptions::new(8, 84, 54, 88008, 250, 12)
+    });
+    let capital = found_capitals(&mut game);
+    let first = "Catholicism";
+    let second = "Islam";
+    game.players[0].religion = Some(first.into());
+    game.players[3].religion = Some(second.into());
+
+    let convert = |game: &mut Game, id: u32, faith: &str| {
+        let city = game.cities.get_mut(&id).unwrap();
+        city.atheist_pressure = 0.0;
+        city.pressure = BTreeMap::from([(faith.to_string(), 1000.0)]);
+    };
+    for (seat, faith) in [(0, first), (3, second), (1, first), (2, first), (4, second)] {
+        convert(&mut game, capital[seat], faith);
+    }
+    let check = |game: &mut Game, expected: usize| {
+        for seat in [0, 3, 5, 6] {
+            let races = game.victory_races(seat, 1);
+            assert_eq!(
+                (races.converted_civs, races.religious_target),
+                (expected, 4)
+            );
+        }
+        game.check_religious_victory();
+        if expected < 4 {
+            assert_eq!(game.winner, None);
+        } else {
+            assert_eq!(game.victory_type.as_deref(), Some("religious"));
+            assert_eq!(game.winning_players(), vec![0, 3, 5, 6]);
+        }
+    };
+    check(&mut game, 3);
+    let mut one_city = game.clone();
+    convert(&mut one_city, capital[7], second);
+    check(&mut one_city, 4);
+
+    // A single civilization must have a majority for one faith, even
+    // when both religions were founded by members of the same team.
+    let pos = game
+        .map
+        .tiles
+        .iter()
+        .find(|(pos, t)| {
+            game.terrain_allows_founding(t)
+                && t.owner_city.is_none()
+                && !game.within_city_range(**pos)
+        })
+        .map(|(pos, _)| *pos)
+        .unwrap();
+    let extra = game.found_city_for(7, pos, None);
+    convert(&mut game, capital[7], second);
+    convert(&mut game, extra, first);
+    check(&mut game, 3);
+    convert(&mut game, extra, second);
+    check(&mut game, 4);
+}
