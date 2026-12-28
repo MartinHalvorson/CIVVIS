@@ -548,30 +548,56 @@ class Verified(unittest.TestCase):
         # Unnamed by the roster, an agent is its id.
         self.assertEqual(none_on["continents6_no_diplo"]["agents"][0]["name"], "holy")
 
-    def test_disabled_victory_lane_games_stay_out_of_verified_and_firaxis(self):
-        # Single-seat games dealt a victory lane switched off in that category
-        # (SwingVote with Diplomatic off, HolyRoller with Religious off, or
-        # non-domination lanes in 2P Domination duels) must not rate that
-        # strategy there or skew the rivals.
+    def test_disabled_victory_lane_games_drop_before_adapt_and_attribute_to_jack_after(self):
+        # Pre-#7028 (before 2026-12-12T08:37:13Z): single-seat games dealt a
+        # victory lane switched off in that category stayed on a dead target
+        # and are excluded from both verified() and firaxis().
+        pre = "2026-12-01T00:00:00Z"
         games = sorted(
-            self.games("holy", 4, 10, 20, table="off")
-            + self.games("swing", 4, 20, 20, table="off")
-            + self.games("moonshot", 4, 10, 20, table="religion_off")
-            + self.games("holy", 4, 0, 20, table="religion_off")
-            + self.games("swing", 4, 0, 10, table="religion_off")
-            + self.games("siege", 4, 15, 30, rivals=1, table="duel")
-            + self.games("moonshot", 4, 0, 20, rivals=1, table="duel")
-            + self.games("tourist", 4, 0, 20, rivals=1, table="duel")
-            + self.games("holy", 4, 0, 20, rivals=1, table="duel")
-            + self.games("swing", 4, 0, 20, rivals=1, table="duel"),
+            self.games("holy", 4, 10, 20, table="off", at_=pre)
+            + self.games("swing", 4, 20, 20, table="off", at_=pre)
+            + self.games("moonshot", 4, 10, 20, table="religion_off", at_=pre)
+            + self.games("holy", 4, 0, 20, table="religion_off", at_=pre)
+            + self.games("swing", 4, 0, 10, table="religion_off", at_=pre)
+            + self.games("siege", 4, 15, 30, rivals=1, table="duel", at_=pre)
+            + self.games("moonshot", 4, 0, 20, rivals=1, table="duel", at_=pre)
+            + self.games("tourist", 4, 0, 20, rivals=1, table="duel", at_=pre)
+            + self.games("holy", 4, 0, 20, rivals=1, table="duel", at_=pre)
+            + self.games("swing", 4, 0, 20, rivals=1, table="duel", at_=pre),
             key=lambda g: g["at"])
         out = elo_page.verified(games, self.NAMES)
         self.assertEqual(([a["id"] for a in out["continents6_no_diplo"]["agents"]], out["continents6_no_diplo"]["games"]), (["holy"], 20))
         self.assertEqual(([a["id"] for a in out["continents6_no_diplo_religion"]["agents"]], out["continents6_no_diplo_religion"]["games"]), (["moonshot"], 20))
         self.assertEqual(([a["id"] for a in out["pangaea2_domination"]["agents"]], out["pangaea2_domination"]["games"]), (["siege"], 30))
-        points = [point("2026-11-01T00:00:00Z", holy=(1000, 0, ""), swing=(1000, 0, ""))]
+        points = [point("2026-11-01T00:00:00Z", holy=(1000, 0, ""), jack=(1000, 0, ""), swing=(1000, 0, ""))]
         over_time = elo_page.firaxis([g for g in games if g["table"] == "off"], points)
         self.assertEqual((over_time["games"], [a["id"] for a in over_time["agents"]]), (20, ["holy"]))
+        # Post-#7028 (at/after 2026-12-12T08:37:13Z): `release_disabled_target`
+        # switches disabled-lane seats to the adaptive planner (`jack`), so
+        # those games count as `jack` without rating the disabled strategy.
+        post = "2026-12-20T00:00:00Z"
+        post_games = sorted(
+            self.games("holy", 4, 10, 20, table="off", at_=post)
+            + self.games("swing", 4, 12, 20, table="off", at_=post)
+            + self.games("moonshot", 4, 10, 20, table="religion_off", at_=post)
+            + self.games("holy", 4, 8, 20, table="religion_off", at_=post)
+            + self.games("siege", 4, 15, 30, rivals=1, table="duel", at_=post)
+            + self.games("tourist", 4, 10, 20, rivals=1, table="duel", at_=post),
+            key=lambda g: g["at"])
+        post_out = elo_page.verified(post_games, self.NAMES)
+        self.assertEqual((sorted(a["id"] for a in post_out["continents6_no_diplo"]["agents"]), post_out["continents6_no_diplo"]["games"]),
+                         (["holy", "jack"], 40))
+        self.assertEqual((sorted(a["id"] for a in post_out["continents6_no_diplo_religion"]["agents"]), post_out["continents6_no_diplo_religion"]["games"]),
+                         (["jack", "moonshot"], 40))
+        self.assertEqual((sorted(a["id"] for a in post_out["pangaea2_domination"]["agents"]), post_out["pangaea2_domination"]["games"]),
+                         (["jack", "siege"], 50))
+        post_firaxis = elo_page.firaxis([g for g in post_games if g["table"] == "off"], points)
+        self.assertEqual((post_firaxis["games"], sorted(a["id"] for a in post_firaxis["agents"])), (40, ["holy", "jack"]))
+        # Exact boundary at DISABLED_ADAPT_AT and non-datetime safety.
+        self.assertIsNone(elo_page.resolve_disabled_lane({"table": "off", "twin": "swing", "at": at("2026-12-12T08:37:12Z")}))
+        self.assertIsNone(elo_page.resolve_disabled_lane({"table": "off", "twin": "swing", "at": None}))
+        exact = elo_page.resolve_disabled_lane({"table": "off", "twin": "swing", "at": at("2026-12-12T08:37:13Z")})
+        self.assertEqual(exact["twin"], "jack")
         # Multi-seat tables and person games are never filtered by `disabled_lane`.
         self.assertIs(elo_page.disabled_lane({"table": "off", "twin": "swing", "seats": [(("agent", "swing", 0), 1)]}), False)
         self.assertIs(elo_page.disabled_lane({"table": "off", "twin": "swing", "person": "dev"}), False)
