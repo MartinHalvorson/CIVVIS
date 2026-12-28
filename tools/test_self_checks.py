@@ -149,6 +149,22 @@ class SelfChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             self_checks.offered("--no-such-option")
 
+    def test_the_leagues_own_leaders_are_named_where_they_can_sit_down(self) -> None:
+        # Nobody draws them at random: until 2026-12-28 no nightly game had one.
+        named: set[str] = set()
+        for seed in range(1500):
+            options = self_checks.shape(seed)
+            chosen = dict(zip(options[::2], options[1::2]))
+            civs = chosen.get("--civs", "").split(",") if "--civs" in chosen else []
+            welcome = chosen.get("--ruleset") == "cpl_practice" and chosen["--map"] != "true_start_earth" \
+                and chosen.get("--leader-pool", "civ6") == "civ6"
+            self.assertEqual(bool(civs), welcome, options)
+            self.assertLessEqual(len(civs), int(chosen["--players"]))
+            self.assertEqual(len(civs), len(set(civs)))
+            named.update(civs)
+        self.assertEqual(named, set(self_checks.league_leaders()))
+        self.assertEqual(len(named), 12)
+
     def test_nothing_checked_is_no_pass(self) -> None:
         self.assertEqual(self.run_it("--only", "NO_SUCH")[0], 2)
         self.assertEqual(self.run_it("--games", "0")[0], 2)

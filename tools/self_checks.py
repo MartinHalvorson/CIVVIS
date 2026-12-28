@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import functools
+import json
 import os
 import random
 import re
@@ -66,7 +67,7 @@ BASE_TIMEOUT = 1200
 #: The rule checker's names for the options `shape` draws; it has none for the others.
 CHECKER_OPTIONS = {"--seed": "--start-seed", "--leader-pool": "--leaders"} | {option: option for option in [
     "--players", "--city-states", "--map", "--speed", "--difficulty", "--start-era", "--ruleset", "--world-age",
-    "--start-position", "--shape", "--game-modes", "--victories"]}
+    "--start-position", "--shape", "--game-modes", "--victories", "--civs"]}
 A_BROKEN_RULE = re.compile(r"^VIOLATION x\d+ +(.*)$", re.MULTILINE)
 #: What plays each kind of game, and what a batch of it is called.
 PLAYERS = {"games": ("gene_screen", "games"), "shapes": ("civvis", "games of every kind"),
@@ -106,6 +107,12 @@ def offered(option: str, usage: Path = ROOT / "src/main.rs") -> list[str]:
     return [choice for choice in re.split(r"[|,]", found[1]) if choice not in NOT_DRAWN]
 
 
+@functools.cache
+def league_leaders(roster: Path = ROOT / "crates/civvis-rules/src/premier/expanded.json") -> list[str]:
+    """The leaders only the league has, who sit down at `cpl_practice` and only when named."""
+    return [row["host"] for row in json.loads(roster.read_text(encoding="utf-8"))]
+
+
 def shape(seed: int) -> list[str]:
     """The kind of game `seed` is, as options of `civvis simulate`."""
     draw = random.Random(seed)
@@ -126,6 +133,11 @@ def shape(seed: int) -> list[str]:
             options += [option, ",".join(sorted(draw.sample(some, draw.randint(1, len(some)))))]
     if players >= 4 and draw.random() < 0.2:
         options += ["--teams", ",".join(str(seat % 2) for seat in range(players))]
+    chosen = dict(zip(options[::2], options[1::2]))
+    if (chosen.get("--ruleset"), chosen.get("--leader-pool", "civ6")) == ("cpl_practice", "civ6") \
+            and chosen["--map"] != "true_start_earth":  # they have no place on it
+        named = league_leaders()
+        options += ["--civs", ",".join(draw.sample(named, draw.randint(1, min(players, len(named)))))]
     return options
 
 

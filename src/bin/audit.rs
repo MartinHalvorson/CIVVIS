@@ -16,6 +16,7 @@
 //!              [--difficulty ID] [--team-size N] [--leaders civ6|historical|today]
 //!              [--victories science,culture,religious,diplomatic,domination,score]
 //!              [--ruleset civ6|bbg] [--start-position ID] [--world-age ID]
+//!              [--civs LEADER,LEADER]
 //!
 //! Each seed draws its own civilizations, map type, shape, start position and
 //! world age, so a batch plays all of them, and each game's line names them.
@@ -172,6 +173,18 @@ fn asked<T>(args: &[String], flag: &str, read: impl Fn(&str) -> Option<T>) -> Op
         eprintln!("{flag} does not know {id:?}");
         std::process::exit(2);
     }))
+}
+
+/// Whether seat `seat` is played by who `--civs` named there: a leader, by any
+/// of the names the lobby takes, or a civilization.
+fn sits_as(g: &Game, seat: usize, named: &str) -> bool {
+    if let Some(league) = civvis_rules::premier::expanded::find(named) {
+        return g
+            .premier_leader(seat)
+            .is_some_and(|entry| entry.leader.host == league.leader.host);
+    }
+    let civ = civvis::leaders::find(named).map_or(named, |leader| leader.civ);
+    g.players.get(seat).is_some_and(|player| player.civ == civ)
 }
 
 /// How long a unit or city may sit doing nothing before it is worth reporting.
@@ -1403,6 +1416,13 @@ fn main() {
         let known = rules.difficulties.contains_key(id);
         known.then(|| id.to_string())
     });
+    // The first seats, in order, as `civvis simulate --civs` takes them. The
+    // league's own leaders sit down only when named.
+    let civs: Vec<String> = text(&args, "--civs", "")
+        .split(',')
+        .filter(|civ| !civ.is_empty())
+        .map(str::to_string)
+        .collect();
     let team_size = number(&args, "--team-size", 1).max(1) as usize;
     // `--victories score` plays every game to the turn limit.
     let victories = asked(&args, "--victories", |names| {
@@ -1451,6 +1471,7 @@ fn main() {
         options.start_era = era.unwrap_or(0);
         options.game_modes = modes.iter().cloned().collect();
         options.leader_pool = leaders.unwrap_or_default();
+        options.civs.clone_from(&civs);
         if let Some(victories) = victories {
             options.victory_conditions = victories;
         }
@@ -1465,6 +1486,15 @@ fn main() {
                 .collect();
         }
         let mut g = Game::new_with(options);
+        // A name nobody answers to would leave its seat to the draw unsaid.
+        if let Some((seat, civ)) = civs
+            .iter()
+            .enumerate()
+            .find(|(seat, civ)| !sits_as(&g, *seat, civ))
+        {
+            eprintln!("--civs: seat {seat} is not {civ:?} in this game");
+            std::process::exit(2);
+        }
         let mut ais = AdvancedAi::fleet(&g);
         if genome != "stock" {
             for ai in ais.iter_mut() {
