@@ -76,6 +76,9 @@ mod purchases_and_founds_go_once_a_turn;
 
 /// A soldier in one of our City Centers. See `advanced/city_centre.rs`.
 mod city_centre;
+/// `defenders-modernize-every-lane`: see
+/// `advanced/defenders_modernize_every_lane.rs`.
+mod defenders_modernize_every_lane;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
@@ -5671,6 +5674,10 @@ pub struct AdvancedAi {
     denial_spies_skip_the_upkeep_wait: bool,
     /// `domination-seat-raises-its-culture`: a Domination seat puts a Monument
     /// at the head of a city's idle or routine queue from two citizens, and
+    /// `defenders-modernize-every-lane`: extend solvent pre-spend core
+    /// defender modernization across non-Science lanes. See
+    /// `advanced/defenders_modernize_every_lane.rs`. Off by default.
+    defenders_modernize_every_lane: bool,
     /// Pingala takes Connoisseur as her second promotion. See
     /// `advanced/domination_culture.rs`. Opt-in.
     domination_seat_raises_its_culture: bool,

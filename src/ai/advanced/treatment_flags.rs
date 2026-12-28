@@ -350,6 +350,9 @@ impl AdvancedAi {
         /// Opt-in `denial-spies-skip-the-upkeep-wait`; see
         /// `advanced/denial_spies_skip_the_upkeep_wait.rs`.
         denial_spies_skip_the_upkeep_wait => enable_denial_spies_skip_the_upkeep_wait, disable_denial_spies_skip_the_upkeep_wait;
+        /// Opt-in gene `defenders-modernize-every-lane`; see
+        /// `advanced/defenders_modernize_every_lane.rs`.
+        defenders_modernize_every_lane => enable_defenders_modernize_every_lane, disable_defenders_modernize_every_lane;
         /// Opt-in gene `domination-seat-raises-its-culture`; see
         /// `advanced/domination_culture.rs`.
         domination_seat_raises_its_culture => enable_domination_seat_raises_its_culture, disable_domination_seat_raises_its_culture;

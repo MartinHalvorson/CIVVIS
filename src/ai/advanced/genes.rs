@@ -3939,6 +3939,10 @@ pub const GENES: &[Gene] = &[
     // Connoisseur. Every city of two citizens raises its Monument ahead of a
     // Granary, an Aqueduct or a soldier at peace, and Connoisseur is
     // Pingala's second promotion. Opt-in; see `advanced/domination_culture.rs`.
+    // `defenders-modernize-every-lane`: extend solvent core defender Gold
+    // modernization before discretionary spending across all non-Science
+    // lanes. See `advanced/defenders_modernize_every_lane.rs`.
+    Gene { tag: "defenders-modernize-every-lane", field: "defenders_modernize_every_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_defenders_modernize_every_lane, disable: AdvancedAi::disable_defenders_modernize_every_lane },
     Gene { tag: "domination-seat-raises-its-culture", field: "domination_seat_raises_its_culture", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_seat_raises_its_culture, disable: AdvancedAi::disable_domination_seat_raises_its_culture },
     // Version one read neutral in the 60-seed paired whole-game sim (cities
     // lost 1.42 -> 1.62, units lost 20.95 -> 23.20, lost to barbarians
