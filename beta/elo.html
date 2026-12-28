@@ -432,7 +432,10 @@
      table on home rather than the elo table under elo rankings"). Its head
      stands over its card, as on Home. */
   .elo-leaderboard { display: grid; gap: 8px; min-width: 0; }
-  .elo-leaderboard-head { padding: 0 2px; }
+  .elo-leaderboard-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 16px; padding: 0 2px; }
+  .elo-leaderboard-cta { margin: 0; font-size: 12.5px; }
+  .elo-leaderboard-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .elo-leaderboard-cta a:hover { text-decoration: underline; }
   /* scoreboard: rules */
   .rank-swatch { display: inline-block; width: 12px; height: 0; margin-right: 6px; border-top: 2px solid; vertical-align: 3px; }
   .rank-swatch.is-dotted { border-top-style: dotted; }
@@ -659,8 +662,11 @@
     <div class="elo-record" id="elo-record" hidden>
       <section class="elo-leaderboard" id="elo-leaderboard" data-elo-card hidden aria-labelledby="elo-leaderboard-title">
         <header class="elo-leaderboard-head">
-          <h2 class="rank-title" id="elo-leaderboard-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
-          <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
+          <div>
+            <h2 class="rank-title" id="elo-leaderboard-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
+            <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
+          </div>
+          <p class="elo-leaderboard-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play these strategies in Civ VI →</a></p>
         </header>
       <!-- scoreboard: markup -->
       </section>
