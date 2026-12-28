@@ -68,7 +68,11 @@ local function game(refuse, set, X0)
 			IsMajor = function() return true end, IsAlive = function() return not g.defeated[id] end,
 			IsHuman = function() return g.human[id] end,
 			IsTurnActive = function() return g.active == id end,
+			GetDiplomaticAI = function() return { GetDiplomaticStateIndex = function(_, target)
+				assert(id > 0 and target == 0); return g.mood or 1
+			end } end,
 			GetDiplomacy = function() return {
+				GetMetTurn = function() return g.met or 0 end,
 				CanDeclareWarOn = function(_, to, war, all)
 					if g.warPermission then return g.warPermission(id, to, war, all) end
 					return to ~= 5
@@ -127,7 +131,7 @@ local function game(refuse, set, X0)
 		Automation = { Log = function(t) g.log[#g.log + 1] = t end, GetTime = function() return g.now or 0 end },
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
-		GameInfo = set and set.info or { Alliances = { ALLIANCE_RESEARCH = { Index = 0 } } },
+		GameInfo = set and set.info or { DiplomaticStates = { { StateType = "DIPLO_STATE_FRIENDLY" }, { StateType = "DIPLO_STATE_NEUTRAL" } }, Alliances = { ALLIANCE_RESEARCH = { Index = 0 } } },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
 				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
@@ -1342,7 +1346,7 @@ local function put(g, a, from, to, action, amount, goods)
 	if amount then
 		a.DealManager.ClearWorkingDeal("out", from, to)
 		a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("gold", from):SetAmount(amount)
-		if goods and to ~= 0 then resource(a.DealManager.GetWorkingDeal("out", from, to), to) end
+		if goods then resource(a.DealManager.GetWorkingDeal("out", from, to), to) end
 	end
 	local talks, closed = #g.talks, #g.closed
 	a.DiplomacyManager.RequestSession(from, to, "MAKE_DEAL")
@@ -1588,7 +1592,7 @@ end
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); frames(g, 10); assert(#g.deals == 0)
 theirs(g)
-assert(#g.deals == 1 and g.deals[1] == "1>0 proposed 1x50" and g.slot[1] == 1 and #g.talks == 0,
+assert(#g.deals == 1 and g.deals[1] == "1>0 proposed 1x50+0x1" and g.slot[1] == 1 and #g.talks == 0,
 	"at the terms it was made at, from a computer player, and the game opens the screen itself")
 local pressed = #g.sent; frames(g, 400, 0.5)
 assert(#g.closed == 0 and #g.deals == 1 and #g.sent == pressed, "nobody hurries the person")
@@ -1768,6 +1772,14 @@ local function woo(turn)
 	g.close(0); g.turn = turn; g.X.CivvisSoloOpen = { seat = 1, turn = turn }
 	local ok, why = g.agent.CivvisSolo.befriend(0); g.X.CivvisSoloOpen = nil; g.open(0); return ok, why
 end
+g.met = 4
+assert(select(2, woo(8)) == "friendship_not_ready" and #g.talks == 0)
+g.met, g.mood = 0, 2
+assert(not woo(8) and #g.talks == 0, "Neutral is not Friendly")
+g.mood = 1
+g.X.CivvisSoloWooed = { [2] = {turn = 4, times = 1} }
+assert(select(2, woo(8)) == "friendship_cooldown" and #g.talks == 0)
+g.X.CivvisSoloWooed[2].turn = 3
 assert(woo(8) and #g.talks == 1 and g.talks[1] == "1>0 DECLARE_FRIEND" and #g.pacts == 0 and #g.acts == 0)
 assert(select(2, woo(22)) == "friendship_cooldown" and woo(23) and #g.talks == 2)
 assert(select(2, woo(52)) == "friendship_cooldown" and woo(53) and #g.talks == 3)
@@ -2523,6 +2535,23 @@ do
 	assert(#g.talks == 0, "human delegation/embassy obeys SoloOfferTurns cooldown")
 end
 
+-- The player can open diplomacy after the rival has left. Neither a
+-- one-sided offer nor its working copy should be waiting for them.
+do
+	for _, kind in ipairs({"gold", "favor", "resource", "aid", "gpt"}) do
+		g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+		local side = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+		if kind == "aid" or kind == "gpt" then
+			g.emergencies = {{EmergencyType="EMERGENCY_SEND_AID", TargetID=0, MemberIDs={1}, TurnsLeft=2}}
+		end
+		local item = side:AddItemOfType(g.emergencies and "gold" or kind, 1)
+		item:SetAmount(30); item:SetDuration(kind == "gpt" and 30 or 0)
+		g.agent.DealManager.SendWorkingDeal("proposed", 1, 0)
+		assert(#g.table(1, 0) == 0, "no stale draft")
+		theirs(g)
+		assert(#g.deals == (kind == "aid" and 1 or 0), kind)
+	end
+end
 -- Inter-AI Aid Request lump-Gold gifts cross CivvisSoloMail only during an active
 -- Aid Emergency targeting the recipient where the sender is a member; ordinary
 -- pure-Gold opinion gifts remain dropped.
