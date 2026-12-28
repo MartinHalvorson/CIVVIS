@@ -443,6 +443,13 @@ NOTES = {
     ],
     "civs/Persia": [
         (
+            "Trade Routes between Persia's own cities earn +2 Gold and +1 Culture.",
+            "Trade Routes between Persia's own cities earn +2 Gold, another +2 at Banking "
+            "and another +2 at Economics. Cyrus also earns +1 Culture, another +2 at Medieval "
+            "Faires and another +2 at Urbanization. Nader Shah earns +1 Science instead, another "
+            "+2 at Education and another +2 at Scientific Theory.",
+        ),
+        (
             "+2 Movement for 10 turns after declaring a Surprise War. Declaring one causes",
             "+3 Combat Strength for units that attack. Declaring a Surprise War causes",
         ),
@@ -729,6 +736,33 @@ def put_plunder(entry: dict, value) -> None:
     put(entry, "plunder_amount", value[1] if value else None)
 
 
+def improvement_sites(database: fidelity.Database) -> dict[str, dict]:
+    """BBG's changes to how Builders can place improvements and the Appeal they give."""
+    return {
+        fidelity.slug(row["ImprovementType"], "IMPROVEMENT_"): {
+            "one_per_city": fidelity.truthy(row.get("OnePerCity")),
+            "same_adjacent_valid": fidelity.truthy(row.get("SameAdjacentValid"), True),
+            "adjacent_appeal": fidelity.number(row.get("Appeal")),
+        }
+        for row in database.rows("Improvements")
+    }
+
+
+def league_audits(database: fidelity.Database):
+    """Compare placement and Appeal in both passes, including the generated overlay."""
+    for table, ours, theirs in fidelity.audits(database):
+        if table == "Improvements":
+            for name, entry in fidelity.load_ours("improvements").items():
+                ours[name].update({
+                    "one_per_city": entry.get("one_per_city", False),
+                    "same_adjacent_valid": entry.get("same_adjacent_valid", True),
+                    "adjacent_appeal": entry.get("effects", {}).get("adjacent_appeal", 0),
+                })
+            for name, sites in improvement_sites(database).items():
+                theirs[name].update(sites)
+        yield table, ours, theirs
+
+
 def put_land(entry: dict, value) -> None:
     """A lake is a coast tile to the game and a terrain of its own here."""
     land = set(value or ())
@@ -866,6 +900,14 @@ class Ours:
         elif field == "feature":
             gated = set(entry.get("feature_after_civic", ()))
             put(entry, field, sorted(set(value or ()) - gated))
+        elif field == "same_adjacent_valid":
+            # False is meaningful here. Missing means the improvement can touch itself.
+            if value:
+                entry.pop(field, None)
+            else:
+                entry[field] = False
+        elif field == "adjacent_appeal":
+            put(entry.setdefault("effects", {}), field, value or None)
         elif field == "tourism_from":
             if value and value not in fidelity.TOURISM_EFFECTS:
                 return False
@@ -1045,7 +1087,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}
-    for (table, _, before), (_, _, after) in zip(fidelity.audits(stock), fidelity.audits(modded)):
+    for (table, _, before), (_, _, after) in zip(league_audits(stock), league_audits(modded)):
         for entry, field, value in changes(before, after, table in NODE_TABLES):
             why = reason(table, entry, field)
             if why is None and not ours.models(table, entry):
@@ -1107,7 +1149,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     shipped_reader = fidelity.load_ours
     fidelity.load_ours = lambda name: ours.files.get(name) or shipped_reader(name)
     try:
-        for audit in fidelity.audits(modded):
+        for audit in league_audits(modded):
             result = fidelity.compare(*audit)
             for row in result["divergences"]:
                 if reason(row["table"], row["entry"], row["field"]) is None:
