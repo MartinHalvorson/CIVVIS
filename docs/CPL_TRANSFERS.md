@@ -10,9 +10,17 @@ Players can still reject that proposal.
 
 The AI uses an additional precaution in CPL practice and in simultaneous
 BBG team games. It negotiates in lump sums because it cannot guarantee
-future solvency. Direct orders still use the ordinary affordability checks
-for recurring Gold. A direct order in a regular BBG game also retains the
-ordinary choice of goods.
+future solvency. Players who submit a recurring payment directly
+in Premier team practice must be able to cover it. The receiver must have
+nonnegative income after the transfer, even if the payer is an opponent.
+The check accounts for other payments signed that turn and runs again on
+acceptance. For example, a player at −4 Gold per turn can receive a
+corrective payment of 4 or more. A lump sum changes the treasury balance
+only. Ordinary BBG orders keep their own choice of goods.
+
+A later loss of income can still create a deficit. The signing check
+cannot guarantee future solvency or decide whether a correction was
+timely. Eliminated players' contracts end when they leave the game.
 
 The [tests](../src/game/city_capture/league/cash_tests.rs) include a
 simultaneous plan that submits a captive exchange to the game without

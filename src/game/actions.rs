@@ -6555,6 +6555,7 @@ impl Game {
             || !self.great_work_receipts_fit(from, request, offer)
             || (offer.gold > 0.0 && request.gold > 0.0)
             || (offer.gold_per_turn > 0.0 && request.gold_per_turn > 0.0)
+            || !self.league_income_fits(from, to, offer.gold_per_turn, request.gold_per_turn)
             || (offer.diplomatic_favor > 0.0 && request.diplomatic_favor > 0.0)
             || offer
                 .resources
