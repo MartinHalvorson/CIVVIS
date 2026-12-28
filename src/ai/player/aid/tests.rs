@@ -178,4 +178,17 @@ fn native_planning_logs_the_same_gift_without_mutating_its_source() {
     let mut refreshed = game.player_decision_view(0);
     plan_native(&mut refreshed, 0);
     assert!(refreshed.log.is_empty());
+
+    // When Diplomatic Victory is disabled, never sink Gold into Aid Request DVP.
+    let mut no_diplo = game.clone();
+    no_diplo.victory_conditions.diplomatic = false;
+    no_diplo.aid_requests[0].scores.insert(0, 50.0);
+    no_diplo.aid_requests[0].scores.insert(2, 200.0);
+    no_diplo.players[0].gold = 500.0;
+    let mut no_diplo_view = no_diplo.player_decision_view(0);
+    plan_native(&mut no_diplo_view, 0);
+    assert!(
+        no_diplo_view.log.is_empty(),
+        "Aid Request Gold gifts stand down when Diplomatic Victory is off"
+    );
 }

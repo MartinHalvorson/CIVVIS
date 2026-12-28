@@ -361,3 +361,145 @@ fn compacting_an_older_turn_cannot_supply_or_erase_this_steps_only_witness() {
         }
     }
 }
+
+fn religious_step(actor: &str, other: &str) -> Walk {
+    let mut walk = Walk::recorded(actor);
+    for state in [&mut walk.previous.before, &mut walk.now] {
+        let unit = &mut state.units[0];
+        unit.formation_count = 1;
+        unit.religion = Some("RELIGION_BUDDHISM".into());
+        let rival = &mut state.rivals[0];
+        rival.at_war = false;
+        let source = &mut rival.units[0];
+        source.kind = other.into();
+        source.hp = 100.0;
+        source.religion = Some("RELIGION_ORTHODOXY".into());
+    }
+    walk
+}
+
+#[test]
+fn religious_stop_at_peace_preserves_an_attack_in_place() {
+    for kind in ["UNIT_APOSTLE", "UNIT_INQUISITOR"] {
+        let walk = religious_step(kind, "UNIT_MISSIONARY");
+        assert!(faith::possible(&walk.now));
+        let (snapshot, mut board) = walk.board();
+        let uid = board.uid_of[&ACTOR];
+        let again = at(12, 13);
+        let strike = Action::TheologicalAttack {
+            unit: uid,
+            target: at(13, 13),
+        };
+        assert!(board.game.can_move(uid, again));
+        assert!(!board.game.in_enemy_zoc(0, at(13, 14)));
+        let stops = walk.apply(&snapshot, &mut board);
+        assert!(matches!(
+            stops.0.get(&ACTOR),
+            Some(Source::Religious(1, 2031626))
+        ));
+        assert!(!board.game.can_move(uid, again));
+        assert_eq!(board.game.units[&uid].moves_left, 1.0);
+        assert!(board.game.legal_actions(0).contains(&strike));
+        board.game.apply(0, &strike).unwrap();
+    }
+}
+
+#[test]
+fn religious_stop_needs_the_same_creeds_units_and_land_on_both_boards() {
+    fn excluded(reason: &str, edit: impl FnOnce(&mut Walk)) {
+        let mut w = religious_step("UNIT_APOSTLE", "UNIT_GURU");
+        edit(&mut w);
+        assert!(!w.stopped(), "unexpected stop for {reason}");
+    }
+    let w = religious_step("UNIT_APOSTLE", "UNIT_GURU");
+    assert!(w.stopped());
+    assert!(!religious_step("UNIT_MISSIONARY", "UNIT_APOSTLE").stopped());
+    assert!(!religious_step("UNIT_WARRIOR", "UNIT_APOSTLE").stopped());
+    assert!(!religious_step("UNIT_APOSTLE", "UNIT_WARRIOR").stopped());
+    excluded("shared religion", |w| {
+        for s in [&mut w.previous.before, &mut w.now] {
+            s.rivals[0].units[0]
+                .religion
+                .clone_from(&s.units[0].religion);
+        }
+    });
+    excluded("newly seen", |w| w.previous.before.rivals[0].units.clear());
+    excluded("other believer", |w| w.now.rivals[0].units[0].id += 1);
+    excluded("different owner", |w| {
+        w.previous.before.rivals[0].player = 2
+    });
+    excluded("new crew", |w| w.now.units[0].formation_count = 2);
+    excluded("unknown creed", |w| {
+        w.now.rivals[0].units[0].religion = None
+    });
+    excluded("converted", |w| {
+        w.previous.before.units[0].religion = Some("RELIGION_ISLAM".into())
+    });
+    excluded("unknown embarked", |w| {
+        w.previous.before.rivals[0].units[0].embarked = None
+    });
+    excluded("came ashore", |w| {
+        w.previous.before.units[0].embarked = Some(true)
+    });
+    excluded("lost health", |w| w.now.units[0].hp -= 1.0);
+    excluded("no movement receipt", |w| w.receipt.clear());
+    excluded("duplicate receipt", |w| {
+        w.receipt = format!("{}\n{}", w.receipt, w.receipt)
+    });
+    let (snapshot, mut board) = w.board();
+    assert!(board.game.map.set_river_edge(at(13, 13), at(13, 14), true));
+    w.apply(&snapshot, &mut board);
+    assert!(!board.game.units[&board.uid_of[&ACTOR]].zoc_stopped);
+}
+
+#[test]
+fn an_apostle_can_keep_walking_past_a_hostile_soldier() {
+    for kind in ["UNIT_APOSTLE", "UNIT_INQUISITOR"] {
+        let mut w = religious_step(kind, "UNIT_HEAVY_CHARIOT");
+        for s in [&mut w.previous.before, &mut w.now] {
+            s.rivals[0].at_war = true;
+            s.rivals[0].units[0].religion = None;
+        }
+        let (snapshot, mut board) = w.board();
+        let uid = board.uid_of[&ACTOR];
+        let again = at(12, 13);
+        assert!(board.game.in_enemy_zoc(0, at(13, 14)));
+        assert!(board.game.can_move(uid, again));
+        w.apply(&snapshot, &mut board);
+        assert!(!board.game.units[&uid].zoc_stopped);
+        assert!(board.game.can_move(uid, again));
+    }
+}
+
+#[test]
+fn opening_apostle_can_clear_a_stale_destination_with_exactly_one_new_step() {
+    // Turn 192, Gordian. Yesterday's walk to (23,23) was still pending.
+    // The host walked to (23,22) instead, cleared the path and left three
+    // points. It accepted a walk to (22,23) twice without taking either.
+    let mut w = religious_step("UNIT_APOSTLE", "UNIT_ARCHER");
+    for s in [&mut w.previous.before, &mut w.now] {
+        let rival = &mut s.rivals[0];
+        rival.at_war = true;
+        rival.units.clear();
+        rival.cities.push(StateCity {
+            id: 12,
+            x: 13,
+            y: 13,
+            name: "Gordian".into(),
+            pop: 8,
+            ranged_strength: Some(85.0),
+            ..Default::default()
+        });
+    }
+    w.previous.before.units[0].moves = 4.0;
+    w.now.units[0].moves = 3.0;
+    w.previous.before.units[0].queued_dest = Some((12, 13));
+    assert!(w.stopped());
+    w.now.units[0].queued_dest = Some((12, 13));
+    assert!(!w.stopped());
+    w.now.units[0].queued_dest = None;
+    w.previous.before.frame = 1;
+    w.previous.frame = 1;
+    w.now.frame = 2;
+    assert!(!w.stopped());
+}

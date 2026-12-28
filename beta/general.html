@@ -933,7 +933,7 @@
       if (quiet) {
         const ago = c.daily.length - 1 - newest, last = put("is-prior", "Last game", 0);
         last.previousElementSibling.textContent = short(c.first + newest * DAY);
-        last.textContent = `${fmt(ago)} days ago`;
+        last.textContent = `${fmt(ago)} ${ago === 1 ? "day" : "days"} ago`;
       } else put("is-prior", `The ${span} days before`, c.prior);
       put("is-total", "All time", c.total).textContent = c.first === null ? "no dated games yet"
         : `since ${long(c.first)}${!c.week && !quiet && newest > 0 ? `, last ${short(c.first + newest * DAY)}` : ""}`;
@@ -941,12 +941,12 @@
       if (!c.few && c.rolling.length > span) {
         const most = Math.max(...c.rolling), at = c.rolling.lastIndexOf(most), peak = el("li", "gen-tile is-peak");
         peak.append(el("p", "gen-tile-label", `Busiest ${span} days`), el("p", "gen-tile-value", fmt(most)),
-          el("p", "gen-tile-more", at === c.rolling.length - 1 ? "these" : `to ${long(c.first + at * DAY)}`));
+          el("p", "gen-tile-more", at === c.rolling.length - 1 ? `these ${span} days` : `to ${long(c.first + at * DAY)}`));
         c.card.querySelector(".gen-tiles").append(peak);
       }
       if (c.few && c.daily.length) c.card.querySelector(".gen-note").prepend(c.barNote = el("span", "gen-bar-note", "A bar is one day\u2019s games. "));
       const undated = c.card.querySelector(".gen-undated");
-      if (undated && c.undated) undated.textContent = `${fmt(c.undated)} games with no recorded day are in the total only.`;
+      if (undated && c.undated) undated.textContent = `${fmt(c.undated)} ${c.undated === 1 ? "game" : "games"} with no recorded day ${c.undated === 1 ? "is" : "are"} in the total only.`;
       for (const th of c.card.querySelectorAll(".gen-table th:last-child")) th.textContent = `Games in the ${span} days to it`;
     }
 

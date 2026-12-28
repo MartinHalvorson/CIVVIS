@@ -1603,6 +1603,14 @@ impl Game {
                 }
             }
         }
+        // TRAIT_BONUS_GREAT_PROPHET_POINT_CPLMOD belongs to Arabia itself.
+        // It pays once per empire and keeps the last Prophet guarantee.
+        if self.base_ruleset.uses_bbg()
+            && self.owns_civ_unique(pid, "Arabia")
+            && player.techs.contains(&crate::name!("astrology"))
+        {
+            add_total_slot(6, 1.0);
+        }
         // Exodus of the Evangelists' Golden Age half:
         // COMMEMORATION_RELIGIOUS_GA_GREAT_PROPHET_POINTS, +4 Great Prophet
         // points per turn at the player level. Live Rome (run

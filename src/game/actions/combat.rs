@@ -802,10 +802,19 @@ impl Game {
         self.set_defending_district_state(cid, state);
         self.map.tiles.get_mut(&target).unwrap().pillaged = true;
         self.pillage_every_building(cid, state.kind, target);
-        // As after any fight: a unit we are at peace with may hold the tile.
-        if self.can_stop(uid, target) {
+        // As after any fight: a unit we are at peace with may hold the tile, and so may
+        // another enemy's soldier, who can walk into a fort while it lies pillaged.
+        if !self.a_soldier_holds(target) && self.can_stop(uid, target) {
             self.enter_tile(uid, target);
         }
+    }
+
+    /// Whether a soldier or a warship of anybody's stands on `pos`.
+    pub(in crate::game) fn a_soldier_holds(&self, pos: Pos) -> bool {
+        self.unit_ids_at(pos).iter().any(|id| {
+            let spec = &self.rules.units[self.units[id].kind];
+            spec.class == "military" && spec.domain.as_deref() != Some("air")
+        })
     }
 
     pub(in crate::game) fn do_encampment_melee(

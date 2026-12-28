@@ -335,7 +335,9 @@ impl Game {
                     } else {
                         ys.science += 1.0;
                     }
-                } else if fam == names.holy_site {
+                } else if fam == names.holy_site
+                    || (self.base_ruleset.uses_bbg() && fam == crate::name!("preserve"))
+                {
                     if domestic {
                         ys.food += 1.0;
                     } else {
@@ -349,7 +351,10 @@ impl Game {
                     }
                 } else if fam == names.entertainment_complex || fam == names.water_park {
                     ys.food += 1.0;
-                } else if fam == names.encampment || fam == names.industrial_zone {
+                } else if fam == names.encampment
+                    || fam == names.industrial_zone
+                    || (self.base_ruleset.uses_bbg() && fam == crate::name!("aerodrome"))
+                {
                     ys.production += 1.0;
                 } else if fam == names.commercial_hub || fam == names.harbor {
                     if domestic {

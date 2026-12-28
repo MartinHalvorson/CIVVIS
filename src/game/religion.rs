@@ -1697,11 +1697,7 @@ impl Game {
     /// The winner moves onto the loser's tile unless a soldier still stands
     /// there (docs/FIDELITY.md, "a theological kill"). An escort stays behind.
     fn enter_after_theological_kill(&mut self, uid: u32, target: Pos) {
-        let held = self.unit_ids_at(target).iter().any(|id| {
-            let spec = &self.rules.units[self.units[id].kind];
-            spec.class == "military" && spec.domain.as_deref() != Some("air")
-        });
-        if held || !self.can_stop(uid, target) {
+        if self.a_soldier_holds(target) || !self.can_stop(uid, target) {
             return;
         }
         self.unlink(uid);
@@ -1756,13 +1752,20 @@ impl Game {
         }
     }
 
+    /// Whether `unit` is of the religion its owner founded. A preacher given to a
+    /// city of no religion has none, and an owner who founded none has none
+    /// either: that is not the same religion.
+    pub(super) fn serves_the_faith_its_owner_founded(&self, unit: &Unit) -> bool {
+        unit.religion.is_some() && unit.religion == self.players[unit.owner].religion
+    }
+
     /// Whether `apostle` can launch its owner's Inquisition, wherever it stands: it preaches
     /// their religion, has the spreads left, and they have not launched one before.
     pub(super) fn may_launch_an_inquisition(&self, apostle: &Unit) -> bool {
         let owner = &self.players[apostle.owner];
         apostle.kind == "apostle"
             && apostle.moves_left > 0.0
-            && apostle.religion == owner.religion
+            && self.serves_the_faith_its_owner_founded(apostle)
             && apostle.charges >= self.inquisition_launch_charges(apostle.owner)
             && owner.counters.get("inquisition").copied().unwrap_or(0) == 0
     }
@@ -1823,7 +1826,7 @@ impl Game {
         let apostle = self.own_unit(pid, uid)?;
         if apostle.kind != "apostle"
             || apostle.moves_left <= 0.0
-            || apostle.religion != self.players[pid].religion
+            || !self.serves_the_faith_its_owner_founded(&apostle)
             || apostle.charges < APOSTLE_UNSPENT_CHARGES
             || self.religion_belief_count(pid) >= 4
         {
