@@ -995,3 +995,49 @@ fn post_cold_war_culture_civics_prioritize_heritage_and_environmentalism() {
         None
     );
 }
+
+#[test]
+fn bbg_culture_hygiene_blocks_open_borders_and_pacts_from_renaissance() {
+    let mut g = board();
+    g.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    g.world_era = 3;
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(22);
+
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let cult = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert_eq!(sci.culture_open_borders_threats(&g, 0), BTreeSet::from([1]));
+    assert!(sci.culture_leader_bars_pact(&g, 0, 1));
+
+    // Under BBG, even a Culture seat refuses Open Borders to a Culture threat
+    // that already leads it in foreign tourists.
+    let deal = crate::game::DiplomaticDeal {
+        id: 2,
+        from: 1,
+        to: 0,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        request_gpt: 0.0,
+        open_borders: true,
+        friendship: false,
+        peace: false,
+        alliance: None,
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        trade: None,
+        expires: g.turn + 5,
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert!(cult.incoming_deal_value(&g, 0, &deal, &plan) <= -1_000.0);
+}
