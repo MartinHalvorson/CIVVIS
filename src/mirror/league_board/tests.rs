@@ -260,6 +260,20 @@ fn refuse_drift_or_unsupported_host_data_before_play() {
 }
 
 #[test]
+fn a_dry_coastal_capital_keeps_the_archived_river_edges() {
+    let mut data = sample();
+    // A coast east of Scotland gives the generator space for a river
+    // mouth. The imported board has neither a river nor fresh water here.
+    data["tiles"][8 * 84 + 6] = json!(["TERRAIN_COAST", null, null, 0, -1, 0, 0, 8, -1, null]);
+    let game = import(&data).unwrap();
+    let start = hex::offset_to_axial(5, 8);
+    assert_starts(&game, &data);
+    assert!(!game.map.tiles[&start].has_river());
+    assert_eq!(game.city_site_water(0, start), (false, true));
+    assert!(!game.has_full_opening_water(0, start));
+}
+
+#[test]
 fn an_isolated_oasis_waters_itself_and_each_neighbor() {
     let mut data = sample();
     // Offset row 10 is even. Its four diagonal neighbors lie at x and x-1.

@@ -230,6 +230,145 @@ fn golden_ages_pay_what_the_host_paid() {
 }
 
 #[test]
+fn league_production_follows_the_district_family_and_leader() {
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, cid, center) = board();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let at = g.nbrs(center)[0];
+        let holy = district("holy_site", at);
+        for (civ, leader, item, ordinary, league) in [
+            ("Sweden", None, building("library"), 1.0, 1.5),
+            ("Sweden", None, building("workshop"), 1.0, 1.5),
+            ("Sweden", None, building("ancestral_hall"), 1.0, 1.5),
+            ("Sweden", None, building("monument"), 1.0, 1.0),
+            ("Sweden", None, district("campus", at), 1.0, 1.0),
+            ("America", None, district("industrial_zone", at), 1.0, 2.0),
+            (
+                "America",
+                Some("LEADER_ABRAHAM_LINCOLN"),
+                district("aqueduct", at),
+                1.0,
+                2.0,
+            ),
+            (
+                "America",
+                Some("LEADER_T_ROOSEVELT"),
+                district("aqueduct", at),
+                1.0,
+                1.0,
+            ),
+            ("America", None, building("factory"), 1.0, 1.0),
+            (
+                "England",
+                Some("LEADER_ELEANOR_ENGLAND"),
+                building("amphitheater"),
+                1.0,
+                2.0,
+            ),
+            (
+                "France",
+                Some("LEADER_ELEANOR_FRANCE"),
+                building("amphitheater"),
+                1.0,
+                2.0,
+            ),
+            ("France", None, building("amphitheater"), 1.0, 1.0),
+            (
+                "China",
+                Some("LEADER_QIN_ALT"),
+                building("barracks"),
+                1.0,
+                1.5,
+            ),
+            ("China", None, building("barracks"), 1.0, 1.0),
+            ("Mali", None, holy.clone(), 1.0, 1.1),
+            (
+                "Mali",
+                Some("LEADER_SUNDIATA_KEITA"),
+                holy.clone(),
+                1.0,
+                1.0,
+            ),
+            ("Mali", None, building("shrine"), 0.7, 0.77),
+            (
+                "Mali",
+                Some("LEADER_SUNDIATA_KEITA"),
+                building("shrine"),
+                0.7,
+                0.7,
+            ),
+            ("Norway", None, holy.clone(), 1.0, 1.5),
+            ("Norway", Some("LEADER_HARALD_ALT"), holy, 1.0, 1.5),
+            ("Norway", None, building("temple"), 1.0, 1.0),
+            (
+                "Norway",
+                Some("LEADER_HARALD_ALT"),
+                building("temple"),
+                1.0,
+                1.25,
+            ),
+        ] {
+            let expected = if base.uses_bbg() { league } else { ordinary };
+            assert_eq!(
+                rate(&mut g, cid, civ, leader, &item),
+                expected,
+                "{base:?} {civ} {item:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn egypt_checks_the_centers_river_separately_from_the_district() {
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, cid, center) = board();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let near = g.nbrs(center)[0];
+        let far = g.nbrs(center)[3];
+        for (leader, first, second, other) in [
+            (None, "commercial_hub", "theater_square", "holy_site"),
+            (
+                Some("LEADER_CLEOPATRA_ALT"),
+                "campus",
+                "encampment",
+                "commercial_hub",
+            ),
+            (
+                Some("LEADER_RAMSES"),
+                "holy_site",
+                "industrial_zone",
+                "campus",
+            ),
+        ] {
+            g.map.clear_rivers();
+            let pay = |g: &mut Game, kind, pos| rate(g, cid, "Egypt", leader, &district(kind, pos));
+            assert_eq!(pay(&mut g, first, near), 1.0);
+            assert!(g.map.set_river_edge(center, near, true));
+            assert_eq!(
+                pay(&mut g, first, near),
+                if base.uses_bbg() { 1.3 } else { 1.15 }
+            );
+            assert_eq!(
+                pay(&mut g, second, far),
+                if base.uses_bbg() { 1.15 } else { 1.0 }
+            );
+            assert_eq!(pay(&mut g, other, near), 1.15);
+            assert_eq!(pay(&mut g, other, far), 1.0);
+        }
+    }
+}
+
+#[test]
 fn germany_has_one_more_district_in_every_city() {
     let (mut g, cid, _) = board();
     for (pop, rome) in [(1, 1), (3, 1), (4, 2), (7, 3)] {
