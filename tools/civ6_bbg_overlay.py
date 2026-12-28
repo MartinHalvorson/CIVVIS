@@ -48,6 +48,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_commanders as commanders  # noqa: E402
+import civ6_bbg_governors as governors  # noqa: E402
+import civ6_bbg_liang as liang  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
@@ -79,8 +82,6 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
         for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
                      "predictive_systems", "seasteads", "smart_materials")
     },
-    ("Units", "military_engineer", "requires_building"):
-        "a unit asks for one building here, not for either of two",
 }
 
 # Abilities carried by their amount alone: the mod changed something else about
@@ -89,9 +90,6 @@ STILL_DIFFERENT = {
     "abilities/great_turkish_bombard_strength": "the mod gives it against everything",
     "abilities/minor_civ_ngazargamu_armory_purchase_bonus":
         "the mod counts the two unique Barracks and Stables by name; here they are ones",
-    "abilities/trait_civic_boost_wonder_era": "the mod gives it to Qin, who has China's seat here",
-    "abilities/trait_technology_boost_wonder_era":
-        "the mod gives it to Qin, who has China's seat here",
     "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
     "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
     "promotions/battlecry/effects/attack_vs_melee_ranged":
@@ -376,7 +374,17 @@ NOTES = {
         ("+3 Combat Strength and Religious", "+2 Combat Strength and Religious"),
     ],
     "civs/China": [
-        ("pays 50% of", "pays 45% of"),
+        (
+            "pays 50% of the technology or civic, not 40%. A finished Wonder brings a random "
+            "Eureka and a random Inspiration of its era.",
+            "pays 45% of the technology or civic.",
+        ),
+        (
+            "Canals need only Masonry.",
+            "Canals need only Masonry. Each Wonder provides +1 Food. Finishing one grants "
+            "a random Eureka and Inspiration of its era. A Great Wall segment beside at least "
+            "one other segment earns +1 Gold and +1 Faith.",
+        ),
     ],
     "civs/Cree": [
         ("Pottery brings a Trader and one more", "Pottery brings one more"),
@@ -428,12 +436,23 @@ NOTES = {
         (
             "Great Artist, Merchant and Musician points come 50% faster.",
             "Great Artist, Writer and Musician points come 50% faster. "
-            "Nzinga Mbande also earns Great Merchant points 50% faster.",
+            "Nzinga Mbande also earns Great Merchant points 50% faster. Her cities with "
+            "an Mbanza earn 15% more Gold and Culture. Each adjacent Mbanza pays a "
+            "Commercial Hub +2 Gold and a Theater Square +2 Culture.",
         ),
         (
             "When a religion that most of its cities follow takes on a belief, Kongo gets "
             "what the belief gives the founder.",
             "Each city following a religion earns +1 Gold and +0.2 Culture per citizen.",
+        ),
+    ],
+    "civs/Korea": [
+        (
+            "A city with a Governor makes 3% more Science and Culture for each of the Governor's "
+            "titles, the first included.",
+            "A Governor gives the city +1 Amenity. Each title of an established Governor adds "
+            "30% Science to Campus buildings. Feudalism grants a title. From then on, cities "
+            "Seondeok founded make 10% less of each yield without a Governor.",
         ),
     ],
     "civs/Macedon": [
@@ -447,6 +466,14 @@ NOTES = {
             "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
         ),
     ],
+    "civs/Maori": (
+        "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, "
+        "+1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food "
+        "at Celestial Navigation. The Maori cannot harvest resources or have Great Writers.\n"
+        "Kupe's Voyage: Premier practice starts on land. Settlers can embark at Sailing. "
+        "Shipbuilding adds +2 Movement to embarked units. The Palace gives +3 Housing. "
+        "Ordinary BBG keeps the Ocean opening, starting technologies and voyage gifts."
+    ),
     "civs/Mapuche": [
         (
             "+10 Combat Strength against Free Cities and civilizations",
@@ -780,9 +807,30 @@ def improvement_sites(database: fidelity.Database) -> dict[str, dict]:
     }
 
 
+def unit_prerequisites(ours: dict, theirs: dict, catalogue: dict) -> None:
+    """Align the host spelling and preserve alternatives from Unit_BuildingPrereqs."""
+    if "phoenicia_bireme" in theirs:
+        if "bireme" in theirs:
+            raise ValueError("ambiguous Bireme row")
+        theirs["bireme"] = theirs.pop("phoenicia_bireme")
+    # The stock audit joins equivalent building families with " or ".
+    # Keep the single requirement distinct so losing the Armory removes it.
+    for name, row in theirs.items():
+        needed = row.get("requires_building") or ""
+        if " or " in needed:
+            row["requires_building"] = None
+            row["requires_any_buildings"] = needed.split(" or ")
+    for name, row in ours.items():
+        if name in theirs and ("requires_any_buildings" in theirs[name]
+                               or "requires_any_buildings" in catalogue[name]):
+            row["requires_any_buildings"] = catalogue[name].get("requires_any_buildings", [])
+
+
 def league_audits(database: fidelity.Database):
     """Compare placement and Appeal in both passes, including the generated overlay."""
     for table, ours, theirs in fidelity.audits(database):
+        if table == "Units":
+            unit_prerequisites(ours, theirs, fidelity.load_ours("units"))
         if table == "Improvements":
             for name, entry in fidelity.load_ours("improvements").items():
                 ours[name].update({
@@ -1096,6 +1144,64 @@ def reason(table: str, entry: str, field: str) -> str | None:
 MONKS_CITY = "BBG_PLAYER_ALLOW_MONKS_IN_CITY"
 
 
+def first_emperor_matches(db: sqlite3.Connection) -> bool:
+    """Validate wall adjacency and the leader-specific grants before applying them."""
+    trait = "FIRST_EMPEROR_TRAIT"
+    wall = "IMPROVEMENT_GREAT_WALL"
+    if db.execute("SELECT LeaderType FROM LeaderTraits WHERE TraitType = ?", (trait,)).fetchall() != [
+        ("LEADER_QIN",)
+    ] or db.execute("SELECT 1 FROM CivilizationTraits WHERE TraitType = ?", (trait,)).fetchone():
+        return False
+    if set(db.execute("""
+        SELECT ID, YieldType, YieldChange, TilesRequired, AdjacentImprovement, PrereqTech, PrereqCivic
+        FROM Improvement_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId = ID
+        WHERE ImprovementType = ?""", (wall,))) != {
+        ("GreatWall_Gold", "YIELD_GOLD", 1, 1, wall, "TECH_MASONRY", None),
+        ("GreatWall_Culture", "YIELD_CULTURE", 1, 1, wall, "TECH_CASTLES", None),
+    }:
+        return False
+    adjacent = "BBG_PLOT_IS_WALL_NEXT_TO_WALL_REQSET"
+    if set(db.execute("""
+        SELECT RequirementSetType, RequirementType, Inverse, Name, Value
+        FROM RequirementSetRequirements JOIN RequirementSets USING (RequirementSetId)
+        JOIN Requirements USING (RequirementId) LEFT JOIN RequirementArguments USING (RequirementId)
+        WHERE RequirementSetId = ?""", (adjacent,))) != {
+        ("REQUIREMENTSET_TEST_ALL", "REQUIREMENT_PLOT_" + qualifier + "IMPROVEMENT_TYPE_MATCHES",
+         0, "ImprovementType", wall) for qualifier in ("", "ADJACENT_")
+    }:
+        return False
+    food = "BBG_TRAIT_WONDER_FOOD"
+    grants = {
+        "TRAIT_CIVIC_BOOST_WONDER_ERA": (
+            "PLAYER_ADJUST_FREE_CIVIC_BOOST_WONDER_ERA", None, {"Amount": "1"}),
+        "TRAIT_TECHNOLOGY_BOOST_WONDER_ERA": (
+            "PLAYER_ADJUST_FREE_TECH_BOOST_WONDER_ERA", None, {"Amount": "1"}),
+        "BBG_TRAIT_ATTACH_WONDER_FOOD": (
+            "PLAYER_CITIES_ATTACH_MODIFIER", None, {"ModifierId": food}),
+        food: ("SINGLE_CITY_ADJUST_WONDER_YIELD_CHANGE", None, {"Amount": "1", "YieldType": "YIELD_FOOD"}),
+        **{"BBG_QINSHI_WALL_" + kind + "_ADJACENT": (
+            "PLAYER_ADJUST_PLOT_YIELD", adjacent, {"Amount": "1", "YieldType": "YIELD_" + kind})
+           for kind in ("GOLD", "FAITH")},
+    }
+    for name, (kind, subject, arguments) in grants.items():
+        owners = list(db.execute("SELECT TraitType FROM TraitModifiers WHERE ModifierId = ?", (name,)))
+        if owners != ([] if name == food else [(trait,)]):
+            return False
+        modifier = db.execute("""
+            SELECT ModifierType, OwnerRequirementSetId, SubjectRequirementSetId, RunOnce, Permanent
+            FROM Modifiers WHERE ModifierId = ?""", (name,)).fetchone()
+        if modifier != ("MODIFIER_" + kind, None, subject, 0, 0):
+            return False
+        if dict(db.execute(
+            "SELECT Name, CAST(Value AS TEXT) FROM ModifierArguments WHERE ModifierId = ?", (name,)
+        )) != arguments:
+            return False
+    # Unconditional wall modifiers exist in the database but are unattached.
+    return not db.execute("""
+        SELECT 1 FROM TraitModifiers WHERE TraitType = ?
+        AND ModifierId IN ('BBG_QINSHI_WALL_GOLD', 'BBG_QINSHI_WALL_FAITH')""", (trait,)).fetchone()
+
+
 def monks_purchase_matches(tables: dict) -> bool:
     """BBG delegates the stock grant to cities following the religion."""
     grant = ability_values.circumstances(tables, "ALLOW_WARRIOR_MONKS", set())
@@ -1109,6 +1215,57 @@ def monks_purchase_matches(tables: dict) -> bool:
         **always, "type": "MODIFIER_CITY_ENABLE_UNIT_FAITH_PURCHASE", "to what": None,
         "arguments": [("Tag", "CLASS_WARRIOR_MONK")],
     }
+
+
+def mana_matches(tables: dict) -> bool:
+    """The league land opening, plus the plot rules shared by both BBG profiles."""
+    attached = tables["TraitModifiers"]
+    voyage = {m for t, m in attached if t == "TRAIT_LEADER_KUPES_VOYAGE"}
+    if voyage != {"CAPITAL_HOUSING"}:
+        return False
+    mana = {m for t, m in attached if t == "TRAIT_CIVILIZATION_MAORI_MANA"}
+    if mana != {
+        "BBG_MAORI_EARLY_SETTLER_NAVIGATION", "TRAIT_MAORI_EMBARKED_ABILITY",
+        "TRAIT_MAORI_FISHING_BOAT_FOOD", "TRAIT_MAORI_PREVENT_HARVEST",
+        *("TRAIT_MAORI_PRODUCTION_" + kind + civic
+          for kind in ("RAINFOREST", "WOODS") for civic in ("", "_MERCANTILISM", "_CONSERVATION")),
+    }:
+        return False
+    if {m for ability, m in tables["UnitAbilityModifiers"] if ability == "ABILITY_MANA"} != {
+        "MANA_EMBARKED_EXTRA_MOVEMENT"
+    }:
+        return False
+
+    def tech(name):
+        return "REQUIREMENT_PLAYER_HAS_TECHNOLOGY", "0", (("TechnologyType", "TECH_" + name),), None
+
+    def grants(name, effect, args, owner=None, subjects=(), permanent="0"):
+        return ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_" + effect, "once": ("0", permanent), "arguments": args,
+            "for whom": (None, (owner,)) if owner else None,
+            "to what": ("REQUIREMENTSET_TEST_ALL", subjects) if subjects else None,
+        }
+
+    for source, feature in (("WOODS", "FOREST"), ("RAINFOREST", "JUNGLE")):
+        if not grants("TRAIT_MAORI_PRODUCTION_" + source, "PLAYER_ADJUST_PLOT_YIELD",
+                      [("Amount", "1"), ("YieldType", "YIELD_PRODUCTION")], subjects=(
+                          ("REQUIREMENT_PLAYER_HAS_CIVIC", "0", (("CivicType", "CIVIC_EARLY_EMPIRE"),), None),
+                          ("REQUIREMENT_PLOT_FEATURE_TYPE_MATCHES", "0", (("FeatureType", "FEATURE_" + feature),), None),
+                          ("REQUIREMENT_PLOT_HAS_ANY_IMPROVEMENT", "1", (), None))):
+            return False
+    return all((
+        grants("CAPITAL_HOUSING", "PLAYER_CAPITAL_CITY_ADJUST_BUILDING_HOUSING", [("Amount", "3")]),
+        grants("BBG_MAORI_EARLY_SETTLER_NAVIGATION", "PLAYER_ADJUST_EMBARK_UNIT_PASS",
+               [("UnitType", "UNIT_SETTLER")], owner=tech("SAILING")),
+        grants("TRAIT_MAORI_EMBARKED_ABILITY", "PLAYER_UNITS_GRANT_ABILITY",
+               [("AbilityType", "ABILITY_MANA")], owner=tech("SHIPBUILDING"), permanent="1"),
+        grants("MANA_EMBARKED_EXTRA_MOVEMENT", "PLAYER_UNIT_ADJUST_MOVEMENT",
+               [("Amount", "2")], owner=("REQUIREMENT_UNIT_EMBARKED", "0", (), None)),
+        grants("TRAIT_MAORI_FISHING_BOAT_FOOD", "PLAYER_ADJUST_PLOT_YIELD",
+               [("Amount", "1"), ("YieldType", "YIELD_FOOD")], subjects=(
+                   tech("CELESTIAL_NAVIGATION"), ("REQUIREMENT_PLOT_IMPROVEMENT_TYPE_MATCHES", "0",
+                   (("ImprovementType", "IMPROVEMENT_FISHING_BOATS"),), None))),
+    ))
 
 
 def envoy_faith_matches(tables: dict) -> bool:
@@ -1339,6 +1496,80 @@ def macedon_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def hwarang_matches(tables: dict) -> bool:
+    """Assignment suffices for the Amenity. The Science grants require establishment."""
+    civic = (None, (("REQUIREMENT_PLAYER_HAS_CIVIC", "0", (("CivicType", "CIVIC_FEUDALISM"),), None),))
+    governed = "REQUIREMENT_CITY_HAS_GOVERNOR"
+    rows = {
+        "AMENITY_WITH_GOV": (
+            "PLAYER_CITIES_ADJUST_AMENITIES_FROM_GOVERNORS", None,
+            (None, ((governed, "0", (), None),)), [("Amount", "1")]),
+        "GOV_TITLE_FEUDALISM": ("PLAYER_ADJUST_GOVERNOR_POINTS", None, civic, [("Delta", "1")]),
+        "MINUS_AFTER_FEUDALISM_SEOWON_NO_GOV": (
+            "PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER_GRANCOLOMBIA_MAYA", civic,
+            ("REQUIREMENTSET_TEST_ALL", ((governed, "1", (), None),
+                                         ("REQUIREMENT_CITY_IS_ORIGINAL_OWNER", "0", (), None))),
+            [("Amount", "-10, -10, -10, -10, -10, -10"),
+             ("YieldType", "YIELD_PRODUCTION, YIELD_FOOD, YIELD_SCIENCE, YIELD_CULTURE, YIELD_GOLD, YIELD_FAITH")]),
+    }
+    for count in range(1, 7):
+        title = (governed + "_WITH_X_TITLES", "0", (("Amount", str(count)), ("Established", "1")), None)
+        rows[f"YIELD_SEOWON_BUILDING_FOR_{count}_GOV_TITLE"] = (
+            "PLAYER_CITIES_ADJUST_BUILDING_YIELD_MODIFIERS_FOR_DISTRICT", None, (None, (title,)),
+            [("Amount", "30"), ("DistrictType", "DISTRICT_CAMPUS"), ("YieldType", "YIELD_SCIENCE")])
+    attached = {name for trait, name in tables["TraitModifiers"] if trait == "TRAIT_LEADER_HWARANG"}
+    return attached == {"BBG_SEONDEOK_" + key for key in rows} and all(
+        ability_values.circumstances(tables, "BBG_SEONDEOK_" + key, set()) == {
+            "type": "MODIFIER_" + kind, "once": ("0", "0"), "for whom": owner,
+            "to what": target, "arguments": args,
+        } for key, (kind, owner, target, args) in rows.items()
+    )
+
+
+def mbande_matches(tables: dict, path: Path) -> bool:
+    """Only Mbande gets the Mbanza grants. Her old continent bonuses are gone."""
+    leader = "TRAIT_LEADER_NZINGA_MBANDE"
+    grants = {name for trait, name in tables["TraitModifiers"] if trait == leader}
+    if grants.intersection({"TRAIT_SAME_CONTINENT_YIELD", "TRAIT_FOREIGN_CONTINENT_YIELD"}):
+        return False
+    district = ("REQUIREMENT_CITY_HAS_DISTRICT", "0", (("DistrictType", "DISTRICT_MBANZA"),), None)
+    for kind in ("GOLD", "CULTURE"):
+        name = f"BBG_MODIFIER_MBANZA_ADD{kind}YIELD"
+        if name not in grants or ability_values.circumstances(tables, name, set()) != {
+            "type": "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER", "once": ("0", "0"),
+            "for whom": None, "to what": (None, (district,)),
+            "arguments": [("Amount", "15"), ("YieldType", "YIELD_" + kind)],
+        }:
+            return False
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        for rule, district_name, kind in (
+            ("COMMERCIAL_HUB", "COMMERCIAL_HUB", "GOLD"), ("THEATRE", "THEATER", "CULTURE"),
+        ):
+            row = f"BBG_MBANDE_{rule}_MBANZA"
+            awards = list(connection.execute("""
+                SELECT DistrictType, YieldType, YieldChange, TilesRequired, AdjacentDistrict
+                FROM District_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId=ID
+                WHERE ID=?
+            """, (row,)))
+            if awards != [("DISTRICT_" + district_name, "YIELD_" + kind, 2, 1, "DISTRICT_MBANZA")]:
+                return False
+            allowed = set(connection.execute("""
+                SELECT CivilizationType FROM CivilizationTraits EXCEPT
+                SELECT CivilizationType FROM CivilizationTraits JOIN ExcludedAdjacencies USING (TraitType)
+                WHERE YieldChangeId=?
+            """, (row,)))
+            excluded = set(connection.execute("""
+                SELECT LeaderType FROM LeaderTraits JOIN ExcludedAdjacencies USING (TraitType)
+                WHERE YieldChangeId=? AND LeaderType IN ('LEADER_NZINGA_MBANDE','LEADER_MVEMBA')
+            """, (row,)))
+            if allowed != {("CIVILIZATION_KONGO",)} or excluded != {("LEADER_MVEMBA",)}:
+                return False
+    finally:
+        connection.close()
+    return True
+
+
 def nkisi_rewards_match(tables: dict) -> bool:
     """Check the Great Work and Great Person bonuses in game/leader_great_works.rs."""
     nkisi, mbande = "TRAIT_CIVILIZATION_NKISI", "TRAIT_LEADER_NZINGA_MBANDE"
@@ -1362,6 +1593,33 @@ def nkisi_rewards_match(tables: dict) -> bool:
         }:
             return False
     return True
+
+
+def plantation_and_railroad_match(tables: dict, path: Path) -> bool:
+    """The league grants Production to non-hill Plantations and changes the Railroad unlock and cost."""
+    bonus = "BBG_PLANTATION_PROD_FLAT_TILE"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        route = connection.execute(
+            "SELECT PrereqTech, BuildOnlyWithUnit, BuildWithUnitChargeCost FROM Routes_XP2 "
+            "WHERE RouteType='ROUTE_RAILROAD'",
+        ).fetchone()
+        costs = list(connection.execute(
+            "SELECT ResourceType, BuildWithUnitCost FROM Route_ResourceCosts "
+            "WHERE RouteType='ROUTE_RAILROAD'",
+        ))
+        plots = list(connection.execute(
+            "SELECT ImprovementType FROM ImprovementModifiers WHERE ModifierId=?", (bonus,),
+        ))
+    finally:
+        connection.close()
+    return (route == ("TECH_SCIENTIFIC_THEORY", 1, 0)
+            and costs == [("RESOURCE_IRON", 1)] and plots == [("IMPROVEMENT_PLANTATION",)]
+            and ability_values.circumstances(tables, bonus, set()) == {
+                "type": "MODIFIER_SINGLE_PLOT_ADJUST_PLOT_YIELDS", "once": ("0", "0"),
+                "for whom": None, "to what": (None, (("REQUIREMENT_PLOT_IS_HILLS", "1", (), None),)),
+                "arguments": [("Amount", "1"), ("YieldType", "YIELD_PRODUCTION")],
+            })
 
 
 def malon_raider_matches(tables: dict, path: Path) -> bool:
@@ -1400,6 +1658,38 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def tiger_matches(tables: dict, path: Path) -> bool:
+    """Only an attacking Crouching Tiger firing at an adjacent enemy unit."""
+    unit = "UNIT_CHINESE_CROUCHING_TIGER"
+    ability = "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
+    tag = "CLASS_CROUCHING_TIGER"
+    modifier = "TIGER_ADJACENCY_DAMAGE"
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        replacement = db.execute(
+            "SELECT ReplacesUnitType FROM UnitReplaces WHERE CivUniqueUnitType = ?", (unit,)
+        ).fetchall()
+        active = db.execute(
+            "SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType = ?", (ability,)
+        ).fetchone()
+    finally:
+        db.close()
+    if replacement != [("UNIT_CROSSBOWMAN",)] or active != (0,):
+        return False
+    if {owner for owner, kind in tables["TypeTags"] if kind == tag} != {unit, ability}:
+        return False
+    if {key for owner, key in tables["UnitAbilityModifiers"] if owner == ability} != {modifier}:
+        return False
+    return ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"), "for whom": None,
+        "to what": ("REQUIREMENTSET_TEST_ALL", (
+            ("REQUIREMENT_PLAYER_IS_ATTACKING", "0", (), None),
+            ("REQUIREMENT_PLOT_ADJACENT_TO_OWNER", "0", (("MinDistance", "0"),), None),
+        )),
+        "arguments": [("Amount", "7")],
+    }
+
+
 def marsh_wonders_match(tables: dict) -> bool:
     """The two conditions implemented in game/city/tile_yields.rs, including the
     unchanged Production amount. A different wonder or a new condition needs review."""
@@ -1425,6 +1715,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Japan has different Gold adjacency")
     if not lautaro_matches(modded.tables):
         problems.append("Lautaro has different Loyalty or Appeal modifiers")
+    if not mana_matches(modded.tables):
+        problems.append("Kupe has different opening, navigation or plot bonuses")
     if not envoy_faith_matches(modded.tables):
         problems.append("Tamar has different envoy income")
     if not leader_beliefs_match(modded.tables):
@@ -1433,6 +1725,10 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Macedonian conquest grants differ from the engine")
     if not nkisi_rewards_match(modded.tables):
         problems.append("Kongo has different Great Work or Great Person rewards")
+    if not hwarang_matches(modded.tables):
+        problems.append("Seondeok has different Governor rewards")
+    if not mbande_matches(modded.tables, modded_path):
+        problems.append("Nzinga Mbande has different Mbanza rewards")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
@@ -1445,6 +1741,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
+    if plantation_and_railroad_match(modded.tables, modded_path):
+        ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
+        ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1
+        written["Plantations and railroads"] = 2
+    else:
+        problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]
@@ -1454,6 +1756,21 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = 3
     else:
         problems.append("Malón Raider has a different replacement or unit ability")
+    if tiger_matches(modded.tables, modded_path):
+        tiger = ours.file("units")["crouching_tiger"]
+        tiger["replaces"] = "crossbowman"
+        tiger.setdefault("effects", {})["adjacent_unit_shot"] = 7
+        written["Units"] = written.get("Units", 0) + 2
+    else:
+        problems.append("Crouching Tiger has a different replacement or adjacent shot")
+    try:
+        grants = commanders.changes(modded_path)
+    except ValueError as error:
+        problems.append(str(error))
+    else:
+        for person, fields in grants.items():
+            ours.file("great_people")[person].update(fields)
+        written["GreatPeople"] = len(grants)
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}
@@ -1498,6 +1815,20 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if first_emperor_matches(db):
+            ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
+            ours.file("tree_effects")["techs"]["castles"]["great_wall_culture_adjacency"] = 1
+            written["Great Wall adjacencies"] = 2
+            for kind in ("CIVIC", "TECHNOLOGY"):
+                modifier = f"TRAIT_{kind}_BOOST_WONDER_ERA"
+                key = "abilities/" + modifier.lower()
+                if unlike.get(key) == [modifier + ": owner"]:
+                    del unlike[key]
+                else:
+                    problems.append(f"{modifier} no longer moves from China to Qin")
+        else:
+            problems.append("Great Wall or First Emperor bonuses differ from the engine")
     monks = "beliefs/follower/warrior_monks/effects/warrior_monks_in_city"
     if unlike.get(monks) == ["ALLOW_WARRIOR_MONKS: type, to what, arguments"] and monks_purchase_matches(
         modded.tables
@@ -1524,16 +1855,24 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         stock.tables, modded.tables, fidelity.load_ours
     )
     left_out.discard(("BELIEF_WARRIOR_MONKS", MONKS_CITY))  # Checked above.
-    parts = {
-        **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
-    }
+    parts = ability_values.league_card_parts(modded.tables)
     problems += [
         f"{card} {modifier}: nothing of ours says it"
-        for card, modifier in sorted(left_out) if modifier not in parts
+        for card, modifier in sorted(left_out - parts)
     ]
     problems += [
-        f"{modifier} is carried" for modifier in parts.keys() - {name for _, name in left_out}
+        f"{card} no longer has {modifier}" for card, modifier in sorted(parts - left_out)
     ]
+    if ("POLICY_PUBLIC_TRANSPORT", "PUBLICTRANSPORT_FARMREPLACEGOLD") in parts & left_out:
+        transport = ours.file("policies")["public_transport"]
+        transport["effects"]["farm_replacement_gold_per_appeal"] = 50
+        transport["note"] += (
+            " A Neighborhood replacing a Farm earns 50 Gold per point of positive Appeal."
+            " Premier League games prohibit this placement."
+        )
+        written["Public Transport"] = 1
+    else:
+        problems.append("Public Transport has a different Farm replacement rule")
 
     # Read the result again the way the audit reads the shipped files.
     shipped_reader = fidelity.load_ours
@@ -1549,6 +1888,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     finally:
         fidelity.load_ours = shipped_reader
 
+    governors.apply(modded_path, ours.file("governors"))
+    liang.improvements(modded_path, ours.file("improvements"))
     files = {
         name: part
         for name in sorted(ours.files)
@@ -1558,7 +1899,6 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     report += [f"  {table}: {count}" for table, count in written.items()]
     report += [f"not carried, {why}: {', '.join(rows)}" for why, rows in left.items()]
     report += [f"new in {table}: {', '.join(rows)}" for table, rows in new_rows.items()]
-    report += [f"left out of a card, {name}: {why}" for name, why in parts.items()]
     report += [f"carried by its amount alone, {path}: {why}" for path, why in STILL_DIFFERENT.items()]
     report.append(modifier_report(stock.tables, modded.tables))
     return files, report, problems

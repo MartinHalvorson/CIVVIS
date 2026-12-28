@@ -70,6 +70,26 @@ def abilities(db, unit):
         """, (unit,)))
 
 
+def jahazi_production(db):
+    """All four naval cards cover the Swahili support vessel once in Expanded."""
+    bonus = "POLICY_SUK_JAHAZI_PRODUCTION"
+    cards = {row[0] for row in db.execute(
+        "SELECT PolicyType FROM PolicyModifiers WHERE ModifierId=?", (bonus,),
+    )}
+    modifier = db.execute("""
+        SELECT ModifierType, RunOnce, Permanent, OwnerRequirementSetId, SubjectRequirementSetId
+        FROM Modifiers WHERE ModifierId=?
+    """, (bonus,)).fetchone()
+    args = dict(db.execute(
+        "SELECT Name, Value FROM ModifierArguments WHERE ModifierId=?", (bonus,),
+    ))
+    return (cards == {"POLICY_MARITIME_INDUSTRIES", "BBG_POLICY_NAVAL_GUILDS",
+                      "POLICY_PRESS_GANGS", "POLICY_INTERNATIONAL_WATERS"}
+            and modifier is not None
+            and tuple(modifier) == ("MODIFIER_PLAYER_UNITS_ADJUST_UNIT_PRODUCTION", 0, 0, None, None)
+            and args == {"Amount": "100", "UnitType": "UNIT_SUK_JAHAZI"})
+
+
 def project(db):
     def load(path):
         return json.loads((ROOT / path / "units.json").read_text(encoding="utf-8"))
@@ -77,6 +97,8 @@ def project(db):
     stock = load("data")
     bbg = load("mods/better-balanced-game")
     base = {name: row | bbg.get(name, {}) for name, row in stock.items()}
+    if not jahazi_production(db):
+        raise ValueError("Expanded Jahazi production differs from the four naval cards")
     links = owners(db)
     links.update(dict.fromkeys(BOATS))  # All three galley variants upgrade through the Cog.
     result = {}

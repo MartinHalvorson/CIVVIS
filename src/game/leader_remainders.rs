@@ -144,10 +144,19 @@ impl Game {
         }
     }
 
+    /// Premier practice uses Kupe's land opening. The separate BBG profile
+    /// still deals his party an Ocean start, so it needs the voyage rules.
+    #[inline]
+    pub(crate) fn kupe_opens_on_land(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.players[pid].civ == "Maori"
+            && !crate::mapgen::starts_at_sea(&self.rules, "Maori")
+    }
+
     /// Mana's head start, once the start era has dealt its technologies.
     pub(super) fn maori_know_the_sea(&mut self) {
         for pid in 0..self.players.len() {
-            if self.has_ability(pid, "mana") {
+            if self.has_ability(pid, "mana") && !self.kupe_opens_on_land(pid) {
                 self.players[pid]
                     .techs
                     .extend([crate::name!("sailing"), crate::name!("shipbuilding")]);

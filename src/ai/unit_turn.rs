@@ -1271,9 +1271,7 @@ impl BasicAi {
                     } else if self.legacy_movement && enemy_ids.contains(&o.owner) {
                         let attack = effective_strength(g.unit_strength(o, false), o.hp);
                         let defense = effective_strength(g.unit_strength(u, true), u.hp);
-                        s -= self.w.mv_threat
-                            * threat_caution
-                            * crate::game::blow_centre(attack, defense);
+                        s -= self.w.mv_threat * threat_caution * g.planned_blow(attack, defense);
                     }
                 }
             }

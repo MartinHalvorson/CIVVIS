@@ -28,6 +28,28 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("appeal", "+{} Appeal on tiles beside unimproved features"),
     ("border_growth_pct", "Borders grow {}% faster"),
     (
+        "all_district_production_pct",
+        "+{}% Production toward districts",
+    ),
+    (
+        "building_production_pct",
+        "+{}% Production toward buildings",
+    ),
+    ("factory_production", "+{} Production from a Factory"),
+    (
+        "incoming_trade_production",
+        "Your domestic Trade Routes ending here give their starting city +{} Production",
+    ),
+    (
+        "incoming_trade_science",
+        "Your domestic Trade Routes ending here give their starting city +{} Science",
+    ),
+    ("library_science", "+{} Science from a Library"),
+    ("research_lab_science", "+{} Science from a Research Lab"),
+    ("unit_production_pct", "+{}% Production toward units"),
+    ("university_science", "+{} Science from a University"),
+    ("workshop_production", "+{} Production from a Workshop"),
+    (
         "builder_charges",
         "Builders trained here get {} extra charge{s}",
     ),
@@ -43,6 +65,26 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("city_park", "The city can build City Parks"),
     ("city_siege_immunity", "The city cannot be put under siege"),
     ("city_state_envoys", "Counts as {} Envoy{s} in a city-state"),
+    (
+        "trade_route_envoys",
+        "Each Envoy sent to a city-state connected by a trade route adds {} more",
+    ),
+    (
+        "nearby_commercial_district_production_pct",
+        "+{}% Production toward Commercial Hubs and Harbors in your cities within 15 tiles",
+    ),
+    (
+        "nearby_commercial_building_production_pct",
+        "+{}% Production toward City Center, Commercial Hub and Harbor buildings in your cities within 15 tiles",
+    ),
+    (
+        "nearby_levied_unit_strength",
+        "+{} Combat Strength for your levied units within 10 tiles",
+    ),
+    (
+        "suzerain_favor_per_city_state",
+        "Each eligible city-state pays its Suzerain +{} Diplomatic Favor per turn",
+    ),
     (
         "city_state_envoys_multiplier",
         "Your Envoys in the city-state count double",
@@ -71,8 +113,16 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "Disasters cannot damage its improvements, buildings and districts",
     ),
     (
+        "district_amenity",
+        "+{} Amenity for each district and Wonder",
+    ),
+    (
         "district_attack_strength_nearby",
         "+{} Combat Strength against defended districts, for units within 10 tiles",
+    ),
+    (
+        "district_housing",
+        "+{} Housing for each district and Wonder",
     ),
     (
         "district_production_pct",
@@ -89,11 +139,22 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ),
     ("fishery", "The city can build Fisheries"),
     (
+        "floodplain_volcanic_production",
+        "+{} Production on Floodplains and Volcanic Soil",
+    ),
+    (
         "foreign_city_loyalty",
         "Cities within 9 tiles that are not yours lose {} Loyalty a turn",
     ),
     ("garrison_strength", "+{} Combat Strength for the garrison"),
     ("gold_per_pop", "+{} Gold for each Citizen"),
+    ("building_purchase_discount_pct", "Purchasing a building costs {}% less"),
+    ("support_purchase_discount_pct", "Purchasing a support unit costs {}% less"),
+    ("forestry_gold", "+{} Gold on tiles with an unimproved feature or Breathtaking Appeal"),
+    ("trade_route_capacity", "+{} Trade Route capacity"),
+    ("market_lighthouse_capacity", "+{} Trade Route capacity if the city has both a Market and a Lighthouse"),
+    ("foreign_exchange", "+{} Science and Culture for each foreign Trade Route entering or crossing this city"),
+    ("economics_foreign_exchange", "With Economics, +{} more Science and Culture from each such route"),
     (
         "gold_purchase_districts",
         "Districts can be bought with Gold",
@@ -124,6 +185,14 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     (
         "ignore_foreign_religious_pressure",
         "Religions you did not found put no pressure on the city",
+    ),
+    (
+        "improved_resource_food",
+        "+{} Food on resources with an improvement or a City Center",
+    ),
+    (
+        "improved_resource_production",
+        "+{} Production on resources with an improvement or a City Center",
     ),
     (
         "incoming_foreign_trade_gold",
@@ -194,6 +263,30 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ),
     ("science_pct", "+{}% Science"),
     ("science_per_pop", "+{} Science for each Citizen"),
+    (
+        "science_from_faith_pct",
+        "Science equal to {}% of the city's Faith",
+    ),
+    (
+        "culture_from_faith_pct",
+        "Culture equal to {}% of the city's Faith",
+    ),
+    (
+        "nearby_holy_site_faith",
+        "+{} Faith in your cities with a Holy Site within six tiles of this post",
+    ),
+    (
+        "holy_site_prophet_points",
+        "+{} Great Prophet points from this city's Holy Site",
+    ),
+    (
+        "incoming_trade_culture",
+        "Domestic routes to this city give their origin +{} Culture",
+    ),
+    (
+        "district_purchase_discount_pct",
+        "Purchasing a district costs {}% less",
+    ),
     (
         "settler_no_population",
         "Settlers trained here cost no Population",
@@ -737,7 +830,13 @@ mod tests {
         let rules = Rules::shipped();
         let older = Rules::base(crate::setup::BaseRuleset::RiseAndFall);
         let mut used = std::collections::BTreeSet::new();
-        for spec in rules.governors.values().chain(older.governors.values()) {
+        let league = Rules::base(crate::setup::BaseRuleset::CplPractice);
+        for spec in rules
+            .governors
+            .values()
+            .chain(older.governors.values())
+            .chain(league.governors.values())
+        {
             let own = spec.effects.iter();
             let earned = spec.promotions.values().flat_map(|row| row.effects.iter());
             used.extend(own.chain(earned).map(|(key, _)| key.to_string()));

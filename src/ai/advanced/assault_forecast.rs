@@ -1186,6 +1186,7 @@ impl<'a> CorpsPoseCache<'a> {
                 fort: if here { tmpl.fort } else { 0 },
                 flags: tmpl.flags,
                 range: tmpl.range,
+                adjacent_shot: g.adjacent_unit_shot_bonus(&g.units[uid]) as f32,
                 class: class[i],
                 acted: if here { tmpl.acted } else { true },
             });
@@ -1530,6 +1531,7 @@ fn pose_layout(
                 1
             },
             class: class[i],
+            adjacent_shot: g.adjacent_unit_shot_bonus(u) as f32,
             acted: if here { u.acted } else { true },
         });
         entry_hp.push(u.hp.clamp(1, 100) as i16);
@@ -1839,6 +1841,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
                 1
             },
             class: class_idx,
+            adjacent_shot: board.adjacent_unit_shot_bonus(u) as f32,
             acted: true,
         });
         layout.posed.entry_hp.push(u.hp.clamp(1, 100) as i16);
@@ -3381,7 +3384,11 @@ mod corps_cache_parity_tests {
             game.record_contact(0, 1);
             game.at_war.insert((0, 1));
             game.current = 0;
-            for (kind, ranged) in [("warrior", false), ("archer", true)] {
+            for (kind, ranged) in [
+                ("warrior", false),
+                ("archer", true),
+                ("crouching_tiger", true),
+            ] {
                 let mut g = game.clone();
                 let target = (16, 8);
                 let unit = g.spawn_test_unit(kind, 0, (15, 8));

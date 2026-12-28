@@ -269,10 +269,15 @@ struct GovernorTileYields {
     /// Magnus's, in Rise and Fall, for every strategic resource there is to see.
     strategic_resource_production: f64,
     unimproved_feature_gold: f64,
+    forestry_gold: f64,
     renewable_gold: f64,
     /// Liang's, for the Fishery and the City Park.
     fishery: bool,
     city_park: bool,
+    /// BBG grants both resource bonuses on the founding tile too.
+    improved_resource_food: f64,
+    improved_resource_production: f64,
+    floodplain_volcanic_production: f64,
 }
 
 /// What a city adds to its tiles, whichever of them it works.
@@ -572,6 +577,9 @@ impl Game {
             ImpYieldKind::Plantation => {
                 yields.food += research(names.plantation_food);
                 yields.gold += research(names.plantation_gold);
+                if !tile.hills {
+                    yields.production += partner_pays(names.plantation, "flat_production");
+                }
                 if partners > 0.0 {
                     yields.production +=
                         if self.players[pid].civics.contains(&names.rapid_deployment) {
@@ -709,9 +717,23 @@ impl Game {
             yields.production += bonuses.auckland_production;
         }
         if let Some(governor) = &bonuses.governor {
+            // A single BBG reward even when a plot meets both conditions.
+            if governor.forestry_gold != 0.0
+                && ((tile.feature.is_some() && parks::is_unimproved(tile))
+                    || self.tile_appeal(pos) >= 4)
+            {
+                yields.gold += governor.forestry_gold;
+            }
             if governor.strategic_resource_production != 0.0 && tables.class_of(tile.resource) == 3
             {
                 yields.production += governor.strategic_resource_production;
+            }
+            if tile.resource.is_some() && (pos == city.pos || improvement.is_some()) {
+                yields.food += governor.improved_resource_food;
+                yields.production += governor.improved_resource_production;
+            }
+            if feature & WYT_F_FLOODPLAIN != 0 || tile.feature == Some(names.volcanic_soil) {
+                yields.production += governor.floodplain_volcanic_production;
             }
         }
         if let Some(governor) = bonuses.governor.as_ref().filter(|_| !tile.pillaged) {
@@ -880,12 +902,29 @@ impl Game {
         };
         let governor = self.city_has_established_governor(pid, city.id).then(|| {
             let effect = |effect: Name| self.governor_effect(pid, city.id, effect);
+            let league = |name| {
+                if self.base_ruleset.uses_bbg() {
+                    effect(name)
+                } else {
+                    0.0
+                }
+            };
             GovernorTileYields {
                 strategic_resource_production: effect(names.strategic_resource_production),
                 unimproved_feature_gold: effect(names.unimproved_feature_gold),
+                forestry_gold: if self.base_ruleset.uses_bbg() {
+                    effect(crate::name!("forestry_gold"))
+                } else {
+                    0.0
+                },
                 renewable_gold: effect(names.renewable_gold),
                 fishery: effect(names.fishery) > 0.0,
                 city_park: effect(names.city_park) > 0.0,
+                improved_resource_food: league(crate::name!("improved_resource_food")),
+                improved_resource_production: league(crate::name!("improved_resource_production")),
+                floodplain_volcanic_production: league(crate::name!(
+                    "floodplain_volcanic_production"
+                )),
             }
         });
         let buildings = self.building_tile_yields(tables, city, None);

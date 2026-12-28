@@ -387,12 +387,13 @@ impl AdvancedAi {
     /// can stand here once it answers at peace and for a corps not yet
     /// built.
     pub(crate) fn score_take_turns(
+        g: &Game,
         force: &[(f64, i32, u32)],
         defence: f64,
         health: i32,
         horizon: u32,
     ) -> Option<u32> {
-        open_city_take_turns(force, defence, health, horizon)
+        open_city_take_turns(g, force, defence, health, horizon)
     }
 
     /// The best melee body a city of ours can train now: its strength and
@@ -559,7 +560,8 @@ impl AdvancedAi {
                 let (strength, _, _) = trainable?;
                 force.extend(std::iter::repeat_n((strength, 100, 1), new));
             }
-            if let Some(turns) = Self::score_take_turns(&force, defence, city.hp, SCORE_TAKE_TURNS)
+            if let Some(turns) =
+                Self::score_take_turns(g, &force, defence, city.hp, SCORE_TAKE_TURNS)
             {
                 let production = new as f64 * trainable.map_or(0.0, |(_, cost, _)| cost);
                 let march = standing
@@ -1230,7 +1232,7 @@ impl AdvancedAi {
             .map(|(_, _, _, first)| *first)
             .max()
             .unwrap_or(0);
-        let capture = Self::score_take_turns(&force, defence, city.hp, window);
+        let capture = Self::score_take_turns(g, &force, defence, city.hp, window);
         // Graded: the assault forecast, read as if the war began this turn,
         // must give the mustered takers a calibrated chance within the window.
         let reading = if self.score_take_graded() && capture.is_some() && theirs <= ours {

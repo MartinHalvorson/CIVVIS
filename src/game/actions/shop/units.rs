@@ -112,8 +112,10 @@ impl Shop<'_, '_> {
     fn may_call(&self, unit: Name, kind: FaithOnly, spec: &crate::rules::UnitSpec) -> bool {
         let (game, buyer) = (self.buyer.game, self.buyer);
         let has_its_building = || {
-            spec.requires_building
-                .is_none_or(|building| game.city_has_building_family(self.city, building))
+            let has = |building| game.city_has_building_family(self.city, building);
+            spec.requires_building.is_none_or(has)
+                && (spec.requires_any_buildings.is_empty()
+                    || spec.requires_any_buildings.iter().copied().any(has))
         };
         match kind {
             FaithOnly::Preacher => {
@@ -177,6 +179,13 @@ impl Shop<'_, '_> {
         let mut discount =
             self.district_discount() + game.unit_purchase_modifier_discount(self.city, &unit);
         discount += buyer.government_discount(currency);
+        if game.base_ruleset.uses_bbg() && spec.class == "support" {
+            discount += game.governor_effect(
+                buyer.pid,
+                self.cid,
+                crate::name!("support_purchase_discount_pct"),
+            );
+        }
         if unit != crate::name!("rock_band") {
             discount -= buyer.card_surcharge();
         }
