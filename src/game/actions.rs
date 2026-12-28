@@ -6362,15 +6362,7 @@ impl Game {
     ) -> Result<(f64, f64), String> {
         // Recheck even a stored price. A fogged planning board may have
         // received that quote before the planner chose its payment terms.
-        if self.league_trade_limits(from)
-            && [offer, request].iter().any(|side| {
-                side.gold_per_turn > 0.0
-                    || !side.cities.is_empty()
-                    || (self.turn < 20 && side.great_works.contains_key("relic"))
-            })
-        {
-            return Err("trade outside league team terms".into());
-        }
+        self.check_league_terms(from, offer, request)?;
         if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
             // The view cannot check the rival's side of the exchange; the
             // board that quoted it has.
