@@ -522,6 +522,36 @@ This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
 
+### Try the planner in a private Hot Seat game on macOS
+
+Use the same local game installation, lab prerequisites and matching worker
+as the isolated check above. Keep Steam on the released version. Run the
+following command from the repository root with your two local paths.
+
+```sh
+python3 tools/workshop_hotseat.py STAGE/content --compare-native PATH_TO_CIVVIS_ORDERS --turns 12
+```
+
+This experiment creates a fresh local table with two scripted slots. The
+first uses the lab's stand-in for a person. The second plays Jack through
+the staged planner in its own UI context. Both start at Prince on a Duel
+Pangaea map with Online speed. Use `--seed` to repeat an opening. The check
+accepts 2 to 40 rounds and requires the normal desktop and game locks.
+
+The trial checks both seat changes every round and rejects a missed
+decision, an action from the wrong seat or a fallback to the local scripts.
+The planner receives only its own strategy and keeps out-of-sight plot and
+city details at their last observation. The temporary home records the
+decision stream so the lab can compare orders with the native worker and
+verify the game's visibility, dispatch and follow-up receipts. Only the
+summary leaves the temporary home.
+
+The experiment uses a synchronous planner. It cannot establish performance
+for a game with people passing the keyboard. It covers a new game only.
+The scripts that stage the game and bridge the planner are outside the
+Workshop package. The result is separate from release coverage. The
+subscription's normal Hot Seat and network behavior stays unchanged.
+
 ### Check the trial set for one release
 
 Run these checks on an idle Mac with Civ VI closed, from the checkout
