@@ -4776,10 +4776,13 @@ Every hall that filled in the one logged game she led for us far enough:
 | Art Museum | three by two artists | 6 | 18 |
 | Amphitheater (2 slots), three cities | two by one writer | 2 | 4 |
 
-- 🟡 Wonders, the Archaeological Museum and the National History Museum go by
-  the rows alone; no logged game filled one. So does the doubled Faith of the
+- 🟡 That her own Wonders, Archaeological Museum and National History Museum double goes by
+  the rows alone; no logged game of hers filled one. So does the doubled Faith of the
   Relics in Mont St. Michel and St. Basil's Cathedral, which we take on the
   printed 4, before Kandy's or a belief's share.
+- **For everybody else a full Mont St. Michel is not a theme (2026-12-27).** Its two Relics
+  paid Simon Bolivar 8 Faith, 4 each, and under Kandy 12. Three in St. Basil's Cathedral paid
+  Eleanor what her Palace's and Temple's did, 6 each under Kandy.
 - 🟡 Whether a museum that also meets the usual theme pays more than double is
   not known; we pay double.
 - In a simulated game works fill the cities in order, and a city gives its
@@ -8336,8 +8339,10 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   | Amphitheater, Market (0) | | in full, 190 of 190 |
 
   So the row counts for art alone, and where it names no amount a repeat pays
-  nothing. That holds for the National History Museum's four slots as well (🟡 by
-  the row; no log has art twice there). The Hermitage and the Queen's
+  nothing. That holds for the National History Museum's four slots as well: three works by
+  one artist paid 3 Culture there, as one does, in all five logged cities that had them (Lódz,
+  Paris, Knossos, Pokrovka and Lisbon), and music and writing by one hand in full (Seville,
+  Olympia, Hariharalaya). The Hermitage and the Queen's
   Bibliotheque name 3 and 2 and pay every work in full. A simulated game hangs a
   repeat where it pays most. Tourism follows `NonUniquePersonTourism`, 1 or 0, by
   the rows.
@@ -8801,11 +8806,17 @@ comparison over all 37 civilizations agreed on 1,226 other decks. The rest are a
 World Ideology resolution naming that government, the Forbidden City, Kublai Khan's
 own slot, or the turn of a change of government.
 
-No logged Kongo or Poland held a Great Work, so what a Relic, an Artifact and a
-Sculpture pay them, and the Palace's four further slots, follow the shipped rows
-alone. So do the Artist and Musician points and Poland's claims around an Encampment
-and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
-not known; here it adds. A Polish claim that takes a rival's land and converts its
+**Kongo's works are measured (2026-12-27).** Twelve unmodified logged games were
+played as Mvemba a Nzinga. A Relic, an Artifact and a Sculpture each add 2 Food, 2 Production, 1 Faith and
+4 Gold to their city, on 878 of 916 city-turns; the other 38 are one captured city that pays
+as with one Relic more than the export lists. Kandy's half more is taken of a Relic's own
+4 Faith alone (two of them in Mbanza Kongo paid 14, not 15). The Palace holds five works. The
+50% on Artist and Merchant points adds to Classical Republic's 15%: 1.65 fits every turn that
+can tell and 1.725 none.
+
+No logged Poland held a Relic, so what one pays it follows the shipped rows alone. So do
+Poland's claims around an Encampment
+and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. A Polish claim that takes a rival's land and converts its
 city is in "What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 
 ## The Cree's early Trader (2026-12-23)
@@ -9095,8 +9106,10 @@ Bath, both beside its City Center, and nothing for Stonehenge, which stood
 beside no district. With Castles (`LUDWIG_CULTURE_TOURISM_DISTRICTS`) the same
 Culture is Tourism too: the host ran 2, 4 and then 6 Tourism over the engine as
 the first, second and third such Wonder stood. The trait covers every
-district's Culture adjacency, so a Theater Square's is paid as well; no logged
-Ludwig city had one.
+district's Culture adjacency, a Theater Square's as well. That is measured (2026-12-27): on
+168 turns of 34 logged games the Culture adjacency of his Theater Squares changed and that of
+no other district, and Tourism moved by the same number on 120 of them and by nothing on 2.
+Before Castles it stood still on 72 of 73.
 
 The host pays from the turn the Wonder is placed, and so does the engine since
 "[Every leader replayed](#every-leader-replayed-2026-12-26)".
