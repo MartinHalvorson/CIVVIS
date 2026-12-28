@@ -94,6 +94,20 @@ class EveryUnitColumnHasAnAnswer(unittest.TestCase):
         rows = [{"UnitType": "UNIT_X", "BrandNewRule": "1"}, {"Cost": "1"}]
         self.assertEqual(civ6_fidelity.unaccounted_unit_columns(rows), ["BrandNewRule"])
 
+    def test_anti_air_combat_is_distinct_from_ground_strength(self):
+        self.assertIn("AntiAirCombat", civ6_fidelity.UNIT_COLUMNS_PROJECTED)
+        self.assertNotIn("AntiAirCombat", civ6_fidelity.UNIT_COLUMNS_NOT_AUDITED)
+        units = civ6_fidelity.project_units(database_with({"Units": [
+            {"UnitType": "UNIT_MOBILE_SAM", "AntiAirCombat": "125"},
+            {"UnitType": "UNIT_GIANT_DEATH_ROBOT", "Combat": "140", "AntiAirCombat": "120"},
+            {"UnitType": "UNIT_WARRIOR", "Combat": "20"},
+        ]}))
+        self.assertEqual(
+            {unit: row["anti_air_strength"] for unit, row in units.items()},
+            {"mobile_sam": 125, "giant_death_robot": 120, "warrior": 0},
+        )
+        self.assertEqual(civ6_fidelity.ours_units()["mobile_sam"]["anti_air_strength"], 100)
+
     def test_the_delivery_column_is_compared(self):
         self.assertIn("WMDCapable", civ6_fidelity.UNIT_COLUMNS_PROJECTED)
         self.assertIn("wmd_capable", civ6_fidelity.UNIT_DEFAULTS)
