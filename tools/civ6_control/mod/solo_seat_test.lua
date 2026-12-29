@@ -668,9 +668,9 @@ for _, mode in ipairs({"move", "combat", "both", "lost", "other", "settled"}) do
 end
 -- Lost, rejected, delayed and obsolete callbacks cannot strand a seat
 -- or close the person's turn. A client with no event uses privacy above.
-for _, mode in ipairs({"lost", "refused", "split", "early", "already", "reload", "inactive", "changing"}) do
+for _, mode in ipairs({"lost", "split", "early", "already", "reload", "inactive", "changing"}) do
 	local set = { embedded = true, lineup = "site", changes = true }
-	local h = game(mode == "refused" and 1 or 0, set)
+	local h = game(0, set)
 	fire(h.hooks.loaded); h.toFirst()
 	h.agent.UI.RequestAction("end")
 	local open = h.X.CivvisSoloOpen
@@ -701,15 +701,67 @@ for _, mode in ipairs({"lost", "refused", "split", "early", "already", "reload",
 		h.localPlayer = 0
 		fire(h.hooks.changed, 0)
 	end
-	if mode == "refused" or mode == "lost" then
+	if mode == "lost" then
 		for _ = 1, 20 do h.frame(.1); if h.over then break end end
-		assert(h.over and #h.sent == (mode == "lost" and 1 or 2) and open.borrowed and h.alpha == 0, mode)
+		assert(h.over and #h.sent == 1 and open.borrowed and h.alpha == 0, mode)
 		for _, request in ipairs(h.sent) do assert(request.as == 1) end
 	elseif mode == "split" or mode == "early" then
 		assert(#h.sent == 1 and h.over and h.alpha == .7)
 	else
 		assert(#h.sent == 0, mode)
 	end
+end
+
+-- A rejected request can still have a complete, protected round trip.
+-- Give it one quiet retry. A second refusal or a missing return must
+-- still use the covered path, even if stale events arrive later.
+for _, mode in ipairs({"refused", "twice", "missing", "observer", "early"}) do
+	local h = game(mode == "twice" and 2 or mode == "early" and 0 or 1,
+		{embedded=true, lineup="site", changes=true})
+	local writes = 0
+	h.shared.Options = {
+		GetAudioOption = function() return 80 end,
+		SetAudioOption = function() writes = writes + 1 end,
+	}
+	fire(h.hooks.loaded); h.toFirst()
+	local open = h.X.CivvisSoloOpen
+	h.agent.UI.RequestAction("end")
+	local function wait(press)
+		for _ = 1, 24 do
+			h.frame(.1)
+			assert(h.alpha ~= 0 and not h.cover and writes == 0, mode)
+			if open.presses == press then break end
+		end
+		assert(open.prepared and open.paired and not open.borrowed and open.presses == press, mode)
+		assert(h.localPlayer == 0 and h.observer == 0)
+	end
+	local function publish()
+		h.localPlayer = 1
+		fire(h.hooks.changed, 1); fire(h.hooks.changed, 1)
+		assert(h.alpha == 0 and h.input(nil, 65))
+		h.localPlayer = 0
+		fire(h.hooks.changed, 0)
+		assert(h.alpha == .7 and writes == 0 and h.X.CivvisSoloHandoff == nil)
+	end
+	wait(1)
+	h.changing = mode == "early"
+	publish()
+	h.changing = nil
+	assert(not h.over and #h.sent == (mode == "early" and 0 or 1))
+	if mode == "observer" then
+		h.observer = 4
+	else
+		wait(2)
+		if mode ~= "missing" then publish() end
+	end
+	if mode == "twice" or mode == "missing" or mode == "observer" then
+		for _ = 1, 24 do h.frame(.1); if h.over then break end end
+		assert(open.borrowed and h.alpha == 0 and writes >= 3, mode)
+	else
+		assert(not open.borrowed and h.alpha == .7 and writes == 0, mode)
+	end
+	assert(h.over and #h.sent == (mode == "twice" and 3 or mode == "early" and 1 or 2), mode)
+	for _, request in ipairs(h.sent) do assert(request.as == 1) end
 end
 
 -- Inspecting a city while waiting should survive the stock UI's

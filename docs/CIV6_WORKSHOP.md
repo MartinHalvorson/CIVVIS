@@ -878,7 +878,12 @@ waits for movement playback and visible combat to finish, with a
 five-second limit if an event goes missing. If the new ID arrives
 before the event, the controller protects the map immediately. A longer
 delay also triggers the temporary sound guard. Either interruption fails
-the release check. A deal can also advance the turn before the interface
+the release check. If End Turn fails after the interface has seen both
+player changes and the person has the map again, the controller can
+retry once without fading or muting. A missing return or another refusal
+keeps the protective cover. The release trial still flags extra switches.
+
+A deal can also advance the turn before the interface
 hears about the switch. Check that your tech and civics trees keep their
 scroll positions and that city banners and alerts still update.
 
