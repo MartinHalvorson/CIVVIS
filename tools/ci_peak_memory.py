@@ -43,7 +43,9 @@ part. One runner each, 2026-12-29 (#12587), the compiler's peak and the build:
 SO A GATE RUNNER GETS MORE SWAP. `main`'s build grew by half a gigabyte a day
 that week. On GitHub `watch` first adds SWAP_BYTES of swap to the 3 GB the
 runner has, so the day the build no longer fits it gets slower, with the
-warning above, and is not killed.
+warning above, and is not killed. Tried on one runner the same day: held to
+8 GB, half of the unit tests was killed after 81 s; with the swap it built in
+282 s, and in 313 s held to 6 GB, against 292 s with all it asks for.
 """
 
 from __future__ import annotations
