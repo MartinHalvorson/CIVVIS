@@ -15,7 +15,7 @@ def run(k,tag,log):
   if flag in ref:
    if flag in active:
     active.remove(flag)
-    drop.append(flag)
+    if flag not in ("outgunned-seat-opens-armed","chop-feeds-the-long-build"):drop.append(flag)
    else:drop.append(flag)
   else:add.append(flag)
  args=[]

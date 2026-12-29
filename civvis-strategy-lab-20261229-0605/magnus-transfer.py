@@ -35,7 +35,7 @@ def scan(row):
      if a['at_war']:skip.append('war')
      if a['net']<0 and a['gold']<100:skip.append('cash')
      if (c.get('producing')or'').startswith(('UNIT_SETTLER','BUILDING_WALL','BUILDING_CASTLE','BUILDING_STAR_FORT'))or c.get('damage'):skip.append('ongoing work')
-     if any(w.get('t')==c.get('producing') and w.get('wonder') for w in c.get('buildable',[])):skip.append('wonder')
+     if c.get('producing') in wonders:skip.append('wonder')
      if v['pop']>6 or v['pop']>=c['pop']:skip.append('size')
      if v['housing']<v['pop']+2:skip.append('housing')
      if v['amenities']<v['amenities_needed']:skip.append('amenities')
@@ -46,8 +46,9 @@ def scan(row):
      a['alternatives'].append(dict(city=v['name'],at=loc,pop=v['pop'],housing=v['housing'],food_surplus=v['food_surplus'],quote=y,skip=skip,strict=not skip and y['production']*9>=10*picked['production']))
     out.append(a)
  return out
+wonders={"BUILDING_"+k.upper()for k in read(LAB/"guard-pre/data/wonders.json")}
 for label in sys.argv[1:]:
- path=LAB/('magnus-transfers-'+label+'.json')
+ path=LAB/('magnus-routes-'+label+'.json')
  if not path.exists():
   data=[u for r in read(LAB/'plots-logs/cases.json').values()if r['label']==label for u in scan(r)]
   path.write_text(json.dumps(data,indent=1)+'\n')

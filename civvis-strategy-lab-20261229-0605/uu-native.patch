@@ -1,5 +1,19 @@
+diff --git a/src/ai/advanced.rs b/src/ai/advanced.rs
+index 005609359e..f05d8da88a 100644
+--- a/src/ai/advanced.rs
++++ b/src/ai/advanced.rs
+@@ -6866,6 +6866,9 @@ pub struct AdvancedAi {
+     /// Opening queues before the native adapter releases foreign production.
+     /// Consumed by this frame's Builder policy check.
+     native_builder_review: Option<builder_policy::BuilderReview>,
++    /// Paid Settlers one turn from completion before the native adapter
++    /// pauses queues. Consumed on this frame's planning board.
++    native_opening_settlers: Option<(u32, Vec<u32>)>,
+     /// Original capital's host queue before any production is paused on the
+     /// planning clone. The interceptor only claims a genuinely open slot.
+     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
 diff --git a/src/ai/advanced/empire_turn.rs b/src/ai/advanced/empire_turn.rs
-index 1a8b6612e0..ea87cc9429 100644
+index 1a8b6612e0..22ed8ef711 100644
 --- a/src/ai/advanced/empire_turn.rs
 +++ b/src/ai/advanced/empire_turn.rs
 @@ -35,6 +35,7 @@ struct HostReviews {
@@ -14,7 +28,7 @@ index 1a8b6612e0..ea87cc9429 100644
              builder: self.native_builder_review.take(),
              upkeep: self.host_upkeep_review(g, pid),
              campus: self.host_campus_review(g, pid),
-+            opening_settlers: self.opening_archer_settlers(g, pid),
++            opening_settlers: self.take_opening_settlers(g, pid),
          };
          self.forget_the_last_turn(g, pid);
          self.notice_what_happened(g, pid);
@@ -28,16 +42,17 @@ index 1a8b6612e0..ea87cc9429 100644
          // the end of the turn's hold on Walls. No-op with the gene off.
          self.claim_the_colosseum(g, pid);
 diff --git a/src/ai/advanced/outgunned_seat_opens_armed.rs b/src/ai/advanced/outgunned_seat_opens_armed.rs
-index b5e419d1dc..48323237e5 100644
+index b5e419d1dc..bf53ff0644 100644
 --- a/src/ai/advanced/outgunned_seat_opens_armed.rs
 +++ b/src/ai/advanced/outgunned_seat_opens_armed.rs
-@@ -351,17 +351,42 @@ impl AdvancedAi {
+@@ -351,17 +351,55 @@ impl AdvancedAi {
                  .is_some_and(|time| time.is_finite() && turns <= time)
      }
  
-+    /// Read the host's head before a Builder claim can replace it. Saved
-+    /// work and a one-turn quote alone could also describe a paused Settler.
-+    pub(super) fn opening_archer_settlers(&self, g: &Game, pid: usize) -> Vec<u32> {
++    /// Record the host's head before the adapter releases a queue it did
++    /// not start. Saved work and a short quote also fit a paused Settler.
++    pub fn observe_opening_settlers(&mut self, g: &Game, pid: usize) {
++        self.native_opening_settlers = None;
 +        if !self.outgunned_seat_opens_armed
 +            || pid != crate::game::MIRRORED_SEAT
 +            || g.host_observed.is_empty()
@@ -45,19 +60,31 @@ index b5e419d1dc..48323237e5 100644
 +            || g.turn > g.standard_duration(ARCHERS_UNTIL_STANDARD)
 +            || g.player_unit_replacement(pid, crate::name!("archer")) == "archer"
 +        {
-+            return Vec::new();
++            return;
 +        }
 +        let settler = Item::Unit {
 +            unit: crate::name!("settler"),
 +        };
-+        g.player_city_ids(pid)
++        let finishing: Vec<_> = g
++            .player_city_ids(pid)
 +            .into_iter()
 +            .filter(|&cid| {
 +                g.cities[&cid].queue.first() == Some(&settler)
 +                    && g.host_production_turns(cid, &settler) == Some(1.0)
 +                    && g.item_invested_production(cid, &settler) > 0.0
 +            })
-+            .collect()
++            .collect();
++        if !finishing.is_empty() {
++            self.native_opening_settlers = Some((g.turn, finishing));
++        }
++    }
++
++    pub(super) fn take_opening_settlers(&mut self, g: &Game, pid: usize) -> Vec<u32> {
++        self.native_opening_settlers
++            .take()
++            .filter(|(turn, _)| *turn == g.turn && pid == crate::game::MIRRORED_SEAT)
++            .map(|(_, cities)| cities)
++            .unwrap_or_default()
 +    }
 +
      /// Put an Archer at the head of the queue that finishes it soonest while
@@ -77,7 +104,7 @@ index b5e419d1dc..48323237e5 100644
              return;
          };
          let held = g
-@@ -374,6 +399,14 @@ impl AdvancedAi {
+@@ -374,6 +412,14 @@ impl AdvancedAi {
                      && spec.ranged_strength >= strength
              })
              .count();
@@ -92,7 +119,7 @@ index b5e419d1dc..48323237e5 100644
          let item = Item::Unit { unit: archer };
          let cities = g.player_city_ids(pid);
          let training = cities
-@@ -418,6 +451,27 @@ impl AdvancedAi {
+@@ -418,6 +464,27 @@ impl AdvancedAi {
          let Some((turns, city)) = pick else {
              return;
          };
@@ -120,7 +147,7 @@ index b5e419d1dc..48323237e5 100644
          if Self::finish_before_opening_archer(g, pid, city, &item, held) {
              think!(self.journal(), Military, Decision,
                  "{} finishes its current work before the next Archer", g.cities[&city].name;
-@@ -499,7 +553,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -499,7 +566,7 @@ mod no_barbarians_and_bbg_tests {
  
          let mut with_barbs = founded_game("immortal", true, BaseRuleset::Bbg);
          meet_stronger_rival(&mut with_barbs);
@@ -129,7 +156,7 @@ index b5e419d1dc..48323237e5 100644
          let city = with_barbs.player_city_ids(0)[0];
          assert_ne!(
              with_barbs.cities[&city].queue.first(),
-@@ -510,7 +564,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -510,7 +577,7 @@ mod no_barbarians_and_bbg_tests {
          );
  
          let mut unmet_no_barbs = founded_game("immortal", false, BaseRuleset::Bbg);
@@ -138,7 +165,7 @@ index b5e419d1dc..48323237e5 100644
          let city = unmet_no_barbs.player_city_ids(0)[0];
          assert_ne!(
              unmet_no_barbs.cities[&city].queue.first(),
-@@ -525,7 +579,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -525,7 +592,7 @@ mod no_barbarians_and_bbg_tests {
          let cap_pos = no_barbs.cities[&no_barbs.player_city_ids(0)[0]].pos;
          // Merely exploring a distant rival city without visible approaching
          // soldiers must not hijack peacetime opening queues.
@@ -147,7 +174,7 @@ index b5e419d1dc..48323237e5 100644
          let city = no_barbs.player_city_ids(0)[0];
          assert_ne!(
              no_barbs.cities[&city].queue.first(),
-@@ -543,7 +597,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -543,7 +610,7 @@ mod no_barbarians_and_bbg_tests {
                  placed += 1;
              }
          }
@@ -156,7 +183,7 @@ index b5e419d1dc..48323237e5 100644
          assert_eq!(
              no_barbs.cities[&city].queue.first(),
              Some(&Item::Unit {
-@@ -587,7 +641,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -587,7 +654,7 @@ mod no_barbarians_and_bbg_tests {
          let mut default_emp = founded_game("emperor", false, BaseRuleset::Bbg);
          meet_stronger_rival(&mut default_emp);
          default_emp.at_war.insert((0, 1));
@@ -165,7 +192,7 @@ index b5e419d1dc..48323237e5 100644
          let dcity = default_emp.player_city_ids(0)[0];
          assert_ne!(
              default_emp.cities[&dcity].queue.first(),
-@@ -603,7 +657,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -603,7 +670,7 @@ mod no_barbarians_and_bbg_tests {
          let mut king = founded_game("king", false, BaseRuleset::Bbg);
          meet_stronger_rival(&mut king);
          king.at_war.insert((0, 1));
@@ -174,7 +201,7 @@ index b5e419d1dc..48323237e5 100644
          let kcity = king.player_city_ids(0)[0];
          assert_ne!(
              king.cities[&kcity].queue.first(),
-@@ -617,7 +671,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -617,7 +684,7 @@ mod no_barbarians_and_bbg_tests {
          let mut emperor = founded_game("emperor", false, BaseRuleset::Bbg);
          meet_stronger_rival(&mut emperor);
          emperor.at_war.insert((0, 1));
@@ -183,7 +210,7 @@ index b5e419d1dc..48323237e5 100644
          let ecity = emperor.player_city_ids(0)[0];
          assert_eq!(
              emperor.cities[&ecity].queue.first(),
-@@ -652,7 +706,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -652,7 +719,7 @@ mod no_barbarians_and_bbg_tests {
              pos: site,
          };
          rel_g.cities.get_mut(&rcity).unwrap().queue = vec![holy.clone()];
@@ -192,7 +219,7 @@ index b5e419d1dc..48323237e5 100644
          assert_eq!(
              rel_g.cities[&rcity].queue.first(),
              Some(&holy),
-@@ -660,7 +714,7 @@ mod no_barbarians_and_bbg_tests {
+@@ -660,7 +727,7 @@ mod no_barbarians_and_bbg_tests {
          );
  
          rel_g.at_war.insert((0, 1));
@@ -202,7 +229,7 @@ index b5e419d1dc..48323237e5 100644
              rel_g.cities[&rcity].queue.first(),
              Some(&Item::Unit {
 diff --git a/src/ai/advanced/outgunned_seat_opens_armed/tests.rs b/src/ai/advanced/outgunned_seat_opens_armed/tests.rs
-index d0ef3f4ffb..0cb35edb32 100644
+index d0ef3f4ffb..a0dc5e8bf8 100644
 --- a/src/ai/advanced/outgunned_seat_opens_armed/tests.rs
 +++ b/src/ai/advanced/outgunned_seat_opens_armed/tests.rs
 @@ -115,7 +115,7 @@ fn a_republic_already_running_is_kept() {
@@ -328,7 +355,7 @@ index d0ef3f4ffb..0cb35edb32 100644
  fn quote(g: &mut Game, city: u32, item: &Item, turns: Option<f64>) {
      std::sync::Arc::make_mut(&mut g.host_buildable)
          .entry(city)
-@@ -193,6 +264,75 @@ fn observed_opening() -> (Game, AdvancedAi, u32) {
+@@ -193,6 +264,94 @@ fn observed_opening() -> (Game, AdvancedAi, u32) {
      (g, ai, city)
  }
  
@@ -337,7 +364,7 @@ index d0ef3f4ffb..0cb35edb32 100644
 +    for case in [
 +        "safe", "first", "war", "attacked", "unpaid", "longer", "unknown", "paused", "defence",
 +    ] {
-+        let (mut g, ai, city) = observed_opening();
++        let (mut g, mut ai, city) = observed_opening();
 +        g.players[0].civ = "Nubia".into();
 +        let unit = unit_item("pitati_archer");
 +        let settler = unit_item("settler");
@@ -370,7 +397,10 @@ index d0ef3f4ffb..0cb35edb32 100644
 +        };
 +        quote(&mut g, city, &settler, turns);
 +        quote(&mut g, city, &unit, Some(2.0));
-+        let observed = ai.opening_archer_settlers(&g, 0);
++        ai.observe_opening_settlers(&g, 0);
++        assert!(g.pause_city_production(city));
++        let observed = ai.take_opening_settlers(&g, 0);
++        assert!(ai.take_opening_settlers(&g, 0).is_empty());
 +        let replacement = if case == "defence" {
 +            unit_item("warrior")
 +        } else {
@@ -385,6 +415,22 @@ index d0ef3f4ffb..0cb35edb32 100644
 +        };
 +        assert_eq!(head(&g, city), Some(expected), "{case}");
 +    }
++}
++
++#[test]
++fn the_next_frame_replaces_the_paid_settler_observation() {
++    let (mut g, mut ai, city) = observed_opening();
++    g.players[0].civ = "Nubia".into();
++    let settler = unit_item("settler");
++    g.cities.get_mut(&city).unwrap().queue = vec![settler.clone()];
++    g.cities.get_mut(&city).unwrap().production = 57.0;
++    quote(&mut g, city, &settler, Some(1.0));
++    ai.observe_opening_settlers(&g, 0);
++    assert_eq!(ai.take_opening_settlers(&g, 0), vec![city]);
++    ai.observe_opening_settlers(&g, 0);
++    assert!(g.pause_city_production(city));
++    ai.observe_opening_settlers(&g, 0);
++    assert!(ai.take_opening_settlers(&g, 0).is_empty());
 +}
 +
 +#[test]
@@ -404,7 +450,7 @@ index d0ef3f4ffb..0cb35edb32 100644
  #[test]
  fn the_first_walls_can_finish_no_later_than_the_archer() {
      for (work, archer, keep) in [
-@@ -206,7 +346,7 @@ fn the_first_walls_can_finish_no_later_than_the_archer() {
+@@ -206,7 +365,7 @@ fn the_first_walls_can_finish_no_later_than_the_archer() {
          let (mut g, ai, city) = observed_opening();
          quote(&mut g, city, &walls(), Some(work));
          quote(&mut g, city, &unit_item("archer"), Some(archer));
@@ -413,7 +459,7 @@ index d0ef3f4ffb..0cb35edb32 100644
          let expected = if keep { walls() } else { unit_item("archer") };
          assert_eq!(head(&g, city), Some(expected), "{work} vs {archer}");
      }
-@@ -218,7 +358,7 @@ fn missing_or_nonpositive_times_preserve_the_archer_claim() {
+@@ -218,7 +377,7 @@ fn missing_or_nonpositive_times_preserve_the_archer_claim() {
          for turns in [None, Some(0.0), Some(-1.0), Some(f64::NAN)] {
              let (mut g, ai, city) = observed_opening();
              quote(&mut g, city, &item, turns);
@@ -422,7 +468,7 @@ index d0ef3f4ffb..0cb35edb32 100644
              assert_eq!(
                  head(&g, city),
                  Some(unit_item("archer")),
-@@ -237,7 +377,7 @@ fn an_existing_wall_or_an_unobserved_game_does_not_delay_an_archer() {
+@@ -237,7 +396,7 @@ fn an_existing_wall_or_an_unobserved_game_does_not_delay_an_archer() {
          } else {
              g.host_observed = Default::default();
          }
@@ -431,7 +477,7 @@ index d0ef3f4ffb..0cb35edb32 100644
          assert_eq!(head(&g, city), Some(unit_item("archer")));
      }
  }
-@@ -246,13 +386,13 @@ fn an_existing_wall_or_an_unobserved_game_does_not_delay_an_archer() {
+@@ -246,13 +405,13 @@ fn an_existing_wall_or_an_unobserved_game_does_not_delay_an_archer() {
  fn after_the_walls_finish_the_same_city_can_train_an_archer() {
      let (mut g, ai, city) = observed_opening();
      g.at_war.insert((0, 1));
@@ -447,7 +493,7 @@ index d0ef3f4ffb..0cb35edb32 100644
      assert_eq!(head(&g, city), Some(unit_item("archer")));
  }
  
-@@ -294,7 +434,7 @@ fn waiting_prophet(site: Name, shooter: bool) -> (Game, AdvancedAi, u32, Item) {
+@@ -294,7 +453,7 @@ fn waiting_prophet(site: Name, shooter: bool) -> (Game, AdvancedAi, u32, Item) {
  fn a_waiting_prophet_keeps_the_last_sites_short_repair() {
      for district in ["holy_site", "lavra", "campus"] {
          let (mut g, ai, city, repair) = waiting_prophet(Name::from(district), true);
@@ -456,7 +502,7 @@ index d0ef3f4ffb..0cb35edb32 100644
          let expected = if district == "campus" {
              unit_item("archer")
          } else {
-@@ -322,7 +462,7 @@ fn a_repair_needs_a_waiting_prophet_and_can_never_delay_the_first_shooter_or_a_w
+@@ -322,7 +481,7 @@ fn a_repair_needs_a_waiting_prophet_and_can_never_delay_the_first_shooter_or_a_w
              }
              _ => {}
          }
@@ -465,7 +511,7 @@ index d0ef3f4ffb..0cb35edb32 100644
          assert_eq!(head(&g, city), Some(unit_item("archer")), "{case}");
      }
  }
-@@ -343,36 +483,21 @@ fn a_projected_founding_still_needs_the_sites_repair_on_the_host() {
+@@ -343,36 +502,21 @@ fn a_projected_founding_still_needs_the_sites_repair_on_the_host() {
      .unwrap();
      assert!(!g.players[0].prophet_pending);
      assert!(g.players[0].religion.is_some());
@@ -506,3 +552,15 @@ index d0ef3f4ffb..0cb35edb32 100644
 +    ai.claim_opening_archer(&mut g, 0, &[]);
      assert_eq!(head(&g, city), Some(unit_item("archer")));
  }
+diff --git a/src/bin/civvis_orders/decision.rs b/src/bin/civvis_orders/decision.rs
+index cc446b4761..299901e73f 100644
+--- a/src/bin/civvis_orders/decision.rs
++++ b/src/bin/civvis_orders/decision.rs
+@@ -404,6 +404,7 @@ fn keep_paid_queues(
+     let game = &mirror.game;
+     ai.observe_native_frontier_wall_production(game, 0);
+     ai.observe_native_builder_queue(game, 0, state.frame);
++    ai.observe_opening_settlers(game, 0);
+     for city in &state.cities {
+         let unit = city.producing.as_deref();
+         let Some(unit) = unit.filter(|head| head.starts_with("UNIT_")) else {

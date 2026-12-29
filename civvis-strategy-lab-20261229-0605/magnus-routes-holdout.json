@@ -1733,6 +1733,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "size",
      "other"
     ],
@@ -1756,6 +1757,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "size",
      "other"
     ],
@@ -1779,6 +1781,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "size",
      "other"
     ],
@@ -1802,6 +1805,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "size",
      "other"
     ],
@@ -1824,8 +1828,10 @@
      "production": 4,
      "science": 0
     },
-    "skip": [],
-    "strict": true
+    "skip": [
+     "wonder"
+    ],
+    "strict": false
    },
    {
     "city": "Yokib",
@@ -1845,6 +1851,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "amenities"
     ],
     "strict": false

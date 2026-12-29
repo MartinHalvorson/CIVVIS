@@ -30,7 +30,7 @@ def pair(p):
  flags=list(a['source']['flags'])
  if tag in flags:
   i=flags.index(tag);assert flags[i-1]=='--with';del flags[i-1:i+1]
- assert b['source']['flags']==flags+['--without',tag]
+ assert b['source']['flags']==flags+([] if tag in ('outgunned-seat-opens-armed','chop-feeds-the-long-build')else ['--without',tag])
  x,y=[p['decisions']for p in [a,b]];assert list(x)==list(y)and len(x)==r['frames']
  diffs=[dict(frame=k,before=subtract(x[k],y[k]),after=subtract(y[k],x[k]))for k in x if x[k]!=y[k]]
  assert len(diffs)==r['changes'] and json.loads(json.dumps(diffs))==r['differences']

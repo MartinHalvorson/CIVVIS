@@ -6606,6 +6606,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "other"
     ],
     "strict": false
@@ -6628,6 +6629,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "size",
      "other"
     ],
@@ -6651,6 +6653,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "other"
     ],
     "strict": false
@@ -6673,6 +6676,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "other"
     ],
     "strict": false
@@ -6695,6 +6699,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "other"
     ],
     "strict": false
@@ -6755,6 +6760,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "amenities",
      "other"
     ],
@@ -6778,6 +6784,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "other"
     ],
     "strict": false
@@ -6800,6 +6807,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "other"
     ],
     "strict": false
@@ -6822,6 +6830,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "housing",
      "other"
     ],
@@ -6845,6 +6854,7 @@
      "science": 0
     },
     "skip": [
+     "wonder",
      "other"
     ],
     "strict": false
