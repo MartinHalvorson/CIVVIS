@@ -38,6 +38,9 @@ Steam Workshop subscription, with no external app required.
   speed before asking for friendship. Different rivals space requests out.
 * The trade screen drops one-sided gifts from rivals. Peace deals, alliances
   and Gold for active aid requests can still reach you.
+* Rivals can pursue the Manhattan Project, Operation Ivy and both types of
+  nuclear device. They weigh the value of the target, whether a launcher
+  can reach it and how many weapons they already have.
 * The camera follows visible rival movements and combat. It respects your
   off-turn combat camera setting, Quick Movement and Quick Combat. Move the
   map while rivals play and it stops following until you have left the map
@@ -649,7 +652,9 @@ node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Framewo
 
 The check compares the picker with the website's named players, reads
 the enabled settings from every packaged planner and deals the same
-seeds through the website and the Workshop script. The browser module's
+seeds through the website and the Workshop script. For version 15 onward
+it also rejects a named planner that blocks all nuclear projects, even
+if the browser has the same restriction. The browser module's
 own commit identifies the original source files in the local clone.
 Compare their contents with the shared source ID in the Lua loader. A
 change to tactics, production, common rules or data can leave every

@@ -1,5 +1,7 @@
 # Architecture
 
+> **Just want to play against CIVVIS AI in Civilization VI?** Get the free Steam Workshop mod via [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/). This document describes the simulator and AI engine's internal Rust and browser architecture.
+
 ## Layers
 
 ```text

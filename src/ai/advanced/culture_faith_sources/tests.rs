@@ -775,3 +775,32 @@ fn version_three_claims_every_theater_city_in_one_pass() {
         );
     }
 }
+
+#[test]
+fn deep_unspent_faith_bank_closes_extra_holy_site_claims_after_three_sites() {
+    let (mut g, mut ai, _, cities) = fixture(4);
+    ai.enable_culture_faith_site_per_theater_3();
+    for &cid in cities.iter().take(3) {
+        let pos = g.cities[&cid].pos;
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("holy_site"), pos);
+    }
+    g.players[0].faith = g.game_speed.scale(3_500.0);
+    assert!(
+        ai.culture_faith_source_budget(&g, 0).is_some(),
+        "below the deep-bank floor extra Holy Sites stay open"
+    );
+    g.players[0].faith = g.game_speed.scale(4_500.0);
+    assert!(
+        ai.culture_faith_source_budget(&g, 0).is_none(),
+        "with three standing Holy Sites and a deep unspent Faith bank, extra Holy Site claims close"
+    );
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+    frozen.victory_planning = false;
+    frozen.enable_culture_seat_theater_first_2();
+    frozen.enable_culture_faith_site_per_theater_3();
+    assert!(frozen.culture_faith_source_budget(&g, 0).is_some());
+}
