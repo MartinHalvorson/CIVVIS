@@ -700,3 +700,83 @@ fn post_peace_defender_gold_reserve_blocks_idle_trader_and_keeps_frozen_parity()
         "frozen rival chair preserves pre-fix zero reserve"
     );
 }
+
+#[test]
+fn large_nobarb_post_peace_releases_settlers_once_every_city_is_walled_and_garrisoned() {
+    let mut g = Game::new_full(8, 84, 54, 731_303, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let mut our_cities = Vec::new();
+    for i in 0..4 {
+        our_cities.push(g.found_city_for(0, (6 + i * 5, 10), None));
+    }
+    g.found_city_for(1, (10, 18), None);
+    for pid in 2..8 {
+        g.found_city_for(pid, (4 + pid as i32 * 8, 22), None);
+    }
+    for other in 1..8 {
+        g.record_contact(0, other);
+    }
+    g.turn = 60;
+    // Strong neighbor under active post-peace hold.
+    for dy in 0..6 {
+        g.spawn_test_unit("man_at_arms", 1, (10, 18 + dy));
+    }
+    for &cid in &our_cities {
+        let pos = g.cities[&cid].pos;
+        g.spawn_test_unit("archer", 0, pos);
+    }
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.post_peace_hold_until = g.turn + 10;
+
+    // While cities still lack walls, extra Settlers remain held.
+    assert!(
+        ai.post_peace_holds_extra_settlers(&g, 0),
+        "unwalled cities keep holding extra Settlers during post-peace defense hold"
+    );
+
+    // Once every city has Ancient Walls and full land-soldier cover, release Settlers.
+    let mut walled = g.clone();
+    for &cid in &our_cities {
+        let city = walled.cities.get_mut(&cid).unwrap();
+        city.buildings.push(crate::name!("walls"));
+        city.wall_hp = 100;
+    }
+    walled.board_written();
+    assert!(
+        !ai.post_peace_holds_extra_settlers(&walled, 0),
+        "fully walled and garrisoned large No-Barbarians empire resumes Settlers"
+    );
+
+    // Dropping below 1 land soldier per city re-engages the Settler hold.
+    let mut short_garrison = walled.clone();
+    if let Some(uid) = short_garrison.player_unit_ids(0).first().copied() {
+        short_garrison.remove_unit(uid);
+    }
+    short_garrison.board_written();
+    assert!(
+        ai.post_peace_holds_extra_settlers(&short_garrison, 0),
+        "missing garrison soldier re-engages post-peace Settler hold"
+    );
+
+    // Frozen rival and Barbarian-active boards preserve pre-fix hold.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.post_peace_holds_extra_settlers(&walled, 0),
+        "frozen rival keeps pre-fix post-peace Settler hold"
+    );
+    let mut with_barbs = walled.clone();
+    with_barbs.barb_pid = Some(8);
+    assert!(
+        ai.post_peace_holds_extra_settlers(&with_barbs, 0),
+        "Barbarian-active board keeps pre-fix post-peace Settler hold"
+    );
+}
