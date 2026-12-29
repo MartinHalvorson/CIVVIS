@@ -700,8 +700,16 @@ published build's `content` folder to start saves on that build and continue
 them with OUT. Lineups missing from the older picker start and reload on OUT.
 `older_saves` counts games started on the older build. `restored_strategies`
 counts rivals that read their saved strategy when choosing again and kept their
-opening. Step 3 below names the revision to check out in a worktree of its own.
-Run `workshop.py build BUILD` there.
+opening. `older_build` names the build the saves came from. On the publishing
+Mac, BUILD can be the item folder Steam keeps up to date. Elsewhere, step 3 below
+names the revision to check out in a worktree of its own. Run
+`workshop.py build BUILD` there.
+
+Keep this report as `~/AI-fix-stage/games.json`. An upload needs it:
+
+```sh
+python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play --after BUILD > ~/AI-fix-stage/games.json
+```
 
 `verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
 merge. It plays every one of those games with both builds and stops at the first order they
@@ -997,6 +1005,8 @@ and verify the first steps, links, formatting and version against Change Notes.
    It requires both handoff runs and the mixer trace and reruns the Lua 5.1
    handoff test on the staged files for both built-in and app play. Missing
    imports, a failed test or changed files stop the upload before submission.
+   So does a `games.json` that is missing, is about other files, or went on
+   with saves of any build but the one Steam has on this Mac.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
 
