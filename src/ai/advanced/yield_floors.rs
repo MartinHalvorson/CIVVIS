@@ -457,7 +457,7 @@ mod tests {
 
         let mut barb_g = g.clone();
         barb_g.barb_pid = Some(99);
-        let mut barb_ai = ai.clone();
+        let barb_ai = ai.clone();
         barb_ai.yield_floor_frame.borrow_mut().turn = None;
         assert_eq!(
             barb_ai.culture_floor_shortfall(&barb_g, 0),
