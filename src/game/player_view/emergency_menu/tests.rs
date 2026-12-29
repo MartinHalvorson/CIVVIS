@@ -313,3 +313,93 @@ fn ordinary_ballots_survive_without_an_orphaned_emergency_vote() {
         assert_eq!(menu(v, 0).len(), 2);
     }
 }
+
+/// Use the same target and invited seats for each type. Run the actual call,
+/// votes and resolution so each record has the host's normal consequences.
+fn pass(mut g: Game, kind: &str) -> Game {
+    g.pending_emergencies[0].kind = kind.into();
+    let request = g.pending_emergencies[0].id;
+    if !emergency_is_aid(kind) {
+        g.apply(1, &Action::EndTurn).unwrap();
+    }
+    g.apply(g.current, &Action::CallSpecialSession { request })
+        .unwrap();
+    advance(&mut g);
+    for p in [0, 1] {
+        g.apply(p, &Action::EndTurn).unwrap();
+    }
+    g.apply(2, &vote(request, "A:support", 2)).unwrap();
+    advance(&mut g);
+    assert!(g.pending_emergencies.is_empty());
+    assert!(g.congress.is_none());
+    g
+}
+
+#[test]
+fn a_passed_emergency_does_not_disclose_a_hidden_capital_or_its_attackers() {
+    let mut g = pass(capture(), "betrayal");
+    assert!(g.emergency_war_pair(1, 2));
+    let city = g.active_emergencies[0].city;
+    assert_eq!(g.cities[&city].owner, 1);
+    g.active_emergencies[0].contributions.insert(2, 12);
+    assert!(!g.has_met(0, 1) && !g.has_met(3, 2));
+    let reader = g.player_decision_view(0);
+    for v in [&reader, &reader.player_decision_view(0)] {
+        assert!(v.active_emergencies.is_empty());
+    }
+    let reader = g.player_decision_view(3);
+    for v in [&reader, &reader.player_decision_view(3)] {
+        let shown = &v.active_emergencies[0];
+        assert_eq!(shown.target, 1);
+        assert!(!v.cities.contains_key(&city));
+        assert_eq!(shown.city, 0);
+        assert_eq!(shown.original_owner, UNKNOWN_SEAT);
+        assert!(shown.members.is_empty() && shown.contributions.is_empty());
+    }
+    // Once the objective is in sight the member can act on it.
+    g.spawn_unit("scout", 2, (6, 6));
+    g.board_written();
+    let member = g.player_decision_view(2);
+    for v in [&member, &member.player_decision_view(2)] {
+        assert!(v.emergency_war_pair(1, 2));
+        assert_eq!(v.emergency_objective(2).unwrap().city, city);
+        assert_eq!(v.active_emergencies[0].contributions[&2], 12);
+    }
+    assert_eq!(g.active_emergencies[0].city, city);
+}
+
+#[test]
+fn a_masked_member_list_cannot_admit_an_outsider_to_a_scoring_project() {
+    let mut g = pass(capture(), "send_military_aid");
+    let aid = "EMERGENCY_SEND_MILITARY_AID";
+    assert!(g.aid_requests[0].admits(2));
+    g.aid_requests[0].scores.insert(2, 175.);
+    let fair = "EMERGENCY_WORLDS_FAIR";
+    g.competition = Some(Competition {
+        kind: fair.into(),
+        target: None,
+        ends: g.turn + 5,
+        members: BTreeSet::from([1, 2]),
+        scores: BTreeMap::from([(1, 5.), (2, 9.)]),
+    });
+    assert!(!g.has_met(3, 2));
+    for p in 0..4 {
+        let reader = g.player_decision_view(p);
+        for v in [&reader, &reader.player_decision_view(p)] {
+            for kind in [aid, fair] {
+                assert_eq!(v.host_competition(p, kind), g.host_competition(p, kind));
+            }
+            if p == 0 {
+                assert!(v.aid_requests.is_empty() && v.competition.is_none());
+            } else if p == 3 {
+                assert!(v.aid_requests.is_empty());
+                let visible = v.competition.as_ref().unwrap();
+                assert!(!visible.admits(3));
+                assert_eq!(visible.members, BTreeSet::from([1]));
+                assert_eq!(visible.scores, BTreeMap::from([(1, 5.)]));
+            }
+        }
+    }
+    assert_eq!(g.aid_requests[0].members, BTreeSet::from([2]));
+    assert_eq!(g.competition.as_ref().unwrap().members.len(), 2);
+}

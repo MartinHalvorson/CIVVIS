@@ -86,6 +86,50 @@ impl Game {
             .collect()
     }
 
+    /// An emergency win can leave an active coalition or an Aid Request.
+    /// WorldCrisisSupport.lua:34 uses GetVisiblePlayerName for the target.
+    /// WorldCrisisPopup.lua:240–261 substitutes a generic portrait for an
+    /// unmet participant. Keep identities only for known players, after the
+    /// view has learned its cities and contacts. A score in these maps is
+    /// keyed by a real seat. Do not attribute an anonymous score to one.
+    pub(super) fn show_emergency_participants(&self, pid: usize, view: &mut Game) {
+        if !self.simulated_cpl_ffa() {
+            return;
+        }
+        let known = |seat: &usize| *seat < self.players.len() && self.has_met(pid, *seat);
+        view.active_emergencies.retain_mut(|event| {
+            if !known(&event.target) {
+                return false;
+            }
+            event.members.retain(known);
+            event.contributions.retain(|seat, _| known(seat));
+            if !view.cities.contains_key(&event.city) {
+                event.city = 0;
+                event.original_owner = UNKNOWN_SEAT;
+                event.religion = None;
+            } else if !known(&event.original_owner) {
+                event.original_owner = UNKNOWN_SEAT;
+            }
+            true
+        });
+
+        let show_scores = |contest: &mut Competition| {
+            if contest.target.is_some_and(|target| !known(&target)) {
+                return false;
+            }
+            let admitted = contest.admits(pid);
+            contest.members.retain(known);
+            contest.scores.retain(|seat, _| known(seat));
+            // An empty member list means open to everyone. When the only
+            // participants are unknown, never open a project to a bystander.
+            contest.admits(pid) == admitted
+        };
+        view.aid_requests.retain_mut(show_scores);
+        if view.competition.as_mut().is_some_and(|c| !show_scores(c)) {
+            view.competition = None;
+        }
+    }
+
     /// Regular competitions use public type names. The other entries are
     /// host bookkeeping keyed by kind:target and joined:target:member. They
     /// can identify an unseen target even after a proposal has disappeared.

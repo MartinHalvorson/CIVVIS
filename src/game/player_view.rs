@@ -1261,6 +1261,7 @@ impl Game {
                 }
             }
         }
+        self.show_emergency_participants(pid, &mut view);
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
         view.spy_menus = self.spy_menus_abroad(pid);
