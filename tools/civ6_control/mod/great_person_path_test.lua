@@ -596,11 +596,13 @@ do
 	-- The recording has the refusal. The menu is a host fixture.
 	local oldCities, oldSurvey = rawget(_G, "Cities"), CivvisGreatWorks.survey
 	local district, centre = plotIndex(52, 17), plotIndex(51, 18)
+	local creatorUnits = { ARTIST = "UNIT_GREAT_ARTIST", WRITER = "UNIT_GREAT_WRITER",
+		MUSICIAN = "UNIT_GREAT_MUSICIAN" }
 	local function creator(case, class)
 		reset(83)
 		LOG = {}
 		class = class or "ARTIST"
-		local kind = "UNIT_GREAT_" .. class
+		local kind = assert(creatorUnits[class])
 		GameInfo.Units[kind] = { UnitType = kind, Combat = 0, RangedCombat = 0 }
 		GameInfo.GreatPersonClasses[GP_CLASS] = { GreatPersonClassType = "GREAT_PERSON_CLASS_" .. class }
 		GameInfo.GreatPersonIndividuals[GP_INDIVIDUAL] = { GreatPersonIndividualType = "TEST_" .. class }
