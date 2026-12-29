@@ -2,7 +2,6 @@
 # lane kind difficulty [rival-mod] — one game per line, dealt in order (see civvis-scoreboard-conductor.zsh)
 # 2026-12-28 Elo standings refresh: valid victory lanes only, random leaders,
 # covering all 4 columns, 0-star Fair RHAI builds, stale Firaxis cells, and RHAI v5 cheat tiers (aligned with Series 1-4).
-religious c6nd DIFFICULTY_DEITY rhai-5
 religious c6 DIFFICULTY_IMMORTAL rhai-5
 domination duel DIFFICULTY_EMPEROR
 domination duel DIFFICULTY_KING rhai-5
