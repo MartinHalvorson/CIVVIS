@@ -121,6 +121,7 @@ def read_pair(data, game, binary_hash):
     require([r["arm"] for r in rows] == list(ARMS), "expected reference then candidate")
     arms = dict(zip(ARMS, rows))
     audit.check_pair(arms)
+    require(("ages" in rows[0]) == ("ages" in rows[1]), "different opening records")
     for arm, row in arms.items():
         require(row["format"] == audit.SIM and row["agent"] == game[arm], "wrong player")
         require(all(row[k] == game[k] for k in ("seed", "seat", "map")), "unexpected fixture")
@@ -154,6 +155,8 @@ def read_pair(data, game, binary_hash):
             check_receipts(call, game.get("order-limit"))
             previous = call["turn"]
         check_reviews(row)
+        if "ages" in row or "pacts" in row:
+            check_openings(row, game["refuse"])
         if game.get("audit-builders"):
             check_builders(row)
         else:
@@ -174,6 +177,43 @@ def read_pair(data, game, binary_hash):
             return {**record, "planning": calls, "arm": None}
         require(play_only(rows[0]) == play_only(rows[1]), "identical players diverged")
     return arms
+
+
+def check_openings(row, refuse):
+    """A treaty constrains a seat even if it expires between sampled turns."""
+    require(isinstance(row.get("ages"), list) and isinstance(row.get("pacts"), list),
+            "missing opening records")
+    end = row["result"]["turn"]
+    previous = {}
+    last_turn = 0
+    for event in row["pacts"]:
+        turn, rival = event["turn"], event["rival"]
+        require(audit.natural(turn) and max(1, last_turn) <= turn <= end
+                and audit.natural(rival) and rival < 10 and rival != row["seat"]
+                and type(event["alive"]) is bool, "invalid pact participant or turn")
+        before, prior = previous.get(rival, (0, (None, None, None)))
+        now = tuple(event[k] for k in ("friendship_until", "alliance_until", "peace_until"))
+        require(turn > before and now != prior and (event["alive"] or not any(now))
+                and all(v is None or audit.natural(v) and v > turn for v in now),
+                "inconsistent pact change")
+        require(refuse not in ("pacts", "both") or not any(now[:2]), "unexpected pact")
+        previous[rival] = turn, now
+        last_turn = turn
+
+    turn = era = 0
+    last = None
+    for event in row["ages"]:
+        t, world = event["turn"], event["world_era"]
+        choices, left, age = event["dedications"], event["remaining"], event["age"]
+        require(audit.natural(t) and turn < t <= end and audit.natural(world) and max(era, 1) <= world <= 2
+                and age in ("dark", "normal", "golden", "heroic") and audit.natural(left)
+                and isinstance(choices, list) and all(audit.identifier(k) for k in choices)
+                and len(choices) == len(set(choices)) and len(choices) + left <= (3 if age == "heroic" else 1),
+                "invalid age or dedication")
+        if world == era:
+            require(age == last["age"] and left < last["remaining"]
+                    and set(last["dedications"]).issubset(choices), "inconsistent dedication choices")
+        turn, era, last = t, world, event
 
 
 def check_builders(row):

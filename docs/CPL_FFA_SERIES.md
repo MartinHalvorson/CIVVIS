@@ -101,6 +101,10 @@ separate from development and control games.
   creation. `changed` means the policy was different before and after that
   order. Total initial charges and completed jobs include all these groups.
   The second pass runs after play, outside the planning time.
+* When the executable records `pacts` and `ages`, the reviewer also checks
+  for agreements forbidden between checkpoints and inconsistent spending
+  of dedication choices. Use the last observation per world era and the
+  actual expiration turns for the measured seat.
 * Inspect `forced_resolutions` for a city decision completed by the host
   after the submitted orders ran out. Counts cover the entire table.
   An extra answer has no player receipt. Check this especially when

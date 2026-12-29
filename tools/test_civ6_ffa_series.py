@@ -67,6 +67,34 @@ class Series(unittest.TestCase):
     def review(self):
         return series.review(self.root, self.expected)
 
+    def test_a_short_pact_in_a_refusal_trial_cannot_hide_between_checkpoints(self):
+        plan = self.create(refuse="pacts")
+        rows = sample(plan)
+        for row in rows:
+            row.update(ages=[], pacts=[])
+        event = dict(turn=31, rival=1, alive=True, friendship_until=None, peace_until=37, alliance_until=None)
+        rows[0]["pacts"] = [event, dict(event, turn=37, peace_until=None)]
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode(rows))
+        self.assertEqual(1, self.review()["recorded"])
+        for change in (dict(alliance_until=36), dict(friendship_until=36), dict(rival=0), dict(peace_until=31)):
+            rows[0]["pacts"][0] = dict(event, **change)
+            path.write_bytes(encode(rows))
+            with self.assertRaisesRegex(ValueError, "pact"):
+                self.review()
+
+    def test_an_era_can_have_multiple_observations_without_a_second_dedication(self):
+        row = sample(self.create())[1]
+        start = dict(turn=31, world_era=1, age="dark", dedications=[], remaining=1)
+        next_turn = dict(start, turn=32, dedications=["monumentality"], remaining=0)
+        row.update(pacts=[], ages=[start, next_turn])
+        series.check_openings(row, None)
+        for change in (dict(world_era=0), dict(remaining=1), dict(turn=31), dict(age="normal"),
+                       dict(dedications=["monumentality", "monumentality"])):
+            row["ages"][1] = dict(next_turn, **change)
+            with self.assertRaisesRegex(ValueError, "dedication"):
+                series.check_openings(row, None)
+
     def test_reviewed_actions_need_matching_receipts_and_unique_indices(self):
         plan = self.create()
         rows = sample(plan)
