@@ -461,6 +461,62 @@ fn a_move_superseded_by_a_later_same_turn_replan_is_not_a_host_noop() {
 }
 
 #[test]
+fn a_successful_replan_cannot_credit_the_path_the_host_refused() {
+    use serde_json::json;
+
+    // The Courser could not go to (8, 25). The next plan sent it
+    // to (8, 24), closer to the original goal than its starting tile.
+    let walk = |to| order("unit", Some(7), Some("MOVE_TO"), Some(to));
+    let mut before = frame(88);
+    before.frame = 1;
+    before.units = vec![unit(7, "UNIT_COURSER", 8, 22)];
+    let refused = json!({
+        "kind":"order_refused","turn":88,"frame":2,"issued_frame":1,"unit":7,
+        "verb":"MOVE_TO","why":"move_no_path","issued_want":[8,25],"at":[8,22]
+    });
+    let judge = |event: serde_json::Value, y, repeated| {
+        let orders = [walk((8, 25)), walk((8, if repeated { 25 } else { y }))];
+        let mut after = frame(89);
+        after.units = vec![unit(7, "UNIT_COURSER", 8, y)];
+        verify_order_later(
+            &orders[0],
+            88,
+            &before,
+            &after,
+            &no_tiles(),
+            &[event],
+            Later {
+                moved: true,
+                same_turn_orders: &orders,
+                ..Default::default()
+            },
+        )
+    };
+    for y in [20, 24] {
+        assert_eq!(
+            judge(refused.clone(), y, false),
+            failed("host_refused_no_path")
+        );
+    }
+    assert_eq!(judge(refused.clone(), 25, false), Verdict::Verified);
+    assert_eq!(judge(refused.clone(), 24, true), Verdict::Verified);
+    for (field, value) in [
+        ("issued_frame", json!(0)),
+        ("issued_want", json!([8, 24])),
+        ("frame", json!(0)),
+        ("after_fallback", json!(true)),
+        ("unit", json!(8)),
+        ("turn", json!(87)),
+        ("at", json!([8, 23])),
+        ("why", json!("move_no_moves_this_turn")),
+    ] {
+        let mut other = refused.clone();
+        other[field] = value;
+        assert_eq!(judge(other, 24, false), Verdict::Verified, "{field}");
+    }
+}
+
+#[test]
 fn a_detour_never_confirms_the_route_blocked_to_prevent_a_war() {
     // The Galley stayed still through two refusals. Its third route ended
     // closer to the first target and farther from the second.
