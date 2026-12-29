@@ -405,13 +405,14 @@ local function betterCards(player, culture, job, asleep, previous)
         local card = GameInfo.Policies.POLICY_COLONIZATION
         if canSlot(culture, card) then settlerSlot.row, changed = card, true end
     end
-    -- A new civic can replace a card in place without changing government.
-    -- The slot then looks right even if its effect never started. Refresh
-    -- only after the old card is known obsolete, in a free edit window.
+    -- A change in slot count can stop the other cards working, even under
+    -- the same government. A civic can also replace an obsolete card in
+    -- place. Both can leave a correct-looking deck with missing effects.
     local replacement = false
     if previous and not changed and not asleep then
+        replacement = previous.count ~= total
         for i = 0, total - 1 do
-            local old, row = previous[i], slots[i].row
+            local old, row = previous.bySlot[i], slots[i].row
             if old and row and old ~= row.Hash and read(culture, "IsPolicyObsolete", nil, old) == true then
                 replacement = true
                 break
@@ -468,7 +469,7 @@ local function sendCards(id, player, culture, job)
     local result = culture:RequestPolicyChanges(clear, add)
     if civvisGame and not GameConfiguration.IsAnyMultiplayer() then
         if result == false then return end
-        previousCards[id] = add
+        previousCards[id] = {count = #clear, bySlot = add}
     end
     sentUnder[id] = government
 end
