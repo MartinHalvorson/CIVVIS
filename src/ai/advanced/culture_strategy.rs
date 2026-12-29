@@ -191,7 +191,7 @@ impl AdvancedAi {
             || self.lane_lost
             || !g.victory_conditions.culture
             || objective != GrandStrategy::Culture
-            || plan.strategy == GrandStrategy::Recovery
+            || (plan.strategy == GrandStrategy::Recovery && !self.plays_planning_rules())
             || plan.threatened_city.is_some()
         {
             return None;
@@ -206,9 +206,15 @@ impl AdvancedAi {
         if !gate_met || slots.military + slots.economic + slots.diplomatic + slots.wildcard < 8 {
             return None;
         }
-        ["cultural_heritage", "environmentalism"]
-            .into_iter()
-            .find(|civic| !player.civics.contains(&Name::new(civic)))
+        if self.plays_planning_rules() && !Self::rock_bands_unlock_at_cold_war(g) {
+            ["cultural_heritage", "environmentalism", "space_race"]
+                .into_iter()
+                .find(|civic| !player.civics.contains(&Name::new(civic)))
+        } else {
+            ["cultural_heritage", "environmentalism"]
+                .into_iter()
+                .find(|civic| !player.civics.contains(&Name::new(civic)))
+        }
     }
 
     /// Finish the available Rock Band unlock (`cold_war` in stock GS,

@@ -268,6 +268,29 @@ impl AdvancedAi {
             if self.plays_planning_rules()
                 && (self.pillaged_repair_item(g, pid, cid).is_some()
                     || self.paused_district_finish_item(g, pid, cid).is_some()
+                    || (self.culture_theater_buildings_pass_the_claims
+                        && !self.lane_lost
+                        && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+                        && self
+                            .culture_theater_building_next(g, pid, cid)
+                            .is_some_and(|theater_bldg| {
+                                let theater_turns = g
+                                    .host_production_turns(cid, &theater_bldg)
+                                    .unwrap_or_else(|| {
+                                        let rem = g.item_cost_for_city(pid, cid, &theater_bldg)
+                                            - g.item_invested_production(cid, &theater_bldg);
+                                        rem.max(0.0) / g.city_yields(cid).production.max(0.5)
+                                    });
+                                self.culture_theater_building_opens(
+                                    g,
+                                    pid,
+                                    cid,
+                                    plan,
+                                    theater_turns,
+                                ) && self
+                                    .culture_theater_building_passes(g, pid, cid, &building)
+                                    .is_some()
+                            }))
                     || (self.trade_district_claims_open(g, pid)
                         && !self.early_settler_floor_holds(g, pid, cid, plan)
                         && self.trade_claim_item(g, pid, cid, plan).is_some_and(
