@@ -1653,10 +1653,14 @@ class Function:
                 if op == 0xfc0a:
                     r.check(r.leb(), 0)
                 if self.here:
-                    args = ",".join(self.norm(v).lo for v in self.stack[-3:])
+                    dest, value, size = (self.norm(v).lo for v in self.stack[-3:])
                     del self.stack[-3:]
                     self.settle()
-                    self.emit(f"M.copy(m,{args})" if op == 0xfc0a else f"M.fill(m,{args})")
+                    if op == 0xfc0a and size in ("48", "72", "120"):
+                        self.emit(f"M.copy{size}(m,{dest},{value})")
+                    else:
+                        operation = "copy" if op == 0xfc0a else "fill"
+                        self.emit(f"M.{operation}(m,{dest},{value},{size})")
             else:
                 raise ValueError(f"unsupported opcode {op:#x} at byte {r.pos}")
         if self.here:
