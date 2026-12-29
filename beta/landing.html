@@ -1612,8 +1612,8 @@
         <button class="report-close" type="button" id="report-close" aria-label="Close">✕ Close</button>
       </div>
       <div class="report-choices" role="group" aria-label="What kind of report">
-        <button class="report-choice" type="button" data-kind="feature" aria-pressed="true" title="Propose a new feature or improvement for CIVVIS AI or the website">Suggest a feature</button>
-        <button class="report-choice" type="button" data-kind="issue" aria-pressed="false" title="Report a bug in the Steam Workshop mod, desktop app, simulator, or website">Report an issue</button>
+        <button class="report-choice" type="button" title="Propose a new feature or improvement for CIVVIS AI or the website" data-kind="feature" aria-pressed="true">Suggest a feature</button>
+        <button class="report-choice" type="button" title="Report a bug in the Steam Workshop mod, desktop app, simulator, or website" data-kind="issue" aria-pressed="false">Report an issue</button>
       </div>
       <label class="report-field">
         <span>Title</span>
@@ -1633,9 +1633,9 @@
         <span>Include my browser details (its user-agent line) on the issue — often the difference between a reproducible bug and a mystery</span>
       </label>
       <div class="report-choices" role="group" aria-label="Sign it as">
-        <button class="report-choice" type="button" data-identity="anonymous" aria-pressed="true" title="Submit directly from this page signed “anonymous” — no account needed">Anonymous</button>
-        <button class="report-choice" type="button" data-identity="random" aria-pressed="false" title="Submit directly from this page with your chosen name or handle — no account needed">Pick a name</button>
-        <button class="report-choice" type="button" data-identity="github" aria-pressed="false" title="Open GitHub’s prefilled new-issue form in a new tab under your own GitHub account">My GitHub account</button>
+        <button class="report-choice" type="button" title="Submit directly from this page signed “anonymous” — no account needed" data-identity="anonymous" aria-pressed="true">Anonymous</button>
+        <button class="report-choice" type="button" title="Submit directly from this page with your chosen name or handle — no account needed" data-identity="random" aria-pressed="false">Pick a name</button>
+        <button class="report-choice" type="button" title="Open GitHub’s prefilled new-issue form in a new tab under your own GitHub account" data-identity="github" aria-pressed="false">My GitHub account</button>
       </div>
       <!-- Choosing a name opens this with one already rolled, so a visitor
            who only wanted "not anonymous" is done, and one who wanted to be
