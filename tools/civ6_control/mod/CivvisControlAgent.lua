@@ -6416,19 +6416,40 @@ end
 -- ⚠ Returns nil rather than guessing a plot. An illegal plot is another silent
 -- no-op, and a district we cannot place should fall through to the ladder so the
 -- city builds something real this turn.
-local function productionPlot(city, param, hash, requestedX, requestedY)
-	local probe = {};
-	probe[param] = hash;
-	local results = try(function()
-		return CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, probe);
+function CivvisK.placementTargets(city, param, hash)
+	local plots = try(function()
+		local results = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, { [param] = hash });
+		return results and results[CityOperationResults.PLOTS];
 	end);
-	-- ⚠ The SECOND return is how many plots the engine offered, and it is the whole
-	-- difference between "this wonder is gone from the world" and "not on that tile".
-	-- Zero is a real answer and must be distinguishable from the nil-results case, so
-	-- both early exits return an explicit 0 rather than falling off the end.
-	if results == nil then return nil, 0; end
-	local plots = results[CityOperationResults.PLOTS];
-	if plots == nil then return nil, 0; end
+	if type(plots) == "table" then return plots; end
+end
+
+do
+	local function coordinates(index)
+		local plot = Map.GetPlotByIndex(index);
+		if plot then return plot:GetX(), plot:GetY(); end
+	end
+	function CivvisK.placementXY(index)
+		local ok, x, y = pcall(coordinates, index);
+		if not ok then CivvisK.noteError(x, "try"); return nil; end
+		if type(x) == "number" and type(y) == "number" and x >= 0 and y >= 0
+				and x % 1 == 0 and y % 1 == 0 then return x, y; end
+	end
+end
+
+function CivvisK.reportPlacementFailure(row)
+	if row.offered == nil then
+		emit("build_plot_unreadable", row);
+	else
+		emit("build_no_plot", row);
+	end
+end
+
+local function productionPlot(city, param, hash, requestedX, requestedY)
+	-- Only an explicit empty list proves zero offers. A false zero retires
+	-- this wonder in every city for the remainder of the game.
+	local plots = CivvisK.placementTargets(city, param, hash);
+	if plots == nil then return nil, nil; end
 	local offered = 0;
 	local first = nil;
 	-- ★★★★★ AND KEEP THE COORDINATES. This loop already asks the engine for every
@@ -6450,23 +6471,20 @@ local function productionPlot(city, param, hash, requestedX, requestedY)
 	-- Taken by iteration, not `plots[1]`: the shipped UI counts these with
 	-- `table.count`, so the result is not promised to be a dense array.
 	for _, plotIndex in pairs(plots) do
-		local plot = try(function() return Map.GetPlotByIndex(plotIndex); end);
-		if plot ~= nil then
-			local px = try(function() return plot:GetX(); end, -1);
-			local py = try(function() return plot:GetY(); end, -1);
-			if px >= 0 and py >= 0 then
-				offered = offered + 1;
-				if #offeredPlots < (cfg.OfferedPlotsReported or 8) then
-					offeredPlots[#offeredPlots + 1] = { x = px, y = py };
-				end
-				if requestedX ~= nil and requestedY ~= nil
-						and px == requestedX and py == requestedY then
-					return { x = px, y = py }, offered, offeredPlots;
-				end
-				if first == nil then first = { x = px, y = py }; end
+		local px, py = CivvisK.placementXY(plotIndex);
+		if px ~= nil then
+			offered = offered + 1;
+			if #offeredPlots < (cfg.OfferedPlotsReported or 8) then
+				offeredPlots[#offeredPlots + 1] = { x = px, y = py };
 			end
+			if requestedX ~= nil and requestedY ~= nil
+					and px == requestedX and py == requestedY then
+				return { x = px, y = py }, offered, offeredPlots;
+			end
+			if first == nil then first = { x = px, y = py }; end
 		end
 	end
+	if offered == 0 and next(plots) ~= nil then return nil, nil; end
 	-- A direct CIVVIS order names a plot. Substituting another legal plot would
 	-- actuate a different decision; only the emergency ladder may take the first.
 	if requestedX ~= nil or requestedY ~= nil then return nil, offered, offeredPlots; end
@@ -6806,14 +6824,14 @@ local function buildParams(row, city, requestedX, requestedY)
 					return city:GetBuildQueue():CanProduce(row.Hash, false, true);
 				end);
 				if ok then reasons = productionFailureReasons(results); end
-				emit("build_no_plot", {
+				CivvisK.reportPlacementFailure({
 					city = try(function() return city:GetID(); end, -1),
 					building = row.Type or tostring(row.Hash),
 					-- Same reason as the district emit below: without a turn,
 					-- every filter downstream is a no-op.
 					turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
 					x = requestedX, y = requestedY,
-					offered = offered or 0,
+					offered = offered,
 					-- A positive offer names the host-valid alternatives for this
 					-- specific wonder. Keep those coordinates just as we do for a
 					-- district so the next CIVVIS decision can choose one instead of
@@ -6877,7 +6895,7 @@ local function buildParams(row, city, requestedX, requestedY)
 				return city:GetBuildQueue():CanProduce(row.Hash, false, true);
 			end);
 			if ok then reasons = productionFailureReasons(results); end
-			emit("build_no_plot", {
+			CivvisK.reportPlacementFailure({
 				city = try(function() return city:GetID(); end, -1),
 				district = row.Type or tostring(row.Hash),
 			-- ⚠⚠⚠ THE TURN, WITHOUT WHICH EVERY FILTER ON THIS EVENT IS A NO-OP.
@@ -6894,7 +6912,7 @@ local function buildParams(row, city, requestedX, requestedY)
 			-- which is what four other emitters in this file already do.
 			turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
 
-				offered = offered or 0,
+				offered = offered,
 				-- ⚠ WHERE, not just how many. `offered` proves the district is
 				-- placeable in this city and can never say where, so CIVVIS goes
 				-- on naming the plot the engine refuses -- 55 times for one
@@ -10091,24 +10109,17 @@ end
 -- `AdjacencyBonusSupport.lua:280`: the engine's own placement offer for a
 -- district. Returns the count and up to sixteen of the plots.
 CivvisMenus.plots = function(city, param, hash)
-	local plots = try(function()
-		local probe = {};
-		probe[param] = hash;
-		local results = CityManager.GetOperationTargets(
-			city, CityOperationTypes.BUILD, probe);
-		return results and results[CityOperationResults.PLOTS] or nil;
-	end);
+	local plots = CivvisK.placementTargets(city, param, hash);
 	if plots == nil then return nil, nil; end
 	local offered, out = 0, {};
 	for _, plotIndex in pairs(plots) do
-		local plot = try(function() return Map.GetPlotByIndex(plotIndex); end);
-		local px = plot and try(function() return plot:GetX(); end, -1) or -1;
-		local py = plot and try(function() return plot:GetY(); end, -1) or -1;
-		if px >= 0 and py >= 0 then
+		local px, py = CivvisK.placementXY(plotIndex);
+		if px ~= nil then
 			offered = offered + 1;
 			if #out < 16 then out[#out + 1] = { x = px, y = py }; end
 		end
 	end
+	if offered == 0 and next(plots) ~= nil then return nil, nil; end
 	return offered, out;
 end;
 
