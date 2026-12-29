@@ -21,7 +21,7 @@ An upload stops before it sends anything if
 
 * the game and strategy sources, roster, settings or deals differ from the stamped site build;
 * the files are not that build, or are not a newer version than Steam's copy on this computer;
-* the packaged single-player handoffs fail their Lua 5.1 privacy and restoration checks;
+* packaged Lua fails the Single Player handoff, diplomacy, policy or camp guard checks;
 * the item belongs to another account, is not public, or has another title;
 * Civ VI is open or reserved (Steam counts this session as the game running);
 * this build was sent before: `OUT/upload-ID.json` says when. If a session ends without an
@@ -162,10 +162,11 @@ def site_parity(new: dict, wasm: Path | None = None) -> dict:
 
 
 def check_handoffs(new: dict) -> None:
-    """Exercise the staged scripts, including the notification panel import."""
+    """Exercise the scripts and agent code that the subscriber will receive."""
     root = ET.fromstring(new["files"][rivals.MANIFEST])
     registered = {node.text for node in root.findall("Files/File")}
     imports = [("ImportFiles", name) for name in solo.PANELS]
+    imports.extend(("ImportFiles", f"{name}.lua") for name in (solo.ADAPTER, solo.BODY))
     for action, name in [*imports, ("AddGameplayScripts", "CivvisSolo.lua"),
                          ("AddUserInterfaces", "CivvisSoloMark.xml")]:
         actions = root.findall(f"InGameActions/{action}")
@@ -174,18 +175,26 @@ def check_handoffs(new: dict) -> None:
                 f"missing handoff registration for {name}")
     require("CivvisSoloMark.lua" in registered, "missing handoff controller")
     content = new["stage"] / "content"
-    test = Path(__file__).resolve().parent / "mod" / "solo_seat_test.lua"
-    require(contents(content) == new["files"], "the files changed before the handoff test")
-    try:
-        result = subprocess.run(["lua5.1", test, "--handoff", content], check=True,
-                                capture_output=True, timeout=30)
-    except (OSError, subprocess.SubprocessError) as error:
-        detail = getattr(error, "stderr", None)
-        reason = detail.decode(errors="replace").strip() if detail else str(error)
-        raise Refused(f"packaged handoff test failed: {reason}") from error
-    require(result.stdout.strip() == b"solo_seat_test: packaged handoffs ok",
-            "packaged handoff test did not finish")
-    require(contents(content) == new["files"], "the files changed during the handoff test")
+    tests = Path(__file__).resolve().parent / "mod"
+    for label, script, args, marker in (
+        ("handoff", "solo_seat_test.lua", ["--handoff"], b"solo_seat_test: packaged handoffs ok"),
+        ("policy", "policy_deck_repair_test.lua", ["--staged"], b"policy_deck_repair_test: packaged policies ok"),
+        ("clan", "solo_clans_test.lua", [], b"Clan defender, raid, scout, conversion, mode and seat checks passed"),
+    ):
+        require(contents(content) == new["files"], f"the files changed before the {label} test")
+        try:
+            result = subprocess.run(["lua5.1", tests / script, *args, content], check=True,
+                                    capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as error:
+            detail = getattr(error, "stderr", None)
+            reason = detail.decode(errors="replace").strip() if detail else str(error)
+            raise Refused(f"packaged {label} test failed: {reason}") from error
+        # The policy fixture prints the host's decision log before its verdict.
+        output = result.stdout.strip()
+        if label == "policy":
+            output = output.rpartition(b"\n")[2]
+        require(output == marker, f"packaged {label} test did not finish")
+    require(contents(content) == new["files"], "the files changed during the controller tests")
 
 
 def checked_trial(new: dict) -> str:

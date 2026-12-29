@@ -1633,6 +1633,24 @@ SwingVote founded one on Deity for its Mahabodhi Temple. It no longer does besid
 plays for Religion. The stand-in hardly attacks, so these games do not show what the settings do
 for a rival's defence.
 
+One of the settings turned the rivals on their own crusade. `faith-war-at-match-point-2` fights
+a religion that is close to winning: no friendship with its founder, and war once its
+Missionaries are about to turn our cities. The rival that plays for Religion got that from the
+other four. Since 2026-12-28 rivals that know their table leave its religion alone and still
+fight the person's. Where Civilization VI plays some of the rivals itself, they fight every
+religion as before. On 160 new maps, half of them on Pangaea, each played with all three, 40
+games to a figure:
+
+| | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---:|---:|---:|---:|
+| Strategies of civvis.ai | 0 of 40 | 83 | 1 of 40 | 103 |
+| Competition tactics, before | 4 of 40 | 98 | 4 of 40 | 111 |
+| **Competition tactics, now** | **0 of 40** | **95** | **2 of 40** | **108** |
+
+Over all 160 maps the game ends 4.1 turns sooner than before (standard error 1.2) and still 5.5
+later than with the strategies of civvis.ai, most of that on Pangaea. Other settings must cost
+the rest.
+
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
 fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn

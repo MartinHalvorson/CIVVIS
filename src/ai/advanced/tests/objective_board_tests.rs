@@ -271,15 +271,15 @@ fn cold_and_no_front_wars_do_not_bloat_non_domination_army_or_recovery() {
     }
 
     // A non-Domination planning seat in a cold war (no enemy military near
-    // home, no threatened city) caps enemy-weighted scaling at 1.35x and stays
-    // out of empire-wide power-gap Recovery.
+    // home, no threatened city) keeps the shipped target without wartime bloat
+    // and stays out of empire-wide power-gap Recovery.
     let mut religion = AdvancedAi::targeting(VictoryTarget::Religion);
     religion.enable_army_target_weighs_the_enemy();
     religion.enable_recovery_reads_the_war();
     assert_eq!(
         religion.enemy_weighted_army_target(&game, 0, 10),
-        14,
-        "cold war on non-Domination planning seat caps ratio at 1.35x (ceil 13.5 = 14)"
+        10,
+        "cold war on non-Domination planning seat holds shipped target without bloat"
     );
     assert_ne!(
         religion.assess(&game, 0).strategy,
@@ -298,20 +298,29 @@ fn cold_and_no_front_wars_do_not_bloat_non_domination_army_or_recovery() {
     religion.culture_leader_war = None;
 
     // Once an enemy military unit approaches within 10 tiles in vision, full
-    // wartime scaling and Recovery defense engage immediately.
+    // wartime scaling and Recovery defense engage immediately (while solvent).
     let near = anchor_at(&game, home, 5);
     game.players[0].explored.insert(near);
     game.spawn_test_unit("warrior", 1, near);
     // Spawn a friendly scout nearby so `near` is inside live player vision.
     game.spawn_test_unit("scout", 0, anchor_at(&game, home, 4));
+    game.players[0].gold_per_turn = 10.0;
     assert_eq!(
         religion.enemy_weighted_army_target(&game, 0, 10),
         20,
-        "visible enemy near home restores full 2x wartime army ceiling"
+        "visible enemy near home restores full 2x wartime army ceiling when solvent"
     );
     assert_eq!(
         religion.assess(&game, 0).strategy,
         GrandStrategy::Recovery,
         "visible outmatching enemy near home triggers Recovery immediately"
+    );
+
+    // Running a Gold deficit prevents enemy-weighted scaling past shipped floor.
+    game.players[0].gold_per_turn = -5.0;
+    assert_eq!(
+        religion.enemy_weighted_army_target(&game, 0, 10),
+        10,
+        "insolvent planning seat never inflates army target past shipped floor"
     );
 }
