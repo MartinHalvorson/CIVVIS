@@ -256,7 +256,8 @@ const PLAYER_HUD_HEAD_EXPLAIN = {
   player:"The level whose AI bonuses it gets, who made it, its name and its version’s date. A player given none is at Lv 4 (Prince). Hover any CIVVIS strategy to read its playbook.",
   elo:"How strong the player is, from rated games before this one. Lv 4 (Prince) is 1000.",
   elo_delta:"What its position now is worth in Elo, against the civs still in the game.",
-  win_start:"Its chance of winning when the game began, in %.",
+  win_start:"Its chance of winning when the game began, in %. " +
+    "Between AI agents it goes by how each has been doing lately, so it can differ from ELO.",
   win_delta:"Its chance of winning since the start: ↗ up, ↘ down, → about the same.",
   win:"Its chance of winning now, in %, from its player’s strength and how it stands on the board.",
   game_elo:"How strongly it is playing this game. It starts at the player’s own rating and moves with its chance of winning and where it stands. Winning ends above that rating, losing does not.",

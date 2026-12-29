@@ -1317,8 +1317,9 @@ What the page shows of it:
 - The standings carry **LEVEL-PLAYER-VERSION** (the player's whole name, below) and **ELO** (the published
   rating) after Watch as and before the start odds. ELO exists only at a table
   with a rated seat.
-- A table whose every major is rated sits down at those ratings, with each
-  one's bootstrap deviation, so the **START** odds differ by seat. A table with
+- At a table whose every major is rated the **START** odds differ by seat. They go by
+  how each agent plays now ("How the agents play now", below), so they need not follow
+  the **ELO** beside them, and the column's help says so. A table with
   one unrated seat (a person, the house fleet) keeps the flat prior for
   everybody: the published ratings share one scale and nothing else is on it.
 - **CIVVIS Arena Stats → Strategies** keeps a win–loss record per handle in
