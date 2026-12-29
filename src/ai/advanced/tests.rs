@@ -22833,8 +22833,8 @@ fn culture_spending_blitzes_multiple_rock_bands_across_cities_and_keeps_recovery
         g.remove_unit(uid);
     }
     let c1 = g.found_city_for(0, (4, 4), None);
-    let c2 = g.found_city_for(0, (10, 4), None);
-    let c3 = g.found_city_for(0, (16, 4), None);
+    let _c2 = g.found_city_for(0, (10, 4), None);
+    let _c3 = g.found_city_for(0, (16, 4), None);
     let rival_city = g.found_city_for(1, (24, 12), None);
     g.record_contact(0, 1);
     g.players[0].explored.insert(g.cities[&rival_city].pos);
