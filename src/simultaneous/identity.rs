@@ -365,7 +365,7 @@ mod tests {
             .expect("a second legal site");
         g.relocate(unit, elsewhere);
         let mut census = SimultaneousCensus::default();
-        census.commit_plan(&mut g, 0, plan, cycle, cycle);
+        census.commit_plan(&mut g, 0, plan, cycle, cycle, &mut []);
         assert_eq!((census.applied, census.dropped), (0, 3));
         assert_eq!(g.units[&unit].pos, elsewhere);
         assert!(g.player_city_ids(0).is_empty());
@@ -391,7 +391,7 @@ mod tests {
         g.players[0].gold = 0.0;
         let mut census = SimultaneousCensus::default();
         let upkeep = g.next_id;
-        census.commit_plan(&mut g, 0, plan, cycle, upkeep);
+        census.commit_plan(&mut g, 0, plan, cycle, upkeep, &mut []);
         assert_eq!((census.applied, census.dropped), (0, 2));
         assert!(g.units.contains_key(&other));
         assert!(g.log.is_empty());
@@ -458,7 +458,14 @@ mod tests {
             unit: first,
             to: (5, 6),
         };
-        census.commit_orders(&mut g, 0, &mut [step.clone(), step], ambiguous, cycle);
+        census.commit_orders(
+            &mut g,
+            0,
+            &mut [step.clone(), step],
+            ambiguous,
+            cycle,
+            &mut [],
+        );
         assert_eq!(census.step_refusals.first["unmatched_new_unit"], 1);
         assert_eq!(census.step_refusals.later["unmatched_new_unit"], 1);
         assert_eq!(g.units[&prior].pos, pos);
