@@ -317,8 +317,8 @@ function victoryThreats() {
   };
   const faith = foreignFaith(me, rivals);
   if (faith && on("religious") && (faith.leads || faith.cities + 1 === faith.needs)) {
-    const {name, cities, of, needs, leads, founder, help} = faith, whose = founder ? `${founder.civ}’s` : "its founder’s";
-    nearest.set("faith", {lane: "faith", rival: name, subject: founder?.id, last: leads, passing: true, kicker: "A rival’s religion spreads",
+    const {name, cities, of, needs, leads, founder, help} = faith, whose = founder ? `${founder.civ}'s` : "its founder's";
+    nearest.set("faith", {lane: "faith", rival: name, subject: founder?.id, last: leads, passing: true, kicker: "A rival's religion spreads",
       label: leads ? `${name} leads in your civilization` : `${name} is one city from leading in your civilization`,
       detail: `${of === 1 ? "Your only city follows it" : `${cities} of your ${of} cities follow${cities === 1 ? "s" : ""} it`}. ${leads ? "You now count" : `With ${needs} you count`} toward ${whose} Religious Victory. ${help}`});
   }
