@@ -202,7 +202,7 @@ function warWords(kind, target) {
     : `${cost ? `They gain ${cost} Grievances against you` : "Gives them no Grievances against you"}. A surprise war gives them ${surprise}`;
 }
 function denounceWords() {
-  const wait = {epic: 10, marathon: 15}[state.game_speed] || 5;
+  const wait = {epic: 10, marathon: 15, ultramarathon: 28, super_ultramarathon: 53}[state.game_speed] || 5;
   return `They gain 25 Grievances against you. From ${wait} turns later you may declare a Formal War on them, ` +
     `which gives them ${WAR_GRIEVANCES.formal_war} Grievances; a surprise war gives ${surpriseGrievances()}`;
 }

@@ -23163,6 +23163,7 @@ impl AdvancedAi {
             GameSpeed::Standard => (3, 0.10),
             GameSpeed::Epic => (4, 0.08),
             GameSpeed::Marathon => (5, 0.06),
+            GameSpeed::Ultramarathon | GameSpeed::SuperUltramarathon => (6, 0.05),
         }
     }
 

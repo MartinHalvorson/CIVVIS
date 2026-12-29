@@ -92,6 +92,8 @@ pub(crate) fn harvest_floor(g: &Game, online_turns: u32) -> u32 {
         GameSpeed::Standard => 500,
         GameSpeed::Epic => 750,
         GameSpeed::Marathon => 1500,
+        GameSpeed::Ultramarathon => 5000,
+        GameSpeed::SuperUltramarathon => 10_000,
     };
     online_turns * budget / 250
 }

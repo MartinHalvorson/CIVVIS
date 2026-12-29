@@ -37,7 +37,8 @@ function read(turn, p = player, world = {}, reset = true) {
 
     def test_first_reading_and_missing_data(self):
         self.check("""
-for (const [game_speed, first] of Object.entries({online:10, quick:14, standard:20, epic:30, marathon:60})) {
+for (const [game_speed, first] of Object.entries({online:10, quick:14, standard:20, epic:30, marathon:60,
+                                                    ultramarathon:200, super_ultramarathon:400})) {
   const before = read(first - 1, player, {game_speed});
   assert.equal(before[2], null);
   assert.ok(before[3].endsWith("turn " + first));

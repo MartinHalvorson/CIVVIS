@@ -3,12 +3,14 @@
 
 use super::{Game, GameOptions, GameSpeed, DELEGATION_GOLD, EMBASSY_GOLD};
 
-const SPEEDS: [GameSpeed; 5] = [
+const SPEEDS: [GameSpeed; 7] = [
     GameSpeed::Online,
     GameSpeed::Quick,
     GameSpeed::Standard,
     GameSpeed::Epic,
     GameSpeed::Marathon,
+    GameSpeed::Ultramarathon,
+    GameSpeed::SuperUltramarathon,
 ];
 
 fn table() -> Game {
@@ -17,7 +19,16 @@ fn table() -> Game {
 
 #[test]
 fn an_era_lasts_and_warns_as_long_as_the_speed_says() {
-    let bounds = [(20, 30), (26, 40), (40, 60), (60, 90), (120, 180)];
+    // The last two are eras of about 500 and about 1000 turns.
+    let bounds = [
+        (20, 30),
+        (26, 40),
+        (40, 60),
+        (60, 90),
+        (120, 180),
+        (400, 600),
+        (800, 1200),
+    ];
     for (speed, (shortest, longest)) in SPEEDS.into_iter().zip(bounds) {
         let mut game = table();
         game.game_speed = speed;
@@ -48,6 +59,8 @@ fn alliance_levels_ask_the_scaled_points() {
         (80.0, 240.0),
         (120.0, 360.0),
         (240.0, 720.0),
+        (800.0, 2400.0),
+        (1600.0, 4800.0),
     ];
     for (speed, (two, three)) in SPEEDS.into_iter().zip(asked) {
         let mut game = table();
@@ -72,6 +85,8 @@ fn missions_cost_the_scaled_price_in_fives() {
         (25.0, 50.0),
         (35.0, 75.0),
         (75.0, 150.0),
+        (250.0, 500.0),
+        (500.0, 1000.0),
     ];
     for (speed, (delegation, embassy)) in SPEEDS.into_iter().zip(prices) {
         let mut game = table();
