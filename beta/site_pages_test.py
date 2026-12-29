@@ -151,6 +151,25 @@ class Home(Page):
                 linked += 1
         self.assertEqual(linked, 10)
 
+    def test_every_published_page_carries_social_preview_metadata(self):
+        checked = 0
+        for path in sorted(BETA.glob("*.html")):
+            if path.name in ("404.html", "chess.html"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(page=path.name):
+                for tag in (
+                    '<meta property="og:site_name" content="CIVVIS.ai">',
+                    '<meta property="og:type" content="website">',
+                    '<meta property="og:title" content="',
+                    '<meta property="og:description" content="',
+                    '<meta property="og:image" content="https://civvis.ai/home/assets/',
+                    '<meta name="twitter:card" content="summary_large_image">',
+                ):
+                    self.assertIn(tag, text)
+                checked += 1
+        self.assertEqual(checked, 12)
+
     def test_what_left_the_page_stays_away(self):
         # The speed timeline went to CIVVIS Performance on 2026-11-24, the
         # benchmark to Tournaments on 2026-12-13, with their slots.
