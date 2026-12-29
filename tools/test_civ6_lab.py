@@ -310,6 +310,14 @@ class Mods(Scratch):
             lab.menu_modinfo("<Mod/>")
 
     @unittest.skipIf(LuaRuntime is None, "needs lupa")
+    def test_menu_additions_compile_after_a_call_with_or_without_a_semicolon(self) -> None:
+        lua = LuaRuntime()
+        for name, hook in (("My2K", lab.NOTICE), ("MainMenu", lab.MENU % "{}")):
+            for last in ("FiraxisLive.SetUIReady()", "Initialize();"):
+                with self.subTest(script=name, last=last):
+                    lua.compile(last + "\n" + hook)
+
+    @unittest.skipIf(LuaRuntime is None, "needs lupa")
     def test_only_the_connection_notice_is_acknowledged(self) -> None:
         text = "TXT_KEY_MY2K_ADDITION_FIRAXIS_LIVE_NOT_CONNECTED"
         for message, pressed in ((text, 1), ("Please accept the updated terms", 0), (None, 0)):
