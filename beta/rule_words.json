@@ -531,6 +531,7 @@
       "spaceport-above-the-sea",
       "spies-mass-on-the-leading-racer",
       "spies-price-the-science-head",
+      "spies-take-machiavellianism",
       "trade-production-to-launch",
       "war-raids-the-pads",
       "wing-capital-spotting"
@@ -1644,6 +1645,7 @@
     "spears-answer-the-horse": "Against mounted enemies in sight, it prefers to train anti-cavalry units.",
     "spies-mass-on-the-leading-racer": "Once the leading space racer has finished a project, spies elsewhere move to its Spaceports.",
     "spies-price-the-science-head": "Spies are trained where that is quickest, and in a tie not where science is being built.",
+    "spies-take-machiavellianism": "During a rival’s space race, the AI favors Machiavellianism when training a Spy or when a Spy can disrupt that rival’s Spaceport.",
     "spreader-steps-out-of-the-apostle": "Missionaries and Apostles do not end a move where a stronger rival Apostle can reach them.",
     "spreaders-spread-before-they-chart": "Missionaries convert the cities they know before they go looking for new ones.",
     "stacked-great-people-step-apart": "Great People sharing a tile move apart, because the game lets only one standing alone act.",

@@ -439,6 +439,13 @@
   .elo-leaderboard-cta a:hover, .elo-leaderboard-cta a:focus-visible { text-decoration: underline; }
   .elo-leaderboard-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .elo-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .elo-leaderboard-cta { gap: 4px 14px; }
+    .elo-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .elo-leaderboard-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   /* scoreboard: rules */
   .rank-swatch { display: inline-block; width: 12px; height: 0; margin-right: 6px; border-top: 2px solid; vertical-align: 3px; }
   .rank-swatch.is-dotted { border-top-style: dotted; }

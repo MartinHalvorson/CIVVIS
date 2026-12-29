@@ -195,6 +195,52 @@ do
 	check("no ground: the refusal row", row ~= nil and row:find('"offered":0', 1, true) ~= nil, true)
 end
 
+-- An unreadable placement probe must not retire a wonder across the empire.
+do
+	local targets = CityManager.GetOperationTargets
+	local function unreadable(label, get)
+		CityManager.GetOperationTargets = get
+		for _, item in ipairs({ statue, campus }) do
+			logs = {}
+			local key = label .. " " .. item.Type
+			check(key .. " skips this build", buildParams(item, city, 60, 38), nil)
+			check(key .. " reports no refusal", lastRow("build_no_plot"), nil)
+			local row = lastRow("build_plot_unreadable")
+			check(key .. " reports the failed read", row ~= nil and row:find(item.Type, 1, true) ~= nil
+				and row:find('"turn":138', 1, true) ~= nil and row:find('"offered"', 1, true) == nil, true)
+		end
+		local count, plots = CivvisMenus.plots(city, "district", campus.Hash)
+		check(label .. " menu count unknown", count, nil)
+		check(label .. " menu sites unknown", plots, nil)
+	end
+	unreadable("target error", function() error("target list unavailable") end)
+	unreadable("no answer", function() return nil end)
+	unreadable("missing list", function() return {} end)
+	unreadable("unknown index", function() return { plots = { 17 } } end)
+	hostPlots = { [17] = { y = 39 } }
+	unreadable("missing coordinate", function() return { plots = { 17 } } end)
+	hostPlots[17] = { x = -1, y = 39 }
+	unreadable("invalid coordinate", function() return { plots = { 17 } } end)
+	hostPlots[17] = setmetatable({}, { __index = function() error("plot unavailable") end })
+	unreadable("coordinate error", function() return { plots = { 17 } } end)
+	unreadable("malformed list", function() return { plots = false } end)
+	hostPlots = { [18] = { x = 60, y = 38 } }
+	CityManager.GetOperationTargets = function() return { plots = { [3] = 17, [8] = 18 } } end
+	local params = buildParams(campus, city, 60, 38)
+	check("one bad site does not hide a valid district site", params and params.x, 60)
+	local count, plots = CivvisMenus.plots(city, "district", campus.Hash)
+	check("sparse menu retains the readable site", count == 1 and plots[1].x, 60)
+	CityManager.GetOperationTargets = targets
+	hostPlots = {}
+	count, plots = CivvisMenus.plots(city, "district", campus.Hash)
+	check("an explicitly empty menu still has zero sites", count, 0)
+	check("an explicitly empty menu still has a list", plots and #plots, 0)
+	logs = {}
+	check("zero sites refuse the district", buildParams(campus, city, 60, 38), nil)
+	local row = lastRow("build_no_plot")
+	check("the district refusal keeps its zero", row ~= nil and row:find('"offered":0', 1, true) ~= nil, true)
+end
+
 -- Switched off: the refusal, with the host's offer in the row as before.
 do
 	logs = {}
