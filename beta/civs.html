@@ -2548,10 +2548,16 @@
         const box = document.getElementById("civ-techs");
         const host = box.querySelector("[data-chart]");
         const sub = box.querySelector("[data-sub]");
+        const sortsBar = box.querySelector(".civ-sorts");
+        const existingSearch = sortsBar && sortsBar.querySelector(".civ-search");
         for (const b of box.querySelectorAll("[data-sorts] button")) b.setAttribute("aria-pressed", String(b.dataset.value === sorts.techs));
-        if (waits(host, sub)) return;
+        if (waits(host, sub)) {
+          if (existingSearch) existingSearch.hidden = true;
+          return;
+        }
         const t = ptTable();
         if (!t || !t.techs || !t.techs.games) {
+          if (existingSearch) existingSearch.hidden = true;
           sub.textContent = "";
           host.replaceChildren(el("p", "civ-none", pick.games === "self"
             ? "Self-play does not record a player\u2019s techs." : "No game here has its techs on record."));
@@ -2586,11 +2592,9 @@
         sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []), plural(T.games, "game", "games") + " · "
           + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the clearest edge when early first, though one in twenty is coloured by luck" }[key]
           + ". The bar is the middle half of the games’ places in the order, the mark the median.");
-        let techTools = host.querySelector(":scope > .civ-tools");
-        let techBody = host.querySelector(":scope > [data-techs-body]");
-        if (!techTools || !techBody) {
-          techTools = el("div", "civ-tools");
-          const techSearch = el("input", "civ-search");
+        let techSearch = existingSearch;
+        if (sortsBar && !techSearch) {
+          techSearch = el("input", "civ-search");
           techSearch.type = "search";
           techSearch.placeholder = "Filter techs…";
           techSearch.setAttribute("aria-label", "Filter technologies by name");
@@ -2599,10 +2603,14 @@
             filterState.techQuery = techSearch.value;
             techsChart();
           });
-          techTools.append(techSearch);
+          sortsBar.append(techSearch);
+        }
+        if (techSearch) techSearch.hidden = false;
+        let techBody = host.querySelector(":scope > [data-techs-body]");
+        if (!techBody) {
           techBody = el("div");
           techBody.dataset.techsBody = "";
-          host.replaceChildren(techTools, techBody);
+          host.replaceChildren(techBody);
         }
         if (!listed.length) {
           techBody.replaceChildren(el("p", "civ-none", "No techs match “" + filterState.techQuery.trim() + "”."));
