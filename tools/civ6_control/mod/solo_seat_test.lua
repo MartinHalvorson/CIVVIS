@@ -604,8 +604,8 @@ for _, embedded in ipairs({true, false}) do
 		end
 	end
 end
--- The last seat has no slot change to separate the last order from
--- End Turn. Wait one update, then briefly for active movement to finish.
+-- The last seat has no slot change to separate its last order from
+-- End Turn. On turn 214 the UI said idle before eight movement updates.
 for _, busy in ipairs({false, "brief", "stuck"}) do
 	local h = game(0, {embedded=true, lineup="site", changes=true})
 	fire(h.hooks.loaded); h.toFirst()
@@ -614,6 +614,10 @@ for _, busy in ipairs({false, "brief", "stuck"}) do
 	h.agent.UI.RequestAction("end")
 	h.frame(.05)
 	assert(open.marked == false and not open.asked and not open.prepared)
+	for _ = 1, 8 do
+		h.frame(.015)
+		assert(not open.asked and not open.prepared, "switch queued with the last move")
+	end
 	h.processing = busy ~= false
 	h.frame(.05)
 	if busy then

@@ -1092,9 +1092,9 @@ local function finish(open, dt)
 			end
 			return;
 		elseif canPair and not open.presses then
-			-- The last rival has no next mark to wait for. Give the
-			-- game one update to publish its final orders separately.
-			open.ending = 0.15;
+			-- No next mark to confirm the core has caught up. Keep
+			-- the 150 ms delay below even if the UI says idle. On
+			-- Huge, a final move took eight more updates to publish.
 			return;
 		end
 	elseif open.ending < 0.15 then
