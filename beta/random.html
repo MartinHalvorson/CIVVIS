@@ -1548,7 +1548,7 @@
              above the filters. -->
         <section class="res-section" id="civ-mods" aria-labelledby="civ-mods-title" hidden>
           <h3 class="rank-title" id="civ-mods-title">What makes each AI mod hard to beat?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-mods-says"></b> 0 is Civilization VI&#8217;s own AI. Orange: harder for CIVVIS. Blue: easier. Bar: 95% range.</p>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-mods-says"></b> 0 is Civilization VI&#8217;s own AI (standard RHAI builds add extra AI-only bonuses; Fair variants remove them). Orange: harder for CIVVIS. Blue: easier. Bar: 95% range.</p>
           <div class="mod-levels" id="civ-mods-levels" hidden>
             <h4 class="mod-name">Effective difficulty of each AI mod (Lv 4&#8211;8) vs. Civilization VI&#8217;s own AI <small>difficulty levels harder, 95% range</small></h4>
             <div id="civ-mods-ladder"></div>
@@ -1557,8 +1557,11 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Mods written by players, and CIVVIS AI fix, our own, playing all five rivals at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
+              <b>Games &amp; matching.</b> Mods written by players, and CIVVIS AI fix, our own, playing all five rivals at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
               Rivals are those CIVVIS had met. CIVVIS changed over these weeks, and the mods were not all played in the same ones. A mod&#8217;s equivalent level shift is fit across all games &#8212; showing how many Firaxis difficulty levels harder (or easier) that mod plays for CIVVIS.
+            </p>
+            <p class="rank-note">
+              <b>AI-only bonuses &amp; fair play.</b> Standard RHAI builds (v3.2.8 and v5.222 Beta) add extra AI-only bonuses on top of Civ VI&#8217;s difficulty (tracked as extra stars on the <a href="../elo-rankings/">ELO Rankings</a> Scale of Cheating); the <b>Fair</b> variants remove those extra bonuses. See <a href="../elo-rankings/">ELO Rankings</a> and <a href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a> for full-engine CIVVIS ratings and fair-play comparisons.
             </p>
           </details>
         </section>

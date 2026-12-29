@@ -164,7 +164,7 @@ class Memory(unittest.TestCase):
             local m=M.new()
             assert(M.grow(m,256)==1)
             local top=m.limit/4
-            local function move(d,s,n)
+            local function move(d,s,n,copy)
                 local expected,ticks={},0
                 for i=-1,n do expected[i]=m[d+i] end
                 for i=0,n-1 do expected[i]=m[s+i] end
@@ -172,7 +172,7 @@ class Memory(unittest.TestCase):
                     assert(seat==m and words==n)
                     ticks=ticks+1
                 end
-                M.copy(m,4*d,4*s,4*n)
+                if copy then copy(m,4*d,4*s) else M.copy(m,4*d,4*s,4*n) end
                 for i=-1,n do assert(m[d+i]==expected[i]) end
                 assert(ticks==(n>=64 and 1 or 0))
             end
@@ -188,9 +188,52 @@ class Memory(unittest.TestCase):
                 assert(not pcall(M.copy,m,0,4*(top-n),4*n+4))
             end
             assert((groups>0)==bulk)
+            for _,n in ipairs({12,18,30}) do
+                local copy=assert(M["copy"..(4*n)])
+                local prior=groups
+                for i=0,n+2 do m[i]=i+1 end
+                move(0,1,n,copy)
+                move(1,0,n,copy)
+                move(2,2,n,copy)
+                m[top-n+3]=123456789
+                move(0,top-n,n,copy)
+                m[top-n+3]=nil
+                assert(groups-prior==(bulk and 4 or 0))
+                assert(not pcall(copy,m,0,4*(top-n+1)))
+                assert(not pcall(copy,m,4*(top-n+1),0))
+            end
         end
         """
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @bench.TOOLS
+    def test_constant_length_copies_match_wasm_at_every_alignment(self):
+        module = bench.Builder(bytes(range(256)) * 16)
+        asked = []
+
+        def ask(index, dest, src):
+            asked.append((0, struct.pack("<IIQdf", index, dest, src, 0, 0) + bytes(4)))
+
+        for n in (48, 72, 120, 52):
+            code = get(0) + get(1) + b"\xa7" + i32(n) + b"\xfc\x0a\x00\x00" + get(1)
+            index = module.add(ROOT, I64, [], code) + 1
+            for d in range(4):
+                for s in range(4):
+                    # Overlap in both directions, reading back the whole window.
+                    for dest, src in ((d, 8+s), (8+d, s)):
+                        ask(index, bench.DATA + dest, bench.DATA + src)
+                        ask(0, 0, 0)
+            ask(index, EDGE - n, bench.DATA)
+            ask(index, bench.DATA, EDGE - n)
+            ask(0, 0, 0)
+            ask(index, EDGE - n + 4, bench.DATA)
+            ask(index, bench.DATA, EDGE - n + 4)
+        answers, pages = bench.compare_pages(bench.finish(module), asked)
+        self.assertEqual(answers.count("trap"), 8)
+        body = "".join(code for name, code in pages.items() if name != "CivvisPlanner.lua")
+        for n in (48, 72, 120):
+            self.assertIn(f"M.copy{n}(m,", body)
+        self.assertNotIn("M.copy52(", body)
 
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_unaligned_moves_keep_neighboring_bytes_and_yield_after_each_block(self):

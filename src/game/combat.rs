@@ -1804,6 +1804,14 @@ impl Game {
         level: i32,
         cards: &mut Vec<Name>,
     ) {
+        // Virtual upkeep can grant units such as Mahabodhi Apostles.
+        // Only the host can draw their cards using the issued number.
+        // Explicit menus and abilities that unlock the entire tree have
+        // already been handled.
+        if self.uses_provisional_id(uid) {
+            cards.clear();
+            return;
+        }
         let taken = &self.players[owner].promotions_taken;
         cards.sort_by_key_shared(|name| {
             let key = Self::promotion_offer_key(uid, level, name);

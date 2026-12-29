@@ -3014,25 +3014,7 @@ impl Game {
         } else {
             let district = self.map.tiles[&pos].district.unwrap();
             let cid = self.map.tiles[&pos].owner_city.unwrap();
-            let building = self.cities[&cid]
-                .buildings
-                .iter()
-                .filter(|building| !self.cities[&cid].pillaged_buildings.contains(*building))
-                .filter(|building| {
-                    self.rules.buildings[building]
-                        .district
-                        .as_ref()
-                        .is_some_and(|family| self.district_is_family(district, family))
-                })
-                .filter(|building| !self.stands_elsewhere(&self.cities[&cid], **building, pos))
-                .max_by(|a, b| {
-                    self.rules.buildings[a]
-                        .cost
-                        .partial_cmp(&self.rules.buildings[b].cost)
-                        .unwrap()
-                        .then(a.cmp(b))
-                })
-                .cloned();
+            let building = self.next_building_to_fall(&self.cities[&cid], district, pos);
             if let Some(building) = building {
                 self.pillage_buildings(cid, [building]);
                 (district, false)
@@ -6807,6 +6789,23 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
+        if self.simulated_cpl_ffa()
+            && (!offer.resources.is_empty() || !request.resources.is_empty())
+        {
+            if self.observed_by == Some(from) {
+                return self.plan_ffa_swap(from, to, offer, request);
+            }
+            // A configured sale refusal was withheld from the advertised
+            // inventory. Enforce it here when resolving the request.
+            if self.ai_luxury_sale_pct.is_some()
+                && !self
+                    .quick_deals(from)
+                    .iter()
+                    .any(|q| q.partner == to && q.offer == *offer && q.request == *request)
+            {
+                return Err("luxury exchange declined".into());
+            }
+        }
         self.validate_trade(from, to, offer, request)?;
 
         // A mirrored Trade is a request to the host, not a settled exchange.

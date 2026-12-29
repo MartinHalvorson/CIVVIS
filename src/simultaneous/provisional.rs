@@ -15,6 +15,18 @@ const SEATS: u32 = 64;
 const PHASE: u32 = 4096;
 const TURN: u32 = SEATS * 2 * PHASE;
 
+impl Game {
+    // An object created in the observed plan or its virtual upkeep has
+    // a temporary number. It cannot supply the host's random card draw.
+    // The next opening carries the issued number and its ordinary menu.
+    pub(crate) fn uses_provisional_id(&self, id: u32) -> bool {
+        id >= FIRST
+            && self.next_id >= FIRST
+            && self.duel_trades == Some(DuelTrades::CplFfa)
+            && self.host_observed.is_empty()
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct Slots(Option<u32>);
 
