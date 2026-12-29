@@ -260,13 +260,13 @@
   @container fair-elo (max-width: 339px) {
     .fair-elo-card { padding: 2px 2px 8px; }
     .fair-elo-table { font-size: 10.5px; }
-    .fair-elo-table th, .fair-elo-table td { padding: 0 2.5px; }
-    .fair-elo-table .is-ident { overflow-wrap: anywhere; }
+    .fair-elo-table th, .fair-elo-table td { padding: 0 2px; }
+    .fair-elo-table .is-ident { overflow-wrap: break-word; }
     .fair-elo-table .fair-elo-medal { width: 16px; height: 16px; font-size: 9.5px; }
     .fair-elo-table td.is-value small, .fair-elo-table td.is-sorted.is-value small { font-size: 9px; }
     .fair-elo-table td.is-sorted.is-value { font-size: 11.5px; }
     .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 9px; }
-    .fair-elo-name span { white-space: normal; }
+    .fair-elo-name span:not(.fair-elo-version) { white-space: normal; }
   }
   @media (pointer: coarse) {
     .fair-elo-guide summary { padding: 9px 0; }
