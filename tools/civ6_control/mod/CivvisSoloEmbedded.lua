@@ -34,6 +34,16 @@ do
 		unread[kind] = true;
 	end
 
+	-- Before encoding, keep the dispatch counters that emit handles
+	-- locally. Only the barter ledger reads successes back from the
+	-- worker's own reply. Keep every buy and every unclassified row.
+	local function discards(kind, payload)
+		if kind == "order_verified" then
+			return payload.order_kind ~= nil and payload.order_kind ~= "buy";
+		end
+		return unread[kind] and kind ~= "orders" and kind ~= "orders_queue";
+	end
+
 	-- A seat counts its turns from the start of the game, and one that starts in a
 	-- later era does not begin at turn 1 (CivvisSoloSeat.lua). What is open here,
 	-- what was missed and the log go by the game's own turns.
@@ -497,15 +507,7 @@ do
 				local open = X.CivvisSoloOpen;
 				return open and open.seat == seat and open.turn == turn + late() and open.close == "agent";
 			end
-			-- Before encoding, keep the dispatch counters that emit handles
-			-- locally. Only the barter ledger reads successes back from the
-			-- worker's own reply. Keep every buy and every unclassified row.
-			function port.discards(kind, payload)
-				if kind == "order_verified" then
-					return payload.order_kind ~= nil and payload.order_kind ~= "buy";
-				end
-				return unread[kind] and kind ~= "orders" and kind ~= "orders_queue";
-			end
+			port.discards = discards;
 			function port.emit(kind, payload, line, queued)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
 				if kind == "seat" then
