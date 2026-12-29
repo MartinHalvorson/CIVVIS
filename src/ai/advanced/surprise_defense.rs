@@ -256,6 +256,15 @@ impl AdvancedAi {
         let Some(window) = self.surprise_defense_window(g, pid) else {
             return 0;
         };
+        if self.plays_planning_rules()
+            && !g
+                .cities
+                .with_ids_for_owner(window.attacker, <[u32]>::is_empty)
+            && !self.rival_reachable_by_land(g, pid, window.attacker)
+            && !self.rival_visible_near_home(g, pid, window.attacker, 12)
+        {
+            return 0;
+        }
         let city_ids = g.player_city_ids(pid);
         let gap =
             Self::surprise_land_target(g, pid).saturating_sub(self.surprise_land_force(g, pid));
@@ -273,9 +282,22 @@ impl AdvancedAi {
         for city in city_ids {
             if let Some(committed) = g.cities[&city].queue.first() {
                 // Expansion is an explicit retained objective, even in the
-                // early declaration window.
+                // early declaration window. On planning seats, preserve
+                // Spaceports, Space Race projects, Wonders, and Research Labs
+                // from being hijacked during routine mobilization.
+                let strategic_core = self.plays_planning_rules()
+                    && match committed {
+                        Item::Wonder { .. } => true,
+                        Item::Project { project } => Game::is_space_race_project(project.as_str()),
+                        Item::District { district, .. } => {
+                            g.district_family(*district) == "spaceport"
+                        }
+                        Item::Building { building } => *building == "research_lab",
+                        _ => false,
+                    };
                 if matches!(committed, Item::Unit { unit } if unit == "settler")
                     || Self::active_queue_is_defensive(g, committed)
+                    || strategic_core
                 {
                     continue;
                 }
