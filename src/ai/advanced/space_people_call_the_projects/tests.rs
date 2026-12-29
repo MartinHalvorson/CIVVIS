@@ -778,3 +778,78 @@ fn planning_spares_industrial_buildings_from_space_person_logistics_and_runs_ada
         "frozen adaptive chair preserves pre-fix idle queue"
     );
 }
+
+#[test]
+fn pre_industrial_science_catches_up_monument_and_late_large_empire_builds_museum() {
+    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCICUL", 94_215, 6);
+    g.turn = 85;
+    g.players[0].techs.insert(crate::name!("education"));
+    g.players[0].civics.insert(crate::name!("drama_poetry"));
+    g.players[0].civics.insert(crate::name!("humanism"));
+    for &id in &ranked {
+        if !g.city_has_district_family(&g.cities[&id], crate::name!("campus")) {
+            crate::game::install_test_district(&mut g, id, "campus");
+        }
+        let city = g.cities.get_mut(&id).unwrap();
+        city.pop = 6;
+        city.buildings
+            .extend([crate::name!("library"), crate::name!("university")]);
+        city.queue.clear();
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&g, 0);
+    let p = plan();
+
+    // Pre-Industrialization (`!crg_open`): idle queues stay free for BasicAi's
+    // core Commercial Hubs, Industrial Zones, Workshops, and defense.
+    let target = ranked[1];
+    g.cities
+        .get_mut(&target)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != "monument");
+    for &id in &ranked {
+        if id != target {
+            g.cities.get_mut(&id).unwrap().queue.push(monument());
+        }
+    }
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert!(
+        g.cities[&target].queue.is_empty(),
+        "pre-Industrialization Science idle queue must not be hijacked ahead of core districts: {:?}",
+        g.cities[&target].queue.first()
+    );
+
+    // Post-Class Struggle + Cold War on a 6+ city empire still chasing Space Race /
+    // Globalization: builds Art/Arch Museum before looping CRG.
+    g.turn = 135;
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    g.players[0].civics.insert(crate::name!("class_struggle"));
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    crate::game::install_test_district(&mut g, target, "theater_square");
+    {
+        let city = g.cities.get_mut(&target).unwrap();
+        city.buildings
+            .extend([crate::name!("monument"), crate::name!("amphitheater")]);
+        city.queue.clear();
+    }
+    let modeled: Vec<(u32, i64)> = g
+        .player_city_ids(0)
+        .into_iter()
+        .map(|id| (id, g.city_amenity_surplus(&g.cities[&id])))
+        .collect();
+    for (id, surplus) in modeled {
+        std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(id, 4 - surplus);
+    }
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert!(
+        matches!(
+            g.cities[&target].queue.first(),
+            Some(Item::Building { building })
+                if *building == "art_museum" || *building == "archaeological_museum"
+        ),
+        "6+ city Science empire chasing Globalization builds Museum when Culture lags: {:?}",
+        g.cities[&target].queue.first()
+    );
+}

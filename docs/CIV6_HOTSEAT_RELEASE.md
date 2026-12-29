@@ -69,7 +69,9 @@ copy does not have.
 
 With CIVVIS AI fix enabled, open **Reports → Global** after a computer opponent
 takes a turn and check the CIVVIS button label:
+- **`CIVVIS ready`** — built-in Single Player engine is loaded and waiting for the first AI opponent turn (reopen after turn 1).
 - **`CIVVIS active`** — the built-in Single Player CIVVIS engine is issuing orders (v13+, no desktop app needed).
+- **`CIVVIS partial`** — one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine (retries automatically).
 - **`CIVVIS app`** — the optional desktop app is running the CIVVIS engine natively.
 - **`Connected`** — priority scripts only (Hot Seat, experimental network play, fallback, or version 12 and earlier), with Civ VI moving units.
 

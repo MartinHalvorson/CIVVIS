@@ -228,3 +228,21 @@ fn the_opening_does_not_buy_construction_for_games_and_recreation() {
     assert!(game.available_techs(0).contains(&name!("construction")));
     assert_eq!(culture_ai(true).culture_road_trigger_tech(&game, 0), None);
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_culture_road_rules() {
+    let mut game = Game::new_full(6, 74, 46, 81_009, 250, 0, false);
+    let ai = culture_ai(false);
+    assert!(
+        ai.culture_road_active(&game),
+        "Culture road inspiration ordering should auto-arm on large No-Barbarians planning games"
+    );
+    assert!(
+        ai.culture_road_triggers_active(&game),
+        "Culture road trigger building should auto-arm on large No-Barbarians planning games"
+    );
+
+    game.barb_pid = Some(6);
+    assert!(!ai.culture_road_active(&game));
+    assert!(!ai.culture_road_triggers_active(&game));
+}

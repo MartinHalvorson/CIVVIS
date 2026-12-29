@@ -133,6 +133,25 @@ class Numbers(unittest.TestCase):
         bench.compare(bench.finish(module), asked)
 
     @bench.TOOLS
+    def test_products_with_a_small_sum_of_words(self):
+        # Two registers keep the compiler from folding the product. Force
+        # a carry into a nearly full high sum, just inside and outside the
+        # limit where Lua can still represent every intermediate integer.
+        module = bench.Builder()
+        second = bench.i32(bench.REQUEST) + bench.access(0x29, 3, 16) + put(4)
+        mul = next(code for code, name, *_ in instructions() if name == "i64_mul")
+        body = second + operand(I64, 1) + operand(I64, 4) + mul + answer(I64)
+        root = module.add(ROOT, I64, [I64], body)
+        asked = []
+        for total in (0, 1, 691, (1 << 21) - 1, 1 << 21, (1 << 21) + 1):
+            for high in {0, min(total, 1), min(total, 256), total // 2, total}:
+                small = (high << 32) | (total - high)
+                for full in (0xFFFFFFFFFFFFFFFF, 0xFEDCBA9876543210, 0xFFFFFFFF00000001):
+                    for a, b in ((full, small), (small, full)):
+                        asked.append((0, struct.pack("<IIQQ", root + 1, 0, a, b) + bytes(8)))
+        bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
     def test_whole_doubles_and_the_numbers_immediately_beside_them(self):
         # Negating a double exercises both reading and writing it. The next
         # double up has the same high word, but its low word must survive.
@@ -143,6 +162,22 @@ class Numbers(unittest.TestCase):
             bits = float_bits(n, 64)
             words.extend((bits - 1, bits, bits + 1, bits | (1 << 63)))
         asked = [(0, struct.pack("<IIQQ", root + 1, 0, w, 0) + bytes(8)) for w in words]
+        bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
+    def test_demote_near_exact_multiples_of_one_over_256(self):
+        # Just past 65536, odd multiples land halfway between two floats.
+        # Include the double on either side of each tie and check the sign
+        # of zero by returning the actual f32 bits.
+        module = bench.Builder()
+        body = operand(F64, 1) + b"\xb6" + answer(F32)
+        root = module.add(ROOT, I64, [I64, F32, F64], body)
+        words = {0, 1, 1 << 63, (1 << 63) + 1}
+        for n in (1, 3, 255, 256, 257, 3840, *range(2**24 - 5, 2**24 + 7)):
+            for sign in (1, -1):
+                bits = float_bits(sign * n / 256, 64)
+                words.update((bits - 1, bits, bits + 1))
+        asked = [(0, struct.pack("<IIQQ", root + 1, 0, w, 0) + bytes(8)) for w in sorted(words)]
         bench.compare(bench.finish(module), asked)
 
     @bench.TOOLS

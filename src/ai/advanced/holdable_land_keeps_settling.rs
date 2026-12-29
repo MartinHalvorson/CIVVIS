@@ -99,6 +99,13 @@ pub(crate) const HOLDABLE_LAND_MIN_POP: i32 = 3;
 /// A charted rival major's city this near a seat makes it not holdable.
 pub(crate) const HOLDABLE_LAND_RIVAL_CITY_TILES: i32 = 9;
 
+/// On crowded large No-Barbarians boards (e.g. 10-player Large Pangaea with
+/// 15 city-states), adjacent capitals start 12-16 tiles apart so an 8-tile
+/// rival exclusion bans the entire midline. Allow loyal, non-deep midline
+/// seats at least 6 tiles from rival cities when our actual Loyalty forecast
+/// passes them.
+pub(crate) const HOLDABLE_LAND_CROWDED_RIVAL_CITY_TILES: i32 = 6;
+
 /// A stronger major's visible soldier this near a seat makes it not holdable.
 pub(crate) const HOLDABLE_LAND_STRONG_SOLDIER_TILES: i32 = 6;
 
@@ -270,15 +277,73 @@ impl AdvancedAi {
         threats
     }
 
+    /// Minimum distance from charted rival major cities for holdable land.
+    pub(super) fn holdable_land_rival_city_tiles(&self, g: &Game) -> i32 {
+        if self.large_no_barbarians_planning_game(g) {
+            HOLDABLE_LAND_CROWDED_RIVAL_CITY_TILES
+        } else {
+            HOLDABLE_LAND_RIVAL_CITY_TILES
+        }
+    }
+
+    /// Rival-sphere sieve for Settler admission and city-target gates. On
+    /// crowded large No-Barbarians boards, allow equidistant/midline plots
+    /// (`!deep_inside_rival_sphere`) so our actual Loyalty forecast decides
+    /// balanced border seats rather than handing the entire midline to rivals.
+    pub(super) fn holdable_land_site_rival_sphere_blocks(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+    ) -> bool {
+        if self.large_no_barbarians_planning_game(g) {
+            Self::deep_inside_rival_sphere(g, pid, site)
+        } else {
+            Self::inside_rival_sphere(g, pid, site)
+        }
+    }
+
+    /// Whether `site` fails the strict Loyalty check required whenever a
+    /// crowded large No-Barbarians board relaxes rival-city spacing into the
+    /// 6-8 tile midline band.
+    pub(super) fn crowded_midline_loyalty_refuses(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival_cities: &[Pos],
+        site: Pos,
+    ) -> bool {
+        self.large_no_barbarians_planning_game(g)
+            && rival_cities
+                .iter()
+                .any(|city| g.wdist(*city, site) < HOLDABLE_LAND_RIVAL_CITY_TILES)
+            && self.settle_site_loyalty_verdict(g, pid, site).is_some()
+    }
+
     /// Why `site` is not holdable, or `None` when it is.
+    #[cfg(test)]
     pub(super) fn holdable_land_refusal(
         g: &Game,
         threats: &HoldableLandThreats,
         site: Pos,
     ) -> Option<&'static str> {
+        Self::holdable_land_refusal_with_rival_tiles(
+            g,
+            threats,
+            site,
+            HOLDABLE_LAND_RIVAL_CITY_TILES,
+        )
+    }
+
+    fn holdable_land_refusal_with_rival_tiles(
+        g: &Game,
+        threats: &HoldableLandThreats,
+        site: Pos,
+        rival_city_tiles: i32,
+    ) -> Option<&'static str> {
         let near =
             |positions: &[Pos], tiles: i32| positions.iter().any(|at| g.wdist(*at, site) <= tiles);
-        if near(&threats.rival_cities, HOLDABLE_LAND_RIVAL_CITY_TILES - 1) {
+        if near(&threats.rival_cities, rival_city_tiles - 1) {
             Some("a rival city is near")
         } else if near(&threats.strong_soldiers, HOLDABLE_LAND_STRONG_SOLDIER_TILES) {
             Some("a stronger major's soldier is near")
@@ -287,6 +352,25 @@ impl AdvancedAi {
         } else {
             None
         }
+    }
+
+    fn holdable_land_refusal_for(
+        &self,
+        g: &Game,
+        pid: usize,
+        threats: &HoldableLandThreats,
+        site: Pos,
+    ) -> Option<&'static str> {
+        let min_rival_tiles = self.holdable_land_rival_city_tiles(g);
+        if let Some(why) =
+            Self::holdable_land_refusal_with_rival_tiles(g, threats, site, min_rival_tiles)
+        {
+            return Some(why);
+        }
+        if self.crowded_midline_loyalty_refuses(g, pid, &threats.rival_cities, site) {
+            return Some("the walker's Loyalty forecast refuses it");
+        }
+        None
     }
 
     /// Whether the walker's own Loyalty forecast refuses `site`, asked the way
@@ -335,12 +419,12 @@ impl AdvancedAi {
         let found = sites.len();
         sites.retain(|(site, _)| {
             self.exhaustion_site_unpriceable(g, pid, *site).is_none()
-                && !Self::inside_rival_sphere(g, pid, *site)
+                && !self.holdable_land_site_rival_sphere_blocks(g, pid, *site)
         });
         let acceptable = sites.len();
         let mut refused: BTreeMap<&'static str, usize> = BTreeMap::new();
         sites.retain(
-            |(site, _)| match Self::holdable_land_refusal(g, threats, *site) {
+            |(site, _)| match self.holdable_land_refusal_for(g, pid, threats, *site) {
                 Some(why) => {
                     *refused.entry(why).or_default() += 1;
                     false
@@ -423,8 +507,10 @@ impl AdvancedAi {
                 continue;
             }
             if self.exhaustion_site_unpriceable(g, pid, site).is_some()
-                || Self::inside_rival_sphere(g, pid, site)
-                || Self::holdable_land_refusal(g, threats, site).is_some()
+                || self.holdable_land_site_rival_sphere_blocks(g, pid, site)
+                || self
+                    .holdable_land_refusal_for(g, pid, threats, site)
+                    .is_some()
                 || self.holdable_land_loyalty_refuses(g, pid, site)
             {
                 continue;
@@ -525,7 +611,7 @@ impl AdvancedAi {
         let nb_parallel = nb_large
             && !fighting
             && plan.threatened_city.is_none()
-            && (4..7).contains(&n_cities)
+            && (4..9).contains(&n_cities)
             && g.turn < g.standard_duration(140)
             && soldiers >= n_cities;
         let strongest_war_enemy = if at_major_war {

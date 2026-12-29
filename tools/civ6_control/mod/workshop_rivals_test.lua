@@ -1,17 +1,6 @@
 -- Run from the repository root under lua5.1. Exercise the subscriber payload,
 -- including the actual SQL -> game event mapping, without the desktop app.
-local payload = built -- Python's embedded Lua supplies the build and has no popen.
-if not payload then
-    -- Read the four files from one build, as in workshop_names_test.lua.
-    payload = {}
-    local file = assert(io.popen([[PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files
-build = files()
-for name in ("CivvisRivals.lua", "CivvisReport.lua", "CivvisPriorities.sql", "CivvisReport.xml"):
-    assert "\x01" not in build[name]
-    print("\x01" + name + "\n" + build[name])']]))
-    for name, text in file:read("*a"):gmatch("\1(%S+)\n([^\1]*)") do payload[name] = text end
-    file:close()
-end
+local payload = built or dofile("tools/civ6_control/mod_test_payload.lua")("rivals")
 local function source(name)
     local text = assert(payload[name], "missing AI fix file: " .. name)
     assert(#text > 500, "empty AI fix build: " .. name)
@@ -76,12 +65,13 @@ end
 -- Each load still executes the chunk in the current world, creating its own
 -- locals and callbacks. Only the compilation is shared across worlds.
 local run
-local function world(mode, multiplayer, hotseat, network, humanId)
+local function world(mode, multiplayer, hotseat, network, humanId, majorCount)
     local h = {turn=1, mode=mode, off={}, faiths={}, properties={}, open=false, blocked={}, scans=0}
     local players, majors, configs = {}, {}, {}
-    for id = 0, 6 do
-        players[id] = player(id, id == (humanId or 0), id == 6)
-        if id < 6 then majors[#majors+1] = players[id] end
+    majorCount = majorCount or 6
+    for id = 0, majorCount do
+        players[id] = player(id, id == (humanId or 0), id == majorCount)
+        if id < majorCount then majors[#majors+1] = players[id] end
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
     end
@@ -217,8 +207,8 @@ do
     local strong, seats = deal(world("strong"), all)
     assert(strong.moonshot == 3 and strong.tourist == 1 and strong.holy == 1)
     assert(seats[1] == "tourist" and seats[2] == "holy")
-    local function three(barred)
-        local row = world("strong")
+    local function seeded(barred, majorCount)
+        local row = world("strong", nil, nil, nil, nil, majorCount)
         local get = row.env.GameConfiguration.GetValue
         row.env.GameConfiguration.GetValue = function(key)
             if key == "GAME_SYNC_RANDOM_SEED" then return 2 end
@@ -233,18 +223,38 @@ do
         return row
     end
     local trio = {5,1,3}
-    local _, fresh = deal(three({}), trio)
+    local _, fresh = deal(seeded({}), trio)
     assert(fresh[3] == "tourist" and fresh[5] == "holy" and fresh[1] == "moonshot")
-    local _, wrap = deal(three({5}), trio)
+    local _, wrap = deal(seeded({5}), trio)
     assert(wrap[3] == "tourist" and wrap[1] == "holy" and wrap[5] == "moonshot")
-    local noFounder = deal(three({1,5}), trio)
+    local noFounder = deal(seeded({1,5}), trio)
     assert(noFounder.moonshot == 3, "no eligible Science seat leaves the old deal intact")
-    local noRace = three({})
+    local noRace = seeded({})
     noRace.off.VICTORY_DIPLOMATIC = true
     assert(deal(noRace, trio).moonshot == 3)
-    local old = three({})
+    local old = seeded({})
     for _, id in ipairs(trio) do old.players[id].properties.CivvisRivalsMemory1 = "moonshot|moonshot|38|0" end
     assert(deal(old, trio).moonshot == 3, "an existing deal survives the change")
+    local seven = {4,7,3,2,6,1,5}
+    local count, freshSeven = deal(seeded({}, 8), seven)
+    assert(count.moonshot == 5 and count.tourist == 1 and count.holy == 1)
+    assert(freshSeven[6] == "tourist" and freshSeven[7] == "holy")
+    local _, wrapped = deal(seeded({7}, 8), seven)
+    assert(wrapped[6] == "tourist" and wrapped[1] == "holy" and wrapped[7] == "moonshot")
+    local earlier = seeded({}, 8)
+    for _, id in ipairs(seven) do
+        local goal = id == 4 and "tourist" or "moonshot"
+        earlier.players[id].properties.CivvisRivalsMemory1 = goal.."|"..goal.."|38|0"
+    end
+    local legacy, prior = deal(earlier, seven)
+    assert(legacy.moonshot == 6 and prior[4] == "tourist" and not legacy.holy)
+    local closed = seeded({}, 8)
+    closed.off.VICTORY_RELIGIOUS = true
+    local _, noReligion = deal(closed, seven)
+    local _, nobody = deal(seeded({1,2,3,4,5,7}, 8), seven)
+    for _, id in ipairs(seven) do
+        assert(noReligion[id] == prior[id] and nobody[id] == prior[id], "keep the original five-seat rotation")
+    end
     local disabled = world("strong")
     disabled.off.VICTORY_DIPLOMATIC = true
     local counts = deal(disabled, all)

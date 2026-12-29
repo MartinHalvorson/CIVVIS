@@ -175,7 +175,17 @@ class SetupPage(unittest.TestCase):
             self.assertIn(phrase, hero)
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         visible = said(card.split('<details class="bt-ai-help">', 1)[0])
-        for note in ("What to expect between turns", "HUD and audio normally stay steady", "Fair trades & turn speed tips", "Faster CIVVIS turns"):
+        for note in (
+            "CIVVIS ready",
+            "What to expect between turns",
+            "pan or zoom",
+            "select a unit",
+            "HUD and audio normally stay steady",
+            "Fair trades & turn speed tips",
+            "Faster CIVVIS turns",
+            "Built-in victory threat alerts",
+            "Portrait hover & offline Your Elo",
+        ):
             self.assertIn(note, visible)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
@@ -187,8 +197,23 @@ class SetupPage(unittest.TestCase):
             self.assertIn(handle, roster)
         self.assertIn('href="../charts/elo-rankings/"', card)
         self.assertIn('href="../charts/win-analytics/"', card)
+        bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
+        sql_bonuses = re.findall(
+            r"\('CivvisBonusLevels',\s*'(?:fair4|ai4|ai5|ai6|ai7|ai8|lv9|lv10)',\s*'([^']+)'",
+            bonus_sql,
+        )
+        self.assertEqual(len(sql_bonuses), 8)
+        bonus_table = said(card.split('<table class="bt-bonus-tbl">', 1)[1].split("</table>", 1)[0])
+        for label in sql_bonuses:
+            self.assertIn(label, bonus_table)
+        self.assertIn("Compare independent CIVVIS bonus levels", said(card))
+        self.assertIn("Strongest", said(card))
+        self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
+        self.assertIn("CIVVIS partial", said(card))
+        self.assertIn("Turns feel slow late game or HUD flashes between turns?", said(card))
+        self.assertIn("Hide HUD between turns", said(card))
         self.assertIn("Built-in victory warnings", said(card))
         self.assertIn("pause the game", said(card))
         self.assertIn("not an LLM", said(card))
@@ -254,6 +279,8 @@ class SetupPage(unittest.TestCase):
                 self.assertIn(f'href="{STEAM_STORM}"', buy)
                 self.assertIn("Gathering Storm", buy)
                 # Column 3: Play, and the mod is added for the player.
+                self.assertIn("CIVVIS app", said(play))
+                self.assertIn("Reports → Global", said(play))
                 self.assertIn("Nothing else to press.", said(play))
                 self.assertIn("The desktop app installs its own mod.", said(play))
 

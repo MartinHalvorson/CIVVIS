@@ -53,9 +53,10 @@ Steam Workshop subscription, with no external app required.
 * The camera follows visible rival movements and combat. It respects your
   off-turn combat camera setting, Quick Movement and Quick Combat. Move the
   map while rivals play and it stops following until you have left the map
-  alone for eight seconds, or closed the city you opened. Attacks on your own
-  units are still shown, as in Civ VI. The mod filters rival notifications
-  during the brief switch at the end of a turn.
+  alone for eight seconds. If you open a city during a rival's turn, the
+  camera waits until you close it. Attacks on your own units are still
+  shown, as in Civ VI. You can keep looking around the map as each rival
+  finishes. The mod filters rival notifications during the brief switch.
 * In Barbarian Clans, anti-cavalry camp defenders stay on guard. The change
   leaves scouts and raiding parties in the field alone.
 
@@ -107,6 +108,13 @@ army can go to war earlier. Uncheck **CIVVIS competition tactics**
 in **Single Player → Advanced Setup** for the civvis.ai settings.
 **Faster CIVVIS turns** works independently.
 
+If the interface flashing between rivals bothers you, check **Hide HUD
+between turns** in **Single Player → Advanced Setup** before starting a game.
+The main interface and yield icons disappear once when the first CIVVIS
+opponent starts. They stay off until your next turn. You can still watch
+the map, answer leaders and press Esc to open the pause menu. The option
+starts off and older saves keep their usual interface.
+
 New Single Player and Hot Seat games have **Show CIVVIS strategies** on
 by default. After you meet a CIVVIS opponent, hover over their leader portrait
 at the top right. Below the usual name you’ll see a line like
@@ -124,6 +132,9 @@ built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
 can take longer to play. You can look around your empire while a rival plans.
+While you pan or zoom, the built-in planner can pause more often so the
+map updates sooner. It resumes its usual pace when the camera stops or
+the game is running slowly.
 The interface and sound normally stay steady as each rival ends its turn.
 If the game refuses to end a turn, you may see a brief pause while CIVVIS
 retries and keeps the rival's information private. For faster planning in
@@ -136,7 +147,7 @@ deployment strategies natively. Start a new game to change your lineup.
 | **CIVVIS - Mixed AI Strategies** | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
 | **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
-| **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. In Single Player with five computer opponents and all victories enabled, one Science rival can pursue Religion. |
+| **Strongest** | Rivals aim for Science and Culture when both are available. In Single Player with three, five or seven computer opponents and all five specialist victories enabled, one eligible rival pursues Religion. |
 | **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
 | **HammerTime** | Build industry before choosing a victory. |
 | **A named specialist** | Pursue the selected victory while it remains possible. |
@@ -609,6 +620,13 @@ offer.
 With enough soldiers and no strong neighbor it puts its Production into
 cities instead of a larger army. On the defensive it raises soldiers without
 giving up everything else.
+
+A rival makes no new friendship or alliance with a player who runs away with
+the game: one who knows at least 40 technologies and civics, and clearly more
+than anybody else. If that player also leads the race to a Culture Victory and
+has run a quarter of it, the rival goes to war, which ends their trade and Open
+Borders. Where one of your rivals
+plays for a Religious Victory, they leave the answer to that rival.
 
 Every order is one a player could give in the same position, at the same
 price: a rival pays for what it buys, moves no further than its units can,
@@ -1506,10 +1524,11 @@ Saves are ordinary Single Player saves.
    covers the rival's HUD and yield layers during the switch, and restores
    them on return. Normally this all happens between draws, without a fade
    or a volume change. The game keeps the player's city banners, technology
-   tree and position in the civics tree. The mod restores an inspected
-   city without moving the camera if the player still owns the city and
-   has no newer selection. It rebuilds the notification list on return
-   only if the player's alerts changed during the switch.
+   tree and position in the civics tree. The mod keeps the camera where
+   you left it, even between tiles. It restores the city you were inspecting
+   if you still own it and have no newer selection. The city panel refreshes
+   without sliding in again. The mod rebuilds the notification list on
+   return only if your alerts changed during the switch.
 5. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
    diplomacy and can retry with the rival held local. In that case the
@@ -1554,9 +1573,9 @@ An adaptive opponent gets JackOfAllTrades. This also works with version 9,
 which sends the game seed and lineup but has no saved-goal handoff.
 Firaxis keeps its own seats.
 
-**Strongest in Single Player.** With three or five computer opponents and all
+**Strongest in Single Player.** With three, five or seven computer opponents and all
 five specialist victories open, the full planner gives one rival Culture and
-one Religion. The remaining one or three rivals aim for Science. The seed sets
+one Religion. The remaining rivals aim for Science. The seed sets
 the Culture seat. The first rival after it in the original computer order who
 can recruit a Great Prophet takes Religion. The search wraps back to the start.
 If nobody else can found, the original Science and Culture rotation applies.
@@ -1588,6 +1607,19 @@ bonuses. The opponent played each of the five specialties and the adaptive
 strategy on 60 maps. Cases used the same start, civilizations and opponent
 strategy in both games. The estimate measures simulator opposition. Difficulty
 against people in Civilization VI remains unmeasured.
+
+With seven rivals on Standard maps, the new lineup beat the simulated guest
+in 598 of 600 paired games, up from 453. It added 145 wins and lost none of
+the previous wins. The increase was 24.2 percentage points (paired bootstrap
+95% interval 20.8 to 27.7). Religion accounted for 516 of the 598 wins.
+Excluding the 100 games against a religious guest, wins rose from 440 to 498
+out of 500. The median end turn moved from 161 to 132.5 across all 600 maps.
+
+These were fresh starts with the named Workshop strategies, Online speed,
+all victories and no bonuses. Each of six guest strategies played 50 pairs
+on Continents and 50 on Pangaea. A separate 600-pair test with Competition
+settings went from 470 to 590 wins. Both tests improved in every block of
+150 pairs on each map type.
 
 **Mixed AI Strategies** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on
@@ -1746,6 +1778,48 @@ With four civilizations or fewer a rival answers every religion once it has met 
 rule of its own (`table_guards_its_faith.rs`), and that one leaves out the table's religion too. Two
 rounds of 160 maps with four players: the game ends 3.7 and 1.5 turns sooner (standard errors 1.0
 and 0.7), and the strong stand-in won 6 and 8 of 80 games instead of 8 and 11.
+
+Rivals still went to war with their own crusader: 49 times in 320 six-player games. The first
+setting has a second way in, for a religion that is turning our own cities and not yet the world,
+and it did not ask. Neither did `faith-war-before-the-flip-2`, `faith-war-at-match-point` and
+`religious-match-point-defence`. Since 2026-12-29 all four do. On those 320 maps 13 such wars are
+left, the game ends 0.9 turns sooner (standard error 0.25), and the strong stand-in won 1 game with
+and without. Of the wars that are left 11 are Siege's, which lives by taking cities.
+
+**With Religious Victory switched off** a strong player still beat this table most of the time. The
+rivals are then dealt without LeapOfFaith, whose crusade wins most games otherwise, and they had no
+other answer. Most of them were the person's declared friends or allies to the end, so no war over a
+Science or Culture race was legal. In 114 of the 147 games that the strong stand-in won below, nobody
+was at war with it at the end.
+
+Since 2026-12-29 they answer a person who runs away with the game (`a_person_runs_away` in
+`src/ai/advanced/culture_leader_war.rs`): one who knows at least 40 technologies and civics, and 4%
+more than anybody else. That person gets no new friendship or alliance, and once they lead the
+Culture race and have run a quarter of it, war. The rule that does this on civvis.ai had been left
+out of live games. It was chosen on 160 maps and confirmed on 240 new ones, half on Continents and
+half on Pangaea, six players, competition tactics, a strong stand-in in every game:
+
+| Religious Victory off | Deity: strong stand-in wins | Prince: strong stand-in wins | Rivals and stand-in, mean last turn |
+|---|---:|---:|---:|
+| before | 82 of 120 | 65 of 120 | 124 |
+| **answering the runaway** | **64 of 120** | **55 of 120** | 128 |
+
+The 40 were added after those games, so that one technology more on turn 15 costs nobody a friend.
+With them the same maps gave 119 wins and without them 114, which is within chance. Going to war over
+a Science race as well won 5 more of the 160 maps, also within chance, with three or four of the five
+rivals at war with the person at the end, so it was left out.
+
+Where one of the table plays for Religion the rule is off. On 235 maps with every victory open it won
+nothing (the stand-in won 3 games instead of 2) and the game ended 1.1 turns later (standard error
+0.6). With it off there, 80 of 80 games came out the same as before.
+
+LeapOfFaith lost its slowest games at sea. On a player's board an unseen tile beyond known water
+is open to ships only, so a Missionary under way had nowhere to look, and with its own continent
+converted the whole corps stood still. Since 2026-12-29 the spreaders make for the edge of the
+water they know, and once the ocean is open half of those that look for a rival sail first
+(`spreaders_look_past_the_shore.rs`). On 640 maps the game ends 0.7 turns sooner (standard error
+0.2): 1.2 on Continents, 0.2 on Pangaea. The strong stand-in won 9 games instead of 10. With the
+whole corps at sea it had won more games than before in a first round, 16 instead of 11 of 640.
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as

@@ -279,6 +279,25 @@ class Jobs(Scratch):
         self.assertNotIn("d3_t4 main", said.call_args.args[0])
         self.assertIn("nonsense", said.call_args.args[0])
 
+    def test_stop_on_the_local_players_defeat_even_when_stats_lag(self) -> None:
+        game = lab.job(1, "+d1 -")
+        game.logs.mkdir(parents=True)
+        log = game.logs / "Automation.log"
+        defeat = dict(ctx="agent", kind="defeat", defeat=0, player=0, local_player=0, ours=True, turn=192)
+        event = "CIVVISJSON " + json.dumps(defeat)
+        other = [dict(ours=False), dict(ours=1), dict(player=1), dict(player=False),
+                 dict(local_player=-1), dict(ctx="hud"), dict(turn=-1), dict(turn=None)]
+        log.write_bytes(("CIVVISJSON {broken defeat}\nother: " + event + "\n"
+                         + "".join("CIVVISJSON " + json.dumps(defeat | row) + "\n" for row in other)
+                         + event).encode())
+        self.assertIsNone(game.result(191, stop_on_defeat=True))
+        with log.open("ab") as stream:
+            stream.write(b"\r\n")
+        self.assertEqual(game.result(191, stop_on_defeat=True), "defeated on turn 192")
+        self.assertIsNone(game.result(191, stop_on_defeat=True))
+        game.read_to = 0
+        self.assertIsNone(game.result(191), "autoplay can keep observing")
+
     def test_stop_before_turn_one_only_on_a_complete_lab_error(self) -> None:
         game = lab.job(1, "+d1 -")
         game.logs.mkdir(parents=True)
@@ -287,7 +306,7 @@ class Jobs(Scratch):
         log.write_bytes(b'CIVVISLAB menu tries=0 error=nil\r\nother: CIVVISLAB start failed=HOST_LUA\n'
                         b'{"kind":"victory"}\nCIVVISLAB start failed=MOD_CON')
         self.assertIsNone(game.start_error())
-        self.assertTrue(game.won(), "the menu reader must leave the event stream alone")
+        self.assertEqual(game.result(7), "won on turn 7", "the menu reader must leave the event stream alone")
         with log.open("ab") as stream:
             stream.write(b"TENT\r\nCIVVISLAB .\r\n")
         with mock.patch.object(lab.subprocess, "Popen") as launch, mock.patch.object(lab.subprocess, "run") as usage, \

@@ -39,11 +39,15 @@ fn fallback_projects_skip_send_aid_when_diplo_off_and_prefer_goal_over_cheaper_p
     g.victory_conditions.diplomatic = false;
     let city = g.found_city_for(0, (12, 12), None);
     install_test_district(&mut g, city, "campus");
+    install_test_district(&mut g, city, "industrial_zone");
     g.cities
         .get_mut(&city)
         .unwrap()
         .buildings
         .push(crate::name!("library"));
+    g.players[0]
+        .civics
+        .insert(crate::name!("global_warming_mitigation"));
     g.replace_host_competitions(vec![crate::game::HostCompetition {
         kind: "EMERGENCY_SEND_AID".to_string(),
         ends: g.turn + 20,
@@ -69,5 +73,9 @@ fn fallback_projects_skip_send_aid_when_diplo_off_and_prefer_goal_over_cheaper_p
     assert!(
         !projects.iter().any(|p| p == "send_aid"),
         "send_aid must be excluded from fallback_projects when Diplomatic Victory is off"
+    );
+    assert!(
+        !projects.iter().any(|p| p == "carbon_recapture"),
+        "carbon_recapture must be excluded from fallback_projects when Diplomatic Victory is off"
     );
 }

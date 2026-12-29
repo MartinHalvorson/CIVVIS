@@ -20,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -263,6 +264,12 @@ class Instance:
 
     def ask(self, header: dict, events: bytes = b"") -> bytes:
         message = json.dumps(header, separators=(",", ":")).encode() + b"\n" + events
+        value = self._exchange(header, message)
+        if value.startswith(b'{"error":'):
+            raise ValueError(f"{header}: {json.loads(value)['error']}")
+        return value
+
+    def _exchange(self, header: dict, message: bytes) -> bytes:
         self.proc.stdin.write(len(message).to_bytes(4, "little"))
         self.proc.stdin.write(message)
         self.proc.stdin.flush()
@@ -274,37 +281,62 @@ class Instance:
         value = self.proc.stdout.read(size)
         if len(value) != size:
             raise ValueError(f"short output during {header}")
-        if value.startswith(b'{"error":'):
-            raise ValueError(f"{header}: {json.loads(value)['error']}")
         return value
 
 
-# Speak Instance's little-endian framing to the actual staged pages. A
-# release check must never regenerate the planner from the local checkout.
-LUA_RUNNER = r"""
+# CreateProcess treats the dot in lua5.1 as an extension. Use the same
+# executable (including .exe) that the prerequisite check found.
+def lua_command() -> str:
+    return shutil.which("lua5.1") or "lua5.1"
+
+
+# Windows Lua can open its standard streams in text mode. On the way in,
+# quote CR (before LF) and Ctrl-Z (end of file). On the way out, quote LF
+# before it gains a CR. Count bytes on the wire, compare the original bytes.
+def lua_request(data: bytes) -> bytes:
+    return data.replace(b"~", b"~~").replace(b"\r", b"~r").replace(b"\x1a", b"~z")
+
+
+def lua_reply(data: bytes) -> bytes:
+    return re.sub(rb"~[~n]", lambda m: b"\n" if m[0] == b"~n" else b"~", data)
+
+
+# Lua 5.1 os.clock() calls the C runtime's clock(). The native Windows
+# runtime counts elapsed time, including waits for input or another process.
+LUA_CLOCK = "wall" if sys.platform == "win32" else "cpu"
+
+
+LUA_IO = r"""
+local unquote = {["~"]="~", r="\r", z="\026"}
+local function readBytes(n)
+    if n==0 then return "" end
+    local data = assert(io.read(n))
+    assert(#data == n)
+    if not data:find("~",1,true) then return data end
+    return (data:gsub("~(.)",unquote))
+end
+local function quoteReply(data)
+    return (data:gsub("~","~~"):gsub("\n","~n"))
+end
+"""
+
+# Use decimal headers here. Even a binary length could contain a Ctrl-Z.
+# Load exactly the staged scripts, independent of the local checkout.
+LUA_RUNNER = LUA_IO + r"""
 function include(name) dofile(name..".lua") end
 include("CivvisPlanner")
-local function word(n)
-    return string.char(n%256, math.floor(n/256)%256,
-                       math.floor(n/65536)%256, math.floor(n/16777216)%256)
-end
 local seat
-while true do
-    local head = io.read(4)
-    if not head then break end
-    local a,b,c,d = string.byte(head,1,4)
-    local n = a + 256*b + 65536*c + 16777216*d
+for head in io.lines() do
+    local n = assert(tonumber(head))
     if n == 0 then
         seat = nil
         collectgarbage("collect")
     elseif not seat then
-        -- The first positive word selects a player. Zero always means reset.
+        -- The first positive number selects a player. Zero always means reset.
         seat = assert(CivvisPlanner.new(n - 1))
     else
-        local request = assert(io.read(n))
-        assert(#request == n)
-        local answer = seat:decide(request)
-        io.write(word(#answer), word(seat.memory.size*65536), answer)
+        local answer = quoteReply(seat:decide(readBytes(n)))
+        io.write(#answer, " ", seat.memory.size*65536, "\n", answer)
         io.flush()
     end
 end
@@ -314,18 +346,18 @@ end
 class PackagedPlanner(Instance):
     def __enter__(self):
         self.actor = None
-        self.proc = subprocess.Popen(["lua5.1", "-e", LUA_RUNNER], cwd=self.path,
+        self.proc = subprocess.Popen([lua_command(), "-e", LUA_RUNNER], cwd=self.path,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         return self
 
     def reset(self):
         self.actor = None
-        super().reset()
+        self.proc.stdin.write(b"0\n")
 
     def _select(self, seat: int):
         if type(seat) is not int or not 0 <= seat < 2**32 - 1:
             raise ValueError(f"invalid seat: {seat}")
-        self.proc.stdin.write((seat + 1).to_bytes(4, "little"))
+        self.proc.stdin.write(f"{seat + 1}\n".encode())
         self.actor = seat
 
     def start_match(self, seat: int):
@@ -339,6 +371,20 @@ class PackagedPlanner(Instance):
         elif header.get("format") not in ("roster", "genome") and seat != self.actor:
             raise ValueError(f"wrong seat: expected {self.actor}, got {seat}")
         return super().ask(header, events)
+
+    def _exchange(self, header: dict, message: bytes) -> bytes:
+        data = lua_request(message)
+        self.proc.stdin.write(f"{len(data)}\n".encode())
+        self.proc.stdin.write(data)
+        self.proc.stdin.flush()
+        fields = self.proc.stdout.readline().split()
+        if len(fields) != 2:
+            raise ValueError(f"module failed during {header}")
+        size, self.memory = map(int, fields)
+        value = self.proc.stdout.read(size)
+        if len(value) != size:
+            raise ValueError(f"short output during {header}")
+        return lua_reply(value)
 
 
 def frames(source: Path, limit: int):

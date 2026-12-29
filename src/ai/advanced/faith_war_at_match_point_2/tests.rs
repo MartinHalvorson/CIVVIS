@@ -303,3 +303,24 @@ fn a_missionary_pair_alone_does_not_trigger_a_local_war() {
     assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
     assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
 }
+
+/// Seat 0 sits with three more of ours, one of whom plays for Religion. The
+/// person has `person`'s seat; seat 1 founded the religion.
+fn seat_at_our_table(g: &mut Game, ai: &mut AdvancedAi, person: usize) {
+    g.human_seats = [person].into_iter().collect();
+    ai.table_has_one_faith = true;
+    crate::strategies::sit_at(ai, "siege:me,holy,jack").unwrap();
+    assert_eq!(ai.is_our_tables_faith(g, 1), person != 1);
+}
+
+/// The local reading had no such check: in 160 simulated games of the mod it
+/// opened 16 wars on the table's own crusader.
+#[test]
+fn a_local_wave_of_our_own_tables_crusade_opens_no_war() {
+    for (person, war) in [(3, false), (1, true)] {
+        let (mut g, mut ai, _, _) = local_wave(Some(VictoryTarget::Science));
+        seat_at_our_table(&mut g, &mut ai, person);
+        assert_eq!(ai.faith_war_at_match_point_2_opening(&mut g, 0), war);
+        assert_eq!(g.is_at_war(0, 1), war, "the person has seat {person}");
+    }
+}

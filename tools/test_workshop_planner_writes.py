@@ -5,6 +5,7 @@ import subprocess
 import unittest
 
 
+LUA = shutil.which("lua5.1")
 MEMORY = Path(__file__).parent / "civ6_control/planner/Memory.lua"
 RUNTIME = MEMORY.with_name("Runtime.lua")
 SETUP = """
@@ -62,12 +63,12 @@ assert(M.read(a,pos+done,67)==data:sub(done+1,n)..guard)
 
 
 class Writes(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_alignment_tails_bounds_and_yields(self):
         program = SETUP + MEMORY.read_text(encoding="utf-8") + CHECK
-        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True)
+        subprocess.run([LUA, "-"], input=program, text=True, check=True)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_seat_startup_can_pause_in_gaps_short_segments_and_long_writes(self):
         setup = """
 local M,image,initial,maximum={},{},3,4
@@ -116,4 +117,4 @@ M.init(m.limit,"!")
 assert(not pcall(image.new,3,function() end))
 """
         program = setup + MEMORY.read_text(encoding="utf-8") + RUNTIME.read_text(encoding="utf-8") + check
-        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True)
+        subprocess.run([LUA, "-"], input=program, text=True, check=True)

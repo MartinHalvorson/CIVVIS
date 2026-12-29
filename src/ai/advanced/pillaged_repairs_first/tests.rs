@@ -447,3 +447,206 @@ fn pillaged_repair_holds_through_advanced_production_on_safe_city() {
     frozen.rival_rules_frozen = true;
     assert!(!frozen.pillaged_repair_holds(&game, 0, capital, &rep));
 }
+
+/// Live Series 4 Game 5 (JackOfAllTrades, Qusqu t138-t152): a healthy,
+/// unbesieged Science-endgame city with residual wall damage from an earlier
+/// nuke/strike must repair its pillaged Spaceport/Campus in 1-3 turns rather
+/// than looping land defenders for 14 turns; if the city takes real HP damage
+/// or a hostile approaches within 2 tiles, defense takes back over.
+#[test]
+fn science_endgame_recovers_pillaged_spaceport_despite_residual_wall_damage() {
+    let (mut game, capital, campus_site) = pillaged_capital();
+    let home = game.cities[&capital].pos;
+    let pad_site = game
+        .wdisk(home, 1)
+        .into_iter()
+        .find(|pos| {
+            *pos != home
+                && *pos != campus_site
+                && game.map.tiles.get(pos).is_some_and(|tile| {
+                    !game.rules.is_water(tile) && tile.owner_city == Some(capital)
+                })
+        })
+        .expect("fixture: second owned land tile beside capital");
+    game.players[0].techs.insert(crate::name!("steel"));
+    game.players[0].techs.insert(crate::name!("rocketry"));
+    game.players[0].techs.insert(crate::name!("composites"));
+    game.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    game.at_war.insert((0, 1));
+    game.turn = 142;
+
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.hp = CITY_MAX_HP;
+    city.wall_hp = 300; // residual 100 wall HP missing from an earlier strike
+    city.last_attacked = 138;
+    city.districts.insert(crate::name!("spaceport"), pad_site);
+    city.queue = vec![Item::Unit {
+        unit: crate::name!("modern_armor"),
+    }];
+    let pad_tile = game.map.tiles.get_mut(&pad_site).unwrap();
+    pad_tile.district = Some(crate::name!("spaceport"));
+    pad_tile.pillaged = true;
+
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments)
+        .entry(capital)
+        .or_default()
+        .production = 120.0;
+    game.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_pillaged_districts_repair_first();
+    ai.base.garrison_under_fire = true;
+
+    // 1. Spaceport ranks ahead of Campus and preempts the routine Modern Armor.
+    ai.claim_pillaged_repairs(&mut game, 0);
+    let pad_repair = Item::Repair {
+        repair: crate::name!("district"),
+        pos: pad_site,
+    };
+    assert_eq!(
+        game.cities[&capital].queue.first(),
+        Some(&pad_repair),
+        "Science endgame prioritizes Spaceport repair over routine land defender when walls have residual damage"
+    );
+    assert!(
+        ai.pillaged_repair_holds(&game, 0, capital, &pad_repair),
+        "vital Spaceport repair holds through advanced_production"
+    );
+    assert!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut game, 0, Some(capital))
+            .is_none(),
+        "siege redirect must not overwrite the 1-3 turn Spaceport repair when no enemies threaten"
+    );
+
+    // 2. If city HP drops below 75%, vital repair yields back to defense.
+    game.cities.get_mut(&capital).unwrap().hp = 120;
+    assert!(!ai.science_endgame_vital_repair(&game, 0, capital, &pad_repair));
+    assert!(!ai.pillaged_repair_holds(&game, 0, capital, &pad_repair));
+    game.cities.get_mut(&capital).unwrap().hp = CITY_MAX_HP;
+
+    // 3. If a visible enemy stands adjacent to the city, vital repair yields back to defense.
+    game.spawn_unit("tank", 1, campus_site);
+    assert!(!ai.science_endgame_vital_repair(&game, 0, capital, &pad_repair));
+}
+
+#[test]
+fn the_launched_seat_can_restore_one_turn_science_before_other_districts() {
+    let (mut game, cid, site) = pillaged_capital();
+    let home = game.cities[&cid].pos;
+    let other = game
+        .nbrs(home)
+        .into_iter()
+        .find(|p| *p != site && game.map.get(*p).is_some())
+        .unwrap();
+    let industry = crate::name!("industrial_zone");
+    let library = crate::name!("library");
+    let tile = game.map.tiles.get_mut(&other).unwrap();
+    tile.district = Some(industry);
+    tile.owner_city = Some(cid);
+    tile.pillaged = true;
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.districts.insert(industry, other);
+    city.buildings.push(library);
+    city.pillaged_buildings.insert(library);
+    game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    for case in [
+        "before launch",
+        "finished",
+        "long",
+        "missing",
+        "launched",
+        "researching",
+        "paid",
+    ] {
+        let mut g = game.clone();
+        if case != "before launch" {
+            g.players[0]
+                .science_projects
+                .insert("exoplanet_expedition".to_string());
+        }
+        if matches!(case, "researching" | "paid") {
+            std::sync::Arc::make_mut(&mut g.host_research_quotes)
+                .entry(0)
+                .or_default()
+                .insert(
+                    crate::name!("offworld_mission"),
+                    crate::game::HostResearchQuote {
+                        cost: Some(1706.0),
+                        progress: Some(if case == "paid" { 1706.0 } else { 633.0 }),
+                    },
+                );
+        }
+        if matches!(case, "finished" | "researching") {
+            g.players[0].techs.insert(crate::name!("offworld_mission"));
+        }
+        let menu = std::sync::Arc::make_mut(&mut g.host_buildable)
+            .entry(cid)
+            .or_default();
+        menu.insert(
+            Game::production_block_key(&Item::District {
+                district: industry,
+                pos: other,
+            }),
+            crate::game::HostMenuEntry {
+                cost: Some(30.0),
+                turns: Some(1.0),
+            },
+        );
+        if case != "missing" {
+            menu.insert(
+                Game::production_block_key(&Item::Building { building: library }),
+                crate::game::HostMenuEntry {
+                    cost: Some(45.0),
+                    turns: Some(if case == "long" { 2.0 } else { 1.0 }),
+                },
+            );
+        }
+        let pick = seat(true).pillaged_repair_item(&g, 0, cid);
+        if matches!(case, "launched" | "researching") {
+            assert!(
+                matches!(pick, Some(Item::Repair { repair, .. }) if repair == library),
+                "{pick:?}"
+            );
+            assert!(seat(false).pillaged_repair_item(&g, 0, cid).is_none());
+            g.cities.get_mut(&cid).unwrap().center_pillaged = true;
+            std::sync::Arc::make_mut(&mut g.host_buildable)
+                .get_mut(&cid)
+                .unwrap()
+                .insert(
+                    Game::production_block_key(&Item::District {
+                        district: crate::name!("city_center"),
+                        pos: home,
+                    }),
+                    crate::game::HostMenuEntry {
+                        cost: Some(27.0),
+                        turns: Some(1.0),
+                    },
+                );
+            assert!(is_district_repair(
+                seat(true).pillaged_repair_item(&g, 0, cid).as_ref(),
+                home
+            ));
+        } else {
+            assert!(is_district_repair(pick.as_ref(), other), "{case} {pick:?}");
+        }
+    }
+}
+
+#[test]
+fn a_quick_campus_repair_reads_the_host_district_quote() {
+    let (mut game, cid, site) = pillaged_capital();
+    let repair = Item::Repair {
+        repair: crate::name!("district"),
+        pos: site,
+    };
+    assert!(!AdvancedAi::quick_campus_repair(&game, cid, &repair));
+    for turns in [2.0, 1.0] {
+        quote_campus(&mut game, cid, site, turns);
+        assert_eq!(
+            AdvancedAi::quick_campus_repair(&game, cid, &repair),
+            turns == 1.0
+        );
+    }
+}

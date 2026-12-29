@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Grep the shipped Civilization VI scripts and rules on this machine.
 
-Every rule CIVVIS drives in the live game is written down somewhere under
-the install's ``Civ6.app/Contents/Assets``: the UI scripts (``.lua``) the
-game actually runs, the localisation and gameplay XML, and the expansions'
-replacements of each. A PR that models one of those interactions quotes the
-line it is modelled on (see AGENTS.md, "A claim is not a check"); this is the
-tool that finds the line.
+Use this tool to find a line to quote when modelling a game interaction
+(see AGENTS.md, "A claim is not a check"). It searches the installed UI
+scripts, localisation, gameplay data and replacements from the expansions.
 
 Usage::
 
@@ -24,7 +21,8 @@ or every content directory. ripgrep is used when it is on the PATH and a
 Python walk otherwise; both print the same lines.
 
 Exit status is 0 with at least one match, 1 with none, 2 with no install.
-This needs the game on the machine, so it is a fleet-Mac tool, not a gate.
+Use this on a Mac or Windows machine with the game installed. Redirected
+output uses UTF-8 by default so matches in any game language survive.
 """
 
 from __future__ import annotations
@@ -87,7 +85,7 @@ def grep_python(pattern: re.Pattern, assets: Path, directories: list[Path]) -> l
         for path in sorted(directory.rglob("*")):
             if path.suffix.lower() not in EXTENSIONS or not path.is_file():
                 continue
-            relative = path.relative_to(assets)
+            relative = path.relative_to(assets).as_posix()
             with path.open(encoding="utf-8", errors="replace") as handle:
                 for number, text in enumerate(handle, start=1):
                     if pattern.search(text):
@@ -97,28 +95,31 @@ def grep_python(pattern: re.Pattern, assets: Path, directories: list[Path]) -> l
 
 def grep_ripgrep(regex: str, assets: Path, directories: list[Path], ignore_case: bool) -> list[str] | None:
     """ripgrep's lines in the same ``file:line: text`` form, or None without it."""
+    if not directories:
+        return []
     rg = shutil.which("rg")
     if rg is None:
         return None
     command = [rg, "--no-heading", "--line-number", "--with-filename", "--color", "never",
-               "--sort", "path", "-e", regex]
+               "--null", "--sort", "path", "-e", regex]
     if ignore_case:
         command.append("-i")
     for extension in EXTENSIONS:
-        command += ["-g", f"*{extension}"]
-    command += [str(path) for path in directories]
-    result = subprocess.run(command, capture_output=True, text=True, errors="replace", cwd=str(assets))
+        command += ["--iglob", f"*{extension}"]
+    command += [path.relative_to(assets).as_posix() for path in directories]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", cwd=str(assets))
     if result.returncode not in (0, 1):
         return None
-    # ripgrep prints ``path:line:text``; the Python walk prints a space after
-    # the line number, so both are rebuilt into the one quotable form.
+    # Ask for relative paths and split at NUL. A colon can belong to a
+    # Windows drive, a filename on Unix, or the matching source line.
     lines = []
     for line in result.stdout.splitlines():
-        path, _, rest = line.partition(":")
-        number, _, text = rest.partition(":")
-        where = Path(path)
-        relative = where.resolve().relative_to(assets.resolve()) if where.is_absolute() else where
-        lines.append(f"{relative}:{number}: {text.rstrip()}")
+        path, sep, rest = line.partition("\0")
+        number, colon, text = rest.partition(":")
+        if not sep or not colon or not number.isdigit():
+            return None
+        lines.append(f"{Path(path).as_posix()}:{number}: {text.rstrip()}")
     return lines
 
 
@@ -139,7 +140,7 @@ def locate(assets: Path | None) -> list[str]:
     lines = [f"assets: {assets}"]
     for kind in WHERE:
         for path in roots(assets, kind, "all"):
-            lines.append(f"{kind:9}{path.relative_to(assets)}")
+            lines.append(f"{kind:9}{path.relative_to(assets).as_posix()}")
     cache = civ6_env.user_dir() / "Cache" / "DebugGameplay.sqlite"
     lines.append(f"database: {cache}{'' if cache.is_file() else ' (absent)'}")
     return lines
@@ -173,4 +174,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A Windows pipe can default to a code page that cannot print the match.
+    if not sys.stdout.isatty() and not os.environ.get("PYTHONIOENCODING"):
+        sys.stdout.reconfigure(encoding="utf-8")
     raise SystemExit(main())

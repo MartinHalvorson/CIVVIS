@@ -1388,6 +1388,15 @@ impl SettlerDecisionCache {
 
     /// Cached equivalent of `AdvancedAi::inside_rival_sphere(g, pid, site)`.
     pub(super) fn inside_rival_sphere(&mut self, g: &Game, pid: usize, site: Pos) -> bool {
+        self.rival_sphere_margin(g, pid, site, 0)
+    }
+
+    /// Cached equivalent of `AdvancedAi::deep_inside_rival_sphere(g, pid, site)`.
+    pub(super) fn deep_inside_rival_sphere(&mut self, g: &Game, pid: usize, site: Pos) -> bool {
+        self.rival_sphere_margin(g, pid, site, 2)
+    }
+
+    fn rival_sphere_margin(&mut self, g: &Game, pid: usize, site: Pos, margin: i32) -> bool {
         self.ensure_city_lists(g, pid);
         let nearest_rival = self
             .rival_major_cities
@@ -1410,7 +1419,7 @@ impl SettlerDecisionCache {
             .map(|&(cpos, _)| g.wdist(cpos, site))
             .min();
         match nearest_own {
-            Some(own) => rival <= own,
+            Some(own) => rival + margin <= own,
             None => true,
         }
     }
@@ -4465,9 +4474,14 @@ impl AdvancedAi {
         if let Some(&verdict) = cache.loyalty_verdict_is_some.get(&site) {
             return verdict;
         }
+        let blocked_sphere = if self.plays_planning_rules() {
+            g.native_settlement_pressure(pid, site).is_none()
+                && cache.deep_inside_rival_sphere(g, pid, site)
+        } else {
+            cache.inside_rival_sphere(g, pid, site)
+        };
         let verdict = self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, site, cache)
-            || ((self.active_victory_target(g) == Some(VictoryTarget::Science))
-                && cache.inside_rival_sphere(g, pid, site))
+            || ((self.active_victory_target(g) == Some(VictoryTarget::Science)) && blocked_sphere)
             || cache.unheld_site_revolt_is_some(&self.base, g, pid, site);
         cache.loyalty_verdict_is_some.insert(site, verdict);
         verdict
@@ -4546,9 +4560,13 @@ impl AdvancedAi {
         // city flipped at t42 in peacetime. The exhaustion search's sieve
         // (`inside_rival_sphere`) already refuses such a plot; the preferred
         // search now asks the same question first.
-        if (self.active_victory_target(g) == Some(VictoryTarget::Science))
-            && Self::inside_rival_sphere(g, pid, site)
-        {
+        let blocked_sphere = if self.plays_planning_rules() {
+            g.native_settlement_pressure(pid, site).is_none()
+                && Self::deep_inside_rival_sphere(g, pid, site)
+        } else {
+            Self::inside_rival_sphere(g, pid, site)
+        };
+        if (self.active_victory_target(g) == Some(VictoryTarget::Science)) && blocked_sphere {
             return Some(
                 "it stands nearer a visible rival major's city than any of ours, inside that \
                  city's nine-tile Loyalty reach, and the forecast under-reads the rival cities \
