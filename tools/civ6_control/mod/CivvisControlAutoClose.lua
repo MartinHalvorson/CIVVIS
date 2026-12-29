@@ -668,6 +668,7 @@ local function haveScreen()
 		or type(OnButton4) == "function"           -- EspionageEscape city-center route
 		or type(ReleaseEventLock) == "function"    -- WorldCongressBetweenTurns
 		or type(OnAccept) == "function"            -- WorldCongressPopup
+		or type(OnConfirm) == "function"           -- CreateCorporationPopup
 		or type(CloseFocusedState) == "function"   -- DiplomacyActionView
 		or type(OnRefuseDeal) == "function"        -- DiplomacyDealView
 		or type(OnSelectConversationDiplomacyStatement) == "function"  -- leader asking
@@ -1187,6 +1188,13 @@ local function endScreen(attempt)
 		if type(OnClose) == "function" then OnClose(); return true; end
 		if type(Close) == "function" then Close(); return true; end
 		return false;
+	end
+	-- Monopolies & Corporations locks the screen with PopupPriority.High when
+	-- the local player founds a Corporation (CreateCorporationPopup.lua:68).
+	-- OnConfirm submits the generated name and unlocks the popup manager (:124).
+	if NAME == "CreateCorporationPopup" and type(OnConfirm) == "function" then
+		OnConfirm();
+		return true;
 	end
 	if NAME == "InGamePopup" then
 		-- The shipped Escape path rather than a bare close, so the single
@@ -2833,6 +2841,8 @@ CivvisCoverQueue.LEFT = {
 	WonderBuiltPopup = true, ProjectBuiltPopup = true,
 	GreatWorkShowcase = true, EventPopup = true,
 	RockBandMoviePopup = true,
+	CreateCorporationPopup = true, HeroesPopup = true,
+	SecretSocietyPopup = true,
 };
 CivvisCoverQueue.left = 0;
 function CivvisCoverQueue.person(pid)
@@ -2861,6 +2871,8 @@ function CivvisCoverQueue.closeLeft()
 		OnClose();        -- :241-243 (not Continue, which raises a dedication for whoever is local)
 	elseif NAME == "GreatWorkShowcase" and type(OnHideScreen) == "function" then
 		OnHideScreen();
+	elseif NAME == "CreateCorporationPopup" and type(OnConfirm) == "function" then
+		OnConfirm();
 	elseif type(OnClose) == "function" then
 		OnClose();
 	elseif type(Close) == "function" then
