@@ -834,6 +834,18 @@ const DEBUG_BAR_STYLE = `
   }
   #debugbar .dbg-search button.dbg-search-go.on { color: var(--text); background: #14231f; border-color: #e2574c; }
   @media (pointer: coarse) {
+    #debugbar button:not(.dbg-branch),
+    #debugbar .dbg-nav button,
+    #debugbar.dbg-tight .dbg-nav button,
+    #debugbar .dbg-note button { min-width: 36px; min-height: 36px; height: auto; box-sizing: border-box; }
+    #debugbar button.dbg-close, #debugbar button.dbg-lock { width: 36px; height: 36px; min-width: 36px; }
+    #debugbar.dbg-split-on .dbg-tie { width: 36px; }
+    #debugbar button.dbg-branch::after { content: ""; position: absolute; inset: -8px -4px; }
+    #debugbar #dbg-turn { min-height: 36px; height: 36px; box-sizing: border-box; }
+    #debugbar .dbg-deck select, #debugbar select.dbg-agent,
+    #debugbar .dbg-who select.dbg-agent { min-height: 36px; height: 36px; box-sizing: border-box; }
+    #debugbar .dbg-who, #debugbar.dbg-low:not(.dbg-split-on) .dbg-who { height: auto; min-height: 36px; }
+    #debugbar.dbg-low [data-dbg="autoplay"] { min-height: 36px; height: 36px; }
     #debugbar :is(.dbg-pop, .dbg-ask, .dbg-search) :is(button, select, input[type=text], input[type=number]) { min-height: 36px; height: auto; box-sizing: border-box; }
     #debugbar :is(.dbg-pop, .dbg-ask, .dbg-search) label { min-height: 36px; }
     #debugbar .dbg-search button.dbg-search-shut, #debugbar .dbg-search-term button { width: 36px; height: 36px; min-width: 36px; }
