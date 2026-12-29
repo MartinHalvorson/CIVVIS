@@ -99,11 +99,26 @@ fn no_pillage_is_worth_more_than_its_bound_and_the_same_target_wins() {
 fn a_district_is_bounded_by_the_one_thing_the_raid_takes() {
     let (mut game, bomber) = front();
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    // The Campus moves to a tile the bomber can reach, with no aircraft on it.
     let campus = crate::name!("campus");
-    let (id, target) = (game.cities.values())
-        .find_map(|city| Some((city.id, *city.districts.get(&campus)?)))
+    let target = (game.legal_doctrine_actions(0, bomber).into_iter())
+        .find_map(|action| match action {
+            Action::AirPillage { unit, target } if unit == bomber => {
+                (game.unit_ids_at(target).is_empty()).then_some(target)
+            }
+            _ => None,
+        })
         .unwrap();
+    for tile in game.map.tiles.values_mut() {
+        if tile.district == Some(campus) {
+            tile.district = None;
+        }
+    }
+    let tile = game.map.tiles.get_mut(&target).unwrap();
+    (tile.improvement, tile.district, tile.pillaged) = (None, Some(campus), false);
+    let id = tile.owner_city.unwrap();
     let city = game.cities.get_mut(&id).unwrap();
+    city.districts.insert(campus, target);
     for building in ["university", "monument", "granary", "water_mill"] {
         city.buildings.push(crate::name::Name::new(building));
     }
