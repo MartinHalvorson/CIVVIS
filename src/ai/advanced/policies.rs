@@ -695,6 +695,21 @@ impl AdvancedAi {
                 "industrialist",
                 "vertical_integration",
             ],
+            // Under BBG, Culture seats benefit strongly from City Parks
+            // (`+3 Sci, +2 Cul, +1 Amenity, +2 Housing, +2 adj Appeal` for
+            // National Parks & Resorts) while still reaching Tier-3
+            // `water_works` in three titles via `parks_and_recreation`.
+            "liang"
+                if g.base_ruleset.uses_bbg() && planning && strategy == GrandStrategy::Culture =>
+            {
+                &[
+                    "reinforced_materials",
+                    "parks_and_recreation",
+                    "water_works",
+                    "agriculture",
+                    "zoning_commissioner",
+                ]
+            }
             // Under BBG, `water_works` (+1 Amenity & +1 Housing per District)
             // requires `zoning_commissioner` OR `parks_and_recreation`. Taking
             // `agriculture -> zoning_commissioner -> water_works` reaches

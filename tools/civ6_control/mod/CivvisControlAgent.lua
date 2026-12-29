@@ -1479,20 +1479,42 @@ end;
 -- BEGIN own city building and Great Work reads
 -- Both records use the same HasBuilding answer for this city and frame.
 -- Retain real rows, including Wonders, without another catalog sweep.
-CivvisK.readOwnedBuildingRoster = function(blds)
+CivvisK.readOwnedBuildingRoster = function(blds, catalog)
 	local built = {};
 	if blds == nil then return built, nil, nil; end
+	-- Share the definitions for this export only. Each city still answers
+	-- HasBuilding for every entry, even on a replan in the same turn.
+	local buildings = catalog and catalog.Buildings;
+	if not buildings then
+		buildings = {};
+		for row in GameInfo.Buildings() do buildings[#buildings + 1] = row; end
+		if catalog then catalog.Buildings = buildings; end
+	end
 	local pillaged, rows, complete = {}, {}, true;
-	for row in GameInfo.Buildings() do
-		local owned = try(function() return blds:HasBuilding(row.Index); end);
-		if owned == nil then complete = false; end
-		if owned then
-			built[#built + 1] = row.BuildingType;
-			rows[#rows + 1] = row;
-			if try(function() return blds:IsPillaged(row.Index); end, false) then
-				pillaged[#pillaged + 1] = row.BuildingType;
+	local cursor = 1;
+	local function scan()
+		for i = cursor, #buildings do
+			cursor = i;
+			local row = buildings[i];
+			local owned = blds:HasBuilding(row.Index);
+			if owned == nil then complete = false; end
+			if owned then
+				built[#built + 1] = row.BuildingType;
+				rows[#rows + 1] = row;
+				if try(function() return blds:IsPillaged(row.Index); end, false) then
+					pillaged[#pillaged + 1] = row.BuildingType;
+				end
 			end
 		end
+	end
+	-- One protected call normally. After a failed read, resume at the
+	-- next entry so a bad row cannot hide later buildings or repeat reads.
+	while cursor <= #buildings do
+		local ok, message = pcall(scan);
+		if ok then break; end
+		cursor = cursor + 1;
+		complete = false;
+		CivvisK.noteError(message, "try");
 	end
 	return built, pillaged, rows, complete;
 end;
@@ -11788,6 +11810,15 @@ local function exportState(player, pid, turn, frame, eventKind)
 			};
 		end);
 	end
+	-- These five fields come from the same purchased plot. Protect the
+	-- ordinary read once, then isolate accessors on a host missing one.
+	local function ownedPlot(plotIndex, citizens)
+		local plot = Map.GetPlotByIndex(plotIndex);
+		if plot == nil then return; end
+		local px, py = plot:GetX(), plot:GetY();
+		local worked = citizens ~= nil and citizens:IsPlotWorked(px, py);
+		return plot, px, py, worked, plot:GetDistrictType(), plot:GetWonderType();
+	end
 	if cfg.ExportState ~= true then return; end
 	CivvisExportClock.begin();
 
@@ -11989,6 +12020,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	end, nil);
 	-- Read occupied and available Great Work slots from the same board.
 	local gwSurvey = CivvisGreatWorks.beginSurvey();
+	local cityCatalog = {};
 	eachCity(player, function(city)
 		CivvisExportClock.lap(nil);
 		local outgoing = try(function()
@@ -12118,7 +12150,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- cannot be read — "could not ask" must stay distinguishable from
 		-- "nothing pillaged".
 		local blds = try(function() return city:GetBuildings(); end);
-		local built, pillagedBuildings, ownedBuildingRows, rosterComplete = CivvisK.readOwnedBuildingRoster(blds);
+		local built, pillagedBuildings, ownedBuildingRows, rosterComplete =
+			CivvisK.readOwnedBuildingRoster(blds, cityCatalog);
 		if gwSurvey and not rosterComplete then gwSurvey.unreadable = true; end
 		local workPlots = gwSurvey and ownedBuildingRows and {};
 		CivvisExportClock.lap("buildings");
@@ -12196,14 +12229,28 @@ local function exportState(player, pid, turn, frame, eventKind)
 			worked = {};
 			specialists = {};
 			local citizens = try(function() return city:GetCitizens(); end);
+			local batch = true;
 			for _, plotIndex in ipairs(ownedPlots) do
-				local plot = try(function() return Map.GetPlotByIndex(plotIndex); end);
+				local plot, px, py, isWorked, dtype, wonderType;
+				if batch then
+					batch, plot, px, py, isWorked, dtype, wonderType = pcall(ownedPlot, plotIndex, citizens);
+				end
+				if not batch then
+					-- A missing method may affect the whole city. Retry separately
+					-- on this plot and keep those protections for the remaining plots.
+					plot = try(function() return Map.GetPlotByIndex(plotIndex); end);
+					if plot ~= nil then
+						px = try(function() return plot:GetX(); end, -1);
+						py = try(function() return plot:GetY(); end, -1);
+						isWorked = citizens ~= nil and try(function()
+							return citizens:IsPlotWorked(px, py);
+						end, false);
+						dtype = try(function() return plot:GetDistrictType(); end, -1);
+						wonderType = try(function() return plot:GetWonderType(); end, -1);
+					end
+				end
 				if plot ~= nil then
-					local px = try(function() return plot:GetX(); end, -1);
-					local py = try(function() return plot:GetY(); end, -1);
-					if citizens ~= nil and try(function()
-						return citizens:IsPlotWorked(px, py);
-					end, false) then
+					if isWorked then
 						-- ★★★★★ THE PLOT'S OWN YIELDS, SO A DRIFT CAN NAME ITS TILE.
 						--
 						-- The city total is exported below, and `mirror.rs`
@@ -12224,18 +12271,19 @@ local function exportState(player, pid, turn, frame, eventKind)
 						};
 					end
 					local workDistrict;
-					local dtype = try(function() return plot:GetDistrictType(); end, -1);
 					if dtype ~= nil and dtype >= 0 then
 						local info = GameInfo.Districts[dtype];
 						if info ~= nil then
 							workDistrict = info.DistrictType;
-							local workers = try(function() return plot:GetWorkerCount(); end, 0) or 0;
 							if info.DistrictType ~= "DISTRICT_CITY_CENTER"
 								and info.DistrictType ~= "DISTRICT_WONDER" then
+								local workers = try(function() return plot:GetWorkerCount(); end, 0) or 0;
 								for _ = 1, workers do
 									specialists[#specialists + 1] = info.DistrictType;
 								end
 							end
+							local key = tostring(px) .. "," .. tostring(py);
+							local health = districtHealth[key] or {};
 							placed[#placed + 1] = {
 								type = info.DistrictType,
 								x = px,
@@ -12253,9 +12301,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 									return cityDistricts ~= nil
 										and cityDistricts:IsPillaged(dtype, plotIndex);
 								end, false),
-								complete = districtComplete[
-									tostring(try(function() return plot:GetX(); end, -1)) .. "," ..
-									tostring(try(function() return plot:GetY(); end, -1))],
+								complete = districtComplete[key],
 								-- ★★★★★ THE DISTRICT'S HEALTH, WHICH DECIDED 121 TURNS OF
 								-- PRODUCTION AND WAS NEVER EXPORTED.
 								--
@@ -12293,11 +12339,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 								-- `DefenseTypes`, are what the shipped CityBannerManager and
 								-- PlotToolTip read; the city-level pair beside them in this
 								-- same export already uses the identical shape.
-								damage = (districtHealth[px .. "," .. py] or {}).damage,
-								max_damage = (districtHealth[px .. "," .. py] or {}).max_damage,
-								wall_damage = (districtHealth[px .. "," .. py] or {}).wall_damage,
-								max_wall_damage =
-									(districtHealth[px .. "," .. py] or {}).max_wall_damage,
+								damage = health.damage,
+								max_damage = health.max_damage,
+								wall_damage = health.wall_damage,
+								max_wall_damage = health.max_wall_damage,
 							};
 						end
 					end
@@ -12305,7 +12350,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 					-- `built` above proves ownership but cannot preserve placement, and
 					-- putting every wonder on the City Center changes adjacency rules.
 					local workWonder;
-					local wonderType = try(function() return plot:GetWonderType(); end, -1);
 					if wonderType ~= nil and wonderType >= 0 and
 						try(function() return plot:IsWonderComplete(); end, false) then
 						workWonder = wonderType;
@@ -12313,8 +12357,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 						if wonder ~= nil then
 							wonders[#wonders + 1] = {
 								type = wonder.BuildingType,
-								x = try(function() return plot:GetX(); end, -1),
-								y = try(function() return plot:GetY(); end, -1),
+								x = px,
+								y = py,
 							};
 						end
 					end
@@ -22924,7 +22968,19 @@ CivvisTrade.visit = function(pid, subject, statement, turn)
 	return ok;
 end;
 
+-- A failed validation can leave our Gold in the person's next conversation.
+-- Discard only the outgoing draft we built in this call, before dispatch.
+-- A pending proposal in either direction already belongs to the game.
+function CivvisK.discardDraft(pid, other)
+	pcall(function()
+		if DealManager.HasPendingDeal(pid, other) == false and DealManager.HasPendingDeal(other, pid) == false then
+			DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other);
+		end
+	end);
+end
+
 local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
+	local drafting;
 	-- Build and submit a major-civilization peace proposal without opening a
 	-- diplomacy session.  A session displays `DiplomacyDealView`, whose only safe
 	-- automatic exit is refusal; it therefore cannot carry an outbound peace offer
@@ -22949,6 +23005,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		if deal == nil then return false, 0, "no_working_deal"; end
+		drafting = true;
 
 		local item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, pid);
 		if item == nil then return false, 0, "no_peace_item"; end
@@ -23067,6 +23124,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- them were submitted over 42 runs without one answer. With
 		-- `DealSessions = false` this is the direct send it used to be.
 		-- A priced answer is `CivvisTrade.acceptPeaceCounter`'s.
+		drafting = nil;
 		if bySession then
 			local opened, whyNot = CivvisTrade.agreementBySeat(pid, subject, turn);
 			if not opened then
@@ -23111,6 +23169,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		if deal == nil then return false, 0, "no_working_deal"; end
+		drafting = true;
 		local gift = deal:AddItemOfType(DealItemTypes.GOLD, pid);
 		if gift == nil then return false, 0, "no_gold_item"; end
 		gift:SetDuration(0);
@@ -23127,13 +23186,22 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if borders then
 			-- The Gold was priced beside the grant: alone it crosses no line.
 			local refused = CivvisTrade.seatAdd(deal, pid, subject, { name = "OPEN_BORDERS" });
-			if refused ~= nil then
-				DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
-				return false, 0, refused;
-			end
+			if refused ~= nil then return false, 0, refused; end
 		end
 		deal:Validate();
 		if not deal:IsValid() then return false, 0, "invalid_deal"; end
+		-- Read the validated terms, since the engine can change the amount
+		-- or remove the item. The offer must still be one exact lump sum.
+		local found = false;
+		for entry in deal:Items() do
+			if entry:GetType() == DealItemTypes.GOLD then
+				if found or entry:GetFromPlayerID() ~= pid or entry:GetDuration() ~= 0
+						or entry:GetAmount() ~= amount then return false, 0, "gold_invalid"; end
+				found = true;
+			end
+		end
+		if not found then return false, 0, "gold_invalid"; end
+		drafting = nil;
 		if borders then
 			local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "borders", turn);
 			if sent == "quarantined" then return false, 0, "quarantined"; end
@@ -23866,6 +23934,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 				and (asked == nil or (turn - asked) > 2 * (cfg.PeaceRetryTurns or 5))
 				and not (CivvisK.peaceCityFailed and CivvisK.peaceCityFailed[subject]);
 			ran, submitted, concession, reason = pcall(submitMajorPeaceDeal, subject, asked, x, askCity);
+			if drafting then CivvisK.discardDraft(pid, subject); end
 			if not ran then
 				submitted, concession, reason = false, 0, "throw";
 			end
@@ -24090,6 +24159,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 			local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 			if deal == nil then return false, "no_working_deal"; end
+			drafting = true;
 			local item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, pid);
 			if item == nil then return false, "alliance_item_refused"; end
 			item:SetSubType(DealAgreementTypes.ALLIANCE);
@@ -24097,12 +24167,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			item:SetLocked(true);
 			deal:Validate();
 			if not deal:IsValid() then return false, "invalid_deal"; end
+			drafting = nil;
 			local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "alliance", turn);
 			if sent == "quarantined" then
 				return false, "quarantined";
 			end
 			return true, "alliance_asked";
 		end);
+		if drafting then CivvisK.discardDraft(pid, subject); end
 		if not ran then ok, reason = false, "throw"; end
 		emit("alliance_request", { turn = turn, target = subject, alliance = verb,
 			step = "alliance", submitted = ok and true or false, reason = reason });
@@ -24168,6 +24240,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return false, "aid_gift_cooldown";
 		end
 		local ran, submitted, paid, reason = pcall(submitAidGift, subject, amount, borders);
+		if drafting then CivvisK.discardDraft(pid, subject); end
 		if not ran then
 			submitted, paid, reason = false, 0, "throw";
 		end

@@ -1239,6 +1239,36 @@ impl Game {
         }
     }
 
+    /// Units the city can train on their own that match a comparison, in catalogue
+    /// order. The complete production menu, when already read on this board,
+    /// has checked each order. A purchase or a single quote can come first, so
+    /// keep the cheaper individual checks there instead of pricing every district.
+    pub(crate) fn matching_trainable_units(
+        &self,
+        pid: usize,
+        cid: u32,
+        matches: impl Fn(&crate::rules::UnitSpec) -> bool,
+    ) -> Vec<(Name, &crate::rules::UnitSpec)> {
+        if let Some(items) = self.query_memo.producible.borrow().get(&(pid, cid)) {
+            return items
+                .iter()
+                .filter_map(|item| {
+                    let Item::Unit { unit } = item else {
+                        return None;
+                    };
+                    let spec = &self.rules.units[unit];
+                    matches(spec).then_some((*unit, spec))
+                })
+                .collect();
+        }
+        let can_train = self.can_train(pid, cid);
+        self.rules
+            .units
+            .iter()
+            .filter_map(|(&unit, spec)| (matches(spec) && can_train(unit)).then_some((unit, spec)))
+            .collect()
+    }
+
     /// [`Menu::units_but_for_resources`].
     pub(in crate::game) fn units_a_city_could_train(&self, pid: usize, cid: u32) -> Vec<Name> {
         Menu::of(self, pid, cid).units_but_for_resources()

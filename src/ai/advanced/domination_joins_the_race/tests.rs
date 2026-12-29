@@ -172,3 +172,73 @@ fn disabled_science_blocks_stranded_space_scientist_spaceport() {
         .prioritize_live_great_person_activation(&mut game, 0));
     assert!(game.cities[&city].queue.is_empty());
 }
+
+#[test]
+fn answering_domination_runs_space_race_production_and_large_nobarb_ramps_pads() {
+    use crate::ai::{GrandStrategy, StrategicPlan};
+    use crate::game::{install_test_district, Item};
+
+    let mut game = crate::game::Game::new_full(2, 20, 14, 41_123, 250, 0, false);
+    let city = game.found_city_for(0, (6, 6), None);
+    install_test_district(&mut game, city, "spaceport");
+    game.players[0].techs = game.rules.techs.keys().copied().collect();
+    game.cities.get_mut(&city).unwrap().queue.clear();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_domination_joins_the_race();
+    ai.enable_science_victory_drive();
+    ai.science_drive = Some(ScienceDrive {
+        since: 120,
+        reviewed: 120,
+        standing: standing(68, 70),
+        launch_city: Some(city),
+        assigned: false,
+        answering: true,
+    });
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 1,
+        assessed_turn: game.turn,
+    };
+    ai.space_race_production(&mut game, 0, &plan);
+    assert_eq!(
+        game.cities[&city].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("launch_earth_satellite")
+        }),
+        "answering Domination seat must not be locked out of space_race_production"
+    );
+
+    // Large No-Barbarians planning board auto-arms the Science drive and ramps
+    // pads one launch earlier (3 pads after Earth Satellite, 4 after Moon Landing).
+    let mut big = crate::game::Game::new_full(6, 74, 46, 41_127, 250, 0, false);
+    big.barb_pid = None;
+    big.victory_conditions.science = true;
+    for i in 0..8 {
+        big.found_city_for(0, (4 + i * 6, 8), None);
+    }
+    big.players[0].techs.insert(crate::name!("satellites"));
+    let mut big_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(big_ai.science_drive_enabled_for(&big));
+    assert!(big_ai.domination_joins_the_race_active(&big));
+
+    big.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".to_string());
+    assert_eq!(big_ai.science_spaceport_target(&big, 0), 3);
+
+    big.players[0]
+        .science_projects
+        .insert("launch_moon_landing".to_string());
+    assert_eq!(big_ai.science_spaceport_target(&big, 0), 4);
+
+    // Barbarian boards and frozen controllers keep baseline gating.
+    big.barb_pid = Some(6);
+    assert!(!big_ai.science_drive_enabled_for(&big));
+    big.barb_pid = None;
+    big_ai.victory_planning = false;
+    assert!(!big_ai.science_drive_enabled_for(&big));
+}
