@@ -937,7 +937,7 @@ function portalCell(q, r) {
   for (const zone of state.map.zones) {
     const x = q - zone.center[0], y = r - zone.center[1];
     if (Math.max(Math.abs(x), Math.abs(y), Math.abs(x+y)) > zone.radius) continue;
-    if (x*x + x*y + y*y <= (zone.radius - 1)**2) return true;
+    if (x*x + x*y + y*y <= zone.core) return true;
     return zone.gates.some(gate => gate.tiles.some(([a, b]) => a === q && b === r));
   }
   return false;

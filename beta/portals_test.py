@@ -51,7 +51,7 @@ assert.deepEqual(offered(), ["flat", "planet", "portals"]);
 
 const zones = Array.from({length:6}, (_, i) => {
   const x = i%3*32-32, y = i<3 ? -16 : 16;
-  return {center:[x,y], radius:13, gates:[]};
+  return {center:[x,y], radius:13, core:144, gates:[]};
 });
 for (const [i, zone] of zones.entries()) {
   const [q,r] = zone.center;

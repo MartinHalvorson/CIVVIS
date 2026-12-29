@@ -8,7 +8,11 @@ use std::sync::{Arc, OnceLock};
 #[derive(Serialize)]
 pub struct Zone {
     pub center: Pos,
+    /// No tile of the zone is more steps than this from its center.
     pub radius: i32,
+    /// The square of its radius as a circle, in tiles. Every tile this near
+    /// the center is ground, and past it only a gate is.
+    pub core: i32,
     pub gates: Vec<Gate>,
 }
 
@@ -23,19 +27,53 @@ fn translate(p: Pos, from: Pos, to: Pos) -> Pos {
     (p.0 - from.0 + to.0, p.1 - from.1 + to.1)
 }
 
-fn zones(count: usize, radius: i32) -> (i32, i32, Vec<Zone>) {
+/// How far from the center a tile is as the crow flies, squared.
+fn crow((q, r): Pos) -> i32 {
+    q * q + q * r + r * r
+}
+
+/// The largest circle whose every tile is within `radius` steps of its center.
+fn round_core(radius: i32) -> i32 {
+    3 * radius * radius / 4
+}
+
+/// The outermost tiles of a round zone, in order round it. Each one touches
+/// the next, and each has a side that leads off the board.
+fn round_rim(radius: i32) -> Vec<Pos> {
+    let core = round_core(radius);
+    let mut rim: Vec<Pos> = hex::disk((0, 0), radius)
+        .into_iter()
+        .filter(|&p| crow(p) <= core && hex::neighbors(p).iter().any(|&n| crow(n) > core))
+        .collect();
+    let behind = |(q, r): Pos| r < 0 || (r == 0 && q < 0);
+    rim.sort_by(|&a, &b| {
+        let turn = b.0 * a.1 - a.0 * b.1;
+        behind(a).cmp(&behind(b)).then(turn.cmp(&0))
+    });
+    rim
+}
+
+/// `round` zones are what is built. A save from before 2026-12-29 has
+/// hexagons, whose gates lie on the ring of tiles `radius` steps out.
+fn zones(count: usize, radius: i32, round: bool) -> (i32, i32, Vec<Zone>) {
     let columns = (1..=count).find(|&c| c * c >= count).unwrap_or(1);
     let rows = count.div_ceil(columns);
-    let pitch = 2 * radius + 6;
-    let width = columns as i32 * pitch;
-    let height = rows as i32 * pitch;
-    let ring = hex::ring((0, 0), radius);
+    let (core, ring) = if round {
+        (round_core(radius), round_rim(radius))
+    } else {
+        ((radius - 1).pow(2), hex::ring((0, 0), radius))
+    };
+    // A circle is as wide as it is high, and a row is lower than a tile is wide.
+    let across = if round { core.isqrt() } else { radius };
+    let (pitch_x, pitch_y) = (2 * across + 6, 2 * radius + 6);
+    let width = columns as i32 * pitch_x;
+    let height = rows as i32 * pitch_y;
     let exits = count.saturating_sub(1);
     let lanes = (ring.len() / exits.max(1)).min(5);
     let zones = (0..count)
         .map(|zone| {
-            let x = (zone % columns) as i32 * pitch + pitch / 2;
-            let y = (zone / columns) as i32 * pitch + pitch / 2;
+            let x = (zone % columns) as i32 * pitch_x + pitch_x / 2;
+            let y = (zone / columns) as i32 * pitch_y + pitch_y / 2;
             let center = hex::offset_to_axial(x, y);
             let gates = (0..exits)
                 .map(|i| {
@@ -55,6 +93,7 @@ fn zones(count: usize, radius: i32) -> (i32, i32, Vec<Zone>) {
             Zone {
                 center,
                 radius,
+                core,
                 gates,
             }
         })
@@ -63,28 +102,20 @@ fn zones(count: usize, radius: i32) -> (i32, i32, Vec<Zone>) {
 }
 
 impl WorldMap {
-    /// Roll the terrain on just one board, before opening the gates. Shave
-    /// the six points off the disk except where a gate needs its full width.
+    /// Just one round board, to roll the terrain on before opening the gates.
     pub fn portal_template(count: usize, radius: i32) -> (Self, Zone) {
-        let (_, _, mut layout) = zones(count, radius);
-        let first = layout.remove(0);
-        let rim: std::collections::BTreeSet<_> = first
-            .gates
-            .iter()
-            .flat_map(|gate| gate.tiles.iter().copied())
-            .collect();
+        // Laid alone it has the sheet to itself, with its center where the
+        // first of many has it.
+        let (width, height, _) = zones(1, radius, true);
+        let first = zones(count, radius, true).2.remove(0);
         let tiles = hex::disk(first.center, radius)
             .into_iter()
-            .filter(|&p| {
-                let (q, r) = translate(p, first.center, (0, 0));
-                q * q + q * r + r * r <= (radius - 1).pow(2) || rim.contains(&p)
-            })
+            .filter(|&p| crow(translate(p, first.center, (0, 0))) <= first.core)
             .map(Tile::new)
             .collect();
-        let pitch = 2 * radius + 6;
         (
             Self::from_parts(
-                TileGrid::from_tiles(pitch, pitch, tiles),
+                TileGrid::from_tiles(width, height, tiles),
                 Topology::Rectangle,
                 None,
             ),
@@ -93,7 +124,7 @@ impl WorldMap {
     }
 
     pub fn repeat_zone(template: &Self, count: usize, radius: i32) -> (Self, Vec<Pos>) {
-        let (width, height, layout) = zones(count, radius);
+        let (width, height, layout) = zones(count, radius, true);
         let mut tiles = Vec::with_capacity(template.tiles.len() * count);
         let mut centers = Vec::new();
         for (i, zone) in layout.iter().enumerate() {
@@ -108,6 +139,7 @@ impl WorldMap {
         let topology = Topology::Portals {
             zones: count as u16,
             radius: radius as u16,
+            round: true,
         };
         (
             Self::from_parts(TileGrid::from_tiles(width, height, tiles), topology, None),
@@ -142,6 +174,7 @@ impl PortalMap {
         let Topology::Portals {
             zones: count,
             radius,
+            round,
         } = topology
         else {
             return None;
@@ -150,7 +183,7 @@ impl PortalMap {
         if count == 0 || radius == 0 || tiles.len() < count || !tiles.len().is_multiple_of(count) {
             return None;
         }
-        let (_, _, zones) = zones(count, i32::from(radius));
+        let (_, _, zones) = zones(count, i32::from(radius), round);
         let mut links = BTreeMap::new();
         for (i, zone) in zones.iter().enumerate() {
             for gate in &zone.gates {
@@ -279,5 +312,55 @@ impl PortalMap {
         });
         out.sort_unstable();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A game saved on hexagons comes back on them, with every gate where it
+    /// was: the save names no outline.
+    #[test]
+    fn a_save_from_before_round_zones_keeps_its_gates() {
+        let (count, radius) = (6, 13);
+        let (width, height, layout) = zones(count, radius, false);
+        let mut tiles = Vec::new();
+        for zone in &layout {
+            assert_eq!((zone.core, zone.gates.len()), (12 * 12, 5));
+            let rim: Vec<Pos> = zone.gates.iter().flat_map(|g| g.tiles.clone()).collect();
+            assert!(rim.iter().all(|&p| hex::distance(p, zone.center) == radius));
+            tiles.extend(
+                hex::disk(zone.center, radius)
+                    .into_iter()
+                    .filter(|p| {
+                        crow(translate(*p, zone.center, (0, 0))) <= zone.core || rim.contains(p)
+                    })
+                    .map(Tile::new),
+            );
+        }
+        let topology: Topology =
+            serde_json::from_str(r#"{"Portals":{"zones":6,"radius":13}}"#).unwrap();
+        let map = WorldMap::from_parts(TileGrid::from_tiles(width, height, tiles), topology, None);
+        let zones = map.portal_zones().expect("the gates open");
+        for (i, zone) in zones.iter().enumerate() {
+            for gate in &zone.gates {
+                let back = zones[gate.to - 1].gates.iter().find(|g| g.to == i + 1);
+                for (&a, &b) in gate.tiles.iter().zip(&back.unwrap().tiles) {
+                    assert_eq!(map.distance(a, b), 1);
+                }
+            }
+        }
+    }
+
+    /// The tiles of a round rim touch, all the way round.
+    #[test]
+    fn a_round_rim_is_one_ring() {
+        for radius in 3..40 {
+            let rim = round_rim(radius);
+            for (i, &p) in rim.iter().enumerate() {
+                assert_eq!(hex::distance(p, rim[(i + 1) % rim.len()]), 1, "{radius}");
+            }
+        }
     }
 }
