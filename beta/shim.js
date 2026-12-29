@@ -2367,7 +2367,7 @@
     .civvis-beta-note { font-size: 13px; letter-spacing: 0.18em; color: #6f8279; text-transform: uppercase; }
     .civvis-beta-detail { font: 12px/1.4 system-ui, sans-serif; color: #9eaea6; }
     .civvis-engine-progress { width: min(360px, calc(100vw - 96px)); text-align: center; }
-    .civvis-engine-words { font: 600 20px/1.3 system-ui, sans-serif; letter-spacing: 0.01em; color: #d7b66a; }
+    .civvis-engine-words { font: 600 20px/1.3 system-ui, sans-serif; letter-spacing: 0.01em; color: #d7b66a; text-wrap: balance; }
     .civvis-engine-bar {
       height: 4px; margin-top: 12px; border-radius: 2px; overflow: hidden;
       background: rgba(215, 182, 106, 0.22);
@@ -2380,6 +2380,7 @@
       background: rgba(7, 17, 15, 0.9); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);
       pointer-events: none; animation: civvis-engine-note-in 300ms ease both;
     }
+    html.phone-stage #civvis-engine-note { z-index: 11; }
     .civvis-note-card {
       position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 99998;
       transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(460px, calc(100vw - 32px));

@@ -4764,7 +4764,7 @@
       position: static; width: auto; max-height: none; border: 0; border-radius: 0;
       background: none; box-shadow: none; backdrop-filter: none; animation: none;
     }
-    .city-panel { flex: 0 1 auto; max-height: 48%; border-bottom: 1px solid var(--line-soft); }
+    .city-panel { flex: 0 1 auto; max-height: 54%; border-bottom: 1px solid var(--line-soft); }
     .city-build { flex: 1; min-height: 0; }
     .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .diplo-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -7422,6 +7422,9 @@
     content: attr(data-phone-label); position: absolute; inset: auto 0 5px; width: auto; height: auto; margin: 0;
     border-radius: 0; background: none; color: #b8c7c0;
     font: 700 var(--type-label)/1 var(--font-ui); text-align: center; letter-spacing: 0;
+  }
+  @media (max-width: 359px) {
+    html.phone-stage body:not(.playing-solo) #zoomctl-main [data-phone-label]::after { font-size: 9.5px; letter-spacing: -0.02em; }
   }
   .phone-button svg {
     display: block; width: 21px; height: 21px; margin: 0 auto;
