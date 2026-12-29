@@ -743,6 +743,28 @@ impl AdvancedAi {
             {
                 190.0
             }
+            // Culture seats need Flight (Improvement Tourism), Radio (Broadcast
+            // Centers + Seaside Resorts), and Computers (+25% empire Tourism)
+            // before rival domestic bars explode. Keep a bounded Campus core
+            // beside standing Theater Squares until those three techs land.
+            (GrandStrategy::Culture, "campus")
+                if self.plays_planning_rules()
+                    && !self.culture_releases_science_claims(g, pid)
+                    && Self::city_holds_district_family(g, city, "theater_square")
+                    && g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|c| {
+                            g.city_has_district_family(&g.cities[c], crate::name!("campus"))
+                                || g.cities[c].queue.iter().any(|queued| {
+                                    matches!(queued, Item::District { district, .. }
+                                        if g.district_family(*district) == "campus")
+                                })
+                        })
+                        .count()
+                        < (city_count / 2).clamp(2, 4) =>
+            {
+                170.0
+            }
             (GrandStrategy::Diplomacy, "diplomatic_quarter") => 360.0,
             (GrandStrategy::Diplomacy, "commercial_hub") => 150.0,
             (GrandStrategy::Diplomacy, "harbor") => 130.0,
