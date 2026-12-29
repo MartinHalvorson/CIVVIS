@@ -3,6 +3,7 @@
 //! from the same ordered gates, including when a save is reopened.
 
 use super::*;
+use crate::shared_sort::SharedSort;
 use std::sync::{Arc, OnceLock};
 
 #[derive(Serialize)]
@@ -46,7 +47,7 @@ fn round_rim(radius: i32) -> Vec<Pos> {
         .filter(|&p| crow(p) <= core && hex::neighbors(p).iter().any(|&n| crow(n) > core))
         .collect();
     let behind = |(q, r): Pos| r < 0 || (r == 0 && q < 0);
-    rim.sort_by(|&a, &b| {
+    rim.sort_by_shared(|&a, &b| {
         let turn = b.0 * a.1 - a.0 * b.1;
         behind(a).cmp(&behind(b)).then(turn.cmp(&0))
     });
