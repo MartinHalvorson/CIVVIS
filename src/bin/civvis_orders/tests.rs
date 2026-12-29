@@ -9181,6 +9181,40 @@ fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
 }
 
 #[test]
+fn a_planned_passage_to_a_hunted_rival_is_offered_what_it_is_worth() {
+    let buy = |host: i64, verb: &str| Order {
+        kind: "buy",
+        subject: Some(host),
+        verb: Some(verb.to_string()),
+        pos: Some((28, 0)),
+    };
+    let batch = || {
+        vec![
+            buy(3, "OPEN_BORDERS"),
+            buy(4, "OPEN_BORDERS"),
+            buy(3, "LUXURY"),
+        ]
+    };
+    let hunted = |host: usize| (host == 3).then_some(150.0);
+    let ceilings = |gold: i64| {
+        let mut orders = batch();
+        paid_diplomacy::raise_passage_ceilings(gold, &mut orders, hunted);
+        orders.iter().map(|o| o.pos.unwrap().0).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ceilings(500),
+        [150, 28, 28],
+        "only the hunted rival's passage"
+    );
+    assert_eq!(ceilings(130), [70, 28, 28], "the reserve stays in the bank");
+    assert_eq!(
+        ceilings(40),
+        [28, 28, 28],
+        "never under the planner's own price"
+    );
+}
+
+#[test]
 fn border_buys_rank_usable_seals() {
     // Two peaceful borders are sealed, and the third is at war (which opens
     // its ground by itself). The second peaceful border has more explorer
