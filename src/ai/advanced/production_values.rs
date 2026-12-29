@@ -407,9 +407,11 @@ impl AdvancedAi {
         // plans, and the frozen v1 controller retain their ordinary choices.
         let science_recovery_solvent = self.plays_planning_rules()
             && plan.strategy == GrandStrategy::Recovery
+            && g.at_war_with_a_major(pid)
             && (self.active_victory_target(g) == Some(VictoryTarget::Science)
                 || self.raced_target() == Some(VictoryTarget::Science))
-            && (g.players[pid].gold >= 100.0 || g.players[pid].gold_per_turn >= 0.0);
+            && ((g.players[pid].gold >= 100.0 && g.players[pid].gold_per_turn >= 0.0)
+                || g.players[pid].gold >= 250.0);
         if project == "commercial_hub_investment"
             && (science_recovery_solvent
                 || (self.victory_planning
@@ -3197,6 +3199,8 @@ mod siege_role_and_walls_tests {
             .push(crate::name!("library"));
         g.players[0].gold = 350.0;
         g.players[0].gold_per_turn = 15.0;
+        g.at_war.insert((0, 1));
+        g.board_written();
 
         let recovery = StrategicPlan {
             strategy: GrandStrategy::Recovery,
