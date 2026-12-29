@@ -419,6 +419,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -569,6 +576,8 @@
   .int-apart-figures b { color: #46c598; font-weight: 700; }
   .int-apart-figures em { color: #e2a43b; font-style: normal; font-weight: 700; }
   .int-more { min-height: 28px; margin: 8px 0 0; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1 var(--sans); cursor: pointer; }
+  .int-more:hover, .int-more:focus-visible { border-color: var(--accent); color: #fff; }
+  .int-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .int-more[hidden] { display: none; }
   .int-subject.is-unclear .int-subject-range { background: var(--muted); opacity: 0.4; }
   .int-subject.is-unclear .int-subject-dot { border-color: var(--muted); background: var(--panel); }
@@ -665,6 +674,7 @@
   }
   .res-details { margin-top: 10px; }
   .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .int-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 26px; margin-top: 6px; }
   @media (max-width: 899px) { .int-lists { grid-template-columns: minmax(0, 1fr); } }
   /* A phone has no room for a rule's words beside its figures: the rule
