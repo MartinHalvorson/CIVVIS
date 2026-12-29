@@ -2,6 +2,7 @@
 //! every major follow the same rule, even if no shot is planned. This is
 //! a decision on the acting player's disposable board.
 use civvis::game::{Action, Game};
+use civvis::simultaneous::{OrderOutcome, OrderReceipt};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -248,21 +249,31 @@ impl civvis::ai::Ai for First {
 impl Receipt {
     pub(super) fn confirm(
         &self,
-        g: &Game,
-        start: usize,
+        receipts: &[OrderReceipt],
         cap: Option<std::num::NonZeroUsize>,
     ) -> serde_json::Value {
         let submitted = self
             .orders
             .len()
             .min(cap.map_or(usize::MAX, std::num::NonZeroUsize::get));
-        let actual = g
-            .log
-            .since(start)
-            .filter(|(who, _)| *who == self.seat)
-            .map(|(_, a)| a)
-            .take(submitted);
-        let matched = actual.eq(self.orders.iter().take(submitted));
+        // Test every slot, including the ones the host could not
+        // execute. A later identical action cannot satisfy a dropped order.
+        let mut actual = receipts
+            .iter()
+            .filter(|r| r.turn == self.turn && r.seat == self.seat);
+        let matched = self
+            .orders
+            .iter()
+            .take(submitted)
+            .enumerate()
+            .all(|(i, a)| {
+                actual.next().is_some_and(|receipt| {
+                    receipt.index == i
+                        && receipt.planned == *a
+                        && receipt.bound.is_some()
+                        && receipt.outcome == OrderOutcome::Committed
+                })
+            });
         serde_json::json!({
             "turn":self.turn,"seat":self.seat,"orders":self.orders,"submitted":submitted,
             "cleared_in_plan":self.clear,"matched_prefix":matched,

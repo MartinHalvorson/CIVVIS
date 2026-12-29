@@ -72,8 +72,8 @@ and its civilian escort use different layers.
 The player tries a noncombat move, then making room with an adjacent unit
 and moving into its place. With no exit it tries to disband an eligible
 extra unit in the simulation. If that fails, it withholds other orders.
-The `separation` records compare these opening orders with the host log in
-sequence. A partial submission, unmatched order or blocked group sets
+The `separation` records match each opening order to its own host
+receipt, including any change of unit ID. A partial submission, unmatched order or blocked group sets
 `review`. Keep the raw result but withhold qualification. The simulator
 cannot establish human click order, exceptions for an opponent attacking
 first, or rulings on stacks created between frames.
@@ -114,8 +114,13 @@ eliminations in the record even when the last requested snapshot is missing.
   after play. Keep them out of the next game's controller.
 * `--measure-time` adds `planning` entries for each turn taken by the
   focal seat. Compare `planned_by_kind` with `committed_by_kind` to
-  identify gaps. These are counts. Equal counts can hide a different
-  target or an order the host supplied. Timing is in microseconds and
+  find gaps. The host attaches a receipt to each submitted order. An
+  order can be committed, dropped during binding or execution, or skipped
+  after elimination or a game ending. `changes` lists dropped and skipped
+  orders and those the host rebound to different IDs. Its `index` starts
+  at zero in the acting seat's plan. A rebound order may still succeed.
+  An inconsistency between the submitted plan and the host's receipts
+  stops the run. Timing is in microseconds and
   excludes world preparation, simultaneous commit, communication and
   animation. Compare on the same host under similar load. A clock reading
   is no guarantee that a player acted before an opponent.

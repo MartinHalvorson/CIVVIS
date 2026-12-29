@@ -8,9 +8,7 @@ use civvis::setup::{
     BaseRuleset, GameSpeed, MapScript, MapSize, MapTopology, StartPosition, TurnStructure,
     WorldAge, PREMIER_MAPS,
 };
-use civvis::simultaneous::{
-    step_observed_cycle, step_observed_cycle_with_limit, SimultaneousCensus,
-};
+use civvis::simultaneous::{step_observed_cycle_with_receipts, SimultaneousCensus};
 use civvis::strategies::{self, PlayerStrategy};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -305,6 +303,7 @@ impl Practice {
         // even in a short study. Stopping early cannot award a score win.
         let mut trace = record::Trace::default();
         let mut counts = SimultaneousCensus::default();
+        let mut receipts = Vec::new();
         let mut planning = self.measure.then(Vec::new);
         let mut submissions = self.order_limit.map(|_| Vec::new());
         let mut calls_per_seat = [0u32; N];
@@ -319,19 +318,21 @@ impl Practice {
             let turn = g.turn;
             let start = g.log.len();
             let next_id = g.next_id;
-            let ran = match self.order_limit {
-                Some(budget) => {
-                    step_observed_cycle_with_limit(&mut g, &mut ais, &mut counts, budget)
-                }
-                None => step_observed_cycle(&mut g, &mut ais, &mut counts),
-            };
+            receipts.clear();
+            let ran = step_observed_cycle_with_receipts(
+                &mut g,
+                &mut ais,
+                &mut counts,
+                self.order_limit,
+                &mut receipts,
+            );
             if !ran || counts.aborted {
                 return Err(format!("aborted {arm} on seed {}, turn {turn}", g.seed));
             }
             separation.extend(
                 check
                     .try_iter()
-                    .map(|r| r.confirm(&g, start, self.order_limit)),
+                    .map(|r| r.confirm(&receipts, self.order_limit)),
             );
             for call in rx.try_iter() {
                 calls_per_seat[call.seat] += 1;
@@ -340,7 +341,7 @@ impl Practice {
                 }
                 if call.seat == self.seat {
                     if let Some(row) = &mut planning {
-                        row.push(call.finish(&g, start));
+                        row.push(call.finish(&receipts, self.order_limit)?);
                     }
                 }
             }

@@ -179,6 +179,12 @@ fn measurement_preserves_orders_and_observes_only_taken_turns() {
     for (t, row) in readings.as_array().unwrap().iter().enumerate() {
         assert_eq!(row["turn"], t + 1);
         assert!(row["elapsed_us"].is_u64());
+        let number = |key: &str| row[key].as_u64().unwrap();
+        assert_eq!(number("orders"), number("submitted"));
+        assert_eq!(
+            number("submitted"),
+            number("committed") + number("dropped") + number("skipped")
+        );
         for (total, kinds) in [
             ("orders", "planned_by_kind"),
             ("committed", "committed_by_kind"),
@@ -274,7 +280,19 @@ fn a_planned_order_can_be_absent_after_simultaneous_resolution() {
         readings: tx,
     };
     player.take_turn(&mut g.clone(), 0);
-    let row = rx.try_recv().unwrap().finish(&g, g.log.len());
+    let dropped = civvis::simultaneous::OrderReceipt {
+        seat: 0,
+        turn: g.turn,
+        index: 0,
+        planned: Action::FoundCity { unit: 777 },
+        bound: None,
+        outcome: civvis::simultaneous::OrderOutcome::Dropped,
+    };
+    let row = rx.try_recv().unwrap().finish(&[dropped], None).unwrap();
+    assert_eq!(row["dropped"], 1);
+    assert_eq!(row["changes"][0]["planned"]["unit"], 777);
+    player.take_turn(&mut g.clone(), 0);
+    assert!(rx.try_recv().unwrap().finish(&[], None).is_err());
     assert_eq!(row["planned_by_kind"]["found_city"], 1);
     assert_eq!(row["orders"], 1);
     assert_eq!(row["committed"], 0);

@@ -56,12 +56,26 @@ fn separate_two_groups_before_any_ordinary_order_and_check_the_real_log() {
         .orders
         .iter()
         .all(|a| matches!(a, Action::Move { .. } | Action::MoveTo { .. })));
-    assert_eq!(receipt.confirm(&view, at, None)["review"], false);
+    let receipts = view
+        .log
+        .since(at)
+        .take(2)
+        .enumerate()
+        .map(|(index, (who, a))| OrderReceipt {
+            turn: view.turn,
+            seat: *who,
+            index,
+            planned: a.clone(),
+            bound: Some(a.clone()),
+            outcome: OrderOutcome::Committed,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(receipt.confirm(&receipts, None)["review"], false);
     assert_eq!(
-        receipt.confirm(&view, at, std::num::NonZeroUsize::new(1))["review"],
+        receipt.confirm(&receipts[..1], std::num::NonZeroUsize::new(1))["review"],
         true
     );
-    assert_eq!(receipt.confirm(&g, g.log.len(), None)["review"], true);
+    assert_eq!(receipt.confirm(&[], None)["review"], true);
     assert_eq!(g.units_at((4, 10)).len(), 2);
 }
 
@@ -137,7 +151,7 @@ fn only_disband_an_eligible_extra_unit_when_no_move_is_possible() {
     }
     .take_turn(&mut blocked, 0);
     let problem = rx.try_recv().unwrap();
-    assert_eq!(problem.confirm(&blocked, 0, None)["review"], true);
+    assert_eq!(problem.confirm(&[], None)["review"], true);
     assert_eq!(blocked.units_at(city).len(), 2);
     g.units.get_mut(&two).unwrap().hp = 100;
     let mut view = g.player_decision_view(0);
@@ -199,9 +213,7 @@ fn naval_support_and_faith_units_have_independent_slots() {
 
 #[test]
 fn the_simultaneous_host_withholds_a_second_move_at_one_input() {
-    use civvis::simultaneous::{
-        step_observed_cycle, step_observed_cycle_with_limit, SimultaneousCensus,
-    };
+    use civvis::simultaneous::{step_observed_cycle_with_receipts, SimultaneousCensus};
     struct Wait;
     impl Ai for Wait {
         fn take_turn(&mut self, _: &mut Game, _: usize) {}
@@ -221,15 +233,18 @@ fn the_simultaneous_host_withholds_a_second_move_at_one_input() {
             })
             .collect::<Vec<_>>();
         let mut counts = SimultaneousCensus::default();
-        let start = g.log.len();
-        let ran = match budget {
-            None => step_observed_cycle(&mut g, &mut players, &mut counts),
-            Some(limit) => step_observed_cycle_with_limit(&mut g, &mut players, &mut counts, limit),
-        };
+        let mut receipts = Vec::new();
+        let ran = step_observed_cycle_with_receipts(
+            &mut g,
+            &mut players,
+            &mut counts,
+            budget,
+            &mut receipts,
+        );
         assert!(ran && !counts.aborted);
         let receipt = rx.try_recv().expect("two stacked garrisons");
         assert_eq!(receipt.seat, 0);
-        let detail = receipt.confirm(&g, start, budget);
+        let detail = receipt.confirm(&receipts, budget);
         assert_eq!(detail["matched_prefix"], true, "{detail}");
         assert_eq!(detail["review"], budget.is_some());
         assert_eq!(
@@ -237,4 +252,37 @@ fn the_simultaneous_host_withholds_a_second_move_at_one_input() {
             usize::from(budget.is_some())
         );
     }
+}
+
+#[test]
+fn opening_separation_follows_the_bound_id_and_cannot_borrow_a_later_move() {
+    let plan = Action::Move {
+        unit: 19,
+        to: (4, 5),
+    };
+    let mut row = OrderReceipt {
+        turn: 18,
+        seat: 3,
+        index: 0,
+        planned: plan.clone(),
+        bound: Some(Action::Move {
+            unit: 27,
+            to: (4, 5),
+        }),
+        outcome: OrderOutcome::Committed,
+    };
+    let opening = Receipt {
+        turn: 18,
+        seat: 3,
+        clear: true,
+        orders: vec![plan],
+    };
+    assert_eq!(
+        opening.confirm(std::slice::from_ref(&row), None)["review"],
+        false
+    );
+    let mut later = row.clone();
+    later.index = 1;
+    row.outcome = OrderOutcome::Dropped;
+    assert_eq!(opening.confirm(&[row, later], None)["review"], true);
 }
