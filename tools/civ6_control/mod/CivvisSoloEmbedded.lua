@@ -453,6 +453,10 @@ do
 			quietFrames = 0;
 			if times.last > 0 then times.orders, times.last = times.orders + times.last, 0; end
 			stage = "thinking";
+			-- On Mac reading the map and cities could take 130 ms in
+			-- the same draw as this update. Start planning on the next
+			-- draw. Keep the usual timeout and charge no checkpoints.
+			if request.fresh then request.fresh = nil; return true; end
 			-- Sampling is part of the same time and frame allowance.
 			if sampling > 0 then return true; end
 			local begin = clock();
@@ -594,7 +598,7 @@ do
 					seat, payload.turn, frame, w.plan, w.table);
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
-					input = table.concat(w.events, "\n", 0) };
+					fresh = true, input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
 			end
 			-- Whether a round in which every seat thinks as long as this one
@@ -673,6 +677,9 @@ do
 				local ok, progressed = pcall(advance, open, dt, moving);
 				if not ok then stop("update error"); return; end
 				return progressed;
+			end,
+			finishFrame = function()
+				if pending then pending.fresh = nil; end
 			end,
 			shutdown = function()
 				if X.CivvisSoloPlanner == bridge then

@@ -103,6 +103,9 @@ local function game(mode, quick, rules, query)
     end
     function h.turn(unmarked, turn) X.CivvisSoloPlanner.turn(unmarked, turn + late) end
     function h.frame(dt, moving)
+        -- The calls to send above a frame stand in for the poll
+        -- at the end of the last update, unless a test advances first.
+        h.scheduler.finishFrame()
         h.scheduler.advance(X.CivvisSoloOpen, dt or 0.03, moving)
     end
     return h
@@ -310,6 +313,37 @@ assert(#g.inputs == 4 and g.live())
 g.scheduler.shutdown()
 assert(g.X.CivvisRivalsTactics == nil)
 assert(not g.live() and not a.CivvisOrdersReady(11) and not g.X.CivvisSoloPlanner and not g.X.CivvisRivalsEngine)
+
+-- Board exports from a core event can share a draw with advance().
+-- An export from a controller poll after advance() already gets a
+-- draw. Keep that distinction on a replan and under a scaled clock.
+for _, scale in ipairs({1, 3}) do
+    for _, poll in ipairs({false, true}) do
+        local h = game()
+        local agent = h.agent(1)
+        h.X.CivvisTimeScale = scale
+        assert(h.scheduler.start({1}))
+        local open = h.open(1,4)
+        for frame=0,1 do
+            h.response, h.work = "4\t"..frame.."\t0\n", 2000
+            local prior = h.ticks
+            agent.send("state", {turn=4,frame=frame})
+            if not poll then
+                assert(h.scheduler.advance(open, scale/60))
+                assert(h.ticks == prior and #h.inputs == frame, "planner ran on the board export frame")
+                assert(not agent.CivvisOrdersReady(4,frame))
+            end
+            h.frame(scale/60)
+            assert(h.ticks ~= prior and #h.inputs == frame + 1, "waited an extra draw")
+            while not agent.CivvisOrdersReady(4,frame) do
+                prior = h.ticks
+                h.frame(scale/60)
+                assert(h.live() and h.ticks > prior, "a later slice stopped")
+            end
+            assert(h.ticks == 2000*(frame+1))
+        end
+    end
+end
 
 -- A scaled UI clock should give the engine the same real-time allowance.
 -- At 120 Hz and 3x speed the frame alone can exceed the slice target.

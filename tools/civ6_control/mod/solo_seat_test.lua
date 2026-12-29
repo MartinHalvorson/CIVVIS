@@ -2122,6 +2122,8 @@ for _, fail in ipairs({false, true}) do
 		assert(X.CivvisSoloOpen.seat == 2 and plays(2) and not plays(1) and X.CivvisRivalsEngine == "missed turn")
 		h.ports[2].emit("state", {turn=7}, "{}")
 		h.frame(0.1)
+		assert(not h.ports[2].ready(7, 0) and h.ports[2].live(), "draw after the board")
+		h.frame(0.1)
 		assert(h.ports[2].ready(7, 0) == 0 and h.ports[2].live())
 		for seat = 2, 5 do
 			assert(X.CivvisSoloOpen.seat == seat)
@@ -2135,13 +2137,13 @@ for _, fail in ipairs({false, true}) do
 		assert(X.CivvisSoloOpen.seat == 1 and plays(1) and port.live() and port.whole() and h.agent.CivvisSolo.open())
 		setting.response = "8\t0\t0\n"
 		port.emit("state", {turn=8}, "{}")
-		h.frame(0.1)
+		frames(h, 2)
 		assert(port.ready(8, 0) == 0 and not port.whole())
 		-- It fails again. Its next turn is an ordinary computer player's, and
 		-- the turn after that is an engine's as ever.
 		setting.response = "broken"
 		port.emit("state", {turn=8, frame=1}, "{}")
-		h.frame(0.1)
+		frames(h, 2)
 		assert(X.CivvisSoloOpen.close == "planner" and not port.live())
 		frames(h, 30)
 		h.close(1)
@@ -2260,7 +2262,17 @@ for _, mode in ipairs({"split", "mixed"}) do
 		local open, port = X.CivvisSoloOpen, h.ports[seat]
 		assert(open.seat == seat and plays(seat))
 		settings.response = open.turn.."\t0\t1\nunit\t1\tMOVE\t1\t2\n"
-		port.emit("state", {turn=open.turn}, "{}")
+		-- A board read by a poll comes after the planner update.
+		-- The next draw is already free to deliver its answer.
+		local sent = false
+		h.hooks.peek[#h.hooks.peek + 1] = function()
+			if not sent then
+				sent = true
+				port.emit("state", {turn=open.turn}, "{}")
+			end
+		end
+		h.frame(0.1)
+		assert(sent and not port.ready(open.turn,0))
 		h.frame(0.1)
 		assert(port.ready(open.turn,0) == 1)
 		port.emit("orders", {turn=open.turn, frame=0, source="civvis", seen=1, applied=1}, "{}")
@@ -3219,7 +3231,7 @@ for leader, told in pairs({LEADER_MVEMBA="jack:me,jack:no-prophet,jack,jack,jack
 	local h = game(0, settings); fire(h.hooks.loaded); h.toFirst()
 	local turn = h.X.CivvisSoloOpen.turn
 	settings.response = turn.."\t0\t0\n"
-	h.ports[1].emit("state", {turn=turn}, "{}"); h.frame(0.1)
+	h.ports[1].emit("state", {turn=turn}, "{}"); frames(h, 2)
 	assert(settings.asked:find('"table":"' .. told .. '"}', 1, true), settings.asked)
 end
 g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
