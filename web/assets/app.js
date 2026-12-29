@@ -2971,13 +2971,13 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// Leave room for JackOfAllTrades on the second line of CIV. A column
-// hidden by choice is never in the set shed for space. Keep the temporary
-// floor out of the viewer's saved widths and the decision to shed Player.
+// MoonshotMaven needs 82px in Verdana at the 9px minimum, plus the cell's
+// insets and a little room for rounding. The temporary width applies only
+// after Player gives way for space and never changes the saved widths.
 function playerHudContentFloor(key) {
   const pinned = playerHudColumnMinPx.get(key) || 0;
   return key === "civ" && playerHudShedColumns.has("player") && state?.players?.some(compactStrategyName)
-    ? Math.max(86, pinned) : pinned;
+    ? Math.max(92, pinned) : pinned;
 }
 
 function playerHudColumnMinExpr(column) {
