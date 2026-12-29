@@ -189,19 +189,9 @@ fn a_capital_less_conquest_plays_science() {
 
 /// Before the turn, holding a rival capital, or on another target, the lane
 /// is kept.
-#[test]
-fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
-    let (mut g, mut ai) = stalled();
-    ai.enable_stalled_conquest_takes_science();
-    g.at_war.insert((0, 1));
-    g.turn -= 1;
-    ai.hand_over_a_stalled_conquest(&g, 0);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination), "early");
-
-    let (mut g, mut ai) = stalled();
-    ai.enable_stalled_conquest_takes_science();
-    // A rival's original capital, captured: the city keeps `is_capital` and
-    // its `original_owner`, as `Game::transfer_city` leaves it.
+/// A rival's original capital, captured: the city keeps `is_capital` and its
+/// `original_owner`, as `Game::transfer_city` leaves it.
+fn take_a_capital(g: &mut Game) {
     let ours = g.player_city_ids(0)[0];
     let home = g.cities[&ours].pos;
     let site = g
@@ -224,6 +214,20 @@ fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
         city.original_owner = 1;
         city.owner = 0;
     }
+}
+
+#[test]
+fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
+    let (mut g, mut ai) = stalled();
+    ai.enable_stalled_conquest_takes_science();
+    g.at_war.insert((0, 1));
+    g.turn -= 1;
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination), "early");
+
+    let (mut g, mut ai) = stalled();
+    ai.enable_stalled_conquest_takes_science();
+    take_a_capital(&mut g);
     assert!(AdvancedAi::holds_a_rival_capital(&g, 0));
     ai.hand_over_a_stalled_conquest(&g, 0);
     assert_eq!(
@@ -680,4 +684,39 @@ fn mature_six_city_domination_core_exits_expansion_with_military_edge() {
         GrandStrategy::Conquest,
         "a 6-city Domination core with a military edge exits Expansion before turn 125"
     );
+}
+
+/// Beside other CIVVIS rivals in Civilization VI one capital taken does not
+/// hold the seat on conquest once turn 100 finds three more to take.
+#[test]
+fn a_conqueror_far_from_the_last_capital_plays_science() {
+    let told = |ai: &mut AdvancedAi, seats: usize| {
+        ai.enable_stalled_conquest_takes_science();
+        ai.set_keeps_its_assignment();
+        let seat = crate::ai::advanced::TableSeat {
+            victory: Some(VictoryTarget::Domination),
+            names_it_late: false,
+            no_prophet: false,
+        };
+        ai.table_seats = vec![seat; seats];
+    };
+    let lane_at = |turn: u32, players: usize, seats: usize, capitals: usize| {
+        let (mut g, mut ai) = stalled_among(players);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.max_turns = g.game_speed.turn_limit();
+        g.at_war.insert((0, 1));
+        told(&mut ai, seats);
+        if capitals > 0 {
+            take_a_capital(&mut g);
+        }
+        g.turn = turn;
+        ai.hand_over_a_stalled_conquest(&g, 0);
+        ai.victory_target
+    };
+    assert_eq!(lane_at(100, 6, 5, 1), Some(VictoryTarget::Science));
+    let stays = Some(VictoryTarget::Domination);
+    assert_eq!(lane_at(99, 6, 5, 1), stays, "too early");
+    assert_eq!(lane_at(100, 6, 5, 0), stays, "nothing taken yet");
+    assert_eq!(lane_at(100, 3, 2, 1), stays, "one capital left to take");
+    assert_eq!(lane_at(100, 6, 0, 1), stays, "alone among Firaxis rivals");
 }
