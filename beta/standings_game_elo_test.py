@@ -47,7 +47,7 @@ assert.equal(row[2], 1562);
 assert.equal(row[3], "Game ELO est · 1562 · 62 above its own 1500 · a win makes it 1748, a loss from here 1467");
 assert.match(read(80, seat(1480, 1500), own)[3], /20 below its own 1500/);
 assert.match(read(80, seat(1500, 1500), own)[3], /level with its own 1500/);
-assert.match(read(80, seat(1410, 1380, {rated:false}), own)[3], /30 above the 1380 its empire is worth/);
+assert.match(read(80, seat(1410, 1380, {rated:false}), own)[3], /30 above the 1380 its play suggests/);
 assert.ok(read(80, {...seat(1467, 1500), alive:false}, own)[3].endsWith("out of the game"));
 finished = true;
 assert.ok(read(150, seat(1748, 1500), own)[3].endsWith("248 above its own 1500 · final"));

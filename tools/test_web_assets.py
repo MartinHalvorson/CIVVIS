@@ -1712,21 +1712,24 @@ console.log(JSON.stringify(out));
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
-        # Fifteen columns of a long game's figures ask for 1,087 px at their
+        # Sixteen columns of a long game's figures ask for 1,148 px at their
         # widest (the steps below), and the card's own sides for 50.
-        self.assertIn("width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+        self.assertIn("width: min(1211px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
 
     def test_the_tables_type_and_gaps_are_set_by_the_room_the_card_has(self):
-        # Measured in Chrome, 2026-12-24, at the longest figures: 937 px at 13
-        # px type, which a 1280 px window has with its panel open, then 989,
-        # 1031 and 1087 px in the three steps up. Each step comes after the
-        # rule it widens, and they leave the star's slot in the FPT column
-        # alone (its rule weighs more).
+        # Measured in Chrome, 2026-12-29, at the longest figures: 998 px at 13
+        # px type, then 1050, 1092 and 1148 px in the three steps up. A 1280 px
+        # window has 937 with its panel open, which is enough without the
+        # rating a player came with. Each step comes after the rule it widens,
+        # and they leave the star's slot in the FPT column alone (its rule
+        # weighs more).
+        self.assertIn("  @container final-standings (max-width: 998px) {\n"
+                      "    .final-standings table:has(.game-elo) .elo { display: none; }\n", self.page)
         steps = ["    font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;\n",
                  "  .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }\n",
-                 "  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }\n",
-                 "  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
-                 "  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
+                 "  @container final-standings (min-width: 1051px) { .final-standings table { font-size: 14px; } }\n",
+                 "  @container final-standings (min-width: 1095px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
+                 "  @container final-standings (min-width: 1151px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
         for rule in steps:
             self.assertEqual(self.page.count(rule), 1, rule)
         self.assertEqual(sorted(steps, key=self.page.index), steps)

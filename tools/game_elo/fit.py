@@ -14,10 +14,14 @@ What each number is for is in `docs/ELO.md`, "Game Elo". In short:
 * `order` prices the same board for who finishes ahead of whom. The winner is ahead
   of everybody. The others stand by how close to winning the last board had them,
   which says more about how strong a player is than the final score does.
-* `strength` turns a published rating, measured at tables of four, into what it is
-  worth at a table of another size.
+* `strength` is what a point of published rating, and of a difficulty's bonus, is worth
+  at the table, and how much of either shows in who finishes ahead of whom.
+* These three are made for each kind of table: by its size, by whether anybody plays
+  with a bonus the others lack, and by whether faith can win. A kind starts from what
+  all the games say and moves as far as its own games push it.
 * `play` reads an Elo off the board alone, for a player nothing has rated, and
-  `unsure` is its standard error.
+  `unsure` is its standard error. Such a player is taken for one of its rivals' own
+  level until the board says otherwise.
 
 Games are split in five by seed. Every figure in the record is of games the fit that
 made it never saw. The fit that ships is made on all of them.
@@ -30,6 +34,7 @@ import json
 import math
 from pathlib import Path
 import sys
+from typing import NamedTuple
 
 import numpy as np
 
@@ -41,6 +46,11 @@ PER_LOGIT = 400 / math.log(10)
 FLOORS = {"score": 25.0, "military": 40.0, "cities": 0.75, "techs": 5.0, "civics": 5.0,
           "production": 8.0, "gold": 10.0, "science": 5.0, "culture": 5.0, "faith": 5.0,
           "diplomacy": 1.0}
+#: What it reads beside them: the player's rating, its difficulty's bonus, how soon it
+#: can win (as a logarithm and as it is), and its Score where the turn limit decides.
+INPUTS = ["elo", "bonus", *FLOORS, "clock", "far", "limit"]
+#: A yield that only one victory is made of counts where that victory is on.
+FOR = {"faith": "religious", "diplomacy": "diplomatic"}
 #: A road nobody has a clock for is this many Online turns away.
 FAR = 400.0
 #: Turns of each speed in one at Online, by what things cost there.
@@ -49,8 +59,15 @@ STRETCH = {"online": 1.0, "quick": 1.34, "standard": 2.0, "epic": 3.0, "marathon
 KNOTS = [5.0, 15.0, 30.0, 50.0, 75.0, 100.0, 130.0, 170.0, 220.0]
 #: How far a game moves a reading. See `docs/ELO.md`, "How far one game moves it".
 WIN_GAIN, PLACE_GAIN = 220.0, 160.0
+#: How far an unrated player may well be from the ratings of the rivals they chose to
+#: sit down with. No recorded games say: it is a judgement (`docs/ELO.md`).
+NEWCOMER = 350.0
 #: Turns over which the fitted forecast takes over from the odds before the game.
 RAMP = 10.0
+#: The sizes of table fitted. The engine takes the nearest.
+SIZES = [2, 4, 6, 8]
+#: How many games' worth of pull what all the games say has on one kind of table.
+PULL = 100.0
 FOLDS = 5
 PHASES = [(5, 25), (25, 50), (50, 75), (75, 100), (100, 125), (125, 150), (150, 251)]
 
@@ -68,6 +85,17 @@ def read(paths: list[str]) -> list[dict]:
                 game["set"] = Path(path).name.split(".")[0].split("-")[0]
                 games.append(game)
     return games
+
+
+class Kind(NamedTuple):
+    """A kind of table. `docs/ELO.md`, "The forecast", says why these three."""
+
+    size: int
+    bonus: bool = False
+    faithless: bool = False
+
+    def __str__(self) -> str:
+        return str(self.size) + " bonus" * self.bonus + " faithless" * self.faithless
 
 
 class Corpus:
@@ -100,19 +128,29 @@ class Corpus:
             self.now[at, : len(seats)] = [seat["now"] for seat in seats]
         self.last = self.boards([(index, game["end_turn"], game["last"]["seats"])
                                  for index, game in enumerate(games)])
+        self.kinds = [Kind(min(SIZES, key=lambda size: abs(size - game["players"])),
+                           bool(np.ptp(self.bonus[index][self.dealt[index]])),
+                           not game["victories"].get("religious", False)) for index, game in enumerate(games)]
         #: Every game counts once, however long it went on.
         self.weight = 10.0 / np.bincount(self.game, minlength=count)[self.game]
+        #: The seat whose rating is hidden where that is measured, another each game.
+        self.seated = np.array([game["seed"] // FOLDS % game["players"] for game in games])[self.game]
         self.fold = np.array([game["seed"] % FOLDS for game in games])
 
     def boards(self, rows: list[tuple]) -> dict[str, np.ndarray]:
         logs = np.zeros((len(rows), self.most, len(FLOORS)))
-        soonest = np.full((len(rows), self.most), FAR)
+        soon = np.zeros((len(rows), self.most))
         alive = np.zeros((len(rows), self.most), bool)
-        turn = np.zeros(len(rows))
+        turn, left, scored = np.zeros(len(rows)), np.full(len(rows), FAR), np.zeros(len(rows))
+        counts = np.ones((len(rows), len(FLOORS)))
         for at, (index, now, seats) in enumerate(rows):
             game = self.games[index]
-            stretch = STRETCH[game["speed"]]
+            stretch, on = STRETCH[game["speed"]], game["victories"]
             turn[at] = now / stretch
+            counts[at] = [on.get(FOR[name], False) if name in FOR else True for name in FLOORS]
+            if game["max_turns"]:
+                left[at] = min(max(game["max_turns"] - now, 0) / stretch, FAR)
+            scored[at] = on.get("score", False)
             for place, seat in enumerate(seats):
                 if not seat["alive"]:
                     continue
@@ -122,12 +160,21 @@ class Corpus:
                           seat["civics"], production, gold, science, culture, faith, seat["dvp"]]
                 logs[at, place] = [math.log(max(value, 0.0) + floor)
                                    for value, floor in zip(values, FLOORS.values())]
-                clocks = [(clock - now) / stretch for clock in seat["clocks"].values()]
-                soonest[at, place] = min([max(clock, 0.0) for clock in clocks] + [FAR])
-        first = np.where(alive, soonest, FAR).min(1)
+                # Nobody wins after the limit, so a seat with no road to a win is as far
+                # from one as the limit is.
+                clocks = [max(clock - now, 0.0) / stretch for clock in seat["clocks"].values()]
+                soon[at, place] = min([*clocks, left[at]])
+        first = np.where(alive, soon, FAR).min(1)
         phase = turn / (turn + np.maximum(first, 1.0))
-        inputs = np.concatenate([logs, -np.log(soonest + 3.0)[..., None], -soonest[..., None] / 25.0], -1)
-        return {"inputs": inputs, "alive": alive, "turn": turn, "phase": phase}
+        # How much the Score decides: more as the limit nears, if nobody wins before it.
+        limit = scored * LIMIT(left) * np.exp((first - left) / 15.0) * (left < FAR)
+        clocks = np.stack([-np.log(soon + 3.0), -soon / 25.0], -1)
+        inputs = np.concatenate([logs * counts[:, None], clocks, (logs[..., 0] * limit[:, None])[..., None]], -1)
+        return {"inputs": inputs, "plain": np.concatenate([logs, clocks], -1), "alive": alive, "turn": turn,
+                "phase": phase}
+
+
+LIMIT = lambda left: np.sqrt(10.0 / (10.0 + left))
 
 
 def sigmoid(x: np.ndarray) -> np.ndarray:
@@ -147,7 +194,7 @@ def spread(prior: np.ndarray, board: dict[str, np.ndarray]) -> np.ndarray:
     """The inputs against the living field, once for the opening and once for the end:
     a coefficient goes in a straight line from the one to the other."""
     alive = board["alive"][..., None]
-    inputs = np.concatenate([prior[..., None], board["inputs"]], -1)
+    inputs = np.concatenate([prior, board["inputs"]], -1)
     middle = (inputs * alive).sum(1, keepdims=True) / alive.sum(1, keepdims=True)
     against = np.where(alive, inputs - middle, 0.0)
     phase = board["phase"][:, None, None]
@@ -177,9 +224,11 @@ def rising(slope, curve, value, count: int, start=None) -> np.ndarray:
     return at
 
 
-def fit_shares(inputs, alive, winner, weight, ridge=1.0) -> np.ndarray:
-    """`win`: the shares under which the games' winners were likeliest."""
+def fit_shares(inputs, alive, winner, weight, ridge=1.0, near=None) -> np.ndarray:
+    """`win`: the shares under which the games' winners were likeliest. The ridge pulls
+    the coefficients towards `near`, or nought."""
     rows, seats, count = inputs.shape
+    near = np.zeros(count) if near is None else near
     flat, each = inputs.reshape(-1, count), np.arange(rows)
     won = np.zeros((rows, seats))
     won[each, winner] = 1.0
@@ -188,10 +237,10 @@ def fit_shares(inputs, alive, winner, weight, ridge=1.0) -> np.ndarray:
         return shares((flat @ at).reshape(rows, seats), alive)
 
     def value(at):
-        return -(weight * read(at)[0][each, winner]).sum() + ridge / 2 * at @ at
+        return -(weight * read(at)[0][each, winner]).sum() + ridge / 2 * (at - near) @ (at - near)
 
     def slope(at):
-        return flat.T @ ((read(at)[1] - won) * weight[:, None]).ravel() + ridge * at
+        return flat.T @ ((read(at)[1] - won) * weight[:, None]).ravel() + ridge * (at - near)
 
     def curve(at):
         share = read(at)[1]
@@ -199,46 +248,46 @@ def fit_shares(inputs, alive, winner, weight, ridge=1.0) -> np.ndarray:
         return ((flat * (share * weight[:, None]).ravel()[:, None]).T @ flat
                 - (middle * weight[:, None]).T @ middle + ridge * np.eye(count))
 
-    return rising(slope, curve, value, count)
+    return rising(slope, curve, value, count, near)
 
 
-def fit_pairs(first, second, ahead, weight, ridge=1.0) -> np.ndarray:
+def fit_pairs(first, second, ahead, weight, ridge=1.0, near=None) -> np.ndarray:
     """`order`: the chance `first` finishes ahead of `second`."""
     inputs = first - second
+    near = np.zeros(inputs.shape[1]) if near is None else near
 
     def value(at):
         worth = inputs @ at
-        return (weight * (np.logaddexp(0, worth) - ahead * worth)).sum() + ridge / 2 * at @ at
+        return (weight * (np.logaddexp(0, worth) - ahead * worth)).sum() + ridge / 2 * (at - near) @ (at - near)
 
     def slope(at):
-        return inputs.T @ (weight * (sigmoid(inputs @ at) - ahead)) + ridge * at
+        return inputs.T @ (weight * (sigmoid(inputs @ at) - ahead)) + ridge * (at - near)
 
     def curve(at):
         chance = sigmoid(inputs @ at)
         return (inputs * (weight * chance * (1 - chance))[:, None]).T @ inputs + ridge * np.eye(inputs.shape[1])
 
-    return rising(slope, curve, value, inputs.shape[1])
+    return rising(slope, curve, value, inputs.shape[1], near)
 
 
-def table_strength(corpus: Corpus, chosen: np.ndarray, handicap: float | None = None) -> tuple[float, float]:
-    """What a point of rating, and a point of bonus, is worth over these tables."""
-    elo = np.where(corpus.dealt, corpus.elo, 0)[chosen] / PER_LOGIT
-    bonus = corpus.bonus[chosen] / PER_LOGIT
+def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float]) -> list[float]:
+    """What a point of rating, and a point of bonus, is worth over these tables. `near` is
+    what to think before looking, give or take half as much again."""
     dealt, winner = corpus.dealt[chosen], corpus.winner[chosen]
     middle = lambda x: np.where(dealt, x - (x * dealt).sum(1, keepdims=True) / dealt.sum(1, keepdims=True), 0)
-    if handicap is not None or not bonus.any():
-        held = handicap or 0.0
-        base = held * middle(bonus)
-        inputs = middle(elo)[..., None]
-        best, at = None, 0.0
-        for at in np.arange(0.2, 6.0, 0.01):
-            loss = -shares(inputs[..., 0] * at + base, dealt)[0][np.arange(len(winner)), winner].sum()
-            if best is None or loss < best[0]:
-                best = (loss, at)
-        return round(float(best[1]), 2), held
-    inputs = np.stack([middle(elo), middle(bonus)], -1)
-    at = fit_shares(inputs, dealt, winner, np.ones(len(winner)), 1e-6)
-    return round(float(at[0]), 2), round(float(at[1]), 2)
+    inputs = [middle(np.where(dealt, values[chosen], 0) / PER_LOGIT) for values in (corpus.elo, corpus.bonus)]
+    each, best = np.arange(len(winner)), list(near)
+
+    def loss(at: list[float]) -> float:
+        told = shares(at[0] * inputs[0] + at[1] * inputs[1], dealt)[0][each, winner].sum()
+        return -told + sum(math.log(value / start) ** 2 for value, start in zip(at, near)) / (2 * 0.4**2)
+
+    steps = np.exp(np.linspace(-1.5, 1.5, 61))
+    for reach in (1.0, 1.0, 0.1, 0.1, 0.02):
+        for which in range(2 if inputs[1].any() else 1):
+            tried = [[value * step**reach if at == which else value for at, value in enumerate(best)] for step in steps]
+            best = min(tried, key=loss)
+    return best
 
 
 def hat(turn: np.ndarray) -> np.ndarray:
@@ -252,22 +301,33 @@ def hat(turn: np.ndarray) -> np.ndarray:
     return weights
 
 
-def play_rows(board: dict, elo: np.ndarray, rows: np.ndarray, weight: np.ndarray):
-    seats = board["alive"].shape[1]
+def play_inputs(corpus: Corpus, board: dict, games: np.ndarray) -> np.ndarray:
+    """What `play` reads of every seat: a level for each size of table, its board, its board
+    against its living rivals', and the bonus the rivals have over it and it has itself."""
+    alive, dealt, bonus = board["alive"].astype(float), corpus.dealt[games], corpus.bonus[games] / 100
+    plain, count = board["plain"], np.maximum(alive.sum(1, keepdims=True) - alive, 1.0)
+    rivals = ((plain * alive[..., None]).sum(1, keepdims=True) - plain * alive[..., None]) / count[..., None]
+    theirs = ((bonus * dealt).sum(1, keepdims=True) - bonus) / np.maximum(dealt.sum(1, keepdims=True) - 1, 1)
+    size = np.array([kind.size for kind in corpus.kinds])[games]
+    level = np.repeat((size[:, None] == np.array(SIZES))[:, None, :].astype(float), alive.shape[1], 1)
+    return np.concatenate([level, plain, plain - rivals, (theirs - bonus)[..., None], -bonus[..., None]], -1)
+
+
+def play_rows(corpus: Corpus, elo: np.ndarray, rows: np.ndarray):
+    """The living seats of the chosen rows as `play` reads them, with the rating of each."""
+    board, seats = corpus.board, corpus.most
     chosen = board["alive"] & (board["turn"] >= KNOTS[0])[:, None] & np.isfinite(elo) & rows[:, None]
-    ones = np.ones((*board["alive"].shape, 1))
-    inputs = np.concatenate([ones, board["inputs"]], -1)[chosen]
+    inputs = play_inputs(corpus, board, corpus.game)[chosen]
     turn = np.repeat(board["turn"][:, None], seats, 1)[chosen]
-    knots = hat(turn)
-    wide = (knots[:, :, None] * inputs[:, None, :]).reshape(len(turn), -1)
-    return wide, elo[chosen], np.repeat(weight[:, None], seats, 1)[chosen], turn
+    wide = (hat(turn)[:, :, None] * inputs[:, None, :]).reshape(len(turn), -1)
+    return wide, elo[chosen], np.repeat(corpus.weight[:, None], seats, 1)[chosen], turn
 
 
-def fit_play(wide, elo, weight, ridge=1.0) -> np.ndarray:
+def fit_play(wide, elo, weight, levels: int, ridge=1.0) -> np.ndarray:
     """`play`: least squares on the published rating of whoever played the seat, no input
-    counting against it. Only the level at each turn may go either way."""
+    counting against it. Only the levels, first at each knot, may go either way."""
     count = wide.shape[1]
-    level = np.arange(0, count, count // len(KNOTS))
+    level = np.arange(count)[np.arange(count) % (count // len(KNOTS)) < levels]
     sign = np.concatenate([wide, -wide[:, level]], 1)
     curve_ = (sign * weight[:, None]).T @ sign + ridge * np.eye(sign.shape[1])
     pull = sign.T @ (weight * (elo - 1000.0))
@@ -296,12 +356,17 @@ def fit_unsure(wide, elo, weight, turn, play) -> np.ndarray:
 
 def closing(corpus: Corpus, win: np.ndarray) -> np.ndarray:
     """How close to winning the last board had each seat, its rating left out. The winner
-    is above everybody and whoever was out of the game below."""
-    blank = np.zeros(corpus.last["alive"].shape)
-    worth = np.where(corpus.last["alive"], spread(blank, corpus.last) @ win, -1e6)
+    is above everybody and whoever was out of the game below. `win` is each game's own."""
+    blank = np.zeros((*corpus.last["alive"].shape, 2))
+    worth = np.where(corpus.last["alive"], priced(spread(blank, corpus.last), win), -1e6)
     worth = np.where(corpus.dealt, worth, np.nan)
     worth[np.arange(len(worth)), corpus.winner] = 1e6
     return worth
+
+
+def priced(wide: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """What each row's own weights make of its seats."""
+    return np.einsum("ijk,ik->ij", wide, weights)
 
 
 def ahead(worth: np.ndarray) -> np.ndarray:
@@ -317,7 +382,8 @@ def place(chance: np.ndarray) -> np.ndarray:
 
 def change(chance, stands, chance0, stands0):
     """What a reading adds to the player's own Elo, what a win would, and what a loss from
-    here would leave."""
+    here would leave. Whoever wins has beaten everybody, so nobody beats fewer than it wins."""
+    stands0, stands = np.maximum(stands0, chance0), np.maximum(stands, chance)
     win = WIN_GAIN * (1 - chance0) + PLACE_GAIN * (1 - stands0)
     left = np.clip((stands - chance) / np.maximum(1 - chance, 1e-9), 0, 1)
     loss = np.maximum(WIN_GAIN * chance0 + PLACE_GAIN * (stands0 - left), 0.0)

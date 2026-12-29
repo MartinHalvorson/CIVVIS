@@ -20,10 +20,11 @@
 //! two gains bound how far one game can move anybody: a 1500 player does not play
 //! a game at 2100.
 //!
-//! A player nothing has rated (a person, mostly) is first given the rating the
-//! agents who build such an empire by this turn have, and the same rule then
-//! applies to that. The estimate is rough, so the chances are averaged over the
-//! ratings it could as well be.
+//! A player nothing has rated (a person, mostly) is taken to be as strong as its rivals
+//! until the board says otherwise, and the board is trusted with more of the say as the
+//! game goes on: it gives the rating of the agents who hold such an empire against such
+//! rivals by this turn. The same rule then applies to that. The estimate is rough, so
+//! the chances are averaged over the ratings it could as well be.
 //!
 //! The chances come from a model fitted to complete games between rated agents
 //! (`tools/game_elo/fit.py`, `data/game_elo.json`). It reads what
@@ -44,10 +45,19 @@ use std::sync::OnceLock;
 const PER_LOGIT: f64 = 173.717_792_761_797_6;
 /// What the model reads of a living seat before its clocks.
 const POSITION: usize = 11;
-/// With the soonest clock, read twice, and the player's strength before them.
-const INPUTS: usize = POSITION + 3;
-/// A seat no road ends for is this many Online turns from winning.
+/// With the soonest clock, read twice.
+const BOARD: usize = POSITION + 2;
+/// With the Score where the turn limit decides, and before them all the player's
+/// rating and its difficulty's bonus.
+const INPUTS: usize = BOARD + 3;
+/// Where the rating, the bonus and the Score stand among the inputs.
+const RATING: usize = 0;
+const BONUS: usize = 1;
+const LIMIT: usize = INPUTS - 1;
+/// A game with no turn limit is read as one with this many Online turns left.
 const FAR: f64 = 400.0;
+/// The sizes of table `fit.py` fits.
+const SIZES: [usize; 4] = [2, 4, 6, 8];
 /// The first Online turn an unrated player is read on.
 const FIRST_UNRATED: f64 = 10.0;
 /// Further from anybody than the board can put a seat: out of the game, or its
@@ -60,16 +70,29 @@ struct Model {
     win_gain: f64,
     place_gain: f64,
     ramp: f64,
-    /// By the size of the table: what a point of rating is worth, what a point of
-    /// bonus is, and how much of either shows in who finishes ahead of whom.
-    strength: BTreeMap<usize, [f64; 3]>,
-    win: Vec<f64>,
-    order: Vec<f64>,
+    /// By kind of table ([`kind`]).
+    tables: BTreeMap<String, Table>,
     knots: Vec<f64>,
+    /// At each knot: a level for each of [`SIZES`], then what each figure of the
+    /// board counts, what each counts against the rivals', the bonus the rivals
+    /// have over the player and the bonus it has itself.
     play: Vec<Vec<f64>>,
     /// The standard error of `play` at each knot.
     unsure: Vec<f64>,
+    /// And of taking an unrated player for as strong as its rivals.
+    newcomer: f64,
     unrated: BTreeMap<String, f64>,
+}
+
+/// What a kind of table makes of ratings and boards.
+#[derive(Deserialize)]
+struct Table {
+    /// What a point of rating is worth, what a point of bonus is, and how much of
+    /// either shows in who finishes ahead of whom.
+    strength: [f64; 3],
+    /// Each input's weight in the opening, then each one's at the end.
+    win: Vec<f64>,
+    order: Vec<f64>,
 }
 
 /// The order of [`Position::values`], and the names `fit.py` gives its floors.
@@ -135,21 +158,30 @@ struct Position {
 }
 
 impl Position {
-    fn inputs(&self) -> [f64; INPUTS - 1] {
+    fn board(&self) -> [f64; BOARD] {
         let model = model();
-        let mut inputs = [0.0; INPUTS - 1];
-        for ((input, value), name) in inputs.iter_mut().zip(self.values).zip(NAMES) {
+        let mut board = [0.0; BOARD];
+        for ((input, value), name) in board.iter_mut().zip(self.values).zip(NAMES) {
             *input = libm::log(value.max(0.0) + model.floors[name]);
         }
-        inputs[POSITION] = -libm::log(self.clock + 3.0);
-        inputs[POSITION + 1] = -self.clock / 25.0;
-        inputs
+        board[POSITION] = -libm::log(self.clock + 3.0);
+        board[POSITION + 1] = -self.clock / 25.0;
+        board
     }
 }
 
 /// How many of this game's turns make one at Online speed.
 fn stretch(game: &Game) -> f64 {
     game.speed_spec().cost_pct as f64 / 50.0
+}
+
+/// Online turns to the turn limit.
+fn turns_left(game: &Game) -> f64 {
+    if game.played_on() || !(1..100_000).contains(&game.max_turns) {
+        return FAR;
+    }
+    let left = f64::from(game.max_turns.saturating_sub(game.turn));
+    (left / stretch(game)).min(FAR)
 }
 
 fn position(game: &Game, pid: usize, finish: Option<f64>) -> Position {
@@ -180,9 +212,13 @@ fn position(game: &Game, pid: usize, finish: Option<f64>) -> Position {
             faith,
             player.dvp as f64,
         ],
-        clock: finish.map_or(FAR, |turn| {
-            ((turn - f64::from(game.turn)).max(0.0) / stretch(game)).min(FAR)
-        }),
+        // Nobody wins after the limit, so a seat with no road to a win is as far
+        // from one as the limit is.
+        clock: finish
+            .map_or(f64::MAX, |turn| {
+                (turn - f64::from(game.turn)).max(0.0) / stretch(game)
+            })
+            .min(turns_left(game)),
     }
 }
 
@@ -206,7 +242,7 @@ pub fn table(
     }
     let model = model();
     let turn = f64::from(game.turn) / stretch(game);
-    let seats: Vec<Seat> = game
+    let mut seats: Vec<Seat> = game
         .players
         .iter()
         .filter(|player| player.is_major())
@@ -214,31 +250,41 @@ pub fn table(
             let pid = player.id;
             let position =
                 odds::still_playing(game, pid, true).then(|| position(game, pid, finish(pid)));
-            let bonus = odds::handicap_elo(game, pid);
-            let own = rating(pid).or_else(|| Some(plays_like(position.as_ref()?, turn) - bonus));
             Seat {
                 pid,
                 side: player.team.map_or(Side::Alone(pid), Side::Team),
                 position,
-                own,
+                own: rating(pid),
                 rated: rating(pid).is_some(),
-                bonus,
+                bonus: odds::handicap_elo(game, pid),
             }
         })
         .collect();
-    let of = strength(seats.len());
+    let of = &model.tables[&kind(game, &seats)];
+    let error = at_turn(&model.unsure, turn);
+    let trust = model.newcomer.powi(2) / (model.newcomer.powi(2) + error.powi(2));
+    let guesses: Vec<Option<f64>> = (0..seats.len())
+        .map(|at| {
+            let plays = plays_like(&seats, at, turn)?;
+            let rivals = seats.iter().filter(|other| other.side != seats[at].side);
+            let level = mean(rivals.filter_map(|other| other.own));
+            Some(level.map_or(plays, |level| trust * plays + (1.0 - trust) * level))
+        })
+        .collect();
+    for (seat, guess) in seats.iter_mut().zip(guesses) {
+        seat.own = seat.own.or(guess);
+    }
     // Somebody out of the game whom nothing rated has no reading, and the others
     // are read against an ordinary player there.
-    let known: Vec<f64> = seats.iter().filter_map(|seat| seat.own).collect();
-    let usual = known.iter().sum::<f64>() / known.len().max(1) as f64;
+    let usual = mean(seats.iter().filter_map(|seat| seat.own)).unwrap_or(0.0);
     let elo: Vec<f64> = seats.iter().map(|seat| seat.own.unwrap_or(usual)).collect();
-    let field = Field::new(&seats, turn);
+    let field = Field::new(game, &seats, turn);
     let won = game.winner.is_some().then(|| game.winning_players());
     let outlook = |elo: &[f64]| field.outlook(elo, of, won.as_deref());
     let mut view = outlook(&elo);
     // A rating read off the board could as well be some way above or below: the
     // mean over three points of a normal spread, one unrated player at a time.
-    let (sure, spread) = (view.clone(), 3f64.sqrt() * at_turn(&model.unsure, turn));
+    let (sure, spread) = (view.clone(), (3.0 * trust).sqrt() * error);
     for at in (0..seats.len()).filter(|at| !seats[*at].rated) {
         for off in [-spread, spread] {
             let mut elo = elo.clone();
@@ -247,10 +293,12 @@ pub fn table(
         }
     }
 
-    let standing = field.price(&model.win, None);
+    let standing = field.price(&of.win, None);
     let read = |at: usize| {
         let seat = &seats[at];
         let [start, stood, chance, stands] = view.0[at].map(|share| share.clamp(0.0, 1.0));
+        // Whoever wins has beaten everybody, so nobody beats fewer than it wins.
+        let (stood, stands) = (stood.max(start), stands.max(chance));
         let has_rival = seats.iter().any(|other| other.side != seat.side);
         let reads = has_rival && (seat.rated || turn >= FIRST_UNRATED);
         let reading = seat.own.filter(|_| reads).map(|own| {
@@ -311,22 +359,47 @@ impl Outlook {
 struct Field<'a> {
     seats: &'a [Seat],
     living: Vec<usize>,
-    /// Each living seat's inputs against the living field's middle.
-    against: Vec<[f64; INPUTS - 1]>,
+    /// Each living seat's inputs against the living field's middle, but for its
+    /// strength.
+    against: Vec<[f64; INPUTS]>,
     turn: f64,
     phase: f64,
 }
 
 impl Field<'_> {
-    fn new(seats: &[Seat], turn: f64) -> Field<'_> {
+    fn new<'a>(game: &Game, seats: &'a [Seat], turn: f64) -> Field<'a> {
         let (living, positions): (Vec<usize>, Vec<Position>) = seats
             .iter()
             .enumerate()
             .filter_map(|(at, seat)| Some((at, seat.position?)))
             .unzip();
         let first = positions.iter().map(|seat| seat.clock).fold(FAR, f64::min);
-        let mut against: Vec<_> = positions.iter().map(Position::inputs).collect();
-        for input in 0..INPUTS - 1 {
+        // How much the Score decides: more as the limit nears, if nobody wins before it.
+        let on = game.effective_victory_conditions();
+        let left = turns_left(game);
+        let limit = if on.score && left < FAR {
+            libm::sqrt(10.0 / (10.0 + left)) * libm::exp((first - left) / 15.0)
+        } else {
+            0.0
+        };
+        let mut against: Vec<[f64; INPUTS]> = positions
+            .iter()
+            .map(|position| {
+                let board = position.board();
+                let mut row = [0.0; INPUTS];
+                row[BONUS + 1..LIMIT].copy_from_slice(&board);
+                row[LIMIT] = board[0] * limit;
+                // A yield only one victory is made of counts where that one is on.
+                for (name, on) in [("faith", on.religious), ("diplomacy", on.diplomatic)] {
+                    let input = NAMES.iter().position(|other| *other == name);
+                    if let (Some(input), false) = (input, on) {
+                        row[BONUS + 1 + input] = 0.0;
+                    }
+                }
+                row
+            })
+            .collect();
+        for input in 0..INPUTS {
             let middle = against.iter().map(|row| row[input]).sum::<f64>() / living.len() as f64;
             against.iter_mut().for_each(|row| row[input] -= middle);
         }
@@ -341,38 +414,43 @@ impl Field<'_> {
 
     /// What `weights` make of each living seat, with its strength or without.
     /// A coefficient goes in a straight line from the opening's to the ending's.
-    fn price(&self, weights: &[f64], worth: Option<&[f64]>) -> Vec<f64> {
+    fn price(&self, weights: &[f64], worth: Option<&[[f64; 2]]>) -> Vec<f64> {
         let weight = |input: usize| {
             weights[input] * (1.0 - self.phase) + weights[INPUTS + input] * self.phase
         };
-        let middle = worth.map_or(0.0, |worth| {
-            self.living.iter().map(|at| worth[*at]).sum::<f64>() / self.living.len() as f64
-        });
+        let strength = |at: usize| {
+            worth.map_or(0.0, |worth| {
+                let [rating, bonus] = worth[at];
+                weight(RATING) * rating + weight(BONUS) * bonus
+            })
+        };
+        let middle = mean(self.living.iter().map(|at| strength(*at))).unwrap_or(0.0);
         let mut out = vec![-BEYOND; self.seats.len()];
         for (at, row) in self.living.iter().zip(&self.against) {
-            out[*at] = worth.map_or(0.0, |worth| weight(0) * (worth[*at] - middle))
-                + row
-                    .iter()
-                    .enumerate()
-                    .map(|(input, value)| weight(input + 1) * value)
+            let board = row.iter().enumerate();
+            out[*at] = strength(*at) - middle
+                + board
+                    .map(|(input, value)| weight(input) * value)
                     .sum::<f64>();
         }
         out
     }
 
-    fn outlook(&self, elo: &[f64], of: [f64; 3], won: Option<&[usize]>) -> Outlook {
-        let (model, seats) = (model(), self.seats);
-        let worth: Vec<f64> = seats
+    fn outlook(&self, elo: &[f64], of: &Table, won: Option<&[usize]>) -> Outlook {
+        let seats = self.seats;
+        let [rating, bonus, scale] = of.strength;
+        let parts: Vec<[f64; 2]> = seats
             .iter()
             .zip(elo)
-            .map(|(seat, elo)| (elo * of[0] + seat.bonus * of[1]) / PER_LOGIT)
+            .map(|(seat, elo)| [elo * rating / PER_LOGIT, seat.bonus * bonus / PER_LOGIT])
             .collect();
+        let worth: Vec<f64> = parts.iter().map(|[rating, bonus]| rating + bonus).collect();
         let everybody: Vec<usize> = (0..seats.len()).collect();
         let start = side_shares(seats, &everybody, &worth);
-        let ramp = ((self.turn - 1.0) / model.ramp).clamp(0.0, 1.0);
+        let ramp = ((self.turn - 1.0) / model().ramp).clamp(0.0, 1.0);
         let (order, chance, ramp) = if let Some(winners) = won {
             // Those who did not win stand by how close the last board had them.
-            let mut order = self.price(&model.win, None);
+            let mut order = self.price(&of.win, None);
             let mut chance = vec![0.0; seats.len()];
             for (at, seat) in seats.iter().enumerate() {
                 if winners.contains(&seat.pid) {
@@ -381,8 +459,8 @@ impl Field<'_> {
             }
             (order, chance, 1.0)
         } else {
-            let fitted = side_shares(seats, &self.living, &self.price(&model.win, Some(&worth)));
-            (self.price(&model.order, Some(&worth)), fitted, ramp)
+            let fitted = side_shares(seats, &self.living, &self.price(&of.win, Some(&parts)));
+            (self.price(&of.order, Some(&parts)), fitted, ramp)
         };
         // The chance of finishing ahead of `other`, before the game and from here.
         let ahead = |at: usize, other: usize| {
@@ -393,20 +471,20 @@ impl Field<'_> {
                 sigmoid(gap)
             }
         };
-        let expected = |at: usize, other: usize| sigmoid((worth[at] - worth[other]) * of[2]);
+        let expected = |at: usize, other: usize| sigmoid((worth[at] - worth[other]) * scale);
         let rows = (0..seats.len()).map(|at| {
             let rivals: Vec<usize> = (0..seats.len())
                 .filter(|other| seats[*other].side != seats[at].side)
                 .collect();
-            let mean = |of: &dyn Fn(usize, usize) -> f64| {
-                rivals.iter().map(|other| of(at, *other)).sum::<f64>() / rivals.len().max(1) as f64
+            let share = |of: &dyn Fn(usize, usize) -> f64| {
+                mean(rivals.iter().map(|other| of(at, *other))).unwrap_or(0.0)
             };
-            let stood = mean(&expected);
+            let stood = share(&expected);
             [
                 start[at],
                 stood,
                 start[at] + ramp * (chance[at] - start[at]),
-                stood + ramp * (mean(&ahead) - stood),
+                stood + ramp * (share(&ahead) - stood),
             ]
         });
         Outlook(rows.collect())
@@ -431,11 +509,27 @@ fn side_shares(seats: &[Seat], among: &[usize], worth: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// The strength terms for a table of `count`, from the nearest size measured.
-fn strength(count: usize) -> [f64; 3] {
-    let sizes = &model().strength;
-    let nearest = sizes.keys().min_by_key(|size| size.abs_diff(count));
-    sizes[nearest.expect("the fit measured a table")]
+fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
+    let (sum, count) = values.fold((0.0, 0), |(sum, count), value| (sum + value, count + 1));
+    (count > 0).then(|| sum / f64::from(count))
+}
+
+/// The nearest size of table `fit.py` fitted, and its place among them.
+fn size(count: usize) -> (usize, usize) {
+    let sizes = SIZES.into_iter().enumerate();
+    sizes
+        .min_by_key(|(_, size)| size.abs_diff(count))
+        .unwrap_or_default()
+}
+
+/// The kind of table this is, by the name `fit.py` gives it: its size, whether
+/// anybody plays with a bonus the others lack, and whether faith can win.
+fn kind(game: &Game, seats: &[Seat]) -> String {
+    let bonus = seats.iter().any(|seat| seat.bonus != seats[0].bonus);
+    let faithless = !game.effective_victory_conditions().religious;
+    size(seats.len()).1.to_string()
+        + if bonus { " bonus" } else { "" }
+        + if faithless { " faithless" } else { "" }
 }
 
 /// Where `turn` falls between the knots: the one before it and how far on.
@@ -452,18 +546,27 @@ fn at_turn(values: &[f64], turn: f64) -> f64 {
     values[at] + part * (values[at + 1] - values[at])
 }
 
-/// The strength of the agents whose empires look like this one by this turn.
-fn plays_like(position: &Position, turn: f64) -> f64 {
-    let inputs = position.inputs();
-    let read: Vec<f64> = model()
-        .play
-        .iter()
-        .map(|row| {
-            let slopes = inputs.iter().zip(&row[1..]);
-            row[0] + slopes.map(|(input, weight)| input * weight).sum::<f64>()
-        })
+/// The rating of the agents who hold such an empire against such rivals by this turn.
+fn plays_like(seats: &[Seat], at: usize, turn: f64) -> Option<f64> {
+    let own = seats[at].position.as_ref()?.board();
+    let rivals = || seats.iter().filter(|seat| seat.side != seats[at].side);
+    let boards: Vec<[f64; BOARD]> = rivals()
+        .filter_map(|seat| Some(seat.position.as_ref()?.board()))
         .collect();
-    1000.0 + at_turn(&read, turn)
+    let mut inputs = vec![0.0; SIZES.len() + 2 * BOARD + 2];
+    inputs[size(seats.len()).0] = 1.0;
+    for (input, own) in own.iter().enumerate() {
+        inputs[SIZES.len() + input] = *own;
+        let theirs = mean(boards.iter().map(|board| board[input])).unwrap_or(0.0);
+        inputs[SIZES.len() + BOARD + input] = own - theirs;
+    }
+    let bonus = seats[at].bonus;
+    let theirs = mean(rivals().map(|seat| seat.bonus)).unwrap_or(bonus);
+    inputs[SIZES.len() + 2 * BOARD] = (theirs - bonus) / 100.0;
+    inputs[SIZES.len() + 2 * BOARD + 1] = -bonus / 100.0;
+    let read = |row: &Vec<f64>| row.iter().zip(&inputs).map(|(a, b)| a * b).sum::<f64>();
+    let read: Vec<f64> = model().play.iter().map(read).collect();
+    Some(1000.0 + at_turn(&read, turn))
 }
 
 #[cfg(test)]

@@ -3319,14 +3319,19 @@
   .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }
   /* The type and the gaps between the columns are set by the room the card has
      for them, which the side panel changes as much as the window does.
-     Fifteen columns of a long game's figures (four digits in every yield, a
-     capital lost, a player of eighteen letters) ask for 937 px as they stand
-     above, which a 1280 px window has with its panel open, and for 989, 1031
-     and 1087 px in the three steps up: measured in Chrome, 2026-12-24. So the
-     last column, the score the rows are ordered by, is not the one cut off. */
-  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }
-  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
-  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }
+     Sixteen columns of a long game's figures (four digits in every yield, a
+     capital lost, a player of eighteen letters) ask for 998 px as they stand
+     above, and for 1050, 1092 and 1148 px in the three steps up: measured in
+     Chrome, 2026-12-29. A 1280 px window with its panel open has 937, and
+     there the rating a player came with is left to the Game Elo's own note.
+     So the last column, the score the rows are ordered by, is not cut off. */
+  @container final-standings (max-width: 998px) {
+    .final-standings table:has(.game-elo) .elo { display: none; }
+    .final-standings th.game-elo { width: min-content; white-space: normal; }
+  }
+  @container final-standings (min-width: 1051px) { .final-standings table { font-size: 14px; } }
+  @container final-standings (min-width: 1095px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
+  @container final-standings (min-width: 1151px) { .final-standings th, .final-standings td { padding-inline: 6px; } }
   .final-standings thead th {
     position: sticky; top: 0; z-index: 1; padding-block: 2px 6px; background: #0d1011;
     color: #b3bdb8; font: 800 .79em/1.2 var(--font-ui); letter-spacing: .06em; text-transform: uppercase;
@@ -3516,7 +3521,7 @@
   /* A watched result with the final standings under its lines is as wide as
      their columns need, where the map area has the room. */
   #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-    top: 47%; width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));
+    top: 47%; width: min(1211px, calc(100% - 2 * var(--workspace-inline-inset)));
     padding-inline: clamp(12px, 2.2vmin, 24px);
   }
   #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) {

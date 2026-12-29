@@ -134,21 +134,72 @@ fn an_unrated_player_is_read_off_the_board_from_the_tenth_turn() {
 #[test]
 fn the_model_never_rewards_having_less() {
     let model = model();
-    assert_eq!(model.win.len(), 2 * INPUTS);
-    assert_eq!(model.order.len(), 2 * INPUTS);
+    for size in SIZES {
+        for rule in ["", " bonus", " faithless", " bonus faithless"] {
+            let table = &model.tables[&format!("{size}{rule}")];
+            assert!(table.strength.iter().all(|worth| *worth > 0.0));
+            assert_eq!(
+                (table.win.len(), table.order.len()),
+                (2 * INPUTS, 2 * INPUTS)
+            );
+            let mut weights = table.win.iter().chain(&table.order);
+            assert!(weights.all(|weight| *weight >= 0.0), "{size}{rule}");
+        }
+    }
     assert_eq!(model.play.len(), model.knots.len());
     assert_eq!(model.unsure.len(), model.knots.len());
-    assert!(model
-        .win
-        .iter()
-        .chain(&model.order)
-        .all(|weight| *weight >= 0.0));
     for row in &model.play {
-        assert_eq!(row.len(), INPUTS);
-        assert!(row[1..].iter().all(|weight| *weight >= 0.0));
+        assert_eq!(row.len(), SIZES.len() + 2 * BOARD + 2);
+        assert!(row[SIZES.len()..].iter().all(|weight| *weight >= 0.0));
     }
     assert!(NAMES.iter().all(|name| model.floors.contains_key(*name)));
     assert!(model.win_gain + model.place_gain <= 380.0);
+}
+
+/// Where the turn limit crowns the top Score, the Score says more as it nears. The
+/// leader's own clock, which reads the limit, says nothing the others' do not.
+#[test]
+fn the_score_decides_as_the_limit_nears() {
+    let mut game = game_of(4, vec![]);
+    game.victory_conditions = crate::game::VictoryConditions::parse("score").unwrap();
+    let edge = |game: &Game| {
+        let even = table(game, rated, |_| None).unwrap();
+        let held = table(game, rated, |pid| (pid == 0).then_some(250.0)).unwrap();
+        for pid in 0..4 {
+            assert!((even[&pid].now - held[&pid].now).abs() < 1e-9);
+        }
+        let best = (0..4).max_by_key(|pid| game.score(*pid)).unwrap();
+        let worst = (0..4).min_by_key(|pid| game.score(*pid)).unwrap();
+        assert!(
+            game.score(best) > game.score(worst),
+            "the fixture has a leader"
+        );
+        even[&best].now - even[&worst].now
+    };
+    let city = game.player_city_ids(2)[0];
+    game.cities.get_mut(&city).unwrap().pop = 12;
+    game.turn = 120;
+    let early = edge(&game);
+    game.turn = 245;
+    assert!(edge(&game) > early && early > 0.0);
+}
+
+/// A bonus is not skill: with the same empire, whoever had less help has played better.
+#[test]
+fn help_is_taken_off_an_unrated_players_reading() {
+    let mut game = game_of(4, vec![]);
+    game.turn = 80;
+    let own = |game: &Game| {
+        let rating = |pid: usize| (pid != 0).then_some(1500.0);
+        table(game, rating, racing(0, 200.0)).unwrap()[&0]
+            .reading
+            .unwrap()
+            .own
+    };
+    let level = own(&game);
+    game.difficulty = "deity".into();
+    game.human_seats.insert(0);
+    assert!(own(&game) > level + 50.0);
 }
 
 #[test]

@@ -127,18 +127,18 @@ fn brief(game: &Game, ratings: &[f64]) -> Value {
             (*pid, named.collect())
         })
         .collect();
-    let readings = civvis::game_elo::table(
-        game,
-        |pid| Some(ratings[pid]),
-        |pid| {
-            finish
-                .get(&pid)?
-                .iter()
-                .map(|clock| clock.1)
-                .reduce(f64::min)
-        },
-    )
-    .unwrap_or_default();
+    let soonest = |pid: usize| {
+        let clocks = finish.get(&pid)?.iter();
+        clocks.map(|clock| clock.1).reduce(f64::min)
+    };
+    let readings =
+        civvis::game_elo::table(game, |pid| Some(ratings[pid]), soonest).unwrap_or_default();
+    // The seat's reading when nothing has rated whoever plays it.
+    let unrated = |pid: usize| {
+        let rating = |seat: usize| (seat != pid).then_some(ratings[seat]);
+        let table = civvis::game_elo::table(game, rating, soonest)?;
+        Some(table.get(&pid)?.reading?.elo)
+    };
     let leading_score = game
         .players
         .iter()
@@ -179,6 +179,7 @@ fn brief(game: &Game, ratings: &[f64]) -> Value {
                 "dvp": player.dvp, "tourism": game.tourism_per_turn(*pid),
                 "clocks": finish[pid].iter().copied().collect::<std::collections::BTreeMap<_, _>>(),
                 "game_elo": readings.get(pid).and_then(|seat| Some(seat.reading?.elo)),
+                "game_elo_unrated": unrated(*pid),
             })
         })
         .collect();
@@ -356,7 +357,8 @@ fn main() {
         .map(str::to_string)
         .collect();
     // How many seats of each table the site's house rivals take: the fleet that
-    // plays against a person, which nothing rates.
+    // plays against a person, which nothing rates. All but one make the table a
+    // person sits at.
     let house: usize = number(&args, "--house", "0");
     assert!(
         house == 0 || roster && house < players,
@@ -397,7 +399,11 @@ fn main() {
         // seeds is a stretch of the same games (`tools/hosted_games.py`).
         let place = usize::try_from(seed).expect("a seed names its table");
         let rung = &rungs[place % rungs.len()];
-        let alone = (roster && rung != PRINCE).then_some((place / rungs.len()) % players);
+        // With house rivals in every other seat the one left is a person's, who
+        // plays without the bonuses the rung gives its rivals.
+        let person = (house + 1 == players).then_some((place + house) % players);
+        let alone = (roster && rung != PRINCE && person.is_none())
+            .then_some((place / rungs.len()) % players);
         let mut seats: Vec<&str> = Vec::new();
         if roster {
             options.difficulty = rung.clone();
@@ -409,6 +415,7 @@ fn main() {
                 let others = (0..players).filter(|seat| *seat != alone);
                 options.human_seats.extend(others);
             }
+            options.human_seats.extend(person);
         }
         // The rated agents move round the table, so no one always sits first.
         for guest in 0..house {

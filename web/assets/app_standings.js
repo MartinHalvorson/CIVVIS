@@ -308,7 +308,7 @@ function updateGameElo(st, reset) {
 function gameEloMove(reading) {
   const move = reading.elo - reading.own;
   return `${move ? `${Math.abs(move)} ${move > 0 ? "above" : "below"}` : "level with"} ` +
-    (reading.rated ? `its own ${reading.own}` : `the ${reading.own} its empire is worth`);
+    (reading.rated ? `its own ${reading.own}` : `the ${reading.own} its play suggests`);
 }
 
 function gameEloNote(player) {
