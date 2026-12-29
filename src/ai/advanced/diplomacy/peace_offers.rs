@@ -384,9 +384,46 @@ impl AdvancedAi {
                 .any(|city| city.owner == rival && city.original_owner == pid)
         };
         let unchosen = || reasons.iter().any(PeaceReason::is_unchosen);
+        let large_nobarb_peaceful = self.large_no_barbarians_planning_game(g)
+            && !self.culture_leader_war_is_kept(g, pid, rival)
+            && (matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
+            ) || (self.active_victory_target(g).is_none()
+                && self
+                    .plan
+                    .as_ref()
+                    .is_none_or(|p| p.strategy != GrandStrategy::Conquest))
+                || (self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                    && self
+                        .plan
+                        .as_ref()
+                        .is_none_or(|p| p.strategy != GrandStrategy::Conquest)
+                    && (self.science_drive.is_some_and(|drive| drive.answering)
+                        || self.plan.as_ref().is_some_and(|p| {
+                            p.strategy == GrandStrategy::Recovery && p.target_player != Some(rival)
+                        }))));
+        if large_nobarb_peaceful && (giant.is_some() || unchosen()) {
+            return true;
+        }
         Self::our_cities_falling(g, pid)
             || holds_our_city()
             || ((giant.is_some() || unchosen()) && their_power >= 2.5 * my_power.max(1.0))
+    }
+
+    #[cfg(test)]
+    pub(in crate::ai::advanced) fn is_routed_for_outmatched_peace(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        my_power: f64,
+    ) -> bool {
+        let reasons = [PeaceReason::Outmatched {
+            board: Some("unfeasible".to_string()),
+            giant: false,
+        }];
+        self.is_routed_by(g, pid, rival, my_power, &reasons)
     }
 
     fn peace_reason_text(
