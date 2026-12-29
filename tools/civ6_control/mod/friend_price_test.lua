@@ -76,14 +76,17 @@ end })
 DealDirection = { OUTGOING = 1 }
 DealItemTypes = { GOLD = 1 }
 DealProposalAction = { PROPOSED = 1 }
-local item = { SetDuration = function() end, GetMaxAmount = function() return 999 end,
-	SetAmount = function() end, IsValid = function() return true end }
+local item = { SetDuration = function(self, v) self.duration = v end, GetMaxAmount = function() return 999 end,
+	SetAmount = function(self, v) self.amount = v end, IsValid = function() return true end,
+	GetDuration = function(self) return self.duration end, GetAmount = function(self) return self.amount end,
+	GetType = function() return DealItemTypes.GOLD end, GetFromPlayerID = function() return 7 end }
 local sends = 0
 DealManager = {
 	HasPendingDeal = function() return waiting end,
 	ClearWorkingDeal = function() end,
 	GetWorkingDeal = function()
-		return { AddItemOfType = function() return item end, Validate = function() end, IsValid = function() return true end }
+		return { AddItemOfType = function() return item end, Validate = function() end,
+			IsValid = function() return true end, Items = rows({item}) }
 	end,
 	SendWorkingDeal = function() sends = sends + 1 end,
 }

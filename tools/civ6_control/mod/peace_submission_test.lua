@@ -133,6 +133,7 @@ local function fixture(opts)
 		end,
 		ClearWorkingDeal = function(direction, pid, subject)
 			state.clearArgs = { direction, pid, subject }
+			state.clears = (state.clears or 0) + 1
 			call("clear")
 		end,
 		GetWorkingDeal = function(direction, pid, subject)
@@ -193,6 +194,7 @@ local submitted, reason = peaceOrder(7, 11, whitePlayer, 10)
 check("white peace submits", submitted, true)
 check("white peace says submitted", reason, "peace_submitted")
 check("white peace clears outgoing deal", white.clearArgs[1], "outgoing")
+check("the submitted peace stays on the table", white.clears, 1)
 check("white peace keeps players", white.clearArgs[2] .. ":" .. white.clearArgs[3], "7:11")
 check("peace item belongs to sender", white.peaceOwner, 7)
 check("peace agreement is MAKE_PEACE", white.peaceSubtype, "make_peace")
@@ -346,6 +348,8 @@ submitted, reason = peaceOrder(3, 23, invalidDealPlayer, 10)
 check("invalid package does not submit", submitted, false)
 check("invalid package is named", reason, "invalid_deal")
 check("invalid package does not send", invalidDeal.sendArgs, nil)
+check("invalid peace is removed after validation", invalidDeal.clears, 2)
+check("the last action discards the unfinished peace", invalidDeal.calls[#invalidDeal.calls], "clear")
 
 -- A rejected optional Gold item must not convert a free peace proposal into a
 -- false payment, but it must still submit the valid locked peace agreement.

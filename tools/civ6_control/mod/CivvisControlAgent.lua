@@ -22944,7 +22944,19 @@ CivvisTrade.visit = function(pid, subject, statement, turn)
 	return ok;
 end;
 
+-- A failed validation can leave our Gold in the person's next conversation.
+-- Discard only the outgoing draft we built in this call, before dispatch.
+-- A pending proposal in either direction already belongs to the game.
+function CivvisK.discardDraft(pid, other)
+	pcall(function()
+		if DealManager.HasPendingDeal(pid, other) == false and DealManager.HasPendingDeal(other, pid) == false then
+			DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other);
+		end
+	end);
+end
+
 local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
+	local drafting;
 	-- Build and submit a major-civilization peace proposal without opening a
 	-- diplomacy session.  A session displays `DiplomacyDealView`, whose only safe
 	-- automatic exit is refusal; it therefore cannot carry an outbound peace offer
@@ -22969,6 +22981,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		if deal == nil then return false, 0, "no_working_deal"; end
+		drafting = true;
 
 		local item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, pid);
 		if item == nil then return false, 0, "no_peace_item"; end
@@ -23087,6 +23100,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- them were submitted over 42 runs without one answer. With
 		-- `DealSessions = false` this is the direct send it used to be.
 		-- A priced answer is `CivvisTrade.acceptPeaceCounter`'s.
+		drafting = nil;
 		if bySession then
 			local opened, whyNot = CivvisTrade.agreementBySeat(pid, subject, turn);
 			if not opened then
@@ -23131,6 +23145,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		if deal == nil then return false, 0, "no_working_deal"; end
+		drafting = true;
 		local gift = deal:AddItemOfType(DealItemTypes.GOLD, pid);
 		if gift == nil then return false, 0, "no_gold_item"; end
 		gift:SetDuration(0);
@@ -23147,13 +23162,22 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if borders then
 			-- The Gold was priced beside the grant: alone it crosses no line.
 			local refused = CivvisTrade.seatAdd(deal, pid, subject, { name = "OPEN_BORDERS" });
-			if refused ~= nil then
-				DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
-				return false, 0, refused;
-			end
+			if refused ~= nil then return false, 0, refused; end
 		end
 		deal:Validate();
 		if not deal:IsValid() then return false, 0, "invalid_deal"; end
+		-- Read the validated terms, since the engine can change the amount
+		-- or remove the item. The offer must still be one exact lump sum.
+		local found = false;
+		for entry in deal:Items() do
+			if entry:GetType() == DealItemTypes.GOLD then
+				if found or entry:GetFromPlayerID() ~= pid or entry:GetDuration() ~= 0
+						or entry:GetAmount() ~= amount then return false, 0, "gold_invalid"; end
+				found = true;
+			end
+		end
+		if not found then return false, 0, "gold_invalid"; end
+		drafting = nil;
 		if borders then
 			local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "borders", turn);
 			if sent == "quarantined" then return false, 0, "quarantined"; end
@@ -23886,6 +23910,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 				and (asked == nil or (turn - asked) > 2 * (cfg.PeaceRetryTurns or 5))
 				and not (CivvisK.peaceCityFailed and CivvisK.peaceCityFailed[subject]);
 			ran, submitted, concession, reason = pcall(submitMajorPeaceDeal, subject, asked, x, askCity);
+			if drafting then CivvisK.discardDraft(pid, subject); end
 			if not ran then
 				submitted, concession, reason = false, 0, "throw";
 			end
@@ -24110,6 +24135,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 			local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 			if deal == nil then return false, "no_working_deal"; end
+			drafting = true;
 			local item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, pid);
 			if item == nil then return false, "alliance_item_refused"; end
 			item:SetSubType(DealAgreementTypes.ALLIANCE);
@@ -24117,12 +24143,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			item:SetLocked(true);
 			deal:Validate();
 			if not deal:IsValid() then return false, "invalid_deal"; end
+			drafting = nil;
 			local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "alliance", turn);
 			if sent == "quarantined" then
 				return false, "quarantined";
 			end
 			return true, "alliance_asked";
 		end);
+		if drafting then CivvisK.discardDraft(pid, subject); end
 		if not ran then ok, reason = false, "throw"; end
 		emit("alliance_request", { turn = turn, target = subject, alliance = verb,
 			step = "alliance", submitted = ok and true or false, reason = reason });
@@ -24188,6 +24216,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return false, "aid_gift_cooldown";
 		end
 		local ran, submitted, paid, reason = pcall(submitAidGift, subject, amount, borders);
+		if drafting then CivvisK.discardDraft(pid, subject); end
 		if not ran then
 			submitted, paid, reason = false, 0, "throw";
 		end
