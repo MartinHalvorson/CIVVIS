@@ -704,6 +704,7 @@
   .rnd-civs .civ-gap-panel .bar.is-few { opacity: 0.4; }
   .rnd-civs .civ-gap-panel .bar-value { fill: var(--text); font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .rnd-civs .civ-gap-panel .bar-value.is-few { fill: var(--muted); font-weight: 600; }
+  .rnd-civs .civ-gap-panel .bar-value.is-tight { font-size: 9px; }
   .rnd-civs .civ-gap-panel .hit { fill: transparent; cursor: default; outline: none; }
   .rnd-civs .civ-gap-panel .hit:focus-visible { stroke: var(--accent); stroke-width: 1.5; }
   .rnd-civs .civ-gap-table { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -3591,7 +3592,12 @@
         root.append(label);
       }
       // The first week, the last, and one between when there is room.
-      const marked = weeks.length > 2 ? [weeks[0], weeks[Math.floor((weeks.length - 1) / 2)], weeks[weeks.length - 1]] : weeks;
+      const mid = weeks.length > 2 ? weeks[Math.floor((weeks.length - 1) / 2)] : null;
+      const marked = weeks.length > 2
+        ? (x(mid) - x(weeks[0]) >= 58 && x(weeks[weeks.length - 1]) - x(mid) >= 58
+          ? [weeks[0], mid, weeks[weeks.length - 1]]
+          : [weeks[0], weeks[weeks.length - 1]])
+        : weeks;
       for (const [i, w] of marked.entries()) {
         const anchor = marked.length === 1 ? "middle" : i === 0 ? "start" : i === marked.length - 1 ? "end" : "middle";
         const label = svg("text", { class: "tick", x: x(w), y: H - 5, "text-anchor": anchor });
@@ -4881,11 +4887,12 @@
         label.textContent = t + (t ? "%" : "");
         root.append(label);
       }
-      // Paired bars stand 8 apart, and their value labels 27 where five
-      // pairs leave the bars too thin for two at one height to clear.
+      // Paired bars stand 8 apart, and their value labels spread to clear;
+      // tighten to 9px when paired bars reach 100% so three-digit labels stay separate.
       const slot = (W - L - R) / bands.length, gap = 8;
       const width = inks.length > 1 ? Math.min(20, (slot * 0.7 - gap) / inks.length) : Math.min(28, slot / 2);
-      const apiece = Math.max(width + gap, Math.min(27, slot / inks.length));
+      const tight = inks.length > 1 && drawn.some(([v]) => Math.round(v) >= 100);
+      const apiece = Math.max(width + gap, Math.min(tight ? 31 : 27, slot / inks.length));
       for (const [i, b] of bands.entries()) {
         const mid = L + slot * (i + 0.5);
         const label = svg("text", { class: "tick", x: mid, y: H - 18, "text-anchor": "middle" });
@@ -4909,7 +4916,7 @@
           const lined = barred.includes(fig);
           const clear = !lined || y(par) > reach || y(par) < reach - 15 ? reach : y(par);
           if (lined) root.append(svg("line", { class: "bar-par", x1: at - width / 2 - 4, x2: at + width / 2 + 4, y1: y(par), y2: y(par) }));
-          const shown = svg("text", { class: "bar-value" + (n < FEW ? " is-few" : ""), x: mid + (j - (inks.length - 1) / 2) * apiece, y: clear - 4, "text-anchor": "middle" });
+          const shown = svg("text", { class: "bar-value" + (n < FEW ? " is-few" : "") + (tight ? " is-tight" : ""), x: mid + (j - (inks.length - 1) / 2) * apiece, y: clear - 4, "text-anchor": "middle" });
           shown.textContent = Math.round(value) + "%";
           root.append(shown);
           const over = svg("text", { class: "tick", x: at, y: H - 4, "text-anchor": "middle" });

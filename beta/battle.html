@@ -696,6 +696,7 @@
   .bt-step p.bt-lead { color: var(--text); }
   .bt-meta { color: var(--muted) !important; font-size: 12.5px !important; margin-top: auto !important; }
   .bt-meta a { color: var(--accent); }
+  .bt-meta a:focus-visible, .bt-step-tip a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .bt-step-tip {
     margin-top: 4px; padding: 11px 12px;
     border: 1px solid rgba(102, 192, 244, 0.24); border-left: 3px solid var(--accent);
@@ -983,25 +984,25 @@
           <div class="bt-ui-tour-title">What you&#8217;ll see inside Civilization VI</div>
           <div class="bt-screens">
             <div class="bt-screen">
-              <div class="bt-screen-bar"><span>Create Game</span><small>Single Player</small></div>
+              <div class="bt-screen-bar"><span>Create Game</span> <small>Single Player</small></div>
               <div class="bt-screen-body">
-                <div class="bt-mock-row is-dim"><span class="bt-mock-label">Game Modes</span><span class="bt-mock-select">Optional</span></div>
-                <div class="bt-mock-row is-focus"><span class="bt-mock-label">Choose AI</span><span class="bt-mock-select">CIVVIS - civvis.ai lineup ▾</span></div>
-                <div class="bt-mock-row"><span class="bt-mock-label">Opponents</span><span class="bt-mock-select">Computer</span></div>
+                <div class="bt-mock-row is-dim"><span class="bt-mock-label">Game Modes</span> <span class="bt-mock-select">Optional</span></div>
+                <div class="bt-mock-row is-focus"><span class="bt-mock-label">Choose AI</span> <span class="bt-mock-select">CIVVIS - civvis.ai lineup ▾</span></div>
+                <div class="bt-mock-row"><span class="bt-mock-label">Opponents</span> <span class="bt-mock-select">Computer</span></div>
               </div>
               <div class="bt-screen-cap">Pre-selected by default — just pick your civ and start.</div>
             </div>
             <div class="bt-screen">
-              <div class="bt-screen-bar"><span>Advanced Setup</span><small>Optional</small></div>
+              <div class="bt-screen-bar"><span>Advanced Setup</span> <small>Optional</small></div>
               <div class="bt-screen-body">
-                <div class="bt-mock-row is-focus"><span class="bt-mock-label">CIVVIS bonuses</span><span class="bt-mock-select">Match difficulty ▾</span></div>
+                <div class="bt-mock-row is-focus"><span class="bt-mock-label">CIVVIS bonuses</span> <span class="bt-mock-select">Match difficulty ▾</span></div>
                 <div class="bt-mock-sub">Or pick independently: zero-bonus Prince up to Deity+2.</div>
-                <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span><span>CIVVIS competition tactics</span></div>
+                <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span> <span>CIVVIS competition tactics</span></div>
               </div>
               <div class="bt-screen-cap">Leave on default or decouple rival handicaps from your own.</div>
             </div>
             <div class="bt-screen">
-              <div class="bt-screen-bar"><span>Reports → Global</span><small>Turn 2+</small></div>
+              <div class="bt-screen-bar"><span>Reports → Global</span> <small>Turn 2+</small></div>
               <div class="bt-screen-body">
                 <div class="bt-mock-tabs">
                   <span class="bt-mock-tab">Yields</span>
@@ -1273,7 +1274,7 @@
           </div>
           <p class="bt-lead">Paste this into Terminal. It puts <code>CIVVIS.app</code> in Applications and opens it, with no security stop.</p>
           <div class="bt-code">
-            <div class="bt-code-head"><span>Terminal</span><button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button></div>
+            <div class="bt-code-head"><span>Terminal</span> <button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button></div>
             <pre id="bt-mac-line">curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app</pre>
           </div>
           <div class="bt-actions">
