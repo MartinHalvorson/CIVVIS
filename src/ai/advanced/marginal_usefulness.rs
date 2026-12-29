@@ -105,7 +105,7 @@ impl AdvancedAi {
         let travel = self.builder_travel(g, uid);
         // `wanted-deposit-outruns-the-near-job`: the same exemption
         // `builder_jobs_ranked` ranked with. Empty with the gene off.
-        let wanted = self.builder_wanted_deposits(g, pid);
+        let wanted = std::cell::OnceCell::new();
         let city_shortfall = g.map.tiles[&current].owner_city.map_or(0.0, |city| {
             self.city_production_foundation_shortfall(g, pid, city)
         });
@@ -150,7 +150,19 @@ impl AdvancedAi {
             let best = jobs
                 .iter()
                 .map(|(improvement, value)| {
-                    Self::builder_job_score(g, pos, improvement, travel, &wanted, *value, distance)
+                    Self::builder_job_score(
+                        g,
+                        pos,
+                        improvement,
+                        travel,
+                        |resource| {
+                            wanted
+                                .get_or_init(|| self.builder_wanted_deposits(g, pid))
+                                .contains(resource)
+                        },
+                        *value,
+                        distance,
+                    )
                 })
                 .max_by(f64::total_cmp)?;
             if best <= here + 1e-9 {

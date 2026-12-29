@@ -43,6 +43,12 @@ use super::builder_travel_turns::BuilderTravel;
 use super::*;
 use std::collections::BTreeSet;
 
+const FUELS: [(&str, &str, &str); 3] = [
+    ("coal", "industrialization", "coal_power_plant"),
+    ("oil", "refining", "oil_power_plant"),
+    ("uranium", "combined_arms", "nuclear_power_plant"),
+];
+
 impl AdvancedAi {
     /// Power-plant strategic fuels (`coal`, `oil`, `uranium`) revealed by tech
     /// that this empire currently lacks (or, on a Science seat with Industrial
@@ -63,11 +69,7 @@ impl AdvancedAi {
                             .any(|b| g.building_is_family(*b, crate::name!("research_lab"))))
             });
         let mut wanted = BTreeSet::new();
-        for (fuel, reveal_tech, plant) in [
-            ("coal", "industrialization", "coal_power_plant"),
-            ("oil", "refining", "oil_power_plant"),
-            ("uranium", "combined_arms", "nuclear_power_plant"),
-        ] {
+        for (fuel, reveal_tech, plant) in FUELS {
             if self.diplomatic_lane_refuses_fossil_power(plant)
                 || !player.techs.contains(&Name::new(reveal_tech))
             {
@@ -114,15 +116,12 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
         travel: BuilderTravel,
-        wanted: &BTreeSet<Name>,
+        wanted: impl FnOnce(&Name) -> bool,
         value: f64,
         distance: i32,
     ) -> f64 {
         let score = travel.score(value, distance);
-        if !travel.priced_in_turns()
-            || wanted.is_empty()
-            || !Self::opens_a_wanted_deposit(g, pos, improvement, wanted)
-        {
+        if !travel.priced_in_turns() || !Self::opens_a_wanted_deposit(g, pos, improvement, wanted) {
             return score;
         }
         score.max(BuilderTravel::LEGACY.score(value, distance))
@@ -134,20 +133,29 @@ impl AdvancedAi {
         g: &Game,
         pos: Pos,
         improvement: &str,
-        wanted: &BTreeSet<Name>,
+        wanted: impl FnOnce(&Name) -> bool,
     ) -> bool {
-        let Some(resource) = g
-            .map
-            .get(pos)
-            .and_then(|tile| tile.resource.as_ref())
-            .filter(|resource| wanted.contains(*resource))
-        else {
+        // Pricing income walks the empire for each unlocked resource.
+        // First check whether this job can open a deposit at all.
+        let Some(resource) = g.map.get(pos).and_then(|tile| tile.resource.as_ref()) else {
             return false;
         };
+        // The military list only admits strategic resources. Power plants
+        // name their fuels directly, even under a different ruleset.
+        if !g
+            .rules
+            .resources
+            .get(*resource)
+            .is_some_and(|r| r.class == "strategic")
+            && !FUELS.iter().any(|&(fuel, _, _)| resource.as_str() == fuel)
+        {
+            return false;
+        }
         g.rules
             .improvements
             .get(improvement)
             .is_some_and(|spec| spec.resources.iter().any(|entry| entry == resource))
+            && wanted(resource)
     }
 }
 

@@ -200,10 +200,10 @@ fn without_the_unit_that_needs_it_the_deposit_is_not_wanted() {
 #[test]
 fn the_score_never_ranks_a_deposit_lower_and_leaves_other_work_alone() {
     let (g, _, here, far) = board((5, 5));
-    let wanted: BTreeSet<Name> = [crate::name!("iron")].into_iter().collect();
+    let wanted = |resource: &Name| *resource == crate::name!("iron");
     let two = BuilderTravel::in_turns(2.0);
     for distance in 0..12 {
-        let deposit = AdvancedAi::builder_job_score(&g, far, "mine", two, &wanted, 40.0, distance);
+        let deposit = AdvancedAi::builder_job_score(&g, far, "mine", two, wanted, 40.0, distance);
         assert!(deposit >= two.score(40.0, distance), "at {distance}");
         assert!(
             deposit >= BuilderTravel::LEGACY.score(40.0, distance),
@@ -214,19 +214,37 @@ fn the_score_never_ranks_a_deposit_lower_and_leaves_other_work_alone() {
     // the deposit, keeps the per-turn price.
     for improvement in ["farm", "mine"] {
         assert_eq!(
-            AdvancedAi::builder_job_score(&g, here, improvement, two, &wanted, 40.0, 7),
+            AdvancedAi::builder_job_score(&g, here, improvement, two, wanted, 40.0, 7),
             two.score(40.0, 7)
         );
     }
     assert_eq!(
-        AdvancedAi::builder_job_score(&g, far, "farm", two, &wanted, 40.0, 7),
+        AdvancedAi::builder_job_score(&g, far, "farm", two, wanted, 40.0, 7),
         two.score(40.0, 7)
     );
     // The untreated price is untouched.
     assert_eq!(
-        AdvancedAi::builder_job_score(&g, far, "mine", BuilderTravel::LEGACY, &wanted, 40.0, 7),
+        AdvancedAi::builder_job_score(&g, far, "mine", BuilderTravel::LEGACY, wanted, 40.0, 7),
         BuilderTravel::LEGACY.score(40.0, 7)
     );
+}
+
+#[test]
+fn only_a_deposit_that_can_change_the_travel_price_needs_income() {
+    let (g, _, here, far) = board((5, 5));
+    let two = BuilderTravel::in_turns(2.0);
+    let wanted = |_: &Name| -> bool { panic!("unexpected strategic income query") };
+    for (tile, job, travel) in [
+        ((5, 5), "farm", two),
+        (here, "mine", two),
+        (far, "farm", two),
+        (far, "mine", BuilderTravel::LEGACY),
+    ] {
+        assert_eq!(
+            AdvancedAi::builder_job_score(&g, tile, job, travel, wanted, 40.0, 7),
+            travel.score(40.0, 7)
+        );
+    }
 }
 
 #[test]
