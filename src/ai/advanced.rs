@@ -22063,7 +22063,6 @@ impl AdvancedAi {
                 if spec.class == "military" {
                     let naval = spec.domain.as_deref() == Some("sea");
                     let aircraft = spec.domain.as_deref() == Some("air");
-                    let desired_naval = self.planning_desired_navy(g, pid);
                     let desired_aircraft = if plan.strategy == GrandStrategy::Conquest {
                         city_count.max(1)
                     } else {
@@ -22081,6 +22080,11 @@ impl AdvancedAi {
                     {
                         return -2_000.0;
                     }
+                    let desired_naval = if naval {
+                        self.planning_desired_navy(g, pid)
+                    } else {
+                        0
+                    };
                     let domain_saturated = if naval {
                         counts.naval >= desired_naval
                     } else if aircraft {
@@ -22196,25 +22200,20 @@ impl AdvancedAi {
                         }
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
-                    let can_train = g.can_train(pid, cid);
                     let partition_land_roles = self.plays_planning_rules() && land_unit;
                     let (best_role_power, best_role_ratio) = g
-                        .rules
-                        .units
-                        .iter()
-                        .filter(|(name, candidate)| {
-                            let same_role = if partition_land_roles {
-                                Self::land_unit_role_matches(spec, candidate)
-                            } else {
-                                candidate.has_ranged_attack() == spec.has_ranged_attack()
-                            };
+                        .matching_trainable_units(pid, cid, |candidate| {
                             candidate.class == "military"
                                 && candidate.domain == spec.domain
-                                && same_role
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
-                                && can_train(**name)
+                                && if partition_land_roles {
+                                    Self::land_unit_role_matches(spec, candidate)
+                                } else {
+                                    candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                }
                         })
+                        .into_iter()
                         .map(|(_, candidate)| {
                             let candidate_power =
                                 candidate.strength.max(candidate.ranged_attack_strength());
