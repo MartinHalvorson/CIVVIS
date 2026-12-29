@@ -733,6 +733,7 @@
   @media (pointer: coarse) {
     .fine > summary, .res-details summary { padding: 7px 0; }
     .res-seg button, .int-search { min-height: 36px; box-sizing: border-box; }
+    .int-cta { display: inline-flex; align-items: center; min-height: 36px; }
   }
 </style>
 </head>
@@ -1142,7 +1143,7 @@
     if (turn) tiles.push([fmt(turn.steps.length), "steps in a turn", "the same order, every turn"]);
     if (genes) tiles.push([fmt(genes.rows.length), "rules", "each can be switched on or off"]);
     if (genes) tiles.push([fmt(genes.on), "rules switched on", "the best combination tested so far"]);
-    if (genes && genes.seats) tiles.push([fmt(genes.seats), "AI players in the largest test of a rule", "six in each self-play game, at Prince"]);
+    if (genes && genes.seats) tiles.push([fmt(genes.seats), "AI players in the largest test of a rule", "in Prince self-play games (no bonuses)"]);
     for (const [figure, name, say] of tiles) {
       const tile = el("div", "int-tile");
       tile.append(el("b", "", figure), el("span", "", name), el("small", "", say));
