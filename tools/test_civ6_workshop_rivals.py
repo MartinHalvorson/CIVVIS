@@ -173,8 +173,9 @@ class RivalsBuild(unittest.TestCase):
         # Test the path a subscriber follows. The full strategy roster belongs
         # in the in-game picker, checked against the deployed strategies below.
         intro, start, options = page.split("[h2]", 2)
-        for phrase in ("Single Player", "fog of war", "offline", "No external app"):
+        for phrase in ("Single Player", "fog of war", "deterministic game AI", "not an LLM", "offline", "No external app"):
             self.assertIn(phrase, intro)
+        self.assertNotIn("Trained", intro)
         self.assertEqual(start.count("[olist]"), 1)
         steps = start.partition("[olist]")[2].partition("[/olist]")[0].split("[*]")[1:]
         self.assertEqual(len(steps), 3)

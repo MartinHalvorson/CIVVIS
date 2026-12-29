@@ -625,8 +625,9 @@ A rival makes no new friendship or alliance with a player who runs away with
 the game: one who knows at least 40 technologies and civics, and clearly more
 than anybody else. If that player also leads the race to a Culture Victory and
 has run a quarter of it, the rival goes to war, which ends their trade and Open
-Borders. Where one of your rivals
-plays for a Religious Victory, they leave the answer to that rival.
+Borders. Where one of your rivals plays for a Religious Victory, they leave the
+answer to that rival for as long as it can still win: until you are the only
+one it has not converted.
 
 Every order is one a player could give in the same position, at the same
 price: a rival pays for what it buys, moves no further than its units can,
@@ -1809,9 +1810,26 @@ With them the same maps gave 119 wins and without them 114, which is within chan
 a Science race as well won 5 more of the 160 maps, also within chance, with three or four of the five
 rivals at war with the person at the end, so it was left out.
 
-Where one of the table plays for Religion the rule is off. On 235 maps with every victory open it won
-nothing (the stand-in won 3 games instead of 2) and the game ended 1.1 turns later (standard error
-0.6). With it off there, 80 of 80 games came out the same as before.
+Where one of the table plays for Religion the rule is off while that crusade can win. On 235 maps
+with every victory open it won nothing (the stand-in won 3 games instead of 2) and the game ended
+1.1 turns later (standard error 0.6).
+
+The stand-in hardly defends itself against a crusade, and a person may well. So the same table was
+played against a stand-in whose cities take no foreign religion, with nobody able to win by
+Religion. It won almost half the games. Since the end of 2026-12-29 the rivals therefore answer it
+once the crusade has failed (`a_crusade_decides_it`): the person is the only one left that a rival's
+religion has not converted, or no rival founded one. It was chosen on 235 maps and confirmed on 234
+new ones, played like those above:
+
+| A strong stand-in that cannot be converted | Deity: it wins | Prince: it wins |
+|---|---:|---:|
+| the rule off beside a crusader | 130 of 236 | 97 of 233 |
+| **answering once the crusade has failed** | **111 of 236** | **96 of 233** |
+
+All of the gain is on Deity. Against the ordinary stand-in 229 of 235 games came out the same as
+before, and it won 2 of them either way. Answering from the start, crusade or not, took 6 more of the
+first 235 games from the one that cannot be converted, within chance, but it slows the crusades that
+do win.
 
 LeapOfFaith lost its slowest games at sea. On a player's board an unseen tile beyond known water
 is open to ships only, so a Missionary under way had nowhere to look, and with its own continent

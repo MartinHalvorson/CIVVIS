@@ -52,6 +52,12 @@ pub(crate) const CAPPED_AQUEDUCT_MAX_STANDARD: u32 = 36;
 pub(crate) const CAPPED_AQUEDUCT_MIN_POP: i32 = 3;
 
 impl AdvancedAi {
+    /// Whether `aqueduct-claims-the-capped-queue` is active on `g`: explicitly
+    /// armed, or auto-armed on large No-Barbarians planning boards.
+    fn aqueduct_claims_capped_queue_on(&self, g: &Game) -> bool {
+        self.aqueduct_claims_the_capped_queue || self.large_no_barbarians_planning_game(g)
+    }
+
     /// Housing-side admission without repeating district-site selection.
     /// A recovery district may consume the former Aqueduct site, so an
     /// accepted recovery reservation cannot reconstruct that site afterward.
@@ -62,7 +68,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<f64> {
-        if !self.aqueduct_claims_the_capped_queue
+        if !self.aqueduct_claims_capped_queue_on(g)
             || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
         {
             return None;
@@ -156,7 +162,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.aqueduct_claims_the_capped_queue {
+        if !self.aqueduct_claims_capped_queue_on(g) {
             return false;
         }
         let is_aqueduct = matches!(item, Item::District { district, .. }
@@ -294,7 +300,7 @@ impl AdvancedAi {
     /// puts it at the head of its queue, idle or over a deferrable item. One
     /// claim a turn. Exact no-op with the gene off.
     pub(super) fn claim_capped_aqueduct(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.aqueduct_claims_the_capped_queue {
+        if !self.aqueduct_claims_capped_queue_on(g) {
             self.aqueduct_recovery_reservations.borrow_mut().clear();
             return;
         }

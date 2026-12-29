@@ -15,8 +15,10 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 
 mod fronts;
+mod player;
 mod record;
 mod refusals;
+mod review;
 mod stacks;
 mod watch;
 use refusals::Refusal;
@@ -33,7 +35,11 @@ const VICTORIES: VictoryConditions = VictoryConditions {
 };
 const FIELD: &str = "tourist,siege,moonshot,holy,jack,holy,moonshot,siege,tourist";
 
-type Seat = &'static PlayerStrategy;
+#[derive(Clone, Copy)]
+struct Seat {
+    id: &'static str,
+    script: Option<&'static PlayerStrategy>,
+}
 
 struct Practice {
     seed: u64,
@@ -47,11 +53,23 @@ struct Practice {
     candidate: Seat,
     through: Option<u32>,
     measure: bool,
+    audit_builders: bool,
     order_limit: Option<NonZeroUsize>,
 }
 
 fn agent(id: &str) -> Result<Seat, String> {
-    strategies::find(id).ok_or_else(|| format!("unknown player {id:?}"))
+    if let Some(row) = strategies::find(id) {
+        return Ok(Seat {
+            id: row.id,
+            script: Some(row),
+        });
+    }
+    let id = player::names()
+        .iter()
+        .copied()
+        .find(|&name| name == id)
+        .ok_or_else(|| format!("unknown player {id:?}"))?;
+    Ok(Seat { id, script: None })
 }
 
 fn leader(game: &Game, seat: usize) -> Option<&str> {
@@ -69,6 +87,7 @@ impl Practice {
         let (mut reference, mut candidate) = ("jack", None);
         let mut through = None;
         let mut measure = false;
+        let mut audit_builders = false;
         let mut order_limit = None;
         let mut refuse = None;
         let mut seen = BTreeSet::new();
@@ -79,6 +98,10 @@ impl Practice {
             }
             if key == "--measure-time" {
                 measure = true;
+                continue;
+            }
+            if key == "--audit-builders" {
+                audit_builders = true;
                 continue;
             }
             let value = args
@@ -157,6 +180,7 @@ impl Practice {
             candidate: agent(candidate.ok_or("specify a candidate player")?)?,
             through,
             measure,
+            audit_builders,
             order_limit,
         })
     }
@@ -264,10 +288,19 @@ impl Practice {
         lineup.insert(self.seat, focal);
         let mut ais = Vec::<Box<dyn Ai + Send>>::new();
         let mut separation = Vec::new();
+        let (notes, records) = review::channel();
+        let mut reviews = Vec::new();
         let (reports, check) = std::sync::mpsc::channel();
         let (tx, rx) = std::sync::mpsc::channel();
         for (pid, row) in lineup.iter().enumerate() {
-            let mut ai = row.build();
+            let mut ai = match row.script {
+                Some(script) => script.build(),
+                None => player::build(
+                    row.id,
+                    (pid == self.seat).then(|| notes.clone()),
+                    self.order_limit.map(NonZeroUsize::get),
+                )?,
+            };
             ai.set_fog_honest(true);
             if !ai.uses_player_observation() {
                 return Err(format!("{} requires full-board access", row.id));
@@ -276,6 +309,9 @@ impl Practice {
                 inner: ai,
                 reports: reports.clone(),
             });
+            if row.script.is_none() {
+                ai = civvis::simultaneous::remember_refused_settlements(ai, self.order_limit);
+            }
             if self.order_limit.is_some() || (self.measure && pid == self.seat) {
                 ai = Box::new(watch::Watch {
                     inner: ai,
@@ -289,6 +325,8 @@ impl Practice {
         // The normal Online turn limit and all victory paths stay in effect
         // even in a short study. Stopping early cannot award a score win.
         let mut trace = record::Trace::default();
+        let mut observed = review::Openings::default();
+        let mut market = review::Market::default();
         let mut fronts = fronts::History::default();
         let mut counts = SimultaneousCensus::default();
         let mut receipts = Vec::new();
@@ -297,13 +335,16 @@ impl Practice {
         let mut calls_per_seat = [0u32; N];
         g.set_fog_memory(true);
         g.set_war_ledger(false);
+        let opening = self.audit_builders.then(|| g.clone());
         while !g.is_finished() && g.turn <= g.max_turns {
             let last = self.through == Some(g.turn);
             trace.observe(&g, self.seat, last);
+            observed.read(&g, self.seat);
             if last {
                 break;
             }
             let turn = g.turn;
+            let clock = self.measure.then(|| review::clock_seconds(&g));
             let start = g.log.len();
             let next_id = g.next_id;
             receipts.clear();
@@ -317,6 +358,7 @@ impl Practice {
             if !ran || counts.aborted {
                 return Err(format!("aborted {arm} on seed {}, turn {turn}", g.seed));
             }
+            market.read(&g, self.seat, &receipts)?;
             separation.extend(
                 check
                     .try_iter()
@@ -329,10 +371,17 @@ impl Practice {
                 }
                 if call.seat == self.seat {
                     if let Some(row) = &mut planning {
-                        row.push(call.finish(&receipts, self.order_limit)?);
+                        let mut reading = call.finish(&receipts, self.order_limit)?;
+                        reading["clock_seconds"] = json!(clock);
+                        row.push(reading);
                     }
                 }
             }
+            reviews.extend(records.cycle(
+                &receipts,
+                self.seat,
+                self.order_limit.map(NonZeroUsize::get),
+            )?);
             trace.committed(&g, start, next_id, turn, self.seat);
             fronts.after(&g, turn, self.seat);
         }
@@ -342,9 +391,13 @@ impl Practice {
         let ending = g
             .is_finished()
             .then(|| record::field(&g, g.reported_turn()));
+        let builders = opening
+            .map(|start| review::builders(start, &g, self.seat))
+            .transpose()?;
         Ok(json!({
-            "separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
-            "arm":arm,"agent":focal.id,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
+            "builders":builders,"separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
+            "arm":arm,"agent":focal.id,"reviews":reviews,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
+            "pacts":observed.pacts,"ages":observed.ages,"market":market.totals(),
             "wars":fronts.events,"samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
                 "winner":g.winner,"victory":g.victory_label(),"first":g.winner.map(|pid|pid==self.seat)}

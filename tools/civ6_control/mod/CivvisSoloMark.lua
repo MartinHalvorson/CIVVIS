@@ -441,6 +441,12 @@ local function beginView(open, brief, paint)
 		return;
 	end
 	view = { me = open.person, layers = {}, dark = 0, paint = paint };
+	-- By the first callback the game can have changed either layer,
+	-- even if its lens event is still pending. Restore what the person
+	-- last saw. With Hide HUD on, the wait keeps both original states.
+	if open.paired and open.mapYields and not waitHUD then
+		for key, on in pairs(open.mapYields) do hidden[key] = on; end
+	end
 	protect(brief);
 	pcall(keys, true);
 	pcall(function()
@@ -552,7 +558,7 @@ local function updateView(open, dt)
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
-	local function earlyYield(layer, off)
+	local function earlyYield(layer)
 		local open = X.CivvisSoloHandoff;
 		if X.CivvisSoloRestore ~= restore or view or waitHUD or not open or not open.paired
 				or not open.mapYields or open.mapYields[layer] == nil then return false; end
@@ -563,16 +569,16 @@ if cfg.RequireHarness == true then
 			local ok, on = pcall(UILens.IsLayerOn, layer);
 			if ok then open.mapYields[layer] = on; end
 		end
-		if id ~= open.seat or off then return false; end
-		for key, on in pairs(open.mapYields) do hidden[key] = on; end
+		-- Hiding one layer can leave the other showing the rival's map.
+		if id ~= open.seat then return false; end
 		beginView(open, true, open.paint);
 		return true;
 	end
 	if Events.LensLayerOff then
-		Events.LensLayerOff.Add(function(layer) earlyYield(layer, true); end);
+		Events.LensLayerOff.Add(function(layer) earlyYield(layer); end);
 	end
 	if LuaEvents and LuaEvents.PlotInfo_HideYieldIcons then
-		LuaEvents.PlotInfo_HideYieldIcons.Add(function() earlyYield(yields.Yield_Icons, true); end);
+		LuaEvents.PlotInfo_HideYieldIcons.Add(function() earlyYield(yields.Yield_Icons); end);
 	end
 	-- MinimapPanel.lua:242,525 can reapply the person's yield option
 	-- during a switch. LensLayerOn may arrive a draw later. Leave
