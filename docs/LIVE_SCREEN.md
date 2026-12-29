@@ -1,5 +1,12 @@
 # The live ladder as a screening instrument
 
+> **Plain-English overview:** Fast simulator self-play catches most AI bugs,
+> while real Civilization VI matches prove whether a new AI rule actually plays
+> stronger against Firaxis AI and mods. This document explains how CIVVIS runs
+> controlled A/B tests directly inside Civ VI (see live results on
+> [Tournaments](https://civvis.ai/charts/tournaments/) and
+> [ELO Rankings](https://civvis.ai/charts/elo-rankings/)).
+
 The fleet plays ten to twenty real Civilization VI games a day and, until
 2026-09-01, not one of them was an arm of anything: every ledger row's
 `withheld` list was empty, and the 59 rows carrying a `forced` bundle carried
