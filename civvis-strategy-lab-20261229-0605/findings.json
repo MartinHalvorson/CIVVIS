@@ -1,0 +1,12604 @@
+[
+ {
+  "game": "civvis-20261223T052403Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": true,
+  "reach": 162,
+  "political": 46,
+  "defensive": 63,
+  "rec": 66,
+  "divine": 78,
+  "mon": 122,
+  "feudal": 85,
+  "offered": null,
+  "delay": null,
+  "serf": 95,
+  "public": 119,
+  "libs": 80,
+  "univ": 100,
+  "camp": 50,
+  "comm": 84,
+  "market": 3,
+  "currency": 42,
+  "appr": 93,
+  "edu": 96,
+  "ind": 111,
+  "pantheon": 22,
+  "postgod": 8,
+  "postblocked": 3,
+  "postslots": 8,
+  "bs": [
+   [
+    28,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    34,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    36,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    45,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    60,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    63,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    65,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    71,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    77,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    78,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    82,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    90,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    91,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    95,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    98,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    107,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    110,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    111,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    112,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    112,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    114,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    115,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    116,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    119,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    128,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    132,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    137,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    140,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    141,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    143,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    143,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    148,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    148,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    150,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    150,
+    5,
+    "before",
+    false,
+    false
+   ],
+   [
+    153,
+    3,
+    "before",
+    null,
+    true
+   ],
+   [
+    160,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    161,
+    3,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 3,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 4,
+  "granary": 6,
+  "water_mill": 1,
+  "walls": 5,
+  "workshop": 0,
+  "pops": [
+   10,
+   7,
+   8,
+   3,
+   3,
+   3,
+   5
+  ],
+  "notcamp": [
+   [
+    3,
+    [
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "BUILDING_CONSULATE",
+    false
+   ],
+   [
+    3,
+    [
+     "lavra",
+     "city_center"
+    ],
+    "BUILDING_TEMPLE",
+    false
+   ],
+   [
+    3,
+    [
+     "lavra",
+     "city_center"
+    ],
+    null,
+    false
+   ],
+   [
+    5,
+    [
+     "lavra",
+     "city_center"
+    ],
+    null,
+    true
+   ]
+  ],
+  "sci": 73.5,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    16,
+    "foreign_trade"
+   ],
+   [
+    25,
+    "craftsmanship"
+   ],
+   [
+    31,
+    "early_empire"
+   ],
+   [
+    36,
+    "state_workforce"
+   ],
+   [
+    46,
+    "political_philosophy"
+   ],
+   [
+    48,
+    "mysticism"
+   ],
+   [
+    52,
+    "drama_poetry"
+   ],
+   [
+    54,
+    "theology"
+   ],
+   [
+    58,
+    "games_recreation"
+   ],
+   [
+    63,
+    "defensive_tactics"
+   ],
+   [
+    66,
+    "recorded_history"
+   ],
+   [
+    73,
+    "civil_service"
+   ],
+   [
+    78,
+    "divine_right"
+   ],
+   [
+    85,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261223T070733Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": false,
+  "reach": 168,
+  "political": 40,
+  "defensive": 61,
+  "rec": 64,
+  "divine": 75,
+  "mon": 124,
+  "feudal": 78,
+  "offered": null,
+  "delay": null,
+  "serf": 79,
+  "public": 118,
+  "libs": 86,
+  "univ": 111,
+  "camp": 83,
+  "comm": 67,
+  "market": 3,
+  "currency": 42,
+  "appr": 89,
+  "edu": 91,
+  "ind": null,
+  "pantheon": 16,
+  "postgod": 3,
+  "postblocked": 2,
+  "postslots": 3,
+  "bs": [
+   [
+    12,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    35,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    36,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    49,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    59,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    61,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    67,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    71,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    72,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    76,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    80,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    86,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    88,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    89,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    90,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    95,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    107,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    132,
+    3,
+    "before",
+    false,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 3,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 8,
+  "granary": 8,
+  "water_mill": 2,
+  "walls": 5,
+  "workshop": 0,
+  "pops": [
+   7,
+   5,
+   4,
+   6,
+   4,
+   6,
+   3,
+   4
+  ],
+  "notcamp": [
+   [
+    6,
+    [
+     "commercial_hub",
+     "city_center",
+     "lavra",
+     "wonder"
+    ],
+    "BUILDING_HAGIA_SOPHIA",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "UNIT_CARAVEL",
+    true
+   ],
+   [
+    6,
+    [
+     "commercial_hub",
+     "lavra",
+     "city_center"
+    ],
+    null,
+    false
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "commercial_hub"
+    ],
+    "BUILDING_WALLS",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "harbor"
+    ],
+    "BUILDING_WALLS",
+    true
+   ]
+  ],
+  "sci": 45.5,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    14,
+    "foreign_trade"
+   ],
+   [
+    18,
+    "craftsmanship"
+   ],
+   [
+    24,
+    "state_workforce"
+   ],
+   [
+    31,
+    "early_empire"
+   ],
+   [
+    40,
+    "political_philosophy"
+   ],
+   [
+    41,
+    "mysticism"
+   ],
+   [
+    47,
+    "drama_poetry"
+   ],
+   [
+    51,
+    "theology"
+   ],
+   [
+    56,
+    "games_recreation"
+   ],
+   [
+    61,
+    "defensive_tactics"
+   ],
+   [
+    64,
+    "recorded_history"
+   ],
+   [
+    70,
+    "civil_service"
+   ],
+   [
+    75,
+    "divine_right"
+   ],
+   [
+    78,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261223T073909Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": true,
+  "reach": 136,
+  "political": 44,
+  "defensive": 64,
+  "rec": 58,
+  "divine": 73,
+  "mon": 105,
+  "feudal": 77,
+  "offered": null,
+  "delay": null,
+  "serf": 79,
+  "public": 101,
+  "libs": 39,
+  "univ": 88,
+  "camp": 31,
+  "comm": 73,
+  "market": 2,
+  "currency": 33,
+  "appr": 80,
+  "edu": 83,
+  "ind": 109,
+  "pantheon": 14,
+  "postgod": 5,
+  "postblocked": 5,
+  "postslots": 5,
+  "bs": [
+   [
+    24,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    36,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    54,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    56,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    61,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    61,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    65,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    67,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    69,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    74,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    79,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    81,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    84,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    86,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    89,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    89,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    91,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    98,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    100,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    100,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    104,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    105,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    106,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    117,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    119,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    121,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    123,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    127,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    128,
+    3,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 5,
+  "university": 5,
+  "bank": 2,
+  "lighthouse": 1,
+  "monument": 8,
+  "granary": 9,
+  "water_mill": 4,
+  "walls": 7,
+  "workshop": 2,
+  "pops": [
+   9,
+   10,
+   6,
+   9,
+   5,
+   4,
+   6,
+   5,
+   3
+  ],
+  "notcamp": [
+   [
+    4,
+    [
+     "theater",
+     "city_center",
+     "lavra"
+    ],
+    "BUILDING_TEMPLE",
+    false
+   ],
+   [
+    5,
+    [
+     "harbor",
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "UNIT_CARAVEL",
+    false
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "lavra"
+    ],
+    "BUILDING_CASTLE",
+    false
+   ]
+  ],
+  "sci": 114.324,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    19,
+    "foreign_trade"
+   ],
+   [
+    26,
+    "early_empire"
+   ],
+   [
+    31,
+    "craftsmanship"
+   ],
+   [
+    35,
+    "state_workforce"
+   ],
+   [
+    44,
+    "political_philosophy"
+   ],
+   [
+    50,
+    "drama_poetry"
+   ],
+   [
+    51,
+    "mysticism"
+   ],
+   [
+    54,
+    "theology"
+   ],
+   [
+    58,
+    "recorded_history"
+   ],
+   [
+    60,
+    "games_recreation"
+   ],
+   [
+    64,
+    "defensive_tactics"
+   ],
+   [
+    71,
+    "civil_service"
+   ],
+   [
+    73,
+    "divine_right"
+   ],
+   [
+    77,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261223T084202Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": true,
+  "reach": 145,
+  "political": 37,
+  "defensive": 61,
+  "rec": 67,
+  "divine": 87,
+  "mon": 126,
+  "feudal": 91,
+  "offered": null,
+  "delay": null,
+  "serf": 93,
+  "public": 120,
+  "libs": 95,
+  "univ": 110,
+  "camp": 89,
+  "comm": 101,
+  "market": 0,
+  "currency": 47,
+  "appr": 100,
+  "edu": 104,
+  "ind": 118,
+  "pantheon": 8,
+  "postgod": 17,
+  "postblocked": 6,
+  "postslots": 17,
+  "bs": [
+   [
+    32,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    46,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    57,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    62,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    64,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    75,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    76,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    76,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    80,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    86,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    87,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    88,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    91,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    92,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    93,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    93,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    105,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    107,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    109,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    113,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    114,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    115,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    117,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    118,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    121,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    123,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    131,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    133,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    134,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    136,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    138,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    139,
+    3,
+    "before",
+    true,
+    true
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 1,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 6,
+  "granary": 7,
+  "water_mill": 1,
+  "walls": 8,
+  "workshop": 0,
+  "pops": [
+   10,
+   7,
+   5,
+   6,
+   5,
+   4,
+   5,
+   2,
+   3,
+   2
+  ],
+  "notcamp": [
+   [
+    5,
+    [
+     "city_center"
+    ],
+    null,
+    true
+   ],
+   [
+    6,
+    [
+     "lavra",
+     "city_center"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ],
+   [
+    5,
+    [
+     "city_center",
+     "lavra"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "lavra"
+    ],
+    "DISTRICT_HARBOR",
+    false
+   ],
+   [
+    5,
+    [
+     "city_center",
+     "lavra"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "DISTRICT_COMMERCIAL_HUB",
+    false
+   ],
+   [
+    3,
+    [
+     "city_center"
+    ],
+    "DISTRICT_COMMERCIAL_HUB",
+    false
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "UNIT_QUADRIREME",
+    true
+   ]
+  ],
+  "sci": 42.3008,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    15,
+    "foreign_trade"
+   ],
+   [
+    19,
+    "craftsmanship"
+   ],
+   [
+    24,
+    "state_workforce"
+   ],
+   [
+    29,
+    "early_empire"
+   ],
+   [
+    37,
+    "political_philosophy"
+   ],
+   [
+    38,
+    "mysticism"
+   ],
+   [
+    45,
+    "drama_poetry"
+   ],
+   [
+    49,
+    "theology"
+   ],
+   [
+    54,
+    "games_recreation"
+   ],
+   [
+    61,
+    "defensive_tactics"
+   ],
+   [
+    67,
+    "recorded_history"
+   ],
+   [
+    78,
+    "civil_service"
+   ],
+   [
+    87,
+    "divine_right"
+   ],
+   [
+    91,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261223T093630Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": false,
+  "reach": 166,
+  "political": 34,
+  "defensive": 58,
+  "rec": 63,
+  "divine": 75,
+  "mon": 108,
+  "feudal": 80,
+  "offered": null,
+  "delay": null,
+  "serf": 82,
+  "public": 106,
+  "libs": 68,
+  "univ": 99,
+  "camp": 43,
+  "comm": 83,
+  "market": 2,
+  "currency": 45,
+  "appr": 93,
+  "edu": 95,
+  "ind": 109,
+  "pantheon": 13,
+  "postgod": 8,
+  "postblocked": 5,
+  "postslots": 8,
+  "bs": [
+   [
+    22,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    35,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    57,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    65,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    68,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    69,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    72,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    78,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    78,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    80,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    82,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    87,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    90,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    91,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    92,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    95,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    96,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    96,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    104,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    104,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    107,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    109,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    109,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    111,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    113,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    114,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    115,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    117,
+    3,
+    "before",
+    true,
+    true
+   ],
+   [
+    119,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    120,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    126,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    127,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    127,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    128,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    129,
+    3,
+    "before",
+    false,
+    true
+   ],
+   [
+    130,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    147,
+    5,
+    "before",
+    false,
+    false
+   ],
+   [
+    147,
+    5,
+    "before",
+    false,
+    false
+   ],
+   [
+    148,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    149,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    149,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    151,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    162,
+    5,
+    "before",
+    true,
+    true
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 2,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 2,
+  "monument": 12,
+  "granary": 7,
+  "water_mill": 0,
+  "walls": 3,
+  "workshop": 0,
+  "pops": [
+   8,
+   5,
+   4,
+   7,
+   5,
+   6,
+   2,
+   3,
+   2,
+   2,
+   2,
+   4
+  ],
+  "notcamp": [
+   [
+    5,
+    [
+     "city_center",
+     "lavra",
+     "commercial_hub"
+    ],
+    "UNIT_BUILDER",
+    false
+   ],
+   [
+    4,
+    [
+     "lavra",
+     "aqueduct",
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "BUILDING_MOSQUE",
+    false
+   ],
+   [
+    6,
+    [
+     "city_center",
+     "harbor",
+     "lavra"
+    ],
+    "UNIT_BUILDER",
+    false
+   ],
+   [
+    2,
+    [
+     "city_center",
+     "theater"
+    ],
+    "BUILDING_MUSEUM_ARTIFACT",
+    false
+   ],
+   [
+    3,
+    [
+     "harbor",
+     "city_center"
+    ],
+    "BUILDING_WALLS",
+    false
+   ],
+   [
+    2,
+    [
+     "city_center",
+     "lavra"
+    ],
+    "BUILDING_TEMPLE",
+    false
+   ],
+   [
+    2,
+    [
+     "city_center",
+     "lavra"
+    ],
+    "BUILDING_SHRINE",
+    false
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_GRANARY",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "DISTRICT_LAVRA",
+    true
+   ]
+  ],
+  "sci": 89.5742,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    7,
+    "code_of_laws"
+   ],
+   [
+    13,
+    "foreign_trade"
+   ],
+   [
+    18,
+    "craftsmanship"
+   ],
+   [
+    24,
+    "state_workforce"
+   ],
+   [
+    29,
+    "early_empire"
+   ],
+   [
+    34,
+    "political_philosophy"
+   ],
+   [
+    36,
+    "mysticism"
+   ],
+   [
+    44,
+    "drama_poetry"
+   ],
+   [
+    48,
+    "theology"
+   ],
+   [
+    53,
+    "games_recreation"
+   ],
+   [
+    58,
+    "defensive_tactics"
+   ],
+   [
+    63,
+    "recorded_history"
+   ],
+   [
+    72,
+    "civil_service"
+   ],
+   [
+    75,
+    "divine_right"
+   ],
+   [
+    80,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261223T152003Z",
+  "lane": "science",
+  "civ": "EGYPT",
+  "win": false,
+  "reach": 156,
+  "political": 40,
+  "defensive": 53,
+  "rec": 61,
+  "divine": 77,
+  "mon": null,
+  "feudal": 81,
+  "offered": null,
+  "delay": null,
+  "serf": 82,
+  "public": 133,
+  "libs": 40,
+  "univ": 103,
+  "camp": 37,
+  "comm": 63,
+  "market": 1,
+  "currency": 39,
+  "appr": 68,
+  "edu": 72,
+  "ind": 110,
+  "pantheon": 22,
+  "postgod": 18,
+  "postblocked": 2,
+  "postslots": 18,
+  "bs": [
+   [
+    22,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    38,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    55,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    57,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    76,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    83,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    83,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    87,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    90,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    93,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    95,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    99,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    102,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    104,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    110,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    114,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    116,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    118,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    118,
+    4,
+    "before",
+    null,
+    true
+   ],
+   [
+    128,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    133,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    138,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    153,
+    3,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 5,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 6,
+  "granary": 6,
+  "water_mill": 0,
+  "walls": 3,
+  "workshop": 1,
+  "pops": [
+   10,
+   10,
+   8,
+   6,
+   6,
+   4,
+   5,
+   2
+  ],
+  "notcamp": [
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "UNIT_SKIRMISHER",
+    true
+   ],
+   [
+    5,
+    [
+     "city_center"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "UNIT_QUADRIREME",
+    false
+   ]
+  ],
+  "sci": 56.6992,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    17,
+    "foreign_trade"
+   ],
+   [
+    24,
+    "early_empire"
+   ],
+   [
+    27,
+    "craftsmanship"
+   ],
+   [
+    32,
+    "state_workforce"
+   ],
+   [
+    40,
+    "political_philosophy"
+   ],
+   [
+    41,
+    "mysticism"
+   ],
+   [
+    47,
+    "games_recreation"
+   ],
+   [
+    53,
+    "defensive_tactics"
+   ],
+   [
+    56,
+    "drama_poetry"
+   ],
+   [
+    59,
+    "theology"
+   ],
+   [
+    61,
+    "recorded_history"
+   ],
+   [
+    70,
+    "civil_service"
+   ],
+   [
+    77,
+    "divine_right"
+   ],
+   [
+    81,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261223T170821Z",
+  "lane": "diplomatic",
+  "civ": "PHOENICIA",
+  "win": false,
+  "reach": 84,
+  "political": 38,
+  "defensive": 53,
+  "rec": 82,
+  "divine": null,
+  "mon": null,
+  "feudal": null,
+  "offered": null,
+  "delay": null,
+  "serf": null,
+  "public": null,
+  "libs": null,
+  "univ": null,
+  "camp": null,
+  "comm": null,
+  "market": null,
+  "currency": 62,
+  "appr": 82,
+  "edu": null,
+  "ind": null,
+  "pantheon": 12,
+  "postgod": 12,
+  "postblocked": 9,
+  "postslots": 12,
+  "bs": [
+   [
+    12,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    45,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    47,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    61,
+    3,
+    "before",
+    false,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    14,
+    "foreign_trade"
+   ],
+   [
+    21,
+    "early_empire"
+   ],
+   [
+    25,
+    "craftsmanship"
+   ],
+   [
+    31,
+    "state_workforce"
+   ],
+   [
+    38,
+    "political_philosophy"
+   ],
+   [
+    40,
+    "mysticism"
+   ],
+   [
+    48,
+    "games_recreation"
+   ],
+   [
+    53,
+    "defensive_tactics"
+   ],
+   [
+    59,
+    "drama_poetry"
+   ],
+   [
+    65,
+    "theology"
+   ],
+   [
+    82,
+    "recorded_history"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261224T003101Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": true,
+  "reach": 171,
+  "political": 33,
+  "defensive": 54,
+  "rec": 59,
+  "divine": 75,
+  "mon": 114,
+  "feudal": 83,
+  "offered": null,
+  "delay": null,
+  "serf": 84,
+  "public": 140,
+  "libs": 70,
+  "univ": 103,
+  "camp": 67,
+  "comm": 53,
+  "market": 1,
+  "currency": 44,
+  "appr": 93,
+  "edu": 95,
+  "ind": 144,
+  "pantheon": 11,
+  "postgod": 14,
+  "postblocked": 6,
+  "postslots": 14,
+  "bs": [
+   [
+    24,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    36,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    40,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    46,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    49,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    60,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    84,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    89,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    93,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    97,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    99,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    110,
+    4,
+    "before",
+    null,
+    false
+   ],
+   [
+    115,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    117,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    117,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    119,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    122,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    142,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    144,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    156,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    158,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    160,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    166,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    167,
+    3,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 3,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 4,
+  "granary": 5,
+  "water_mill": 0,
+  "walls": 4,
+  "workshop": 0,
+  "pops": [
+   3,
+   6,
+   6,
+   3,
+   4,
+   4,
+   2
+  ],
+  "notcamp": [
+   [
+    3,
+    [
+     "diplomatic_quarter",
+     "city_center"
+    ],
+    "BUILDING_WALLS",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "UNIT_CARAVEL",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "DISTRICT_LAVRA",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "DISTRICT_LAVRA",
+    false
+   ]
+  ],
+  "sci": 55,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    13,
+    "foreign_trade"
+   ],
+   [
+    17,
+    "craftsmanship"
+   ],
+   [
+    22,
+    "state_workforce"
+   ],
+   [
+    28,
+    "early_empire"
+   ],
+   [
+    33,
+    "political_philosophy"
+   ],
+   [
+    34,
+    "mysticism"
+   ],
+   [
+    41,
+    "drama_poetry"
+   ],
+   [
+    44,
+    "theology"
+   ],
+   [
+    49,
+    "games_recreation"
+   ],
+   [
+    54,
+    "defensive_tactics"
+   ],
+   [
+    59,
+    "recorded_history"
+   ],
+   [
+    70,
+    "civil_service"
+   ],
+   [
+    75,
+    "divine_right"
+   ],
+   [
+    83,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261224T005956Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": false,
+  "reach": 160,
+  "political": 51,
+  "defensive": 77,
+  "rec": 85,
+  "divine": 134,
+  "mon": null,
+  "feudal": 141,
+  "offered": null,
+  "delay": null,
+  "serf": null,
+  "public": null,
+  "libs": null,
+  "univ": null,
+  "camp": null,
+  "comm": 139,
+  "market": 0,
+  "currency": 57,
+  "appr": 135,
+  "edu": 156,
+  "ind": null,
+  "pantheon": 12,
+  "postgod": 19,
+  "postblocked": 9,
+  "postslots": 19,
+  "bs": [
+   [
+    17,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    31,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    72,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    73,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    76,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    82,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    89,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    91,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    145,
+    3,
+    "before",
+    false,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 0,
+  "granary": 3,
+  "water_mill": 0,
+  "walls": 3,
+  "workshop": 0,
+  "pops": [
+   8,
+   4,
+   3
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "lavra",
+     "city_center"
+    ],
+    null,
+    true
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "DISTRICT_HARBOR",
+    false
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "lavra"
+    ],
+    null,
+    false
+   ]
+  ],
+  "sci": 9.80078,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    21,
+    "foreign_trade"
+   ],
+   [
+    26,
+    "craftsmanship"
+   ],
+   [
+    32,
+    "state_workforce"
+   ],
+   [
+    37,
+    "early_empire"
+   ],
+   [
+    51,
+    "political_philosophy"
+   ],
+   [
+    52,
+    "mysticism"
+   ],
+   [
+    61,
+    "drama_poetry"
+   ],
+   [
+    65,
+    "theology"
+   ],
+   [
+    72,
+    "games_recreation"
+   ],
+   [
+    77,
+    "defensive_tactics"
+   ],
+   [
+    85,
+    "recorded_history"
+   ],
+   [
+    94,
+    "civil_service"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "civ": "PHOENICIA",
+  "win": true,
+  "reach": 152,
+  "political": 36,
+  "defensive": 49,
+  "rec": 58,
+  "divine": 65,
+  "mon": null,
+  "feudal": 68,
+  "offered": null,
+  "delay": null,
+  "serf": 75,
+  "public": 100,
+  "libs": 57,
+  "univ": 94,
+  "camp": 50,
+  "comm": 61,
+  "market": 2,
+  "currency": 35,
+  "appr": 63,
+  "edu": 67,
+  "ind": 115,
+  "pantheon": 16,
+  "postgod": 7,
+  "postblocked": 7,
+  "postslots": 7,
+  "bs": [
+   [
+    30,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    34,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    43,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    53,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    55,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    59,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    60,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    60,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    68,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    71,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    80,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    87,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    92,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    93,
+    4,
+    "before",
+    null,
+    true
+   ],
+   [
+    96,
+    3,
+    "before",
+    true,
+    true
+   ],
+   [
+    96,
+    3,
+    "before",
+    true,
+    true
+   ],
+   [
+    102,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    111,
+    5,
+    "before",
+    false,
+    false
+   ],
+   [
+    113,
+    5,
+    "before",
+    null,
+    true
+   ],
+   [
+    113,
+    5,
+    "before",
+    null,
+    true
+   ],
+   [
+    113,
+    5,
+    "before",
+    null,
+    true
+   ],
+   [
+    113,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    118,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    122,
+    4,
+    "before",
+    null,
+    true
+   ],
+   [
+    124,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    129,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    131,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    150,
+    3,
+    "before",
+    false,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 2,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 7,
+  "granary": 5,
+  "water_mill": 0,
+  "walls": 8,
+  "workshop": 1,
+  "pops": [
+   10,
+   7,
+   6,
+   8,
+   2,
+   6,
+   6,
+   4,
+   1
+  ],
+  "notcamp": [
+   [
+    7,
+    [
+     "aqueduct",
+     "city_center",
+     "commercial_hub",
+     "cothon"
+    ],
+    null,
+    true
+   ],
+   [
+    6,
+    [
+     "government",
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "BUILDING_CONSULATE",
+    false
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ],
+   [
+    6,
+    [
+     "city_center",
+     "aqueduct"
+    ],
+    "BUILDING_CASTLE",
+    true
+   ],
+   [
+    4,
+    [
+     "industrial_zone",
+     "city_center",
+     "aqueduct"
+    ],
+    "UNIT_SETTLER",
+    false
+   ],
+   [
+    1,
+    [
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ]
+  ],
+  "sci": 65.7969,
+  "food_routes": 4,
+  "civicpath": [
+   [
+    8,
+    "code_of_laws"
+   ],
+   [
+    14,
+    "foreign_trade"
+   ],
+   [
+    21,
+    "early_empire"
+   ],
+   [
+    23,
+    "craftsmanship"
+   ],
+   [
+    29,
+    "state_workforce"
+   ],
+   [
+    36,
+    "political_philosophy"
+   ],
+   [
+    38,
+    "mysticism"
+   ],
+   [
+    43,
+    "games_recreation"
+   ],
+   [
+    49,
+    "defensive_tactics"
+   ],
+   [
+    52,
+    "drama_poetry"
+   ],
+   [
+    55,
+    "theology"
+   ],
+   [
+    58,
+    "recorded_history"
+   ],
+   [
+    61,
+    "civil_service"
+   ],
+   [
+    65,
+    "divine_right"
+   ],
+   [
+    68,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261224T014001Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": true,
+  "reach": 140,
+  "political": 40,
+  "defensive": 64,
+  "rec": 71,
+  "divine": 91,
+  "mon": 135,
+  "feudal": 97,
+  "offered": null,
+  "delay": null,
+  "serf": 98,
+  "public": 126,
+  "libs": 101,
+  "univ": 110,
+  "camp": 99,
+  "comm": 90,
+  "market": 1,
+  "currency": 53,
+  "appr": 97,
+  "edu": 102,
+  "ind": 122,
+  "pantheon": 22,
+  "postgod": 16,
+  "postblocked": 5,
+  "postslots": 16,
+  "bs": [
+   [
+    50,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    72,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    75,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    75,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    80,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    83,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    87,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    88,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    91,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    100,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    102,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    104,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    105,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    107,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    110,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    118,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    127,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    129,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    129,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    131,
+    5,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 4,
+  "granary": 6,
+  "water_mill": 0,
+  "walls": 6,
+  "workshop": 0,
+  "pops": [
+   8,
+   4,
+   7,
+   4,
+   3,
+   5,
+   3
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "wonder",
+     "city_center",
+     "lavra"
+    ],
+    "BUILDING_MAHABODHI_TEMPLE",
+    true
+   ],
+   [
+    7,
+    [
+     "commercial_hub",
+     "city_center",
+     "lavra"
+    ],
+    "BUILDING_TEMPLE",
+    true
+   ],
+   [
+    4,
+    [
+     "lavra",
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "lavra"
+    ],
+    "UNIT_BUILDER",
+    false
+   ],
+   [
+    5,
+    [
+     "lavra",
+     "city_center"
+    ],
+    null,
+    false
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    null,
+    false
+   ]
+  ],
+  "sci": 35.4609,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    15,
+    "foreign_trade"
+   ],
+   [
+    20,
+    "craftsmanship"
+   ],
+   [
+    27,
+    "early_empire"
+   ],
+   [
+    31,
+    "state_workforce"
+   ],
+   [
+    40,
+    "political_philosophy"
+   ],
+   [
+    42,
+    "mysticism"
+   ],
+   [
+    51,
+    "drama_poetry"
+   ],
+   [
+    52,
+    "theology"
+   ],
+   [
+    55,
+    "games_recreation"
+   ],
+   [
+    64,
+    "defensive_tactics"
+   ],
+   [
+    71,
+    "recorded_history"
+   ],
+   [
+    83,
+    "civil_service"
+   ],
+   [
+    91,
+    "divine_right"
+   ],
+   [
+    97,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261224T022943Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": false,
+  "reach": 166,
+  "political": 49,
+  "defensive": 68,
+  "rec": 70,
+  "divine": 81,
+  "mon": 110,
+  "feudal": 85,
+  "offered": null,
+  "delay": null,
+  "serf": 86,
+  "public": 150,
+  "libs": 59,
+  "univ": 95,
+  "camp": 55,
+  "comm": 85,
+  "market": 1,
+  "currency": 46,
+  "appr": 87,
+  "edu": 91,
+  "ind": 163,
+  "pantheon": 12,
+  "postgod": 21,
+  "postblocked": 10,
+  "postslots": 21,
+  "bs": [
+   [
+    36,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    42,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    48,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    61,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    62,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    64,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    72,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    77,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    83,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    84,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    84,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    86,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    92,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    99,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    104,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    108,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    111,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    132,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    136,
+    5,
+    "before",
+    true,
+    true
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 4,
+  "university": 3,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 5,
+  "granary": 5,
+  "water_mill": 1,
+  "walls": 5,
+  "workshop": 0,
+  "pops": [
+   7,
+   6,
+   6,
+   5,
+   5
+  ],
+  "notcamp": [
+   [
+    5,
+    [
+     "commercial_hub",
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "PROJECT_ENHANCE_DISTRICT_COMMERCIAL_HUB",
+    false
+   ]
+  ],
+  "sci": 64.418,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    22,
+    "foreign_trade"
+   ],
+   [
+    31,
+    "craftsmanship"
+   ],
+   [
+    35,
+    "state_workforce"
+   ],
+   [
+    41,
+    "early_empire"
+   ],
+   [
+    49,
+    "political_philosophy"
+   ],
+   [
+    51,
+    "mysticism"
+   ],
+   [
+    59,
+    "drama_poetry"
+   ],
+   [
+    61,
+    "theology"
+   ],
+   [
+    63,
+    "games_recreation"
+   ],
+   [
+    68,
+    "defensive_tactics"
+   ],
+   [
+    70,
+    "recorded_history"
+   ],
+   [
+    77,
+    "civil_service"
+   ],
+   [
+    81,
+    "divine_right"
+   ],
+   [
+    85,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-20261224T030320Z",
+  "lane": "religious",
+  "civ": "RUSSIA",
+  "win": false,
+  "reach": 155,
+  "political": 45,
+  "defensive": 68,
+  "rec": 75,
+  "divine": 87,
+  "mon": 120,
+  "feudal": 91,
+  "offered": null,
+  "delay": null,
+  "serf": null,
+  "public": 114,
+  "libs": 68,
+  "univ": 103,
+  "camp": 61,
+  "comm": 67,
+  "market": 1,
+  "currency": 37,
+  "appr": 94,
+  "edu": 97,
+  "ind": 113,
+  "pantheon": 12,
+  "postgod": 13,
+  "postblocked": 13,
+  "postslots": 13,
+  "bs": [
+   [
+    37,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    48,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    55,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    70,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    82,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    85,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    85,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    88,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    89,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    89,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    96,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    97,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    104,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    111,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    112,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    113,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    114,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    115,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    115,
+    5,
+    "before",
+    false,
+    false
+   ],
+   [
+    120,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    122,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    124,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    151,
+    3,
+    "before",
+    null,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 2,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 1,
+  "monument": 6,
+  "granary": 5,
+  "water_mill": 0,
+  "walls": 6,
+  "workshop": 0,
+  "pops": [
+   8,
+   7,
+   7,
+   7,
+   4,
+   5,
+   3,
+   3,
+   2
+  ],
+  "notcamp": [
+   [
+    7,
+    [
+     "city_center",
+     "diplomatic_quarter",
+     "lavra"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ],
+   [
+    7,
+    [
+     "city_center",
+     "commercial_hub",
+     "lavra"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "UNIT_CARAVEL",
+    false
+   ],
+   [
+    5,
+    [
+     "lavra",
+     "city_center"
+    ],
+    "BUILDING_TEMPLE",
+    true
+   ],
+   [
+    3,
+    [
+     "city_center"
+    ],
+    "DISTRICT_HARBOR",
+    false
+   ],
+   [
+    3,
+    [
+     "city_center"
+    ],
+    "BUILDING_GRANARY",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ]
+  ],
+  "sci": 77.7031,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    18,
+    "foreign_trade"
+   ],
+   [
+    25,
+    "craftsmanship"
+   ],
+   [
+    31,
+    "early_empire"
+   ],
+   [
+    33,
+    "state_workforce"
+   ],
+   [
+    45,
+    "political_philosophy"
+   ],
+   [
+    46,
+    "mysticism"
+   ],
+   [
+    53,
+    "drama_poetry"
+   ],
+   [
+    55,
+    "theology"
+   ],
+   [
+    61,
+    "games_recreation"
+   ],
+   [
+    68,
+    "defensive_tactics"
+   ],
+   [
+    75,
+    "recorded_history"
+   ],
+   [
+    83,
+    "civil_service"
+   ],
+   [
+    87,
+    "divine_right"
+   ],
+   [
+    91,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t11-20261228T005633Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": true,
+  "reach": 150,
+  "political": 47,
+  "defensive": 74,
+  "rec": 80,
+  "divine": 91,
+  "mon": null,
+  "feudal": 95,
+  "offered": 74,
+  "delay": 21,
+  "serf": 114,
+  "public": 123,
+  "libs": 114,
+  "univ": 118,
+  "camp": 92,
+  "comm": 85,
+  "market": 1,
+  "currency": 39,
+  "appr": 76,
+  "edu": 86,
+  "ind": 128,
+  "pantheon": 22,
+  "postgod": 12,
+  "postblocked": 4,
+  "postslots": 12,
+  "bs": [
+   [
+    22,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    39,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    58,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    61,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    63,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    69,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    71,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    80,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    84,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    86,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    92,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    100,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    103,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    105,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    106,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    106,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    110,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    116,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    117,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    119,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    120,
+    5,
+    "after",
+    null,
+    true
+   ],
+   [
+    120,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    120,
+    4,
+    "after",
+    null,
+    true
+   ],
+   [
+    123,
+    3,
+    "after",
+    true,
+    true
+   ],
+   [
+    135,
+    3,
+    "late",
+    null,
+    false
+   ],
+   [
+    135,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    136,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    139,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    141,
+    5,
+    "late",
+    false,
+    true
+   ],
+   [
+    142,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    143,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    147,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    147,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    148,
+    3,
+    "late",
+    false,
+    false
+   ]
+  ],
+  "missed": 4,
+  "queue": 8,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 4,
+  "granary": 3,
+  "water_mill": 0,
+  "walls": 5,
+  "workshop": 0,
+  "pops": [
+   11,
+   8,
+   5,
+   4,
+   4,
+   4
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "city_center",
+     "commercial_hub",
+     "holy_site"
+    ],
+    null,
+    true
+   ],
+   [
+    5,
+    [
+     "city_center",
+     "diplomatic_quarter",
+     "holy_site"
+    ],
+    null,
+    false
+   ],
+   [
+    4,
+    [
+     "government",
+     "city_center"
+    ],
+    "UNIT_SETTLER",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "DISTRICT_COMMERCIAL_HUB",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "BUILDING_GRANARY",
+    true
+   ]
+  ],
+  "sci": 31.6562,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    8,
+    "code_of_laws"
+   ],
+   [
+    18,
+    "foreign_trade"
+   ],
+   [
+    26,
+    "craftsmanship"
+   ],
+   [
+    30,
+    "early_empire"
+   ],
+   [
+    34,
+    "state_workforce"
+   ],
+   [
+    47,
+    "political_philosophy"
+   ],
+   [
+    49,
+    "mysticism"
+   ],
+   [
+    57,
+    "drama_poetry"
+   ],
+   [
+    62,
+    "theology"
+   ],
+   [
+    66,
+    "games_recreation"
+   ],
+   [
+    74,
+    "defensive_tactics"
+   ],
+   [
+    80,
+    "recorded_history"
+   ],
+   [
+    86,
+    "civil_service"
+   ],
+   [
+    91,
+    "divine_right"
+   ],
+   [
+    95,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t11-20261228T011145Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": true,
+  "reach": 150,
+  "political": 45,
+  "defensive": 60,
+  "rec": 73,
+  "divine": 86,
+  "mon": null,
+  "feudal": 92,
+  "offered": 60,
+  "delay": 32,
+  "serf": 103,
+  "public": 122,
+  "libs": 75,
+  "univ": 101,
+  "camp": 68,
+  "comm": 85,
+  "market": 1,
+  "currency": 66,
+  "appr": 91,
+  "edu": 96,
+  "ind": 119,
+  "pantheon": 19,
+  "postgod": 0,
+  "postblocked": 0,
+  "postslots": 0,
+  "bs": [
+   [
+    35,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    41,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    44,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    55,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    60,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    62,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    64,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    74,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    79,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    88,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    88,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    91,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    95,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    102,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    103,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    105,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    111,
+    5,
+    "after",
+    null,
+    true
+   ],
+   [
+    111,
+    5,
+    "after",
+    false,
+    true
+   ],
+   [
+    113,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    115,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    126,
+    5,
+    "late",
+    null,
+    false
+   ],
+   [
+    128,
+    5,
+    "late",
+    null,
+    false
+   ],
+   [
+    148,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    150,
+    5,
+    "late",
+    false,
+    true
+   ]
+  ],
+  "missed": 8,
+  "queue": 22,
+  "library": 2,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 2,
+  "monument": 6,
+  "granary": 6,
+  "water_mill": 0,
+  "walls": 1,
+  "workshop": 1,
+  "pops": [
+   13,
+   8,
+   9,
+   4,
+   5,
+   5
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "harbor",
+     "city_center",
+     "holy_site"
+    ],
+    "UNIT_BUILDER",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "government"
+    ],
+    "BUILDING_GOV_CITYSTATES",
+    true
+   ],
+   [
+    5,
+    [
+     "city_center",
+     "entertainment_complex"
+    ],
+    "DISTRICT_HARBOR",
+    false
+   ],
+   [
+    5,
+    [
+     "entertainment_complex",
+     "city_center"
+    ],
+    "BUILDING_ARENA",
+    true
+   ]
+  ],
+  "sci": 40.5508,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    6,
+    "code_of_laws"
+   ],
+   [
+    13,
+    "foreign_trade"
+   ],
+   [
+    19,
+    "craftsmanship"
+   ],
+   [
+    27,
+    "early_empire"
+   ],
+   [
+    35,
+    "state_workforce"
+   ],
+   [
+    45,
+    "political_philosophy"
+   ],
+   [
+    47,
+    "mysticism"
+   ],
+   [
+    53,
+    "games_recreation"
+   ],
+   [
+    60,
+    "defensive_tactics"
+   ],
+   [
+    64,
+    "drama_poetry"
+   ],
+   [
+    68,
+    "theology"
+   ],
+   [
+    73,
+    "recorded_history"
+   ],
+   [
+    78,
+    "civil_service"
+   ],
+   [
+    86,
+    "divine_right"
+   ],
+   [
+    92,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t11-20261228T041544Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": true,
+  "reach": 172,
+  "political": 54,
+  "defensive": 73,
+  "rec": 76,
+  "divine": 85,
+  "mon": null,
+  "feudal": 89,
+  "offered": 73,
+  "delay": 16,
+  "serf": null,
+  "public": 131,
+  "libs": 114,
+  "univ": 129,
+  "camp": 85,
+  "comm": 65,
+  "market": 1,
+  "currency": 45,
+  "appr": 79,
+  "edu": 89,
+  "ind": null,
+  "pantheon": 25,
+  "postgod": 6,
+  "postblocked": 6,
+  "postslots": 6,
+  "bs": [
+   [
+    38,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    53,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    63,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    72,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    74,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    75,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    77,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    80,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    85,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    91,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    128,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    128,
+    4,
+    "after",
+    null,
+    false
+   ],
+   [
+    138,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    139,
+    3,
+    "late",
+    null,
+    false
+   ],
+   [
+    147,
+    3,
+    "late",
+    null,
+    false
+   ],
+   [
+    147,
+    3,
+    "late",
+    null,
+    false
+   ],
+   [
+    157,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    164,
+    5,
+    "late",
+    null,
+    true
+   ],
+   [
+    171,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    171,
+    5,
+    "late",
+    false,
+    false
+   ]
+  ],
+  "missed": 5,
+  "queue": 4,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 2,
+  "granary": 4,
+  "water_mill": 1,
+  "walls": 2,
+  "workshop": 0,
+  "pops": [
+   11,
+   8,
+   7,
+   7
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "wonder",
+     "holy_site",
+     "diplomatic_quarter",
+     "city_center"
+    ],
+    null,
+    false
+   ],
+   [
+    7,
+    [
+     "holy_site",
+     "city_center"
+    ],
+    "BUILDING_WALLS",
+    true
+   ],
+   [
+    7,
+    [
+     "aqueduct",
+     "city_center",
+     "government"
+    ],
+    "BUILDING_WALLS",
+    true
+   ]
+  ],
+  "sci": 34.5,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    12,
+    "code_of_laws"
+   ],
+   [
+    20,
+    "craftsmanship"
+   ],
+   [
+    31,
+    "foreign_trade"
+   ],
+   [
+    37,
+    "early_empire"
+   ],
+   [
+    44,
+    "state_workforce"
+   ],
+   [
+    54,
+    "political_philosophy"
+   ],
+   [
+    56,
+    "mysticism"
+   ],
+   [
+    61,
+    "drama_poetry"
+   ],
+   [
+    64,
+    "theology"
+   ],
+   [
+    69,
+    "games_recreation"
+   ],
+   [
+    73,
+    "defensive_tactics"
+   ],
+   [
+    76,
+    "recorded_history"
+   ],
+   [
+    81,
+    "civil_service"
+   ],
+   [
+    85,
+    "divine_right"
+   ],
+   [
+    89,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t11-20261229T042750Z",
+  "lane": "science",
+  "civ": "CHINA",
+  "win": false,
+  "reach": 170,
+  "political": 40,
+  "defensive": 54,
+  "rec": 63,
+  "divine": 72,
+  "mon": null,
+  "feudal": 75,
+  "offered": 54,
+  "delay": 21,
+  "serf": 76,
+  "public": 124,
+  "libs": 50,
+  "univ": 78,
+  "camp": 34,
+  "comm": 69,
+  "market": 3,
+  "currency": 39,
+  "appr": 58,
+  "edu": 70,
+  "ind": 96,
+  "pantheon": 16,
+  "postgod": 14,
+  "postblocked": 0,
+  "postslots": 14,
+  "bs": [
+   [
+    8,
+    4,
+    "before",
+    false,
+    false
+   ],
+   [
+    16,
+    4,
+    "before",
+    null,
+    false
+   ],
+   [
+    36,
+    4,
+    "before",
+    true,
+    false
+   ],
+   [
+    47,
+    4,
+    "before",
+    true,
+    false
+   ],
+   [
+    51,
+    4,
+    "before",
+    true,
+    false
+   ],
+   [
+    56,
+    4,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    61,
+    4,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    61,
+    4,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    63,
+    4,
+    "waiting",
+    null,
+    false
+   ],
+   [
+    76,
+    6,
+    "after",
+    true,
+    false
+   ],
+   [
+    83,
+    6,
+    "after",
+    true,
+    true
+   ],
+   [
+    85,
+    6,
+    "after",
+    false,
+    true
+   ],
+   [
+    88,
+    4,
+    "after",
+    false,
+    true
+   ],
+   [
+    90,
+    4,
+    "after",
+    true,
+    false
+   ],
+   [
+    92,
+    4,
+    "after",
+    true,
+    false
+   ],
+   [
+    93,
+    4,
+    "after",
+    false,
+    false
+   ],
+   [
+    94,
+    4,
+    "after",
+    null,
+    false
+   ],
+   [
+    97,
+    6,
+    "after",
+    true,
+    false
+   ],
+   [
+    98,
+    5,
+    "after",
+    null,
+    true
+   ],
+   [
+    107,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    115,
+    4,
+    "after",
+    false,
+    false
+   ],
+   [
+    116,
+    4,
+    "after",
+    true,
+    false
+   ],
+   [
+    118,
+    4,
+    "after",
+    false,
+    false
+   ],
+   [
+    118,
+    4,
+    "after",
+    false,
+    false
+   ],
+   [
+    123,
+    6,
+    "after",
+    true,
+    true
+   ],
+   [
+    135,
+    4,
+    "late",
+    false,
+    false
+   ],
+   [
+    136,
+    4,
+    "late",
+    false,
+    false
+   ],
+   [
+    145,
+    6,
+    "late",
+    false,
+    false
+   ],
+   [
+    153,
+    6,
+    "late",
+    true,
+    false
+   ],
+   [
+    155,
+    6,
+    "late",
+    true,
+    true
+   ],
+   [
+    159,
+    6,
+    "late",
+    true,
+    true
+   ],
+   [
+    160,
+    6,
+    "late",
+    true,
+    true
+   ],
+   [
+    161,
+    6,
+    "late",
+    true,
+    true
+   ],
+   [
+    165,
+    6,
+    "late",
+    null,
+    true
+   ],
+   [
+    166,
+    6,
+    "late",
+    true,
+    true
+   ]
+  ],
+  "missed": 4,
+  "queue": 2,
+  "library": 3,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 6,
+  "granary": 6,
+  "water_mill": 4,
+  "walls": 6,
+  "workshop": 5,
+  "pops": [
+   10,
+   13,
+   12,
+   7,
+   7,
+   7,
+   2,
+   2
+  ],
+  "notcamp": [
+   [
+    13,
+    [
+     "commercial_hub",
+     "wonder",
+     "industrial_zone",
+     "aqueduct",
+     "city_center",
+     "entertainment_complex",
+     "diplomatic_quarter"
+    ],
+    "BUILDING_FACTORY",
+    true
+   ],
+   [
+    12,
+    [
+     "entertainment_complex",
+     "city_center",
+     "aqueduct",
+     "commercial_hub",
+     "industrial_zone"
+    ],
+    null,
+    true
+   ],
+   [
+    7,
+    [
+     "city_center",
+     "industrial_zone",
+     "commercial_hub"
+    ],
+    "BUILDING_FACTORY",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_WALLS",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_WALLS",
+    true
+   ]
+  ],
+  "sci": 79.9062,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    20,
+    "foreign_trade"
+   ],
+   [
+    24,
+    "craftsmanship"
+   ],
+   [
+    31,
+    "early_empire"
+   ],
+   [
+    34,
+    "state_workforce"
+   ],
+   [
+    40,
+    "political_philosophy"
+   ],
+   [
+    42,
+    "mysticism"
+   ],
+   [
+    49,
+    "games_recreation"
+   ],
+   [
+    54,
+    "defensive_tactics"
+   ],
+   [
+    57,
+    "drama_poetry"
+   ],
+   [
+    60,
+    "theology"
+   ],
+   [
+    63,
+    "recorded_history"
+   ],
+   [
+    68,
+    "civil_service"
+   ],
+   [
+    72,
+    "divine_right"
+   ],
+   [
+    75,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t11-20261229T051458Z",
+  "lane": "diplomatic",
+  "civ": "GREECE",
+  "win": true,
+  "reach": 155,
+  "political": 51,
+  "defensive": 74,
+  "rec": 80,
+  "divine": 93,
+  "mon": null,
+  "feudal": 96,
+  "offered": 74,
+  "delay": 22,
+  "serf": 97,
+  "public": 129,
+  "libs": 61,
+  "univ": 90,
+  "camp": 50,
+  "comm": 101,
+  "market": 0,
+  "currency": 57,
+  "appr": 68,
+  "edu": 78,
+  "ind": 117,
+  "pantheon": 23,
+  "postgod": 20,
+  "postblocked": 0,
+  "postslots": 20,
+  "bs": [
+   [
+    40,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    46,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    56,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    58,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    62,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    64,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    68,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    76,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    78,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    82,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    84,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    89,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    95,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    95,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    98,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    102,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    103,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    105,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    106,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    107,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    115,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    125,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    127,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    135,
+    5,
+    "late",
+    false,
+    false
+   ],
+   [
+    135,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    138,
+    3,
+    "late",
+    false,
+    true
+   ],
+   [
+    140,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    140,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    153,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    153,
+    3,
+    "late",
+    true,
+    false
+   ]
+  ],
+  "missed": 7,
+  "queue": 12,
+  "library": 1,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 2,
+  "granary": 6,
+  "water_mill": 1,
+  "walls": 6,
+  "workshop": 1,
+  "pops": [
+   6,
+   7,
+   4,
+   7,
+   5,
+   7,
+   4,
+   2
+  ],
+  "notcamp": [
+   [
+    4,
+    [
+     "holy_site",
+     "city_center",
+     "industrial_zone"
+    ],
+    null,
+    false
+   ],
+   [
+    7,
+    [
+     "government",
+     "city_center",
+     "holy_site"
+    ],
+    "BUILDING_GOV_WIDE",
+    true
+   ],
+   [
+    5,
+    [
+     "holy_site",
+     "city_center"
+    ],
+    "DISTRICT_COMMERCIAL_HUB",
+    false
+   ],
+   [
+    7,
+    [
+     "city_center",
+     "diplomatic_quarter",
+     "holy_site"
+    ],
+    "DISTRICT_COMMERCIAL_HUB",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "DISTRICT_HOLY_SITE",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "DISTRICT_HOLY_SITE",
+    false
+   ]
+  ],
+  "sci": 38,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    10,
+    "code_of_laws"
+   ],
+   [
+    22,
+    "foreign_trade"
+   ],
+   [
+    30,
+    "craftsmanship"
+   ],
+   [
+    35,
+    "state_workforce"
+   ],
+   [
+    40,
+    "early_empire"
+   ],
+   [
+    51,
+    "political_philosophy"
+   ],
+   [
+    53,
+    "mysticism"
+   ],
+   [
+    60,
+    "drama_poetry"
+   ],
+   [
+    64,
+    "theology"
+   ],
+   [
+    67,
+    "games_recreation"
+   ],
+   [
+    74,
+    "defensive_tactics"
+   ],
+   [
+    80,
+    "recorded_history"
+   ],
+   [
+    88,
+    "civil_service"
+   ],
+   [
+    93,
+    "divine_right"
+   ],
+   [
+    96,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T191127Z",
+  "lane": "diplomatic",
+  "civ": "ETHIOPIA",
+  "win": true,
+  "reach": 163,
+  "political": 39,
+  "defensive": 53,
+  "rec": 61,
+  "divine": 72,
+  "mon": null,
+  "feudal": 76,
+  "offered": null,
+  "delay": null,
+  "serf": null,
+  "public": 101,
+  "libs": 95,
+  "univ": 103,
+  "camp": 74,
+  "comm": 74,
+  "market": 2,
+  "currency": 67,
+  "appr": 70,
+  "edu": 96,
+  "ind": 123,
+  "pantheon": 14,
+  "postgod": 11,
+  "postblocked": 11,
+  "postslots": 11,
+  "bs": [
+   [
+    14,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    32,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    48,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    58,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    63,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    76,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    80,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    87,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    90,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    97,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    98,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    98,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    99,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    100,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    101,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    104,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    104,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    113,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    118,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    129,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    130,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    131,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    134,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    136,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    137,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    139,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    140,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    143,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    153,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    154,
+    5,
+    "before",
+    false,
+    false
+   ],
+   [
+    156,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    156,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    157,
+    5,
+    "before",
+    true,
+    true
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 1,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 5,
+  "granary": 6,
+  "water_mill": 2,
+  "walls": 5,
+  "workshop": 2,
+  "pops": [
+   12,
+   10,
+   6,
+   10,
+   7,
+   3,
+   1
+  ],
+  "notcamp": [
+   [
+    10,
+    [
+     "encampment",
+     "commercial_hub",
+     "aqueduct",
+     "government",
+     "city_center"
+    ],
+    null,
+    true
+   ],
+   [
+    10,
+    [
+     "commercial_hub",
+     "theater",
+     "city_center",
+     "aqueduct"
+    ],
+    null,
+    true
+   ],
+   [
+    3,
+    [
+     "city_center"
+    ],
+    null,
+    false
+   ],
+   [
+    1,
+    [
+     "city_center"
+    ],
+    "BUILDING_GRANARY",
+    true
+   ]
+  ],
+  "sci": 72.0117,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    19,
+    "foreign_trade"
+   ],
+   [
+    25,
+    "early_empire"
+   ],
+   [
+    28,
+    "craftsmanship"
+   ],
+   [
+    33,
+    "state_workforce"
+   ],
+   [
+    39,
+    "political_philosophy"
+   ],
+   [
+    41,
+    "mysticism"
+   ],
+   [
+    48,
+    "games_recreation"
+   ],
+   [
+    53,
+    "defensive_tactics"
+   ],
+   [
+    54,
+    "drama_poetry"
+   ],
+   [
+    57,
+    "theology"
+   ],
+   [
+    61,
+    "recorded_history"
+   ],
+   [
+    66,
+    "civil_service"
+   ],
+   [
+    72,
+    "divine_right"
+   ],
+   [
+    76,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T192803Z",
+  "lane": "diplomatic",
+  "civ": "INCA",
+  "win": true,
+  "reach": 152,
+  "political": 42,
+  "defensive": 51,
+  "rec": 59,
+  "divine": 67,
+  "mon": null,
+  "feudal": 69,
+  "offered": null,
+  "delay": null,
+  "serf": 70,
+  "public": 94,
+  "libs": 50,
+  "univ": 77,
+  "camp": 47,
+  "comm": 65,
+  "market": 3,
+  "currency": 62,
+  "appr": 68,
+  "edu": 72,
+  "ind": 113,
+  "pantheon": 22,
+  "postgod": 2,
+  "postblocked": 2,
+  "postslots": 2,
+  "bs": [
+   [
+    22,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    37,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    44,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    50,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    52,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    54,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    55,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    58,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    60,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    62,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    68,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    68,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    75,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    75,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    80,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    82,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    86,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    92,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    93,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    95,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    96,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    101,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    104,
+    5,
+    "before",
+    null,
+    true
+   ],
+   [
+    108,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    113,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    117,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    118,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    119,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    120,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    122,
+    3,
+    "before",
+    false,
+    true
+   ],
+   [
+    122,
+    3,
+    "before",
+    null,
+    true
+   ],
+   [
+    124,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    129,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    130,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    130,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    132,
+    4,
+    "before",
+    null,
+    false
+   ],
+   [
+    133,
+    4,
+    "before",
+    null,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 1,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 5,
+  "granary": 5,
+  "water_mill": 0,
+  "walls": 6,
+  "workshop": 1,
+  "pops": [
+   16,
+   11,
+   12,
+   4,
+   6,
+   4,
+   2
+  ],
+  "notcamp": [
+   [
+    11,
+    [
+     "government",
+     "entertainment_complex",
+     "city_center",
+     "commercial_hub",
+     "aqueduct"
+    ],
+    "UNIT_BUILDER",
+    true
+   ],
+   [
+    12,
+    [
+     "commercial_hub",
+     "city_center",
+     "aqueduct"
+    ],
+    "BUILDING_CASTLE",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "entertainment_complex"
+    ],
+    "DISTRICT_INDUSTRIAL_ZONE",
+    false
+   ],
+   [
+    6,
+    [
+     "city_center"
+    ],
+    "UNIT_SPY",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "UNIT_INCA_WARAKAQ",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_GRANARY",
+    true
+   ]
+  ],
+  "sci": 57.1992,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    18,
+    "foreign_trade"
+   ],
+   [
+    24,
+    "early_empire"
+   ],
+   [
+    29,
+    "craftsmanship"
+   ],
+   [
+    34,
+    "state_workforce"
+   ],
+   [
+    42,
+    "political_philosophy"
+   ],
+   [
+    43,
+    "mysticism"
+   ],
+   [
+    47,
+    "games_recreation"
+   ],
+   [
+    51,
+    "defensive_tactics"
+   ],
+   [
+    53,
+    "drama_poetry"
+   ],
+   [
+    56,
+    "theology"
+   ],
+   [
+    59,
+    "recorded_history"
+   ],
+   [
+    63,
+    "civil_service"
+   ],
+   [
+    67,
+    "divine_right"
+   ],
+   [
+    69,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T194046Z",
+  "lane": "diplomatic",
+  "civ": "SWEDEN",
+  "win": true,
+  "reach": 152,
+  "political": 48,
+  "defensive": 58,
+  "rec": 76,
+  "divine": 105,
+  "mon": null,
+  "feudal": 114,
+  "offered": null,
+  "delay": null,
+  "serf": null,
+  "public": null,
+  "libs": null,
+  "univ": null,
+  "camp": 107,
+  "comm": 54,
+  "market": 1,
+  "currency": 40,
+  "appr": 85,
+  "edu": 112,
+  "ind": null,
+  "pantheon": 23,
+  "postgod": 12,
+  "postblocked": 12,
+  "postslots": 12,
+  "bs": [
+   [
+    32,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    45,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    77,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    92,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    94,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    100,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    109,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    113,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    118,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    120,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    131,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    139,
+    3,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 3,
+  "granary": 2,
+  "water_mill": 0,
+  "walls": 4,
+  "workshop": 0,
+  "pops": [
+   4,
+   8,
+   6,
+   3
+  ],
+  "notcamp": [
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "UNIT_SETTLER",
+    true
+   ],
+   [
+    8,
+    [
+     "commercial_hub",
+     "city_center",
+     "aqueduct"
+    ],
+    null,
+    true
+   ],
+   [
+    6,
+    [
+     "city_center"
+    ],
+    "DISTRICT_AQUEDUCT",
+    true
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "government"
+    ],
+    "UNIT_SETTLER",
+    false
+   ]
+  ],
+  "sci": 14.5,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    10,
+    "code_of_laws"
+   ],
+   [
+    21,
+    "foreign_trade"
+   ],
+   [
+    35,
+    "early_empire"
+   ],
+   [
+    37,
+    "craftsmanship"
+   ],
+   [
+    43,
+    "state_workforce"
+   ],
+   [
+    48,
+    "political_philosophy"
+   ],
+   [
+    50,
+    "mysticism"
+   ],
+   [
+    55,
+    "games_recreation"
+   ],
+   [
+    58,
+    "defensive_tactics"
+   ],
+   [
+    62,
+    "drama_poetry"
+   ],
+   [
+    66,
+    "theology"
+   ],
+   [
+    76,
+    "recorded_history"
+   ],
+   [
+    93,
+    "civil_service"
+   ],
+   [
+    105,
+    "divine_right"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T195337Z",
+  "lane": "diplomatic",
+  "civ": "AZTEC",
+  "win": true,
+  "reach": 152,
+  "political": 50,
+  "defensive": 60,
+  "rec": 73,
+  "divine": 87,
+  "mon": null,
+  "feudal": 97,
+  "offered": null,
+  "delay": null,
+  "serf": 98,
+  "public": null,
+  "libs": 48,
+  "univ": null,
+  "camp": 45,
+  "comm": 70,
+  "market": 0,
+  "currency": 51,
+  "appr": 71,
+  "edu": 117,
+  "ind": null,
+  "pantheon": 23,
+  "postgod": 6,
+  "postblocked": 5,
+  "postslots": 6,
+  "bs": [
+   [
+    23,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    35,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    39,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    40,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    57,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    58,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    63,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    72,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    73,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    78,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    88,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    104,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    122,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    125,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    133,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    152,
+    5,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 2,
+  "granary": 3,
+  "water_mill": 0,
+  "walls": 3,
+  "workshop": 0,
+  "pops": [
+   9,
+   8,
+   5
+  ],
+  "notcamp": [
+   [
+    9,
+    [
+     "commercial_hub",
+     "aqueduct",
+     "government",
+     "city_center"
+    ],
+    "UNIT_MAN_AT_ARMS",
+    true
+   ],
+   [
+    8,
+    [
+     "city_center"
+    ],
+    "UNIT_MAN_AT_ARMS",
+    true
+   ],
+   [
+    5,
+    [
+     "city_center"
+    ],
+    "UNIT_BUILDER",
+    true
+   ]
+  ],
+  "sci": 9.65234,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    10,
+    "code_of_laws"
+   ],
+   [
+    20,
+    "foreign_trade"
+   ],
+   [
+    28,
+    "early_empire"
+   ],
+   [
+    31,
+    "craftsmanship"
+   ],
+   [
+    38,
+    "state_workforce"
+   ],
+   [
+    50,
+    "political_philosophy"
+   ],
+   [
+    52,
+    "mysticism"
+   ],
+   [
+    57,
+    "games_recreation"
+   ],
+   [
+    60,
+    "defensive_tactics"
+   ],
+   [
+    64,
+    "drama_poetry"
+   ],
+   [
+    68,
+    "theology"
+   ],
+   [
+    73,
+    "recorded_history"
+   ],
+   [
+    78,
+    "civil_service"
+   ],
+   [
+    87,
+    "divine_right"
+   ],
+   [
+    97,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T200507Z",
+  "lane": "diplomatic",
+  "civ": "MACEDON",
+  "win": false,
+  "reach": 63,
+  "political": 51,
+  "defensive": null,
+  "rec": null,
+  "divine": null,
+  "mon": null,
+  "feudal": null,
+  "offered": null,
+  "delay": null,
+  "serf": null,
+  "public": null,
+  "libs": null,
+  "univ": null,
+  "camp": null,
+  "comm": null,
+  "market": null,
+  "currency": 53,
+  "appr": null,
+  "edu": null,
+  "ind": null,
+  "pantheon": 20,
+  "postgod": 20,
+  "postblocked": 20,
+  "postslots": 20,
+  "bs": [
+   [
+    5,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    20,
+    3,
+    "before",
+    false,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "civicpath": [
+   [
+    7,
+    "code_of_laws"
+   ],
+   [
+    14,
+    "foreign_trade"
+   ],
+   [
+    26,
+    "early_empire"
+   ],
+   [
+    30,
+    "craftsmanship"
+   ],
+   [
+    37,
+    "state_workforce"
+   ],
+   [
+    51,
+    "political_philosophy"
+   ],
+   [
+    52,
+    "mysticism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T201046Z",
+  "lane": "diplomatic",
+  "civ": "MAPUCHE",
+  "win": true,
+  "reach": 152,
+  "political": 46,
+  "defensive": 55,
+  "rec": 69,
+  "divine": 86,
+  "mon": null,
+  "feudal": 91,
+  "offered": null,
+  "delay": null,
+  "serf": 115,
+  "public": 129,
+  "libs": 49,
+  "univ": 90,
+  "camp": 44,
+  "comm": 43,
+  "market": 1,
+  "currency": 35,
+  "appr": 68,
+  "edu": 86,
+  "ind": null,
+  "pantheon": 23,
+  "postgod": 1,
+  "postblocked": 1,
+  "postslots": 1,
+  "bs": [
+   [
+    23,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    36,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    45,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    57,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    63,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    79,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    82,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    83,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    91,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    99,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    100,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    111,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    115,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    124,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    125,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    137,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    140,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    143,
+    3,
+    "before",
+    null,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 1,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 1,
+  "monument": 4,
+  "granary": 5,
+  "water_mill": 1,
+  "walls": 5,
+  "workshop": 2,
+  "pops": [
+   11,
+   7,
+   5,
+   8,
+   6
+  ],
+  "notcamp": [
+   [
+    7,
+    [
+     "commercial_hub",
+     "city_center",
+     "government"
+    ],
+    "BUILDING_GOV_CITYSTATES",
+    true
+   ],
+   [
+    5,
+    [
+     "city_center",
+     "diplomatic_quarter",
+     "entertainment_complex"
+    ],
+    "PROJECT_BREAD_AND_CIRCUSES",
+    false
+   ],
+   [
+    8,
+    [
+     "city_center",
+     "industrial_zone"
+    ],
+    "DISTRICT_AQUEDUCT",
+    true
+   ],
+   [
+    6,
+    [
+     "city_center",
+     "harbor"
+    ],
+    null,
+    true
+   ]
+  ],
+  "sci": 36.5,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    15,
+    "foreign_trade"
+   ],
+   [
+    24,
+    "early_empire"
+   ],
+   [
+    30,
+    "craftsmanship"
+   ],
+   [
+    37,
+    "state_workforce"
+   ],
+   [
+    46,
+    "political_philosophy"
+   ],
+   [
+    47,
+    "mysticism"
+   ],
+   [
+    51,
+    "games_recreation"
+   ],
+   [
+    55,
+    "defensive_tactics"
+   ],
+   [
+    58,
+    "drama_poetry"
+   ],
+   [
+    63,
+    "theology"
+   ],
+   [
+    69,
+    "recorded_history"
+   ],
+   [
+    78,
+    "civil_service"
+   ],
+   [
+    86,
+    "divine_right"
+   ],
+   [
+    91,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T202542Z",
+  "lane": "science",
+  "civ": "SUMERIA",
+  "win": false,
+  "reach": 126,
+  "political": 42,
+  "defensive": 53,
+  "rec": 63,
+  "divine": 74,
+  "mon": null,
+  "feudal": 78,
+  "offered": null,
+  "delay": null,
+  "serf": 79,
+  "public": 108,
+  "libs": 35,
+  "univ": 70,
+  "camp": 32,
+  "comm": 59,
+  "market": 4,
+  "currency": 49,
+  "appr": 57,
+  "edu": 64,
+  "ind": 88,
+  "pantheon": 22,
+  "postgod": 10,
+  "postblocked": 2,
+  "postslots": 10,
+  "bs": [
+   [
+    35,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    36,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    42,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    49,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    53,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    60,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    62,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    67,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    71,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    73,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    80,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    80,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    82,
+    5,
+    "before",
+    null,
+    true
+   ],
+   [
+    96,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    97,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    99,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    100,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    100,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    100,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    101,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    104,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    107,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    108,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    117,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    118,
+    5,
+    "before",
+    false,
+    true
+   ],
+   [
+    118,
+    5,
+    "before",
+    true,
+    true
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 8,
+  "university": 5,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 8,
+  "granary": 9,
+  "water_mill": 0,
+  "walls": 8,
+  "workshop": 2,
+  "pops": [
+   12,
+   10,
+   7,
+   8,
+   6,
+   5,
+   4,
+   5,
+   3,
+   9,
+   2
+  ],
+  "notcamp": [
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ],
+   [
+    3,
+    [
+     "city_center"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ]
+  ],
+  "sci": 106.273,
+  "food_routes": 5,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    14,
+    "foreign_trade"
+   ],
+   [
+    24,
+    "early_empire"
+   ],
+   [
+    30,
+    "craftsmanship"
+   ],
+   [
+    33,
+    "state_workforce"
+   ],
+   [
+    42,
+    "political_philosophy"
+   ],
+   [
+    43,
+    "mysticism"
+   ],
+   [
+    47,
+    "games_recreation"
+   ],
+   [
+    53,
+    "defensive_tactics"
+   ],
+   [
+    57,
+    "drama_poetry"
+   ],
+   [
+    61,
+    "theology"
+   ],
+   [
+    63,
+    "recorded_history"
+   ],
+   [
+    69,
+    "civil_service"
+   ],
+   [
+    74,
+    "divine_right"
+   ],
+   [
+    78,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T203545Z",
+  "lane": "science",
+  "civ": "ENGLAND",
+  "win": false,
+  "reach": 166,
+  "political": 51,
+  "defensive": 62,
+  "rec": 72,
+  "divine": 86,
+  "mon": null,
+  "feudal": 90,
+  "offered": null,
+  "delay": null,
+  "serf": 142,
+  "public": 144,
+  "libs": 47,
+  "univ": 77,
+  "camp": 42,
+  "comm": 57,
+  "market": 2,
+  "currency": 51,
+  "appr": 59,
+  "edu": 71,
+  "ind": 111,
+  "pantheon": 7,
+  "postgod": 13,
+  "postblocked": 10,
+  "postslots": 13,
+  "bs": [
+   [
+    17,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    35,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    44,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    52,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    69,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    69,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    71,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    79,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    82,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    88,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    89,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    91,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    103,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    105,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    106,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    107,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    111,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    114,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    119,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    121,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    127,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    127,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    129,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    129,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    129,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    134,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    140,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    148,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    150,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    151,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    157,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    159,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    161,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    162,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    164,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    166,
+    3,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 3,
+  "university": 2,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 5,
+  "granary": 3,
+  "water_mill": 0,
+  "walls": 7,
+  "workshop": 1,
+  "pops": [
+   6,
+   7,
+   5,
+   6,
+   4,
+   3,
+   5
+  ],
+  "notcamp": [
+   [
+    5,
+    [
+     "aqueduct",
+     "diplomatic_quarter",
+     "city_center",
+     "commercial_hub"
+    ],
+    "UNIT_CATAPULT",
+    false
+   ],
+   [
+    3,
+    [
+     "city_center"
+    ],
+    "UNIT_MAN_AT_ARMS",
+    true
+   ],
+   [
+    5,
+    [
+     "city_center"
+    ],
+    "UNIT_MAN_AT_ARMS",
+    true
+   ]
+  ],
+  "sci": 56.6719,
+  "food_routes": 3,
+  "civicpath": [
+   [
+    10,
+    "code_of_laws"
+   ],
+   [
+    20,
+    "foreign_trade"
+   ],
+   [
+    28,
+    "early_empire"
+   ],
+   [
+    32,
+    "craftsmanship"
+   ],
+   [
+    40,
+    "state_workforce"
+   ],
+   [
+    51,
+    "political_philosophy"
+   ],
+   [
+    54,
+    "games_recreation"
+   ],
+   [
+    55,
+    "mysticism"
+   ],
+   [
+    62,
+    "defensive_tactics"
+   ],
+   [
+    66,
+    "drama_poetry"
+   ],
+   [
+    70,
+    "theology"
+   ],
+   [
+    72,
+    "recorded_history"
+   ],
+   [
+    80,
+    "civil_service"
+   ],
+   [
+    86,
+    "divine_right"
+   ],
+   [
+    90,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T204824Z",
+  "lane": "science",
+  "civ": "ENGLAND",
+  "win": false,
+  "reach": 76,
+  "political": 50,
+  "defensive": 75,
+  "rec": null,
+  "divine": null,
+  "mon": null,
+  "feudal": null,
+  "offered": null,
+  "delay": null,
+  "serf": null,
+  "public": null,
+  "libs": 41,
+  "univ": null,
+  "camp": 37,
+  "comm": null,
+  "market": null,
+  "currency": 41,
+  "appr": null,
+  "edu": null,
+  "ind": null,
+  "pantheon": 20,
+  "postgod": 31,
+  "postblocked": 6,
+  "postslots": 31,
+  "bs": [
+   [
+    20,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    43,
+    3,
+    "before",
+    true,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "civicpath": [
+   [
+    7,
+    "code_of_laws"
+   ],
+   [
+    14,
+    "foreign_trade"
+   ],
+   [
+    25,
+    "early_empire"
+   ],
+   [
+    30,
+    "craftsmanship"
+   ],
+   [
+    37,
+    "state_workforce"
+   ],
+   [
+    50,
+    "political_philosophy"
+   ],
+   [
+    52,
+    "mysticism"
+   ],
+   [
+    64,
+    "games_recreation"
+   ],
+   [
+    75,
+    "defensive_tactics"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "lane": "science",
+  "civ": "MACEDON",
+  "win": false,
+  "reach": 165,
+  "political": 48,
+  "defensive": 57,
+  "rec": 64,
+  "divine": 78,
+  "mon": null,
+  "feudal": 81,
+  "offered": null,
+  "delay": null,
+  "serf": 82,
+  "public": 147,
+  "libs": 46,
+  "univ": 75,
+  "camp": 41,
+  "comm": 43,
+  "market": 4,
+  "currency": 36,
+  "appr": 56,
+  "edu": 66,
+  "ind": 93,
+  "pantheon": 23,
+  "postgod": 18,
+  "postblocked": 8,
+  "postslots": 18,
+  "bs": [
+   [
+    23,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    34,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    42,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    45,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    48,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    50,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    55,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    60,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    61,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    63,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    64,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    76,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    82,
+    5,
+    "before",
+    false,
+    false
+   ],
+   [
+    82,
+    5,
+    "before",
+    true,
+    false
+   ],
+   [
+    85,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    85,
+    5,
+    "before",
+    null,
+    true
+   ],
+   [
+    93,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    114,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    118,
+    5,
+    "before",
+    true,
+    true
+   ],
+   [
+    134,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    144,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    144,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    146,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    150,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    156,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    158,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    161,
+    3,
+    "before",
+    false,
+    false
+   ]
+  ],
+  "missed": 0,
+  "queue": 0,
+  "library": 4,
+  "university": 3,
+  "bank": 1,
+  "lighthouse": 0,
+  "monument": 6,
+  "granary": 5,
+  "water_mill": 0,
+  "walls": 7,
+  "workshop": 1,
+  "pops": [
+   12,
+   7,
+   6,
+   6,
+   3,
+   3,
+   7
+  ],
+  "notcamp": [
+   [
+    3,
+    [
+     "city_center",
+     "government"
+    ],
+    "UNIT_ARCHER",
+    false
+   ],
+   [
+    3,
+    [
+     "city_center"
+    ],
+    "UNIT_COURSER",
+    true
+   ],
+   [
+    7,
+    [
+     "city_center"
+    ],
+    "UNIT_PIKEMAN",
+    true
+   ]
+  ],
+  "sci": 81.5234,
+  "food_routes": 5,
+  "civicpath": [
+   [
+    10,
+    "code_of_laws"
+   ],
+   [
+    21,
+    "foreign_trade"
+   ],
+   [
+    32,
+    "early_empire"
+   ],
+   [
+    37,
+    "craftsmanship"
+   ],
+   [
+    41,
+    "state_workforce"
+   ],
+   [
+    48,
+    "political_philosophy"
+   ],
+   [
+    49,
+    "mysticism"
+   ],
+   [
+    52,
+    "games_recreation"
+   ],
+   [
+    57,
+    "defensive_tactics"
+   ],
+   [
+    60,
+    "drama_poetry"
+   ],
+   [
+    62,
+    "theology"
+   ],
+   [
+    64,
+    "recorded_history"
+   ],
+   [
+    71,
+    "civil_service"
+   ],
+   [
+    78,
+    "divine_right"
+   ],
+   [
+    81,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T013647Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": false,
+  "reach": 143,
+  "political": 43,
+  "defensive": 66,
+  "rec": 73,
+  "divine": 88,
+  "mon": null,
+  "feudal": 95,
+  "offered": 66,
+  "delay": 29,
+  "serf": 109,
+  "public": null,
+  "libs": 117,
+  "univ": 126,
+  "camp": 91,
+  "comm": 61,
+  "market": 1,
+  "currency": 40,
+  "appr": 90,
+  "edu": 94,
+  "ind": 122,
+  "pantheon": 21,
+  "postgod": 1,
+  "postblocked": 1,
+  "postslots": 1,
+  "bs": [
+   [
+    38,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    43,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    75,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    80,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    82,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    84,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    86,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    91,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    93,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    99,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    102,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    107,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    108,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    109,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    110,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    112,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    121,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    123,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    129,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    131,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    143,
+    3,
+    "after",
+    false,
+    false
+   ]
+  ],
+  "missed": 7,
+  "queue": 16,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 3,
+  "granary": 4,
+  "water_mill": 1,
+  "walls": 1,
+  "workshop": 0,
+  "pops": [
+   8,
+   8,
+   4,
+   6,
+   4,
+   2
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "holy_site",
+     "diplomatic_quarter",
+     "city_center",
+     "aqueduct",
+     "commercial_hub"
+    ],
+    "UNIT_SIEGE_TOWER",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "holy_site",
+     "aqueduct",
+     "industrial_zone"
+    ],
+    "BUILDING_WORKSHOP",
+    false
+   ],
+   [
+    6,
+    [
+     "holy_site",
+     "city_center"
+    ],
+    "UNIT_SETTLER",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "government"
+    ],
+    "DISTRICT_HOLY_SITE",
+    false
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_WATER_MILL",
+    true
+   ]
+  ],
+  "sci": 35.5977,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    8,
+    "code_of_laws"
+   ],
+   [
+    15,
+    "foreign_trade"
+   ],
+   [
+    22,
+    "craftsmanship"
+   ],
+   [
+    28,
+    "state_workforce"
+   ],
+   [
+    32,
+    "early_empire"
+   ],
+   [
+    43,
+    "political_philosophy"
+   ],
+   [
+    45,
+    "mysticism"
+   ],
+   [
+    50,
+    "drama_poetry"
+   ],
+   [
+    53,
+    "theology"
+   ],
+   [
+    58,
+    "games_recreation"
+   ],
+   [
+    66,
+    "defensive_tactics"
+   ],
+   [
+    73,
+    "recorded_history"
+   ],
+   [
+    83,
+    "civil_service"
+   ],
+   [
+    88,
+    "divine_right"
+   ],
+   [
+    95,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T015046Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": true,
+  "reach": 132,
+  "political": 43,
+  "defensive": 75,
+  "rec": 80,
+  "divine": 90,
+  "mon": null,
+  "feudal": 97,
+  "offered": 75,
+  "delay": 22,
+  "serf": 123,
+  "public": null,
+  "libs": 88,
+  "univ": 98,
+  "camp": 87,
+  "comm": 67,
+  "market": 2,
+  "currency": 49,
+  "appr": 76,
+  "edu": 97,
+  "ind": null,
+  "pantheon": 16,
+  "postgod": 0,
+  "postblocked": 0,
+  "postslots": 0,
+  "bs": [
+   [
+    41,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    49,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    56,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    63,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    73,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    74,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    76,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    82,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    93,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    95,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    97,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    101,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    107,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    124,
+    5,
+    "after",
+    false,
+    true
+   ],
+   [
+    125,
+    5,
+    "after",
+    true,
+    true
+   ]
+  ],
+  "missed": 6,
+  "queue": 5,
+  "library": 1,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 4,
+  "granary": 4,
+  "water_mill": 2,
+  "walls": 4,
+  "workshop": 0,
+  "pops": [
+   9,
+   5,
+   4,
+   3
+  ],
+  "notcamp": [
+   [
+    5,
+    [
+     "wonder",
+     "holy_site",
+     "city_center",
+     "aqueduct",
+     "government"
+    ],
+    "UNIT_HEAVY_CHARIOT",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "diplomatic_quarter",
+     "commercial_hub"
+    ],
+    null,
+    false
+   ],
+   [
+    3,
+    [
+     "holy_site",
+     "city_center",
+     "wonder",
+     "aqueduct"
+    ],
+    "BUILDING_KOTOKU_IN",
+    false
+   ]
+  ],
+  "sci": 29.5,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    10,
+    "code_of_laws"
+   ],
+   [
+    22,
+    "foreign_trade"
+   ],
+   [
+    26,
+    "craftsmanship"
+   ],
+   [
+    31,
+    "state_workforce"
+   ],
+   [
+    35,
+    "early_empire"
+   ],
+   [
+    43,
+    "political_philosophy"
+   ],
+   [
+    45,
+    "mysticism"
+   ],
+   [
+    55,
+    "drama_poetry"
+   ],
+   [
+    60,
+    "theology"
+   ],
+   [
+    67,
+    "games_recreation"
+   ],
+   [
+    75,
+    "defensive_tactics"
+   ],
+   [
+    80,
+    "recorded_history"
+   ],
+   [
+    87,
+    "civil_service"
+   ],
+   [
+    90,
+    "divine_right"
+   ],
+   [
+    97,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T020543Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": true,
+  "reach": 172,
+  "political": 31,
+  "defensive": 55,
+  "rec": 59,
+  "divine": 71,
+  "mon": null,
+  "feudal": 76,
+  "offered": 55,
+  "delay": 21,
+  "serf": 81,
+  "public": 111,
+  "libs": 95,
+  "univ": 114,
+  "camp": 93,
+  "comm": 83,
+  "market": 1,
+  "currency": 68,
+  "appr": 74,
+  "edu": 109,
+  "ind": 132,
+  "pantheon": 19,
+  "postgod": 4,
+  "postblocked": 0,
+  "postslots": 4,
+  "bs": [
+   [
+    49,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    53,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    64,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    67,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    68,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    76,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    81,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    83,
+    3,
+    "after",
+    false,
+    true
+   ],
+   [
+    93,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    95,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    96,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    105,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    107,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    108,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    115,
+    3,
+    "late",
+    false,
+    false
+   ],
+   [
+    117,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    120,
+    3,
+    "late",
+    false,
+    false
+   ],
+   [
+    124,
+    3,
+    "late",
+    false,
+    false
+   ],
+   [
+    133,
+    3,
+    "late",
+    false,
+    false
+   ]
+  ],
+  "missed": 4,
+  "queue": 3,
+  "library": 1,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 3,
+  "granary": 3,
+  "water_mill": 1,
+  "walls": 3,
+  "workshop": 1,
+  "pops": [
+   10,
+   7,
+   7
+  ],
+  "notcamp": [
+   [
+    7,
+    [
+     "city_center",
+     "holy_site",
+     "wonder",
+     "industrial_zone",
+     "government"
+    ],
+    "BUILDING_HAGIA_SOPHIA",
+    false
+   ],
+   [
+    7,
+    [
+     "holy_site",
+     "diplomatic_quarter",
+     "city_center"
+    ],
+    "DISTRICT_HARBOR",
+    false
+   ]
+  ],
+  "sci": 30.7969,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    7,
+    "code_of_laws"
+   ],
+   [
+    13,
+    "foreign_trade"
+   ],
+   [
+    18,
+    "craftsmanship"
+   ],
+   [
+    22,
+    "early_empire"
+   ],
+   [
+    25,
+    "state_workforce"
+   ],
+   [
+    31,
+    "political_philosophy"
+   ],
+   [
+    32,
+    "mysticism"
+   ],
+   [
+    39,
+    "games_recreation"
+   ],
+   [
+    46,
+    "drama_poetry"
+   ],
+   [
+    49,
+    "theology"
+   ],
+   [
+    55,
+    "defensive_tactics"
+   ],
+   [
+    59,
+    "recorded_history"
+   ],
+   [
+    67,
+    "civil_service"
+   ],
+   [
+    71,
+    "divine_right"
+   ],
+   [
+    76,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T022501Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": true,
+  "reach": 172,
+  "political": 45,
+  "defensive": 61,
+  "rec": 67,
+  "divine": 75,
+  "mon": 105,
+  "feudal": 78,
+  "offered": 61,
+  "delay": 17,
+  "serf": 96,
+  "public": 121,
+  "libs": 111,
+  "univ": 116,
+  "camp": 109,
+  "comm": 67,
+  "market": 1,
+  "currency": 57,
+  "appr": 67,
+  "edu": 80,
+  "ind": 124,
+  "pantheon": 22,
+  "postgod": 2,
+  "postblocked": 0,
+  "postslots": 2,
+  "bs": [
+   [
+    22,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    43,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    47,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    56,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    56,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    61,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    63,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    64,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    66,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    71,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    71,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    74,
+    3,
+    "waiting",
+    null,
+    false
+   ],
+   [
+    78,
+    3,
+    "waiting",
+    null,
+    false
+   ],
+   [
+    81,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    87,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    88,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    88,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    96,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    97,
+    5,
+    "after",
+    null,
+    true
+   ],
+   [
+    101,
+    3,
+    "after",
+    false,
+    true
+   ],
+   [
+    103,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    104,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    106,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    109,
+    5,
+    "after",
+    null,
+    true
+   ],
+   [
+    120,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    121,
+    3,
+    "after",
+    true,
+    true
+   ],
+   [
+    124,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    125,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    125,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    125,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    128,
+    4,
+    "late",
+    null,
+    true
+   ],
+   [
+    129,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    134,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    134,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    139,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    143,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    145,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    145,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    150,
+    3,
+    "late",
+    false,
+    false
+   ],
+   [
+    153,
+    3,
+    "late",
+    false,
+    false
+   ],
+   [
+    154,
+    5,
+    "late",
+    true,
+    false
+   ]
+  ],
+  "missed": 7,
+  "queue": 0,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 3,
+  "granary": 8,
+  "water_mill": 1,
+  "walls": 3,
+  "workshop": 1,
+  "pops": [
+   9,
+   10,
+   9,
+   6,
+   6,
+   5,
+   5,
+   2,
+   2,
+   1
+  ],
+  "notcamp": [
+   [
+    9,
+    [
+     "aqueduct",
+     "holy_site",
+     "city_center",
+     "commercial_hub",
+     "industrial_zone"
+    ],
+    null,
+    false
+   ],
+   [
+    10,
+    [
+     "holy_site",
+     "city_center",
+     "aqueduct"
+    ],
+    null,
+    true
+   ],
+   [
+    9,
+    [
+     "industrial_zone",
+     "government",
+     "aqueduct",
+     "city_center",
+     "holy_site"
+    ],
+    "BUILDING_WATER_MILL",
+    false
+   ],
+   [
+    6,
+    [
+     "commercial_hub",
+     "city_center",
+     "holy_site"
+    ],
+    null,
+    false
+   ],
+   [
+    6,
+    [
+     "city_center",
+     "diplomatic_quarter",
+     "holy_site"
+    ],
+    "UNIT_SETTLER",
+    false
+   ],
+   [
+    5,
+    [
+     "city_center"
+    ],
+    "DISTRICT_HOLY_SITE",
+    true
+   ],
+   [
+    5,
+    [
+     "city_center",
+     "holy_site"
+    ],
+    "BUILDING_WATER_MILL",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    null,
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ],
+   [
+    1,
+    [
+     "city_center"
+    ],
+    "BUILDING_WATER_MILL",
+    true
+   ]
+  ],
+  "sci": 32.5,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    10,
+    "code_of_laws"
+   ],
+   [
+    21,
+    "foreign_trade"
+   ],
+   [
+    28,
+    "craftsmanship"
+   ],
+   [
+    33,
+    "early_empire"
+   ],
+   [
+    38,
+    "state_workforce"
+   ],
+   [
+    45,
+    "political_philosophy"
+   ],
+   [
+    46,
+    "mysticism"
+   ],
+   [
+    52,
+    "drama_poetry"
+   ],
+   [
+    55,
+    "theology"
+   ],
+   [
+    57,
+    "games_recreation"
+   ],
+   [
+    61,
+    "defensive_tactics"
+   ],
+   [
+    67,
+    "recorded_history"
+   ],
+   [
+    73,
+    "civil_service"
+   ],
+   [
+    75,
+    "divine_right"
+   ],
+   [
+    78,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T024416Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": false,
+  "reach": 159,
+  "political": 33,
+  "defensive": 57,
+  "rec": 61,
+  "divine": 70,
+  "mon": null,
+  "feudal": 74,
+  "offered": 57,
+  "delay": 17,
+  "serf": 83,
+  "public": 101,
+  "libs": 79,
+  "univ": 94,
+  "camp": 72,
+  "comm": 86,
+  "market": 2,
+  "currency": 40,
+  "appr": 71,
+  "edu": 79,
+  "ind": 125,
+  "pantheon": 19,
+  "postgod": 9,
+  "postblocked": 6,
+  "postslots": 9,
+  "bs": [
+   [
+    9,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    19,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    43,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    58,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    59,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    63,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    67,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    72,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    76,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    84,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    87,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    92,
+    4,
+    "after",
+    null,
+    true
+   ],
+   [
+    95,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    102,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    103,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    103,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    104,
+    5,
+    "late",
+    null,
+    true
+   ],
+   [
+    105,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    109,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    110,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    126,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    132,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    143,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    145,
+    5,
+    "late",
+    false,
+    true
+   ],
+   [
+    146,
+    5,
+    "late",
+    false,
+    true
+   ],
+   [
+    147,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    147,
+    5,
+    "late",
+    false,
+    true
+   ]
+  ],
+  "missed": 5,
+  "queue": 10,
+  "library": 3,
+  "university": 2,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 7,
+  "granary": 4,
+  "water_mill": 0,
+  "walls": 8,
+  "workshop": 1,
+  "pops": [
+   9,
+   5,
+   7,
+   8,
+   4,
+   2,
+   3,
+   4,
+   2
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "holy_site",
+     "commercial_hub",
+     "city_center",
+     "harbor",
+     "aqueduct"
+    ],
+    null,
+    false
+   ],
+   [
+    4,
+    [
+     "holy_site",
+     "city_center",
+     "commercial_hub"
+    ],
+    null,
+    false
+   ],
+   [
+    2,
+    [
+     "city_center",
+     "government"
+    ],
+    "UNIT_BUILDER",
+    false
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "harbor"
+    ],
+    "BUILDING_LIGHTHOUSE",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "industrial_zone"
+    ],
+    null,
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ]
+  ],
+  "sci": 63,
+  "food_routes": 3,
+  "civicpath": [
+   [
+    7,
+    "code_of_laws"
+   ],
+   [
+    11,
+    "foreign_trade"
+   ],
+   [
+    15,
+    "craftsmanship"
+   ],
+   [
+    20,
+    "state_workforce"
+   ],
+   [
+    26,
+    "early_empire"
+   ],
+   [
+    33,
+    "political_philosophy"
+   ],
+   [
+    35,
+    "mysticism"
+   ],
+   [
+    43,
+    "games_recreation"
+   ],
+   [
+    50,
+    "drama_poetry"
+   ],
+   [
+    52,
+    "theology"
+   ],
+   [
+    57,
+    "defensive_tactics"
+   ],
+   [
+    61,
+    "recorded_history"
+   ],
+   [
+    67,
+    "civil_service"
+   ],
+   [
+    70,
+    "divine_right"
+   ],
+   [
+    74,
+    "military_tradition"
+   ],
+   [
+    74,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T030424Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": false,
+  "reach": 111,
+  "political": 45,
+  "defensive": 76,
+  "rec": 80,
+  "divine": 89,
+  "mon": null,
+  "feudal": 91,
+  "offered": 76,
+  "delay": 15,
+  "serf": 92,
+  "public": null,
+  "libs": null,
+  "univ": null,
+  "camp": 100,
+  "comm": 93,
+  "market": 1,
+  "currency": 43,
+  "appr": 76,
+  "edu": 91,
+  "ind": null,
+  "pantheon": 15,
+  "postgod": 4,
+  "postblocked": 4,
+  "postslots": 4,
+  "bs": [
+   [
+    36,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    70,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    73,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    75,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    77,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    79,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    83,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    90,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    95,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    106,
+    5,
+    "after",
+    null,
+    false
+   ],
+   [
+    107,
+    5,
+    "after",
+    true,
+    true
+   ]
+  ],
+  "missed": 5,
+  "queue": 8,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 3,
+  "granary": 6,
+  "water_mill": 0,
+  "walls": 0,
+  "workshop": 0,
+  "pops": [
+   7,
+   8,
+   8,
+   4,
+   3,
+   5,
+   3,
+   2
+  ],
+  "notcamp": [
+   [
+    7,
+    [
+     "commercial_hub",
+     "city_center",
+     "holy_site"
+    ],
+    "UNIT_GALLEY",
+    true
+   ],
+   [
+    8,
+    [
+     "commercial_hub",
+     "wonder",
+     "holy_site",
+     "city_center"
+    ],
+    "BUILDING_MARKET",
+    true
+   ],
+   [
+    4,
+    [
+     "government",
+     "city_center"
+    ],
+    "BUILDING_GRANARY",
+    true
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "holy_site"
+    ],
+    "BUILDING_MONUMENT",
+    false
+   ],
+   [
+    5,
+    [
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "DISTRICT_HOLY_SITE",
+    false
+   ],
+   [
+    3,
+    [
+     "city_center"
+    ],
+    "UNIT_SETTLER",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "UNIT_SCOUT",
+    true
+   ]
+  ],
+  "sci": 23.3516,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    8,
+    "code_of_laws"
+   ],
+   [
+    19,
+    "foreign_trade"
+   ],
+   [
+    27,
+    "craftsmanship"
+   ],
+   [
+    32,
+    "early_empire"
+   ],
+   [
+    36,
+    "state_workforce"
+   ],
+   [
+    45,
+    "political_philosophy"
+   ],
+   [
+    48,
+    "mysticism"
+   ],
+   [
+    56,
+    "drama_poetry"
+   ],
+   [
+    61,
+    "theology"
+   ],
+   [
+    68,
+    "games_recreation"
+   ],
+   [
+    76,
+    "defensive_tactics"
+   ],
+   [
+    80,
+    "recorded_history"
+   ],
+   [
+    86,
+    "civil_service"
+   ],
+   [
+    89,
+    "divine_right"
+   ],
+   [
+    91,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T031417Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": true,
+  "reach": 135,
+  "political": 40,
+  "defensive": 73,
+  "rec": 81,
+  "divine": 90,
+  "mon": null,
+  "feudal": 95,
+  "offered": 73,
+  "delay": 22,
+  "serf": 103,
+  "public": 131,
+  "libs": 95,
+  "univ": 95,
+  "camp": 94,
+  "comm": 72,
+  "market": 1,
+  "currency": 37,
+  "appr": 66,
+  "edu": 83,
+  "ind": 129,
+  "pantheon": 22,
+  "postgod": 3,
+  "postblocked": 3,
+  "postslots": 3,
+  "bs": [
+   [
+    47,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    47,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    53,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    62,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    68,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    69,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    75,
+    4,
+    "waiting",
+    null,
+    false
+   ],
+   [
+    77,
+    3,
+    "waiting",
+    null,
+    false
+   ],
+   [
+    90,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    91,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    98,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    103,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    106,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    110,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    113,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    116,
+    4,
+    "after",
+    null,
+    true
+   ],
+   [
+    116,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    121,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    125,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    130,
+    3,
+    "after",
+    null,
+    false
+   ]
+  ],
+  "missed": 4,
+  "queue": 1,
+  "library": 1,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 5,
+  "granary": 5,
+  "water_mill": 3,
+  "walls": 5,
+  "workshop": 1,
+  "pops": [
+   11,
+   8,
+   7,
+   3,
+   2
+  ],
+  "notcamp": [
+   [
+    11,
+    [
+     "aqueduct",
+     "commercial_hub",
+     "industrial_zone",
+     "city_center",
+     "government",
+     "holy_site"
+    ],
+    null,
+    false
+   ],
+   [
+    8,
+    [
+     "diplomatic_quarter",
+     "holy_site",
+     "wonder",
+     "city_center",
+     "aqueduct"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ],
+   [
+    3,
+    [
+     "holy_site",
+     "city_center"
+    ],
+    "UNIT_MAN_AT_ARMS",
+    false
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "DISTRICT_HARBOR",
+    false
+   ]
+  ],
+  "sci": 35.1445,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    20,
+    "foreign_trade"
+   ],
+   [
+    26,
+    "craftsmanship"
+   ],
+   [
+    31,
+    "early_empire"
+   ],
+   [
+    33,
+    "state_workforce"
+   ],
+   [
+    40,
+    "political_philosophy"
+   ],
+   [
+    42,
+    "mysticism"
+   ],
+   [
+    52,
+    "games_recreation"
+   ],
+   [
+    59,
+    "drama_poetry"
+   ],
+   [
+    63,
+    "theology"
+   ],
+   [
+    73,
+    "defensive_tactics"
+   ],
+   [
+    81,
+    "recorded_history"
+   ],
+   [
+    86,
+    "civil_service"
+   ],
+   [
+    90,
+    "divine_right"
+   ],
+   [
+    95,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T052321Z",
+  "lane": "diplomatic",
+  "civ": "CANADA",
+  "win": true,
+  "reach": 141,
+  "political": 45,
+  "defensive": 75,
+  "rec": 82,
+  "divine": 94,
+  "mon": null,
+  "feudal": 97,
+  "offered": 75,
+  "delay": 22,
+  "serf": 109,
+  "public": 129,
+  "libs": 74,
+  "univ": 116,
+  "camp": 56,
+  "comm": 84,
+  "market": 2,
+  "currency": 56,
+  "appr": 93,
+  "edu": 104,
+  "ind": null,
+  "pantheon": 22,
+  "postgod": 7,
+  "postblocked": 4,
+  "postslots": 7,
+  "bs": [
+   [
+    22,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    46,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    48,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    52,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    57,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    66,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    68,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    71,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    76,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    87,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    89,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    92,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    99,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    110,
+    5,
+    "after",
+    false,
+    true
+   ],
+   [
+    111,
+    5,
+    "after",
+    null,
+    true
+   ],
+   [
+    112,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    115,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    117,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    119,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    128,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    131,
+    3,
+    "late",
+    false,
+    false
+   ]
+  ],
+  "missed": 4,
+  "queue": 6,
+  "library": 1,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 6,
+  "granary": 3,
+  "water_mill": 0,
+  "walls": 1,
+  "workshop": 0,
+  "pops": [
+   7,
+   8,
+   7,
+   8,
+   4,
+   2
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "holy_site",
+     "city_center",
+     "aqueduct",
+     "diplomatic_quarter",
+     "wonder"
+    ],
+    "DISTRICT_INDUSTRIAL_ZONE",
+    false
+   ],
+   [
+    7,
+    [
+     "city_center",
+     "holy_site",
+     "commercial_hub"
+    ],
+    "UNIT_QUADRIREME",
+    true
+   ],
+   [
+    8,
+    [
+     "holy_site",
+     "government",
+     "city_center"
+    ],
+    "BUILDING_GOV_CITYSTATES",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "commercial_hub"
+    ],
+    "UNIT_CATAPULT",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_GRANARY",
+    true
+   ]
+  ],
+  "sci": 36,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    9,
+    "code_of_laws"
+   ],
+   [
+    19,
+    "foreign_trade"
+   ],
+   [
+    26,
+    "craftsmanship"
+   ],
+   [
+    32,
+    "state_workforce"
+   ],
+   [
+    37,
+    "early_empire"
+   ],
+   [
+    45,
+    "political_philosophy"
+   ],
+   [
+    47,
+    "mysticism"
+   ],
+   [
+    57,
+    "drama_poetry"
+   ],
+   [
+    61,
+    "theology"
+   ],
+   [
+    67,
+    "games_recreation"
+   ],
+   [
+    75,
+    "defensive_tactics"
+   ],
+   [
+    82,
+    "recorded_history"
+   ],
+   [
+    90,
+    "civil_service"
+   ],
+   [
+    94,
+    "divine_right"
+   ],
+   [
+    97,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T195514Z",
+  "lane": "diplomatic",
+  "civ": "RUSSIA",
+  "win": false,
+  "reach": 163,
+  "political": 40,
+  "defensive": 56,
+  "rec": 60,
+  "divine": 73,
+  "mon": 99,
+  "feudal": 78,
+  "offered": 56,
+  "delay": 22,
+  "serf": 97,
+  "public": 118,
+  "libs": 68,
+  "univ": 86,
+  "camp": 61,
+  "comm": 114,
+  "market": 0,
+  "currency": 68,
+  "appr": 72,
+  "edu": 79,
+  "ind": null,
+  "pantheon": 17,
+  "postgod": 8,
+  "postblocked": 1,
+  "postslots": 8,
+  "bs": [
+   [
+    31,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    37,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    50,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    52,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    61,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    64,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    71,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    73,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    78,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    81,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    90,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    94,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    98,
+    5,
+    "after",
+    true,
+    true
+   ],
+   [
+    99,
+    5,
+    "after",
+    null,
+    true
+   ],
+   [
+    103,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    116,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    118,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    120,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    122,
+    5,
+    "late",
+    true,
+    false
+   ],
+   [
+    122,
+    5,
+    "late",
+    null,
+    false
+   ],
+   [
+    133,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    137,
+    4,
+    "late",
+    null,
+    false
+   ],
+   [
+    153,
+    3,
+    "late",
+    true,
+    false
+   ],
+   [
+    156,
+    5,
+    "late",
+    true,
+    true
+   ],
+   [
+    158,
+    5,
+    "late",
+    false,
+    true
+   ]
+  ],
+  "missed": 5,
+  "queue": 9,
+  "library": 2,
+  "university": 2,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 3,
+  "granary": 5,
+  "water_mill": 1,
+  "walls": 6,
+  "workshop": 0,
+  "pops": [
+   7,
+   8,
+   7,
+   4,
+   3,
+   5,
+   1
+  ],
+  "notcamp": [
+   [
+    8,
+    [
+     "lavra",
+     "aqueduct",
+     "city_center",
+     "diplomatic_quarter"
+    ],
+    "DISTRICT_INDUSTRIAL_ZONE",
+    false
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "DISTRICT_LAVRA",
+    true
+   ],
+   [
+    3,
+    [
+     "city_center",
+     "theater"
+    ],
+    "UNIT_SETTLER",
+    false
+   ],
+   [
+    5,
+    [
+     "lavra",
+     "government",
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    false
+   ],
+   [
+    1,
+    [
+     "city_center"
+    ],
+    null,
+    true
+   ]
+  ],
+  "sci": 50.6484,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    8,
+    "code_of_laws"
+   ],
+   [
+    18,
+    "foreign_trade"
+   ],
+   [
+    26,
+    "craftsmanship"
+   ],
+   [
+    31,
+    "early_empire"
+   ],
+   [
+    35,
+    "state_workforce"
+   ],
+   [
+    40,
+    "political_philosophy"
+   ],
+   [
+    42,
+    "mysticism"
+   ],
+   [
+    49,
+    "drama_poetry"
+   ],
+   [
+    51,
+    "theology"
+   ],
+   [
+    54,
+    "games_recreation"
+   ],
+   [
+    56,
+    "defensive_tactics"
+   ],
+   [
+    60,
+    "recorded_history"
+   ],
+   [
+    68,
+    "civil_service"
+   ],
+   [
+    73,
+    "divine_right"
+   ],
+   [
+    78,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261229T002614Z",
+  "lane": "religious",
+  "civ": "AMERICA",
+  "win": false,
+  "reach": 108,
+  "political": 48,
+  "defensive": 73,
+  "rec": 78,
+  "divine": 91,
+  "mon": null,
+  "feudal": 98,
+  "offered": 73,
+  "delay": 25,
+  "serf": null,
+  "public": null,
+  "libs": null,
+  "univ": null,
+  "camp": null,
+  "comm": null,
+  "market": 0,
+  "currency": 69,
+  "appr": 86,
+  "edu": null,
+  "ind": null,
+  "pantheon": 23,
+  "postgod": 3,
+  "postblocked": 0,
+  "postslots": 3,
+  "bs": [
+   [
+    23,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    49,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    66,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    69,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    79,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    102,
+    3,
+    "after",
+    true,
+    false
+   ]
+  ],
+  "missed": 1,
+  "queue": 0,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 2,
+  "granary": 3,
+  "water_mill": 1,
+  "walls": 3,
+  "workshop": 0,
+  "pops": [
+   7,
+   7,
+   4
+  ],
+  "notcamp": [
+   [
+    7,
+    [
+     "holy_site",
+     "aqueduct",
+     "city_center",
+     "theater"
+    ],
+    "UNIT_BUILDER",
+    true
+   ],
+   [
+    7,
+    [
+     "holy_site",
+     "city_center"
+    ],
+    "DISTRICT_GOVERNMENT",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center"
+    ],
+    "UNIT_SPEARMAN",
+    false
+   ]
+  ],
+  "sci": 9.65625,
+  "food_routes": 0,
+  "civicpath": [
+   [
+    12,
+    "code_of_laws"
+   ],
+   [
+    23,
+    "foreign_trade"
+   ],
+   [
+    29,
+    "craftsmanship"
+   ],
+   [
+    35,
+    "state_workforce"
+   ],
+   [
+    40,
+    "early_empire"
+   ],
+   [
+    48,
+    "political_philosophy"
+   ],
+   [
+    50,
+    "mysticism"
+   ],
+   [
+    59,
+    "drama_poetry"
+   ],
+   [
+    63,
+    "theology"
+   ],
+   [
+    69,
+    "games_recreation"
+   ],
+   [
+    73,
+    "defensive_tactics"
+   ],
+   [
+    78,
+    "recorded_history"
+   ],
+   [
+    86,
+    "civil_service"
+   ],
+   [
+    91,
+    "divine_right"
+   ],
+   [
+    98,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "civ": "MALI",
+  "win": true,
+  "reach": 172,
+  "political": 41,
+  "defensive": 58,
+  "rec": 71,
+  "divine": 85,
+  "mon": 170,
+  "feudal": 91,
+  "offered": 58,
+  "delay": 33,
+  "serf": 98,
+  "public": 148,
+  "libs": 54,
+  "univ": 94,
+  "camp": 53,
+  "comm": null,
+  "market": 2,
+  "currency": 37,
+  "appr": 55,
+  "edu": 89,
+  "ind": null,
+  "pantheon": 12,
+  "postgod": 23,
+  "postblocked": 16,
+  "postslots": 23,
+  "bs": [
+   [
+    12,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    31,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    37,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    41,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    51,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    59,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    66,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    79,
+    3,
+    "waiting",
+    false,
+    false
+   ],
+   [
+    80,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    98,
+    5,
+    "after",
+    true,
+    false
+   ],
+   [
+    99,
+    5,
+    "after",
+    null,
+    true
+   ],
+   [
+    102,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    106,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    113,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    114,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    116,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    119,
+    6,
+    "after",
+    null,
+    true
+   ],
+   [
+    121,
+    5,
+    "after",
+    false,
+    true
+   ],
+   [
+    125,
+    5,
+    "after",
+    false,
+    true
+   ],
+   [
+    138,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    157,
+    3,
+    "late",
+    false,
+    false
+   ]
+  ],
+  "missed": 4,
+  "queue": 4,
+  "library": 1,
+  "university": 1,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 3,
+  "granary": 3,
+  "water_mill": 2,
+  "walls": 3,
+  "workshop": 0,
+  "pops": [
+   10,
+   1,
+   8,
+   2
+  ],
+  "notcamp": [
+   [
+    1,
+    [
+     "city_center"
+    ],
+    "BUILDING_WALLS",
+    true
+   ],
+   [
+    8,
+    [
+     "city_center",
+     "government",
+     "aqueduct",
+     "suguba"
+    ],
+    null,
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "DISTRICT_CAMPUS",
+    true
+   ]
+  ],
+  "sci": 43.293,
+  "food_routes": 2,
+  "civicpath": [
+   [
+    11,
+    "code_of_laws"
+   ],
+   [
+    18,
+    "craftsmanship"
+   ],
+   [
+    24,
+    "foreign_trade"
+   ],
+   [
+    28,
+    "military_tradition"
+   ],
+   [
+    32,
+    "early_empire"
+   ],
+   [
+    35,
+    "state_workforce"
+   ],
+   [
+    41,
+    "political_philosophy"
+   ],
+   [
+    43,
+    "mysticism"
+   ],
+   [
+    51,
+    "games_recreation"
+   ],
+   [
+    58,
+    "defensive_tactics"
+   ],
+   [
+    62,
+    "drama_poetry"
+   ],
+   [
+    65,
+    "theology"
+   ],
+   [
+    71,
+    "recorded_history"
+   ],
+   [
+    78,
+    "civil_service"
+   ],
+   [
+    85,
+    "divine_right"
+   ],
+   [
+    91,
+    "feudalism"
+   ]
+  ]
+ },
+ {
+  "game": "civvis-t12-20261229T014207Z",
+  "lane": "culture",
+  "civ": "GERMANY",
+  "win": false,
+  "reach": 150,
+  "political": 48,
+  "defensive": 57,
+  "rec": 61,
+  "divine": 73,
+  "mon": null,
+  "feudal": 77,
+  "offered": 57,
+  "delay": 20,
+  "serf": null,
+  "public": 125,
+  "libs": null,
+  "univ": null,
+  "camp": 73,
+  "comm": 71,
+  "market": 2,
+  "currency": 58,
+  "appr": 71,
+  "edu": 84,
+  "ind": 124,
+  "pantheon": 20,
+  "postgod": 6,
+  "postblocked": 0,
+  "postslots": 6,
+  "bs": [
+   [
+    18,
+    3,
+    "before",
+    false,
+    false
+   ],
+   [
+    20,
+    3,
+    "before",
+    null,
+    false
+   ],
+   [
+    36,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    39,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    56,
+    3,
+    "before",
+    true,
+    false
+   ],
+   [
+    77,
+    3,
+    "waiting",
+    true,
+    false
+   ],
+   [
+    82,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    87,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    88,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    94,
+    3,
+    "after",
+    null,
+    false
+   ],
+   [
+    95,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    96,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    109,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    111,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    118,
+    3,
+    "after",
+    true,
+    false
+   ],
+   [
+    119,
+    3,
+    "after",
+    false,
+    false
+   ],
+   [
+    140,
+    5,
+    "late",
+    true,
+    true
+   ]
+  ],
+  "missed": 1,
+  "queue": 3,
+  "library": 0,
+  "university": 0,
+  "bank": 0,
+  "lighthouse": 0,
+  "monument": 2,
+  "granary": 5,
+  "water_mill": 1,
+  "walls": 4,
+  "workshop": 0,
+  "pops": [
+   11,
+   11,
+   8,
+   6,
+   4,
+   2
+  ],
+  "notcamp": [
+   [
+    11,
+    [
+     "diplomatic_quarter",
+     "city_center",
+     "government",
+     "theater",
+     "commercial_hub",
+     "holy_site"
+    ],
+    null,
+    false
+   ],
+   [
+    6,
+    [
+     "city_center"
+    ],
+    "DISTRICT_HANSA",
+    true
+   ],
+   [
+    4,
+    [
+     "city_center",
+     "hansa"
+    ],
+    "DISTRICT_THEATER",
+    true
+   ],
+   [
+    2,
+    [
+     "city_center"
+    ],
+    "BUILDING_MONUMENT",
+    true
+   ]
+  ],
+  "sci": 46.0742,
+  "food_routes": 1,
+  "civicpath": [
+   [
+    10,
+    "code_of_laws"
+   ],
+   [
+    20,
+    "foreign_trade"
+   ],
+   [
+    28,
+    "early_empire"
+   ],
+   [
+    39,
+    "drama_poetry"
+   ],
+   [
+    40,
+    "craftsmanship"
+   ],
+   [
+    46,
+    "state_workforce"
+   ],
+   [
+    48,
+    "political_philosophy"
+   ],
+   [
+    52,
+    "games_recreation"
+   ],
+   [
+    53,
+    "mysticism"
+   ],
+   [
+    55,
+    "theology"
+   ],
+   [
+    57,
+    "defensive_tactics"
+   ],
+   [
+    61,
+    "recorded_history"
+   ],
+   [
+    68,
+    "civil_service"
+   ],
+   [
+    73,
+    "divine_right"
+   ],
+   [
+    77,
+    "feudalism"
+   ]
+  ]
+ }
+]

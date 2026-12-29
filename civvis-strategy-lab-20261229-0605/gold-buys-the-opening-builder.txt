@@ -1,0 +1,16 @@
+gene     gold-buys-the-opening-builder
+flag     gold_buys_the_opening_builder
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: hurts: -0.24 points of a seat's win rate with it on (z -3.1), newest 200,000 games
+Deity against RHAI: not measured: not on the live Diplomatic list that day, or only a real game acts on it
+module   src/ai/advanced/gold_buys_the_opening_builder.rs  (230 lines)
+         `gold-buys-the-opening-builder`: in the opening, while the empire holds no Builder and has work for one, at peace with every major and with no city threatened, the treas…
+
+4 read(s) of the flag:
+    src/ai/advanced/banked_work_finishes_first.rs:102
+    src/ai/advanced/empire_turn.rs:927
+    src/ai/advanced/gold_buys_the_opening_builder.rs:62
+    src/ai/advanced/trader_fills_the_idle_route/purchase.rs:173

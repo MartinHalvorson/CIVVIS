@@ -1,0 +1,9 @@
+# Economic development study, 2026-12-29
+Working window 06:05:04 to 18:05:04 UTC. Keep existing verification games, host configuration, Steam files and other worktrees intact.
+
+## Design before inspecting wins
+1. Examine all seven Science seats in the seven-day, six-player Continents Deity window ending at ledger 05096164. Check original games, victory switches, timing, first state each turn, whether a dedicated option was available. Do not pool games as a treatment estimate.
+2. Screen individual changes around current live-science, paired at fixed leader and world seeds within each arm. Discovery only, 72 or 96 maps. Report each direction as the change relative to baseline. Includes previously adverse early Campus prioritization as a comparison. Check who uses which gene by reading the actual genome.
+3. Pilot earlier Feudalism with restricted, timed Serfdom for Builders, as a single rule until the second government. First outcomes are real decisions on earlier records and matched simulated results. Do not claim a win benefit from short runs.
+4. Require fresh two-block confirmation with at least 150 seeds per block on both standard whole-game profiles before enabling any candidate, and inspect actual wins with SE and losses by type. Use unassisted Science with the corresponding pace and victory settings, an additional check if a candidate helps. Do not count nominal wins across tested candidates as additive.
+5. Check survival, cities lost, turn-100 output, Science pace, government opportunity cost, whole-game elapsed time and seconds per turn. Compare only matched machines in timing estimates. Report separate stock game replay, standard calibrated profile, and assisted profile evidence. If early development alone is insufficient, examine later conversion costs from measured traces.

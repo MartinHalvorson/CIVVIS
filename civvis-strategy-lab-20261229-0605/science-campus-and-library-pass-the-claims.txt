@@ -1,0 +1,14 @@
+gene     science-campus-and-library-pass-the-claims
+flag     science_campus_and_library_pass_the_claims
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: hurts: -0.25 points of a seat's win rate with it on (z -3.3), newest 200,000 games
+Deity against RHAI: no effect shown: +1.3 ± 1.6 points of win rate with it on (z +1.2, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/science_campus_and_library_pass_the_claims.rs  (131 lines)
+         `science-campus-and-library-pass-the-claims`: on a Science seat a city's first Campus and then its Library go ahead of the economy claims that keep its queue, by the rul…
+
+2 read(s) of the flag:
+    src/ai/advanced/science_campus_and_library_pass_the_claims.rs:119
+    src/ai/advanced/science_campus_and_library_pass_the_claims.rs:124

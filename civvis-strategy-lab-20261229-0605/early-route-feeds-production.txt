@@ -1,0 +1,11 @@
+gene     early-route-feeds-production
+flag     early_route_feeds_production
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: helps: +0.40 points of a seat's win rate with it on (z +5.4), newest 200,000 games
+Deity against RHAI: no effect shown: -1.0 ± 1.6 points of win rate with it on (z -1.1, 4 needed), 6,560 simulated games of 2026-12-26
+
+1 read(s) of the flag:
+    src/ai/advanced/early_route_production.rs:36

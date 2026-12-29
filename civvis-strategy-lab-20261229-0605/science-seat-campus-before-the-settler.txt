@@ -1,0 +1,13 @@
+gene     science-seat-campus-before-the-settler
+flag     science_seat_campus_before_the_settler
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: -0.14 points of a seat's win rate with it on (z -1.8), newest 200,000 games
+Deity against RHAI: no effect shown: -0.3 ± 1.5 points of win rate with it on (z -0.9, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/science_seat_campus_before_the_settler.rs  (141 lines)
+         `science-seat-campus-before-the-settler`: a Science seat's first Campus goes ahead of the early Settler floor's Settler once two cities stand, on `first-campus-before-th…
+
+1 read(s) of the flag:
+    src/ai/advanced/science_seat_campus_before_the_settler.rs:58

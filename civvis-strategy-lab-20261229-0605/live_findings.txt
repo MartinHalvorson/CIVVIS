@@ -1,0 +1,31 @@
+science 7 [('political', 42, 7), ('offered', 56.0, 2), ('feudal', 81.0, 6), ('delay', 27.0, 2), ('serf', 82.0, 6), ('postgod', 18, 7), ('postblocked', 6, 7), ('queue', 0, 7), ('missed', 0, 7)]
+Counter({('before', 'regular'): 73, ('before', 'extra'): 12, ('waiting', 'regular'): 8, ('after', 'regular'): 8, ('after', 'extra'): 7})
+diplomatic 21 [('political', 45, 21), ('offered', 73, 13), ('feudal', 91, 19), ('delay', 22, 13), ('serf', 97.5, 16), ('postgod', 6, 21), ('postblocked', 4, 21), ('queue', 3, 21), ('missed', 4, 21)]
+Counter({('before', 'regular'): 157, ('waiting', 'regular'): 71, ('after', 'regular'): 40, ('after', 'extra'): 26, ('before', 'extra'): 7, ('late', 'extra'): 6, ('late', 'regular'): 1})
+religious 11 [('political', 44, 11), ('offered', 73, 1), ('feudal', 85, 11), ('delay', 25, 1), ('serf', 85.0, 8), ('postgod', 13, 11), ('postblocked', 5, 11), ('queue', 0, 11), ('missed', 0, 11)]
+Counter({('before', 'regular'): 132, ('before', 'extra'): 39, ('waiting', 'regular'): 1, ('after', 'regular'): 1})
+culture 1 [('political', 48, 1), ('offered', 57, 1), ('feudal', 77, 1), ('delay', 20, 1), ('postgod', 6, 1), ('postblocked', 0, 1), ('queue', 3, 1), ('missed', 1, 1)]
+Counter({('after', 'regular'): 7, ('before', 'regular'): 5, ('waiting', 'regular'): 1})
+all 40 [('political', 44.5, 40), ('offered', 66, 17), ('feudal', 89, 37), ('delay', 22, 17), ('serf', 94.0, 30), ('postgod', 8.5, 40), ('postblocked', 4.5, 40), ('queue', 0.0, 40), ('missed', 0.0, 40)]
+Counter({('before', 'regular'): 367, ('waiting', 'regular'): 81, ('before', 'extra'): 58, ('after', 'regular'): 56, ('after', 'extra'): 33, ('late', 'extra'): 6, ('late', 'regular'): 1})
+EGYPT civvis-20261223T152003Z 40 53 None 77 81 82 18 2 0 0 5 0 0 1 2
+ waves [(22, 3, 'before'), (38, 3, 'before'), (55, 3, 'before'), (57, 3, 'before'), (76, 3, 'before'), (81, 3, 'before'), (83, 5, 'before'), (83, 5, 'before'), (87, 5, 'before'), (90, 3, 'before'), (93, 5, 'before'), (95, 5, 'before'), (99, 3, 'before'), (102, 3, 'before'), (104, 3, 'before')]
+ gaps [(4, ['city_center'], 'UNIT_SKIRMISHER', True), (5, ['city_center'], 'DISTRICT_CAMPUS', True), (2, ['city_center', 'diplomatic_quarter'], 'UNIT_QUADRIREME', False)]
+CHINA civvis-t11-20261229T042750Z 40 54 54 72 75 76 14 0 2 4 3 1 0 3 2
+ waves [(8, 4, 'before'), (16, 4, 'before'), (36, 4, 'before'), (47, 4, 'before'), (51, 4, 'before'), (56, 4, 'waiting'), (61, 4, 'waiting'), (61, 4, 'waiting'), (63, 4, 'waiting'), (76, 6, 'after'), (83, 6, 'after'), (85, 6, 'after'), (88, 4, 'after'), (90, 4, 'after'), (92, 4, 'after'), (93, 4, 'after'), (94, 4, 'after'), (97, 6, 'after'), (98, 5, 'after'), (107, 3, 'after')]
+ gaps [(13, ['commercial_hub', 'wonder', 'industrial_zone', 'aqueduct', 'city_center', 'entertainment_complex', 'diplomatic_quarter'], 'BUILDING_FACTORY', True), (12, ['entertainment_complex', 'city_center', 'aqueduct', 'commercial_hub', 'industrial_zone'], None, True), (7, ['city_center', 'industrial_zone', 'commercial_hub'], 'BUILDING_FACTORY', True), (2, ['city_center'], 'BUILDING_WALLS', True), (2, ['city_center'], 'BUILDING_WALLS', True)]
+SUMERIA civvis-t12-20261224T202542Z 42 53 None 74 78 79 10 2 0 0 8 5 0 4 5
+ waves [(35, 3, 'before'), (36, 3, 'before'), (42, 3, 'before'), (49, 3, 'before'), (53, 3, 'before'), (60, 3, 'before'), (62, 3, 'before'), (67, 3, 'before'), (71, 3, 'before'), (73, 3, 'before'), (80, 5, 'before'), (80, 5, 'before'), (82, 5, 'before'), (96, 3, 'before'), (97, 3, 'before'), (99, 3, 'before'), (100, 3, 'before'), (100, 3, 'before'), (100, 3, 'before'), (101, 3, 'before'), (104, 3, 'before'), (107, 3, 'before'), (108, 3, 'before')]
+ gaps [(4, ['city_center'], 'DISTRICT_CAMPUS', True), (3, ['city_center'], 'DISTRICT_CAMPUS', True), (2, ['city_center'], 'BUILDING_MONUMENT', True)]
+ENGLAND civvis-t12-20261224T203545Z 51 62 None 86 90 142 13 10 0 0 3 2 0 2 3
+ waves [(17, 3, 'before'), (35, 3, 'before'), (44, 3, 'before'), (52, 3, 'before'), (69, 3, 'before'), (69, 3, 'before'), (71, 3, 'before'), (79, 3, 'before'), (82, 3, 'before'), (88, 3, 'before'), (89, 3, 'before'), (91, 3, 'before'), (103, 3, 'before'), (105, 3, 'before'), (106, 3, 'before'), (107, 3, 'before')]
+ gaps [(5, ['aqueduct', 'diplomatic_quarter', 'city_center', 'commercial_hub'], 'UNIT_CATAPULT', False), (3, ['city_center'], 'UNIT_MAN_AT_ARMS', True), (5, ['city_center'], 'UNIT_MAN_AT_ARMS', True)]
+ENGLAND civvis-t12-20261224T204824Z 50 75 None None None None 31 6 0 0 None None None None None
+ waves [(20, 3, 'before'), (43, 3, 'before')]
+ gaps None
+MACEDON civvis-t12-20261224T205307Z 48 57 None 78 81 82 18 8 0 0 4 3 1 4 5
+ waves [(23, 3, 'before'), (34, 3, 'before'), (42, 3, 'before'), (45, 3, 'before'), (48, 3, 'before'), (50, 3, 'before'), (55, 3, 'before'), (60, 3, 'before'), (61, 3, 'before'), (63, 3, 'before'), (64, 3, 'before'), (76, 3, 'before'), (81, 3, 'before'), (82, 5, 'before'), (82, 5, 'before'), (85, 5, 'before'), (85, 5, 'before'), (93, 3, 'before')]
+ gaps [(3, ['city_center', 'government'], 'UNIT_ARCHER', False), (3, ['city_center'], 'UNIT_COURSER', True), (7, ['city_center'], 'UNIT_PIKEMAN', True)]
+MALI civvis-t12-20261229T012213Z 41 58 58 85 91 98 23 16 4 4 1 1 0 2 2
+ waves [(12, 3, 'before'), (31, 3, 'before'), (37, 3, 'before'), (41, 3, 'before'), (51, 3, 'before'), (59, 3, 'waiting'), (66, 3, 'waiting'), (79, 3, 'waiting'), (80, 3, 'waiting'), (98, 5, 'after'), (99, 5, 'after'), (102, 3, 'after'), (106, 3, 'after')]
+ gaps [(1, ['city_center'], 'BUILDING_WALLS', True), (8, ['city_center', 'government', 'aqueduct', 'suguba'], None, True), (2, ['city_center'], 'DISTRICT_CAMPUS', True)]

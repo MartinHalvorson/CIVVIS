@@ -1,0 +1,1127 @@
+[
+  {
+    "run": "civvis-t11-20261228T212820Z",
+    "capital_turn": 1,
+    "pop2_turn": 4,
+    "first_settler_turn": 6,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      16,
+      36,
+      44,
+      49,
+      65
+    ],
+    "settler_orders": 7,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 21,
+    "pantheon": "BELIEF_DIVINE_SPARK",
+    "god_king": [
+      8,
+      26
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 4,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 6
+  },
+  {
+    "run": "civvis-t11-20261229T000810Z",
+    "capital_turn": 2,
+    "pop2_turn": 9,
+    "first_settler_turn": 11,
+    "first_builds": [
+      "SCOUT",
+      "WARRIOR",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": 5,
+    "city_turns": [
+      17,
+      36,
+      36,
+      61,
+      70
+    ],
+    "settler_orders": 5,
+    "walkers": 4,
+    "walkers_lost": 0,
+    "pantheon_turn": 19,
+    "pantheon": "BELIEF_DIVINE_SPARK",
+    "god_king": [
+      8,
+      70
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 3,
+    "cities_at_60": 3,
+    "rival_cities_at_60": 9
+  },
+  {
+    "run": "civvis-t11-20261229T010505Z",
+    "capital_turn": 1,
+    "pop2_turn": 4,
+    "first_settler_turn": 9,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "WARRIOR"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      15,
+      27,
+      42,
+      50,
+      64
+    ],
+    "settler_orders": 8,
+    "walkers": 8,
+    "walkers_lost": 0,
+    "pantheon_turn": 13,
+    "pantheon": "BELIEF_RELIGIOUS_SETTLEMENTS",
+    "god_king": [
+      41,
+      56
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 4,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 5
+  },
+  {
+    "run": "civvis-t11-20261229T042750Z",
+    "capital_turn": 1,
+    "pop2_turn": 5,
+    "first_settler_turn": 6,
+    "first_builds": [
+      "SCOUT",
+      "BUILDER",
+      "SETTLER",
+      "SLINGER"
+    ],
+    "book_settler_held": 4,
+    "city_turns": [
+      16,
+      31,
+      42,
+      44,
+      62
+    ],
+    "settler_orders": 7,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 15,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      41,
+      59
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 5,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 5
+  },
+  {
+    "run": "civvis-t11-20261229T044130Z",
+    "capital_turn": 1,
+    "pop2_turn": 4,
+    "first_settler_turn": 5,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      16,
+      26,
+      28,
+      48,
+      51
+    ],
+    "settler_orders": 5,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 18,
+    "pantheon": "BELIEF_RELIGIOUS_SETTLEMENTS",
+    "god_king": [
+      7,
+      55
+    ],
+    "cities_at_30": 4,
+    "cities_at_45": 4,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 6
+  },
+  {
+    "run": "civvis-t11-20261229T051458Z",
+    "capital_turn": 3,
+    "pop2_turn": 6,
+    "first_settler_turn": 7,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "SLINGER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      21,
+      31,
+      49,
+      62,
+      71
+    ],
+    "settler_orders": 10,
+    "walkers": 8,
+    "walkers_lost": 0,
+    "pantheon_turn": 23,
+    "pantheon": "BELIEF_DIVINE_SPARK",
+    "god_king": [
+      11,
+      63
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 3,
+    "cities_at_60": 4,
+    "rival_cities_at_60": 7
+  },
+  {
+    "run": "civvis-t12-20261228T183436Z",
+    "capital_turn": 2,
+    "pop2_turn": 5,
+    "first_settler_turn": 5,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      13,
+      25,
+      32,
+      40
+    ],
+    "settler_orders": 6,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 19,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      9,
+      55
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 5,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 7
+  },
+  {
+    "run": "civvis-t12-20261228T185529Z",
+    "capital_turn": 2,
+    "pop2_turn": 6,
+    "first_settler_turn": 10,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "WARRIOR"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      19,
+      30,
+      56,
+      61,
+      66
+    ],
+    "settler_orders": 7,
+    "walkers": 6,
+    "walkers_lost": 0,
+    "pantheon_turn": 19,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      7,
+      66
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 3,
+    "cities_at_60": 4,
+    "rival_cities_at_60": 4
+  },
+  {
+    "run": "civvis-t12-20261228T191416Z",
+    "capital_turn": 1,
+    "pop2_turn": 5,
+    "first_settler_turn": 5,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": 4,
+    "city_turns": [
+      15,
+      27,
+      44,
+      52,
+      56
+    ],
+    "settler_orders": 8,
+    "walkers": 6,
+    "walkers_lost": 0,
+    "pantheon_turn": 14,
+    "pantheon": "BELIEF_DIVINE_SPARK",
+    "god_king": [
+      48,
+      54
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 4,
+    "cities_at_60": 6,
+    "rival_cities_at_60": 0
+  },
+  {
+    "run": "civvis-t12-20261228T193148Z",
+    "capital_turn": 2,
+    "pop2_turn": 6,
+    "first_settler_turn": null,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [],
+    "settler_orders": 0,
+    "walkers": 0,
+    "walkers_lost": 0,
+    "pantheon_turn": null,
+    "pantheon": null,
+    "god_king": null,
+    "cities_at_30": 1,
+    "cities_at_45": 1,
+    "cities_at_60": 1,
+    "rival_cities_at_60": 0
+  },
+  {
+    "run": "civvis-t12-20261228T194208Z",
+    "capital_turn": 1,
+    "pop2_turn": 5,
+    "first_settler_turn": 5,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SCOUT",
+      "SLINGER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      14,
+      25,
+      49,
+      56
+    ],
+    "settler_orders": 4,
+    "walkers": 4,
+    "walkers_lost": 0,
+    "pantheon_turn": 15,
+    "pantheon": "BELIEF_DIVINE_SPARK",
+    "god_king": [
+      8,
+      14
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 3,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 10
+  },
+  {
+    "run": "civvis-t12-20261228T195514Z",
+    "capital_turn": 1,
+    "pop2_turn": 3,
+    "first_settler_turn": 4,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "WARRIOR"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      17,
+      26,
+      40,
+      44,
+      54
+    ],
+    "settler_orders": 7,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 17,
+    "pantheon": "BELIEF_GOD_OF_THE_OPEN_SKY",
+    "god_king": [
+      9,
+      49
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 5,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 9
+  },
+  {
+    "run": "civvis-t12-20261228T201125Z",
+    "capital_turn": 1,
+    "pop2_turn": 3,
+    "first_settler_turn": 7,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "CAMPUS",
+      "BUILDER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      14,
+      17,
+      32,
+      41,
+      42
+    ],
+    "settler_orders": 6,
+    "walkers": 7,
+    "walkers_lost": 0,
+    "pantheon_turn": 11,
+    "pantheon": "BELIEF_RELIGIOUS_SETTLEMENTS",
+    "god_king": [
+      8,
+      49
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 6,
+    "cities_at_60": 6,
+    "rival_cities_at_60": 3
+  },
+  {
+    "run": "civvis-t12-20261228T201808Z",
+    "capital_turn": 2,
+    "pop2_turn": 6,
+    "first_settler_turn": 11,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "WARRIOR"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      26,
+      38,
+      50,
+      68,
+      75
+    ],
+    "settler_orders": 8,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 21,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      52,
+      62
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 3,
+    "cities_at_60": 4,
+    "rival_cities_at_60": 5
+  },
+  {
+    "run": "civvis-t12-20261228T204141Z",
+    "capital_turn": 2,
+    "pop2_turn": 8,
+    "first_settler_turn": 9,
+    "first_builds": [
+      "SCOUT",
+      "BUILDER",
+      "SETTLER",
+      "SLINGER"
+    ],
+    "book_settler_held": 5,
+    "city_turns": [
+      27,
+      42,
+      67,
+      69,
+      73
+    ],
+    "settler_orders": 10,
+    "walkers": 7,
+    "walkers_lost": 0,
+    "pantheon_turn": 22,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      10,
+      71
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 3,
+    "cities_at_60": 3,
+    "rival_cities_at_60": 2
+  },
+  {
+    "run": "civvis-t12-20261228T205550Z",
+    "capital_turn": 1,
+    "pop2_turn": 5,
+    "first_settler_turn": 8,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "BUILDER"
+    ],
+    "book_settler_held": 4,
+    "city_turns": [
+      15,
+      21,
+      23,
+      49
+    ],
+    "settler_orders": 3,
+    "walkers": 4,
+    "walkers_lost": 0,
+    "pantheon_turn": 19,
+    "pantheon": "BELIEF_RELIGIOUS_SETTLEMENTS",
+    "god_king": [
+      39,
+      60
+    ],
+    "cities_at_30": 4,
+    "cities_at_45": 4,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 6
+  },
+  {
+    "run": "civvis-t12-20261228T210915Z",
+    "capital_turn": 2,
+    "pop2_turn": 5,
+    "first_settler_turn": 7,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      27,
+      47,
+      54,
+      60,
+      71
+    ],
+    "settler_orders": 8,
+    "walkers": 6,
+    "walkers_lost": 0,
+    "pantheon_turn": 20,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      8,
+      58
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 2,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 3
+  },
+  {
+    "run": "civvis-t12-20261228T211855Z",
+    "capital_turn": 1,
+    "pop2_turn": 4,
+    "first_settler_turn": 9,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "SLINGER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      18,
+      24,
+      61,
+      65,
+      76
+    ],
+    "settler_orders": 7,
+    "walkers": 6,
+    "walkers_lost": 0,
+    "pantheon_turn": 20,
+    "pantheon": "BELIEF_RELIGIOUS_SETTLEMENTS",
+    "god_king": [
+      9,
+      61
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 3,
+    "cities_at_60": 3,
+    "rival_cities_at_60": 9
+  },
+  {
+    "run": "civvis-t12-20261228T214031Z",
+    "capital_turn": 2,
+    "pop2_turn": 5,
+    "first_settler_turn": 6,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      17,
+      28,
+      39,
+      48,
+      52
+    ],
+    "settler_orders": 10,
+    "walkers": 8,
+    "walkers_lost": 0,
+    "pantheon_turn": 22,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      9,
+      54
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 4,
+    "cities_at_60": 6,
+    "rival_cities_at_60": 9
+  },
+  {
+    "run": "civvis-t12-20261228T221024Z",
+    "capital_turn": 1,
+    "pop2_turn": 3,
+    "first_settler_turn": 9,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "CAMPUS"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      19,
+      29,
+      56,
+      65
+    ],
+    "settler_orders": 7,
+    "walkers": 4,
+    "walkers_lost": 0,
+    "pantheon_turn": 20,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      9,
+      80
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 1,
+    "cities_at_60": 2,
+    "rival_cities_at_60": 2
+  },
+  {
+    "run": "civvis-t12-20261228T231750Z",
+    "capital_turn": 2,
+    "pop2_turn": 6,
+    "first_settler_turn": 7,
+    "first_builds": [
+      "SCOUT",
+      "BUILDER",
+      "SETTLER",
+      "SLINGER"
+    ],
+    "book_settler_held": 5,
+    "city_turns": [
+      18,
+      32,
+      38,
+      44,
+      59
+    ],
+    "settler_orders": 10,
+    "walkers": 7,
+    "walkers_lost": 0,
+    "pantheon_turn": 19,
+    "pantheon": "BELIEF_DIVINE_SPARK",
+    "god_king": [
+      7,
+      49
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 5,
+    "cities_at_60": 6,
+    "rival_cities_at_60": 4
+  },
+  {
+    "run": "civvis-t12-20261228T232903Z",
+    "capital_turn": 7,
+    "pop2_turn": 10,
+    "first_settler_turn": 13,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "SLINGER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      23,
+      31,
+      40,
+      55,
+      60
+    ],
+    "settler_orders": 10,
+    "walkers": 7,
+    "walkers_lost": 0,
+    "pantheon_turn": 27,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      15,
+      55
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 4,
+    "cities_at_60": 6,
+    "rival_cities_at_60": 3
+  },
+  {
+    "run": "civvis-t12-20261228T234628Z",
+    "capital_turn": 1,
+    "pop2_turn": 5,
+    "first_settler_turn": 10,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "ARCHER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      20,
+      27,
+      41,
+      46,
+      64
+    ],
+    "settler_orders": 9,
+    "walkers": 7,
+    "walkers_lost": 0,
+    "pantheon_turn": 21,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      10,
+      57
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 4,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 4
+  },
+  {
+    "run": "civvis-t12-20261229T002614Z",
+    "capital_turn": 4,
+    "pop2_turn": 8,
+    "first_settler_turn": 8,
+    "first_builds": [
+      "SCOUT",
+      "BUILDER",
+      "SETTLER",
+      "SLINGER"
+    ],
+    "book_settler_held": 7,
+    "city_turns": [
+      22,
+      33,
+      68
+    ],
+    "settler_orders": 5,
+    "walkers": 4,
+    "walkers_lost": 1,
+    "pantheon_turn": 22,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      13,
+      59
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 3,
+    "cities_at_60": 3,
+    "rival_cities_at_60": 11
+  },
+  {
+    "run": "civvis-t12-20261229T004333Z",
+    "capital_turn": 2,
+    "pop2_turn": 4,
+    "first_settler_turn": 4,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      16,
+      25,
+      38,
+      58
+    ],
+    "settler_orders": 6,
+    "walkers": 4,
+    "walkers_lost": 0,
+    "pantheon_turn": 20,
+    "pantheon": "BELIEF_GOD_OF_THE_FORGE",
+    "god_king": [
+      10,
+      50
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 4,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 11
+  },
+  {
+    "run": "civvis-t12-20261229T012213Z",
+    "capital_turn": 2,
+    "pop2_turn": 5,
+    "first_settler_turn": 7,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "BUILDER",
+      "ARCHER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      16,
+      30,
+      54,
+      76
+    ],
+    "settler_orders": 7,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 12,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      11,
+      58
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 3,
+    "cities_at_60": 4,
+    "rival_cities_at_60": 7
+  },
+  {
+    "run": "civvis-t12-20261229T013956Z",
+    "capital_turn": 1,
+    "pop2_turn": 5,
+    "first_settler_turn": 7,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [],
+    "settler_orders": 2,
+    "walkers": 1,
+    "walkers_lost": 1,
+    "pantheon_turn": 20,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": null,
+    "cities_at_30": 1,
+    "cities_at_45": 1,
+    "cities_at_60": 1,
+    "rival_cities_at_60": 3
+  },
+  {
+    "run": "civvis-t12-20261229T014207Z",
+    "capital_turn": 2,
+    "pop2_turn": 6,
+    "first_settler_turn": 6,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      15,
+      24,
+      30,
+      54
+    ],
+    "settler_orders": 7,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 19,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      11,
+      54
+    ],
+    "cities_at_30": 4,
+    "cities_at_45": 2,
+    "cities_at_60": 3,
+    "rival_cities_at_60": 11
+  },
+  {
+    "run": "civvis-t12-20261229T015807Z",
+    "capital_turn": 2,
+    "pop2_turn": 4,
+    "first_settler_turn": 7,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      18,
+      27,
+      38,
+      52,
+      57
+    ],
+    "settler_orders": 9,
+    "walkers": 8,
+    "walkers_lost": 0,
+    "pantheon_turn": 22,
+    "pantheon": "BELIEF_GOD_OF_THE_OPEN_SKY",
+    "god_king": [
+      10,
+      43
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 4,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 3
+  },
+  {
+    "run": "civvis-t12-20261229T022003Z",
+    "capital_turn": 1,
+    "pop2_turn": 4,
+    "first_settler_turn": 4,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "SLINGER",
+      "SETTLER"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      15,
+      25,
+      38,
+      56,
+      73
+    ],
+    "settler_orders": 9,
+    "walkers": 8,
+    "walkers_lost": 0,
+    "pantheon_turn": 20,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      8,
+      51
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 4,
+    "cities_at_60": 5,
+    "rival_cities_at_60": 5
+  },
+  {
+    "run": "civvis-t12-20261229T023411Z",
+    "capital_turn": 1,
+    "pop2_turn": 4,
+    "first_settler_turn": 12,
+    "first_builds": [
+      "SCOUT",
+      "SLINGER",
+      "SETTLER",
+      "SCOUT"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      10,
+      31,
+      45,
+      66
+    ],
+    "settler_orders": 7,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 5,
+    "pantheon": "BELIEF_RELIGIOUS_SETTLEMENTS",
+    "god_king": [
+      9,
+      57
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 4,
+    "cities_at_60": 4,
+    "rival_cities_at_60": 6
+  },
+  {
+    "run": "civvis-t12-20261229T030926Z",
+    "capital_turn": 3,
+    "pop2_turn": 7,
+    "first_settler_turn": 8,
+    "first_builds": [
+      "SCOUT",
+      "BUILDER",
+      "SETTLER",
+      "LAVRA"
+    ],
+    "book_settler_held": 6,
+    "city_turns": [
+      16,
+      27,
+      52,
+      61,
+      79
+    ],
+    "settler_orders": 6,
+    "walkers": 7,
+    "walkers_lost": 2,
+    "pantheon_turn": 20,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      12,
+      53
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 2,
+    "cities_at_60": 3,
+    "rival_cities_at_60": 8
+  },
+  {
+    "run": "civvis-t12-20261229T035818Z",
+    "capital_turn": 2,
+    "pop2_turn": 6,
+    "first_settler_turn": 7,
+    "first_builds": [
+      "SCOUT",
+      "BUILDER",
+      "SETTLER",
+      "SLINGER"
+    ],
+    "book_settler_held": 5,
+    "city_turns": [
+      20,
+      34,
+      55,
+      64,
+      75
+    ],
+    "settler_orders": 9,
+    "walkers": 6,
+    "walkers_lost": 0,
+    "pantheon_turn": 19,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      8,
+      45
+    ],
+    "cities_at_30": 2,
+    "cities_at_45": 3,
+    "cities_at_60": 4,
+    "rival_cities_at_60": 5
+  },
+  {
+    "run": "civvis-t12-20261229T044437Z",
+    "capital_turn": 2,
+    "pop2_turn": 4,
+    "first_settler_turn": 5,
+    "first_builds": [
+      "SCOUT",
+      "SETTLER",
+      "HOLY_SIT",
+      "WARRIOR"
+    ],
+    "book_settler_held": null,
+    "city_turns": [
+      14,
+      27,
+      50,
+      68,
+      73
+    ],
+    "settler_orders": 8,
+    "walkers": 7,
+    "walkers_lost": 0,
+    "pantheon_turn": 20,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      8,
+      55
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 3,
+    "cities_at_60": 4,
+    "rival_cities_at_60": 6
+  },
+  {
+    "run": "civvis-t12-20261229T045909Z",
+    "capital_turn": 1,
+    "pop2_turn": 5,
+    "first_settler_turn": 5,
+    "first_builds": [
+      "SCOUT",
+      "BUILDER",
+      "SETTLER",
+      "MONUMENT"
+    ],
+    "book_settler_held": 4,
+    "city_turns": [
+      13,
+      23,
+      42,
+      44,
+      77
+    ],
+    "settler_orders": 8,
+    "walkers": 5,
+    "walkers_lost": 0,
+    "pantheon_turn": 19,
+    "pantheon": "BELIEF_FERTILITY_RITES",
+    "god_king": [
+      7,
+      43
+    ],
+    "cities_at_30": 3,
+    "cities_at_45": 4,
+    "cities_at_60": 4,
+    "rival_cities_at_60": 10
+  }
+]

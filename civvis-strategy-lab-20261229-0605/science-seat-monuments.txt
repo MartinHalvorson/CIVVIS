@@ -1,0 +1,12 @@
+gene     science-seat-monuments
+flag     science_seat_monuments
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: hurts: -0.19 points of a seat's win rate with it on (z -2.5), newest 200,000 games
+Deity against RHAI: no effect shown: -0.5 ± 1.5 points of win rate with it on (z -0.3, 4 needed), 6,560 simulated games of 2026-12-26
+
+2 read(s) of the flag:
+    src/ai/advanced/culture_monuments.rs:125
+    src/ai/advanced/culture_monuments.rs:134

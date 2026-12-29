@@ -1,0 +1,13 @@
+gene     commercial-hub-claims-a-peace-queue
+flag     commercial_hub_claims_a_peace_queue
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: +0.03 points of a seat's win rate with it on (z +0.4), newest 200,000 games
+Deity against RHAI: no effect shown: -0.4 ± 1.5 points of win rate with it on (z +0.9, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/commercial_hub_claims_a_peace_queue.rs  (253 lines)
+         `commercial-hub-claims-a-peace-queue`: at peace, a Domination seat's Commercial Hub city builds its Market, and the empire's first Commercial Hub is claimed, ahead of a…
+
+1 read(s) of the flag:
+    src/ai/advanced/commercial_hub_claims_a_peace_queue.rs:203

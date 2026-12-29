@@ -1,0 +1,13 @@
+gene     builder-charge-window
+flag     builder_charge_window
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: +0.09 points of a seat's win rate with it on (z +1.2), newest 200,000 games
+Deity against RHAI: not measured: not on the live Diplomatic list that day, or only a real game acts on it
+
+3 read(s) of the flag:
+    src/ai/advanced/competitive_economy.rs:70
+    src/ai/advanced/competitive_economy.rs:87
+    src/ai/advanced/competitive_economy.rs:102

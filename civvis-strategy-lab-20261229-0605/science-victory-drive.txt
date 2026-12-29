@@ -1,0 +1,14 @@
+gene     science-victory-drive
+flag     science_victory_drive
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): science (deploy/lane-force-on/science.txt)
+ledger default: not ranked
+self-play: helps: +0.67 points of a seat's win rate with it on (z +10.2), newest 200,000 games
+Deity against RHAI: no effect shown: +2.3 ± 1.5 points of win rate with it on (z +1.7, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/science_victory_drive.rs  (1341 lines)
+         `science-victory-drive`: an empire that dominates science drives the space race — beelines the chain, builds the launch city's production, attempts the race the stock ho…
+
+2 read(s) of the flag:
+    src/ai/advanced/science_victory_drive.rs:339
+    src/ai/advanced/science_victory_drive.rs:347

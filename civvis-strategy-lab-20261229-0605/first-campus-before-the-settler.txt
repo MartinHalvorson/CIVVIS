@@ -1,0 +1,16 @@
+gene     first-campus-before-the-settler
+flag     first_campus_before_the_settler
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: -0.09 points of a seat's win rate with it on (z -1.2), newest 200,000 games
+Deity against RHAI: no effect shown: +0.9 ± 1.6 points of win rate with it on (z +0.5, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/first_campus_before_the_settler.rs  (206 lines)
+         `first-campus-before-the-settler`: a Domination seat's first Campus goes ahead of the early Settler floor's Settler once two cities stand.
+
+4 read(s) of the flag:
+    src/ai/advanced/campus_claims_the_free_slot.rs:249
+    src/ai/advanced/first_campus_before_the_settler.rs:70
+    src/ai/advanced/first_campus_before_the_settler.rs:191
+    src/ai/advanced/native_duel_first_campus.rs:176

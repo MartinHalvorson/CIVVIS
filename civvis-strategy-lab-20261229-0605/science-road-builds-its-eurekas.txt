@@ -1,0 +1,12 @@
+gene     science-road-builds-its-eurekas
+flag     science_road_builds_its_eurekas
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: -0.00 points of a seat's win rate with it on (z -0.0), newest 200,000 games
+Deity against RHAI: no effect shown: -1.2 ± 1.5 points of win rate with it on (z -0.6, 4 needed), 6,560 simulated games of 2026-12-26
+
+2 read(s) of the flag:
+    src/ai/advanced/science_road_builds.rs:166
+    src/ai/advanced/science_road_builds.rs:212

@@ -1,0 +1,11 @@
+gene     science-seat-appoints-pingala-first
+flag     science_seat_appoints_pingala_first
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: +0.04 points of a seat's win rate with it on (z +0.5), newest 200,000 games
+Deity against RHAI: not measured: not on the live Diplomatic list that day, or only a real game acts on it
+
+1 read(s) of the flag:
+    src/ai/advanced/culture_pingala_first.rs:101
