@@ -652,6 +652,58 @@ do
         under(4, 2)
     end}), kept)
 end
+-- The game can replace an obsolete card without changing government.
+-- The visible slot then already contains the card the rival wants.
+do
+    local function replace(multiplayer)
+        local slots = {{MIL, "CONSCRIPTION"}, {ECO, "CIVIL_PRESTIGE"}, {WILD, "DIPLOMATIC_LEAGUE"}}
+        local opts = {under = 3, multiplayer = multiplayer, most = 2,
+            known = {"CONSCRIPTION", "LEVEE_EN_MASSE", "CIVIL_PRESTIGE", "DIPLOMATIC_LEAGUE"}}
+        opts.drive = function(pick, activate, _, culture, env, asks)
+            pick(1)
+            assert(asks() == 1)
+            env.Game.GetCurrentGameTurn = constant(41)
+            slots[1][2] = "LEVEE_EN_MASSE"
+            pick(1)
+            assert(asks() == 1, "a normal change alone does not call for a refresh")
+            opts.obsolete = "CONSCRIPTION"
+            culture.GetCostToUnlockPolicies = constant(100)
+            pick(1)
+            assert(asks() == 1, "do not buy a refresh")
+            culture.GetCostToUnlockPolicies = constant(0)
+            slots[2][2] = nil
+            pick(1)
+            assert(asks() == 1, "do not clear a partial deck")
+            slots[2][2] = "CIVIL_PRESTIGE"
+            opts.banned = "LEVEE_EN_MASSE"
+            pick(1)
+            assert(asks() == 1, "do not resubmit a banned card")
+            opts.banned = nil
+            opts.unfit = "DIPLOMATIC_LEAGUE"
+            pick(1)
+            assert(asks() == 1, "check every retained card")
+            opts.unfit = nil
+            if not multiplayer then
+                local request = culture.RequestPolicyChanges
+                local refused = false
+                culture.RequestPolicyChanges = function() refused = true return false end
+                pick(1, nil, 41)
+                assert(not refused)
+                activate(1)
+                assert(refused, "wait for actual activation before refreshing")
+                culture.RequestPolicyChanges = request
+                env.Game.GetCurrentGameTurn = constant(42)
+            end
+            pick(1)
+            assert(asks() == (multiplayer and 1 or 2), "a local replacement needs a full refresh")
+            pick(1)
+            assert(asks() == (multiplayer and 1 or 2), "no repeat on the same deck")
+        end
+        return choose(slots, {}, opts)
+    end
+    same(replace(false), {"LEVEE_EN_MASSE", "CIVIL_PRESTIGE", "DIPLOMATIC_LEAGUE"})
+    same(replace(true), {"CONSCRIPTION", "CIVIL_PRESTIGE", "DIPLOMATIC_LEAGUE"})
+end
 do
     local held = {{ECO, "LIBERALISM"}}
     same(choose(held, {}, {job = "STATUE", known = {"SKYSCRAPERS"}}), {"SKYSCRAPERS"})
