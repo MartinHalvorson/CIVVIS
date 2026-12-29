@@ -1744,7 +1744,7 @@ impl AdvancedAi {
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.
-        let falling_takers = if self.falling_city_calls_the_takers {
+        let falling_takers = if self.falling_city_calls_the_takers_on(g) {
             self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
             })
