@@ -6840,6 +6840,9 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// The turn since which no menu of ours lists the Mahabodhi Temple. See
+    /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+    mahabodhi_unlisted_since: Option<u32>,
     /// What each seat of the lobby is known to play for, by player id. Empty
     /// where nobody said. See `advanced/reads_the_line_up.rs`.
     line_up: Vec<SeatPlan>,
