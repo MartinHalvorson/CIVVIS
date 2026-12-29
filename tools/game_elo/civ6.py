@@ -62,6 +62,10 @@ HALF_WAY = 80.0
 #: How much of a difference in rating shows in who finishes ahead of whom.
 PLACE_SCALE = 0.4
 EVERY = 5
+#: Table sizes with enough games to say how often CIVVIS wins at each level.
+SIZES = (2, 6)
+#: How many games one rating for CIVVIS at every level counts for beside a level's own.
+START_PULL = 60.0
 #: The first day whose games are read: CIVVIS was weaker in those before.
 SINCE = "20261201"
 
@@ -337,6 +341,48 @@ def held_out(data: Recorded, seat: int) -> dict:
     return told
 
 
+def even(chance, players: int):
+    """How far above each rival, in Elo, a player with this chance of winning is."""
+    return PER_LOGIT * np.log(chance / (1 - chance) * (players - 1))
+
+
+def fit_start(data: Recorded, train: np.ndarray) -> list:
+    """Before a turn is played: how far CIVVIS is above one AI of each level, by the number
+    of players. One rating for CIVVIS says most of it, and each level's own games the rest."""
+    levels, out = np.array(list(LEVELS.values())), []
+    size, won = data.dealt.sum(1), data.winner == 0
+    for players in SIZES:
+        games = np.array([(train & (size == players) & (data.level == at)).sum() for at in range(len(levels))])
+        wins = np.array([(train & (size == players) & (data.level == at) & won).sum() for at in range(len(levels))])
+        chance = lambda own: 1 / (1 + (players - 1) * np.exp((levels - own) / PER_LOGIT))
+        own = max(np.arange(800.0, 2600.0, 5.0),
+                  key=lambda own: (wins * np.log(chance(own)) + (games - wins) * np.log(1 - chance(own))).sum())
+        out.append([players, even((wins + START_PULL * chance(own)) / (games + START_PULL), players)])
+    return out
+
+
+def started(start: list, level: np.ndarray, players: np.ndarray) -> np.ndarray:
+    """The chance of winning CIVVIS sits down with, at these tables."""
+    (few, low), (many, high) = start
+    part = np.clip(np.log(players / few) / math.log(many / few), 0, 1)
+    return 1 / (1 + (players - 1) * np.exp(-((1 - part) * low[level] + part * high[level]) / PER_LOGIT))
+
+
+def report_start(data: Recorded) -> None:
+    size, won = data.dealt.sum(1), data.winner == 0
+    chance = np.zeros(len(won))
+    for fold in range(FOLDS):
+        mine = data.fold == fold
+        chance[mine] = started(fit_start(data, ~mine), data.level[mine], size[mine])
+    loss = lambda told: -np.where(won, np.log(told), np.log(1 - told)).mean()
+    usual = np.array([won[size == players].mean() for players in size]).clip(0.01, 0.99)
+    print(f"\n== before a turn is played: log loss {loss(chance):.3f}, by the number of players alone {loss(usual):.3f}")
+    for players in SIZES:
+        print(f"  {players} players, said and won: " + ", ".join(
+            f"{name} {chance[mine].mean():.2f} {won[mine].mean():.2f}" for at, name in enumerate(LEVELS)
+            for mine in [(size == players) & (data.level == at)]))
+
+
 def report(data: Recorded, players: int) -> None:
     chosen = np.array([game["players"] == players for game in data.games])
     if not chosen.any():
@@ -394,7 +440,8 @@ def as_lua(model: dict) -> str:
 
 def as_json(model: dict) -> str:
     """The same numbers for the page, a table to a line."""
-    lines = [f'"{name}": {json.dumps(value)}' for name, value in {**model, "levels": list(LEVELS.values())}.items()
+    model = {**model, "levels": list(LEVELS.values())}
+    lines = [f'"{name}": {json.dumps(value)}' for name, value in model.items()
              if name != "play"]
     rows = ",\n  ".join(map(json.dumps, model["play"]))
     return "{" + ",\n ".join([*lines, f'"play": [\n  {rows}]']) + "}\n"
@@ -417,6 +464,7 @@ def main() -> int:
         data = Recorded([json.loads(line) for line in lines])
     for players in (6, 2):
         report(data, players)
+    report_start(data)
     whole = fit_all(data, np.ones(len(data.games), bool))
     names = ["elo", *np.array(INPUTS)[PUBLIC], "person", "crowd"]
     for label in ("win", "order"):
@@ -426,6 +474,7 @@ def main() -> int:
              "place_gain": PLACE_GAIN, "place_scale": PLACE_SCALE, "ramp": RAMP, "newcomer": NEWCOMER,
              "win": rounded(whole["win"], 3), "order": rounded(whole["order"], 3),
              "knots": KNOTS, "unsure": rounded(whole["unsure"], 0),
+             "start": [[players, rounded(above, 0)] for players, above in fit_start(data, np.ones(len(data.games), bool))],
              "play": [rounded(row, 1) for row in whole["play"].reshape(len(KNOTS), -1)]}
     if not args.write:
         print(as_lua(model))

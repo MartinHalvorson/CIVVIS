@@ -45,9 +45,9 @@ fn params() -> Params {
 }
 
 /// The players of a frame without who is said to be playing them, or how well.
-/// A mirrored frame names its seats for the Civilization VI game it repaints and
-/// reads no forecast fitted to games played here, which is all it does not share
-/// with the board it was rebuilt from.
+/// A mirrored frame names its seats for the Civilization VI game it repaints, and has
+/// its odds from recorded games of that and not from games played here. That is all it
+/// does not share with the board it was rebuilt from.
 fn without_seat_names(players: &Value) -> Value {
     let mut players = players.clone();
     for player in players.as_array_mut().unwrap() {
@@ -61,6 +61,7 @@ fn without_seat_names(players: &Value) -> Value {
             "game_elo",
             "odds_now",
             "odds_standing_elo",
+            "odds_start",
         ] {
             player.remove(key);
         }
@@ -154,6 +155,13 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     .unwrap();
     let seats = majors(&session.state());
     assert_eq!(seats.len(), 4);
+    // Nothing on this board says how anybody is doing, so the odds are still the ones
+    // our agent's record at Deity gives it.
+    let (start, now) = (&seats[0]["odds_start"], &seats[0]["odds_now"]);
+    assert!(start
+        .as_f64()
+        .is_some_and(|odds| (0.05..0.25).contains(&odds)));
+    assert_eq!(start, now);
     for seat in &seats {
         if seat["id"] == json!(0) {
             assert_eq!(seat["ai_player"], json!("Lv 4 (Prince) CIVVIS SwingVote"));

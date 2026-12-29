@@ -172,6 +172,29 @@ impl Standings {
         Some(majors.iter().map(|seat| seat.id).zip(table).collect())
     }
 
+    /// The chance of winning every major sat down with, keyed by model seat. `None` where
+    /// nothing was measured: a later start or a team game.
+    pub(super) fn start(&self, game: &Game) -> Option<BTreeMap<usize, f64>> {
+        let majors: Vec<_> = game.players.iter().filter(|seat| seat.is_major()).collect();
+        if game.start_era != 0 || majors.iter().any(|seat| seat.team.is_some()) {
+            return None;
+        }
+        let levels: Option<Vec<Option<usize>>> = majors
+            .iter()
+            .map(|seat| match seat.id {
+                0 => Some(None),
+                rival => strategies::seat_level(game, rival).map(Some),
+            })
+            .collect();
+        let chances = civ6::start(&levels?)?;
+        Some(majors.iter().map(|seat| seat.id).zip(chances).collect())
+    }
+
+    /// Whether the board has the figures of anybody but our own seat.
+    pub(super) fn shows_a_rival(&self) -> bool {
+        self.figures.keys().any(|seat| *seat != 0)
+    }
+
     /// Patch only the fields the standings display. In particular, contact,
     /// vision, the map, individual rosters and AI observations never change.
     pub(crate) fn apply(&self, turn: u32, player: &mut Value) {
