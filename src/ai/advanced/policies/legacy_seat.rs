@@ -128,6 +128,8 @@ impl AdvancedAi {
             now.objective == GrandStrategy::Science || target == Some(VictoryTarget::Science);
         let diplomacy =
             now.objective == GrandStrategy::Diplomacy || target == Some(VictoryTarget::Diplomacy);
+        let religion =
+            now.objective == GrandStrategy::Religion || target == Some(VictoryTarget::Religion);
         let conquest =
             now.objective == GrandStrategy::Conquest || target == Some(VictoryTarget::Domination);
         if culture && (raises("tourism_pct") || (planning && raises("rock_band_any_promotion"))) {
@@ -138,6 +140,15 @@ impl AdvancedAi {
                 && (Self::builds_a_launch(g, now.pid)
                     || (planning && Self::has_a_spaceport(g, now.pid))))
                 || (planning && raises("spaceport_aluminum") && Self::has_a_spaceport(g, now.pid)))
+        {
+            return true;
+        }
+        if planning
+            && religion
+            && g.players[now.pid].religion.is_some()
+            && (raises("holy_site_building_faith_pct")
+                || raises("holy_site_adjacency_pct")
+                || raises("religious_strength"))
         {
             return true;
         }

@@ -861,6 +861,40 @@ impl AdvancedAi {
             deck.cards.retain(|card| !core.contains(card));
             let at = if expansion_active { 2 } else { 0 };
             timed.splice(at..at, core);
+        } else if self.plays_planning_rules()
+            && now.objective == GrandStrategy::Religion
+            && g.players[now.pid].religion.is_some()
+        {
+            // Keep a founded Religion seat's Faith multipliers (`simultaneum`,
+            // `scripture`) ahead of routine queued Builder / Urban Planning
+            // cards so queuing a Builder never pushes +200% BBG Simultaneum
+            // behind Religious Orders or generic Science/Builder filler
+            // (`builder_window_card` still claims rank 0 when a Builder
+            // finishes within 3 turns, and active Settler cards stay ahead).
+            let usable = |card: &str| {
+                let card = Name::new(card);
+                g.players[now.pid].policies.contains(&card) || g.policy_available(now.pid, card)
+            };
+            let has_holy_site = city_ids
+                .iter()
+                .any(|cid| g.city_has_district_family(&g.cities[cid], crate::name!("holy_site")));
+            let has_holy_site_building = city_ids.iter().any(|cid| {
+                g.cities[cid].buildings.iter().any(|b| {
+                    g.rules.buildings[b]
+                        .district
+                        .is_some_and(|d| g.district_family(d) == "holy_site")
+                })
+            });
+            let mut core = Vec::new();
+            if deck.wants("simultaneum") && usable("simultaneum") && has_holy_site_building {
+                core.push("simultaneum");
+            }
+            if deck.wants("scripture") && usable("scripture") && has_holy_site {
+                core.push("scripture");
+            }
+            deck.cards.retain(|card| !core.contains(card));
+            let at = if expansion_active { 2 } else { 0 };
+            timed.splice(at..at, core);
         }
         deck.cards.splice(0..0, timed);
     }
