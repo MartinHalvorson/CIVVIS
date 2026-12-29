@@ -3177,6 +3177,66 @@ do
 		assert(#g.deals == (kind == "aid" and 1 or 0), kind)
 	end
 end
+-- The controller can open a negotiation, then abandon it before SendWorkingDeal.
+-- Only that rival's unsent draft is ours to discard.
+do
+	local function abandon(mode)
+		local h = game(0, person); fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+		local a = h.agent
+		local function offer(from, to, amount)
+			local side = a.DealManager.GetWorkingDeal("out", from, to)
+			local item = side:AddItemOfType("gold", from); item:SetAmount(amount)
+			return item
+		end
+		local draft = offer(1, 0, 30)
+		offer(0, 1, 5); offer(1, 2, 20)
+		a.CivvisTrade = {sessions = {[0] = {}}, close = function(_, other) a.CivvisTrade.sessions[other] = nil end}
+		a.CivvisOnDiplomacyStatement = function(_, _, statement)
+			if mode == "cancel" then a.DealManager.SendWorkingDeal("closed", 1, 0); return end
+			if mode == "pending" then h.pending = "1>0" end
+			if mode == "incoming" then h.pending = "0>1" end
+			if mode == "changed" then draft:SetAmount(60) end
+			if mode == "session" then h.sessions["0>1"] = 98 end
+			if mode == "unknown" then h.shared.DealManager.HasPendingDeal = function() return nil end end
+			if mode ~= "timeout" and mode ~= "deactivated" and mode ~= "lost" then
+				a.DiplomacyManager.CloseSession(statement.SessionID)
+			end
+		end
+		a.DiplomacyManager.RequestSession(1, 0, "MAKE_DEAL")
+		if mode == "timeout" then
+			for _ = 1, 100 do a.CivvisSolo.answer() end
+		elseif mode == "deactivated" then
+			h.close(1)
+		elseif mode == "lost" then
+			h.X.CivvisSoloRelease()
+			fire(h.hooks.peek)
+		end
+		assert(#h.table(0, 1) == 1 and #h.table(1, 2) == 1 and #h.deals == 0)
+		return #h.table(1, 0)
+	end
+	for _, mode in ipairs({"close", "cancel", "timeout", "deactivated", "lost"}) do
+		assert(abandon(mode) == 0, "unsent gift left after " .. mode)
+	end
+	for _, mode in ipairs({"pending", "incoming", "changed", "session", "unknown"}) do
+		assert(abandon(mode) == 1, "unrelated draft removed during " .. mode)
+	end
+end
+-- A zero amount in the person's column is not a reciprocal payment.
+do
+	for _, kind in ipairs({"gold", "favor", "resource"}) do
+		local h = game(0, person); fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+		local side = h.agent.DealManager.GetWorkingDeal("out", 1, 0)
+		side:AddItemOfType("gold", 1):SetAmount(30)
+		side:AddItemOfType(kind, 0):SetAmount(0)
+		h.agent.DealManager.SendWorkingDeal("proposed", 1, 0)
+		assert(#h.table(1, 0) == 0)
+		theirs(h)
+		assert(#h.deals == 0, "zero " .. kind .. " returned for a gift")
+		assert(h.agent.CivvisSolo.humanOffer(0, {{kind="gold",from=1,amount=30},{kind=kind,from=0,amount=1}}))
+	end
+	local h = game(0, person)
+	assert(h.agent.CivvisSolo.humanOffer(0, {{kind="gold",from=1,amount=30},{kind="agreement",from=0,amount=0}}))
+end
 -- Inter-AI Aid Request lump-Gold gifts cross CivvisSoloMail only during an active
 -- Aid Emergency targeting the recipient where the sender is a member; ordinary
 -- pure-Gold opinion gifts remain dropped.
