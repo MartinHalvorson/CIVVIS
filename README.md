@@ -31,7 +31,7 @@ My intent is for live ratings, benchmark rates, and milestones to be updated con
 
 ## Battle CIVVIS AI yourself in Civ 6
 
-**12/27/26 - v13 of the Steam mod is released. I'd recommend subscribing and playing against this as the best and simplest option.**
+**12/28/26 - v15 of the Steam mod is released. I'd recommend subscribing and playing against this as the best and simplest option.**
 
 There are two setup paths. Either should work. In both paths, you need your own copy of the original Civ 6 with Gathering Storm (to support the original team).
 
