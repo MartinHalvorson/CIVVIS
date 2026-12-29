@@ -383,6 +383,13 @@ impl Game {
         }
     }
 
+    /// CPL's public exploit rules distinguish a Military Emergency from
+    /// aid, including a Military Aid Request. A player may neither call
+    /// the former nor support it if another controller has put it to a vote.
+    pub(crate) fn ffa_must_oppose(&self, request: &EmergencyProposal) -> bool {
+        self.duel_trades == Some(DuelTrades::CplFfa) && request.kind == "military"
+    }
+
     /// The requests `pid` may put to a Special Session now, for
     /// [`SPECIAL_SESSION_FAVOR`] each. One for aid is its target's to call, a
     /// hostile one anybody's who is asked to join. A call opens the session at
@@ -402,6 +409,9 @@ impl Game {
         self.pending_emergencies
             .iter()
             .filter(|request| {
+                if self.ffa_must_oppose(request) {
+                    return false;
+                }
                 if request.kind != "send_aid" && self.congress_host_joiners.contains(&pid) {
                     return false;
                 }
@@ -449,6 +459,9 @@ impl Game {
         }
         let choice = Self::congress_choice_parts(choice);
         let (support, oppose) = (choice == ("A", "support"), choice == ("B", "oppose"));
+        if self.ffa_must_oppose(proposal) && !oppose {
+            return false;
+        }
         if !emergency_is_aid(&proposal.kind) && self.congress_host_joiners.contains(&pid) {
             return false;
         }
@@ -713,5 +726,7 @@ impl Game {
     }
 }
 
+#[cfg(test)]
+mod ffa_tests;
 #[cfg(test)]
 mod tests;

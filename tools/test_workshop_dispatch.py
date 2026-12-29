@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
+from civ6_embedded_orders import lua_command
 import workshop_dispatch as dispatch
 
 
@@ -83,7 +84,7 @@ applyOrders(nil,1,7,{})
         for change in ("", "seq=20003", 'run="wrong"', "frame=3", "turn=8"):
             script.write_text(code.replace("seq=20001,turn=7,frame=2",
                                           "seq=20001,turn=7,frame=2," + change), encoding="utf-8")
-            self.log.write_bytes(subprocess.check_output(["lua5.1", str(script)]))
+            self.log.write_bytes(subprocess.check_output([lua_command(), str(script)]))
             if change:
                 with self.assertRaises(ValueError):
                     dispatch.verify(self.log, streams)

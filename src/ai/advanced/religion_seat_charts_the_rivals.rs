@@ -234,9 +234,10 @@ impl BasicAi {
 }
 
 impl AdvancedAi {
-    /// Whether the gene acts for this seat: on, aiming at Religion, founded.
+    /// Whether the gene acts for this seat: on (or auto-armed on large
+    /// No-Barbarians planning games), aiming at Religion, founded.
     pub(super) fn religion_seat_charts_the_rivals_active(&self, g: &Game, pid: usize) -> bool {
-        self.religion_seat_charts_the_rivals
+        (self.religion_seat_charts_the_rivals || self.large_no_barbarians_planning_game(g))
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && g.players[pid].religion.is_some()
     }

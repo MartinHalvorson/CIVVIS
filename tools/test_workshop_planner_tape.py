@@ -13,7 +13,6 @@ import json
 from pathlib import Path
 import random
 import re
-import shutil
 import subprocess
 import sys
 import unittest
@@ -276,7 +275,7 @@ class Tape(unittest.TestCase):
             loader = planner._render_validated(bench.finish(module))["CivvisPlanner.lua"]
             self.assertEqual("function X.json_tape(m," in loader, wanted)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_the_form_for_lua_puts_down_the_same_words(self):
         r = random.Random(11)
         texts = [(text.encode(), known) for text, known in examples()]
@@ -290,7 +289,7 @@ class Tape(unittest.TestCase):
                          for i in range(0, len(parts), 50))
         program = SETUP + "".join((SOURCE / name).read_text(encoding="utf-8")
                                   for name in ("Memory.lua", "Tape.lua")) + CHECK + "local part\n" + chunks + LONG
-        run = subprocess.run(["lua5.1", "-"], input=program.encode(), capture_output=True)
+        run = subprocess.run([bench.LUA, "-"], input=program.encode(), capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr.decode(errors="replace")[:2000])
 
 

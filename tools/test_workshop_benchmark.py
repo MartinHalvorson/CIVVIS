@@ -63,8 +63,27 @@ class Benchmark(unittest.TestCase):
             for row in pair.values():
                 self.assertEqual((row["orders"], row["checkpoints"]), (3, 3))
                 self.assertEqual(row["by_kind"], {"unit": 3})
-                self.assertEqual(row["mean_turn_cpu_s"] * 2, row["decision_cpu_s"])
-                self.assertEqual(row["max_turn_cpu_s"], row["p95_turn_cpu_s"])
+                timer = "wall" if sys.platform == "win32" else "cpu"
+                self.assertEqual(row[f"mean_turn_{timer}_s"] * 2, row[f"decision_{timer}_s"])
+                self.assertEqual(row[f"max_turn_{timer}_s"], row[f"p95_turn_{timer}_s"])
+                self.assertGreaterEqual(row["replay_user_cpu_s"], 0)
+                self.assertGreater(row["replay_wall_s"], 0)
+
+    def test_native_windows_lua_reports_elapsed_time_for_load_and_decisions(self):
+        # One second of load, then two seconds per frame including a replan.
+        driver = """
+            local samples = {0, 1, 1, 3, 3, 5, 5, 7}
+            function os.clock() return table.remove(samples, 1) end
+        """ + bench.DRIVER
+        with patch.object(bench.worker, "LUA_CLOCK", "wall"), patch.object(bench, "DRIVER", driver):
+            report = self.run_pair()
+        row = report["pairs"][0]["before"]
+        self.assertEqual(row["load_wall_s"], 1)
+        self.assertEqual(row["decision_wall_s"], 6)
+        self.assertEqual(row["max_turn_wall_s"], 4)
+        self.assertNotIn("decision_cpu_s", row)
+        self.assertNotIn("load_cpu_s", row)
+        self.assertEqual(report["median_paired_saving_percent"]["decision_wall_s"], 0)
 
     def trial(self):
         # The two seats take turns in the same VM. The second seat never

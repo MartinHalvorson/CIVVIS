@@ -77,3 +77,26 @@ fn a_menu_without_debater_keeps_its_own_pick() {
         on_game.units[&on_uid].promotions
     );
 }
+
+#[test]
+fn large_no_barbarians_planning_auto_arms_debater_charting_and_seekers() {
+    let mut g = Game::new_full(6, 74, 46, 936_316, 250, 0, false);
+    g.players[0].religion = Some("Buddhism".into());
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!ai.religion_seat_takes_the_debater);
+    assert!(!ai.religion_seat_charts_the_rivals);
+    assert!(!ai.religion_seat_seeks_the_unseen_rival);
+
+    let menu = [
+        crate::name!("debater"),
+        crate::name!("translator"),
+        crate::name!("pilgrim"),
+    ];
+    assert!(ai.religion_seat_takes_debater(&g, &menu));
+    assert!(ai.religion_seat_charts_the_rivals_active(&g, 0));
+
+    // Barbarian-enabled board stays opt-in.
+    g.barb_pid = Some(5);
+    assert!(!ai.religion_seat_takes_debater(&g, &menu));
+    assert!(!ai.religion_seat_charts_the_rivals_active(&g, 0));
+}

@@ -677,6 +677,9 @@ class Drawn(unittest.TestCase):
         self.assertEqual([ink.split(" ")[0] for ink in read["inks"]], ["grey", "unsure"])
         self.assertIn("unsure rgb(255, 255, 255)", read["inks"])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
+        self.assertIn("Playbook: ", read["titles"][0][1])
+        self.assertIn("Playbook: Prioritizes Campuses, industry, and Spaceports", read["titles"][1][1])
+        self.assertNotIn("Playbook:", read["titles"][4][1])
         self.assertIn("Scale of Cheating 0 (none)", read["titles"][3][2])
         self.assertIn("Real Strategy v2.3.1 makes no AI-only rules changes", read["titles"][3][2])
         # No star is no bonus: the cell says "(none)", a little faint

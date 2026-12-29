@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import civ6_embedded_orders as worker
 import workshop_dispatch as dispatch
 import workshop_live_replay as live
 import workshop_trial as trial
@@ -100,24 +101,31 @@ class LiveReplayTests(unittest.TestCase):
         for dest in (self.content, self.lab):
             with self.assertRaises(ValueError):
                 live.instrument(self.home, dest, self.content)
-        self.copy.unlink()
-        self.copy.symlink_to(self.source)
-        with self.assertRaises(ValueError):
-            live.instrument(self.home, self.lab, self.content)
-        self.copy.unlink()
-        self.copy.hardlink_to(self.source)
-        with self.assertRaises(ValueError):
-            live.instrument(self.home, self.lab, self.content)
-        self.assertEqual(self.source.read_text(), self.mark)
+
+    def check_links(self, target):
+        for link in (target.hardlink_to, target.symlink_to):
+            with self.subTest(link=link.__name__):
+                target.unlink()
+                try:
+                    link(self.content / target.name)
+                except OSError as exc:
+                    if link == target.symlink_to and getattr(exc, "winerror", None) == 1314:
+                        self.skipTest("Windows did not grant symbolic link creation")
+                    raise
+                with self.assertRaisesRegex(ValueError, target.name):
+                    live.instrument(self.home, self.lab, self.content)
+                self.assertEqual(self.copy.read_text(), self.mark)
+                self.assertEqual(self.body.read_text(), dispatch.ANCHOR)
+
+    def test_linked_marker_leaves_both_scripts_untouched(self):
+        self.check_links(self.copy)
 
     def test_changed_or_linked_dispatcher_leaves_both_scripts_untouched(self):
         self.body.write_text("wrong script")
-        for _ in range(2):
-            with self.assertRaises(ValueError):
-                live.instrument(self.home, self.lab, self.content)
-            self.assertEqual(self.copy.read_text(), self.mark)
-            self.body.unlink()
-            self.body.symlink_to(self.content / self.body.name)
+        with self.assertRaises(ValueError):
+            live.instrument(self.home, self.lab, self.content)
+        self.assertEqual(self.copy.read_text(), self.mark)
+        self.check_links(self.body)
         self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
 
     def test_refuse_non_lab_location_or_ambiguous_anchor(self):
@@ -132,16 +140,18 @@ class LiveReplayTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_actual_lua_round_trip_preserves_unicode_and_empty_columns(self):
         request = REQUEST.replace(b"state", "ville de Québec [ICON_Food]".encode()) + bytes(range(256)) * 18
-        code = r"""
+        # The CLI's text-mode stdin on Windows treats a raw Ctrl-Z as EOF.
+        code = worker.LUA_IO + r"""
 local result, input = io.read("*l"), io.read("*l")
-result, input = io.read(tonumber(result)), io.read(tonumber(input))
+result, input = readBytes(tonumber(result)), readBytes(tonumber(input))
 local request = {open={seat=1}, input=input}
 Automation = {Log=io.write}
 """ + live.TRACE
         script = self.lab / "tap.lua"
         script.write_text(code)
-        data = f"{len(ANSWER)}\n{len(request)}\n".encode() + ANSWER + request
-        self.log.write_bytes(subprocess.check_output(["lua5.1", str(script)], input=data))
+        reply, frame = worker.lua_request(ANSWER), worker.lua_request(request)
+        data = f"{len(reply)}\n{len(frame)}\n".encode() + reply + frame
+        self.log.write_bytes(subprocess.check_output([worker.lua_command(), str(script)], input=data))
         self.assertEqual(live.capture(self.log, [1])[1].pop(), (request, ANSWER))
 
     def test_missing_trailing_fields_foreign_seat_or_partial_frame_is_fatal(self):
@@ -181,8 +191,8 @@ Automation = {Log=io.write}
 port.emit("orders", {refused=1}, "", 0)
 port.emit("agent_error", {message="private detail", turn=10}, "private event", 0)
 """
-        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()),
-                         b"CIVVISLAB replay error 3\n")
+        self.assertEqual(subprocess.check_output([worker.lua_command(), "-"], input=code, text=True),
+                         "CIVVISLAB replay error 3\n")
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_fault_location_keeps_only_the_known_lab_file_and_line(self):
@@ -202,7 +212,7 @@ for _, message in ipairs({
     {}
 }) do port.emit("agent_error", {message=message}, "private line", 0) end
 """
-        result = subprocess.check_output(["lua5.1", "-"], input=code.encode())
+        result = subprocess.check_output([worker.lua_command(), "-"], input=code.encode())
         prefix = b"CIVVISLAB replay error 1"
         self.assertEqual(result.splitlines(), [
             prefix + b" CivvisSoloBody.lua:3847",
