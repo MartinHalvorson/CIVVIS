@@ -880,15 +880,17 @@
 
   /* A button of Civ 6, CIVVIS or the system, in the words on it. */
   .bt-ui {
-    display: inline-block; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 4px;
+    display: inline-block; max-width: 100%; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 4px;
     background: #2b3646; color: #fff; font-size: 0.92em; font-weight: 700; line-height: 1.55; white-space: nowrap;
     box-shadow: 0 1px 0 #0d1218;
   }
+  @media (max-width: 479px) { .bt-ui { white-space: normal; } }
   .bt-ui.is-battle { border-color: #c9d1d8; background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); }
 
   .bt-list { display: grid; gap: 7px; margin: 0; padding-left: 18px; color: var(--text); font-size: 14px; line-height: 1.55; }
   .bt-list li::marker { color: var(--step-ink, var(--faint)); }
   .bt-list a, .bt-after a, .bt-more a { color: var(--accent); }
+  .bt-list a:focus-visible, .bt-after a:focus-visible, .bt-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .bt-step code, .bt-more code { padding: 0 4px; border-radius: 3px; background: #11161d; color: #d7e7f5; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 
   .bt-chip { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: #2b3646; color: var(--text); font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -928,7 +930,10 @@
   .bt-phone button {
     min-height: 44px; padding: 8px 16px; border: 1px solid var(--accent); border-radius: 7px;
     background: transparent; color: #fff; font: 700 15px var(--sans); cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease;
   }
+  .bt-phone button:hover, .bt-phone button:focus-visible { background: rgba(102, 192, 244, 0.14); border-color: #9ad4ff; }
+  .bt-phone button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* Troubleshooting and alternate game flows. */
   .bt-play { margin: 22px 0 0; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
@@ -967,7 +972,7 @@
   .site-foot p a:hover, .site-foot p a:focus-visible { color: #fff; }
   .site-foot p a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (pointer: coarse) {
-    .bt-workshop .bt-check a { padding: 5px 0; }
+    .bt-workshop .bt-check a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; }
     .bt-copy, .foot-link { min-height: 36px; }
     .bt-more summary { padding: 8px 0; }
   }
