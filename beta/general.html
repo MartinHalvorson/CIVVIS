@@ -892,6 +892,7 @@
       if (rolling.length) rolling[rolling.length - 1] = week;
       cards.push({
         card, daily, rolling, cumulative, few: count(part.total) < FEW, week, prior: count(part.prior), total: count(part.total), undated: count(part.undated),
+        tournaments: count(part.tournaments),
         first: hasDaily ? Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10)) : null,
         plot: card.querySelector(".gen-plot"), svg: card.querySelector(".gen-plot svg"), tip: card.querySelector(".gen-tip"),
         none: card.querySelector(".gen-none"),
@@ -935,8 +936,9 @@
         last.previousElementSibling.textContent = short(c.first + newest * DAY);
         last.textContent = `${fmt(ago)} ${ago === 1 ? "day" : "days"} ago`;
       } else put("is-prior", `The ${span} days before`, c.prior);
-      put("is-total", "All time", c.total).textContent = c.first === null ? "no dated games yet"
-        : `since ${long(c.first)}${!c.week && !quiet && newest > 0 ? `, last ${short(c.first + newest * DAY)}` : ""}`;
+      const tournaments = c.tournaments ? fmt(c.tournaments) + (c.tournaments === 1 ? " tournament" : " tournaments") : "";
+      const period = c.first === null ? "" : `since ${long(c.first)}${!c.week && !quiet && newest > 0 ? `, last ${short(c.first + newest * DAY)}` : ""}`;
+      put("is-total", "All time", c.total).textContent = [tournaments, period].filter(Boolean).join(" ") || "no dated games yet";
       // What the week is to be read against, where there are weeks to compare.
       if (!c.few && c.rolling.length > span) {
         const most = Math.max(...c.rolling), at = c.rolling.lastIndexOf(most), peak = el("li", "gen-tile is-peak");
