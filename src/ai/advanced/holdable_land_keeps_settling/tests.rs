@@ -399,14 +399,39 @@ fn large_no_barbarians_midgame_queues_two_settlers_and_allows_distant_war_interi
     plan.threatened_city = None;
 
     let mut peaceful = g.clone();
+    for cid in [c1, c2, c3, c4] {
+        peaceful.spawn_test_unit("knight", 0, peaceful.cities[&cid].pos);
+    }
     ai.claim_holdable_land_settler(&mut peaceful, 0, &plan);
     assert_eq!(
         settlers_queued(&peaceful).len(),
         2,
-        "peaceful 4-city Large No-Barbarians empire starts 2 mid-game Settlers in parallel"
+        "defended peaceful 4-city Large No-Barbarians empire starts 2 mid-game Settlers in parallel"
     );
 
-    // Distant war with >= 1 soldier per city and no threatened city still settles safe interior.
+    // Recovery stops settling on Large No-Barbarians maps so defense is never starved.
+    let mut recovery_war = peaceful.clone();
+    recovery_war.at_war.insert((0, 1));
+    recovery_war.at_war.insert((1, 0));
+    let mut recovery_plan = plan.clone();
+    recovery_plan.strategy = GrandStrategy::Recovery;
+    ai.claim_holdable_land_settler(&mut recovery_war, 0, &recovery_plan);
+    assert_eq!(
+        settlers_queued(&recovery_war).len(),
+        2,
+        "fixture already queued 2 before recovery"
+    );
+    for cid in [c1, c2, c3, c4] {
+        recovery_war.cities.get_mut(&cid).unwrap().queue.clear();
+    }
+    ai.claim_holdable_land_settler(&mut recovery_war, 0, &recovery_plan);
+    assert!(
+        settlers_queued(&recovery_war).is_empty(),
+        "Recovery holds mid-game Settlers even with a defended empire"
+    );
+
+    // Non-Recovery distant war with >= 0.75x enemy power and >= 1 soldier/city
+    // still keeps 1 safe interior Settler flowing.
     let mut distant_war = g.clone();
     distant_war.at_war.insert((0, 1));
     distant_war.at_war.insert((1, 0));
@@ -414,11 +439,11 @@ fn large_no_barbarians_midgame_queues_two_settlers_and_allows_distant_war_interi
         distant_war.spawn_test_unit("knight", 0, distant_war.cities[&cid].pos);
     }
     let mut war_plan = plan.clone();
-    war_plan.strategy = GrandStrategy::Recovery;
+    war_plan.strategy = GrandStrategy::Science;
     ai.claim_holdable_land_settler(&mut distant_war, 0, &war_plan);
     assert_eq!(
         settlers_queued(&distant_war).len(),
         1,
-        "distant unthreatened war with a defended empire keeps 1 interior Settler flowing"
+        "non-Recovery distant war with a strong defended empire keeps 1 interior Settler flowing"
     );
 }

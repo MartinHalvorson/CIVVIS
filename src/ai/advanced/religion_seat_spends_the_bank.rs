@@ -34,7 +34,7 @@ pub(super) const DEEP_BANK_APOSTLES: f64 = 2.0;
 
 /// Lower deep-bank threshold on Large+ maps (8+ living majors), where late
 /// Apostle inflation otherwise forces 1,400+ Faith to sit idle before caps lift.
-pub(super) const LARGE_MAP_DEEP_BANK_APOSTLES: f64 = 1.35;
+pub(super) const LARGE_MAP_DEEP_BANK_APOSTLES: f64 = 1.5;
 
 impl AdvancedAi {
     /// Whether the gene lifts the corps caps this turn. See the module.
