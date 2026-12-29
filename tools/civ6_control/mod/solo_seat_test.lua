@@ -58,7 +58,7 @@ local function game(refuse, set, X0)
 			queue = {}
 		end
 	end
-	g.hooks, hooks.camera, hooks.layer = hooks, {}, {}
+	g.hooks, hooks.camera, hooks.layer, hooks.icons = hooks, {}, {}, {}
 	hooks.defeat, hooks.restored, hooks.changed, hooks.published = {}, {}, {}, {}
 	g.defeated = {}
 	local X = X0 or {}
@@ -326,7 +326,8 @@ local function game(refuse, set, X0)
 		Controls = { TurnWait = { SetHide = function(_, hide) g.cover = not hide end },
 			NoticeText = { SetText = function(_, text) g.text = text end },
 			Notice = { SetHide = function(_, hide) g.notice = not hide and g.text or nil end } },
-		LuaEvents = { CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
+		LuaEvents = { PlotInfo_ShowYieldIcons = event(hooks.icons),
+			CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
 	}
 	g.shared = shared
@@ -634,7 +635,7 @@ for _, embedded in ipairs({true, false}) do
 end
 -- A single wait can span several switches, an empty gap between seats
 -- and the turn of an ordinary Firaxis player. No flash in any of them.
-for _, case in ipairs({"normal", "app", "reload", "quit", "defeat", "ending", "no begin", "off", "zero", "old"}) do
+for _, case in ipairs({"normal", "delayed", "app", "reload", "quit", "defeat", "ending", "no begin", "off", "zero", "old"}) do
 	local set = case == "app" and {app=true, age=1, lineup="mixed"} or {embedded=true, lineup="site"}
 	set.changes, set.hideHUD = true, ({app=1, off=false, zero=0})[case]
 	if set.hideHUD == nil and case ~= "old" then set.hideHUD = true end
@@ -674,8 +675,17 @@ for _, case in ipairs({"normal", "app", "reload", "quit", "defeat", "ending", "n
 		h.localPlayer=1; fire(h.hooks.changed,1); h.frame(.06)
 		assert(h.input(nil,65) and not h.input(nil,27) and h.cover and not on.Yield_Icons)
 		h.localPlayer=0; fire(h.hooks.changed,0); check(1,1)
-		h.close(1); h.X.CivvisSoloRelease(); h.frame(.15); check(1,1)
-		on.City_Yields=true; fire(h.hooks.layer, "City_Yields"); check(1,2)
+		-- MinimapPanel reapplies the user's setting after the
+		-- return. LensLayerOn can arrive a full update later.
+		if case == "delayed" then
+			on.Yield_Icons = true; fire(h.hooks.icons); check(1,2)
+			h.frame(.01); fire(h.hooks.layer, "Yield_Icons"); check(1,2)
+		end
+		h.close(1); h.X.CivvisSoloRelease(); h.frame(.15)
+		if case ~= "delayed" then
+			check(1,1)
+			on.City_Yields=true; fire(h.hooks.layer, "City_Yields")
+		end
 		h.open(2); h.frame(.5); check(1,2)
 		if case == "quit" then h.shutdown()
 		elseif case == "reload" then game(0, set, h.X); check(2,3); h.shutdown()
@@ -689,9 +699,9 @@ for _, case in ipairs({"normal", "app", "reload", "quit", "defeat", "ending", "n
 			else h.open(0); check(2,3) end
 			h.frame(.05)
 		end
-		check(2,3)
+		fire(h.hooks.icons); check(2,3)
 		assert(not h.X.CivvisSoloRestore)
-	else check(0,0) end
+	else fire(h.hooks.icons); check(0,0) end
 end
 -- MinimapPanel plays a sound on each change. An independent map layer
 -- left on between turns used to give two sounds per opponent. Cover it

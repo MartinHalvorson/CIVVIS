@@ -788,3 +788,24 @@ fn planning_faith_war_yields_under_second_major_war_or_stale_spreaders_with_froz
         "planning seat stops holding faith war after 15+ standard turns with no enemy spreader"
     );
 }
+
+/// Seat 0 sits with three more of ours, one of whom plays for Religion. The
+/// person has `person`'s seat; seat 1 founded the religion.
+fn seat_at_our_table(g: &mut Game, ai: &mut AdvancedAi, person: usize) {
+    g.human_seats = [person].into_iter().collect();
+    ai.table_has_one_faith = true;
+    crate::strategies::sit_at(ai, "siege:me,holy,jack").unwrap();
+    assert_eq!(ai.is_our_tables_faith(g, 1), person != 1);
+}
+
+#[test]
+fn version_two_spares_the_crusade_of_our_own_table() {
+    for (person, war) in [(3, false), (1, true)] {
+        let (mut g, mut ai, _, _, _) = before_the_flip();
+        ai.enable_faith_war_before_the_flip_2();
+        seat_at_our_table(&mut g, &mut ai, person);
+        assert_eq!(ai.faith_war_trigger(&g, 0, 1).is_some(), war);
+        assert_eq!(ai.faith_war_before_the_flip_opening(&mut g, 0), war);
+        assert_eq!(g.is_at_war(0, 1), war, "the person has seat {person}");
+    }
+}
