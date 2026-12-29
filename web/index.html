@@ -5779,9 +5779,16 @@
   .turn-gauge-scale > b.long { font-size: 7.5px; letter-spacing: -.03em; }
   .turn-gauge-scale > b.cap { top: 0; padding-top: 5px; border-top: 0; transform: none; }
   /* A short bar, in the shallow band a narrow window gives the tracker, has
-     room for every other figure; the lines of the rest stay. */
+     room for every other figure; the lines of the rest stay. Shorter still,
+     keep only the cap (then the hairlines alone) so numbers never collide. */
   @container turn-gauge (max-height: 150px) {
     .turn-gauge-scale > b.minor { font-size: 0; }
+  }
+  @container turn-gauge (max-height: 74px) {
+    .turn-gauge-scale > b:not(.cap) { font-size: 0; }
+  }
+  @container turn-gauge (max-height: 28px) {
+    .turn-gauge-scale > b.cap { font-size: 0; }
   }
   /* A tracker too narrow to give the paths six millimetres keeps the bar
      and gives up the scale. */
@@ -5866,6 +5873,7 @@
     color: inherit; cursor: grab; touch-action: none; user-select: none;
   }
   .hud-section-heading.widget-drag-handle, .minimap-label.widget-drag-handle { width: 100%; }
+  .minimap-frame.minimap-world-planet > .minimap-label.widget-drag-handle { width: auto; }
   .widget-drag-handle:active { cursor: grabbing; }
   .widget-drag-handle::before {
     content: "\22ee"; flex: 0 0 auto; color: #d7b66aa6; font-size: var(--type-control);
