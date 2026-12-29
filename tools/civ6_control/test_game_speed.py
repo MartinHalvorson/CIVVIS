@@ -67,11 +67,12 @@ class AgreesWithTheEngine(unittest.TestCase):
         body = re.search(
             r"pub const fn turn_limit\(self\) -> u32 \{(.*?)\n    \}", source, re.S)
         self.assertIsNotNone(body, "GameSpeed::turn_limit moved; re-anchor this test")
-        arms = dict(re.findall(r"Self::(\w+) => (\d+)", body.group(1)))
-        self.assertEqual(
-            {f"GAMESPEED_{name.upper()}": int(turns) for name, turns in arms.items()},
-            game_speed.TURN_LIMITS,
-        )
+        arms = dict(re.findall(r"Self::(\w+) => ([\d_]+)", body.group(1)))
+        engine = {f"GAMESPEED_{name.upper()}": int(turns) for name, turns in arms.items()}
+        # Two speeds are CIVVIS's own, and Civilization VI cannot be asked for them.
+        for ours, turns in (("GAMESPEED_ULTRAMARATHON", 5000), ("GAMESPEED_SUPERULTRAMARATHON", 10000)):
+            self.assertEqual(engine.pop(ours), turns)
+        self.assertEqual(engine, game_speed.TURN_LIMITS)
 
 
 @unittest.skipUnless(GAMESPEEDS_XML.is_file(), "Civilization VI is not installed here")
