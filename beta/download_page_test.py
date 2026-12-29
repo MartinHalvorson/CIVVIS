@@ -40,6 +40,9 @@ class Page(unittest.TestCase):
         self.assertIn(f'href="{item}"', intro)
         self.assertIn("CIVVIS AI fix", intro)
         self.assertIn('href="../battle-civvis-ai-in-civ-6/"', intro)
+        self.assertIn('href="../battle-civvis-ai-in-civ-6/#strategies"', intro)
+        self.assertIn('href="../battle-civvis-ai-in-civ-6/#bonus-levels"', intro)
+        self.assertIn('href="../charts/elo-rankings/"', intro)
         self.assertIn("Hot Seat", intro)
         self.assertIn("does not connect to Civilization VI", intro)
         self.assertIn('href="../debugger"', intro)
@@ -105,6 +108,7 @@ class Page(unittest.TestCase):
                     commands: document.querySelectorAll(".runs dt").length,
                     lines: [...document.querySelectorAll("a.get")].map((one) => Math.round(box(one).height)),
                     copy: Boolean(document.getElementById("build-copy")?.offsetHeight),
+                    backRows: new Set([...document.querySelectorAll("nav.back a")].map((one) => Math.round(box(one).top))).size,
                 };
             })()""")
             with self.subTest(width=width):
@@ -113,6 +117,8 @@ class Page(unittest.TestCase):
                 # Each download is one line, its arrow at the end of it.
                 self.assertLess(max(drawn["lines"]), 65, drawn["lines"])
                 self.assertTrue(drawn["copy"])
+                if width >= 1280:
+                    self.assertEqual(drawn["backRows"], 1)
         self.assertEqual(dev.console, [])
 
 

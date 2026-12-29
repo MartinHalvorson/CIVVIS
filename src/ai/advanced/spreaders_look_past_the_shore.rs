@@ -37,6 +37,59 @@ const FAN_OUT: i32 = 7;
 /// How many goals are tried for a route.
 const ROUTE_TRIES: usize = 6;
 
+/// Only the local fog score is common to the corps. Entry, danger, crowding,
+/// distance and route order must still be decided afresh for each spreader.
+#[inline]
+fn unseen_around(g: &Game, goal: Pos) -> i32 {
+    let count = || {
+        g.map.disk_count(goal, REVEAL_RADIUS, |pos| {
+            g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
+        }) as i32
+    };
+
+    // A Workshop endgame made 191 sea searches in 15 frames, counting
+    // 21,429 disks for 1,678 distinct centres within those frames. Keep
+    // only the last flat board. The grid's unique write ID distinguishes
+    // branches edited at the same epoch. The weak reference keeps the
+    // rules address unambiguous without retaining a game or its tiles.
+    #[cfg(any(test, feature = "embedded-orders"))]
+    {
+        use crate::world::Topology;
+        use std::sync::{Arc, Weak};
+
+        #[derive(Default)]
+        struct Shore {
+            board: (u64, i32, i32, Topology),
+            rules: Weak<crate::rules::Rules>,
+            scores: Vec<Option<i32>>,
+        }
+        thread_local! {
+            static LAST: RefCell<Shore> = RefCell::new(Shore::default());
+        }
+        let map = &g.map;
+        if matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
+            && map.sphere().is_none()
+            && map.portal_zones().is_none()
+            && map.tiles.state_id() != 0
+        {
+            if let Some(index) = map.tiles.index_of(goal) {
+                return LAST.with(|last| {
+                    let mut shore = last.borrow_mut();
+                    let board = (map.tiles.state_id(), map.width, map.height, map.topology);
+                    if shore.board != board || shore.rules.as_ptr() != Arc::as_ptr(&g.rules) {
+                        shore.board = board;
+                        shore.rules = Arc::downgrade(&g.rules);
+                        shore.scores.clear();
+                        shore.scores.resize(map.tiles.len(), None);
+                    }
+                    *shore.scores[index].get_or_insert_with(count)
+                });
+            }
+        }
+    }
+    count()
+}
+
 impl AdvancedAi {
     /// The unseen tile at the edge of the known water that `uid` sails for, or
     /// `None` for a unit that cannot embark or has no such edge within reach.
@@ -72,9 +125,7 @@ impl AdvancedAi {
             })
             .filter(|goal| !Self::religious_tile_in_reach(g, pid, *goal, threats))
             .map(|goal| {
-                let unseen = g.map.disk_count(goal, REVEAL_RADIUS, |pos| {
-                    g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
-                }) as i32;
+                let unseen = unseen_around(g, goal);
                 let crowded = taken.iter().any(|other| g.wdist(*other, goal) < FAN_OUT);
                 (crowded, g.wdist(origin, goal) - unseen, goal)
             })

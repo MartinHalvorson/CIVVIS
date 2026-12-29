@@ -1368,6 +1368,9 @@ class TournamentsPage(unittest.TestCase):
         self.assertIn("""    "tournaments": "charts/tournaments",\n""", verify)
         self.assertIn("""    "auto-tourneys": "tournaments",\n""", verify)
         self.assertIn("""    "experiments": "tournaments",\n""", verify)
+        self.assertIn("ten-player CPL (Civilization Players League) free-for-alls", PAGE)
+        self.assertIn("RomanHoliday&#8217;s AI Rework", PAGE)
+        self.assertIn('button.title = "Expand or hide the exact AI rules turned on, turned off, or upgraded in this tournament";', PAGE)
 
 
 #: Open every kind of game under the benchmark, whose card is drawn then,
@@ -1725,7 +1728,10 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS LeapOfFaith Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
-        self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/#elo-over-time"]])
+        self.assertEqual(drawn["more"], [
+            ["Elo over time", "../elo-rankings/#elo-over-time"],
+            ["Play in Civ VI →", "../../battle-civvis-ai-in-civ-6/"],
+        ])
         # One table: every row runs from the player and the scale through
         # the four kinds of game, a column each, and in this column's width
         # the four stand side by side: nothing scrolls, and nothing spills
@@ -2016,6 +2022,8 @@ class Drawn(unittest.TestCase):
             heads = self.dev.evaluate("""[...document.querySelectorAll("#bench table.res-rates")].flatMap((table) =>
               [...table.tHead.rows[1].cells].map((th) => getComputedStyle(th).textAlign))""")
             self.assertEqual(heads, ["right"] * 16, width)
+            deity_tip = self.dev.evaluate("document.querySelector('#res-rates-on tbody tr td').title")
+            self.assertIn("+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP", deity_tip, width)
         self.assertEqual(self.dev.console, [])
 
 

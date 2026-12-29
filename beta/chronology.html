@@ -48,6 +48,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -393,6 +394,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -484,6 +492,9 @@
   .chr-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
   .chr-cta a:hover, .chr-cta a:focus-visible { text-decoration: underline; }
   .chr-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  @media (pointer: coarse) {
+    .chr-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   .chr-counted { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
   /* The timeline: a row a category, a dot a milestone, time left to right.
@@ -558,6 +569,9 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .chr-empty-filter button, .foot-link { min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -658,7 +672,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -669,7 +683,7 @@
          "there is too much text on pages ... should be a more visual
          experience. some text ok. just not too much"). -->
     <p class="intro">
-      Follow CIVVIS from its first lines of code to beating Deity and shipping on the Steam Workshop. Filter by category or keyword.
+      Follow CIVVIS from its first lines of code to beating Deity with zero AI bonuses and shipping on the Steam Workshop.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -715,8 +729,8 @@
         <div class="chr-list-head">
           <h2 class="chr-card-title" id="chr-list-title">Every milestone</h2>
           <div class="chr-seg" id="chr-order" role="group" aria-label="Order of the list">
-            <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
-            <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
+            <button type="button" data-order="oldest" aria-pressed="true" title="List milestones chronologically from project start to today">Oldest first</button>
+            <button type="button" data-order="newest" aria-pressed="false" title="List the most recent milestones first">Newest first</button>
           </div>
         </div>
         <div id="chr-months"></div>
@@ -828,7 +842,7 @@
       button.setAttribute("aria-pressed", String(key === state.category));
       if (key !== "all") button.append(swatch(key));
       button.append(el("span", "", name), el("span", "chr-n", String(count)));
-      if (key !== "all") button.title = named.get(key).says;
+      button.title = key === "all" ? "Show milestones across every category" : named.get(key).says;
       cats.append(button);
     };
     pick("all", "All", milestones.length);

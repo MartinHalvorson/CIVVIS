@@ -51,6 +51,7 @@ on:
       - src/ai/advanced/settlement_value.rs
       - src/ai/advanced/settling.rs
       - src/ai/advanced/siege_train.rs
+      - src/ai/advanced/spreaders_look_past_the_shore.rs
       - src/ai/advanced/tactics.rs
       - src/ai/advanced/workshop_boards.rs
       - src/bin/civvis_orders.rs

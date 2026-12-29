@@ -86,6 +86,16 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        let prev_prod_builders = self.base.prod_tiles_call_the_builders;
+        let prev_band_stage = self.base.band_plays_its_stage;
+        let prev_band_bar = self.base.bands_draw_from_the_bar;
+        let prev_band_l3 = self.base.band_plays_at_level_three;
+        if self.large_no_barbarians_planning_game(g) {
+            self.base.prod_tiles_call_the_builders = true;
+            self.base.band_plays_its_stage = true;
+            self.base.bands_draw_from_the_bar = true;
+            self.base.band_plays_at_level_three = true;
+        }
         // `duel-grows-first-then-guards`: no Walls in this turn's builds and
         // purchases; given back in `close_the_turn`.
         let early_walls = self.hold_the_early_walls(g, pid);
@@ -128,6 +138,10 @@ impl AdvancedAi {
         self.move_the_units(g, pid, plan);
         self.settle_the_last_heads(g, pid, plan, openings);
         self.close_the_turn(g, pid, reviews, early_walls);
+        self.base.prod_tiles_call_the_builders = prev_prod_builders;
+        self.base.band_plays_its_stage = prev_band_stage;
+        self.base.bands_draw_from_the_bar = prev_band_bar;
+        self.base.band_plays_at_level_three = prev_band_l3;
     }
 
     // ---- what the turn starts from
@@ -220,9 +234,10 @@ impl AdvancedAi {
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
         self.hand_over_a_lost_religion_lane(g, pid);
-        // `deity-culture-lane-takes-science`: at Deity a Culture seat takes
-        // Science. See `advanced/deity_culture_lane_takes_science.rs`.
-        self.hand_over_the_deity_culture_lane(g);
+        // `deity-culture-lane-takes-science`: at Deity, and at a large table
+        // whose rivals hold a bonus, a Culture seat takes Science. See
+        // `advanced/deity_culture_lane_takes_science.rs`.
+        self.hand_over_the_deity_culture_lane(g, pid);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
         self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);

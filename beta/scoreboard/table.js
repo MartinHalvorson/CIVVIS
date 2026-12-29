@@ -107,7 +107,7 @@
       swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
       siege: "Assembles a combined field army and late air power to press directly for capitals.",
       jack: "Reads the map and pivots toward whichever victory path is most open.",
-      forward: "Claims contested land early with aggressive Settlers, then turns a wide empire into a win.",
+      forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
       foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
     };
     const playbookOf = (r) => r.kind === "agent" && PLAYBOOKS[r.id] ? "\nPlaybook: " + PLAYBOOKS[r.id] : "";
@@ -292,6 +292,7 @@
       }
       const compare = make("button", "", "Compare ratings");
       compare.type = "button";
+      compare.title = "Sort the leaderboard by " + SAYS[column.key] + " and show both fair and AI-bonus rows side by side";
       compare.setAttribute("aria-label", "Compare ratings for " + SAYS[column.key]);
       compare.addEventListener("click", () => {
         state.sort = column.key;
@@ -440,6 +441,9 @@
           const bonusMods = state.play === "firaxis"
             ? board.rows.filter((r) => r.kind === "mod" && r.cheat > 0 && columns.some((key) => rated(r, key)))
             : [];
+          showCheatBtn.title = state.play === "self"
+            ? "Include King\u2013Deity Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
+            : "Include King\u2013Deity Firaxis AI and bonus-adding AI mods alongside no-cheat CIVVIS rows in the table";
           showCheatBtn.textContent = state.play === "self"
             ? "Compare with King–Deity Firaxis stand-ins (★+) →"
             : bonusMods.some((r) => /rhai/i.test(r.player || r.name || ""))

@@ -720,8 +720,16 @@ published build's `content` folder to start saves on that build and continue
 them with OUT. Lineups missing from the older picker start and reload on OUT.
 `older_saves` counts games started on the older build. `restored_strategies`
 counts rivals that read their saved strategy when choosing again and kept their
-opening. Step 3 below names the revision to check out in a worktree of its own.
-Run `workshop.py build BUILD` there.
+opening. `older_build` names the build the saves came from. On the publishing
+Mac, BUILD can be the item folder Steam keeps up to date. Elsewhere, step 3 below
+names the revision to check out in a worktree of its own. Run
+`workshop.py build BUILD` there.
+
+Keep this report as `~/AI-fix-stage/games.json`. An upload needs it:
+
+```sh
+python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play --after BUILD > ~/AI-fix-stage/games.json
+```
 
 `verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
 merge. It plays every one of those games with both builds and stops at the first order they
@@ -964,6 +972,11 @@ player changes and the person has the map again, the controller can
 retry once without fading or muting. A missing return or another refusal
 keeps the protective cover. The release trial still flags extra switches.
 
+Watch the End Turn button too. While a rival plays, a marked seat counts as a
+person, and Civ VI's own panel would say **WAITING FOR** and that rival's name,
+even for a rival the player has not met. The mod puts back **PLEASE WAIT** and
+its tooltip. In Hot Seat and network games the panel keeps its names.
+
 A deal can also advance the turn before the interface
 hears about the switch. Check that your tech and civics trees keep their
 scroll positions and that city banners and alerts still update.
@@ -1017,6 +1030,8 @@ and verify the first steps, links, formatting and version against Change Notes.
    It requires both handoff runs and the mixer trace and reruns the Lua 5.1
    handoff test on the staged files for both built-in and app play. Missing
    imports, a failed test or changed files stop the upload before submission.
+   So does a `games.json` that is missing, is about other files, or went on
+   with saves of any build but the one Steam has on this Mac.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
 
@@ -1876,6 +1891,28 @@ sooner: a notice tells them when a rival's religion has reached a third of the c
 (in half the games 42 turns or more before the end on Deity, 53 on Prince) and again at two
 thirds. A religion of their own, soldiers against Missionaries or a war hold it up, and
 Religious Victory can be switched off in Advanced Setup.
+
+**A conqueror that cannot finish turns to Science.** A SiegeTheDay rival that had taken one original
+capital stayed on conquest to the end of the game. It ended with more cities than anybody else and
+won the least: 7 of 217 seats in one survey, where the other strategies won 9% to 18%. Since
+2026-12-29 it counts at turn 100 of an Online game: if it still lacks three or more of the rivals'
+capitals, it plays for Science (`conquest_is_spent` in
+`src/ai/advanced/stalled_conquest_takes_science.rs`). This needs another CIVVIS rival in the game.
+
+It was chosen on 160 maps and confirmed on 320 new ones, six players, Religious Victory off, a
+SiegeTheDay in every game, half on Deity and half on Prince. 259 of the 320 games came out the same.
+
+| | SiegeTheDay wins | The person's stand-in wins | SiegeTheDay's cities at the end |
+|---|---:|---:|---:|
+| before | 13 of 320 | 86 of 320 | 12.5 |
+| **turning to Science** | **21 of 320** | **87 of 320** | 12.3 |
+
+So it makes this one rival better and the table no harder: the wins come from the other rivals.
+With every victory open LeapOfFaith has mostly won by then: 156 of 160 further games came out the same,
+and nobody won more or less.
+The whole rule of civvis.ai, where a conquest with nothing under way is left from turn 75, was tried
+on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-in won 88 instead of
+77 (within chance), so live games keep their later clock.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's

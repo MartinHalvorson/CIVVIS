@@ -902,15 +902,21 @@ impl<'a> NextBuild<'a> {
         if self.ai.minor || !developed {
             return None;
         }
-        // Once a delegated Science seat enters the Space Race window (it holds
-        // Rocketry or a met rival holds Rocketry / has landed a space project),
-        // let idle core cities fall through to Campus Research Grants instead
-        // of starting random fallback Wonders (e.g. Panama Canal, Venetian
-        // Arsenal, Potala Palace).
+        // Once a delegated Science seat enters the Industrial/Space stretch
+        // (Scientific Theory, Industrialization, Rocketry, or a met rival in
+        // space), let idle core cities fall through to Campus Research Grants
+        // instead of starting random fallback Wonders (e.g. Panama Canal,
+        // Venetian Arsenal, Potala Palace, Stonehenge).
         let late_science_fallback_skip = self.ai.goal_project == Some("campus_research_grants")
             && (self.g.players[self.pid]
                 .techs
-                .contains(&crate::name!("rocketry"))
+                .contains(&crate::name!("scientific_theory"))
+                || self.g.players[self.pid]
+                    .techs
+                    .contains(&crate::name!("industrialization"))
+                || self.g.players[self.pid]
+                    .techs
+                    .contains(&crate::name!("rocketry"))
                 || self.g.players.iter().any(|other| {
                     other.id != self.pid
                         && other.alive
@@ -922,7 +928,7 @@ impl<'a> NextBuild<'a> {
         if late_science_fallback_skip {
             return None;
         }
-        BasicAi::fallback_wonder(self.g, self.pid, self.cid)
+        BasicAi::fallback_wonder_for_goal(self.g, self.pid, self.cid, self.ai.goal_project)
     }
 
     /// Their first cost is low, so any earlier in the list a city would repeat them for ever.

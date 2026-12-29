@@ -567,10 +567,28 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 				end
 			end
 			-- The panel can run on either side of the controller.
-			local after = id == 0 and changes == "late"
-			if after then fire(h.hooks.changed, id) end
+			local after = (id == 0 and changes == "late") or changes == "controller"
+			if after then
+				fire(h.hooks.changed, id)
+				if id == 1 and changes == "controller" then
+					assert(h.alpha == 0 and not on and not city and #h.sent == 1)
+					on, city = true, true -- a repaint before the panel sees the switch
+				end
+			end
+			local sent, muted = #h.sent, writes
 			panel.OnLocalPlayerChanged(id)
+			-- On Windows the panel can run before both the handoff
+			-- observer and the controller, in the same publication.
+			if id == 1 then
+				assert(h.alpha == 0 and not on and not city and h.input(nil, 65),
+					"rival visible after the notification panel saw the switch")
+			end
+			assert(#h.sent == sent and writes == muted, "the panel must not submit or mute")
 			panel.OnNotificationAdded(id, 18)
+			if id == 1 and changes == "redraw" then
+				-- Another listener can repaint before LensLayerOn arrives.
+				on, city = true, true
+			end
 			if not after then
 				if embedded then fire(h.hooks.changed, id) else fire(h.hooks.changed) end
 			end
@@ -583,6 +601,21 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 				panel.OnNotificationDismissed(1, 18)
 				if not yields then
 					if embedded then panel.OnNotificationAdded(0, 19) else panel.OnNotificationDismissed(0, 17) end
+				end
+				if changes == "publish" or changes == "return" then
+					-- PlotInfo can run after our ShowYieldIcons listener.
+					-- Neither layer has delivered LensLayerOn yet.
+					local actions = #h.sent
+					fire(h.hooks.icons)
+					on, city = true, true
+					if changes == "publish" then
+						fire(h.hooks.published)
+						assert(not on and not city, "a late repaint reached the end of publication")
+						local a, b = hides, cityHides
+						fire(h.hooks.published)
+						assert(hides == a and cityHides == b, "hid inactive layers twice")
+					end
+					assert(#h.sent == actions and writes == 0)
 				end
 			end
 			exact(id == 1 and changes == "lasting" and 0 or nil)
@@ -677,6 +710,10 @@ end
 for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
+		privacy(embedded, initial, 73, false, "controller")
+		privacy(embedded, initial, 73, false, "redraw")
+		privacy(embedded, initial, 73, false, "publish")
+		privacy(embedded, initial, 73, false, "return")
 		privacy(embedded, initial, 73, false, "late")
 		privacy(embedded, initial, 73, false, "delayed")
 		privacy(embedded, initial, 73, false, "early")

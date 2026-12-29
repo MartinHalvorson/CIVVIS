@@ -175,7 +175,7 @@ fn selected_speed(args: &[String]) -> Result<civvis::setup::GameSpeed, String> {
         .get(index + 1)
         .ok_or_else(|| "--speed requires a value".to_string())?;
     civvis::setup::GameSpeed::from_id(raw)
-        .ok_or_else(|| format!("unknown --speed {raw:?}; use online|quick|standard|epic|marathon"))
+        .ok_or_else(|| format!("unknown --speed {raw:?}; use online|quick|standard|epic|marathon|ultramarathon|super_ultramarathon"))
 }
 
 /// The defender's assigned lane and the lane every rival is pinned to for a

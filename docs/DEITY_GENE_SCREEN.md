@@ -1,5 +1,7 @@
 # Deity and `rhai-5-live` Graded Gene Screen
 
+> **Just want to play against CIVVIS AI in Civilization VI?** Get the free **CIVVIS AI fix** Steam Workshop mod via [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) — no app or coding required. This developer reference documents the calibrated Deity and RomanHoliday's AI Rework (RHAI) simulator benchmark profiles used to evaluate candidate AI rules.
+
 `tools/deity_gene_screen.py` prices candidate genes on calibrated Deity fields
 using graded per-game metrics, instead of relying solely on six-seat Prince
 self-play (`GENE_HEURISTIC_RANKING.md`).
@@ -33,6 +35,7 @@ definitions and flags.
 | `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
 | `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 280 --rival-statue 100:89-116 --assigned-lanes-stay --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
 | `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue` and `--assigned-lanes-stay`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
+| `deity-no-diplo` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), only the Diplomatic victory closed, vs 5 calibrated Firaxis chairs; our seat in the Religious or the Science lane | the flags of `deity-no-diplo-religion` with `--victories domination,science,culture,religious,score --target-mix religion,science --assigned-lanes-stay` | `win_pp`, `turn_margin`, `score_ratio`, `t100_production` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
 
@@ -59,6 +62,27 @@ real rival does). Snapshots before 2026-12-23 played rivals that launched at a m
 at 195. A measured seat won almost nothing there, so read their win and
 turn-margin columns as unproven and replay a close call before acting on it.
 See [`docs/GENE_SCREEN.md`](GENE_SCREEN.md), "Rivals on the real economy".
+
+Note on `deity-no-diplo` (2026-12-29): the roadmap's 40% target has the
+Diplomatic victory alone off, and no profile played that. This one is also the
+first held to our own seat's growth at turn 100, because a rule for the first
+hundred turns is priced wrong on a seat that grows unlike the live one. 96 games
+a lane (seeds 991000000 on, main 812e4c38e5, each lane with its own live rules)
+against 32 live games of 2026-12-06 to 12-28:
+
+| At turn 100 | Religious | Science | Both | Live |
+|---|---:|---:|---:|---:|
+| our cities | 6.9 | 7.0 | 7.0 | 6.8 |
+| our population | 42.6 | 46.3 | 44.4 | 42.4 |
+| our Science a turn | 45 | 77 | 61 | 62 |
+| our techs | 24.3 | 27.4 | 25.8 | 25.1 |
+| **our Production a turn** | 116 | 150 | **133** | **92** |
+| turn of a rival's Science win | 181 | 183 | 182 | 188 |
+| games won | 40 of 96 | 2 of 96 | 42 of 192 | 3 of 11 and 3 of 18 |
+
+⚠ Production is too high by almost half, in both lanes: read a rule whose gain
+is Production with that in mind. The Science lane wins less than live, and at 2
+wins in 96 games its win column shows only large effects: read `turn_margin`.
 
 Note on `--turns 120` in `rhai-5-live`: the 120-turn horizon matches the live
 survival calibration window in [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) (turn-80

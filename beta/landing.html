@@ -54,6 +54,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
   body {
@@ -116,6 +117,9 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  .site-foot p a { color: var(--muted); }
+  .site-foot p a:hover, .site-foot p a:focus-visible { color: #fff; }
+  .site-foot p a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
   .site-header {
     position: relative;
@@ -432,6 +436,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   /* The report dialog: a visitor's bug or feature request, headed for the
@@ -782,7 +793,8 @@
   .watch-go:hover, .watch-go:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
   .watch-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (pointer: coarse) {
-    .home-bench-more a, .games-visual-cta, .watch-tile figcaption a { display: inline-flex; align-items: center; padding: 6px 0; }
+    .home-bench-more a, .games-visual-cta, .watch-tile figcaption a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; }
+    .foot-link, .report-close, .report-choice { min-height: 36px; }
     .report-consent { padding: 4px 0; }
   }
 </style>
@@ -879,7 +891,7 @@
           <li><a class="utility-list" href="https://www.youtube.com/playlist?list=PLecirlzIUSSo" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm10 0v6l5-3z"/></svg>Lv 1 - 7 Archive</a></li>
         </ul>
       </div>
-      <button class="utility-link" type="button" id="report-open">
+      <button class="utility-link" type="button" id="report-open" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </button>
@@ -893,17 +905,17 @@
     <span id="intro-read" hidden></span>
 
     <nav class="start-here" aria-label="Try CIVVIS">
-      <a href="../">
+      <a href="../" title="Open the live CIVVIS browser simulator and watch AI civilizations play in real time">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8v8l6-4z" fill="currentColor" stroke-linejoin="round"/></svg>
         <b>Watch a live simulation</b>
         <span>AI plays every civ in your browser — nothing to install.</span>
       </a>
-      <a href="../debugger">
+      <a href="../debugger" title="Play a turn, rewind to any era, swap AI strategies, and branch parallel timelines in your browser">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5c0 6-12 2-12 9"/></svg>
         <b>Try the AI Debugger</b>
         <span>Rewind turns, inspect AI decisions, and branch timelines.</span>
       </a>
-      <a href="../battle-civvis-ai-in-civ-6/">
+      <a href="../battle-civvis-ai-in-civ-6/" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M9 10l2 2 4-4"/></svg>
         <b>Play against CIVVIS in Civ VI</b>
         <span>Free 1-click Steam Workshop mod — no app needed for Single Player.</span>
@@ -1178,7 +1190,7 @@
       <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
       <a class="foot-link" href="../download/">Download offline CLI</a>
     </nav>
-    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements">Thanks to the people whose reports improved CIVVIS.</a></p>
   </footer>
 
   <!-- The six game-count rows (four primary rows and two indented subrows):
@@ -1601,8 +1613,8 @@
         <button class="report-close" type="button" id="report-close" aria-label="Close">✕ Close</button>
       </div>
       <div class="report-choices" role="group" aria-label="What kind of report">
-        <button class="report-choice" type="button" data-kind="feature" aria-pressed="true">Suggest a feature</button>
-        <button class="report-choice" type="button" data-kind="issue" aria-pressed="false">Report an issue</button>
+        <button class="report-choice" type="button" title="Propose a new feature or improvement for CIVVIS AI or the website" data-kind="feature" aria-pressed="true">Suggest a feature</button>
+        <button class="report-choice" type="button" title="Report a bug in the Steam Workshop mod, desktop app, simulator, or website" data-kind="issue" aria-pressed="false">Report an issue</button>
       </div>
       <label class="report-field">
         <span>Title</span>
@@ -1622,9 +1634,9 @@
         <span>Include my browser details (its user-agent line) on the issue — often the difference between a reproducible bug and a mystery</span>
       </label>
       <div class="report-choices" role="group" aria-label="Sign it as">
-        <button class="report-choice" type="button" data-identity="anonymous" aria-pressed="true">Anonymous</button>
-        <button class="report-choice" type="button" data-identity="random" aria-pressed="false">Pick a name</button>
-        <button class="report-choice" type="button" data-identity="github" aria-pressed="false">My GitHub account</button>
+        <button class="report-choice" type="button" title="Submit directly from this page signed “anonymous” — no account needed" data-identity="anonymous" aria-pressed="true">Anonymous</button>
+        <button class="report-choice" type="button" title="Submit directly from this page with your chosen name or handle — no account needed" data-identity="random" aria-pressed="false">Pick a name</button>
+        <button class="report-choice" type="button" title="Open GitHub’s prefilled new-issue form in a new tab under your own GitHub account" data-identity="github" aria-pressed="false">My GitHub account</button>
       </div>
       <!-- Choosing a name opens this with one already rolled, so a visitor
            who only wanted "not anonymous" is done, and one who wanted to be

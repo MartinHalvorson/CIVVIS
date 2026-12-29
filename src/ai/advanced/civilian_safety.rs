@@ -409,11 +409,40 @@ impl AdvancedAi {
     /// map with `GAME_NO_BARBARIANS`, strictly public lobby settings). Keeps
     /// small 1-3 player test fixtures that omit barbarians for test setup
     /// isolated under their existing opt-in contracts.
+    ///
+    /// Each rule that asks is on by itself there and has no gene, so nothing
+    /// else can price one: `gene_screen --auto-arms-off` can.
+    #[track_caller]
     pub(super) fn large_no_barbarians_planning_game(&self, g: &Game) -> bool {
         self.plays_planning_rules()
             && g.barb_pid.is_none()
             && g.map.width >= 74
             && g.players.iter().filter(|p| p.is_major()).count() >= 6
+            && !self.auto_arm_is_off(std::panic::Location::caller().file())
+    }
+
+    /// `gene_screen --auto-arms-off PERMILLE`: this seat leaves off `permille`
+    /// in a thousand of the rules [`Self::large_no_barbarians_planning_game`]
+    /// arms, a rule being the source file that asks. Which ones follows from
+    /// `key` and the file's name alone, so a reader can work it out again.
+    pub fn set_auto_arms_off(&mut self, key: u64, permille: u32) {
+        self.auto_arms_off = Some((key, permille));
+    }
+
+    /// Whether this seat leaves off the rules of `file`: FNV-1a of its path
+    /// below `advanced/`, mixed with the seat's key.
+    fn auto_arm_is_off(&self, file: &str) -> bool {
+        let Some((key, permille)) = self.auto_arms_off else {
+            return false;
+        };
+        let name = file.rsplit("advanced/").next().unwrap_or(file);
+        let named = name.bytes().fold(0xCBF2_9CE4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3)
+        });
+        let mut mixed = named ^ key;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (mixed ^ (mixed >> 31)) % 1000 < u64::from(permille)
     }
 
     /// Board-aware Builder reach safety: adds wartime major-army capture dodge

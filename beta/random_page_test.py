@@ -128,6 +128,13 @@ class TheCharts(unittest.TestCase):
         for kind, said in (("self_play", "All"), ("ai", "Every game")):
             control = PAGE[PAGE.index(f'id="res-window-{kind}"'):].split("</div>")[0]
             self.assertIn(f'data-window="all" aria-pressed="false">{said}</button>', control)
+            self.assertIn('title="', control)
+        for level in ("5", "6", "7", "8"):
+            self.assertRegex(PAGE, rf'<button type="button" data-level="{level}"[^>]+title="Zero-bonus CIVVIS vs\. Lv {level}')
+        self.assertIn("Standard RomanHoliday&#8217;s AI Rework (RHAI) builds", PAGE)
+        self.assertIn("const LEVEL_TIPS = {", PAGE)
+        self.assertIn("+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers", PAGE)
+        self.assertIn('button.title = "Show the AI rules that add the most " + thing(one) + " and how each affects win rate";', PAGE)
 
     def test_the_groups_stand_in_the_order_of_charts(self):
         self.assertEqual(re.findall(r'<section class="rnd-group rnd-([a-z]+)"', PAGE), [g[0] for g in GROUPS])
@@ -1544,6 +1551,8 @@ class LikeWithLike(VictoriesRead):
         self.assertEqual(seen["over"], "Games begun Dec 6 to Dec 24: RHAI v5.222 Beta, 116; AI+ (2019-03-15), 129.")
         mods_section = PAGE.split('id="civ-mods"', 1)[1].split("</section>", 1)[0]
         self.assertIn("standard RHAI builds add extra AI-only bonuses; Fair variants remove them", mods_section)
+        self.assertIn("pre-v13 priority-only", mods_section)
+        self.assertIn("before v13+ embedded the full CIVVIS engine", mods_section)
         self.assertIn('href="../elo-rankings/"', mods_section)
         self.assertIn('href="../../battle-civvis-ai-in-civ-6/"', mods_section)
         self.assertEqual([(panel["name"], [row["value"] for row in panel["rows"]]) for panel in seen["panels"]], [

@@ -26,7 +26,7 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
     ("JackOfAllTrades", "Adaptive", "#66c0f4",
      "Reads the map and pivots toward whichever victory path is most open."),
     ("ForwardSettle", "Expansion", "#56d39c",
-     "Claims contested land early with aggressive Settlers, then turns a wide empire into a win."),
+     "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost."),
     ("HammerTime", "Industry", "#f0b756",
      "Builds Mines, Workshops, and Factories first, then channels high Production into an open victory."),
     ("MoonshotMaven", "Science", "#5fa8ff",
@@ -332,7 +332,7 @@ def card_three_step_setup() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Single Player Quick Start</div>
         <h1>Start Your First Game in 3 Steps</h1>
-        <p class="sub">Close Civ VI, click <b>Subscribe</b>, launch the game — no external app, account, or API key needed.</p>
+        <p class="sub">Close Civ VI, click <b>Subscribe</b>, let Steam finish downloading, then launch — no external app or API key needed.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -454,7 +454,7 @@ def card_eight_strategies() -> str:
     </div>
     <div class="modes">
       <div class="mode"><b>CIVVIS - civvis.ai lineup (default)</b>Mixes top-rated strategies from civvis.ai’s live Elo leaderboard.</div>
-      <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Gives opponents different victory goals (Science, Culture, Religion, War).</div>
+      <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Different victory goals: Science, Culture, Religion, Diplomacy, and Domination.</div>
       <div class="mode"><b>CIVVIS + Firaxis</b>Alternates CIVVIS and stock Firaxis AI on one map to compare head-to-head.</div>
     </div>
   </div>
@@ -720,7 +720,7 @@ def card_in_game_tools() -> str:
           <span class="panel-tag">Zero Hidden Cheats</span>
         </div>
         <div class="panel-body">
-          <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deal pricing:</b> Quick Deals compatible; rejected trades never leave exploitative free gifts.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deals &amp; diplomacy:</b> Quick Deals compatible; no exploitative free gifts; pushes back on runaway leaders.</span></div>
           <div class="qol"><span class="qol-mark">✓</span><span><b>Inspect freely between turns:</b> Pan or zoom the map, inspect a city, or select a unit while opponents plan.</span></div>
           <div class="qol"><span class="qol-mark">✓</span><span><b>Advanced Setup options:</b> Faster CIVVIS turns · Hide HUD between turns · CIVVIS last sightings.</span></div>
         </div>
@@ -808,7 +808,7 @@ def card_independent_bonuses() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Independent AI Handicaps</div>
         <h1>Control AI Bonuses Separately — Zero Cheats to Deity+2</h1>
-        <p class="sub"><b>Advanced Setup → CIVVIS bonuses</b> lets you decouple CIVVIS opponent bonuses from your game difficulty.</p>
+        <p class="sub"><b>Advanced Setup → CIVVIS bonuses</b> lets you pick CIVVIS opponent bonuses separately from your game difficulty.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -835,7 +835,7 @@ def card_independent_bonuses() -> str:
           <td class="num"><b>0%</b></td>
           <td class="num"><b>0%</b></td>
           <td class="num"><b>+0</b></td>
-          <td><b>None</b> — removes hidden Prince AI yields</td>
+          <td><b>None</b> — removes built-in Prince AI yields</td>
         </tr>
         <tr class="is-stock">
           <td>Prince with Firaxis bonuses<span class="tag">STOCK PRINCE</span></td>
@@ -843,7 +843,7 @@ def card_independent_bonuses() -> str:
           <td class="num">+20%</td>
           <td class="num">+10%</td>
           <td class="num">+0</td>
-          <td>None (Civ VI’s built-in Prince AI package)</td>
+          <td>None (stock Civ VI Prince AI package)</td>
         </tr>
         <tr>
           <td>Lv 5 (King)</td>

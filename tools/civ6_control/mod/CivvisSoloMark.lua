@@ -241,7 +241,13 @@ local function hideYield(name, paint)
 end
 local function restoreYield(layer)
 	local paint = view and view.paint;
-	if hidden[layer] and (not (paint and paint[layer]) or not UILens.IsLayerOn(layer)) then UILens.ToggleLayerOn(layer); end
+	if hidden[layer] then
+		if not (paint and paint[layer]) or not UILens.IsLayerOn(layer) then UILens.ToggleLayerOn(layer); end
+	elseif (layer == yields.Yield_Icons or layer == yields.City_Yields) and UILens.IsLayerOn(layer) then
+		-- Both player changes can arrive before the next publication.
+		-- Discard a late repaint of a layer the person had off.
+		UILens.ToggleLayerOff(layer);
+	end
 	hidden[layer] = nil;
 end
 
@@ -828,6 +834,19 @@ local function endTurn(open)
 		if ok and ready then UI.RequestAction(ActionTypes.ACTION_ENDTURN); end
 	end
 end
+-- NotificationPanel.lua:1794 and this context can see the new local
+-- player in either order. Cover it at the first callback. A different
+-- listener can repaint before the second, ahead of the lens events.
+local function coverSwitch(open, publishing)
+	if not thisMark or X.CivvisSoloMark ~= thisMark or X.CivvisSoloHandoff ~= open
+			or Game.GetLocalPlayer() ~= open.seat then return; end
+	if view and not view.back and UILens and not (publishing and view.paint) then
+		for _, name in ipairs(ICONS) do pcall(hideYield, name); end
+	end
+	-- Between callbacks in one publication keep the person's static
+	-- paint. At publication end, cover it too if the rival is still local.
+	beginView(open, true, not publishing and open.paired and open.paint);
+end
 -- Gameplay cannot target End Turn at another seat. During this UI
 -- callback Civ VI has applied the first change but not yet the return.
 -- Both normally arrive between draws, with no need to mute the mixer
@@ -867,10 +886,9 @@ if canPair then
 	if Events.GameCoreEventPublishComplete then
 		Events.GameCoreEventPublishComplete.Add(function()
 			local open = X.CivvisSoloHandoff;
-			if open and open.paired and thisMark and X.CivvisSoloMark == thisMark
-					and (not view or view.paint) and Game.GetLocalPlayer() == open.seat then
-				beginView(open, true);
-			end
+			-- PlotInfo.lua:655-658 can run after our listener. Check both
+			-- layers even if the player change already covered the HUD.
+			if open and open.paired then coverSwitch(open, true); end
 		end);
 	end
 	Events.LocalPlayerChanged.Add(function(player)
@@ -890,9 +908,7 @@ if canPair then
 			if open.inspected or open.inspectedUnit then pcall(reselect, open); end
 			pcall(refocus, open, previous);
 		elseif id == open.seat then
-			-- Between callbacks in a single publication keep the person's
-			-- static paint. LensLayerOn still suppresses new activations.
-			beginView(open, true, open.paired and open.paint);
+			coverSwitch(open);
 			-- An embassy or denouncement queued with the switch can end
 			-- this turn itself. The UI can still say active after Civ VI
 			-- has disabled End Turn (ActionPanel.lua:152).
@@ -926,7 +942,7 @@ local function press(open, waking)
 			open.pairPress = (open.presses or 0) + 1;
 			open.submitted, open.returned, open.waits = nil, nil, nil;
 			pcall(inspect, open);
-			X.CivvisSoloHandoff, open.paired = open, true;
+			X.CivvisSoloHandoff, open.paired, open.coverView = open, true, coverSwitch;
 			X.CivvisSoloViewer, X.CivvisSoloRestore = open.person, restore;
 		else
 			X.CivvisSoloHandoff, open.paired = nil, nil;
@@ -1566,6 +1582,27 @@ end
 -- while it waits, and the agent acts on what is published. With no seat to play it
 -- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
+-- Civ VI's End Turn button names every *person* it is waiting for, and a rival CIVVIS
+-- plays is marked as one for its turn: WAITING FOR JOHN CURTIN, met or not
+-- (ActionPanel.lua:777, `SetEndTurnWaiting`). With no other person in the game the
+-- button says PLEASE WAIT, so it says that here. The panel has no wildcard include and
+-- a Mod can replace it, so its words are put right and its file is left alone.
+local function quietButton(open)
+	if GameConfiguration.IsAnyMultiplayer() then return; end
+	local me = type(open) == "table" and open.person or home();
+	-- For the length of a switch the panel speaks to the rival.
+	if me == nil or Game.GetLocalPlayer() ~= me then return; end
+	local p = Players[me];
+	if p == nil or not p:IsAlive() or p:IsTurnActive() then return; end
+	local text = ContextPtr:LookUpControl("/InGame/ActionPanel/EndTurnText");
+	local wait = Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT");
+	if text == nil or text:GetText() == wait then return; end
+	text:SetText(wait);
+	-- A name too long for the button is in full in the label's own tooltip.
+	text:SetToolTipString(nil);
+	local button = ContextPtr:LookUpControl("/InGame/ActionPanel/EndTurnButton");
+	if button ~= nil then button:SetToolTipString(Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT_TOOLTIP")); end
+end
 ContextPtr:SetUpdate(function(dt)
 	-- Load Game can replace the shared turn before this context shuts down.
 	if X.CivvisSoloMark ~= thisMark then return; end
@@ -1579,6 +1616,7 @@ ContextPtr:SetUpdate(function(dt)
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open, dt);
+	pcall(quietButton, open);
 	-- A slow handoff can finish on the first frame of our own turn.
 	if hideHUD then betweenTurns(open); end
 	local panning;

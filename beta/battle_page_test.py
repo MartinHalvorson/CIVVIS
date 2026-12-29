@@ -119,7 +119,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
         self.assertIn('href="../charts/unreviewed-gen-ai-charts/#civ-fix"', guide)
-        self.assertIn("See CIVVIS vs. Firaxis results", said(guide))
+        self.assertIn("Early mod benchmarks (v4–v8)", said(guide))
         self.assertNotIn('class="bt-copy"', top)  # reserved for the two desktop Copy buttons
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
@@ -182,9 +182,13 @@ class SetupPage(unittest.TestCase):
             "select a unit",
             "HUD and audio normally stay steady",
             "Fair trades & turn speed tips",
+            "push back against runaway leaders",
             "Faster CIVVIS turns",
             "Built-in victory threat alerts",
+            "Germany Needs One More Launch",
             "Portrait hover & offline Your Elo",
+            "Lv 4 (Prince) CIVVIS MoonshotMaven",
+            "Your Elo · 1580",
         ):
             self.assertIn(note, visible)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
@@ -195,6 +199,9 @@ class SetupPage(unittest.TestCase):
         roster = said(card.split('<ul class="bt-roster">', 1)[1].split("</ul>", 1)[0])
         for handle in deployed:
             self.assertIn(handle, roster)
+        strategies_box = said(card.split('id="strategies"', 1)[1].split("</details>", 1)[0])
+        for former in ("formerly HolyRoller", "TouristTrap", "ProdMaxxer"):
+            self.assertIn(former, strategies_box)
         self.assertIn('href="../charts/elo-rankings/"', card)
         self.assertIn('href="../charts/win-analytics/"', card)
         bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
@@ -210,6 +217,8 @@ class SetupPage(unittest.TestCase):
         self.assertIn("Strongest", said(card))
         self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
+        self.assertIn("Do CIVVIS AI opponents cheat or get extra bonuses?", said(card))
+        self.assertIn("Workshop updates are tested so existing CIVVIS saves keep loading cleanly", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
         self.assertIn("CIVVIS partial", said(card))
         self.assertIn("Turns feel slow late game or HUD flashes between turns?", said(card))
@@ -226,7 +235,7 @@ class SetupPage(unittest.TestCase):
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
         for phrase in ("How CIVVIS AI fix compares", "1. Fog of war enforced",
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
-                       "Stock Firaxis AI", "Weight-tweak AI mods",
+                       "Stock Firaxis AI", "Weight-tweak AI mods (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+)",
                        "CIVVIS's own AI engine", "Zero hidden cheats, full fog of war",
                        "8 distinct strategies built and tested across millions of simulator games",
                        "In-game tools & alerts", "Offline Your Elo",
@@ -313,12 +322,12 @@ class SetupPage(unittest.TestCase):
             'Remove-Item "$d\\civvis-hotseat" -Recurse -Force -EA 0; '
             'Expand-Archive $z $d -Force; Remove-Item $z; '
             'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe" }', windows)
-        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>', windows)
+        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line" title="Copy the PowerShell install command to your clipboard">Copy</button>', windows)
         self.assertIn(
             f"curl -fSL {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "
             "rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; "
             "rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app", mac)
-        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
+        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line" title="Copy the macOS Terminal install command to your clipboard">Copy</button>', mac)
 
     def test_the_build_finds_the_download_in_the_windows_line(self):
         """The build installs with the page's line and puts its own archive in

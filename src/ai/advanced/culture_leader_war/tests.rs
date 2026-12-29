@@ -349,3 +349,169 @@ fn the_war_is_opened_kept_and_forgotten() {
     ai.culture_leader_war_track(&g, 0);
     assert_eq!(ai.culture_leader_war, None);
 }
+
+#[test]
+fn large_no_barbarians_board_does_not_bar_pacts_from_handicap_bonuses_alone() {
+    let mut g = Game::new_full(6, 74, 46, 731_001, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for pid in 0..6 {
+        if g.player_city_ids(pid).is_empty() {
+            let x = 6 + (pid as i32) * 10;
+            g.found_city_for(pid, (x, 12), None);
+        }
+    }
+    for other in 1..6 {
+        g.record_contact(0, other);
+    }
+    // Rival 1 has higher difficulty bonuses (Immortal vs Prince) and 2 foreign
+    // tourists, but is NOT leading a runaway Culture race.
+    g.turn = 90;
+    g.difficulty = "immortal".into();
+    g.handicap_exempt = (0..6).filter(|&pid| pid != 1).collect();
+    tourists(&mut g, 2, 40);
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    assert!(
+        !ai.culture_leader_bars_pact(&g, 0, 1),
+        "large No-Barbarians planning seat does not bar pacts from handicap bonuses alone"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.culture_leader_bars_pact(&g, 0, 1),
+        "frozen rival preserves legacy handicap-bonus pact bar"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        ai.culture_leader_bars_pact(&with_barbs, 0, 1),
+        "Barbarian-active board preserves legacy handicap-bonus pact bar"
+    );
+}
+
+#[test]
+fn large_nobarb_keeps_unchosen_war_with_culture_runaway_unless_actively_sieged() {
+    let mut g = Game::new_full(8, 84, 54, 731_201, 250, 0, false);
+    g.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let home = g.found_city_for(0, (8, 12), None);
+    let _rival_city = g.found_city_for(1, (40, 12), None);
+    for pid in 2..8 {
+        g.found_city_for(pid, (12 + pid as i32 * 8, 30), None);
+    }
+    for other in 1..8 {
+        g.record_contact(0, other);
+    }
+    g.turn = 115;
+    g.world_era = 4;
+    g.at_war.insert((0, 1));
+    tourists(&mut g, 65, 100);
+
+    // Live seat in an unchosen war (self.culture_leader_war == None) refuses peace.
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.set_keeps_its_assignment();
+    assert_eq!(ai.culture_leader_war, None);
+    assert!(
+        ai.culture_leader_war_is_kept(&g, 0, 1),
+        "large No-Barbarians live seat keeps unchosen war against >=60% Culture runaway"
+    );
+
+    // If the Culture rival is actively sieging a damaged city of ours, survival peace is allowed.
+    let mut sieged = g.clone();
+    sieged.cities.get_mut(&home).unwrap().hp = 140;
+    sieged.spawn_test_unit("musketman", 1, (10, 12));
+    sieged.board_written();
+    assert!(
+        !ai.culture_leader_war_is_kept(&sieged, 0, 1),
+        "survival peace allowed when Culture runaway is actively sieging our damaged city"
+    );
+
+    // Leading Culture seat does not lock war against a rival behind it in Culture.
+    let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut leading = g.clone();
+    Arc::make_mut(&mut leading.observed_public_empire_stats)
+        .entry(0)
+        .or_default()
+        .foreign_tourists = Some(80);
+    leading.board_written();
+    assert!(
+        !cul_ai.culture_leader_war_is_kept(&leading, 0, 1),
+        "leading Culture seat keeps peace available against a trailing Culture rival"
+    );
+
+    // Frozen rival and Barbarian-active boards preserve pre-fix behavior.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.culture_leader_war_is_kept(&g, 0, 1),
+        "frozen rival preserves legacy unchosen-war behavior"
+    );
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(8);
+    assert!(
+        !ai.culture_leader_war_is_kept(&with_barbs, 0, 1),
+        "Barbarian-active board preserves legacy unchosen-war behavior"
+    );
+}
+
+#[test]
+fn large_nobarb_bbg_bars_pacts_with_early_renaissance_culture_snowball() {
+    let mut g = Game::new_full(8, 84, 54, 731_202, 250, 0, false);
+    g.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    for pid in 0..8 {
+        if g.player_city_ids(pid).is_empty() {
+            g.found_city_for(pid, (8 + pid as i32 * 8, 16), None);
+        }
+        if pid > 0 {
+            g.record_contact(0, pid);
+        }
+    }
+    g.turn = 88;
+    g.world_era = 3;
+    // Matches Series 5 Game 4 t88 Mapuche (8/44 = 18%, below old 12-tourist / 20% bar).
+    tourists(&mut g, 8, 44);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.set_keeps_its_assignment();
+    assert!(
+        ai.culture_leader_bars_pact(&g, 0, 1),
+        "large No-Barbarians BBG seat bars pacts at Renaissance 8/44 (18%)"
+    );
+
+    // Earlier era or tiny tourist count still allows protective friendships.
+    let mut early = g.clone();
+    early.world_era = 2;
+    assert!(
+        !ai.culture_leader_bars_pact(&early, 0, 1),
+        "Medieval era still allows protective friendships"
+    );
+    let mut tiny = g.clone();
+    tourists(&mut tiny, 4, 44);
+    assert!(
+        !ai.culture_leader_bars_pact(&tiny, 0, 1),
+        "below 6 foreign tourists still allows protective friendships"
+    );
+
+    // Stock GS and Barbarian-active boards stay unchanged.
+    let mut stock = g.clone();
+    stock.base_ruleset = crate::setup::BaseRuleset::Civ6;
+    assert!(
+        !ai.culture_leader_bars_pact(&stock, 0, 1),
+        "stock Gathering Storm preserves pre-fix pact threshold"
+    );
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(8);
+    assert!(
+        !ai.culture_leader_bars_pact(&with_barbs, 0, 1),
+        "Barbarian-active board preserves pre-fix pact threshold"
+    );
+}

@@ -1642,7 +1642,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--poles", choices=MAP_POLES, default="poles")
     parser.add_argument(
         "--speed",
-        choices=("online", "quick", "standard", "epic", "marathon"),
+        choices=("online", "quick", "standard", "epic", "marathon", "ultramarathon",
+                 "super_ultramarathon"),
         default="online",
     )
     parser.add_argument(

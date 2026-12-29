@@ -129,6 +129,7 @@ const DEBUG_BAR_STYLE = `
   }
   #debugbar button i { font-style: normal; }
   #debugbar button:hover:not(:disabled) { border-color: var(--gold-bright, #e7c873); }
+  #debugbar :is(button, select, input, a):focus-visible { outline: 2px solid var(--gold-bright, #e7c873); outline-offset: 2px; }
   #debugbar button:disabled { opacity: .36; cursor: default; }
   #debugbar button.on { color: #10140f; background: var(--gold-bright, #e7c873); border-color: transparent; font-weight: 700; }
   /* The turn buttons are the hand on the game, and are the larger for it. */
@@ -727,6 +728,7 @@ const DEBUG_BAR_STYLE = `
   html.dbg-held body { cursor: progress; }
   @keyframes dbg-at-work { from { box-shadow: 0 2px 6px #0007, 0 0 0 0 #ffd23f66; } to { box-shadow: 0 2px 6px #0007, 0 0 0 7px #ffd23f00; } }
   #debugbar.dbg-branching button.dbg-branch { animation: dbg-at-work .8s ease-out infinite; }
+  @media (prefers-reduced-motion: reduce) { #debugbar.dbg-branching button.dbg-branch { animation: none; } }
   #debugbar.dbg-branching button.dbg-branch::after { content: "ing…"; margin-left: -4px; }
   /* A game that opens on its two tracks is not shown on one first: the window
      waits, as the page's own curtain has it wait, for the two to be there. */
@@ -831,6 +833,13 @@ const DEBUG_BAR_STYLE = `
     color: #10140f; background: var(--gold-bright, #e7c873); border-color: transparent;
   }
   #debugbar .dbg-search button.dbg-search-go.on { color: var(--text); background: #14231f; border-color: #e2574c; }
+  @media (pointer: coarse) {
+    #debugbar :is(.dbg-pop, .dbg-ask, .dbg-search) :is(button, select, input[type=text], input[type=number]) { min-height: 36px; height: auto; box-sizing: border-box; }
+    #debugbar :is(.dbg-pop, .dbg-ask, .dbg-search) label { min-height: 36px; }
+    #debugbar .dbg-search button.dbg-search-shut, #debugbar .dbg-search-term button { width: 36px; height: 36px; min-width: 36px; }
+    #debugbar .dbg-search button.dbg-search-add { height: 36px; padding: 0 12px; }
+    #debugbar .dbg-search button.dbg-search-go { height: 40px; }
+  }
   #debugbar .dbg-search-status { flex: 1 1 120px; min-width: 0; color: var(--text); font-variant-numeric: tabular-nums; }
   /* Each core's place on the turns being searched: a row a core, the turns
      it holds of the line it is on as a bar, walked back and played on again. */
@@ -6181,6 +6190,9 @@ const STRANGE_STYLE = `
   #strange-hud select { min-width: 0; max-width: 100%; background: #060d0b; }
   #strange-hud button:hover:not(:disabled) { border-color: ${STRANGE_GOLD}; }
   #strange-hud :is(button, select, a):focus-visible { outline: 2px solid ${STRANGE_GOLD}; outline-offset: 2px; }
+  @media (pointer: coarse) {
+    #strange-hud button, #strange-hud select, #strange-hud .strange-title .strange-top > a { height: auto; min-height: 36px; box-sizing: border-box; }
+  }
   #strange-hud button:disabled { opacity: .38; cursor: default; }
   #strange-hud .strange-card { border: 1px solid #35504a; border-radius: 12px; background: #07110fd9; }
   #strange-hud .strange-title {
@@ -11884,6 +11896,12 @@ const MONEYBALL_STYLE = `
   @media (max-width: 420px) {
     .mb-row-list { grid-template-columns: max-content; }
   }
+  @media (pointer: coarse) {
+    .mb-tools select, .mb-tools button, .mb-rows summary { min-height: 36px; box-sizing: border-box; padding: 6px 10px; }
+    .mb-rows summary { display: inline-flex; align-items: center; }
+    .mb-pick { min-height: 38px; box-sizing: border-box; }
+    .mb-over button { min-height: 36px; box-sizing: border-box; padding: 6px 12px; }
+  }
 `;
 
 function moneyballSave() {
@@ -12452,6 +12470,10 @@ const FRONTS_STYLE = `
       top: auto; left: var(--fr-left, 8px); right: 8px; bottom: var(--fr-sheet-bottom, 8px);
       width: auto; max-height: min(46vh, var(--fr-sheet-max, 46vh));
     }
+  }
+  @media (pointer: coarse) {
+    #fronts .fr-fold, #fronts .fr-civ { min-height: 36px; padding: 4px 11px; box-sizing: border-box; }
+    #fronts .fr-lines .fr-at { min-width: 36px; min-height: 36px; display: inline-grid; place-items: center; }
   }
 `;
 
@@ -13102,6 +13124,9 @@ const WORLDSEND_STYLE = `
   #worldsend .we-t { color: var(--faint, #82958e); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
   #worldsend .we-none { color: var(--faint, #82958e); }
+  @media (pointer: coarse) {
+    #worldsend button { min-height: 36px; min-width: 36px; padding: 4px 10px; box-sizing: border-box; }
+  }
 `;
 
 // Which way a move went round to the strip's other side: 1 going east, -1

@@ -54,6 +54,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -399,6 +400,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -568,6 +576,13 @@
   .res-head-cta a:hover, .res-head-cta a:focus-visible { text-decoration: underline; }
   .res-head-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .res-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .res-head-cta { gap: 4px 14px; }
+    .res-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .res-head-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
   .res-block .res-kind:first-of-type { margin-top: 0; }
   /* Over the first chart, what reads every chart on the page: the victory
@@ -651,6 +666,12 @@
     .res-rates td small { display: block; font-size: 11.5px; }
     .res-rates .res-wide { display: none; }
   }
+  @media (max-width: 359px) {
+    .res-rates { border-spacing: 1px; }
+    .res-rates th { padding-right: 3px; font-size: 11px; }
+    .res-rates td { padding: 5px 3px; font-size: 12.5px; }
+    .res-rates td small { font-size: 10.5px; }
+  }
   .res-scale-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
   .res-scale-key span { display: inline-flex; align-items: center; gap: 5px; }
   .res-scale-swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
@@ -701,8 +722,10 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary { padding: 7px 0; }
-    .res-key button { padding-block: 6px; }
+    .fine > summary { padding: 9px 0; }
+    .res-key button, .res-legend button, .res-allowed .res-seg button, .foot-link { min-height: 36px; }
+    #res-level { height: 36px; }
+    .res-level > label { line-height: 36px; }
   }
 </style>
 </head>
@@ -802,7 +825,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -1000,11 +1023,11 @@
                      finished, which the line under the title then says.
                      Five choices are wider than a phone, so there each
                      loses its "Last", as the benchmark's headings do. -->
-                <button type="button" data-window="1" aria-pressed="false"><span class="res-wide">Last </span>1 day</button>
-                <button type="button" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
-                <button type="button" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
-                <button type="button" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
-                <button type="button" data-window="all" aria-pressed="false">All</button>
+                <button type="button" title="Self-play games from the last 24 hours" data-window="1" aria-pressed="false"><span class="res-wide">Last </span>1 day</button>
+                <button type="button" title="Self-play games from the last 3 days" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
+                <button type="button" title="Self-play games from the last 7 days" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
+                <button type="button" title="Self-play games from the last 30 days" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
+                <button type="button" title="All recorded self-play games" data-window="all" aria-pressed="false">All</button>
               </div>
             </div>
           </header>
@@ -1015,10 +1038,10 @@
             <div class="res-control res-allowed" id="res-allowed-control" role="group" aria-label="Victories the self-play games allowed" hidden>
               <span>Victories allowed</span>
               <div class="res-seg" id="res-allowed-self_play">
-                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
-                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
-                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
-                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+                <button type="button" data-allowed="any" aria-pressed="true" title="Combine self-play games across all victory rule sets">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false" title="Self-play games with all six victory types enabled">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false" title="Self-play games with Diplomatic victory disabled">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false" title="Self-play games with Diplomatic and Religious victories disabled">Diplomatic and Religious off <small></small></button>
               </div>
             </div>
             <div class="res-key">
@@ -1026,8 +1049,8 @@
               <div class="res-control" role="group" aria-label="Turns per column">
                 <span>Span</span>
                 <div class="res-seg" id="res-span">
-                  <button type="button" data-span="5" aria-pressed="true">5 turns</button>
-                  <button type="button" data-span="10" aria-pressed="false">10 turns</button>
+                  <button type="button" data-span="5" aria-pressed="true" title="Group game finish turns into 5-turn bars">5 turns</button>
+                  <button type="button" data-span="10" aria-pressed="false" title="Group game finish turns into 10-turn bars">10 turns</button>
                 </div>
               </div>
             </div>
@@ -1076,9 +1099,9 @@
             <div class="res-control" role="group" aria-label="Games against the AI counted">
               <span>Games</span>
               <div class="res-seg" id="res-window-ai">
-                <button type="button" data-window="7" aria-pressed="false">Last 7 days</button>
-                <button type="button" data-window="30" aria-pressed="true">Last 30 days</button>
-                <button type="button" data-window="all" aria-pressed="false">Every game</button>
+                <button type="button" title="Civilization VI games against this AI level from the last 7 days" data-window="7" aria-pressed="false">Last 7 days</button>
+                <button type="button" title="Civilization VI games against this AI level from the last 30 days" data-window="30" aria-pressed="true">Last 30 days</button>
+                <button type="button" title="All recorded Civilization VI games against this AI level" data-window="all" aria-pressed="false">Every game</button>
               </div>
             </div>
           </header>
@@ -1090,17 +1113,17 @@
             <div class="res-control res-allowed" id="res-rivals-control" role="group" aria-label="Whose AI the opponents played" hidden>
               <span>Opponents</span>
               <div class="res-seg" id="res-rivals">
-                <button type="button" data-rivals="own" aria-pressed="true">Civilization VI&#8217;s AI <small></small></button>
+                <button type="button" data-rivals="own" aria-pressed="true" title="Zero-bonus CIVVIS games against Civilization VI’s built-in Firaxis AI">Civilization VI&#8217;s AI <small></small></button>
                 <button type="button" data-rivals="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings — standard RHAI builds add +1&#9733; extra AI-only bonuses; see Tournaments for each mod separately">AI mods <small></small></button>
               </div>
             </div>
             <div class="res-control res-allowed" id="res-allowed-ai-control" role="group" aria-label="Victories the games against the AI allowed" hidden>
               <span>Victories allowed</span>
               <div class="res-seg" id="res-allowed-ai">
-                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
-                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
-                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
-                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+                <button type="button" data-allowed="any" aria-pressed="true" title="Combine Civilization VI games across all victory rule sets">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false" title="Civilization VI games with all six victory types enabled">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false" title="Civilization VI games with Diplomatic victory disabled">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false" title="Civilization VI games with Diplomatic and Religious victories disabled">Diplomatic and Religious off <small></small></button>
               </div>
             </div>
             <p class="res-say" id="res-say-ai" hidden></p>
@@ -1131,7 +1154,7 @@
               and drawn three times: all games, then only the AI&#8217;s wins, then only CIVVIS&#8217;s wins.
               All three are shares of the same games, so the second and third add up to the first.
               The win rate over them counts every finished game: one CIVVIS lost by elimination or conceded early is a loss, and has no victory to draw.
-              AI mods are those rated on <a href="../elo-rankings/">ELO Rankings</a> (standard RHAI builds add +1&#9733; extra AI-only bonuses; see <a href="../tournaments/#bench-mods">Tournaments</a> for each mod separately), one to a game; the win rates by level at the top of the page leave their games out.
+              AI mods are those rated on <a href="../elo-rankings/">ELO Rankings</a> (standard RomanHoliday&#8217;s AI Rework / RHAI builds add +1&#9733; extra AI-only bonuses; see <a href="../tournaments/#bench-mods">Tournaments</a> for each mod separately), one to a game; the win rates by level at the top of the page leave their games out.
               The key under a title gives each victory&#8217;s share of that chart&#8217;s own games.
             </p>
             </details>
@@ -1849,6 +1872,13 @@
         + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
       document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), BENCH.since);
       sayRates();
+      const LEVEL_TIPS = {
+        8: "Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers (CIVVIS plays with zero AI bonuses)",
+        7: "Civ VI AI gets +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler (CIVVIS plays with zero AI bonuses)",
+        6: "Civ VI AI gets +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler (CIVVIS plays with zero AI bonuses)",
+        5: "Civ VI AI gets +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder (CIVVIS plays with zero AI bonuses)",
+        4: "base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP; CIVVIS adds none)",
+      };
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};
         document.getElementById("res-rates-count-" + name).textContent = count(Number(table.games) || 0, "game", "games");
@@ -1858,6 +1888,7 @@
           const tr = el("tr");
           const level = el("td", "", String(row.level));
           if (RUNGS[row.level]) level.append(el("span", "res-wide", " " + RUNGS[row.level]));
+          if (LEVEL_TIPS[row.level]) level.title = String(row.level) + (RUNGS[row.level] ? " " + RUNGS[row.level] : "") + " \u2014 " + LEVEL_TIPS[row.level];
           tr.append(level);
           for (const w of Array.isArray(row.windows) ? row.windows : []) {
             const games = Number(w.games) || 0, wins = Number(w.wins) || 0, rated = games >= MIN_GAMES;

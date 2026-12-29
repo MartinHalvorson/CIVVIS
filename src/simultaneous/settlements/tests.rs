@@ -176,6 +176,47 @@ fn a_city_order_beyond_the_cap_is_still_available_next_turn() {
 }
 
 #[test]
+fn the_opening_cap_applies_even_if_the_next_turn_allows_more_inputs() {
+    let mut g = table();
+    let settlers = [
+        g.spawn_unit("settler", 0, RIVAL),
+        g.spawn_unit("settler", 1, RACE),
+    ];
+    g.board_written();
+    let case = Case::Withheld;
+    let schedule = |t: u32| NonZeroUsize::new(t as usize);
+    let mut ais = g
+        .players
+        .iter()
+        .map(|_| {
+            First(
+                case,
+                remember_refused_settlements_on_schedule(
+                    Box::new(Opening { case, settlers }),
+                    schedule,
+                ),
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut counts = SimultaneousCensus::default();
+    for turn in [1, 2] {
+        assert_eq!(g.turn, turn);
+        assert!(step_observed_cycle_with_limit(
+            &mut g,
+            &mut ais,
+            &mut counts,
+            schedule(turn).unwrap()
+        ));
+        if turn == 1 {
+            assert!(g.city_at(RACE).is_none());
+            ais[1].1 = ais[1].1.fork().unwrap();
+        }
+    }
+    assert_eq!((counts.planned, counts.applied, counts.dropped), (2, 2, 0));
+    assert_eq!(g.cities[&g.city_at(RACE).unwrap()].owner, 1);
+}
+
+#[test]
 fn the_cap_keeps_the_refusal_and_the_next_site_is_immediately_available() {
     let (g, c) = run(Case::Relocate, 3);
     assert_eq!((c.planned, c.applied, c.dropped), (4, 3, 1));
@@ -239,7 +280,7 @@ fn the_unredacted_or_nonplanning_board_never_supplies_feedback() {
             case: Case::OutsideFfa,
             settlers: [0, unit],
         }),
-        limit: 1,
+        limit: |_| Some(NonZeroUsize::MIN),
         memory: Memory {
             previous: Some((1, 1)),
             sent: vec![(unit, RACE)],

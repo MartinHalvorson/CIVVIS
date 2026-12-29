@@ -1,6 +1,6 @@
 # Fidelity: making CIVVIS an exact match for Civilization VI
 
-> **Plain-English overview:** Because CIVVIS trains and evaluates strategies in
+> **Plain-English overview:** Because CIVVIS builds and tests strategies in
 > its fast open-source simulator before running them in real Civilization VI
 > matches, the simulator's rules must closely match Civ VI's real game database
 > (unit costs, district rules, combat math, and victory conditions). Want to see
@@ -817,8 +817,18 @@ it, as the installed library reads it (`9b3758`, `327850`, `9b52b4`):
 A game that opens in the Future era uses the Information era's row, the last the
 shipped table has. Arenas and battlefields
 deal their own armies and have none of this. Where a unit beside the start stands
-is measured for the Ancient Warriors only. `FirstTurnCivicChange`,
-`IgnoreGoodyHutTurn` and `ObsoleteReligion` of the same table are not modelled.
+is measured for the Ancient Warriors only. `FirstTurnCivicChange` and
+`IgnoreGoodyHutTurn` of the same table are not modelled.
+
+**No religion from an Industrial start on (2026-12-29).** `ObsoleteReligion` is true for
+the Industrial, Modern, Atomic and Information rows. The library then never puts a Great
+Prophet on offer (`5f5c78`, which picks the next person of a class, returns nobody for
+Prophets), so `Game::max_religions` is 0 in such a game. No Prophet came before either,
+as their eras had passed, but every player went on racing for one: a computer player
+assigned the Religious Victory kept that plan to the end. It now takes Science on its
+second turn (`religion-lane-hands-over`), and Great Prophet points are paid as Faith from
+the start. In 160 simulated games with the same maps and rivals that player won 17
+instead of 4.
 
 ### What the ladder does not carry
 
@@ -3084,7 +3094,7 @@ way its bias implies.
 **Fixed**, and since 2026-12-24 dealt as the script deals it. The rows are
 carried in `data/civs.json` for 34 civilizations and in `data/city_states.json`
 for Nan Madol, Rapa Nui and Nazca, one tier for each terrain and one for the
-features, the resources and the river. The deal is `src/mapgen/starts/bias.rs`:
+features, the resources and the river. The deal is `crates/civvis-mapgen/src/mapgen/starts/bias.rs`:
 
 1. Every seat opens with the whole list of starts.
 2. Tier by tier, the seats with a row in that tier take turns in a shuffled
@@ -3108,7 +3118,7 @@ city-states no bias at all.
 
 Read against `DLC/Expansion2/Maps` and `Base/Assets/Maps/Utility` on 2026-11-22.
 CIVVIS drew Continents, Pangaea, Small Continents, Islands, Inland Sea and
-Lakes with generators of its own that shared only the names. `src/mapgen/shipped`
+Lakes with generators of its own that shared only the names. `crates/civvis-mapgen/src/mapgen/shipped`
 is now a port of the six scripts and the three utilities they call, on a port
 of the engine's fractal, and it draws every board from Duel (44x26) up, flat or
 globe. Boards under Duel are not maps the game makes and the scripts do not
@@ -3206,7 +3216,7 @@ two caps past the chart are open sea on the four scripts whose world lies in
 an ocean, since a stray island on the chart's last row would otherwise run on
 to the pole; Inland Sea and Lakes, which are land to their edges, read the
 last row there. Rows, latitude and scan order for every later pass come from the same
-chart (`src/mapgen/rows.rs`), so a globe's ice grows from its two caps, its
+chart (`crates/civvis-mapgen/src/mapgen/rows.rs`), so a globe's ice grows from its two caps, its
 rainforest and reefs band its equator, and its sea luxuries split into cold
 and warm water as a flat map's do.
 
@@ -3248,7 +3258,7 @@ budget under Apocalypse, and map generation does not yet see game modes here.
 ## How land becomes continents (2026-12-25)
 
 `TerrainBuilder.StampContinents` and `Map.FindSecondContinent` are compiled. Both
-were read in the game's own library. The code is `src/mapgen/continents.rs`.
+were read in the game's own library. The code is `crates/civvis-mapgen/src/mapgen/continents.rs`.
 
 An *area* is land joined without crossing water or a mountain. The number of
 continents is `Maps.Continents`, as before.
@@ -3756,7 +3766,7 @@ let none fall.
 `FeatureGenerator.lua:96` calls `TerrainBuilder.GenerateFloodplains` with a
 least size of 4 and a most of 10. The call is compiled, so the rule was read off
 the maps of 80 recorded six-player games on 2026-12-24. The code is
-`src/mapgen/floodplains.rs`.
+`crates/civvis-mapgen/src/mapgen/floodplains.rs`.
 
 - List a river's banks from its source down, each plot where the river first
   meets it, and read the list from the mouth up. At the source, where both banks
@@ -3842,7 +3852,7 @@ first turn of 665 recorded games, all of them different starts.
 `__SetStartMajor` walks a region's plots best first and takes the first that
 passes every test below, in this order. Where none does, it takes the best of
 those that got furthest. CIVVIS took bare Grassland and Plains by its own score
-and asked none of it. The code is `src/mapgen/starts/sites.rs`.
+and asked none of it. The code is `crates/civvis-mapgen/src/mapgen/starts/sites.rs`.
 
 **What "best" means** is `StartPositioner.GetPlotFertility`, which is read in
 [the next section](#how-the-land-is-dealt-among-the-starts-2026-12-25). CIVVIS
@@ -4003,7 +4013,7 @@ and not checked against the logs.
 
 Three more of the game's map types, each of them in the league's pool
 ([COMPETITIVE.md](COMPETITIVE.md#the-leagues-maps)), drawn by their own scripts
-from `DLC/Expansion2/Maps` on the same port (`src/mapgen/shipped`).
+from `DLC/Expansion2/Maps` on the same port (`crates/civvis-mapgen/src/mapgen/shipped`).
 
 | Script | Land | After it |
 |---|---|---|
@@ -4052,7 +4062,7 @@ that is a choice: two plots in five of its first and last rows are land.
 CIVVIS builds it flat whatever shape is asked for: a globe tipped over is the
 globe it was. The script brings its own copies of most shared passes, and each
 measures from the middle plot instead of from the middle row
-(`src/mapgen/shipped`, `Rows::round_a_pole`). `H` is the map's height:
+(`crates/civvis-mapgen/src/mapgen/shipped`, `Rows::round_a_pole`). `H` is the map's height:
 
 | | Tilted Axis | Shared |
 |---|---|---|
@@ -4100,7 +4110,7 @@ ones. CIVVIS had given Inland Sea the rivers every other map has:
 | Faces | any way | south in the west half and north in the east, west in the south half and east in the north |
 | Ends | one mouth to a river | at any water it meets, so some have water at both ends |
 
-(`src/mapgen/shipped/sea_rivers.rs`.) What that comes to at Small, flat, over 20
+(`crates/civvis-mapgen/src/mapgen/shipped/sea_rivers.rs`.) What that comes to at Small, flat, over 20
 worlds each:
 
 | | Land | Hills, of land | Mountains, of land | Volcanoes | Rivers | River sides | Land beside a river |
@@ -4140,7 +4150,7 @@ new|standard|old` now gives each script the number its own file gives it:
 | Primordial | 7 | 5 | 3 |
 | Highlands, for its Volcanoes alone | 5 | 5 | 5 |
 
-What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
+What that number does was already here (`crates/civvis-mapgen/src/mapgen/shipped/mod.rs`), held at the
 middle column. It widens the two bands of the hills field and lowers the cuts for
 Mountains and their foothills, multiplies the tectonic plates by 1.5 on New and
 0.75 on Old, and sets land for each lone peak (`8 + 3 * age`) and each Volcano
@@ -4167,7 +4177,7 @@ rest on the scripts.
 
 Civ VI's Start Position has three settings, and CIVVIS played only Standard.
 `--start-position balanced|standard|legendary` now takes all three, by
-`AssignStartingPlots.lua` (`src/mapgen/starts/sites.rs`, `starts/gifts.rs`).
+`AssignStartingPlots.lua` (`crates/civvis-mapgen/src/mapgen/starts/sites.rs`, `starts/gifts.rs`).
 Standard is still the default, and its worlds are the same as before, seed for
 seed.
 
@@ -5637,7 +5647,7 @@ frame before the fight:
 
 `Resources.Frequency` and `SeaFrequency` weight Civilization VI's placement.
 CIVVIS exports both columns from the shipped database, and since 2026-12-06
-`src/mapgen/resources.rs` spends them the way `ResourceGenerator.lua` does (see
+`crates/civvis-mapgen/src/mapgen/resources.rs` spends them the way `ResourceGenerator.lua` does (see
 "rivers, sea ice, lowlands and resources follow the shipped utilities" above):
 a class's share of the map is split among its types by weight, so Stone and
 Wheat at 10 outnumber Copper, Deer, Sheep and Bananas at 4, and Fish at 23
@@ -12134,7 +12144,7 @@ it as much: which one goes by the turns before, and a board has one turn.
 
 ## A blast and the sea pillage roads (2026-12-25)
 
-`Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
+`Tile::pillage_road` in `crates/civvis-world/src/world.rs`, called from `detonate_tile` and
 `flood_lowland_band`. Nothing here could harm a road. A nuclear strike left every road and
 Railroad under it whole (`WMDs.AffectRoutes` is 1 for both devices), and so did the rising
 sea. In 73 of 110 logged games 1,505 roads we had seen whole were pillaged:

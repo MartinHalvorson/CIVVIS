@@ -477,8 +477,14 @@ class Drawn(unittest.TestCase):
             'href="../../battle-civvis-ai-in-civ-6/"',
         ):
             self.assertIn(href, elo_src)
-        # Every filter checkbox and sortable map column explains itself on hover.
+        for control in ('data-board="6p"', 'data-board="4p"', 'data-diplo="on"', 'data-diplo="off"', 'data-ci="off"', 'data-ci="on"'):
+            self.assertRegex(elo_src, rf'title="[^"]+" {re.escape(control)}')
+        # Every filter checkbox, Scale of Cheating header, and sortable map column explains itself on hover.
         self.assertEqual(len(re.findall(r'<label title="[^"]+"><input type="checkbox" data-fair-check=', FAIR_MARKUP)), 3)
+        cheat_head = re.search(r'<th class="is-cheat"[^>]+title="([^"]+)"', FAIR_MARKUP)
+        self.assertIsNotNone(cheat_head)
+        for phrase in ("Lv 8 (Deity)", "Lv 9&#8211;10", "RHAI", "Fair", "+10% unit XP"):
+            self.assertIn(phrase, cheat_head.group(1))
         self.assertEqual(len(re.findall(r'data-fair-col="[^"]+" title="Sort by Elo in ', FAIR_MARKUP)), 4)
 
     def test_home_with_no_record_of_the_games_shows_no_ranking(self):
@@ -1225,11 +1231,15 @@ class Drawn(unittest.TestCase):
         self.assertEqual(
             self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
             "Compare with King–Deity Firaxis AI & RHAI (★+) →")
+        self.assertIn("King–Deity Firaxis AI", self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').title"))
+        self.assertIn("Sort the leaderboard", self.dev.evaluate("document.querySelector('[data-fair-hotseat] button').title"))
+        self.assertIn("RomanHoliday’s AI Rework (RHAI)", self.dev.evaluate("document.querySelector('.fair-elo-guide').textContent"))
         self.scored("floors", 1280, "home")
         self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
         self.assertEqual(
             self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
             "Compare with King–Deity Firaxis stand-ins (★+) →")
+        self.assertIn("Firaxis stand-ins", self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').title"))
         self.assertEqual(self.dev.console, [])
 
 

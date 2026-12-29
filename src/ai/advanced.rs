@@ -4434,6 +4434,10 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `gene_screen --auto-arms-off`: the seat's draw and how many in a
+    /// thousand of the rules a large game without Barbarians arms by itself it
+    /// leaves off. See [`AdvancedAi::set_auto_arms_off`].
+    auto_arms_off: Option<(u64, u32)>,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -5519,11 +5523,6 @@ pub struct AdvancedAi {
     /// Tiles the first Settler stood on when `capital_leaves_the_frost`
     /// stepped it off frozen ground; a look never returns to one.
     capital_frost_looks: Vec<Pos>,
-    /// `camps-close-the-age-3`: version two, and a camp within
-    /// `CAMP_NEAR_RADIUS` of our cities gets the same premium and armed
-    /// party in any era while it stands, so it is cleared while its guard is
-    /// small. Off by default.
-    camps_close_the_age_3: bool,
     /// `captives-come-home`: the live bridge buys our captured Spies back
     /// when the network needs their slots. See
     /// `advanced/captives_come_home.rs`. Off by default.
@@ -8056,11 +8055,6 @@ pub struct AdvancedAi {
     /// Exodus of the Evangelists whenever the age offers it. See
     /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`. Off by default.
     religious_seat_dedicates_to_the_evangelists: bool,
-    /// `raiders-holding-a-settler-are-hunted`: the objective board raises a
-    /// Destroy row against hostiles within four tiles of a Settler of ours in
-    /// the field, priced with the Settler. See
-    /// `advanced/raiders_holding_a_settler.rs`. Off by default.
-    raiders_holding_a_settler_are_hunted: bool,
     /// `recovery-holds-the-muster`: while the plan reads Recovery (at war and
     /// losing ground at home), a Siege row whose train has not invested the
     /// city leaves the board and the train musters for no city. See
@@ -8471,10 +8465,6 @@ pub struct AdvancedAi {
     /// mid-siege starts its stall reading again. See
     /// `commitments::rebase_capture_on_new_walls`. Off by default.
     stall_rebases_on_new_walls: bool,
-    /// `siege-rally-holds`: a siege task force keeps its staging rally across
-    /// turns unless a fresh pick is clearly better. See
-    /// `AdvancedAi::held_siege_rally`. Off by default.
-    siege_rally_holds: bool,
     /// `strategic-deposit-prey`: a Domination conquest values a rival city
     /// whose own tiles hold a revealed strategic deposit that a unit we have
     /// the tech for requires and that the empire draws no income of. See
@@ -9014,6 +9004,9 @@ pub struct AdvancedAi {
     /// Time Feudalism and Serfdom to a Science seat's early Builders.
     /// See `advanced/science_feudalism.rs`. Off by default.
     science_feudalism_for_builders: bool,
+    /// Consider Machiavellianism during an observed space race.
+    /// See `advanced/policies/deck/spy_time.rs`. Off by default.
+    spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
@@ -10959,10 +10952,6 @@ mod camp_stall_goes_home;
 /// `advanced/capital_founds_before_it_flees.rs`.
 mod capital_founds_before_it_flees;
 
-/// `camps-close-the-age`: ClearCamp rows close a first-era Age gap. One
-/// opt-in gene; see `advanced/camps_close_the_age.rs`.
-mod camps_close_the_age;
-
 /// `hint-runs-the-claims`: the idle-queue claim chain, shared by the main
 /// production path and the live production hint. One opt-in gene; see
 /// `advanced/hint_runs_the_claims.rs`.
@@ -11004,9 +10993,6 @@ mod fresh_war_holds_the_home;
 mod person_units_threaten_civilians;
 /// 10-turn post-peace defense hold after routed/outmatched peace treaties.
 mod post_peace_defense_hold;
-/// `raiders-holding-a-settler-are-hunted`: see
-/// `advanced/raiders_holding_a_settler.rs`.
-mod raiders_holding_a_settler;
 /// Version two of rapid city expansion keeps the measured-positive opening
 /// pace and safety gates without version one's forced queues, sprawl, or war.
 pub(super) mod rapid_city_expansion;
@@ -12500,17 +12486,39 @@ impl AdvancedAi {
     /// District projects cost the same, so the default governor took the first
     /// by name, `campus_research_grants`, for every goal. A Festival pays
     /// Culture and Great Writers, Artists and Musicians; Prayers pay the Faith
-    /// that buys Apostles. For Science the name already picks the right one,
-    /// and no district project earns Diplomatic points.
-    fn goal_project(&self, g: &Game) -> Option<&'static str> {
+    /// that buys Apostles. For Science the name already picks the right one on
+    /// smaller boards, while on large No-Barbarians planning boards we also
+    /// lend `campus_research_grants` explicitly for Science and Science-bound
+    /// adaptive seats so delegated fallback Wonder filtering and ISS/World
+    /// Games gates recognize the Science goal.
+    fn goal_project(&self, g: &Game, pid: usize) -> Option<&'static str> {
         if self.lane_lost {
             return None;
         }
-        match self.active_victory_target(g)? {
-            VictoryTarget::Culture => Some("theater_square_festival"),
-            VictoryTarget::Religion => Some("holy_site_prayers"),
+        match self.active_victory_target(g) {
+            Some(VictoryTarget::Culture) => Some("theater_square_festival"),
+            Some(VictoryTarget::Religion) => Some("holy_site_prayers"),
+            Some(VictoryTarget::Science) if self.large_no_barbarians_planning_game(g) => {
+                Some("campus_research_grants")
+            }
+            None if self.large_no_barbarians_planning_game(g)
+                && g.victory_conditions.science
+                && (self.science_drive_active()
+                    || self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|plan| plan.strategy == GrandStrategy::Science)
+                    || (g.world_era >= 3 && g.players[pid].religion.is_none())) =>
+            {
+                Some("campus_research_grants")
+            }
             _ => None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn goal_project_for_test(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        self.goal_project(g, pid)
     }
 
     /// An assigned victory can be off in the lobby. Checking only the
@@ -14125,7 +14133,7 @@ impl AdvancedAi {
         self.base.dig_museums_wanted = self.dig_museums_wanted(g, pid);
         // What an idle city runs. Lent the same way; see `goal_project`.
         let restore_goal_project = self.base.goal_project;
-        self.base.goal_project = self.goal_project(g);
+        self.base.goal_project = self.goal_project(g, pid);
         // The delegated governor's own Gold pass keeps the upgrade bills
         // `purchase_upkeep_floor` holds back. Lent for the call.
         let restore_reserve_floor = self.base.reserve_floor;
@@ -19987,15 +19995,15 @@ impl AdvancedAi {
                 && committed.is_none()
                 && science_targeted
                 && self.idle_production_recovery_due(cid, g.turn);
+            let never_empty_queue =
+                self.never_an_empty_queue_2 || self.large_no_barbarians_planning_game(g);
             let chosen = match chosen {
                 Some(found) => Some(found),
-                None if (self.never_an_empty_queue_2 || persistent_idle_recovery)
-                    && committed.is_none() =>
-                {
+                None if (never_empty_queue || persistent_idle_recovery) && committed.is_none() => {
                     // See `never_an_empty_queue_2`: version two will not answer
                     // an idle turn with a soldier the empire did not want and
                     // then owes upkeep on, and would rather stay idle.
-                    let civilian_only = self.never_an_empty_queue_2 || persistent_idle_recovery;
+                    let civilian_only = never_empty_queue || persistent_idle_recovery;
                     let fallback = {
                         let _memo = g.query_memo();
                         let items = g.producible_items(pid, cid);
@@ -20043,7 +20051,7 @@ impl AdvancedAi {
                             // Keep this escape hatch civilian and useful. In
                             // particular, never manufacture a Settler whose
                             // site scan already said there is nowhere to go.
-                            if !self.never_an_empty_queue_2 {
+                            if !never_empty_queue {
                                 return None;
                             }
                             let civilian_fallback = |item: &Item| match item {
@@ -20124,7 +20132,7 @@ impl AdvancedAi {
                     think!(self.journal(), Cities, Detail,
                            "{} builds nothing", g.cities[&cid].name;
                            "two distinct idle turns reached, but no civilian candidate cleared the hard veto");
-                } else if self.never_an_empty_queue_2 {
+                } else if never_empty_queue {
                     think!(self.journal(), Cities, Detail,
                            "{} builds nothing", g.cities[&cid].name;
                            "the idle-queue gene was armed, but no legal civilian fallback survived the host/model menu");
@@ -22871,7 +22879,9 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
-                let multiplied_science = if self.science_multiplier_payoff {
+                let multiplied_science = if self.science_multiplier_payoff
+                    || self.large_no_barbarians_planning_game(g)
+                {
                     let extra = Self::campus_multiplier_science(g, city, spec);
                     self.yield_value(
                         Yields {
@@ -23163,6 +23173,7 @@ impl AdvancedAi {
             GameSpeed::Standard => (3, 0.10),
             GameSpeed::Epic => (4, 0.08),
             GameSpeed::Marathon => (5, 0.06),
+            GameSpeed::Ultramarathon | GameSpeed::SuperUltramarathon => (6, 0.05),
         }
     }
 

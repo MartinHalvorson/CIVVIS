@@ -185,10 +185,10 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 6px 20px;
+    gap: 6px 14px;
     text-align: center;
     font-size: 12px;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
   }
   nav.back a { color: #8aa095; text-decoration: none; }
@@ -196,6 +196,7 @@
   @media (pointer: coarse) {
     nav.back { gap: 4px 12px; }
     nav.back a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 4px; }
+    .code-copy { min-height: 36px; }
   }
   p.fine { margin: 18px 0 0; text-align: center; font-size: 12px; color: #8a9a90; }
 
@@ -231,6 +232,12 @@
         <a href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a>
         for setup steps and the optional desktop app.
       </p>
+      <p>
+        <b>Explore first:</b>
+        <a href="../battle-civvis-ai-in-civ-6/#strategies">Meet the 8 strategies</a> ·
+        <a href="../battle-civvis-ai-in-civ-6/#bonus-levels">Compare bonus tiers</a> ·
+        <a href="../charts/elo-rankings/" title="Compare CIVVIS against Firaxis AI and AI mods such as RomanHoliday&#8217;s AI Rework (RHAI)">Live ELO Rankings (vs.&nbsp;Firaxis &amp; AI mods)</a>
+      </p>
     </div>
     <div class="path-card">
       <div class="path-head">
@@ -260,7 +267,7 @@
     <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-windows-x86_64.exe">
       <b>Windows</b> <span>Intel or AMD</span>
     </a>
-    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-windows-aarch64.exe">
+    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-windows-aarch64.exe" title="64-bit Windows on ARM (Snapdragon / Copilot+ PCs)">
       <b>Windows</b> <span>ARM</span>
     </a>
     <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-macos-aarch64">
@@ -315,7 +322,7 @@
   <div class="code-box">
     <div class="code-head">
       <span>Terminal</span>
-      <button type="button" class="code-copy" id="build-copy">Copy</button>
+      <button type="button" class="code-copy" id="build-copy" title="Copy the build commands to your clipboard">Copy</button>
     </div>
 <pre>git clone --depth 1 --filter=blob:none --no-checkout https://civvis.ai/github CIVVIS
 cd CIVVIS
@@ -334,8 +341,9 @@ cargo build --release
        lane's download page sends you to the test home and test viewer. -->
   <nav class="back" aria-label="Back to CIVVIS">
     <a href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a>
+    <a href="../charts/elo-rankings/">ELO Rankings</a>
     <a href="../home/">Home</a>
-    <a href="../">Play in the browser</a>
+    <a href="../">Live simulator</a>
     <a href="https://www.youtube.com/@civvis">YouTube</a>
     <a href="https://civvis.ai/github">GitHub</a>
   </nav>

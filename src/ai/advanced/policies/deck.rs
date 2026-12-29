@@ -12,6 +12,8 @@
 use super::*;
 use crate::ai::advanced::policy_swap_keeps_the_army_paid::ArmyPay;
 
+mod spy_time;
+
 /// What the empire looks like to its policy cards, read once before any is chosen.
 pub(super) struct Outlook {
     pub(super) pid: usize,
@@ -73,7 +75,7 @@ pub(super) struct Deck {
     pub(super) liberalism_repairs: bool,
     /// God-King is what stands between the empire and its pantheon.
     pub(super) pantheon: bool,
-    /// The race for a Great Prophet: Revelation.
+    /// Revelation in the Prophet race or Machiavellianism in a space race.
     pub(super) race: Option<&'static str>,
     /// A wonder worth Diplomatic Victory points: Skyscrapers.
     pub(super) wonder: Option<&'static str>,
@@ -1132,15 +1134,9 @@ impl AdvancedAi {
                             && u.charges > 0
                             && u.religion.as_deref() == own
                     });
-                    let has_home_defender = g.units.values().any(|u| {
-                        u.owner == now.pid
-                            && u.charges > 0
-                            && u.religion.as_deref() == own
-                            && g.rules.units[u.kind].religious_spread > 0.0
-                    });
-                    has_own_city
-                        && ((!launched && has_apostle)
-                            || (has_home_defender && self.rival_faith_at_home(g, now.pid)))
+                    // A quarter of all Science is the price of one launch
+                    // that keeps its Apostle, and only a threat calls for it.
+                    has_own_city && !launched && has_apostle && self.rival_faith_at_home(g, now.pid)
                 } else {
                     true
                 };
@@ -1208,7 +1204,8 @@ impl AdvancedAi {
         // race is won or closed it leaves the list and the slot goes back.
         deck.race = self
             .race_wants_revelation(g, now.pid)
-            .then_some("revelation");
+            .then_some("revelation")
+            .or_else(|| self.spy_time_card(g, now));
         if let Some(card) = deck.race {
             deck.lead_with(card);
         }

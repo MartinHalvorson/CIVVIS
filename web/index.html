@@ -1386,6 +1386,7 @@
   button:hover { transform: translateY(-1px); background: linear-gradient(180deg, #315048, #223a34); border-color: #57776d; }
   button:active { transform: translateY(0); }
   button:disabled { opacity: .5; cursor: default; pointer-events: none; }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   button.primary {
     width: 100%; padding: 12px 14px; margin: 0; border-radius: 11px;
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e);
@@ -3261,9 +3262,16 @@
     display: none; padding: 9px 14px; color: #ffc0bd; background: #3b1e1de8;
     border: 1px solid #8d4a46; border-radius: 10px; box-shadow: var(--shadow);
   }
+  /* The result stands on the map and on nothing else (operator 2026-12-29:
+     "have the end game screen cover just part of the map area, but not the
+     victory tracker or player stats area"). syncResultRoom (app.js) writes
+     the four measurements: the middle of the ground those two leave open, and
+     its size. Every width and height of the card below is a part of that. */
   #winner {
-    position: absolute; z-index: 18; top: 44%; left: 50%; transform: translate(-50%,-50%);
-    display: none; width: min(520px, calc(100% - 2 * var(--workspace-inline-inset)));
+    --result-x: 50%; --result-y: 50%; --result-width: 100%; --result-height: 100%;
+    position: absolute; z-index: 18; top: var(--result-y); left: var(--result-x); transform: translate(-50%,-50%);
+    display: none; width: min(520px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    max-height: calc(var(--result-height) - 2 * var(--panel-edge)); overflow-y: auto;
     min-width: 0; padding: clamp(22px, 4vmin, 34px) clamp(22px, 5vmin, 44px); text-align: center;
     color: var(--gold-bright); font: 600 28px/1.2 Georgia, serif;
     background: radial-gradient(circle at top, #2c3524, #0c1714f7 65%); border: 1px solid var(--gold);
@@ -3292,7 +3300,7 @@
      turn and the time stands on the card's centre line, however long either
      is (operator 2026-12-23: "lets use | instead of dot on the turn and time
      line and have the | centered"): equal columns on its two sides. */
-  .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
+  .winner-title:has(.winner-turn) { font-size: clamp(21px, calc(var(--result-width) * .027), 30px); line-height: 1.15; text-wrap: balance; }
   .winner-title .winner-turn { display: block; margin-bottom: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
   .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
   .winner-turn > :first-child { text-align: right; }
@@ -3311,7 +3319,8 @@
      card's other widths, below), and a map area too narrow or too short for
      them scrolls the table inside the card, its heads held at the top. */
   .winner-content > .final-standings {
-    max-height: min(46vh, 480px); margin-top: 12px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
+    /* A short map takes its height from the table, never from the menu under it. */
+    max-height: clamp(120px, calc(var(--result-height) - 274px), 480px); margin-top: 12px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
     border-top: 1px solid #d7b66a55; color: #e6ebe8; text-align: left;
     font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;
   }
@@ -3319,14 +3328,19 @@
   .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }
   /* The type and the gaps between the columns are set by the room the card has
      for them, which the side panel changes as much as the window does.
-     Fifteen columns of a long game's figures (four digits in every yield, a
-     capital lost, a player of eighteen letters) ask for 937 px as they stand
-     above, which a 1280 px window has with its panel open, and for 989, 1031
-     and 1087 px in the three steps up: measured in Chrome, 2026-12-24. So the
-     last column, the score the rows are ordered by, is not the one cut off. */
-  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }
-  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
-  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }
+     Sixteen columns of a long game's figures (four digits in every yield, a
+     capital lost, a player of eighteen letters) ask for 998 px as they stand
+     above, and for 1050, 1092 and 1148 px in the three steps up: measured in
+     Chrome, 2026-12-29. A 1280 px window with its panel open has 937, and
+     there the rating a player came with is left to the Game Elo's own note.
+     So the last column, the score the rows are ordered by, is not cut off. */
+  @container final-standings (max-width: 998px) {
+    .final-standings table:has(.game-elo) .elo { display: none; }
+    .final-standings th.game-elo { width: min-content; white-space: normal; }
+  }
+  @container final-standings (min-width: 1051px) { .final-standings table { font-size: 14px; } }
+  @container final-standings (min-width: 1095px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
+  @container final-standings (min-width: 1151px) { .final-standings th, .final-standings td { padding-inline: 6px; } }
   .final-standings thead th {
     position: sticky; top: 0; z-index: 1; padding-block: 2px 6px; background: #0d1011;
     color: #b3bdb8; font: 800 .79em/1.2 var(--font-ui); letter-spacing: .06em; text-transform: uppercase;
@@ -3349,7 +3363,7 @@
   .final-stat.tourism { --stat-color: #e9b5dd; } .final-stat.faith { --stat-color: #eee7cf; }
   .final-stat.gold { --stat-color: #e8c64c; } .final-stat.military { --stat-color: #f2a09b; }
   .final-stat.suzerain { --stat-color: #8dd6b1; } .final-stat.wonders { --stat-color: #e9d88e; }
-  .final-stat.score { --stat-color: var(--gold-bright); } .final-stat.elo { --stat-color: #e6ebe8; }
+  .final-stat.score { --stat-color: var(--gold-bright); } :is(.final-stat.elo, .final-stat.game-elo) { --stat-color: #e6ebe8; }
   .final-stat b { display: inline-block; min-width: 1.7em; padding: 2px 4px; color: var(--stat-color); font-weight: 800; }
   .final-stat b.category-leader {
     border-radius: 4px; background: #000000a6; box-shadow: inset 0 0 0 1.5px var(--stat-color);
@@ -3408,10 +3422,11 @@
     .final-standings tr.final-dead > :is(:first-child, :last-child) { opacity: 1; }
     .final-standings tr.final-dead > :is(:first-child, :last-child) > * { opacity: .55; }
   }
-  /* On a phone the player's name stands under the civilization, and more of
-     the figures fit between the two. */
+  /* Under 937 px the player's name stands under the civilization, and every
+     figure has its room again: the longest ask for 790 px so, and for 875 with
+     the name on one line (measured in Chrome, 2026-12-29). */
   .final-name { display: none; }
-  @media (max-width: 760px) {
+  @container final-standings (max-width: 936px) {
     .final-standings .final-player { display: none; }
     .final-name {
       display: block; max-width: 17em; margin-top: 3px; overflow: hidden;
@@ -3423,6 +3438,11 @@
        is. On one line the held Score covered the end of it: "Diplomatic -13"
        read "Diplomatic -1", another figure. */
     .final-standings td.final-closest { white-space: normal; }
+  }
+  /* With the room, the name is one line and the map keeps the height of another. */
+  @container final-standings (min-width: 876px) {
+    .final-name { max-width: 21em; }
+    .final-name .player-line { display: inline; }
   }
   /* An upright phone has no room for the name's end either: the version, which
      is every row's. The narrowest have none for the Elo. This leaves the
@@ -3455,13 +3475,13 @@
      folds into one band across the top, and the charts share everything
      under the band in a fixed arrangement, so nothing scrolls. */
   #winner:has(.game-stats) {
-    top: 50%; width: min(1680px, calc(100% - 2 * var(--workspace-inline-inset)));
-    height: min(1180px, calc(100% - 24px)); padding: 14px 18px 16px; overflow: hidden;
+    width: min(1680px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    height: min(1180px, calc(var(--result-height) - 2 * var(--panel-edge))); padding: 14px 18px 16px; overflow: hidden;
     container: winner-stats / inline-size;
   }
   /* Up to three civilizations sit in one row, which needs no more height
      than this to read. */
-  #winner:has(.game-stats-one-row) { height: min(600px, calc(100% - 24px)); }
+  #winner:has(.game-stats-one-row) { height: min(600px, calc(var(--result-height) - 2 * var(--panel-edge))); }
   /* The band. Each part of the verdict is a child of the card's content and
      gets a named place: what happened and when on the left, the answers on
      the right. A watched game has the count there and its menu on a line of
@@ -3516,8 +3536,8 @@
   /* A watched result with the final standings under its lines is as wide as
      their columns need, where the map area has the room. */
   #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-    top: 47%; width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));
-    padding-inline: clamp(12px, 2.2vmin, 24px);
+    width: min(1211px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    padding: clamp(12px, calc(var(--result-height) * .036), 34px) clamp(12px, 2.2vmin, 24px);
   }
   #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -3585,7 +3605,7 @@
      the others are back with Hide charts, and the card slides under charts
      tall enough to read. */
   @media (max-width: 640px), (max-height: 480px) {
-    #winner:has(.game-stats) { height: auto; max-height: calc(100% - 12px); padding: 12px 12px 14px; overflow-y: auto; }
+    #winner:has(.game-stats) { height: auto; padding: 12px 12px 14px; overflow-y: auto; }
     #winner:has(.game-stats) .winner-content { height: auto; }
     #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) > .winner-playon:not(#finale-charts) { display: none; }
@@ -4897,10 +4917,11 @@
        every width. */
     --hud-closest-min: 48px;
     --hud-rank-min: 30px;
-    /* The corner close control stands over the end of the heading row. Rows and
-       heading both give up this lane, so the last column's head is never under
-       it and every column stays aligned with its own figures. */
-    --hud-close-gutter: 18px;
+    /* The corner close control (20px wide, 3px inset) stands over the end of
+       the heading row. Rows and heading both give up this lane, so the last
+       column's head clears it with breathing room and stays aligned with its
+       own figures. */
+    --hud-close-gutter: 24px;
     /* How much of the flexible width the identity block asks for relative to
        the values, over and above the sum of its own columns. A wide panel can
        afford whole names; a narrow one gives the identity up first, because a
@@ -6153,12 +6174,12 @@
   #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
   /* When the standings scroll sideways with the corner close button visible,
      keep the scroll viewport clear of it so column headings do not sit under ✕. */
-  #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: calc(var(--hud-close-gutter) + 4px); }
+  #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: var(--hud-close-gutter); }
   #maparea.player-hud-tiny #playerhud .diplomacy-card,
   #maparea.player-hud-tiny #playerhud .ribbon-stat-heading { padding-inline-end: 2px; }
   #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
   #maparea.player-hud-tiny #playerhud .diplomacy-ribbon {
-    min-width: calc(var(--hud-table-min, 0px) - var(--hud-close-gutter, 18px) + 2px);
+    min-width: calc(var(--hud-table-min, 0px) - var(--hud-close-gutter, 24px) + 2px);
   }
   html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: 0; }
   html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
@@ -6650,11 +6671,12 @@
   .civtop-timeline::after { content: ""; position: absolute; inset: -9px -3px; }
   .civtop-timeline i { color: var(--gold-bright); font-style: normal; font-size: 13px; }
   .civtop-btn {
-    flex: none; width: 27px; height: 27px; padding: 0; margin: 0; border-radius: 50%;
+    position: relative; flex: none; width: 27px; height: 27px; padding: 0; margin: 0; border-radius: 50%;
     display: grid; place-items: center; font-size: 14px; font-weight: 800;
     color: var(--gold-bright); border: 1px solid #4d685f; background: #0a1512c0;
   }
   .civtop-btn:hover { border-color: var(--gold); background: #12201c; transform: none; }
+  .civtop-btn:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 
   /* ---- the launch bar (LaunchBar.xml) ------------------------------- */
   /* Upper left, under the standings masthead, read left to right: the two
@@ -6981,11 +7003,12 @@
   .ubar-deed { width: fit-content; max-width: 328px; margin: -3px auto 8px; font-size: 12.5px; line-height: 1.45; }
   body.civ6-frame .ubar-deed { margin-left: 0; }
   .ubar-next {
-    flex: none; width: 26px; height: 26px; padding: 0; margin: 0 0 0 auto;
+    position: relative; flex: none; width: 26px; height: 26px; padding: 0; margin: 0 0 0 auto;
     display: grid; place-items: center; border-radius: 8px; font-size: 13px;
     color: var(--gold-bright); border: 1px solid #4d685f; background: #0d1a16;
   }
   .ubar-next:hover { transform: none; border-color: var(--gold); background: #16241f; }
+  .ubar-next:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 
   /* ---- the minimap (MinimapPanel.xml, `Anchor="L,B"`) --------------- */
   /* Civ 6 keeps the minimap and the buttons that drive it together in that
@@ -7100,21 +7123,15 @@
   /* A phone on its side is wide and very short: the tabs of a screen are one
      row that slides, and what a city can build has the whole height, over
      the corner, as it has on a phone held upright. */
-  @media (max-height: 760px) {
-    #winner.visible:not(:has(.game-stats)),
-    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-      top: 50%; max-height: calc(100% - 16px); overflow-y: auto;
-    }
-  }
   @media (max-height: 480px) {
     #winner:not(:has(.game-stats, .final-standings)) {
-      top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 10px 18px 14px;
+      width: min(680px, calc(var(--result-width) - 16px)); padding: 10px 18px 14px;
     }
     #winner:not(:has(.game-stats, .final-standings)) .reign { margin-top: 8px; padding: 6px 4px; }
     #winner:not(:has(.game-stats, .final-standings)) .reign-stat b { font-size: 16px; }
     #winner:not(:has(.game-stats, .final-standings)) .winner-countdown-choice { margin-top: 8px; }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-      top: 50%; max-height: calc(100% - 12px); overflow-y: auto; padding: 10px 16px;
+      padding: 10px 16px;
     }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title { font-size: clamp(16px, 2.2vw, 20px); margin-top: 0; }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title .winner-turn { margin-bottom: .15em; }
@@ -7305,6 +7322,10 @@
   .fd-link:hover { color: var(--gold-bright); }
   .fd-link:focus-visible { color: var(--gold-bright); outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
   #fd-rivals-note .fd-link { margin: 0; padding: 2px 0; font: inherit; }
+  @media (pointer: coarse) {
+    .fd-step { min-height: 38px; box-sizing: border-box; }
+    .fd-create-foot .fd-link { min-height: 36px; box-sizing: border-box; }
+  }
   #fd-begin {
     padding: 13px 44px; border-radius: 10px; cursor: pointer; font-size: 17px; font-weight: 700;
     letter-spacing: .1em; text-transform: uppercase; color: #1a1407; border: 1px solid #f0d28c;
@@ -7502,11 +7523,7 @@
     body.civ6-frame .civtop-yield { padding: 3px 6px; gap: 3px; }
     body.civ6-frame .civtop-turn b + small { display: none; }
     body.civ6-frame #trade { top: 42px; }
-    #winner:not(:has(.game-stats, .final-standings)) { max-height: calc(100% - 20px); overflow-y: auto; padding: 18px 16px; }
-    #winner.visible:not(:has(.game-stats)),
-    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-      top: 50%; max-height: calc(100% - 16px); overflow-y: auto;
-    }
+    #winner:not(:has(.game-stats, .final-standings)) { padding: 18px 16px; }
     #winner:not(:has(.game-stats)) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: minmax(0, 1fr); gap: 7px; }
     /* What a tile is chosen for, and the way back, within the width. */
     #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
@@ -7530,6 +7547,32 @@
     /* What a lens says stands between the lens button and the notices, and
        ran on under both. */
     body.civ6-frame #modeline { left: 8px; right: 60px; bottom: calc(var(--above-unit) + 58px); width: auto; max-width: none; transform: none; border-radius: 14px; }
+  }
+  @media (pointer: coarse) {
+    .civtop-btn::after { content: ""; position: absolute; inset: -6px -3px; }
+    .ubar-next::after { content: ""; position: absolute; inset: -5px; }
+    body.civ6-frame #ubar > button { min-height: 36px; min-width: 36px; box-sizing: border-box; }
+    .lens-choice { min-height: 38px; box-sizing: border-box; }
+    .empire-tabs button { min-height: 36px; box-sizing: border-box; }
+    #pediaq { min-height: 36px; box-sizing: border-box; }
+    body.civ6-frame #actionpanel .action-option { min-height: 36px; box-sizing: border-box; }
+    .city-head button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .trade-filter { min-height: 36px; box-sizing: border-box; }
+    .empire-card-actions button { min-height: 36px; box-sizing: border-box; }
+    #map-lenses button, #map-lens-sets button, #district-lens-list button { min-height: 36px; height: auto; box-sizing: border-box; }
+    #map-lens-exit { min-height: 36px; height: auto !important; padding: 0 10px !important; box-sizing: border-box; }
+    #map-lenses .overlay-close { flex: 0 0 36px; width: 36px; height: 36px; }
+    .overlay-close:not(#zoomctl .overlay-close):not(#map-lenses .overlay-close)::after { content: ""; position: absolute; inset: -4px -4px -14px -14px; }
+    #zoomctl .overlay-close { flex: 0 0 36px; width: 36px; min-height: 36px; }
+    .hud-fold:not(.turn-plate-fold) { position: relative; }
+    .hud-fold::after { content: ""; position: absolute; inset: -9px -4px -9px -14px; }
+    #playerhud .ribbon-stat-heading { min-height: 30px; }
+    #playerhud .spectator-view-link { height: 28px; position: relative; overflow: visible; }
+    #playerhud .spectator-view-link::after { content: ""; position: absolute; inset: -4px 0; }
+    html.phone-stage body:not(.playing-solo) #maparea #playerhud .ribbon-stat-heading { min-height: 38px; }
+    html.phone-stage body:not(.playing-solo) #maparea #playerhud .spectator-view-link { height: 36px; font-size: var(--type-small); }
+    #victoryhud .sim-stats-clear { min-height: 36px; display: inline-flex; align-items: center; padding: 0 10px; box-sizing: border-box; }
+    #victoryhud .sim-stats-controls .sim-stats-view { min-height: 36px; display: inline-flex; align-items: center; box-sizing: border-box; }
   }
   /* The timeline is open over a phone's game, and held sideways the next
      action reaches up over the turn that puts it away. */
@@ -7710,10 +7753,7 @@
   /* Safari zooms the page in on a field whose words are smaller than this. */
   html.phone :is(#side, #winner) :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { font-size: 16px; }
   /* A result card taller than the screen scrolls inside itself, and the
-     standings in it do not scroll down again. Named as .visible too, to
-     outweigh the standings' own rule, which left the card's top off the
-     screen. */
-  html.phone-stage #winner.visible:not(:has(.game-stats)) { top: 50%; max-height: calc(100% - 12px); overflow-y: auto; }
+     standings in it do not scroll down again. */
   html.phone-stage .winner-content > .final-standings { max-height: none; }
   /* The bar under the map shows and hides these, one at a time. */
   html.phone-stage .overlay-menu > summary > input:not([data-overlay="lenses"]) { display: none; }
@@ -7730,6 +7770,21 @@
     html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-right: 0; bottom: var(--phone-bottom); }
     html.phone-stage body:not(.playing-solo) #maparea #playerhud { --hud-row-height: 34px; }
     html.phone-stage #winner.visible:not(:has(.game-stats)) { padding-block: 8px; }
+  }
+  /* A landscape phone leaves ~258px between the top strip and bottom dock;
+     without compacting the masthead and scrolling the deck as one column, the
+     fixed masthead plus sticky command card leave ~11px for all menu sections. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    html.phone-stage body:not(.playing-solo) #side { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+    html.phone-stage body:not(.playing-solo) #side .side-head { min-height: 0; padding: 8px 12px; }
+    html.phone-stage body:not(.playing-solo) #side .brand { align-items: center; gap: 6px 10px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-mark { flex: 0 0 36px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-copy h1 { font-size: 20px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-copy .tagline { display: none; }
+    html.phone-stage body:not(.playing-solo) #side .side-scroll { flex: 0 0 auto; overflow: visible; }
+    html.phone-stage body:not(.playing-solo) #side .side-actions { position: static; margin: 8px 0; }
+    html.phone-stage body:not(.playing-solo) #side.deck-stops .sidebar-section:not([open]),
+    html.phone-stage body:not(.playing-solo) #side.deck-stops .sidebar-section[open] > .section-label { position: static; box-shadow: none; }
   }
 </style>
 <script>
@@ -8242,14 +8297,14 @@
   <div class="side-scroll">
     <details class="sim-guide watch">
       <summary>What is this? · How to watch</summary>
-      <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to train and test CIVVIS AI opponents — no install needed.</p>
-      <p>Press <b>Pause</b>, then open <b>AI strategy</b> and select any civilization to inspect its decisions and reasoning. <b>Game setup</b> starts a custom world.</p>
+      <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to build and test CIVVIS&#8217;s deterministic, no-cheat AI opponents (not an LLM) &#8212; no install needed.</p>
+      <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan and reasoning. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top">AI Debugger</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
     </details>
     <details class="sim-guide play">
       <summary>AI Debugger · First steps</summary>
-      <p>You play one civilization while CIVVIS AI runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
+      <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
       <p>Jump back to any earlier turn and choose <b>Branch</b> to compare two AI strategies side by side from the exact same board.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="./" target="_top">Watch AI vs. AI</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
@@ -8445,6 +8500,8 @@
           <option value="standard">Standard · 500 turns</option>
           <option value="epic">Epic · 750 turns</option>
           <option value="marathon">Marathon · 1500 turns</option>
+          <option value="ultramarathon">Ultramarathon · 6250 turns</option>
+          <option value="super_ultramarathon">Super Ultramarathon · 12500 turns</option>
         </select></label>
         <div class="utility-group" id="saves-group" style="display:none">
           <div class="city-group-head" style="margin-bottom:6px">Saved games<span id="saves-count"></span></div>
@@ -8855,7 +8912,7 @@
       <div class="utility-group">
         <div class="observer-settings" id="observer-settings">
           <div class="view-row"><span>Watch as</span>
-            <select id="viewplayer" aria-label="Observation perspective">
+            <select id="viewplayer" aria-label="Observation perspective" title="Switch between full Spectator map visibility and any individual civilization’s fog-of-war view">
               <option value="spectator">Spectator - Full Map Visibility</option>
             </select>
           </div>

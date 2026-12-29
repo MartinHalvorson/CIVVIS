@@ -23,17 +23,41 @@ class GameElo(unittest.TestCase):
         js = model + function("reportedTurn") + function("metPlayer") + """
 const assert = require("node:assert/strict");
 const isBattlefieldMapScript = script => script === "battlefield";
+let finished = false;
+const gameFinished = () => finished;
 const player = {id:0, alive:true, score:349, military:393, odds_handicap_elo:0,
                 yields:{science:67, culture:40, faith:22, production:90}};
 let state;
 function read(turn, p = player, world = {}, reset = true) {
-  state = {turn, game_speed:"online", map:{}, players:[p], ...world};
+  state = {turn, game_speed:"online", map:{}, game_elo_by_pace:true, players:[p], ...world};
   updateGameElo(state, reset);
   return gameEloRow(p);
 }
 """ + test
         result = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_servers_reading_is_shown_and_explained(self):
+        self.check("""
+const seat = (elo, own, more = {}) => ({...player,
+  game_elo:{elo, own, rated:true, if_won:1748, if_lost:1467, ...more}});
+const own = {game_elo_by_pace:undefined};
+let row = read(3, seat(1562, 1500), own);
+assert.equal(row[2], 1562);
+assert.equal(row[3], "Game ELO est · 1562 · 62 above its own 1500 · a win makes it 1748, a loss from here 1467");
+assert.match(read(80, seat(1480, 1500), own)[3], /20 below its own 1500/);
+assert.match(read(80, seat(1500, 1500), own)[3], /level with its own 1500/);
+assert.match(read(80, seat(1410, 1380, {rated:false}), own)[3], /30 above the 1380 its play suggests/);
+assert.ok(read(80, {...seat(1467, 1500), alive:false}, own)[3].endsWith("out of the game"));
+finished = true;
+assert.ok(read(150, seat(1748, 1500), own)[3].endsWith("248 above its own 1500 · final"));
+finished = false;
+// An unrated player is read from the tenth turn on, and no game played here
+// is ever timed against Civ VI's pace.
+assert.equal(read(4, player, own)[2], null);
+assert.ok(read(4, player, own)[3].endsWith("turn 10"));
+assert.equal(read(80, player, own)[2], null);
+""")
 
     def test_first_reading_and_missing_data(self):
         self.check("""
@@ -107,7 +131,7 @@ function show(st, viewChanging = false) {
     def test_spectator_follows_the_acting_seat_without_resetting_the_estimate(self):
         self.check_view("""
 function frame(turn, acting, score, view_player = null) {
-  return show({turn, seed:42, game_speed:"online", map:{}, spectate:true,
+  return show({turn, seed:42, game_elo_by_pace:true, game_speed:"online", map:{}, spectate:true,
                view_player, player:acting, players:[{...player, score}]});
 }
 const first = frame(100, 0, 300);
@@ -118,7 +142,7 @@ assert.ok(frame(101, 1, 2500, 1) > first + 100); // actual viewpoint change
 
     def test_watch_preserves_visible_estimates_and_respects_fog(self):
         self.check_view("""
-const playing = {turn:100, seed:42, game_speed:"online", map:{}, spectate:false,
+const playing = {turn:100, seed:42, game_elo_by_pace:true, game_speed:"online", map:{}, spectate:false,
                  player:0, view_player:0, players:[player]};
 const high = {...player, score:2500};
 const rival = {...high, id:1};
@@ -179,6 +203,16 @@ const ids = () => sortedPlayerHudPlayers([{id:0},{id:1},{id:2}],stats).map(p => 
 assert.deepEqual(ids(), [2,1,0]);
 playerHudSort.direction = "asc";
 assert.deepEqual(ids(), [1,2,0]);
+""")
+
+
+class OurOwnSpeeds(unittest.TestCase):
+    def test_the_two_longest_speeds_have_their_first_reading_too(self):
+        GameElo.check(self, """
+for (const [game_speed, first] of Object.entries({ultramarathon:250, super_ultramarathon:500})) {
+  assert.equal(read(first - 1, player, {game_speed})[2], null);
+  assert.ok(Number.isFinite(read(first, player, {game_speed})[2]));
+}
 """)
 
 
