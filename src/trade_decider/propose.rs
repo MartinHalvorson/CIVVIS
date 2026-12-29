@@ -235,12 +235,18 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
         0
     };
     let mut out = Vec::new();
-    let spares: Vec<&String> = position
+    let mut spares: Vec<&String> = position
         .luxuries
         .iter()
         .filter(|(_, copies)| **copies >= 2)
         .map(|(name, _)| name)
         .collect();
+    // Equal gains keep the first offer. On turn 181 we had three Amber
+    // and three Ivory, but only Ivory could go to the buyer offering Tea.
+    // Keep the other spares too: a pending offer can hide a usable copy.
+    if let Some(menu) = &partner.our_tradeable_resources {
+        spares.sort_by_key(|name| menu.get(*name).copied().unwrap_or(0) < 1);
+    }
     // Their luxuries we lack: swapped for a spare of ours, else bought.
     for name in partner.tradeable_luxuries.iter().flatten() {
         let wanted = luxury(name);
