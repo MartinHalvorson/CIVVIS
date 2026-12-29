@@ -2522,7 +2522,7 @@ function debugTravelLearnt() {
 // They are tried again only when the box's width changes, so a box on the
 // edge does not flicker. One half of a split, and a stacked box, have no room
 // for words at all.
-let debugFitted = 0;
+let debugFitted = "";
 function debugFit(bar) {
   const width = bar.clientWidth;
   if (width <= 0) return;
@@ -2530,9 +2530,15 @@ function debugFit(bar) {
   const low = DEBUG_PANE === null && window.CIVVIS_PHONE_BOX === true && innerHeight <= 500 && innerWidth > innerHeight;
   bar.classList.toggle("dbg-low", low);
   const stacked = low || width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
-  bar.classList.toggle("dbg-stacked", stacked);
-  const fresh = width !== debugFitted;
-  if (fresh) { debugFitted = width; bar.classList.remove("dbg-snug", "dbg-tight"); }
+  const fitKey = `${width}:${low ? 1 : 0}`;
+  const fresh = fitKey !== debugFitted;
+  if (fresh) {
+    debugFitted = fitKey;
+    bar.classList.remove("dbg-snug", "dbg-tight");
+    bar.classList.toggle("dbg-stacked", stacked);
+  } else if (stacked) {
+    bar.classList.add("dbg-stacked");
+  }
   const has = name => bar.classList.contains(name);
   if (!fresh && has("dbg-tight")) return;
   const deck = bar.querySelector(".dbg-deck");
@@ -2548,9 +2554,15 @@ function debugFit(bar) {
     });
   });
   const tall = () => deck.offsetHeight > DEBUG_DECK_ROWS || crowded(".dbg-nav");
+  const overflow = () => {
+    if (deck.scrollWidth > deck.clientWidth + 1) return true;
+    const barRight = bar.getBoundingClientRect().right + 1;
+    return [...deck.querySelectorAll(".dbg-side")].some(side => side.getBoundingClientRect().right > barRight);
+  };
   if (stacked || DEBUG_PANE !== null) bar.classList.add("dbg-tight");
   if (!has("dbg-tight") && !has("dbg-snug") && (tall() || crowded(".dbg-note"))) bar.classList.add("dbg-snug");
-  if (!has("dbg-tight") && tall()) bar.classList.add("dbg-tight");
+  if (!has("dbg-tight") && (tall() || overflow())) bar.classList.add("dbg-tight");
+  if (!has("dbg-stacked") && (tall() || overflow())) bar.classList.add("dbg-stacked", "dbg-tight");
 }
 // The box begins where the map area does, at the right side of the left
 // panel, and the map area stands under it. Where that is and how tall the box
@@ -12821,8 +12833,12 @@ function frontsPositionPanel(panel) {
   const mini = frame && frame.width > 0 && frame.height > 0 ? frame : document.getElementById("mini")?.getBoundingClientRect();
   const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
   const topPx = `${top}px`;
-  const rightPx = `${mini && mini.width > 0 ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
-  const bottomPx = `${mini && mini.height > 0 && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
+  // Only align to the minimap when it sits on the right side; in compact or
+  // Single Player layouts the minimap sits bottom-left and would push #fronts
+  // across the viewport onto #side.
+  const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
+  const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
+  const bottomPx = `${onRight && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
   if (panel.style.getPropertyValue("--fr-top") !== topPx) panel.style.setProperty("--fr-top", topPx);
   if (panel.style.getPropertyValue("--fr-right") !== rightPx) panel.style.setProperty("--fr-right", rightPx);
   if (panel.style.getPropertyValue("--fr-bottom") !== bottomPx) panel.style.setProperty("--fr-bottom", bottomPx);
