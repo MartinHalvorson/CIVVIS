@@ -217,6 +217,34 @@ do
     local strong, seats = deal(world("strong"), all)
     assert(strong.moonshot == 3 and strong.tourist == 1 and strong.holy == 1)
     assert(seats[1] == "tourist" and seats[2] == "holy")
+    local function three(barred)
+        local row = world("strong")
+        local get = row.env.GameConfiguration.GetValue
+        row.env.GameConfiguration.GetValue = function(key)
+            if key == "GAME_SYNC_RANDOM_SEED" then return 2 end
+            return get(key)
+        end
+        local traits = {}
+        for _, id in ipairs(barred) do
+            traits[#traits + 1] = {LeaderType="L"..id, TraitType="BLOCK"}
+        end
+        row.info.LeaderTraits = rows(traits)
+        row.blocked[1] = {TraitType="BLOCK", GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET"}
+        return row
+    end
+    local trio = {5,1,3}
+    local _, fresh = deal(three({}), trio)
+    assert(fresh[3] == "tourist" and fresh[5] == "holy" and fresh[1] == "moonshot")
+    local _, wrap = deal(three({5}), trio)
+    assert(wrap[3] == "tourist" and wrap[1] == "holy" and wrap[5] == "moonshot")
+    local noFounder = deal(three({1,5}), trio)
+    assert(noFounder.moonshot == 3, "no eligible Science seat leaves the old deal intact")
+    local noRace = three({})
+    noRace.off.VICTORY_DIPLOMATIC = true
+    assert(deal(noRace, trio).moonshot == 3)
+    local old = three({})
+    for _, id in ipairs(trio) do old.players[id].properties.CivvisRivalsMemory1 = "moonshot|moonshot|38|0" end
+    assert(deal(old, trio).moonshot == 3, "an existing deal survives the change")
     local disabled = world("strong")
     disabled.off.VICTORY_DIPLOMATIC = true
     local counts = deal(disabled, all)
@@ -2050,7 +2078,7 @@ local function strategyNames()
     local plain, own = second.tip, me.tip
     local events = load(row)
     assert(me.tip == own and second.tip == plain)
-    assert(first.tip == "Leader 2 / Known empire 2[NEWLINE]CIVVIS ProdMaxxer"..suffix, first.tip)
+    assert(first.tip == "Leader 2 / Known empire 2[NEWLINE]CIVVIS HammerTime"..suffix, first.tip)
     row.players[0].met[1] = 7
     events.DiplomacyMeet(1,0)
     local expected = plain.."[NEWLINE]Lv 8 (Deity) CIVVIS LeapOfFaith"..suffix
@@ -2114,7 +2142,7 @@ local function strategyNames()
     hot.p.properties.CivvisRivalsMemory1 = "tourist|moonshot|48|2"
     local _, human, rival = ribbon(hot, 0, 2, 1)
     local change = load(hot)
-    assert(human.tip == "Leader 2 / Known empire 2" and rival.tip:find("CIVVIS TouristTrap",1,true))
+    assert(human.tip == "Leader 2 / Known empire 2" and rival.tip:find("CIVVIS CultureShock",1,true))
     hot.env.Game.GetLocalPlayer = constant(2)
     hot.players[2].GetMetTurn = hot.players[0].GetMetTurn
     change.LocalPlayerChanged()
@@ -2259,7 +2287,7 @@ local function screen()
     buttons.RivalsButton()
     assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")
     assert(controls.Page.text=="1  /  9" and controls.Title.text=="Victory pace","no spoilers by default")
-    assert(controls.Connection.text=="TouristTrap   /   Waiting", "planning alone is not a game query")
+    assert(controls.Connection.text=="CultureShock   /   Waiting", "planning alone is not a game query")
     -- Bonuses past the difficulty's own are said on every page, and only where there are any.
     assert(controls.Bonuses.text=="", "an ordinary game says nothing of bonuses")
     local given=row.players[1].GetProperty
@@ -2331,7 +2359,7 @@ local function screen()
     assert(row:active(1,"STAGE"))
     buttons.Close()
     buttons.RivalsButton()
-    assert(controls.Connection.text=="TouristTrap   /   Connected")
+    assert(controls.Connection.text=="CultureShock   /   Connected")
     assert(controls.Connection.tip:find("turn 1") and not controls.Connection.tip:find("empire"))
     for _,key in ipairs(keys) do row.off[key]=key~="VICTORY_DIPLOMATIC" end
     buttons.RivalsButton()
@@ -2351,10 +2379,10 @@ local function screen()
     end
     row.off={}
     buttons.Previous()
-    assert(controls.Title.text=="ProdMaxxer" and controls.Status.text=="Industry")
+    assert(controls.Title.text=="HammerTime" and controls.Status.text=="Industry")
     -- The Mac report font draws a box for a right arrow. Use its existing divider.
     assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
-    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "TouristTrap", "LeapOfFaith"}
+    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "CultureShock", "LeapOfFaith"}
     for _, name in ipairs(expectedBooks) do
         buttons.Previous()
         assert(controls.Title.text == name and controls.HistoryLabel.text == "COUNTERPLAY" and #controls.History.text > 0, name)

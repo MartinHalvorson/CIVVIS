@@ -149,7 +149,9 @@ BOX_JS = """(() => {
 NAMES_JS = """[...document.querySelectorAll('#playerhud [data-hud-col=civ][data-hud-action=capital]')]
   .filter(cell => cell.offsetWidth).map(cell => {
     const name = cell.querySelector('.diplomacy-civ');
-    return {name: name.textContent.trim(), wide: cell.clientWidth, cut: name.scrollWidth > name.clientWidth + 1};
+    const strategy = cell.querySelector('.civ-strategy-name');
+    return {name: name.textContent.trim(), wide: cell.clientWidth, cut: name.scrollWidth > name.clientWidth + 1,
+            strategy: strategy?.textContent || "", strategyCut: !!strategy && strategy.scrollWidth > strategy.clientWidth + 1};
   })"""
 
 #: The same table with Byzantium in it, in type as wide as a phone may have:
@@ -160,9 +162,11 @@ NAMES_JS = """[...document.querySelectorAll('#playerhud [data-hud-col=civ][data-
 WIDE_JS = """(async () => {
   const before = state, wide = document.createElement('style');
   const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-  wide.textContent = '#playerhud .diplomacy-civ { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
+  wide.textContent = '#playerhud :is(.diplomacy-civ, .civ-strategy-name) { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
   document.head.append(wide);
-  render({...state, players: state.players.map((player, seat) => seat ? player : {...player, civ: 'Byzantium'})});
+  render({...state, players: state.players.map((player, seat) => seat ? player : {
+    ...player, civ: 'Byzantium', player_username: null, ai_agent: 'moonshot', ai_username: 'MoonshotMaven'
+  })});
   scheduleResponsiveType(document.getElementById('playerhud'));
   await settle();
   const rows = %s;
@@ -398,6 +402,9 @@ class OnAPhone(first_frame.Drawn):
         self.assertEqual(self.tap(button), self.before)
         self.assertGreaterEqual(len(rows), 1)
         self.assertEqual([row for row in rows if row["cut"]], [], "names cut short")
+        if self.wide < self.tall:
+            self.assertIn("MoonshotMaven", [row["strategy"] for row in rows])
+            self.assertFalse(any(row["strategyCut"] for row in rows), rows)
 
     def test_the_result_names_every_player_beside_their_score(self):
         # The score, which the rows are ordered by, was the last of fifteen

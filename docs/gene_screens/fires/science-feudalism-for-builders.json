@@ -1,0 +1,34 @@
+{
+  "kind": "gene_screen_analysis",
+  "profile": "rhai-5-live-science",
+  "baseline_genome": "live-science",
+  "mode": "paired",
+  "purpose": "Activation check only. Win differences here do not qualify the rule for deployment.",
+  "base_commit": "765837a48434c321cf2b87bb00fb43b01d53274d",
+  "binary_sha256": "8bd0154b5951fef663cc0645b023ebe32bf400233358a69ac5d3e7967ac192de",
+  "games": 64,
+  "pairs": 32,
+  "seats": 64,
+  "seed_window": [
+    1862925000,
+    1862925031
+  ],
+  "genes": [
+    {
+      "tag": "science-feudalism-for-builders",
+      "pairs": 32,
+      "changed_pairs": 20,
+      "seats": 64,
+      "n_off": 32,
+      "n_on": 32,
+      "win_off": 0.40625,
+      "win_on": 0.4375,
+      "win_delta_pp": 3.125,
+      "win_se_pp": 5.470549819038361,
+      "win_z": 0.5712405705774795,
+      "share_delta_pp": 0.13138428573143893,
+      "share_se_pp": 0.45963906878040983,
+      "share_z": 0.2858422937807471
+    }
+  ]
+}

@@ -244,6 +244,60 @@ do
 	assert(sweep(5) == 0, "the next empty plot must not inherit completion")
 end
 do
+	-- The same visible district supplies completion, defenses, parent and
+	-- pillage. A replacement in fog must not inherit the old pillage bit.
+	local s, sweep, env = fixture(current, 1, 1)
+	local row = s.rows[1]
+	row.owner, row.district, row.complete, row.pillaged = 1, 1, true, true
+	env.GameInfo.Districts[1].HitPoints = 100
+	sweep(1, true)
+	assert(s.events[1][2].plots[1].p == true)
+	row.owner, row.visible, row.pillaged = 2, false, false
+	assert(sweep(2) == 1 and s.events[1][2].plots[1].p == nil, "old owner's pillage in fog")
+	row.owner = 1
+	assert(sweep(3) == 1 and s.events[1][2].plots[1].p == nil)
+	assert(s.reads.districtPillaged == 1, "pillage read in fog")
+	row.visible = true
+	assert(sweep(4) == 1 and s.events[1][2].plots[1].p == false)
+	row.district = -1
+	assert(sweep(5) == 1)
+	row.district, row.visible = 1, false
+	assert(sweep(6) == 1 and s.events[1][2].plots[1].p == nil, "removed district's old status")
+	assert(s.reads.districtAt == 5 and s.reads.complete == 5, "duplicate district reads")
+end
+do
+	local s, sweep, env = fixture(current, 2, 1)
+	local row = s.rows[1]
+	row.owner, row.district, row.complete, row.pillaged = 1, 1, true, true
+	local original = env.CityManager.GetDistrictAt
+	sweep(1, true)
+	env.CityManager.GetDistrictAt = function() error("district unavailable") end
+	assert(sweep(2) == 1)
+	local missing = s.events[1][2].plots[1]
+	assert(missing.dc == nil and missing.p == true, "a failed lookup erased observed pillage")
+	env.CityManager.GetDistrictAt = original
+	row.pillaged, row.fail = false, "complete"
+	assert(sweep(3) == 1)
+	local repaired = s.events[1][2].plots[1]
+	assert(repaired.dc == nil and repaired.p == false, "pillage needs no completion read")
+	row.fail = nil
+	assert(sweep(4) == 1 and s.events[1][2].plots[1].dc == true)
+end
+do
+	local s, sweep, env = fixture(current, 2, 1)
+	local original, errors = env.Map.GetPlot, 0
+	env.CivvisK = { noteError = function(_, where) assert(where == "try"); errors = errors + 1 end }
+	env.Map.GetPlot = function(x, y)
+		if x == 0 then error("plot unavailable") end
+		return original(x, y)
+	end
+	sweep(1, true)
+	assert(#s.events[1][2].plots == 1 and s.events[1][2].plots[1].x == 1)
+	assert(errors == 1, "a protected plot failure must still reach diagnostics")
+	env.Map.GetPlot = original
+	assert(sweep(2) == 1 and s.events[1][2].plots[1].x == 0)
+end
+do
 	local s, sweep = fixture(current, 1, 1)
 	local plot = s.rows[1]
 	plot.appeal, plot.fail = 0, "appeal"
@@ -330,10 +384,36 @@ do
 	assert(sweep(10, true) == 0 and map(25))
 end
 do
+	-- The first look by another seat needs the plot even when the two
+	-- observations are identical. Its later changes belong to it alone.
+	local s, sweep, env = fixture(current, 1, 1)
+	env.PlayersVisibility[1] = env.PlayersVisibility[0]
+	sweep(1, true)
+	assert(env.CivvisTiles.sweep({}, 1, 2, 1) == 1, "first look by seat 1")
+	assert(env.CivvisTiles.sweep({}, 1, 2, 2) == 0)
+	s.rows[1].appeal = 5
+	assert(env.CivvisTiles.sweep({}, 1, 2, 3) == 1)
+	assert(sweep(2) == 1, "seat 0 also needs the change")
+end
+do
+	-- The old fallout key gave (1000,0) and (0,1) the same address.
+	local s, sweep, env = fixture(current, 1001, 2)
+	for _, row in ipairs(s.rows) do row.revealed = false end
+	local a, b = s.rows[1001], s.rows[1002]
+	a.revealed, a.visible, b.revealed, b.visible = true, true, true, false
+	a.plot.GetIndex = function() return 1000 end
+	env.Game = { GetFalloutManager = function()
+		return { GetFalloutTurnsRemaining = function(_, index) assert(index == 1000); return 7 end }
+	end }
+	sweep(1, true)
+	local visible, fog = unpack(s.events[1][2].plots)
+	assert(visible.fo == 8 and fog.fo == nil, "fallout crossed a row boundary")
+end
+do
 	-- Remembered enemy defenses stay in fog, never on the next plot.
 	-- Removing the district must also retire both memories.
 	local s, sweep, env = fixture(current, 2, 1)
-	local key, first = "0:0:0", s.rows[1]
+	local key, first = 0, s.rows[1]
 	first.district, first.owner, first.visible = 1, 1, false
 	env.GameInfo.Districts[1].HitPoints = 100
 	local health = {damage = 7, max_damage = 100, wall_damage = 2, max_wall_damage = 50}
@@ -342,6 +422,11 @@ do
 	sweep(1, true)
 	local a, b = unpack(s.events[1][2].plots)
 	assert(a.dh == health and a.oc == 42 and b.dh == nil and b.oc == nil)
+	env.PlayersVisibility[2] = env.PlayersVisibility[0]
+	s.events = {}
+	assert(env.CivvisTiles.sweep({}, 2, 1, 1) == 2)
+	local other = s.events[1][2].plots[1]
+	assert(other.dh == nil and other.oc == nil, "another observer saw remembered defenses in fog")
 	-- Both batch and protected scalar reads can fail on this plot.
 	-- A missing observation must not discard the independent checks.
 	local district, calls = first.plot.GetDistrictType, 0

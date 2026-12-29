@@ -509,6 +509,39 @@ fn passage_already_held_is_not_asked_and_passage_already_granted_is_not_offered(
 }
 
 #[test]
+fn denunciation_closes_passage_but_keeps_the_luxury_ask() {
+    let seat = ottoman_culture();
+    let mut partner = seen(OTTOMAN_T32, 3);
+    partner.enforces_borders = Some(true);
+    partner.open_borders_granted = Some(false);
+    let sale = EngineOffer::GrantPassage(20);
+    for state in [None, Some("DIPLO_STATE_UNFRIENDLY")] {
+        partner.diplomatic_state = state.map(str::to_owned);
+        let all = candidates(&seat, &partner, &History::default());
+        assert!(all.iter().any(passage_swap));
+        assert!(sale.terms(&seat, &partner).is_some());
+    }
+
+    partner.diplomatic_state = Some("DIPLO_STATE_DENOUNCED".into());
+    let all = candidates(&seat, &partner, &History::default());
+    assert!(all
+        .iter()
+        .all(|terms| { !terms.give.contains(&passage()) && !terms.get.contains(&passage()) }));
+    assert!(sale.terms(&seat, &partner).is_none());
+
+    let mut rivals = rivals(OTTOMAN_T32);
+    for rival in &mut rivals {
+        rival.diplomatic_state = partner.diplomatic_state.clone();
+    }
+    let next = propose(&seat, &rivals, &ottoman_table(), &none(), false)
+        .expect("still ask Canada for Furs");
+    assert!(
+        next.terms.get.contains(&luxury("RESOURCE_FURS")),
+        "{next:?}"
+    );
+}
+
+#[test]
 fn passage_is_not_asked_of_a_seat_whose_borders_are_not_closed_yet() {
     let seat = ottoman_culture();
     let mut partner = seen(OTTOMAN_T32, 3);

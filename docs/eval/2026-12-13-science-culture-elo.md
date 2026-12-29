@@ -14,7 +14,7 @@ different questions.
 * **Roster Elo.** The [strategy ladder](../ELO.md) at `c9f24bbfb8` played
   150 Prince tables and 75 each at King through Deity. Each higher table
   has one handicapped reference and five roster agents. MoonshotMaven
-  and TouristTrap play with the deployment genome. The reference at
+  and CultureShock play with the deployment genome. The reference at
   Prince won zero of 239 appearances. Its anchor is weak, so use differences
   within this run. The reported 95% margins are from the regularized fit.
 * **Assigned strategies.** On the same revision `science_race` gave one
@@ -42,14 +42,14 @@ different questions.
 | --- | ---: | ---: | ---: |
 | Deity | 2020 | 75 | 46 / 75 |
 | Immortal | 1817 | 83 | 25 / 75 |
-| TouristTrap | 1808 | 45 | 75 / 236 |
+| CultureShock | 1808 | 45 | 75 / 236 |
 | MoonshotMaven | 1793 | 52 | 70 / 236 |
 | Emperor | 1453 | 160 | 4 / 75 |
 | King | 1282 | 175 | 1 / 75 |
 | Prince | 1000 | fixed | 0 / 239 |
 
 The two specialists were the highest-rated roster agents. All 75 of
-TouristTrap's wins and all 70 of MoonshotMaven's were on target. They
+CultureShock's wins and all 70 of MoonshotMaven's were on target. They
 were close to the Immortal reference and about 220 points below Deity.
 
 ### Assigned strategies

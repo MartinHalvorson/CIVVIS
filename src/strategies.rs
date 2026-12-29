@@ -160,7 +160,7 @@ fn through_fog(mut ai: AdvancedAi) -> AdvancedAi {
 ///
 /// ⭐ An agent told to win one way sits out the Congress unless told otherwise
 /// (`AdvancedAi::enable_tournament_ballots`), and only the gene screen told
-/// it. So LeapOfFaith, MoonshotMaven, TouristTrap and SiegeTheDay cast no vote
+/// it. So LeapOfFaith, MoonshotMaven, CultureShock and SiegeTheDay cast no vote
 /// at any rated table or on the website, and the few that did carried every
 /// resolution, where Civilization VI makes every player vote on every
 /// proposal (operator 2026-12-24, asked whether every strategy should vote in
@@ -234,14 +234,14 @@ pub const ROSTER: &[PlayerStrategy] = &[
     },
     PlayerStrategy {
         id: "tourist",
-        handle: "TouristTrap",
+        handle: "CultureShock",
         tilt: "Culture",
         blurb: "Theatres, wonders and Great Works until your people holiday in its cities.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Culture),
         industry_first: false,
         genes: &[],
-        aliases: &[],
+        aliases: &["TouristTrap"],
     },
     PlayerStrategy {
         id: "holy",
@@ -283,14 +283,14 @@ pub const ROSTER: &[PlayerStrategy] = &[
     // it apart from `jack` is the plan: no race chosen on turn 1.
     PlayerStrategy {
         id: "foundry",
-        handle: "ProdMaxxer",
+        handle: "HammerTime",
         tilt: "Production",
         blurb: "Mines, Workshops and Factories first, then all of it goes into one victory.",
         chassis: Chassis::Deployment,
         target: None,
         industry_first: true,
         genes: &["production-first"],
-        aliases: &[],
+        aliases: &["ProdMaxxer"],
     },
     PlayerStrategy {
         id: "stock",
@@ -672,7 +672,7 @@ fn distinct() -> &'static [&'static PlayerStrategy] {
 /// the other rated deployment agents.
 ///
 /// The last seat is what gets every strategy we develop played. By rating
-/// alone the agents below the cut never sat down at all, ProdMaxxer among
+/// alone the agents below the cut never sat down at all, HammerTime among
 /// them, while `jack` and `forward`, one player, held two seats (operator
 /// 2026-12-24: "we should be swapping this in more often in our self-play
 /// games and testing, like the other civvis strategies"). An agent with no
@@ -1406,7 +1406,7 @@ mod tests {
     fn an_older_id_still_finds_its_agent() {
         assert_eq!(find("advanced").map(|row| row.id), Some("stock"));
         assert_eq!(find("basic").map(|row| row.id), Some("wheels"));
-        assert_eq!(find("TouristTrap").map(|row| row.id), Some("tourist"));
+        assert_eq!(find("CultureShock").map(|row| row.id), Some("tourist"));
         assert!(find("nobody").is_none());
     }
 
@@ -1458,7 +1458,7 @@ mod tests {
         assert!(table(0, 7).is_empty());
     }
 
-    /// One player under two names holds one seat, and ProdMaxxer is a player
+    /// One player under two names holds one seat, and HammerTime is a player
     /// of its own: the genes of `jack`, and another plan.
     #[test]
     fn a_player_under_two_names_is_seated_once() {
@@ -1473,12 +1473,18 @@ mod tests {
     }
 
     #[test]
-    fn the_renamed_religion_agent_keeps_its_seat_and_rating() {
-        let seat = seat_json(find("holy").unwrap());
-        assert_eq!(seat["ai_agent"], json!("holy"));
-        assert_eq!(seat["ai_username"], json!("LeapOfFaith"));
-        for handle in ["HolyRoller", "LeapOfFaith"] {
-            assert_eq!(seat_json(find(handle).unwrap()), seat);
+    fn renamed_agents_keep_their_seats_and_ratings() {
+        for (id, old, current) in [
+            ("holy", "HolyRoller", "LeapOfFaith"),
+            ("foundry", "ProdMaxxer", "HammerTime"),
+            ("tourist", "TouristTrap", "CultureShock"),
+        ] {
+            let seat = seat_json(find(id).unwrap());
+            assert_eq!(seat["ai_agent"], json!(id));
+            assert_eq!(seat["ai_username"], json!(current));
+            for handle in [old, current] {
+                assert_eq!(seat_json(find(handle).unwrap()), seat);
+            }
         }
     }
 
@@ -1533,7 +1539,7 @@ mod tests {
         // no agent plays for Score.
         for (id, handle) in [
             ("science", "CIVVIS MoonshotMaven"),
-            ("culture", "CIVVIS TouristTrap"),
+            ("culture", "CIVVIS CultureShock"),
             ("religious", "CIVVIS LeapOfFaith"),
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),

@@ -88,6 +88,15 @@ current seat's work and the number of CIVVIS seats
 (`port.costly` in `CivvisSoloEmbedded.lua`). It is off by default, including
 on saves without the setting. The desktop app always keeps the full review.
 
+The built-in planner can pause a decision to let Civ VI draw another
+frame. On Mac the UI clock can stand still throughout one callback, so
+the planner also reads the time from SQLite every 32 checkpoints. It aims
+to give control back after 18 ms of work on fast displays and allows up to
+36 ms when drawing is slow. A single step can run longer. When available,
+this clock also keeps slow draws out of the estimate of AI work. Without that
+clock, the existing limits on time and work still apply. These pauses
+preserve the decision and its checkpoint count for **Faster CIVVIS turns**.
+
 This controller is for **Single Player**. Multiplayer keeps the existing
 Workshop priorities and Civ VI control of individual moves. If the planner
 fails in one opponent's turn, that turn ends as it stands. The opponent has a

@@ -714,4 +714,43 @@ fn domination_xxxi_ratio_and_no_front_wars_do_not_block_declarations() {
         !dom.napoleon_waits_to_declare(&g3, 0, 1),
         "a no-front embargo war must not hold XXXI against our campaign target"
     );
+
+    // Staged Domination army declares at >= 1.15x (e.g. 1.20x), while an
+    // unstaged Domination seat still holds below 1.35x.
+    let mut g_staged = Game::new_full(2, 32, 20, 79_313, 250, 0, false);
+    for uid in g_staged.units.keys().copied().collect::<Vec<_>>() {
+        g_staged.remove_unit(uid);
+    }
+    for tile in g_staged.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g_staged.found_city_for(0, (4, 8), None);
+    let target_city = g_staged.found_city_for(1, (14, 8), None);
+    g_staged.record_contact(0, 1);
+    for pos in [(10, 8), (11, 8), (11, 9)] {
+        g_staged.spawn_test_unit("man_at_arms", 0, pos);
+    }
+    let obs_s = std::sync::Arc::make_mut(&mut g_staged.observed_military_power);
+    obs_s.insert(0, 480.0);
+    obs_s.insert(1, 400.0);
+    let mut dom_staged = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
+    dom_staged.enable_napoleon_reserves_every_chance();
+    assert!(
+        dom_staged.napoleon_waits_to_declare(&g_staged, 0, 1),
+        "without a staged plan target city, 1.20x still waits for 1.35x"
+    );
+    dom_staged.plan = Some(super::super::StrategicPlan {
+        strategy: super::super::GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(target_city),
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g_staged.turn,
+    });
+    assert!(
+        !dom_staged.napoleon_waits_to_declare(&g_staged, 0, 1),
+        "with a staged army on the target border, 1.20x passes DOMINATION_STAGED_CHANCE_RATIO"
+    );
 }

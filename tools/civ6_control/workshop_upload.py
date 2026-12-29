@@ -226,6 +226,7 @@ def checked_trial(new: dict) -> str:
         if trace:
             require(game["turns"] == trial["turns"] and proof.get("normal_playback") is True
                     and type(proof.get("mixer_writes")) is int and proof["mixer_writes"] == 0
+                    and type(proof.get("production_closes")) is int and proof["production_closes"] == 0
                     and type(proof.get("checked_frames")) is int and proof["checked_frames"] >= len(seats),
                     "incomplete handoff mixer coverage")
     return hashlib.sha256(body).hexdigest()

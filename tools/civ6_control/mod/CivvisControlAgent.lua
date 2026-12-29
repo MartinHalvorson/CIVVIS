@@ -1915,6 +1915,54 @@ local function typeName(kindTable, hash)
 	end);
 end
 
+-- The game's speed under the name the planner prices it by. It knows Civ VI's own five
+-- and takes any other for Standard, but other mods add speeds ("until the Medieval era",
+-- Real Era Stop) and change what one costs. So the seat names the shipped speed whose
+-- cost is nearest: `GameSpeeds.CostMultiplier`, Base/Assets/Gameplay/Data/GameSpeeds.xml.
+CivvisK.SPEED_COSTS = { { "ONLINE", 50 }, { "QUICK", 67 }, { "STANDARD", 100 }, { "EPIC", 150 }, { "MARATHON", 300 } };
+function CivvisK.gameSpeed(name)
+	local cost = tonumber(try(function()
+		local row = name ~= "?" and GameInfo.GameSpeeds[name];
+		return row and row.CostMultiplier or nil;
+	end, nil));
+	if cost == nil or cost <= 0 then return name; end
+	local best, apart = name, nil;
+	for _, speed in ipairs(CivvisK.SPEED_COSTS) do
+		local ratio = math.max(cost / speed[2], speed[2] / cost);
+		if apart == nil or ratio < apart then best, apart = "GAMESPEED_" .. speed[1], ratio; end
+	end
+	return best;
+end
+
+-- Another mod can move a governor's promotions about: `GovernorPromotionSets`, which the
+-- stock screen reads (GovernorDetailsPanel.lua:159). The planner knows the shipped ones, and
+-- would ask for one this governor no longer has all game, with the title unspent. Then name
+-- the lowest promotion there that is open (`CanEarnPromotion`, :186), and with none left the
+-- lowest of the seat's other governors. Nil for a promotion this governor has.
+function CivvisK.governorPromotion(governors, governor, wanted)
+	return try(function()
+		local appointed, who, open, first = {}, nil, nil, nil;
+		local _, list = governors:GetGovernorList();
+		for _, held in ipairs(list or {}) do
+			local row = GameInfo.Governors[held:GetType()];
+			if row ~= nil then appointed[row.GovernorType] = row; end
+		end
+		for set in GameInfo.GovernorPromotionSets() do
+			local own = set.GovernorType == governor.GovernorType;
+			if own and set.GovernorPromotion == wanted then return nil; end
+			local holder = own and governor or appointed[set.GovernorType];
+			local row = holder and GameInfo.GovernorPromotions[set.GovernorPromotion];
+			if row and row.Level ~= 0 then
+				local order = row.Level + (own and 0 or 100);
+				if (first == nil or order < first) and governors:CanEarnPromotion(holder.Hash, row.Hash) then
+					who, open, first = holder, row, order;
+				end
+			end
+		end
+		return open and { governor = who, promotion = open };
+	end, nil);
+end
+
 -- What a city is CURRENTLY building, as a name rather than a hash.
 --
 -- ★★★★ `GetCurrentProductionTypeHash()` returns a signed hash, and the export
@@ -2068,8 +2116,8 @@ local function survey()
 		end, "?") or "?",
 		difficulty = typeName(GameInfo.Difficulties,
 			try(function() return GameConfiguration.GetHandicapType(); end)) or "?",
-		speed = typeName(GameInfo.GameSpeeds,
-			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?",
+		speed = CivvisK.gameSpeed(typeName(GameInfo.GameSpeeds,
+			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?"),
 		-- What a later start gives lasts all game: a new city comes with buildings,
 		-- districts are cheaper. Read as in LoadScreen.lua:256.
 		start_era = try(function()
@@ -2095,14 +2143,20 @@ local function survey()
 			try(function() return GameConfiguration.GetRuleSet(); end)) or "?",
 		-- Better Balanced Game (BBG) runs under RULESET_EXPANSION_2 while changing
 		-- governor trees, dedications, policies and yields. Detect the public mod id
-		-- (`BetterBalancedGame.modinfo`) or its signature promotion row so the live
-		-- mirror loads the BBG rules overlay instead of stock Gathering Storm.
+		-- (`BetterBalancedGame.modinfo`), or for a build with another id its signature
+		-- promotion row, so the live mirror loads the BBG rules overlay instead of stock
+		-- Gathering Storm. A governor mod can carry that row alone (AfireBao's has BBG's
+		-- governors and no other rule of it), so a policy of BBG's own has to be there too.
 		bbg = try(function()
 			local active = Modding ~= nil and Modding.IsModActive ~= nil
 				and Modding.IsModActive("cb84075d-5007-4207-b662-c35a5f7be260") == true;
 			local row = GameInfo ~= nil and GameInfo.GovernorPromotions ~= nil
 				and GameInfo.GovernorPromotions["BBG_AGRICULTURE_PROMOTION"] ~= nil;
-			return (active or row) or nil;
+			if active or not row then return active or nil; end
+			for policy in GameInfo.Policies() do
+				if string.find(policy.PolicyType, "^BBG_") then return true; end
+			end
+			return nil;
 		end, nil),
 		-- Public lobby settings (`SetupParameters.xml`, MPH league presets): nil
 		-- when standard so non-league logs stay unchanged.
@@ -8034,9 +8088,12 @@ function CivvisReligionState.takenPantheons(pantheon)
 	return try(function()
 		local religion = Game.GetReligion();
 		if religion == nil then return nil; end
-		local taken = {};
+		local taken, off = {}, CivvisReligionState.offMenu;
+		for name in pairs(off.names) do taken[#taken + 1] = name; end
 		for row in GameInfo.Beliefs() do
-			if row.BeliefClassType == "BELIEF_CLASS_PANTHEON" then
+			if off.classes[row.BeliefClassType] and not off.names[row.BeliefType] then
+				taken[#taken + 1] = row.BeliefType;
+			elseif row.BeliefClassType == "BELIEF_CLASS_PANTHEON" then
 				-- An unavailable API is not proof of a permanent claim.
 				if try(function() return religion:IsInSomePantheon(row.Index); end) == true
 					or try(function() return religion:IsInSomeReligion(row.Index); end) == true then
@@ -8048,6 +8105,25 @@ function CivvisReligionState.takenPantheons(pantheon)
 		table.sort(taken);
 		return taken;
 	end);
+end
+-- ★★★★ A MOD CAN TAKE A PANTHEON OFF THE MENU. The shipped chooser lists
+-- `kBeliefDef.BeliefClassType == "BELIEF_CLASS_PANTHEON"` and nothing else
+-- (PantheonChooser.lua:72). Create Pantheon moves all of them to a class of its
+-- own, others delete a few, and the game then drops our order without a word: two
+-- rivals asked for Religious Settlements every turn to t25 and had none. Remember
+-- it, with whatever shares its new class, and the board above lists them as taken,
+-- which is what makes the planner name another one.
+CivvisReligionState.offMenu = { names = {}, classes = {} };
+CivvisReligionState.shippedClasses = { BELIEF_CLASS_FOLLOWER = true, BELIEF_CLASS_FOUNDER = true,
+	BELIEF_CLASS_ENHANCER = true, BELIEF_CLASS_WORSHIP = true };
+function CivvisReligionState.onPantheonMenu(name, row)
+	local class = row ~= nil and row.BeliefClassType or nil;
+	if class == "BELIEF_CLASS_PANTHEON" then return true; end
+	CivvisReligionState.offMenu.names[name] = true;
+	if class ~= nil and not CivvisReligionState.shippedClasses[class] then
+		CivvisReligionState.offMenu.classes[class] = true;
+	end
+	return false;
 end
 -- END pantheon choice menu
 
@@ -15273,19 +15349,39 @@ end
 -- so a contaminated plot is sent once and not every turn. Read only in sight:
 -- fog keeps the last reading until its time is up.
 CivvisTiles.fallout = {};
-function CivvisTiles.falloutEnds(manager, plot, pid, x, y, turn, visible)
-    local key = pid * 1000000 + y * 1000 + x;
+function CivvisTiles.falloutEnds(manager, plot, key, turn, visible)
+    local ends = CivvisTiles.fallout[key];
     if visible and manager ~= nil then
         local left = try(function() return manager:GetFalloutTurnsRemaining(plot:GetIndex()); end, nil);
         if type(left) == "number" then
-            CivvisTiles.fallout[key] = left > 0 and turn + left or nil;
+            local observed = left > 0 and turn + left or nil;
+            if observed ~= ends then
+                ends = observed;
+                CivvisTiles.fallout[key] = ends;
+            end
         end
     end
-    local ends = CivvisTiles.fallout[key];
     if ends ~= nil and ends <= turn then
         ends = nil; CivvisTiles.fallout[key] = nil;
     end
     return ends;
+end
+
+-- PlotToolTip.lua:751-763 shows district completion on a revealed plot.
+-- Share just this sweep's object and completion. Damage, parent and pillage
+-- still require current sight. A foundation need not have an object yet.
+function CivvisTiles.districtAt(x, y, observed)
+    if observed then return observed.districtObject, observed.complete; end
+    local district = try(function() return CityManager.GetDistrictAt(x, y); end, nil);
+    if district == nil then return nil; end
+    local complete = try(function() return district:IsComplete(); end, nil);
+    if type(complete) ~= "boolean" then complete = nil; end
+    return district, complete;
+end
+
+function CivvisTiles.districtVisible(pid, x, y, observed)
+    if observed then return observed.visible; end
+    return PlayersVisibility[pid]:IsVisible(x, y);
 end
 
 -- The existing plot `p` bit also describes a district. Rival city records
@@ -15293,24 +15389,36 @@ end
 -- treats an already-bombed Campus as another profitable bombing mission.
 -- Shipped WorldBuilderPlayerEditor.lua:732 reads `pDistrict:IsPillaged()`.
 -- Only refresh district damage in sight; fog retains the last observation.
-function CivvisTiles.pillageState(plot, pid, x, y, observed)
+function CivvisTiles.pillageState(plot, pid, x, y, observed, key)
     return try(function()
         if (observed and observed.improvement or plot:GetImprovementType()) >= 0 then
             return plot:IsImprovementPillaged() and true or nil;
         end
         local kind = observed and observed.district or plot:GetDistrictType();
         if kind == nil or kind < 0 then return nil; end
-        local key = pid .. ":" .. x .. ":" .. y .. ":" .. kind;
-        if (observed and observed.visible) or (not observed and PlayersVisibility[pid]:IsVisible(x, y)) then
-            local district = CityManager.GetDistrictAt(x, y);
+        local owner = observed and observed.owner or plot:GetOwner();
+        key = key or pid .. ":" .. x .. ":" .. y;
+        local cached = CivvisTiles.districtPillage[key];
+        if cached and (cached.kind ~= kind or cached.owner ~= owner) then
+            CivvisTiles.districtPillage[key] = nil;
+            cached = nil;
+        end
+        if CivvisTiles.districtVisible(pid, x, y, observed) then
+            local district;
+            if observed then district = observed.districtObject;
+            else district = CityManager.GetDistrictAt(x, y); end
             if district ~= nil then
                 local pillaged = try(function() return district:IsPillaged(); end, nil);
                 if type(pillaged) == "boolean" then
-                    CivvisTiles.districtPillage[key] = pillaged;
+                    if not cached then
+                        cached = { kind = kind, owner = owner };
+                        CivvisTiles.districtPillage[key] = cached;
+                    end
+                    cached.pillaged = pillaged;
                 end
             end
         end
-        return CivvisTiles.districtPillage[key];
+        return cached and cached.pillaged;
     end, nil);
 end
 
@@ -15334,11 +15442,10 @@ end
 -- CityBannerManager.lua:715-718 reads these two independent defense pools.
 -- City-center health uses the city record.
 -- Refresh only visible completed districts; fog retains the last observation.
-function CivvisTiles.healthState(plot, pid, x, y)
+function CivvisTiles.healthState(plot, pid, x, y, key, observed)
     return try(function()
-        local key = pid .. ":" .. x .. ":" .. y;
-        local kind = plot:GetDistrictType();
-        local owner = plot:GetOwner();
+        local kind = observed and observed.district or plot:GetDistrictType();
+        local owner = observed and observed.owner or plot:GetOwner();
         local row = GameInfo.Districts[kind];
         local cached = CivvisTiles.districtHealth[key];
         if cached ~= nil and (cached.kind ~= kind or cached.owner ~= owner) then
@@ -15349,12 +15456,11 @@ function CivvisTiles.healthState(plot, pid, x, y)
             CivvisTiles.districtHealth[key] = nil;
             return nil;
         end
-        if not PlayersVisibility[pid]:IsVisible(x, y) then
+        if not CivvisTiles.districtVisible(pid, x, y, observed) then
             return cached and cached.health or nil;
         end
-        local district = CityManager.GetDistrictAt(x, y);
+        local district, complete = CivvisTiles.districtAt(x, y, observed);
         if district == nil then return cached and cached.health or nil; end
-        local complete = try(function() return district:IsComplete(); end, nil);
         if complete == false then
             CivvisTiles.districtHealth[key] = nil;
             return nil;
@@ -15398,11 +15504,10 @@ end
 -- visible completed district with a revealed parent center. A visible Spaceport
 -- foundation can also name its currently revealed parent, without caching it.
 -- Fog/API failures keep only a completed district's last known parent.
-function CivvisTiles.parentState(plot, pid)
+function CivvisTiles.parentState(plot, pid, x, y, key, observed)
     return try(function()
-        local x, y = plot:GetX(), plot:GetY();
-        local key = pid .. ":" .. x .. ":" .. y;
-        local kind, owner = plot:GetDistrictType(), plot:GetOwner();
+        local kind = observed and observed.district or plot:GetDistrictType();
+        local owner = observed and observed.owner or plot:GetOwner();
         local cached = CivvisTiles.districtParent[key];
         if cached ~= nil and (cached.kind ~= kind or cached.owner ~= owner) then
             CivvisTiles.districtParent[key] = nil;
@@ -15414,12 +15519,11 @@ function CivvisTiles.parentState(plot, pid)
             CivvisTiles.districtParent[key] = nil;
             return nil;
         end
-        if not PlayersVisibility[pid]:IsVisible(x, y) then
+        if not CivvisTiles.districtVisible(pid, x, y, observed) then
             return cached and cached.parent or nil;
         end
-        local district = CityManager.GetDistrictAt(x, y);
+        local district, complete = CivvisTiles.districtAt(x, y, observed);
         if district == nil then return cached and cached.parent or nil; end
-        local complete = try(function() return district:IsComplete(); end, nil);
         if complete == false then
             CivvisTiles.districtParent[key] = nil;
             cached = nil;
@@ -15520,6 +15624,14 @@ function CivvisTiles.foodShortfalls(player, turn)
 	return refresh;
 end
 
+-- The signature uses these numeric fields on every revealed plot. Keep
+-- the common values with their separators. Larger modded indices and
+-- missing values have the same representation without growing the table.
+CivvisTiles.markFields = setmetatable({}, {
+    __index = function(_, value) return ":" .. (value or "?"); end
+});
+for i = -16, 128 do CivvisTiles.markFields[i] = ":" .. i; end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -15606,15 +15718,13 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 
 	-- PlotToolTip.lua:661 names our purchase city; foreign plots name only
 	-- an observed district parent. Keep this field in both payload and delta.
-	CivvisTiles.owningCity = function(plot, ownerID, observed)
+	CivvisTiles.owningCity = function(plot, ownerID, observed, x, y, key)
 		return try(function()
 			if (observed and observed.owner or plot:GetOwner()) ~= ownerID then
-				return CivvisTiles.parentState and CivvisTiles.parentState(plot, ownerID) or nil;
+				return CivvisTiles.parentState and CivvisTiles.parentState(plot, ownerID, x, y, key, observed) or nil;
 			end
-			if CivvisTiles.districtParent ~= nil and next(CivvisTiles.districtParent) ~= nil then
-				try(function()
-					CivvisTiles.districtParent[ownerID .. ":" .. plot:GetX() .. ":" .. plot:GetY()] = nil;
-				end, nil);
+			if key and CivvisTiles.districtParent[key] then
+				CivvisTiles.districtParent[key] = nil;
 			end
 			local city = Cities.GetPlotPurchaseCity(plot);
 			if city ~= nil and city:GetOwner() == ownerID then return city:GetID(); end
@@ -15628,6 +15738,18 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	end
 
 	local known = CivvisTiles.known;
+	-- The signature covers most of the map. Start at zero for each seat
+	-- so Lua can keep those keys in the array part of the table.
+	if not known[pid] then known[pid] = {}; end
+	known = known[pid];
+	-- Share one key across the sparse fallout and district tables. Use
+	-- the actual row width and reserve a full map for each observer.
+	local seatStart = pid * width * height;
+	local parents, defenses = CivvisTiles.districtParent, CivvisTiles.districtHealth;
+	local pillage = CivvisTiles.districtPillage;
+	local field = CivvisTiles.markFields;
+	-- Protect each plot lookup without allocating a closure per plot.
+	local getPlot = try(function() return Map.GetPlot; end, nil);
 	local research = try(function() return CivvisTiles.researchChanges(player, pid, full); end);
 	local sites = CivvisTiles.archaeologicalSites[pid] or {};
 	CivvisTiles.archaeologicalSites[pid] = sites;
@@ -15642,7 +15764,13 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 			-- Unexplored ground stays a hole in this seat's mirror. Check
 			-- before fetching the plot, especially on early full-map sweeps.
 			if plotRevealed(pid, x, y) then
-				local plot = try(function() return Map.GetPlot(x, y); end);
+				local key = y * width + x;
+				local seatKey = seatStart + key;
+				local read, plot = pcall(getPlot, x, y);
+				if not read then
+					if CivvisK then CivvisK.noteError(plot, "try"); end
+					plot = nil;
+				end
 				-- ★★★★ WHAT IS ON THE PLOT, NOT ONLY WHO HOLDS IT.
 				--
 				-- The delta used to re-send a plot when it was newly revealed or
@@ -15684,49 +15812,35 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					-- A successful -1 means there is no district. An accessor
 					-- failure also defaults to -1, so keep the separate reads
 					-- when the batch failed. Losing a district forgets its
-					-- previous parent and defenses even in the fog.
+					-- previous parent, pillage and defenses even in the fog.
 					local observed = batchScalars and shared;
 					local noDistrict = observed and shared.district == -1;
 					if noDistrict then
-						if next(CivvisTiles.districtParent) or next(CivvisTiles.districtHealth) then
-							local key = pid .. ":" .. x .. ":" .. y;
-							CivvisTiles.districtParent[key] = nil;
-							CivvisTiles.districtHealth[key] = nil;
-						end
-						shared.health = nil;
+						if parents[seatKey] then parents[seatKey] = nil; end
+						if defenses[seatKey] then defenses[seatKey] = nil; end
+						if pillage[seatKey] then pillage[seatKey] = nil; end
+						shared.health, shared.complete, shared.districtObject = nil, nil, nil;
 					else
-						shared.health = CivvisTiles.healthState(plot, pid, x, y);
+						shared.districtObject, shared.complete = CivvisTiles.districtAt(x, y);
+						shared.health = CivvisTiles.healthState(plot, pid, x, y, seatKey, observed);
 					end
 					if noDistrict and shared.owner ~= pid then
 						shared.city = nil;
 					else
-						shared.city = CivvisTiles.owningCity(plot, pid, observed);
+						shared.city = CivvisTiles.owningCity(plot, pid, observed, x, y, seatKey);
 					end
-					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, pid, x, y, turn, shared.visible);
+					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, seatKey, turn, shared.visible);
 					if noDistrict and shared.improvement == -1 then
 						shared.improvementOwner, shared.pillaged = nil, nil;
 					else
 						shared.improvementOwner = CivvisTiles.improvementOwner(plot, pid, x, y, observed);
-						shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y, observed);
-					end
-					-- GetDistrictType can name a foundation before GetDistrictAt
-					-- returns its object. An unknown completion and a confirmed
-					-- false have different meanings to the mirror.
-					shared.complete = nil;
-					if not noDistrict then
-						shared.complete = try(function()
-							local district = CityManager.GetDistrictAt(x, y);
-							if district == nil then return nil; end
-							local complete = district:IsComplete();
-							if type(complete) == "boolean" then return complete; end
-						end, nil);
+						shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y, observed, seatKey);
 					end
 					-- Even if ownership is unchanged, a road, district, park,
 					-- weather event, or sight change may require a new payload.
 					-- A modded feature index can exceed 1022. Give it its own
 					-- field so a border change cannot cancel a feature change.
-					mark = (shared.owner or "?") .. ":" .. (shared.feature or "?") .. ":"
-						.. (shared.appeal or "?") .. ":"
+					mark = field[shared.owner] .. field[shared.feature] .. field[shared.appeal] .. ":"
 						.. (flag[shared.lake] or "?") .. (flag[shared.flooded] or "?")
 						.. (flag[shared.submerged] or "?") .. (shared.visible and "1" or "0");
 					-- Most plots carry none of the following. Leave the entire
@@ -15737,15 +15851,14 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						or shared.pillaged or shared.complete ~= nil or shared.health then
 						mark = mark
 							.. ":" .. (shared.city or "?") .. ":" .. (shared.fallout or "0")
-							.. ":" .. (shared.improvement or "?") .. ":" .. (shared.improvementOwner or "?")
-							.. ":" .. CivvisTiles.healthMark(shared.health) .. ":" .. (shared.route or "?")
-							.. ":" .. (shared.district or "?") .. ":" .. (shared.wonder or "?")
+							.. field[shared.improvement] .. ":" .. (shared.improvementOwner or "?")
+							.. ":" .. CivvisTiles.healthMark(shared.health) .. field[shared.route]
+							.. field[shared.district] .. field[shared.wonder]
 							.. ":" .. (flag[shared.complete] or "?")
 							.. (shared.pillaged and "1" or "0") .. (shared.routePillaged and "1" or "0")
 							.. (shared.park and "1" or "0");
 					end
 				end
-				local key = y * width + x;
 				-- A dig consumes a resource without changing owner, terrain or
 				-- improvement. Watch only sites this seat already knows about, and
 				-- retain the last sighting until the host shows that plot empty.
@@ -23009,9 +23122,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local promotion, promotionName = resolveType(
 			GameInfo.GovernorPromotions, promotionType);
 		if governor == nil then return false, "unknown_" .. governorType; end
-		if promotion == nil then return false, "unknown_" .. promotionType; end
 		local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
 		if governors == nil then return false, "no_governors"; end
+		local instead = CivvisK.governorPromotion(governors, governor, promotionName);
+		if instead ~= nil then
+			governor, promotion = instead.governor, instead.promotion;
+			governorName, promotionName = governor.GovernorType, promotion.GovernorPromotionType;
+		end
+		if promotion == nil then return false, "unknown_" .. promotionType; end
 		if not try(function()
 			return governors:CanEarnPromotion(governor.Hash, promotion.Hash);
 		end, false) then
@@ -25023,7 +25141,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 
 	if kind == "pantheon" then
 		local row2, resolved = resolveType(GameInfo.Beliefs, verb);
-		if row2 == nil then return false, "unknown_" .. verb; end
+		if not CivvisReligionState.onPantheonMenu(verb, row2) then return false, "taken_" .. verb; end
 		-- ★★★★★ WE ALREADY HAVE ONE, AND `pcall` WOULD NOT HAVE SAID SO.
 		--
 		-- `IsInSomePantheon` asks whether SOMEBODY has taken that belief. It does not

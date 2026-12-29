@@ -9011,6 +9011,9 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// Time Feudalism and Serfdom to a Science seat's early Builders.
+    /// See `advanced/science_feudalism.rs`. Off by default.
+    science_feudalism_for_builders: bool,
     // ---- append: t-z ------------------------------------------------
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
@@ -11164,6 +11167,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod science_feudalism;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
@@ -15905,16 +15909,18 @@ impl AdvancedAi {
         } else {
             faith_reserve
         };
-        let faith_reserve = faith_reserve
-            // See `advanced/culture_band_bank.rs` (and
-            // `band-bank-bars-people-under-fire` there).
-            + self.culture_band_bank_for_people(g, pid)
-            // See `counterweight_faith_reserve` (`counterweight-spends-the-bank`).
-            + self.counterweight_faith_reserve(g, pid)
-            // See `inquisition_faith_reserve` (`founder-funds-the-inquisition`).
-            + self.inquisition_faith_reserve(g, pid)
-            // See `counterweight_bank_held` (`counterweight-finishes-one-shrine`).
-            + self.counterweight_bank_held(g, pid);
+        let band_bank = self.culture_band_bank_for_people(g, pid);
+        let faith_reserve = if culture_faith_reserve {
+            faith_reserve.max(band_bank)
+        } else {
+            faith_reserve + band_bank
+        }
+        // See `counterweight_faith_reserve` (`counterweight-spends-the-bank`).
+        + self.counterweight_faith_reserve(g, pid)
+        // See `inquisition_faith_reserve` (`founder-funds-the-inquisition`).
+        + self.inquisition_faith_reserve(g, pid)
+        // See `counterweight_bank_held` (`counterweight-finishes-one-shrine`).
+        + self.counterweight_bank_held(g, pid);
         let mut candidates = Vec::new();
         // Inside `age-closer-2`'s window: the cheapest priced Great Person,
         // so a window that closes nothing says what it would have cost.
