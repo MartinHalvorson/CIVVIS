@@ -88,6 +88,17 @@ do
             + O[(z + y - c) / 16777216] * 16777216) * 2
     end
 
+    -- Lookup indices often take just a few bits of a pair of XORed
+    -- words. For a byte mask only the low bytes can affect the result.
+    -- O gives byte AND, so a + b - 2 * (a AND b) is their byte XOR.
+    function N.masked_xor(mask, x, y)
+        if mask < 256 then
+            local a, b = x % 256, y % 256
+            return O[mask * 256 + a + b - 2 * O[a * 256 + b]]
+        end
+        return N.band(mask, N.bxor(x, y))
+    end
+
     -- 32-bit integers
 
     local function signed(x) if x >= 2147483648 then return x - 4294967296 end return x end
