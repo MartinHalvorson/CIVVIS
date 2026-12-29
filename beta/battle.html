@@ -408,10 +408,13 @@
   .bt-hero-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
   .bt-hero-jumps { display: flex; flex-wrap: wrap; gap: 6px; }
   .bt-jump {
-    display: inline-flex; align-items: center; gap: 4px;
+    display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
     padding: 5px 11px; border: 1px solid var(--border-strong); border-radius: 999px;
     background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 600;
-    line-height: 1.3; text-decoration: none; white-space: nowrap;
+    line-height: 1.3; text-align: left; text-decoration: none;
+  }
+  #steam-workshop, #strategies, #bonus-levels, #faq, #ai-compare, #full-engine, #desktop-app {
+    scroll-margin-top: 16px;
   }
   .bt-jump:hover, .bt-jump:focus-visible { border-color: var(--accent); color: #fff; background: var(--panel-raised); }
   .bt-jump.is-primary {
@@ -706,24 +709,29 @@
   .bt-bonus-tag.is-fair { border-color: rgba(110, 219, 159, 0.6); background: rgba(16, 58, 42, 0.85); color: #9cf0c0; }
   .bt-bonus-tag.is-gold { border-color: rgba(232, 201, 122, 0.6); background: rgba(62, 48, 18, 0.85); color: #fce8b3; }
   .bt-bonus-note { margin: 0 0 6px; color: #9ab3c7; font-size: 12.5px; line-height: 1.5; }
-  @media (max-width: 639px) {
+  @media (max-width: 859px) {
     .bt-bonus-tbl { min-width: 0; display: block; border: 0; background: none; }
     .bt-bonus-tbl thead { display: none; }
     .bt-bonus-tbl tbody { display: grid; gap: 8px; }
     .bt-bonus-tbl tr {
-      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px;
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px;
       padding: 10px 11px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: 8px;
       background: rgba(14, 23, 35, 0.85);
     }
     .bt-bonus-tbl tr.is-fair { border-color: rgba(110, 219, 159, 0.45); background: rgba(22, 68, 49, 0.45); }
     .bt-bonus-tbl tr.is-deity { border-color: rgba(102, 192, 244, 0.4); background: rgba(26, 52, 80, 0.36); }
     .bt-bonus-tbl tr.is-beyond { border-color: rgba(232, 201, 122, 0.45); background: rgba(58, 46, 18, 0.38); }
-    .bt-bonus-tbl tbody th { grid-column: 1 / -1; padding: 0 0 3px; border: 0; background: none; font-size: 13.5px; white-space: normal; }
-    .bt-bonus-tbl td {
-      display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
-      padding: 4px 8px; border: 0; border-radius: 5px; background: rgba(16, 22, 31, 0.52);
-      font-size: 12.5px; text-align: right;
+    .bt-bonus-tbl tbody th {
+      grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px;
+      padding: 0 0 3px; border: 0; background: none; font-size: 13.5px; white-space: normal;
     }
+    .bt-bonus-tbl .bt-bonus-tag { margin-left: 0; }
+    .bt-bonus-tbl td {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+      padding: 5px 8px; border: 0; border-radius: 5px; background: rgba(16, 22, 31, 0.52);
+      font-size: 13px; text-align: left;
+    }
+    .bt-bonus-tbl td.is-num { text-align: left; white-space: normal; }
     .bt-bonus-tbl tr.is-fair th, .bt-bonus-tbl tr.is-stock th, .bt-bonus-tbl tr.is-deity th, .bt-bonus-tbl tr.is-beyond th { background: none; }
     .bt-bonus-tbl tr.is-fair td, .bt-bonus-tbl tr.is-stock td, .bt-bonus-tbl tr.is-deity td, .bt-bonus-tbl tr.is-beyond td { background: rgba(16, 22, 31, 0.48); }
     .bt-bonus-tbl td::before {
@@ -732,6 +740,9 @@
     }
     .bt-bonus-tbl td.is-units { grid-column: 1 / -1; display: block; text-align: left; }
     .bt-bonus-tbl td.is-units::before { display: block; margin-bottom: 2px; }
+  }
+  @media (max-width: 539px) {
+    .bt-bonus-tbl tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .bt-desktop + .bt-setup-hint { margin-bottom: 12px; }
   @media (max-width: 759px) {
@@ -1151,7 +1162,7 @@
           <li><b>Mod versions &amp; defaults:</b> Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</li>
           <li><b>Built-in planner (version 13+):</b> In Single Player, the mod runs cities, research, deals and unit orders inside Civ VI — leave the app closed to use it. If the report says <b>CIVVIS stopped</b>, Civ VI takes over moves; reload the save to try again.</li>
           <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights opponents toward the highest-ranked strategies on this site, and each opponent keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>Strongest</b> to focus opponents on Science and Culture (in Single Player with three, five, or seven opponents and all victories enabled, one can also pursue Religion). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
-          <li><b>Bonuses &amp; difficulty:</b> <b>CIVVIS bonuses</b> defaults to <b>Match game difficulty</b> — From Prince up, it gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
+          <li><b>Bonuses &amp; difficulty:</b> <b>CIVVIS bonuses</b> defaults to <b>Match game difficulty</b>. From Prince up, it gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
           <li><b>Built-in victory warnings:</b> Stock Civ VI only warns about Culture Victory. CIVVIS AI fix also adds fair World-Rankings alerts when an opponent nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital.</li>
           <li><b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings).</li>
           <li><b>CIVVIS last sightings</b> (optional in Advanced Setup) lets CIVVIS opponents remember plot details and foreign cities as they last saw them under fog of war — after reloading a save, they must scout those places again.</li>
@@ -1578,12 +1589,13 @@
     const named = () => tabs.map((tab) => tab.dataset.os).find((os) => os === location.hash.slice(1).toLowerCase());
     const note = document.getElementById("bt-phone");
     const arrive = () => { if (named() && note.hidden) document.getElementById("desktop-app").scrollIntoView(); };
-    const openTarget = () => {
-      const hash = location.hash.slice(1);
+    const openTarget = (hash = location.hash.slice(1)) => {
       if (!hash) return;
       const target = document.getElementById(hash);
-      if (target && target.tagName === "DETAILS") {
-        target.open = true;
+      if (!target) return;
+      const details = target.tagName === "DETAILS" ? target : target.closest("details");
+      if (details) {
+        details.open = true;
         target.scrollIntoView();
       }
     };
@@ -1610,6 +1622,12 @@
     }
     show(guess(), false);
     addEventListener("hashchange", () => { show(guess(), false); arrive(); openTarget(); });
+    for (const link of document.querySelectorAll('a[href^="#"]')) {
+      link.addEventListener("click", () => {
+        const hash = link.getAttribute("href").slice(1);
+        if (hash && location.hash === `#${hash}`) openTarget(hash);
+      });
+    }
     // A phone or tablet, an iPad too (it says it is a Mac, and has a touch
     // screen): what can be done from here, and the page to take along.
     const device = `${navigator.platform || ""} ${navigator.userAgent || ""}`;
