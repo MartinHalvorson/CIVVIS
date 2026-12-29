@@ -560,7 +560,12 @@
     --v-domination: #d55181;
     --v-score: #0ca30c;
   }
-  .sp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+  .sp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+  @media (max-width: 899px) {
+    .sp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sp-tiles > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+  @media (max-width: 359px) { .sp-tiles { grid-template-columns: minmax(0, 1fr); } }
   .sp-tiles > div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: linear-gradient(180deg, var(--panel-raised) 0%, color-mix(in srgb, var(--panel-raised) 65%, var(--panel)) 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
   .sp-tiles dt { color: var(--faint); font-size: 11.5px; }
   .sp-tiles dd { margin: 2px 0 0; color: #fff; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -599,6 +604,7 @@
   .sp-tip strong { display: block; color: var(--text); font-weight: 600; }
   /* How the format changed, a dated line a change. */
   .sp-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 14px; margin: 12px 0 14px; padding: 10px 0 0; border-top: 1px solid var(--border); list-style: none; }
+  @media (max-width: 899px) { .sp-marks > li:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   .sp-marks li { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
   .sp-marks time { display: block; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   .sp-marks b { display: block; color: var(--text); font-weight: 600; }
