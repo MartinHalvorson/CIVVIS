@@ -420,12 +420,40 @@
         state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
       const answer = leads();
       block.querySelector("[data-fair-sub]").replaceChildren(...(answer ? [make("b", "", answer), " "] : []), sub());
+      const cheatHint = block.querySelector("[data-fair-cheat-hint]");
+      const showCheatBtn = block.querySelector("[data-fair-show-cheat]");
+      if (cheatHint && showCheatBtn) {
+        const hasBonusRows = board.rows.some((r) => r.cheat > 0 && columns.some((key) => rated(r, key)));
+        cheatHint.hidden = !state.fair || state.cheat || !hasBonusRows;
+        if (!cheatHint.hidden) {
+          const bonusMods = state.play === "firaxis"
+            ? board.rows.filter((r) => r.kind === "mod" && r.cheat > 0 && columns.some((key) => rated(r, key)))
+            : [];
+          showCheatBtn.textContent = state.play === "self"
+            ? "Compare with King–Deity Firaxis stand-ins (★+) →"
+            : bonusMods.some((r) => /rhai/i.test(r.player || r.name || ""))
+              ? "Compare with King–Deity Firaxis AI & RHAI (★+) →"
+              : bonusMods.length
+                ? "Compare with King–Deity Firaxis AI & AI mods (★+) →"
+                : "Compare with King–Deity Firaxis AI (★+) →";
+        }
+      }
       block.querySelector("[data-fair-key]").replaceChildren(...marks(listed).map(([mark, words]) => {
         const item = make("li", "");
         item.append(make("b", "", mark), " " + words);
         return item;
       }));
     };
+    const showCheatBtn = block.querySelector("[data-fair-show-cheat]");
+    if (showCheatBtn) {
+      showCheatBtn.addEventListener("click", () => {
+        state.cheat = true;
+        const cheatBox = block.querySelector('[data-fair-check="cheat"]');
+        if (cheatBox) cheatBox.checked = true;
+        draw();
+        if (cheatBox) cheatBox.focus();
+      });
+    }
     for (const head of block.querySelectorAll("[data-fair-col]")) {
       head.querySelector("button").addEventListener("click", () => { state.sort = head.dataset.fairCol; draw(); });
     }
