@@ -273,19 +273,27 @@ class Memory(unittest.TestCase):
         local base=m.limit-#bytes
         for d=8404,8407 do
             for offset=0,3 do
-                for _,n in ipairs({15,16,17,31,32,33,4095,4096,4097,4111,4112,4113,8191,8192,8195}) do
-                    -- Overlap in the forward direction or copy from below.
-                    for _,s in ipairs({d+offset,d+offset-8400}) do
-                        if d%4+s%4~=0 then
+                for _,n in ipairs({4,7,15,16,17,31,32,33,4095,4096,4097,4100,4111,4112,4113,8191,8192,8195}) do
+                    -- Overlap in either direction or copy from below.
+                    -- Include word-aligned pointers with a partial tail.
+                    for _,s in ipairs({d+offset,d+offset-8400,d-offset-1}) do
+                        if d%4+s%4+n%4~=0 then
                             M.step=function() end
                             M.write(m,base,bytes)
                             local ticks=0
                             M.step=function(seat,words)
                                 ticks=ticks+1
                                 assert(seat==m and words==1024)
-                                local edge=ticks*4096
-                                assert(M.load8(m,base+d+edge-1)==bytes:byte(s+edge))
-                                assert(M.load8(m,base+d+edge)==bytes:byte(d+edge+1))
+                                local moved=ticks*4096
+                                assert(moved<=n)
+                                if d>s and d<s+n then
+                                    local edge=n-moved
+                                    assert(M.load8(m,base+d+edge)==bytes:byte(s+edge+1))
+                                    assert(M.load8(m,base+d+edge-1)==bytes:byte(d+edge))
+                                else
+                                    assert(M.load8(m,base+d+moved-1)==bytes:byte(s+moved))
+                                    assert(M.load8(m,base+d+moved)==bytes:byte(d+moved+1))
+                                end
                             end
                             M.copy(m,base+d,base+s,n)
                             assert(ticks==math.floor(n/4096))

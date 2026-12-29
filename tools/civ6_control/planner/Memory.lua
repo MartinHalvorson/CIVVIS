@@ -228,15 +228,21 @@ do
             end
             if n>=256 then M.step(m,n/4) end
         elseif d>s and d<end_s then
+            -- Work backwards from the original end. Charge a full
+            -- block only after moving all of its 4096 bytes.
+            local edge = n-4096
             while n>=4 do
                 n=n-4
                 store32(m,d+n,load32(m,s+n))
-                if n%4096<4 then M.step(m,1024) end
+                if n==edge then
+                    M.step(m,1024)
+                    edge=n-4096
+                end
             end
             for i=n-1,0,-1 do store8(m,d+i,load8(m,s+i)) end
-        elseif alignment==0 then
-            -- A forward move starting on word boundaries has one partial
-            -- word left. Copy its low bytes together, keeping the high bytes.
+        elseif alignment==0 and n<4096 then
+            -- Both addresses are word-aligned. Handle the partial word
+            -- here only for moves too short to need a checkpoint below.
             local k = (s-d)/4
             local last = (end_d-rest)/4
             for j=d/4,last-1 do m[j]=m[j+k] end
