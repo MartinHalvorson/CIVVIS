@@ -90,11 +90,15 @@ impl Game {
     /// host bookkeeping keyed by kind:target and joined:target:member. They
     /// can identify an unseen target even after a proposal has disappeared.
     pub(super) fn shown_competition_lockouts(&self) -> CowMap<String, u32> {
-        let mut shown = self.competition_lockout_until.clone();
-        if self.simulated_cpl_ffa() && shown.keys().any(|key| key.contains(':')) {
-            shown.retain(|key, _| !key.contains(':'));
+        if !self.simulated_cpl_ffa() {
+            return self.competition_lockout_until.clone();
         }
-        shown
+        self.competition_lockout_until
+            .iter()
+            .filter(|(key, _)| !key.contains(':'))
+            .map(|(key, &until)| (key.clone(), until))
+            .collect::<BTreeMap<_, _>>()
+            .into()
     }
 }
 

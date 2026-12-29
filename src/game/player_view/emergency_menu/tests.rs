@@ -241,6 +241,9 @@ fn a_real_ballot_keeps_the_vote_private_and_leaves_no_hidden_expiry() {
     assert!(g
         .competition_lockout_until
         .contains_key("send_military_aid:1"));
+    let hidden = g.player_decision_view(0);
+    assert_eq!(hidden.competition_lockout_until.state_id(), 0);
+    assert!(hidden.competition_lockout_until.is_empty());
     g.competition_lockout_until.insert("joined:1:3".into(), 120);
     g.competition_lockout_until
         .insert("EMERGENCY_WORLDS_FAIR".into(), 150);
