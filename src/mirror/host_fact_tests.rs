@@ -3092,3 +3092,276 @@ fn the_agent_keeps_the_names_of_the_uniques_the_rules_know() {
         "missing here and in the agent: {missing:?}"
     );
 }
+
+#[test]
+fn tech_and_civic_shuffle_mode_mirrors_and_breaks_unrevealed_cycles() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let state: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn": 10,
+        "seat": {"civ": "CIVILIZATION_ROME", "modes": ["GAMEMODE_TREE_RANDOMIZER"]},
+        "research_tree": [
+            {"t": "TECH_POTTERY", "requires": ["TECH_WRITING"], "can_research": true},
+            {"t": "TECH_MINING", "requires": [], "can_research": false}
+        ],
+        "civic_tree": [
+            {"t": "CIVIC_CODE_OF_LAWS", "requires": ["CIVIC_CRAFTSMANSHIP"], "can_progress": true}
+        ]
+    }))
+    .unwrap();
+    let built = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    assert!(built.game.game_mode("GAMEMODE_TREE_RANDOMIZER"));
+    assert!(built
+        .unmapped
+        .iter()
+        .all(|u| !u.contains("cyclic prerequisites")), "{:?}", built.unmapped);
+    assert!(crate::ai::AdvancedAi::host_offers_research(
+        &built.game,
+        0,
+        Name::new("pottery")
+    ));
+    assert!(!crate::ai::AdvancedAi::host_offers_research(
+        &built.game,
+        0,
+        Name::new("mining")
+    ));
+    // Unexported hidden tech must be withheld in Tech & Civic Shuffle mode.
+    assert!(!crate::ai::AdvancedAi::host_offers_research(
+        &built.game,
+        0,
+        Name::new("animal_husbandry")
+    ));
+}
+
+#[test]
+fn modded_tech_and_civic_trees_keep_known_rows_and_eligibility() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let state: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn": 10,
+        "research_tree": [
+            {"t": "TECH_MOD_CUSTOM", "requires": [], "can_research": true},
+            {"t": "TECH_POTTERY", "requires": [], "can_research": true},
+            {"t": "TECH_WRITING", "requires": ["TECH_MOD_CUSTOM"], "can_research": false}
+        ],
+        "civic_tree": [
+            {"t": "CIVIC_MOD_CUSTOM", "requires": [], "can_progress": true},
+            {"t": "CIVIC_CODE_OF_LAWS", "requires": [], "can_progress": true},
+            {"t": "CIVIC_CRAFTSMANSHIP", "requires": ["CIVIC_MOD_CUSTOM"], "can_progress": false}
+        ]
+    }))
+    .unwrap();
+    let built = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    assert_eq!(built.game.host_can_research(0, Name::new("pottery")), Some(true));
+    assert_eq!(built.game.host_can_research(0, Name::new("writing")), Some(false));
+    // Baseline prereq for writing is preserved rather than wiped to [].
+    assert_eq!(
+        built.game.rules.techs["writing"].requires,
+        vec![Name::new("pottery")]
+    );
+    assert_eq!(built.game.host_can_progress_civic(0, Name::new("code_of_laws")), Some(true));
+    assert_eq!(built.game.host_can_progress_civic(0, Name::new("craftsmanship")), Some(false));
+    assert!(built.unmapped.iter().any(|u| u == "research_tree:unknown_node:TECH_MOD_CUSTOM"));
+    assert!(built.unmapped.iter().any(|u| u == "civic_tree:unknown_node:CIVIC_MOD_CUSTOM"));
+}
+
+#[test]
+fn live_mirror_sync_matches_rebuild_for_stand_ins_water_units_and_barbarian_clans() {
+    let mut coast = host_grass(4, 3);
+    coast.t = Some("TERRAIN_COAST".to_string());
+    coast.w = true;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3), coast, host_grass(5, 3), host_grass(6, 3)],
+    }]);
+    let mut state: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn": 10,
+        "seat": {"civ": "CIVILIZATION_ROME", "city_states": 1},
+        "minors": [{"player": 20, "civ": "CIVILIZATION_GENEVA", "envoys": 1, "cities": [], "units": []}]
+    }))
+    .unwrap();
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    // Turn 11: new naval own unit on coast, new Zombie hostile, new Barbarian Clans city-state, played_on.
+    state = serde_json::from_value(serde_json::json!({
+        "turn": 11,
+        "played_on": true,
+        "seat": {"civ": "CIVILIZATION_ROME", "city_states": 1},
+        "units": [
+            {"id": 101, "type": "UNIT_GALLEY", "x": 4, "y": 3, "hp": 100, "moves": 3, "max_moves": 3},
+            {"id": 102, "type": "UNIT_HERO_BEOWULF", "class": "PROMOTION_CLASS_MELEE", "combat": 60, "ranged": 0, "x": 3, "y": 3, "hp": 100, "moves": 3, "max_moves": 3}
+        ],
+        "hostiles": [
+            {"id": 201, "type": "UNIT_MODE_ZOMBIE", "combat": 35, "ranged": 0, "x": 5, "y": 3, "player": 63, "hp": 100, "moves": 2, "max_moves": 2}
+        ],
+        "minors": [
+            {"player": 20, "civ": "CIVILIZATION_GENEVA", "envoys": 1, "cities": [], "units": []},
+            {"player": 21, "civ": "CIVILIZATION_BOLOGNA", "envoys": 2, "cities": [], "units": []}
+        ]
+    }))
+    .unwrap();
+    mirror.sync(&snapshot, &state, 0);
+    assert!(mirror.uid_of.contains_key(&101), "newly spawned naval unit on water must sync");
+    assert!(mirror.uid_of.contains_key(&102), "newly spawned Hero stand-in must sync");
+    assert!(mirror.foreign_uid_of.contains_key(&201), "newly spawned Zombie stand-in must sync");
+    assert_eq!(
+        mirror.game.players.iter().filter(|p| p.is_city_state()).count(),
+        2,
+        "Barbarian Clans mid-game city-state must allocate a seat on sync"
+    );
+    assert!(mirror.game.decided.is_some(), "played_on must propagate on sync");
+}
+
+#[test]
+fn heroes_and_products_do_not_wipe_vanilla_great_work_slots() {
+    let rules = crate::rules::Rules::embedded();
+    // Palace has 1 `any` slot; a Heroic Relic or Product in dedicated mode slots must not clear it.
+    let state: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn": 50,
+        "cities": [{
+            "id": 1, "name": "Capital", "x": 3, "y": 3, "pop": 5, "capital": true,
+            "buildings": ["BUILDING_PALACE", "BUILDING_MONUMENT", "BUILDING_STOCK_EXCHANGE"],
+            "great_works": [
+                {"building": "BUILDING_MONUMENT", "slot": 0, "object": "GREATWORKOBJECT_HERO"},
+                {"building": "BUILDING_STOCK_EXCHANGE", "slot": 0, "object": "GREATWORKOBJECT_PRODUCT"}
+            ]
+        }]
+    }))
+    .unwrap();
+    let open = live_open_great_work_slots(&rules, &state).expect("known slots");
+    assert!(open.contains("any"), "Palace slot must remain open: {open:?}");
+
+    // Amphitheater has 2 writing slots; two writings fill both and leave none open.
+    let full: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn": 50,
+        "cities": [{
+            "id": 1, "name": "Capital", "x": 3, "y": 3, "pop": 5, "capital": true,
+            "buildings": ["BUILDING_AMPHITHEATER"],
+            "great_works": [
+                {"building": "BUILDING_AMPHITHEATER", "slot": 0, "object": "GREATWORKOBJECT_WRITING"},
+                {"building": "BUILDING_AMPHITHEATER", "slot": 1, "object": "GREATWORKOBJECT_WRITING"}
+            ]
+        }]
+    }))
+    .unwrap();
+    let full_open = live_open_great_work_slots(&rules, &full).expect("known slots");
+    assert!(full_open.is_empty(), "two writings fill Amphitheater: {full_open:?}");
+}
+
+#[test]
+fn comet_lake_and_impassable_modded_features_stay_impassable() {
+    let mut comet = host_grass(2, 2);
+    comet.f = Some("FEATURE_COMET_LAKE".to_string());
+    comet.i = true;
+    let mut modded_wonder = host_grass(3, 2);
+    modded_wonder.f = Some("FEATURE_TM_GIBRALTAR".to_string());
+    modded_wonder.i = true;
+    let mut passable_mod = host_grass(4, 2);
+    passable_mod.f = Some("FEATURE_MOD_KELP".to_string());
+    passable_mod.i = false;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![comet, modded_wonder, passable_mod],
+    }]);
+    let built = rebuild_from_state(&snapshot, &StateSnapshot::default(), 2, 1, 250, 0);
+    for (x, y) in [(2, 2), (3, 2)] {
+        let tile = built.game.map.get(crate::hex::offset_to_axial(x, y)).unwrap();
+        let feat = tile.feature.expect("impassable feature stand-in");
+        assert!(built.game.rules.features[&feat].impassable, "({x},{y}) must be impassable");
+    }
+    let open = built.game.map.get(crate::hex::offset_to_axial(4, 2)).unwrap();
+    assert_eq!(open.feature, None, "passable unknown feature must stay passable");
+}
+
+#[test]
+fn modded_unit_names_avoid_unique_suffix_collisions_and_stand_ins_cover_all_combat_classes() {
+    let rules = crate::rules::Rules::embedded();
+    assert_eq!(resolved_civvis_unit_name(&rules, "UNIT_MOD_RAIDER"), None);
+    assert_eq!(resolved_civvis_unit_name(&rules, "UNIT_ST_WARRIOR"), None);
+    assert_eq!(resolved_civvis_unit_name(&rules, "UNIT_CUSTOM_HUSSAR"), None);
+    assert_eq!(
+        resolved_civvis_unit_name(&rules, "UNIT_EGYPTIAN_CHARIOT_ARCHER").as_deref(),
+        Some("maryannu_chariot_archer")
+    );
+    assert_eq!(
+        resolved_civvis_unit_name(&rules, "UNIT_POLISH_HUSSAR").as_deref(),
+        Some("winged_hussar")
+    );
+    for (class, combat, ranged, expected) in [
+        ("PROMOTION_CLASS_SIEGE", 45.0, 0.0, "bombard"),
+        ("PROMOTION_CLASS_RECON", 45.0, 0.0, "ranger"),
+        ("PROMOTION_CLASS_NAVAL_RANGED", 45.0, 55.0, "frigate"),
+        ("PROMOTION_CLASS_NAVAL_RAIDER", 65.0, 75.0, "submarine"),
+        ("PROMOTION_CLASS_AIR_FIGHTER", 100.0, 0.0, "fighter"),
+        ("PROMOTION_CLASS_AIR_BOMBER", 85.0, 0.0, "bomber"),
+    ] {
+        assert_eq!(
+            stand_ins::of_class(&rules, class, combat, ranged),
+            Some(expected),
+            "{class}"
+        );
+    }
+}
+
+#[test]
+fn sanguine_pact_and_partial_specialists_work_cleanly() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 60,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let state = StateSnapshot {
+        turn: 60,
+        governors: Some(vec![StateGovernor {
+            kind: "GOVERNOR_SANGUINE_PACT".to_string(),
+            promotions: vec!["GOVERNOR_PROMOTION_SANGUINE_PACT_1".to_string()],
+            ..StateGovernor::default()
+        }]),
+        cities: vec![StateCity {
+            id: 65_536,
+            name: "Capital".into(),
+            x: 3,
+            y: 3,
+            pop: 6,
+            capital: true,
+            specialists: Some(vec![
+                "DISTRICT_CAMPUS".to_string(),
+                "DISTRICT_MOD_ACADEMY".to_string(),
+            ]),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(
+        built.game.players[0].secret_society.as_deref(),
+        Some("sanguine_pact")
+    );
+    assert!(built
+        .unmapped
+        .iter()
+        .all(|u| !u.contains("GOVERNOR_SANGUINE_PACT")));
+    let cid = *built.game.cities.keys().next().unwrap();
+    assert_eq!(
+        built.game.observed_city_specialists.get(&cid).map(Vec::as_slice),
+        Some(&["campus".to_string()][..])
+    );
+    assert!(built.unmapped.iter().any(|u| u == "DISTRICT_MOD_ACADEMY:specialist"));
+}

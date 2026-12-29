@@ -28,7 +28,7 @@ impl AdvancedAi {
     /// Whether the host would take a research order for `tech`: its own
     /// `can_research` where the board carries the tree; a drawn node it did
     /// not list is hidden; `true` for anything else it did not answer for.
-    pub(super) fn host_offers_research(g: &Game, pid: usize, tech: Name) -> bool {
+    pub(crate) fn host_offers_research(g: &Game, pid: usize, tech: Name) -> bool {
         let Some(rows) = g
             .host_research_eligibility
             .get(&pid)
@@ -38,11 +38,14 @@ impl AdvancedAi {
         };
         match rows.get(&tech) {
             Some(can) => *can,
-            None => !g
-                .rules
-                .techs
-                .get(tech.as_str())
-                .is_some_and(|spec| spec.random_prereqs),
+            None => {
+                !g.game_mode("GAMEMODE_TREE_RANDOMIZER")
+                    && !g
+                        .rules
+                        .techs
+                        .get(tech.as_str())
+                        .is_some_and(|spec| spec.random_prereqs)
+            }
         }
     }
 
