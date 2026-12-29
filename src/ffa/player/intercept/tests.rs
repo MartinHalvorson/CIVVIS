@@ -181,7 +181,8 @@ fn the_recorder_separates_interception_from_the_rest_of_the_emergency_pass() {
     let turn = g.turn;
     let (notes, review) = super::super::super::review::channel();
     let limit = Some(4);
-    super::super::build("ffa", Some(notes), limit)
+    let inputs = super::super::Inputs::Fixed(limit.and_then(std::num::NonZeroUsize::new));
+    super::super::build("ffa", Some(notes), inputs)
         .unwrap()
         .take_turn(&mut g, 0);
     let receipts = g

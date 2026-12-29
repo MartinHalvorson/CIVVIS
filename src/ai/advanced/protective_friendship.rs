@@ -135,10 +135,27 @@ impl AdvancedAi {
     }
 
     /// `friendship-keeps-the-peace`: on, and the seat aims at a victory other
-    /// than Domination.
+    /// than Domination. On large No-Barbarians planning boards, auto-armed for
+    /// non-Conquest seats (including Adaptive seats and Domination seats in
+    /// Recovery or answering Science).
     pub(super) fn friendship_keeps_the_peace_on(&self, g: &Game) -> bool {
-        self.friendship_keeps_the_peace
-            && matches!(self.active_victory_target(g), Some(target) if target != VictoryTarget::Domination)
+        let non_conquest_domination = self.active_victory_target(g)
+            == Some(VictoryTarget::Domination)
+            && (self.science_drive.is_some_and(|drive| drive.answering)
+                || self
+                    .plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.strategy == GrandStrategy::Recovery));
+        let auto_large_nobarb = self.large_no_barbarians_planning_game(g)
+            && self
+                .plan
+                .as_ref()
+                .is_none_or(|plan| plan.strategy != GrandStrategy::Conquest)
+            && (self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                || non_conquest_domination);
+        (self.friendship_keeps_the_peace
+            && matches!(self.active_victory_target(g), Some(target) if target != VictoryTarget::Domination))
+            || auto_large_nobarb
     }
 
     /// `friendship-keeps-the-peace`: remember each standing friendship's
@@ -284,12 +301,21 @@ impl AdvancedAi {
         }
         // `friendship-only-with-the-stronger`: a weaker rival is a conquest to
         // make, not a war to forestall. On large No-Barbarians planning boards,
-        // peaceful Science, Culture, Religion, and non-Conquest Adaptive seats
-        // may still befriend weaker neighbors (keeping Open Borders, Alliances,
-        // and peace), while Domination/Conquest, small, Barbarian-active, and
-        // frozen seats keep the existing gate.
+        // peaceful Science, Culture, Religion, non-Conquest Adaptive, and
+        // Recovery / answering-Science Domination seats may still befriend
+        // weaker neighbors (keeping Open Borders, Alliances, and peace), while
+        // active Domination/Conquest, small, Barbarian-active, and frozen seats
+        // keep the existing gate.
+        let non_conquest_domination = self.active_victory_target(g)
+            == Some(VictoryTarget::Domination)
+            && (self.science_drive.is_some_and(|drive| drive.answering)
+                || self
+                    .plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.strategy == GrandStrategy::Recovery));
         let conquest_aim = !self.large_no_barbarians_planning_game(g)
-            || self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            || (self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                && !non_conquest_domination)
             || self
                 .plan
                 .as_ref()
@@ -346,7 +372,9 @@ impl AdvancedAi {
         // first, with or without `befriend-the-strongest`. See
         // `advanced/score_keeps_friends.rs`.
         let keeps_friends = self.score_keeps_friends_on(g);
-        let asks = self.befriend_the_strongest || keeps_friends;
+        let asks = self.befriend_the_strongest
+            || keeps_friends
+            || self.large_no_barbarians_planning_game(g);
         let lapsed = if keeps_the_peace && asks {
             self.friendship_lapses(g, pid)
         } else {

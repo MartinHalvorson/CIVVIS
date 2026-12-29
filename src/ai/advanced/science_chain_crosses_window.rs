@@ -27,18 +27,23 @@ impl AdvancedAi {
         available: &mut Vec<Name>,
     ) {
         let Some(goal) = selected_goal else { return };
-        if !self.science_chain_crosses_window || !g.victory_conditions.science {
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        if !(self.science_chain_crosses_window || large_nobarb) || !g.victory_conditions.science {
             return;
         }
         match self.victory_target {
             Some(VictoryTarget::Science) if victory_goal == Some(goal) => {}
+            _ if large_nobarb
+                && victory_goal == Some(goal)
+                && (self.raced_target() == Some(VictoryTarget::Science)
+                    || self.science_drive_active()) => {}
             // Greece 20261215T123133Z took Ballistics and Castles on turns
             // 124 and 127 with both Flight and Replaceable Parts available.
             // Rocketry starts a Spaceport build. Later research can overlap
             // that work, so keep the usual window once the port is unlocked.
             None if goal == "rocketry"
                 && !g.victory_conditions.diplomatic
-                && !g.victory_conditions.religious
+                && (!g.victory_conditions.religious || large_nobarb)
                 && !available
                     .iter()
                     .any(|tech| self.tech_leads_to(g, tech, goal))

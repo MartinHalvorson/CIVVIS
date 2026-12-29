@@ -1544,6 +1544,8 @@ class LikeWithLike(VictoriesRead):
         self.assertEqual(seen["over"], "Games begun Dec 6 to Dec 24: RHAI v5.222 Beta, 116; AI+ (2019-03-15), 129.")
         mods_section = PAGE.split('id="civ-mods"', 1)[1].split("</section>", 1)[0]
         self.assertIn("standard RHAI builds add extra AI-only bonuses; Fair variants remove them", mods_section)
+        self.assertIn("pre-v13 priority-only", mods_section)
+        self.assertIn("before v13+ embedded the full CIVVIS engine", mods_section)
         self.assertIn('href="../elo-rankings/"', mods_section)
         self.assertIn('href="../../battle-civvis-ai-in-civ-6/"', mods_section)
         self.assertEqual([(panel["name"], [row["value"] for row in panel["rows"]]) for panel in seen["panels"]], [

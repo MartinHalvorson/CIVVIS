@@ -439,7 +439,8 @@
   .tour-elo-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 16px; margin: 0 0 8px; }
   .tour-elo-more { margin: 0; font-size: 12px; }
   .tour-elo-more a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
-  .tour-elo-more a:hover { text-decoration: underline; }
+  .tour-elo-more a:hover, .tour-elo-more a:focus-visible { text-decoration: underline; }
+  .tour-elo-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   #tour-elo .fair-elo-card { padding: 0; border: 0; border-radius: 0; background: none; }
   #tour-elo .fair-elo-card { box-shadow: none; }
   .rank-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
@@ -780,6 +781,12 @@
     .res-rates td small { display: block; font-size: 11.5px; }
     .res-rates .res-wide { display: none; }
   }
+  @media (max-width: 359px) {
+    .res-rates { border-spacing: 1px; }
+    .res-rates th { padding-right: 3px; font-size: 11px; }
+    .res-rates td { padding: 5px 3px; font-size: 12.5px; }
+    .res-rates td small { font-size: 10.5px; }
+  }
   .res-scale-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
   .res-scale-key span { display: inline-flex; align-items: center; gap: 5px; }
   .res-scale-swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
@@ -792,7 +799,8 @@
   .tour-win-rates { margin: 24px 0 0; }
   .tour-win-rates-more { margin: 0; font-size: 13px; }
   .tour-win-rates-more a { color: var(--accent); text-decoration: none; white-space: nowrap; }
-  .tour-win-rates-more a:hover { text-decoration: underline; }
+  .tour-win-rates-more a:hover, .tour-win-rates-more a:focus-visible { text-decoration: underline; }
+  .tour-win-rates-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   /* Under the benchmark, the same four tables for each AI mod the ELO
      Rankings rate, a mod's name over its four. */
   .tour-mod { display: grid; gap: 10px; min-width: 0; }
@@ -1009,9 +1017,13 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .sp-early summary, .tour-hyper-box > summary { padding: 7px 0; }
+    .fine > summary, .sp-early summary, .tour-hyper-box > summary { padding: 9px 0; }
     .tour-reel-step { min-width: 36px; min-height: 36px; }
     .sp-search, .sp-move { min-height: 36px; box-sizing: border-box; }
+    .sp-show button, .foot-link { min-height: 36px; }
+    .tour-video, .tour-elo-more a, .tour-win-rates-more a { display: inline-flex; align-items: center; min-height: 36px; }
+    summary.tour-kind { padding-block: 8px; }
+    summary.tour-kind::before { top: 12px; }
   }
 </style>
 </head>
@@ -1305,6 +1317,7 @@
           Most tournaments test every rule at once; those marked &#8220;few rules&#8221; test only a few.
           Until August 23, 2026 each game was played twice on the same map, the second time with every tested rule switched the other way (&#8220;played twice&#8221;).
           Since December 12, 2026 a third of a batch allows every victory, a third has Diplomatic off, and a third has Religious off too; &#8220;Won by&#8221; counts the first third.
+          Since December 29, 2026 continuous batches run 70% ten-player CPL free-for-alls (all victories enabled) and 30% six-player standard Continents games.
           A rule counts as on by default in a batch when more than half its players were assigned it.
           &#8220;Rules changed&#8221; compares against the previous full-rule tournament: turned on, turned off, or moved to another version.
           Each version of a rule counts as a rule.

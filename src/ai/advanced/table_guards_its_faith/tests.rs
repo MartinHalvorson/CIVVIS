@@ -278,3 +278,41 @@ fn a_table_reads_no_threat_in_its_own_crusade() {
     ai.victory_target = Some(VictoryTarget::Religion);
     assert_eq!(ai.rival_pressure(&g, 1), religion);
 }
+
+#[test]
+fn large_no_barbarians_board_skips_handicap_only_early_converter_pact_bar() {
+    let mut g = Game::new_full(6, 74, 46, 731_002, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for pid in 0..6 {
+        if g.player_city_ids(pid).is_empty() {
+            let x = 6 + (pid as i32) * 10;
+            g.found_city_for(pid, (x, 12), None);
+        }
+    }
+    for other in 1..6 {
+        g.record_contact(0, other);
+    }
+    g.difficulty = "immortal".into();
+    g.handicap_exempt = (0..6).filter(|&pid| pid != 1).collect();
+
+    let mut ai = AdvancedAi::new();
+    ai.guards_its_faith = true;
+    assert!(
+        !ai.meets_the_converter_early(&g, 0, 1),
+        "large No-Barbarians planning seat skips handicap-only early converter bar"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.meets_the_converter_early(&g, 0, 1),
+        "frozen rival preserves legacy handicap early-converter bar"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        ai.meets_the_converter_early(&with_barbs, 0, 1),
+        "Barbarian-active board preserves legacy handicap early-converter bar"
+    );
+}

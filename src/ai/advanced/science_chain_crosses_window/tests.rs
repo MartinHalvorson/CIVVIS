@@ -231,3 +231,89 @@ fn existing_research_is_not_cancelled() {
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("machinery"));
 }
+
+#[test]
+fn large_no_barbarians_board_arms_science_chain_crosses_window_with_religious_on_and_parity() {
+    let mut g = Game::new_full(6, 74, 46, 811_101, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    g.turn = 150;
+    g.world_era = 5;
+    g.victory_conditions.diplomatic = false;
+    g.victory_conditions.religious = true;
+    for uid in g.player_unit_ids(0) {
+        g.remove_unit(uid);
+    }
+    let (_, base_ai, _) = board();
+    let (sample_g, _, _) = board();
+    g.players[0].techs = sample_g.players[0].techs.clone();
+    g.players[0].research = None;
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    g.record_contact(0, 1);
+
+    let window = BasicAi::era_window_techs(&g, 0);
+    assert!(window
+        .iter()
+        .all(|t| !base_ai.tech_leads_to(&g, t, "rocketry")));
+
+    // Explicit Science seat crosses the window without the opt-in flag.
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!sci.science_chain_crosses_window);
+    let mut sci_candidates = window.clone();
+    sci.admit_science_chain_steps(
+        &g,
+        0,
+        Some("rocketry"),
+        Some("rocketry"),
+        &mut sci_candidates,
+    );
+    assert!(
+        sci_candidates
+            .iter()
+            .any(|t| sci.tech_leads_to(&g, t, "rocketry")),
+        "large No-Barbarians Science seat crosses rolling window"
+    );
+
+    // Adaptive seat crosses the window even with Religious Victory enabled.
+    let adaptive = AdvancedAi::new();
+    let mut adaptive_candidates = window.clone();
+    adaptive.admit_science_chain_steps(
+        &g,
+        0,
+        Some("rocketry"),
+        Some("rocketry"),
+        &mut adaptive_candidates,
+    );
+    assert!(
+        adaptive_candidates
+            .iter()
+            .any(|t| adaptive.tech_leads_to(&g, t, "rocketry")),
+        "large No-Barbarians Adaptive seat crosses rolling window with Religious Victory on"
+    );
+
+    // Frozen rival and Barbarian-active boards preserve explicit opt-in gating.
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_candidates = window.clone();
+    frozen.admit_science_chain_steps(
+        &g,
+        0,
+        Some("rocketry"),
+        Some("rocketry"),
+        &mut frozen_candidates,
+    );
+    assert_eq!(frozen_candidates, window);
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    let mut barb_candidates = window.clone();
+    sci.admit_science_chain_steps(
+        &with_barbs,
+        0,
+        Some("rocketry"),
+        Some("rocketry"),
+        &mut barb_candidates,
+    );
+    assert_eq!(barb_candidates, window);
+}

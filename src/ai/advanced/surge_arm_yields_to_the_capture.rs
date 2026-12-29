@@ -55,7 +55,8 @@ impl AdvancedAi {
     }
 
     /// The gene's reading with the capture forecast as an argument, read
-    /// last and only when every other condition holds.
+    /// last and only when every other condition holds. Auto-armed on large
+    /// No-Barbarians planning boards.
     pub(super) fn surge_arm_yield_reads(
         &self,
         g: &Game,
@@ -63,7 +64,7 @@ impl AdvancedAi {
         phase: AirSurgePhase,
         capture_goes: impl FnOnce() -> bool,
     ) -> bool {
-        self.surge_arm_yields_to_the_capture
+        (self.surge_arm_yields_to_the_capture || self.large_no_barbarians_planning_game(g))
             && phase == AirSurgePhase::Arm
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && self.threatened_city(g, pid).is_none()

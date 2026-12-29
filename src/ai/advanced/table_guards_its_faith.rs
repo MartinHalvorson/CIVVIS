@@ -111,7 +111,8 @@ impl AdvancedAi {
     pub(super) fn meets_the_converter_early(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.guards_its_faith
             && (self.is_the_persons_faith(g, rival)
-                || (Self::has_more_bonuses(g, pid, rival)
+                || (!self.large_no_barbarians_planning_game(g)
+                    && Self::has_more_bonuses(g, pid, rival)
                     && Self::another_is_no_stronger(g, pid, rival)))
     }
 

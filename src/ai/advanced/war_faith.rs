@@ -30,17 +30,18 @@
 use super::*;
 
 impl AdvancedAi {
-    /// Whether this turn's Faith goes to the army first: the gene is on, the
-    /// seat plays for Domination, or for the tally a duel's Domination seat
-    /// turns to ([`Self::conquest_or_duel_tally_seat`]), on a Conquest or
-    /// Recovery plan, and it is at war with a living major.
+    /// Whether this turn's Faith goes to the army first: the gene is on (or
+    /// auto-armed on a large No-Barbarians planning board), the seat plays for
+    /// Domination, or for the tally a duel's Domination seat turns to
+    /// ([`Self::conquest_or_duel_tally_seat`]), on a Conquest or Recovery plan,
+    /// and it is at war with a living major.
     pub(super) fn war_faith_buys_the_army_now(
         &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        self.war_faith_buys_the_army
+        (self.war_faith_buys_the_army || self.large_no_barbarians_planning_game(g))
             && self.conquest_or_duel_tally_seat(g, pid)
             && matches!(
                 plan.strategy,

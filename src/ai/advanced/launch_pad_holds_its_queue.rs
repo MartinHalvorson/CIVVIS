@@ -52,10 +52,15 @@ use super::*;
 pub(super) const PAD_HOLD_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
+    fn launch_pad_holds_its_queue_on(&self, g: &Game) -> bool {
+        self.launch_pad_holds_its_queue || self.large_no_barbarians_planning_game(g)
+    }
+
     /// Whether `cid` carries a first pad that the Spy trainers leave alone.
     pub(super) fn launch_pad_holds_city(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let first = Self::city_has_spaceport_commitment(g, cid)
-            && if self.launch_pad_holds_its_queue && !self.committed_first_launch_race(g, pid) {
+            && if self.launch_pad_holds_its_queue_on(g) && !self.committed_first_launch_race(g, pid)
+            {
                 Self::unfinished_launch_pad_site(g, pid) == Some(cid)
             } else {
                 self.launch_pad_hold(g, pid)
@@ -146,12 +151,13 @@ impl AdvancedAi {
             return None;
         }
         let race = self.committed_first_launch_race(g, pid);
-        if !race && !self.launch_pad_holds_its_queue {
+        let armed = self.launch_pad_holds_its_queue_on(g);
+        if !race && !armed {
             return None;
         }
         let (cid, item) = Self::first_launch_pad_item(g, pid)?;
         (g.can_produce(pid, cid, &item)
-            && (self.launch_pad_holds_its_queue || Self::paid_spaceport_foundation(g, cid, &item))
+            && (armed || Self::paid_spaceport_foundation(g, cid, &item))
             && (!race || Self::first_launch_beats_the_deadline(g, pid, cid, &item)))
         .then_some((cid, item))
     }
