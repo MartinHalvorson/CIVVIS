@@ -286,10 +286,18 @@ impl AdvancedAi {
                     .count();
             }
         }
+        let religion_seat = self.active_victory_target(g) == Some(VictoryTarget::Religion);
+        if religion_seat {
+            return if any_launched {
+                capacity.min(seen_pads.max(1) + 1)
+            } else {
+                0
+            };
+        }
         if seen_pads > 0 || any_launched {
             capacity.min(seen_pads.max(1) + 1)
-        } else if self.denial_spies_fill_every_slot_3 || (g.world_era >= 4 && rival_leads_techs) {
-            capacity.min(2)
+        } else if g.world_era >= 6 && rival_leads_techs {
+            capacity.min(1)
         } else {
             0
         }

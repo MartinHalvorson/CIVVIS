@@ -487,6 +487,53 @@ class InPlace(unittest.TestCase):
                 self.assertTrue((helper / solo.solo.MANIFEST).is_file())
         self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
 
+    def test_all_files_declared_by_this_version_must_arrive_before_play(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        manifest = item / rivals.MANIFEST
+        info = ET.parse(manifest)
+        # A future version can add a file the app knows nothing about.
+        extra = "Data/AnotherRuleset.sql"
+        (item / "Data").mkdir()
+        (item / extra).write_bytes(b"-- future rules")
+        ET.SubElement(info.find("Files"), "File").text = extra
+        info.write(manifest, encoding="utf-8")
+        for name in (rivals.DEAL_SCREEN, rivals.QUICK_DEALS_SCREEN, extra):
+            with self.subTest(name=name):
+                path = item / name
+                original = path.read_bytes()
+                path.unlink()
+                with self.assertRaisesRegex(SystemExit, name):
+                    solo.mod_in_place(print)
+                path.touch()
+                with self.assertRaisesRegex(SystemExit, name):
+                    solo.mod_in_place(print)
+                path.write_bytes(original)
+                self.assertTrue((helper / solo.solo.MANIFEST).is_file())
+        info.find(f"Files/File[.='{extra}']").text = extra.replace("/", "\\")
+        info.write(manifest, encoding="utf-8")
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+
+    def test_a_declared_file_must_be_listed_inside_the_mod(self) -> None:
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        manifest = item / rivals.MANIFEST
+        info = ET.parse(manifest)
+        files = info.find("Files")
+        deal = files.find(f"File[.='{rivals.DEAL_SCREEN}']")
+        files.remove(deal)
+        info.write(manifest, encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, rivals.DEAL_SCREEN):
+            solo.mod_in_place(print)
+        files.append(deal)
+        extra = ET.SubElement(files, "File")
+        (item.parent / "outside.lua").write_bytes(b"-- elsewhere")
+        for name in ("", "../outside.lua", r"..\outside.lua", r"C:\outside.lua", "/outside.lua"):
+            with self.subTest(name=name):
+                extra.text = name
+                info.write(manifest, encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "Invalid mod file"):
+                    solo.mod_in_place(print)
+
     def test_a_partial_or_duplicate_install_does_not_remove_a_working_helper(self) -> None:
         helper, _ = solo.mod_in_place(lambda _: None)
         item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
