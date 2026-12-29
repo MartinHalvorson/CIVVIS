@@ -1,12 +1,14 @@
 //! Simultaneous practice with a player's observation as the entire planning world.
 
 use super::{step_cycle_with_planner, Ai, Bindings, Game, PlannedSeat, SimultaneousCensus};
+mod research;
 
 /// Plan each major's turn serially on what that civilization can see after
 /// upkeep. A speculative scout move or a third Envoy may be beaten to the
 /// tile or the city-state at commitment. Even a second look after such an
 /// order must have no unseen terrain or units to reveal. The real board
 /// still resolves every submitted order and records the sight it earns.
+/// A major also gets a stable guess for every unrevealed Future prerequisite.
 ///
 /// This is opt-in. The normal simultaneous driver and the game's own
 /// controllers for minors retain their existing planning worlds.
@@ -40,6 +42,7 @@ fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
     // would make a hit on an untouched defender look like a conflict.
     let before = world.units.snapshot();
     let mut view = world.player_decision_view(seat);
+    research::show(&mut view, seat, world.rules.id());
     drop(world);
     view.chronicle = Default::default();
     view.log.track_creations();
