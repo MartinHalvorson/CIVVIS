@@ -4272,14 +4272,10 @@ end
 -- what the log shows: run settler-20260730T031023Z reached turn 229 having MET ALL
 -- THREE rivals with `target = None` on every single turn.
 --
--- So this tries the player-explicit table first and falls back to the plot method,
--- and EMITS which one answered. I am not going to assert which API is right on a
--- build where three previous API guesses were wrong; the event stream can say.
---
--- ⚠ FAILS OPEN if neither works, and says so. A gate that cannot be evaluated and
--- quietly answers "not revealed" is what disabled war silently for every game ever
--- played. A run whose stream carries `revealed_api: none` is NOT a valid
--- measurement of fog-honest play and must not be reported as one.
+-- Single Player must never use an unscoped plot query. Only a positive
+-- reading for this seat can reveal a tile. The external controller keeps
+-- its historical plot fallback and fails open if neither query works.
+-- A run reporting revealed_api: none cannot establish fog-honest play.
 local revealedHow = nil;
 
 local function noteRevealedApi(how)
@@ -4288,13 +4284,35 @@ local function noteRevealedApi(how)
 	emit("revealed_api", { how = how });
 end
 
+-- Keep a single protected reader across the whole map. Allocating a
+-- closure per check costs most on the many unexplored plots at game start.
+local function seatRevealed(pid, x, y)
+	return PlayersVisibility[pid]:IsRevealed(x, y);
+end
+
 local function plotRevealed(pid, x, y)
-	local viaTable = try(function()
-		return PlayersVisibility[pid]:IsRevealed(x, y);
-	end);
-	if viaTable ~= nil then
+	local ok, viaTable = pcall(seatRevealed, pid, x, y);
+	if not ok then
+		CivvisK.noteError(viaTable, "try");
+	elseif viaTable ~= nil then
 		noteRevealedApi("PlayersVisibility");
 		return viaTable == true;
+	end
+	if cfg.SoloSeat == true then
+		-- FullscreenMapPopup.lua:64 asks the same player by plot index.
+		-- An explicit false in either form is authoritative.
+		local indexed = try(function()
+			local index = Map.GetPlotIndex(x, y);
+			if type(index) ~= "number" or index < 0 then return nil; end
+			return PlayersVisibility[pid]:IsRevealed(index);
+		end);
+		if indexed ~= nil then
+			noteRevealedApi("PlayersVisibility.index");
+			return indexed == true;
+		end
+		local visible = try(function() return PlayersVisibility[pid]:IsVisible(x, y); end);
+		noteRevealedApi(visible ~= nil and "PlayersVisibility.visible" or "none");
+		return visible == true;
 	end
 	local viaPlot = try(function()
 		local plot = Map.GetPlot(x, y);
@@ -15560,13 +15578,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	local falloutManager = try(function() return Game.GetFalloutManager(); end, nil);
 	for y = 0, height - 1 do
 		for x = 0, width - 1 do
-			local plot = try(function() return Map.GetPlot(x, y); end);
-			if plot ~= nil then
-				local revealed = plotRevealed(pid, x, y);
-				-- Unrevealed ground is deliberately sent as a hole rather than
-				-- as its true terrain: the mirror must not know more than the
-				-- seat does, or the simulator would plan on stolen information.
-				--
+			-- Unexplored ground stays a hole in this seat's mirror. Check
+			-- before fetching the plot, especially on early full-map sweeps.
+			if plotRevealed(pid, x, y) then
+				local plot = try(function() return Map.GetPlot(x, y); end);
 				-- ★★★★ WHAT IS ON THE PLOT, NOT ONLY WHO HOLDS IT.
 				--
 				-- The delta used to re-send a plot when it was newly revealed or
@@ -15577,7 +15592,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 				-- from it, until the next full sweep came round. The feature
 				-- index is one integer read and it closes that window.
 				local mark = nil;
-				if revealed then
+				if plot ~= nil then
 					-- Refill every field, even after a partial failed batch. A
 					-- build with a missing method need not fail a batch per tile.
 					if batchScalars then
