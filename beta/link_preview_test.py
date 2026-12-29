@@ -50,7 +50,10 @@ class LinkPreview(unittest.TestCase):
     def test_a_page_s_own_tags_and_a_page_with_no_address_stay(self):
         given = self.give()
         self.assertEqual(given["landing.html"], PAGES["landing.html"])
+        self.assertEqual(given["battle.html"], PAGES["battle.html"])
         self.assertEqual(given["404.html"], PAGES["404.html"])
+        self.assertTrue(meta(given["battle.html"], "og:image").endswith("/battle-civ6-card.jpg"))
+        self.assertTrue(meta(given["elo.html"], "og:image").endswith("/civvis-sim.webp"))
 
     def test_search_engines_get_the_front_page_and_every_page_with_an_address(self):
         self.give()

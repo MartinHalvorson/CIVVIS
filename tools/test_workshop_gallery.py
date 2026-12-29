@@ -112,6 +112,14 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertLessEqual(len(data), gallery.MAX_BYTES, filename)
             self.assertEqual(jpeg_dimensions(data), (gallery.WIDTH, gallery.HEIGHT), filename)
 
+        battle_card = ROOT / "beta" / "assets" / "battle-civ6-card.jpg"
+        self.assertTrue(battle_card.is_file(), f"missing {battle_card}")
+        self.assertEqual(
+            battle_card.read_bytes(),
+            (gallery.OUT_DIR / "01-how-civvis-works.jpg").read_bytes(),
+            "beta/assets/battle-civ6-card.jpg must stay synced with 01-how-civvis-works.jpg",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
