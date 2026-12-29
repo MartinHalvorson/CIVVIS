@@ -80,6 +80,21 @@ Use the actual event clock and an agreed input rate for an exhibition.
 | A closing race | Track the gap between foreign tourists and their moving target. Buy a cultural defense only within ten turns of the leading domestic pool at our present rate. Consider denying access, starting a serial launch and sending a Spy to a known Spaceport while there is time to act. Leave parallel lasers and Power to the regular planner. Preserve the regular response to a religious threat. |
 | A crowded turn | Conserve inputs by joining steps only along an identical visible, unoccupied route. In peace, move founding, idle research, Builder jobs and empty city queues ahead of routine movement. Give priority to ready Traders and Great People completing a job. Keep transfers with their planned route. Replay the whole plan on the player's copy and use the original if the new order fails. |
 
+### Check a last-turn defense
+
+After mandatory moves, the player can spend up to four inputs on
+emergencies. In the fixed-damage practice game, an unwalled capital
+with 1 to 80 HP can fall to a landing or a
+fast unit two tiles away. Look for a visible approach and up to one
+supporting bombardment. A nearby land attacker already threatening a
+town takes precedence. When one or two legal shots can kill the incoming
+unit, focus both on it as needed. Recheck the view before each shot.
+Any of the four inputs left are available to the usual defense.
+
+Review which side acted first and whether the capital stayed in our
+hands. A planned interception can arrive too late. The simulator cannot
+establish who would win a simultaneous click in a human match.
+
 ## Count actual Builders
 
 Add `--audit-builders` to the simulator command to replay the committed

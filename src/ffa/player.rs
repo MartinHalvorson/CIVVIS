@@ -11,6 +11,7 @@ mod cards;
 mod clock;
 mod commerce;
 mod growth;
+mod intercept;
 mod opening;
 mod races;
 mod sites;
@@ -201,7 +202,11 @@ impl Ai for Player {
         let turn = g.turn;
         let mark = g.log.len();
         let available = self.available(g);
-        let defense = ffa_tactics::defend(g, pid, available);
+        let defense = if self.raid {
+            ffa_tactics::defend(g, pid, available)
+        } else {
+            intercept::defend(g, pid, available)
+        };
         self.note_moves(g, mark, "defend");
         if g.is_finished() || !g.players[pid].alive {
             return;
