@@ -62,6 +62,20 @@ impl AdvancedAi {
         })
     }
 
+    fn science_spaceport_cap(&self, g: &Game, pid: usize, city_count: usize) -> usize {
+        if self.plays_planning_rules()
+            && city_count >= 8
+            && (g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+                || Self::science_project_is_queued(g, pid, "exoplanet_expedition"))
+        {
+            SCIENCE_SPACEPORT_CAP + 1
+        } else {
+            SCIENCE_SPACEPORT_CAP
+        }
+    }
+
     pub(super) fn science_spaceport_target(&self, g: &Game, pid: usize) -> usize {
         let city_count = g.player_city_ids(pid).len();
         if city_count == 0 {
@@ -70,6 +84,10 @@ impl AdvancedAi {
         let completed = &g.players[pid].science_projects;
         let earth_satellite_started = !completed.contains("launch_earth_satellite")
             && Self::science_project_is_queued(g, pid, "launch_earth_satellite");
+        let moon_started_or_done = completed.contains("launch_moon_landing")
+            || Self::science_project_is_queued(g, pid, "launch_moon_landing");
+        let exoplanet_started_or_done = completed.contains("exoplanet_expedition")
+            || Self::science_project_is_queued(g, pid, "exoplanet_expedition");
         let adaptive_science = self.adaptive_science_spaceport_lane(g, pid);
         let desired = if self.science_drive_active()
             || (self.victory_planning
@@ -79,9 +97,16 @@ impl AdvancedAi {
         {
             // The drive starts its second pad as soon as the Earth Satellite
             // is underway, so it is ready for the later parallel laser phase.
+            // On Large 6+ city empires under planning rules, start the 3rd pad
+            // as soon as Moon Landing is underway/done so it finishes before
+            // Exoplanet launches, and open a 4th pad on 8+ city empires once
+            // Exoplanet is underway/done for parallel Laser Stations.
             Self::science_drive_desired_pads(g, pid).max(
-                if self.victory_planning
-                    && Self::science_project_is_queued(g, pid, "launch_mars_colony")
+                if self.plays_planning_rules() && city_count >= 8 && exoplanet_started_or_done {
+                    4
+                } else if self.victory_planning
+                    && (Self::science_project_is_queued(g, pid, "launch_mars_colony")
+                        || (self.plays_planning_rules() && city_count >= 6 && moon_started_or_done))
                 {
                     3
                 } else if earth_satellite_started {
@@ -103,7 +128,9 @@ impl AdvancedAi {
         } else {
             1
         };
-        desired.min(SCIENCE_SPACEPORT_CAP).min(city_count)
+        desired
+            .min(self.science_spaceport_cap(g, pid, city_count))
+            .min(city_count)
     }
 
     /// A standing Spaceport keeps a city busy with one project at a time;
@@ -318,15 +345,15 @@ impl AdvancedAi {
             return;
         }
         let retained = self.science_spaceport_retained_cities(g, pid);
-        let completed = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| Self::city_has_spaceport(g, *cid))
+        let city_ids = g.player_city_ids(pid);
+        let completed = city_ids
+            .iter()
+            .filter(|cid| Self::city_has_spaceport(g, **cid))
             .count();
         let target = self
             .science_spaceport_target(g, pid)
             .max(completed)
-            .min(SCIENCE_SPACEPORT_CAP);
+            .min(self.science_spaceport_cap(g, pid, city_ids.len()));
         let excess: Vec<u32> = g
             .player_city_ids(pid)
             .into_iter()
