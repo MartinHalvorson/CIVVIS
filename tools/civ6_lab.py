@@ -104,13 +104,48 @@ MENU = r"""
 			IsAutosave = false, IsQuicksave = false, Directory = SaveDirectories.DEFAULT, Name = cfg.Save };
 		return Network.LoadGame(file, ServerType.SERVER_TYPE_NONE);
 	end
+	local function mapDefaults()
+		-- Leave stock benchmarks and fully specified team games alone. These
+		-- four are the base game's global map options. A map mod can add
+		-- others that SetToDefaults leaves nil, even on Continents.
+		if cfg.Teams or not BuildHeadlessGameSetup or GameConfiguration.IsHotseat() then return; end
+		local options = DB.ConfigurationQuery([[
+			SELECT ConfigurationId FROM Parameters
+			WHERE ConfigurationGroup='Map' AND GroupId='MapOptions' AND Key1 IS NULL
+			AND SupportsSinglePlayer=1 AND DefaultValue IS NOT NULL
+			AND ConfigurationId NOT IN ('MAP_SCRIPT','MAP_SIZE','resources','start')
+		]]);
+		for _, row in ipairs(options or {}) do
+			local key = row.ConfigurationId;
+			if MapConfiguration.GetValue(key) == nil and (cfg.MapValues or {})[key] == nil then
+				-- MainMenu.lua:OnStateTransition (Play Now) resolves types,
+				-- dependencies and defaults. Apply explicit lab settings last.
+				BuildHeadlessGameSetup();
+				RebuildPlayerParameters(true);
+				GameSetup_RefreshParameters();
+				ReleasePlayerParameters();
+				HideGameSetup();
+				return;
+			end
+		end
+	end
 	local function host()
 		GameConfiguration.SetToDefaults();
 		GameConfiguration.SetValue("RULESET", nil);
 		GameConfiguration.SetRuleSet(cfg.RuleSet);
 		MapConfiguration.SetScript(cfg.MapScript);
 		MapConfiguration.SetMapSize(cfg.MapSize);
-		local players = GameInfo.Maps[MapConfiguration.GetMapSize()].DefaultPlayers;
+		mapDefaults();
+		local size = GameInfo.Maps[MapConfiguration.GetMapSize()];
+		local players = size and size.DefaultPlayers;
+		if not players then
+			-- Modded sizes can exist only in the front-end configuration
+			-- until the game loads. GameSetupLogic.lua:MapSize_ValueChanged.
+			local rows = DB.ConfigurationQuery("SELECT DefaultPlayers FROM MapSizes WHERE Domain=? AND MapSizeType=?",
+				"StandardMapSizes", cfg.MapSize);
+			players = rows and rows[1] and rows[1].DefaultPlayers;
+			if not players then say("start failed=MAP_SIZE"); return; end
+		end
 		MapConfiguration.SetMaxMajorPlayers(players);
 		GameConfiguration.SetParticipatingPlayerCount(players + GameConfiguration.GetHiddenPlayerCount());
 		GameConfiguration.SetHandicapType(cfg.Difficulty);
@@ -169,11 +204,22 @@ MENU = r"""
 	local shipped, waited, here = OnShow, 0, 0;
 	say("menu script loaded");
 	ContextPtr:SetShowHandler(function(...)
-		shipped(...);
 		local tried, fault = here, nil;
 		pcall(function() tried = Automation.GetLocalParameter("CivvisLabTries", here); end);
 		pcall(function() fault = Modding.GetLastLoadError(); end);
 		say("menu tries=" .. tostring(tried) .. " error=" .. tostring(fault));
+		-- MainMenu.lua:OnShow would post the launch error to an unattended
+		-- window. Record the same reason and let the lab end this game.
+		if fault and fault ~= 0 then
+			local reason = tostring(fault);
+			for _, key in ipairs({"MOD_CONTENT", "MOD_CONFIG", "MOD_OWNERSHIP", "SCRIPT_PROCESSING",
+				"UNKNOWN_VERSION", "CHALLENGE_FAILURE"}) do
+				if fault == DB.MakeHash(key) then reason = key; break; end
+			end
+			say("start failed=" .. reason);
+			return;
+		end
+		shipped(...);
 		if tried >= 2 then return; end
 		ContextPtr:SetUpdate(function(delta)
 			waited = waited + delta;
@@ -183,6 +229,7 @@ MENU = r"""
 			pcall(function() Automation.SetLocalParameter("CivvisLabTries", tried + 1); end);
 			local ok, answer = pcall(cfg.Save and load or host);
 			say((cfg.Save and "load" or "host") .. " ok=" .. tostring(ok) .. " answer=" .. tostring(answer));
+			if not ok then say("start failed=" .. (cfg.Save and "LOAD_LUA" or "HOST_LUA")); end
 		end);
 	end);
 end)();
@@ -484,7 +531,7 @@ class Game:
         self.root = LAB / "homes" / str(number)
         self.logs = self.root / OPTIONS / "Logs"
         self.limit_s = 600 + 10 * until
-        self.process, self.read_to = None, 0
+        self.process, self.read_to, self.menu_read_to = None, 0, 0
 
     def say(self, text: str) -> None:
         name = self.start or self.out.name
@@ -530,6 +577,19 @@ class Game:
                 return int(file.read().decode(errors="replace").strip().splitlines()[-1].split(",")[0])
         except (OSError, ValueError, IndexError):
             return -1
+
+    def start_error(self) -> str | None:
+        """Check complete menu records without consuming the game or relay's events."""
+        try:
+            with (self.logs / "Automation.log").open("rb") as log:
+                log.seek(self.menu_read_to)
+                fresh = log.read()
+        except OSError:
+            return None
+        whole = fresh.rfind(b"\n") + 1
+        self.menu_read_to += whole
+        match = re.search(rb"(?m)^CIVVISLAB start failed=([A-Z_]+|-?\d+)\r?\n", fresh[:whole])
+        return match[1].decode("ascii") if match else None
 
     def won(self) -> bool:
         """Whether the control mod has reported a victory since the last look."""
@@ -599,6 +659,9 @@ class Game:
                     ending = f"the game ended by itself ({self.process.returncode})"
                     break
                 turn = self.turn()
+                if first is None and turn < 0 and (reason := self.start_error()):
+                    ending = f"start failed ({reason})"
+                    break
                 if turn != seen:
                     seen, moved = turn, now
                     if first is None:
@@ -622,7 +685,8 @@ class Game:
             finally:
                 self.stop()
         took = round(time.monotonic() - started, 1)
-        self.say(f"{ending} ({took:.0f} s, the first turn after {first} s)")
+        timing = f"the first turn after {first} s" if first is not None else "before the first turn"
+        self.say(f"{ending} ({took:.0f} s, {timing})")
         (self.out / "lab.json").write_text(json.dumps(
             {"save": self.save, "start": self.start, "arm": self.arm, "seats": self.seats if self.arm else "", "rest": self.rest, "until": self.until,
              "ending": ending, "seconds": took, "first_turn_s": first, "cpu": used, "setup": self.setup}, indent=1))
@@ -723,7 +787,7 @@ def run(jobs: Path, parallel: int, first: int = 1, ai_logs: bool = False) -> int
                 try:
                     game = playing[number] = job(number, line, ai_logs=ai_logs)
                     ending = game.play()
-                    if ending.startswith(("stuck", "the game ended", "broken off")):
+                    if ending.startswith(("stuck", "the game ended", "broken off", "start failed")):
                         failed.append(line)
                 except Exception as error:  # noqa: BLE001 - one broken game must not end the others
                     failed.append(line)
