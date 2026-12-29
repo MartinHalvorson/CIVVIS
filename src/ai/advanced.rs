@@ -22517,7 +22517,8 @@ impl AdvancedAi {
                             || (holy_site_building
                                 && (self.victory_target == Some(VictoryTarget::Religion)
                                     || g.players[pid].religion.is_some()))
-                            || (theater_square_building
+                            || (g.base_ruleset.uses_bbg()
+                                && theater_square_building
                                 && spec.yields.culture > 0.0
                                 && civic_tree_open)));
                 let homeless_works = if self.plays_planning_rules() {
