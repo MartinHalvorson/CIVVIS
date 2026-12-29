@@ -13,6 +13,10 @@ PAIR_ROWS = 7
 RULES = [(True, False, False), (False, False, True), (False, True, False), (True, True, False), (False, True, True)]
 #: What a point of rating, and of bonus, is thought to be worth before any game is read.
 GUESS = (2.0, 2.0)
+#: How far a person's tables may take it from the plain ones (`worth_of`'s `give`). A rated agent
+#: won 15 of the first 950 with six seats. Left to those it came to nearly twice as much, which
+#: made winners of the unrated players who may be stronger than any agent, on Deity too.
+HOUSE_GIVE = 0.2
 
 
 def each_game(corpus: Corpus, model: dict, what: str) -> np.ndarray:
@@ -71,7 +75,8 @@ def fit_all(corpus: Corpus, train: np.ndarray, unrated: set[str]) -> dict:
     strength = {kind: worth_of(corpus, here[kind], pooled) for kind in plain}
     for kind in here:
         if kind not in strength:
-            strength[kind] = worth_of(corpus, here[kind], strength.get(Kind(kind.size), pooled))
+            near = strength.get(Kind(kind.size), pooled)
+            strength[kind] = worth_of(corpus, here[kind], near, *[HOUSE_GIVE] * kind.house)
     of = np.array([[*strength.get(kind, pooled), 1.0] for kind in kinds])
     every, rows = np.arange(len(train)), train[corpus.game]
     worth = worths(corpus, of, corpus.elo, every)
@@ -172,14 +177,15 @@ def hidden(corpus: Corpus, model: dict, seat: int, rows: np.ndarray) -> dict:
     for off, part in ((0.0, 1.0), (-1.0, 1 / 6), (1.0, 1 / 6)):
         elo = corpus.elo[games].copy()
         elo[:, seat] = own + off * np.sqrt(3 * trust) * error
-        view = [values[:, seat] for values in outlook(corpus, model, elo, rows)[:4]]
+        told = outlook(corpus, model, elo, rows)[:4]
+        view = [values[:, seat] for values in told] + [told[2][np.arange(len(rows)), corpus.winner[games]]]
         middle = middle or view
         sums = view if sums is None else [total + part * (one - base) for total, one, base in zip(sums, view, middle)]
-    chance0, stands0, chance, stands = (np.clip(values, 0, 1) for values in sums)
+    chance0, stands0, chance, stands, winner = (np.clip(values, 0, 1) for values in sums)
     delta, win, loss = change(chance, stands, chance0, stands0)
     won = (corpus.winner[games] == seat).astype(float)
     last = place(ahead(closing(corpus, each_game(corpus, model, "win"))))[games, seat]
-    return {"own": own, "delta": delta, "chance": chance,
+    return {"own": own, "delta": delta, "chance": chance, "winner": winner,
             "final": change(won, last, chance0, stands0)[0]}
 
 
@@ -190,7 +196,7 @@ def held_out(corpus: Corpus, unrated: set[str]) -> dict:
         told = forecast(corpus, model)
         # One seat of each table takes a turn at being nobody.
         every = np.arange(len(corpus.game))
-        for name in ("own", "delta", "chance", "final"):
+        for name in ("own", "delta", "chance", "winner", "final"):
             told["hidden " + name] = np.full(len(every), np.nan)
         for seat in range(corpus.most):
             rows = every[(corpus.seated == seat) & (corpus.fold[corpus.game] == fold)]
@@ -246,7 +252,8 @@ def table_of(corpus: Corpus, told: dict, chosen: np.ndarray, unrated: set[str]) 
         out["hidden"].append([
             low, high, -np.where(won, np.log(chance), np.log(1 - chance)).mean(), chance.mean(), won.mean(),
             np.sqrt(((own - corpus.elo[corpus.game[nobody], corpus.seated[nobody]]) ** 2).mean()),
-            (own + moved)[won].mean(), (own + moved)[~won].mean()])
+            (own + moved)[won].mean(), (own + moved)[~won].mean(),
+            -np.log(np.clip(told["hidden winner"][nobody], 1e-4, 1)).mean()])
     dealt = corpus.dealt[games]
     won = np.zeros(dealt.shape, bool)
     won[np.arange(len(games)), corpus.winner[games]] = True
@@ -276,9 +283,9 @@ def show(name: str, figures: dict) -> None:
     for one, two, three, four in zip(figures["forecast"], figures["pairs"], figures["follows"], figures["plays"]):
         print(f"  {one[0]:3}-{one[1]:3} {one[2]:6.3f} {one[3]:6.3f} |       {one[4]:4.2f}  {one[5]:4.2f} | {two[2]:.3f} |"
               f"         {three[2]:5.2f} {three[3]:5.2f} {three[4]:4.0f}  {three[5]:4.0f}  |     {four[2]:5.2f} {four[3]:4.0f} {four[4]:5.0f}")
-    print("  nobody's rating known: log loss, mean chance, won | off by | winners read, losers read")
-    for low, high, loss, chance, won, off, best, rest in figures["hidden"]:
-        print(f"  {low:3}-{high:3} {loss:6.3f} {chance:5.3f} {won:5.3f} | {off:4.0f} | {best:5.0f} {rest:5.0f}")
+    print("  nobody's rating known: log loss, mean chance, won | off by | winners read, losers read | whole table's log loss")
+    for low, high, loss, chance, won, off, best, rest, table in figures["hidden"]:
+        print(f"  {low:3}-{high:3} {loss:6.3f} {chance:5.3f} {won:5.3f} | {off:4.0f} | {best:5.0f} {rest:5.0f} | {table:.3f}")
     end, steps = figures["end"], figures["steps"]
     print("  end: " + ", ".join(f"{key} {value:.2f}" if key.startswith(("winner a", "loser at", "winner r")) else
                                 f"{key} {[round(x) for x in value] if isinstance(value, list) else round(float(value), 1)}"

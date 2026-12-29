@@ -304,9 +304,9 @@ def fit_pairs(first, second, ahead, weight, ridge=1.0, near=None) -> np.ndarray:
     return rising(slope, curve, value, inputs.shape[1], near)
 
 
-def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float]) -> list[float]:
+def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float], give: float = 0.4) -> list[float]:
     """What a point of rating, and a point of bonus, is worth over these tables. `near` is
-    what to think before looking, give or take half as much again."""
+    what to think before looking, give or take half as much again (`give`, as a logarithm)."""
     dealt, winner = corpus.dealt[chosen], corpus.winner[chosen]
     middle = lambda x: np.where(dealt, x - (x * dealt).sum(1, keepdims=True) / dealt.sum(1, keepdims=True), 0)
     inputs = [middle(np.where(dealt, values[chosen], 0) / PER_LOGIT) for values in (corpus.elo, corpus.bonus)]
@@ -314,7 +314,7 @@ def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float]) -> l
 
     def loss(at: list[float]) -> float:
         told = shares(at[0] * inputs[0] + at[1] * inputs[1], dealt)[0][each, winner].sum()
-        return -told + sum(math.log(value / start) ** 2 for value, start in zip(at, near)) / (2 * 0.4**2)
+        return -told + sum(math.log(value / start) ** 2 for value, start in zip(at, near)) / (2 * give**2)
 
     steps = np.exp(np.linspace(-1.5, 1.5, 61))
     for reach in (1.0, 1.0, 0.1, 0.1, 0.02):

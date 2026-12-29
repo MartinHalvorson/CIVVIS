@@ -1407,9 +1407,9 @@ the same at all of them:
 | Four players | 1.3 |
 | Six players | 2.4 |
 | Eight players | 3.0 |
-| Two players, the other the site's own rival | 1.2 |
-| Four players, the others the site's own rivals | 4.2 |
-| Six players, the others the site's own rivals | 4.5 |
+| Two players, the other the site's own rival | 1.0 |
+| Four players, the others the site's own rivals | 2.4 |
+| Six players, the others the site's own rivals | 3.3 |
 | Six players, a difficulty's bonuses in play | 2.4 |
 | Six players, no Religious victory | 0.9 |
 
@@ -1493,6 +1493,13 @@ A person's rating is a rougher guess. Agents who sat in a person's place with
 their ratings hidden were placed within 286 points at turns 5 to 25,
 217 at turns 75 to 100 and 189 from turn 150 on (root mean square, six
 players).
+
+With that agent's rating hidden the page still has to say who will win. The log
+loss over all six players was then 1.39 at turns 5 to 25, 0.74 at turns 25 to 50 and
+0.67 at turns 75 to 100. The hidden player's own chance reads high early on: 9% on
+average at turns 5 to 25, where 2% of them won. That is the 350 points either way at
+work. A person may be stronger than any agent that sat there, and these games
+cannot say how many are.
 
 The weakest spots are duels before turn 75, where the board says little more
 than the ratings do, tables of four with the site's own rivals between turns
