@@ -801,7 +801,62 @@ do
 	ledger.annotateMeleePath = annotate
 	CivvisControlConfig.SoloEmbedded = nil
 	assert(attack())
-	check("a non-Solo melee keeps its timing", frames.pendingSpend, nil)
+	check("a live melee without a path keeps its timing", frames.pendingSpend, nil)
+	-- Moscow, turn 131. The Cuirassier still reported four moves and an
+	-- attack on the next board. Its move was refused after the combat.
+	local cfg = CivvisControlConfig
+	local index, plot, path = Map.GetPlotIndex, Map.GetPlotByIndex, UnitManager.GetMoveToPathEx
+	Map.GetPlotIndex = key
+	Map.GetPlotByIndex = function(id) return plotObject(id % W, math.floor(id / W)) end
+	local from, dest, arrival = key(1, 1), nil, 1
+	UnitManager.GetMoveToPathEx = function(_, to)
+		return { plots = { from, dest or to }, turns = { 1, arrival } }
+	end
+	rider.moves = 4
+	assert(attack())
+	beginFrame(12)
+	check("the live replan waits on a direct melee", frames.current, 0)
+	rider.moves = 0
+	beginFrame(12)
+	check("movement alone is not the attack receipt", frames.current, 0)
+	rider.attacks = 0
+	beginFrame(12)
+	check("the resolved melee releases the replan", frames.current, 1)
+	rider.attacks, rider.moves = 1, 4
+	assert(attack())
+	host.units[26] = nil
+	beginFrame(12)
+	check("a fallen attacker releases the replan", frames.current, 1)
+	host.units[26] = rider
+	accepted = false
+	check("the live host refused the operation", attack(), false)
+	check("no live wait on a refused attack", frames.pendingSpend, nil)
+	accepted = true
+	local function immediate(label, x)
+		assert(attack(x))
+		check(label, frames.pendingSpend, nil)
+	end
+	immediate("a longer approach keeps its timing", 3)
+	arrival = 2
+	immediate("a future live step keeps its timing")
+	arrival, from = 1, key(1, 0)
+	immediate("a stale starting plot keeps its timing")
+	from, dest = key(1, 1), key(2, 0)
+	immediate("a different destination keeps its timing")
+	dest, forecast = nil, nil
+	immediate("a live move without a forecast keeps its timing")
+	forecast, rider.attacks = { damage_to_defender = 54 }, 2
+	immediate("a live attack with another strike left keeps its timing")
+	rider.attacks, cfg.Hotseat = 1, true
+	immediate("ordinary Hot Seat keeps its timing")
+	cfg.Hotseat, cfg.SoloSeat = nil, true
+	immediate("a legacy Solo app keeps its timing")
+	cfg.SoloSeat, cfg.CivvisDecides = nil, false
+	immediate("an external controller keeps its timing")
+	cfg.CivvisDecides, cfg.Play = true, false
+	immediate("a passive observer keeps its timing")
+	cfg.Play = nil
+	Map.GetPlotIndex, Map.GetPlotByIndex, UnitManager.GetMoveToPathEx = index, plot, path
 	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = true, true
 	ExposedMembers = { CivvisSoloApp = { others = ",", rest = "," } }
 	assert(attack())

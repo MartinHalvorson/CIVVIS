@@ -462,7 +462,15 @@ do
 			-- On Mac reading the map and cities could take 130 ms in
 			-- the same draw as this update. Start planning on the next
 			-- draw. Keep the usual timeout and charge no checkpoints.
-			if request.fresh then request.fresh = nil; return true; end
+			if request.fresh then
+				request.fresh = nil;
+				-- The extra draw clears recent before the first busy pair.
+				-- Carry it through only if delivery has already rebounded
+				-- to the slower pair. The busy draws must still confirm it.
+				if recent and slower and arrival >= slower then request.rebound = recent; end
+				return true;
+			end
+			if request.rebound then recent, request.rebound = request.rebound, nil; end
 			-- Sampling is part of the same time and frame allowance.
 			if sampling > 0 then return true; end
 			local begin = clock();

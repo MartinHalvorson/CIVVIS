@@ -47,6 +47,7 @@ class WorkshopGalleryTest(unittest.TestCase):
                 "02-three-step-setup.jpg",
                 "03-eight-strategies.jpg",
                 "04-real-civ6-and-simulator.jpg",
+                "05-in-game-tools-and-alerts.jpg",
             ],
         )
 
@@ -99,6 +100,22 @@ class WorkshopGalleryTest(unittest.TestCase):
         proof = cards["04-real-civ6-and-simulator.jpg"]
         for phrase in ("Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
             self.assertIn(phrase, proof)
+
+        # Card 5: in-game tools, victory threat alerts, offline Your Elo, and between-turns QoL.
+        tools = cards["05-in-game-tools-and-alerts.jpg"]
+        for phrase in (
+            "Leader Portrait Hover",
+            "Show CIVVIS strategies",
+            "MoonshotMaven",
+            "Built-In Victory Threat Alerts",
+            "Culture Victory",
+            "Your Elo",
+            "Reports → Global",
+            "Quick Deals",
+            "Faster CIVVIS turns",
+            "Hide HUD between turns",
+        ):
+            self.assertIn(phrase, tools)
 
         # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording).
         for filename, html_text in cards.items():

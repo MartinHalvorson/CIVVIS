@@ -106,6 +106,26 @@ impl Game {
                 .is_some_and(|terms| terms.peace_blocked)
     }
 
+    /// This seat has only the current turn's treaty options. The authority
+    /// keeps the war records and supplies a fresh answer on the next turn.
+    pub(in crate::game) fn ffa_decision_seat(&self) -> Option<usize> {
+        self.observed_by.filter(|_| self.simulated_cpl_ffa())
+    }
+
+    /// A declaration or a fresh Joint War commitment closes the option to
+    /// settle that front for the rest of this plan. Ignore other seats' wars.
+    pub(in crate::game) fn block_view_peace(&mut self, seat: usize, a: usize, b: usize) {
+        if seat != a && seat != b {
+            return;
+        }
+        let other = if seat == a { b } else { a };
+        let (owner, terms) = self
+            .treaty_terms
+            .get_or_insert_with(|| (seat, BTreeMap::new()));
+        debug_assert_eq!(*owner, seat);
+        terms.entry(other).or_default().peace_blocked = true;
+    }
+
     pub(crate) fn set_host_treaties(
         &mut self,
         pid: usize,

@@ -1861,7 +1861,11 @@ for _,roles in ipairs({{ATTACKER=0,DEFENDER=1,INTERCEPTOR=2},{ATTACKER=1,DEFENDE
 	fire(h.hooks.done)
 	hidden, style = nil, 2
 	assert(fight(2) and h.camera[3] == .77 and restore == .45, "use off-turn combat zoom and preserve the original")
-	fire(h.hooks.done)
+	zoom = .77; h.frame(.05)
+	fire(h.hooks.done); h.shared.UI.RestoreMapZoom()
+	for _=1,4 do h.frame(.1) end
+	h.camera = nil; fire(h.hooks.move,1,44,8,3)
+	assert(h.camera and h.camera[1] == 8, "combat zoom and restoration are not manual input")
 	h.agent.UI.RequestAction("end")
 	for _=1,12 do h.frame(.1) end
 	assert(h.localPlayer==1 and h.observer==0)
@@ -1920,6 +1924,48 @@ do
 	for _=1,12 do h.frame(.1) end
 	assert(h.localPlayer==1 and not moved(14,9)); fire(h.hooks.camera)
 	assert(at[1]==33 and at[2]==20, "the handoff keeps the person's place")
+end
+-- A zoom or a short drag can leave the same hex under the center.
+-- The unit move may be delivered before the next update.
+for _, style in ipairs({"drag", "zoom", "settled", "glide", "jitter"}) do
+	local h = game(0, {embedded=true, lineup="site"})
+	local x, y, zoom = 1280, 388, .707
+	h.shared.Options = {GetUserOption=function() return 1 end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return false end, IsQuickCombat=function() return false end}
+	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
+	h.shared.UnitManager.GetUnit = function() return {GetX=function() return 82 end, GetY=function() return 40 end} end
+	h.shared.Map = {GetPlotDistance=function(a,b,c,d) return math.max(math.abs(a-c), math.abs(b-d)) end}
+	h.shared.UI.GetMapLookAtWorldTarget = function() return x, y end
+	h.shared.UI.GetMapZoom = function() return zoom end
+	h.shared.UI.GetPlotCoordFromWorld = function(xx) return math.floor((xx-1280)/64+.5)+73, 40 end
+	local function follows()
+		h.camera = nil
+		fire(h.hooks.move, 1, 42, 82, 40)
+		return h.camera ~= nil
+	end
+	fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+	if style == "settled" or style == "glide" then
+		assert(follows())
+		-- One long frame before the first motion should not end the glide.
+		h.frame(.4)
+		x = x + 9; h.frame(.02)
+		assert(follows(), "still on the way")
+		x = 1280 + 9*64; h.frame(.02)
+		for _=1,4 do h.frame(.09) end
+	end
+	if style == "zoom" then zoom = .57
+	elseif style == "jitter" or style == "glide" then x = x + .003; zoom = zoom + .00001
+	else x, y = x + 7.125, y - 4.25 end
+	if style == "settled" then h.frame(.02) end
+	if style == "jitter" or style == "glide" then
+		assert(follows(), style)
+	else
+		assert(not follows(), "leave the map alone after "..style)
+		h.frame(.03)
+		assert(not follows(), "still paused after "..style)
+		for _=1,82 do h.frame(.1) end
+		assert(follows(), "resume after "..style)
+	end
 end
 -- A click can arrive before the first update of a rival's turn.
 -- A selection carried over from our own turn still permits following.
