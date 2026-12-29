@@ -1,0 +1,68 @@
+name: exp-playcost
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): where the front page's processor time goes while a game plays
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-playcost.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-playcost-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-11-arm
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
+          """Where a page's own thread spends its time while a game plays: the browser's totals (script, style, layout), then functions by their own time and with all they call."""
+          import collections, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+          sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
+          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = "https://www.civvis.ai"
+          TURN = "(typeof state === 'object' && state ? state.turn : -1)"
+          for page_ in ("/", "/test/"):
+              prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--window-size=1366,720", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              try:
+                  for _ in range(60):
+                      try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.3)
+                  b = headless.Devtools(json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/version", timeout=5).read())["webSocketDebuggerUrl"]); dev = headless.Devtools(page["webSocketDebuggerUrl"])
+                  dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": 1366, "height": 720, "deviceScaleFactor": 1, "mobile": False}); dev.call("Performance.enable", {"timeDomain": "threadTicks"}); dev.call("Profiler.enable"); dev.call("Profiler.setSamplingInterval", {"interval": 400})
+                  dev.call("Page.navigate", {"url": SITE + page_}); time.sleep(9)
+                  def now(): return {m["name"]: m["value"] for m in dev.call("Performance.getMetrics")["metrics"]}, {p["id"]: p["cpuTime"] for p in b.call("SystemInfo.getProcessInfo")["processInfo"] if p["type"] == "renderer"}, dev.evaluate(TURN), time.time()
+                  a = now(); dev.call("Profiler.start"); time.sleep(12); p = dev.call("Profiler.stop")["profile"]; z = now(); wall = z[3] - a[3]
+                  print(f"\n== {page_} turn {a[2]} to {z[2]} in {wall:.1f} s; renderer {sum(z[1].values()) - sum(a[1].get(i, 0) for i in z[1]):.2f} s of processor", flush=True)
+                  print("  page thread, ms a second: " + "  ".join(f"{k} {(z[0][k] - a[0][k]) * 1000 / wall:.0f}" for k in ("TaskDuration", "ScriptDuration", "RecalcStyleDuration", "LayoutDuration")) + "  counts a second: " + "  ".join(f"{k} {(z[0][k] - a[0][k]) / wall:.1f}" for k in ("RecalcStyleCount", "LayoutCount")) + f"  nodes {z[0]['Nodes']:.0f} heap {z[0]['JSHeapUsedSize'] / 1e6:.0f} MB")
+                  nodes = {n["id"]: n for n in p["nodes"]}; up = {c: n["id"] for n in p["nodes"] for c in n.get("children", ())}; own = collections.Counter(); every = collections.Counter()
+                  def name(n): f = n["callFrame"]; return f"{f['functionName'] or '(anonymous)'} {f['url'].split('?')[0].split('/')[-1]}:{f['lineNumber'] + 1}:{f['columnNumber'] + 1}" if f["url"] else f["functionName"]
+                  for sample, dt in zip(p["samples"], p["timeDeltas"]):
+                      own[name(nodes[sample])] += dt; seen = set(); i = sample
+                      while i is not None: seen.add(name(nodes[i])); i = up.get(i)
+                      for s in seen: every[s] += dt
+                  k = 1000 * wall
+                  print("  own time, ms a second"); [print(f"   {v / k:7.1f}  {n}") for n, v in own.most_common(34)]
+                  print("  with all it calls, ms a second"); [print(f"   {v / k:7.1f}  {n}") for n, v in every.most_common(60)]
+                  sys.stdout.flush()
+              except Exception as e: print("  !", page_, type(e).__name__, str(e)[:300], flush=True)
+              finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(.8); shutil.rmtree(prof, ignore_errors=True)
+          EOF_PY
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
+          if-no-files-found: ignore
