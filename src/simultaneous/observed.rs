@@ -1,0 +1,45 @@
+//! Simultaneous practice with a player's observation as the entire planning world.
+
+use super::{step_cycle_with_planner, Ai, Bindings, Game, PlannedSeat, SimultaneousCensus};
+
+/// Plan each major's turn serially on what that civilization can see after
+/// upkeep. A speculative scout move or a third Envoy may be beaten to the
+/// tile or the city-state at commitment. Even a second look after such an
+/// order must have no unseen terrain or units to reveal. The real board
+/// still resolves every submitted order and records the sight it earns.
+///
+/// This is opt-in. The normal simultaneous driver and the game's own
+/// controllers for minors retain their existing planning worlds.
+pub fn step_observed_cycle<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    census: &mut SimultaneousCensus,
+) -> bool {
+    step_cycle_with_planner(g, census, |prepared| {
+        prepared
+            .into_iter()
+            .map(|(seat, world)| {
+                let ai = &mut ais[seat];
+                let plan = if world.players[seat].is_major() {
+                    record_observed(world, seat, ai)
+                } else {
+                    PlannedSeat::record(world, seat, ai)
+                };
+                (seat, plan)
+            })
+            .collect()
+    })
+}
+
+fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
+    // Keep the executor's own receipts out of the planner. The view has an
+    // empty log but normally carries the graphs for the end-of-game screen.
+    let upkeep = Bindings::from_plan(&world, seat, world.log.len());
+    let mut view = world.player_decision_view(seat);
+    drop(world);
+    view.chronicle = Default::default();
+    view.log.track_creations();
+    let mut plan = PlannedSeat::record(view, seat, ai);
+    plan.bindings.include_upkeep(upkeep);
+    plan
+}
