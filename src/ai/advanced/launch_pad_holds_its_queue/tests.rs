@@ -319,3 +319,52 @@ fn post_delegated_science_redirect_replaces_stock_exchange_and_preserves_units()
         );
     }
 }
+
+#[test]
+fn large_no_barbarians_board_arms_launch_pad_holds_its_queue_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 811_001, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let cid = g.found_city_for(0, (10, 10), None);
+    for pid in 1..6 {
+        g.found_city_for(pid, (10 + (pid as i32) * 10, 20), None);
+    }
+    g.current = 0;
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    let pad_pos = (11, 10);
+    g.cities.get_mut(&cid).unwrap().pop = 10;
+    g.cities.get_mut(&cid).unwrap().queue = vec![Item::District {
+        district: crate::name!("spaceport"),
+        pos: pad_pos,
+    }];
+    g.board_written();
+
+    let ai = AdvancedAi::new();
+    assert!(!ai.launch_pad_holds_its_queue);
+    assert!(
+        ai.launch_pad_hold(&g, 0).is_some(),
+        "large No-Barbarians planning seat auto-arms launch-pad-holds-its-queue"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.launch_pad_hold(&g, 0).is_none(),
+        "frozen rival keeps explicit opt-in gating"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        ai.launch_pad_hold(&with_barbs, 0).is_none(),
+        "Barbarian-active board keeps explicit opt-in gating"
+    );
+}
