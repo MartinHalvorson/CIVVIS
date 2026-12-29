@@ -3888,10 +3888,13 @@ impl Game {
             .ok_or_else(|| "no space to place unit".to_string())?;
 
         self.finish_new_unit(pid, cid, placed, formation);
-        // A normal purchase on a Firaxis board joins with no movement.
-        // We forecast it before the host assigns an ID. Leave charges,
-        // attacks and formation eligibility intact for the next observation.
-        if pid == MIRRORED_SEAT && !self.host_observed.is_empty() {
+        // The live purchase forecast and every seat in private FFA start
+        // with the unit on the board, able to defend but out of movement.
+        // Preserve charges, attacks and formation eligibility. See
+        // docs/CPL_FFA_MOVEMENT.md for the same-turn host observations.
+        if self.duel_trades == Some(DuelTrades::CplFfa)
+            || (pid == MIRRORED_SEAT && !self.host_observed.is_empty())
+        {
             self.units.get_mut(&placed).unwrap().moves_left = 0.0;
         }
         if unit == crate::name!("warrior_monk") {
@@ -4244,8 +4247,18 @@ impl Game {
         Ok(())
     }
 
+    /// UnitPanel.lua:544-548 exposes operations only with movement left.
+    /// Keep the historical zero-movement exceptions outside private FFA,
+    /// including stationary Traders in the live bridge.
+    pub(super) fn ffa_operation_lacks_movement(&self, unit: &Unit) -> bool {
+        self.duel_trades == Some(DuelTrades::CplFfa) && unit.moves_left <= 0.0
+    }
+
     pub(super) fn do_fortify(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let u = self.own_unit_ref(pid, uid)?;
+        if self.ffa_operation_lacks_movement(u) {
+            return Err("fortifying needs movement left".into());
+        }
         if !self.unit_can_fortify(u) {
             return Err("only unembarked land military units can fortify".into());
         }
@@ -6537,11 +6550,21 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
+        // A simulated FFA recipient knows its own contacts. The sender's
+        // list was removed from this view, even for a pending peace offer.
+        let (viewer, other) = if self.duel_trades == Some(DuelTrades::CplFfa)
+            && self.observed_by == Some(to)
+            && self.host_observed.is_empty()
+        {
+            (to, from)
+        } else {
+            (from, to)
+        };
         if from == to
             || to >= self.players.len()
             || !self.players[from].alive
             || !self.players[to].alive
-            || !self.has_met(from, to)
+            || !self.has_met(viewer, other)
             || self.players[from].is_minor
             || self.players[to].is_minor
             || self.players[from].is_barbarian
@@ -7179,6 +7202,9 @@ mod raid_tests;
 
 #[cfg(test)]
 mod faith_soldiers_tests;
+
+#[cfg(test)]
+mod ffa_movement_tests;
 
 #[cfg(test)]
 #[path = "air_pillage_refusal_tests.rs"]

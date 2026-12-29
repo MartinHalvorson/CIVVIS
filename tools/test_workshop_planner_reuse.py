@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
-from test_workshop_planner import blob, section  # noqa: E402
+from test_workshop_planner import LUA, blob, section  # noqa: E402
 
 
 def repeated_helpers(*, slot=0, target=4):
@@ -49,13 +49,13 @@ class Reuse(unittest.TestCase):
         m.table.clear()
         self.assertEqual(list(planner._links(m)), [])
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_absent_slot_and_wrong_signature_still_trap(self):
         for binary in (repeated_helpers(slot=1), repeated_helpers(target=2)):
             with tempfile.TemporaryDirectory() as tmp:
                 for name, source in planner.render(binary).items():
                     (Path(tmp) / name).write_text(source)
-                subprocess.run(["lua5.1", "-e", """
+                subprocess.run([LUA, "-e", """
                     function include(name) dofile(name..'.lua') end
                     include('CivvisPlanner')
                     local a = CivvisPlanner.new(0)
@@ -63,12 +63,12 @@ class Reuse(unittest.TestCase):
                     assert(not ok and err:find('planner indirect call mismatch',1,true))
                 """], cwd=tmp, check=True)
 
-    @unittest.skipUnless(shutil.which("node") and shutil.which("lua5.1"), "needs Node and Lua 5.1")
+    @unittest.skipUnless(shutil.which("node") and LUA, "needs Node and Lua 5.1")
     def test_direct_and_indirect_calls_use_the_same_body_with_each_seats_memory(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name, source in planner.render(repeated_helpers()).items():
                 (Path(tmp) / name).write_text(source)
-            subprocess.run(["lua5.1", "-e", """
+            subprocess.run([LUA, "-e", """
                 function include(name) dofile(name..'.lua') end
                 include('CivvisPlanner')
                 local a,b = CivvisPlanner.new(0),CivvisPlanner.new(1)

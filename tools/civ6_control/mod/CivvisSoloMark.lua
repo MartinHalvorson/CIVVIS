@@ -134,6 +134,12 @@ end
 -- move is the person's. Following waits until they have let the map rest for
 -- PAUSE seconds, and while a city they opened meanwhile stays selected.
 local gaze = { left = 0, PAUSE = 8 };
+-- False means the player had no city selected. Nil means we
+-- have not seen their selection yet, for example during a reload.
+function gaze.selected()
+	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
+	return city and city:GetID() or false;
+end
 function gaze.watch(open, dt)
 	gaze.left = math.max(0, gaze.left - dt);
 	if gaze.battle and open and gaze.battle.open ~= open then
@@ -144,14 +150,13 @@ function gaze.watch(open, dt)
 		if old.restore and UI.GetMapZoom() == old.zoom then UI.RestoreMapZoom(); end
 	end
 	if type(open) ~= "table" or Game.GetLocalPlayer() ~= open.person or (view and not view.back) then
-		gaze.x = nil;
+		gaze.x, gaze.wx = nil, nil;
 		return;
 	end
 	local wx, wy = UI.GetMapLookAtWorldTarget();
 	local x, y = UI.GetPlotCoordFromWorld(wx, wy);
-	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
-	local id = city and city:GetID();
-	if id ~= gaze.city then gaze.opened = id ~= nil and gaze.x ~= nil; end
+	local id = gaze.selected();
+	if id ~= gaze.city then gaze.opened = id and gaze.city ~= nil; end
 	gaze.city = id;
 	if gaze.x and x and (x ~= gaze.x or y ~= gaze.y) then
 		local goal, far = gaze.goal, Map.GetPlotDistance;
@@ -161,6 +166,17 @@ function gaze.watch(open, dt)
 		end
 	end
 	gaze.x, gaze.y = x, y;
+	-- Panning and zooming can keep the same tile under the cursor.
+	-- Only compare consecutive draws. A movement event also calls
+	-- watch with zero elapsed time to check whether it may pan.
+	if dt > 0 and cfg.SoloEmbedded == true then
+		local zoom = UI.GetMapZoom and UI.GetMapZoom();
+		local moving = gaze.wx and gaze.wy and wx and wy
+			and (math.abs(wx - gaze.wx) + math.abs(wy - gaze.wy) > 0.01
+				or (zoom and gaze.zoom and math.abs(zoom - gaze.zoom) > 0.0001));
+		gaze.wx, gaze.wy, gaze.zoom = wx, wy, zoom;
+		return moving;
+	end
 end
 -- PlotInfo.lua:507-522,667-687 and MinimapPanel.lua / More Lenses draw
 -- world-space lens layers for `Game.GetLocalPlayer()`, independently of
@@ -176,6 +192,12 @@ local LENS_LAYERS = {
 	"Power_Lens",
 };
 local yields, hidden = {}, {};
+-- Hide the HUD across the whole wait when requested. Each individual
+-- handoff still owns its input, audio, notification and privacy guard.
+local hideHUD, waitHUD = false, nil;
+local function heldIcon(layer)
+	return waitHUD and (layer == yields.Yield_Icons or layer == yields.City_Yields);
+end
 -- MinimapPanel.lua:449-491 plays a sound and repaints the map on
 -- each layer toggle. Only these four layers paint once on activation.
 -- Recheck the person's actual layers before borrowing the seat. Water
@@ -242,25 +264,79 @@ local function inspect(open)
 	end
 	if next(paint) then open.paint = paint; end
 end
+local function mapCovered()
+	return menuUp() or shows("DiplomacyActionView") or shows("DiplomacyDealView") or shows("EndGameMenu");
+end
+-- Returning to the person can queue a pan to the capital. It can run
+-- after LocalPlayerChanged, even if the target still looks unchanged.
+-- FocusMap retains the target but can spend a draw at the capital.
+-- Use the immediate move from NaturalDisasterPopup.lua:151 instead.
+local function refocus(open, previous)
+	if not open.paired or not previous.wx or not previous.wy or not UI.LookAtPosition
+			or previous.me ~= open.person or Game.GetLocalObserver() ~= open.person or mapCovered() then return; end
+	local city = gaze.selected();
+	if city and city ~= open.inspected then return; end
+	if open.inspected and UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit() then return; end
+	UI.LookAtPosition(previous.wx, previous.wy, true);
+end
 local function reselect(open)
 	if UI.GetHeadSelectedCity() or UI.GetHeadSelectedUnit() or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION
-			or menuUp() or shows("DiplomacyActionView") or shows("DiplomacyDealView") or shows("EndGameMenu") then return; end
+			or mapCovered() then return; end
 	-- A city may have fallen in the meantime. Do not move the camera.
 	local city = CityManager.GetCity(open.person, open.inspected);
-	if city and city:GetOwner() == open.person then UI.SelectCity(city, false); end
+	if city and city:GetOwner() == open.person then
+		-- CitySelectionChanged can arrive after gameplay opens the next seat.
+		X.CivvisSoloReselect = open;
+		if not pcall(UI.SelectCity, city, false) then X.CivvisSoloReselect = nil; end
+	end
 end
 -- A new UI context may load before the old one's shutdown. Retire the
 -- old guard first. Its delayed callbacks must leave the next game alone.
-local function restore()
+local function restore(finish)
 	if X.CivvisSoloRestore ~= restore then return; end
 	X.CivvisSoloViewer, X.CivvisSoloHandoff = nil, nil;
-	for layer in pairs(hidden) do pcall(restoreYield, layer); end
+	if finish and waitHUD then
+		for layer, pos in pairs(waitHUD.offsets) do
+			pcall(function() layer:SetOffsetVal(pos[1], pos[2]); end);
+		end
+		waitHUD = nil;
+		if Controls.TurnWait then Controls.TurnWait:SetHide(true); end
+	end
+	for layer in pairs(hidden) do
+		if not heldIcon(layer) then pcall(restoreYield, layer); end
+	end
 	for bus in pairs(muted) do pcall(volume, bus, false); end
-	if not next(hidden) and not next(muted) then X.CivvisSoloRestore = nil; end
+	if not waitHUD and not next(hidden) and not next(muted) then X.CivvisSoloRestore = nil; end
 end
 if X.CivvisSoloRestore then
-	pcall(X.CivvisSoloRestore);
+	pcall(X.CivvisSoloRestore, true);
 	X.CivvisSoloViewer, X.CivvisSoloHandoff, X.CivvisSoloRestore = nil, nil, nil;
+end
+local function betweenTurns(open, ending)
+	if waitHUD then
+		-- The person becomes local again after *each* switch. Only the
+		-- active turn ends the wait, including a refused End Turn.
+		if (open and not ending) or view or X.CivvisSoloHandoff or Game.GetLocalPlayer() ~= waitHUD.me then return; end
+		local p = Players[waitHUD.me];
+		if ending or not p or p:IsTurnActive() or not p:IsAlive() or not CivvisSoloLive() then restore(true); end
+	elseif type(open) == "table" and open.person ~= nil and not shows("EndGameMenu") then
+		waitHUD = { me = open.person, offsets = {} };
+		X.CivvisSoloRestore = restore;
+		-- InGame.lua's bulk show after a popup resets SetHide. Move the
+		-- controls and their hit targets together. Leave the map input,
+		-- diplomacy, popup and menu contexts in place (InGame.xml).
+		for _, group in ipairs({"HUD", "TopLevelHUD", "PartialScreens", "WorldViewControls"}) do
+			pcall(function()
+				local layer = ContextPtr:LookUpControl("/InGame/" .. group);
+				if not layer then return; end
+				local x, y = layer:GetOffsetX(), layer:GetOffsetY();
+				waitHUD.offsets[layer] = {x, y};
+				layer:SetOffsetVal(x, 30000);
+			end);
+		end
+		if UILens then pcall(hideYield, "Yield_Icons"); pcall(hideYield, "City_Yields"); end
+		if Controls.TurnWait then Controls.TurnWait:SetHide(false); end
+	end
 end
 local function protect(brief)
 	X.CivvisSoloViewer, X.CivvisSoloRestore = view.me, restore;
@@ -279,7 +355,7 @@ local function endView()
 	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
 	if view.details then pcall(function() view.details:SetHide(false); end); end
 	view = nil;
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+	if not waitHUD and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
 end
 local function beginView(open, brief, paint)
 	if cfg.RequireHarness ~= true then return; end
@@ -295,6 +371,7 @@ local function beginView(open, brief, paint)
 	pcall(keys, true);
 	pcall(function()
 		local wx, wy = UI.GetMapLookAtWorldTarget();
+		view.wx, view.wy = wx, wy;
 		view.zoom = UI.GetMapZoom();
 		if gaze.battle and gaze.battle.open == open then
 			view.zoom, view.combatZoom = gaze.battle.prior, gaze.battle.zoom;
@@ -386,7 +463,7 @@ local function updateView(open, dt)
 	elseif view.back or (thinks(open) and not UI.IsProcessingMessages()) then
 		if heldKeys then pcall(keys, false); end
 		restore();
-		if view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+		if not waitHUD and view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
 		view.back = (view.back or 0) + dt;
 		if view.back >= FADE then endView(); return; end
 		fade(view.back / FADE);
@@ -395,14 +472,25 @@ local function updateView(open, dt)
 		protect();
 	end
 	view.dark = view.dark + dt;
-	if view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
+	if not waitHUD and view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
+	-- MinimapPanel.lua:242,525 asks PlotInfo to show yields twice
+	-- on a return. LensLayerOn can arrive a draw later, after the
+	-- icons have already flashed. Keep the saved setting untouched.
+	if LuaEvents and LuaEvents.PlotInfo_ShowYieldIcons then
+		LuaEvents.PlotInfo_ShowYieldIcons.Add(function()
+			if waitHUD and X.CivvisSoloRestore == restore then pcall(hideYield, "Yield_Icons"); end
+		end);
+	end
 	if Events.LensLayerOn then
 		Events.LensLayerOn.Add(function(layer)
 			-- A minimap or lens refresh can happen between frames.
-			if X.CivvisSoloRestore == restore and X.CivvisSoloViewer and hidden[layer] ~= nil then
+			if X.CivvisSoloRestore ~= restore or hidden[layer] == nil then return; end
+			if waitHUD and layer == yields.Yield_Icons then
+				pcall(hideYield, "Yield_Icons"); -- already hidden on a late notification
+			elseif X.CivvisSoloViewer or heldIcon(layer) then
 				pcall(UILens.ToggleLayerOff, layer);
 			end
 		end);
@@ -438,6 +526,9 @@ local thisMark = X.CivvisSoloMark;
 -- instead. Never trust the temporary local player's visibility.
 if cfg.RequireHarness == true then
 	local fighting;
+	-- UnitFlagManager.lua:1730-1733 indexes combat by role. In a Mac
+	-- ranged attack slot 1 held the defender and slot 2 was unused.
+	local combatants = CombatVisType and { CombatVisType.ATTACKER, CombatVisType.DEFENDER };
 	local function follow(owner, x, y, unitID, visible, members)
 		local open = X.CivvisSoloOpen;
 		if not thisMark or X.CivvisSoloMark ~= thisMark or not open or owner ~= open.seat
@@ -448,7 +539,8 @@ if cfg.RequireHarness == true then
 		if not sight or not sight:IsVisible(x, y) then return; end
 		local style = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombat");
 		if style ~= 1 and style ~= 2 then return; end
-		local own = members and members[2] and members[2].playerID == me;
+		local defender = members and members[CombatVisType.DEFENDER];
+		local own = defender and defender.playerID == me;
 		if unitID ~= nil then
 			-- TutorialUIRoot.lua:2469. A visible tile is insufficient for
 			-- stealth units, including submarines. Ignore stale destinations.
@@ -463,8 +555,8 @@ if cfg.RequireHarness == true then
 			-- A visible plot can still hold a hidden submarine. Fights
 			-- against the person are already shown by CameraManager.
 			if not own and ComponentType and ComponentType.UNIT ~= nil then
-				for i = 1, 2 do
-					local member = members[i];
+				for _, role in ipairs(combatants) do
+					local member = members[role];
 					if member and member.componentType == ComponentType.UNIT then
 						local unit = UnitManager.GetUnit(member.playerID, member.componentID);
 						if not unit or not sight:IsUnitVisible(unit) then return; end
@@ -491,6 +583,7 @@ if cfg.RequireHarness == true then
 			end);
 		end
 		if view and not view.back then
+			view.wx, view.wy = nil, nil; -- the new visible action takes precedence
 			view.x, view.y, view.combatZoom = x, y, zoom;
 			keepMap();
 		elseif zoom then
@@ -510,8 +603,9 @@ if cfg.RequireHarness == true then
 	end
 	if Events.CombatVisBegin and Events.CombatVisEnd then
 		Events.CombatVisBegin.Add(function(members)
-			if not members or not members[1] then return; end
-			pcall(follow, members[1].playerID, members.x, members.y, nil, nil, members);
+			local attacker = members and CombatVisType and members[CombatVisType.ATTACKER];
+			if not attacker then return; end
+			pcall(follow, attacker.playerID, members.x, members.y, nil, nil, members);
 		end);
 		Events.CombatVisEnd.Add(function()
 			fighting, gaze.battle = nil, nil;
@@ -525,9 +619,10 @@ end
 if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
+		restore(true);
 		if X.CivvisSoloMark == thisMark then
 			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
-			X.CivvisSoloApp = nil;
+			X.CivvisSoloApp, X.CivvisSoloReselect = nil, nil;
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
@@ -596,10 +691,23 @@ local function leaving(open)
 		or UI.HasSentTurnComplete() or not Players[open.seat]:IsTurnActive()
 		or UI.IsProcessingMessages() or UI.IsGameCoreBusy()));
 end
-local function endTurn()
-	-- A turn the game auto-completed already has its message.
+-- On Clans t17 the person's sent flag survived the change to the first
+-- rival. It cleared on the return, half a second before the next switch.
+-- Never override a flag first seen on the rival, auto-end or a deal.
+local function readyToEnd(open)
+	return Game.GetLocalObserver() == open.seat and not UI.IsProcessingMessages() and not UI.IsGameCoreBusy()
+		and UserConfiguration.IsAutoEndTurn() == false and UI.CanEndTurn() == true
+		and EndTurnBlockingTypes.NO_ENDTURN_BLOCKING ~= nil
+		and NotificationManager.GetFirstEndTurnBlocking(open.seat) == EndTurnBlockingTypes.NO_ENDTURN_BLOCKING;
+end
+local function endTurn(open)
 	if not UI.HasSentTurnComplete() then
 		UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
+	elseif open and open.personSent and open.presses == 1 then
+		-- Use the normal, unforced button (ActionPanel.lua:571). If any
+		-- of its checks are unavailable keep the usual wait for a return.
+		local ok, ready = pcall(readyToEnd, open);
+		if ok and ready then UI.RequestAction(ActionTypes.ACTION_ENDTURN); end
 	end
 end
 -- Gameplay cannot target End Turn at another seat. During this UI
@@ -653,6 +761,7 @@ if canPair then
 		local id = Game.GetLocalPlayer();
 		if player ~= nil and player ~= id then return; end
 		if id == open.person and view then
+			local previous = view;
 			endView();
 			-- A deal may already have advanced gameplay. Later listeners
 			-- can recognize the return, but only in this UI context.
@@ -661,6 +770,7 @@ if canPair then
 			-- disabled End Turn, start the wait for acceptance here too.
 			if open.paired and not open.prepared and not open.submitted then open.ending = -0.35; end
 			if open.inspected then pcall(reselect, open); end
+			pcall(refocus, open, previous);
 		elseif id == open.seat then
 			-- Between callbacks in a single publication keep the person's
 			-- static paint. LensLayerOn still suppresses new activations.
@@ -673,7 +783,7 @@ if canPair then
 				open.submitted = true;
 				-- Even a late submission gets the normal wait for acceptance.
 				open.prepared = open.prepared or 0;
-				endTurn();
+				endTurn(open);
 			end
 		end
 	end);
@@ -692,6 +802,9 @@ local function press(open, waking)
 			and Players[open.seat]:IsTurnActive() and Players[open.seat]:IsTurnActiveComplete();
 		if canPair and (not open.presses or retry) and not open.borrowed and Game.GetLocalPlayer() == open.person then
 			if view then endView(); end
+			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words
+				and UI.HasSentTurnComplete() == true and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
+				and X.CivvisSoloAfter(open.person) == open.seat;
 			open.pairPress = (open.presses or 0) + 1;
 			open.submitted, open.returned, open.waits = nil, nil, nil;
 			pcall(inspect, open);
@@ -1330,6 +1443,8 @@ local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 ContextPtr:SetUpdate(function(dt)
 	-- Load Game can replace the shared turn before this context shuts down.
 	if X.CivvisSoloMark ~= thisMark then return; end
+	-- Never use a missed city-selection event for a later player click.
+	X.CivvisSoloReselect = nil;
 	-- No frame takes longer than five seconds but the one after the computer
 	-- slept. What it slept is not this seat's waiting.
 	local now = clock();
@@ -1338,7 +1453,13 @@ ContextPtr:SetUpdate(function(dt)
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open, dt);
-	if cfg.RequireHarness == true then pcall(gaze.watch, open, dt); end
+	-- A slow handoff can finish on the first frame of our own turn.
+	if hideHUD then betweenTurns(open); end
+	local panning;
+	if cfg.RequireHarness == true then
+		local ok, moved = pcall(gaze.watch, open, dt);
+		panning = ok and moved;
+	end
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
 		pcall(shut);
@@ -1357,11 +1478,15 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
-	if shows("EndGameMenu") then return; end
+	if shows("EndGameMenu") then
+		if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
+		if waitHUD then betweenTurns(open, true); end
+		return;
+	end
 	if open.sweep and not open.close and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
 		if not pcall(open.sweep) then open.sweep = nil; end
 	end
-	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt) then since = clock(); end
+	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt, panning) then since = clock(); end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then
@@ -1382,6 +1507,9 @@ ContextPtr:SetUpdate(function(dt)
 		pulsed = 0;
 		pcall(function() LuaEvents.CivvisControlPulse("TopPanel"); end);
 	end
+	-- A board delivered by a poll above already gets a draw
+	-- before the planner runs. Only a later delivery needs to wait.
+	if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
 	-- A seat whose controller stopped (no engine, an error) must not hold the
 	-- person's game: past the limit its turn is closed for it.
 	if seat ~= open.seat then since, seat = clock(), open.seat; return; end
@@ -1414,6 +1542,12 @@ local function endPerson(expected)
 		return;
 	end
 	afterPerson(me);
+	-- Only the interface can read selection. A click can precede
+	-- the first camera sample while the next rival is thinking.
+	if expected == nil and cfg.RequireHarness == true then
+		local ok, city = pcall(gaze.selected);
+		if ok then gaze.city, gaze.opened = city, false; end
+	end
 end
 X.CivvisSoloEndPerson = endPerson;
 Events.LocalPlayerTurnEnd.Add(function() endPerson(); end);
@@ -1432,6 +1566,8 @@ Events.LocalPlayerTurnBegin.Add(function()
 	end
 	local me = home();
 	if me == nil then return; end
+	gaze.city, gaze.opened = nil, nil;
+	if waitHUD then betweenTurns(nil); end
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
 		X.CivvisSoloMark(nextSeat, false);
@@ -1743,6 +1879,10 @@ local function show()
 		retryRoster = nil;
 		if ok then
 			playing = found == true;
+			if playing then
+				local got, value = pcall(GameConfiguration.GetValue, "CIVVIS_HIDE_HUD");
+				hideHUD = got and (value == true or value == 1);
+			end
 			if playing and canPair then pcall(function() LuaEvents.CivvisSoloPlaying(); end); end
 		else
 			X.CivvisSoloSeats, X.CivvisAiFixRest, rest = {}, nil, nil;

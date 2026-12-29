@@ -383,3 +383,26 @@ fn the_war_is_kept_while_the_match_point_holds() {
     Arc::make_mut(&mut g.observed_majority_religion).remove(&3);
     assert!(!ai.faith_war_keeps_the_war(&g, 0, 1), "match point gone");
 }
+
+/// Seat 0 sits with three more of ours, one of whom plays for Religion. The
+/// person has `person`'s seat; seat 1 founded the religion.
+fn seat_at_our_table(g: &mut Game, ai: &mut AdvancedAi, person: usize) {
+    g.human_seats = [person].into_iter().collect();
+    ai.table_has_one_faith = true;
+    crate::strategies::sit_at(ai, "siege:me,holy,jack").unwrap();
+    assert_eq!(ai.is_our_tables_faith(g, 1), person != 1);
+}
+
+#[test]
+fn our_own_tables_faith_has_no_match_point() {
+    for (person, reading) in [(3, None), (1, Some(READING))] {
+        let (mut g, mut ai, _, _) = match_point(100.0, 400.0);
+        ai.enable_faith_war_at_match_point();
+        seat_at_our_table(&mut g, &mut ai, person);
+        assert_eq!(ai.faith_war_match_point(&g, 0, 1), reading);
+        assert_eq!(
+            ai.faith_war_at_match_point_opening(&mut g, 0),
+            reading.is_some()
+        );
+    }
+}

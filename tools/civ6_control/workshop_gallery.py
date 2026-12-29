@@ -391,7 +391,7 @@ def card_three_step_setup() -> str:
     </div>
   </div>
   <div class="footer">
-    <span><b>Optional:</b> Faster CIVVIS turns toggle in Advanced Setup for large late-game maps</span>
+    <span><b>Optional:</b> Faster CIVVIS turns · Hide HUD between turns (Advanced Setup)</span>
     <span class="url">Full setup guide &amp; FAQ → civvis.ai/battle-civvis-ai-in-civ-6</span>
   </div>
 """
@@ -610,6 +610,9 @@ def main() -> int:
     sizes = render_all()
     for name, nbytes in sizes.items():
         print(f"wrote docs/workshop_gallery/{name} ({nbytes:,} bytes)")
+    battle_card = ROOT / "beta" / "assets" / "battle-civ6-card.jpg"
+    battle_card.write_bytes((OUT_DIR / "01-how-civvis-works.jpg").read_bytes())
+    print(f"synced beta/assets/{battle_card.name} ({battle_card.stat().st_size:,} bytes)")
     return 0
 
 

@@ -218,3 +218,37 @@ fn construction_in_research_holds_games_and_recreation() {
     game.players[0].research = Some("mining".to_string());
     assert!(AdvancedAi::civic_misses_its_inspiration(&game, 0, "games_recreation").is_none());
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_civic_wait() {
+    let mut game = Game::new_full(6, 74, 46, 71_009, 250, 0, false);
+    game.players[0].civics.insert(name!("code_of_laws"));
+    let available = [name!("craftsmanship"), name!("foreign_trade")];
+    let ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
+    assert_eq!(
+        ai.civic_awaits_its_inspiration_pick(
+            &game,
+            0,
+            &available,
+            &name!("craftsmanship"),
+            Some("political_philosophy"),
+            GrandStrategy::Science,
+        ),
+        Some(name!("foreign_trade")),
+        "large No-Barbarians planning game should auto-arm civic inspiration waiting"
+    );
+
+    game.barb_pid = Some(6);
+    assert_eq!(
+        ai.civic_awaits_its_inspiration_pick(
+            &game,
+            0,
+            &available,
+            &name!("craftsmanship"),
+            Some("political_philosophy"),
+            GrandStrategy::Science,
+        ),
+        None,
+        "games with barbarians remain opt-in only"
+    );
+}

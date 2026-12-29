@@ -40,6 +40,12 @@ class Transport(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "invalid seat"):
                         lua.ask(dict(seat=invalid))
                 self.assertEqual(lua.ask({}), b'0:1:{}\n')
+                # Include header sizes and seat selectors that used to put
+                # Ctrl-Z in the length, then verify the next frame as well.
+                lua.start_match(25)
+                for n, body in enumerate((b"x" * 14, bytes(range(256)) * 32 + b"~~r~n~z\r\n", b""), 1):
+                    self.assertEqual(lua.ask(dict(seat=25), body), f'25:{n}:{{"seat":25}}\n'.encode() + body)
+                    self.assertEqual(lua.memory, 65536)
                 with self.assertRaisesRegex(ValueError, "genome on seat 3"):
                     worker.verify_worker(lua, folder / "unused", events, ["workshop:jack"], 0, "tsv")
                 for seat in (3, 0, 3):

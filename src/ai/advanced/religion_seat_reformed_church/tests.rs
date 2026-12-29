@@ -125,3 +125,27 @@ fn the_apostle_unlock_selects_theology_when_its_prerequisites_are_done() {
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].civic.as_deref(), Some("theology"));
 }
+
+#[test]
+fn bbg_planning_religion_founder_beelines_theology_then_reformed_church() {
+    let mut options = crate::game::GameOptions::new(2, 40, 24, 936_315, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    g.players[0].religion = Some("Buddhism".into());
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!ai.religion_seat_fields_apostles);
+    assert_eq!(ai.religion_seat_civic_goal(&g, 0), Some("theology"));
+
+    g.players[0].civics.insert(crate::name!("theology"));
+    assert_eq!(ai.religion_seat_civic_goal(&g, 0), Some("reformed_church"));
+
+    g.players[0].civics.insert(crate::name!("reformed_church"));
+    assert_eq!(ai.religion_seat_civic_goal(&g, 0), None);
+
+    // Non-Religion target and Stock GS stay untouched.
+    let mut stock = Game::new_full(2, 40, 24, 936_315, 250, 0, false);
+    stock.players[0].religion = Some("Buddhism".into());
+    stock.players[0].civics.insert(crate::name!("theology"));
+    assert_eq!(ai.religion_seat_civic_goal(&stock, 0), None);
+}

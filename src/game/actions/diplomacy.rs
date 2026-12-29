@@ -916,12 +916,19 @@ impl Game {
     }
 
     /// Whether the war between the two may be settled today.
-    fn peace_is_open(&self, pid: usize, other: usize) -> Result<(), String> {
+    pub(in crate::game) fn peace_is_open(&self, pid: usize, other: usize) -> Result<(), String> {
         if self.emergency_bars_peace(pid, other) {
             return Err("active Emergency members cannot make peace with its target".into());
         }
         if !self.is_at_war(pid, other) {
             return Err("that war is already over".into());
+        }
+        self.check_peace_timing(pid, other)
+    }
+
+    fn check_peace_timing(&self, pid: usize, other: usize) -> Result<(), String> {
+        if self.view_blocks_peace(pid, other) {
+            return Err("this war cannot be settled this turn".into());
         }
         match self.peace_available_at(pid, other) {
             Some(until) => Err(format!("this war cannot be settled before turn {until}")),
@@ -1905,9 +1912,7 @@ impl Game {
         if !declared_war {
             return Err("a city-state's derived war must be settled by its Suzerain".into());
         }
-        if let Some(until) = self.peace_available_at(pid, other) {
-            return Err(format!("this war cannot be settled before turn {until}"));
-        }
+        self.check_peace_timing(pid, other)?;
         self.conclude_peace(pid, other, Vec::new());
         Ok(())
     }
