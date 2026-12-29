@@ -625,6 +625,14 @@ end
 TOOLS = unittest.skipUnless(shutil.which("node") and shutil.which("lua5.1"), "needs Node and Lua 5.1")
 
 
+def lua_bytes(script: str) -> bytes:
+    """Capture io.write exactly. The Windows Lua console expands LF to CRLF."""
+    with tempfile.TemporaryDirectory() as root:
+        code = 'io.output(assert(io.open("result", "wb")))\n' + script
+        subprocess.run(["lua5.1", "-"], cwd=root, input=code.encode(), check=True)
+        return (Path(root) / "result").read_bytes()
+
+
 def reference() -> subprocess.Popen[str]:
     """One Node process can run many modules. Each has fresh instances for its own seats."""
     return subprocess.Popen(["node", "-e", REFERENCE], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)

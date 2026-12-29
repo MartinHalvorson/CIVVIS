@@ -292,3 +292,80 @@ fn work_ethic_keeps_scriptures_faith_and_production() {
         "Work Ethic's production card stays"
     );
 }
+
+#[test]
+fn bbg_planning_founder_auto_slots_religious_orders_for_missionary_or_apostle() {
+    let mut options = crate::game::GameOptions::new(2, 30, 20, 84_1936, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    let city = g.found_city_for(0, (6, 8), None);
+    g.cities.get_mut(&city).unwrap().pop = 5;
+    let pos = g.cities[&city].pos;
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), pos);
+    g.turn = 84;
+    g.players[0].religion = Some("Buddhism".into());
+    g.players[0].government = Some("theocracy".into());
+    g.players[0].gold = 42.0;
+    g.players[0].gold_per_turn = -5.0;
+    g.players[0].civics.extend(
+        [
+            "code_of_laws",
+            "craftsmanship",
+            "foreign_trade",
+            "early_empire",
+            "political_philosophy",
+            "recorded_history",
+            "theology",
+            "divine_right",
+            "civil_service",
+            "reformed_church",
+        ]
+        .into_iter()
+        .map(Name::new),
+    );
+    g.players[0].policies = [
+        "retainers",
+        "wars_of_religion",
+        "scripture",
+        "natural_philosophy",
+        "charismatic_leader",
+        "urban_planning",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    let missionary = g.spawn_unit("missionary", 0, pos);
+    g.units.get_mut(&missionary).unwrap().religion = Some("Buddhism".into());
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.research_economy = true;
+    ai.urban_planning_fills_the_slot = true;
+    ai.solvent_or_hold = true;
+    assert!(!ai.religion_seat_slots_the_orders);
+
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
+    assert!(
+        has(&g, "religious_orders"),
+        "BBG planning founder with a Missionary auto-slots Religious Orders (+50% foreign spread): {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        !has(&g, "urban_planning"),
+        "Religious Orders displaces lower-ranked Economic filler Urban Planning"
+    );
+
+    // Work Ethic still protects Scripture on BBG.
+    g.players[0].government = Some("chiefdom".into());
+    g.players[0].policies = ["retainers", "scripture"]
+        .into_iter()
+        .map(Name::new)
+        .collect();
+    g.players[0].religion_beliefs = vec!["work_ethic".into()];
+    let before = g.players[0].policies.clone();
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
+    assert_eq!(g.players[0].policies, before);
+}
