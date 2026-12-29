@@ -16,9 +16,10 @@
 //! **A rival of the Workshop mod with two or three others plays Culture from its
 //! first turn** (2026-12-29,
 //! [`AdvancedAi::the_congress_is_late_at_a_small_table`]), where another CIVVIS
-//! rival plays too. A Culture victory needs more visitors than the most cultured
-//! of all the others keeps at home, and here there are few others.
-//! `docs/CIV6_WORKSHOP.md`, "With three or four players SwingVote plays for
+//! rival plays too, and so does the mod's one rival in a duel with Religion closed.
+//! A Culture victory needs more visitors than the most cultured of all the others
+//! keeps at home, and here there are few others.
+//! `docs/CIV6_WORKSHOP.md`, "With two to four players SwingVote plays for
 //! Culture", has the games.
 
 use super::science_leaves_for_culture::{FROM_PERCENT, UNTIL_PERCENT};
@@ -29,15 +30,18 @@ use super::*;
 const SMALL_TABLE_RIVALS: std::ops::RangeInclusive<usize> = 2..=3;
 
 impl AdvancedAi {
-    /// Whether this seat, one of several CIVVIS rivals in Civilization VI, sits at
-    /// a table of three or four where Culture is won sooner than the World
-    /// Congress. All of it is on the setup screen.
+    /// Whether this seat of the Workshop mod sits where Culture is won sooner than
+    /// the World Congress: beside another CIVVIS rival at a table of three or four,
+    /// or alone against one opponent with Religion closed. All of it is on the
+    /// setup screen.
     fn the_congress_is_late_at_a_small_table(&self, g: &Game, pid: usize) -> bool {
-        self.table_seats.len() > 1
-            && self.plays_as_a_live_seat(g, pid)
+        let duel = !g.victory_conditions.religious && self.table_seats.len() == 1;
+        self.plays_as_a_live_seat(g, pid)
             && g.victory_conditions.culture
-            && Self::rivals_without_teams(g, pid)
-                .is_some_and(|rivals| SMALL_TABLE_RIVALS.contains(&rivals))
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
+                rivals == 1 && duel
+                    || self.table_seats.len() > 1 && SMALL_TABLE_RIVALS.contains(&rivals)
+            })
     }
 
     pub(super) fn leave_a_congress_race(&mut self, g: &Game, pid: usize) {

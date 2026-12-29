@@ -701,6 +701,12 @@
   }
   .int-search::placeholder { color: var(--faint); }
   .int-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .int-tool-btn {
+    min-height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel-raised); color: var(--accent); font: 600 12px/1 var(--sans); cursor: pointer;
+  }
+  .int-tool-btn:hover { color: #fff; border-color: var(--accent); }
+  .int-tool-btn:focus-visible { color: #fff; border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
   .int-tools-meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
   /* One tooltip for every chart: the value first, then what it is. */
@@ -747,7 +753,7 @@
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
     .fine > summary, .res-details summary { padding: 9px 0; }
-    .res-seg button, .int-search, .int-subject { min-height: 36px; box-sizing: border-box; }
+    .res-seg button, .int-search, .int-subject, .int-tool-btn { min-height: 36px; box-sizing: border-box; }
     .int-more, .int-aim, .foot-link { min-height: 36px; }
     .int-cta, .int-steps a { display: inline-flex; align-items: center; min-height: 36px; }
   }
@@ -1249,6 +1255,7 @@
       stepSearch.placeholder = "Filter " + fmt(steps.length) + " steps…";
       stepSearch.setAttribute("aria-label", "Filter turn steps by name or file");
       const stepMeta = el("span", "int-tools-meta", fmt(steps.length) + " shown");
+      stepMeta.setAttribute("aria-live", "polite");
       stepSearch.addEventListener("input", () => {
         buildStepsList();
         const q = stepSearch.value.trim().toLowerCase();
@@ -2017,12 +2024,16 @@
         opt.value = val;
         gSort.append(opt);
       }
-      const gMoreBtn = el("button", "res-seg-btn", "");
+      const gMoreBtn = el("button", "int-tool-btn", "");
       gMoreBtn.type = "button";
       gMoreBtn.title = "Expand or collapse the full list of matching rules";
       gMoreBtn.hidden = true;
-      gMoreBtn.style.cssText = "min-height:28px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--accent);font:600 12px/1 var(--sans);cursor:pointer;";
+      const gResetBtn = el("button", "int-tool-btn", "Reset filters");
+      gResetBtn.type = "button";
+      gResetBtn.title = "Clear all rule status, topic, and keyword filters";
+      gResetBtn.hidden = true;
       const gMeta = el("span", "int-tools-meta", "");
+      gMeta.setAttribute("aria-live", "polite");
       let genePlotCache = null;
       const updateGeneFilter = () => {
         const active = rows.filter(matchesRow);
@@ -2035,12 +2046,13 @@
         const limit = gState.showAll ? sorted.length : 40;
         const shown = sorted.slice(0, limit);
         gMeta.textContent = filtering
-          ? (sorted.length > shown.length ? "Showing " + fmt(shown.length) + " of " + fmt(sorted.length) + " matching" : fmt(sorted.length) + " of " + fmt(rows.length) + " rules")
+          ? (!sorted.length ? "No rules match these filters." : sorted.length > shown.length ? "Showing " + fmt(shown.length) + " of " + fmt(sorted.length) + " matching" : fmt(sorted.length) + " of " + fmt(rows.length) + " rules")
           : "";
-        if (gState.subject >= 0) gMeta.textContent += " · " + genes.subjects[gState.subject];
-        else if (gState.subject === -2) gMeta.textContent += " · Other";
+        if (sorted.length && gState.subject >= 0) gMeta.textContent += " · " + genes.subjects[gState.subject];
+        else if (sorted.length && gState.subject === -2) gMeta.textContent += " · Other";
         gMoreBtn.hidden = !filtering || sorted.length <= 40;
         if (!gMoreBtn.hidden) gMoreBtn.textContent = gState.showAll ? "Show top 40" : "Show all " + fmt(sorted.length);
+        gResetBtn.hidden = !filtering;
         const matchBox = $("int-genes-matches");
         matchBox.hidden = !filtering || !sorted.length;
         if (filtering && sorted.length) table("int-genes-filtered", shown, gState.sort === "neg");
@@ -2070,7 +2082,17 @@
       gSearch.addEventListener("input", () => { gState.query = gSearch.value.trim().toLowerCase(); gState.showAll = false; updateGeneFilter(); });
       gSort.addEventListener("change", () => { gState.sort = gSort.value; updateGeneFilter(); });
       gMoreBtn.addEventListener("click", () => { gState.showAll = !gState.showAll; updateGeneFilter(); });
-      gTools.append(statusSeg, gSearch, gSort, gMoreBtn, gMeta);
+      gResetBtn.addEventListener("click", () => {
+        gState.status = "all";
+        gState.subject = -1;
+        gState.query = "";
+        gState.showAll = false;
+        gSearch.value = "";
+        for (const x of statusSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.status === "all"));
+        for (const x of $("int-subjects").querySelectorAll("button")) x.setAttribute("aria-pressed", "false");
+        updateGeneFilter();
+      });
+      gTools.append(statusSeg, gSearch, gSort, gMoreBtn, gResetBtn, gMeta);
       // What a kind of rule is worth: the plain average of its rules, with an
       // empirical random-effects SE that accounts for between-rule spread
       // rather than treating diverse rules as draws from one point value.

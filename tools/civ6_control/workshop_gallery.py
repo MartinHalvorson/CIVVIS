@@ -148,10 +148,11 @@ def card_how_it_works() -> str:
   th {
     background: rgba(24, 36, 52, 0.95); color: #9eb7cf;
     font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+    white-space: nowrap;
   }
-  td:first-child { width: 19%; color: #ffffff; font-weight: 700; }
-  td:nth-child(2) { width: 21%; color: #a7bccf; }
-  td:nth-child(3) { width: 24%; color: #a7bccf; }
+  td:first-child { width: 17%; color: #ffffff; font-weight: 700; }
+  td:nth-child(2) { width: 19.5%; color: #a7bccf; }
+  td:nth-child(3) { width: 27%; color: #a7bccf; }
   th.is-ours {
     background: linear-gradient(180deg, rgba(31, 76, 118, 0.96), rgba(24, 58, 92, 0.96));
     color: #ffffff; border-left: 2px solid #66c0f4;
@@ -656,7 +657,7 @@ def card_in_game_tools() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Built-In Tools &amp; Quality of Life</div>
         <h1>What You Get Inside Every Single Player Match</h1>
-        <p class="sub">Portrait strategy tooltips, early victory warnings, offline Your Elo ratings, and steady between-turn viewing.</p>
+        <p class="sub">Portrait strategy tooltips, early victory warnings, offline Your Elo ratings, and flicker-free between-turns.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -716,12 +717,12 @@ def card_in_game_tools() -> str:
 
       <div class="panel">
         <div class="panel-head">
-          <span class="panel-title">4. Fair Trades &amp; Steady Between-Turns</span>
+          <span class="panel-title">4. Fair Trades &amp; Smooth Between-Turns</span>
           <span class="panel-tag">Zero Hidden Cheats</span>
         </div>
         <div class="panel-body">
           <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deals &amp; diplomacy:</b> Quick Deals compatible; no exploitative free gifts; pushes back on runaway leaders.</span></div>
-          <div class="qol"><span class="qol-mark">✓</span><span><b>Inspect freely between turns:</b> Pan or zoom the map, inspect a city, or select a unit while opponents plan.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Flicker-free, silent between-turns:</b> Pan, zoom, or inspect cities while AI plans — no map flashes or unit sounds.</span></div>
           <div class="qol"><span class="qol-mark">✓</span><span><b>Advanced Setup options:</b> Faster CIVVIS turns · Hide HUD between turns · CIVVIS last sightings.</span></div>
         </div>
         <div class="panel-cap">Full fog of war and normal Civ VI costs — <b>Civ VI validates every rule</b> and base game files stay untouched.</div>
