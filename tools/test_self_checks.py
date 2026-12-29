@@ -100,14 +100,15 @@ class SelfChecks(unittest.TestCase):
         self.assertIn("2 of 4 games ended", said)
         self.assertEqual(self_checks.shape(71), self_checks.shape(71))
 
-    def test_only_large_standard_simulations_get_more_time_and_still_stop(self) -> None:
+    def test_only_large_simulations_at_a_slower_speed_get_more_time_and_still_stop(self) -> None:
         for kind, seats, speed, limit in [
             ("shapes", 12, "standard", 2400),
             ("shapes", 8, "standard", 1600),
             ("shapes", 6, "standard", 1200),
             ("shapes", 2, "standard", 1200),
             ("shapes", 12, "online", 1200),
-            ("shapes", 12, "quick", 1200),
+            ("shapes", 12, "quick", 1584),
+            ("shapes", 8, "quick", 1200),
             ("rules", 12, "standard", 1200),
             ("games", 12, "standard", 1200),
         ]:

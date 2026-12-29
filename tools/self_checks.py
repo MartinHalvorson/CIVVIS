@@ -176,14 +176,12 @@ def with_checks(env: Mapping[str, str], names: Sequence[str]) -> dict[str, str]:
 
 
 def simulation_timeout(options: Sequence[str]) -> int:
-    """Allow for the extra player turns on large Standard maps."""
-    # The 12-player, culture-only game on 20261228051 was still playing
-    # at 20 minutes on a runner. Scale with the seat count up to 40 minutes.
+    """Allow for the extra player turns of many seats at a slower speed."""
+    # The 12-player, culture-only game on 20261228051 was still playing at 20 minutes on
+    # a runner, and at Quick speed the one on 954590038 took 15 with the runner to itself.
     flags = dict(zip(options[::2], options[1::2]))
-    if flags["--speed"] != "standard":
-        return BASE_TIMEOUT
-    seats = min(12, max(6, int(flags["--players"])))
-    return BASE_TIMEOUT * seats // 6
+    turns = json.loads((ROOT / "data/speeds.json").read_text(encoding="utf-8"))[flags["--speed"]]["turns"]
+    return max(BASE_TIMEOUT, BASE_TIMEOUT * int(flags["--players"]) * turns // (6 * 500))
 
 
 def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], kind: str = "games") -> Ended:
