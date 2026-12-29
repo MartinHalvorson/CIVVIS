@@ -1086,3 +1086,46 @@ fn bbg_culture_recovery_keeps_environmentalism_and_space_race_ahead_of_tier4() {
         "frozen rival preserves legacy Recovery veto"
     );
 }
+
+#[test]
+fn planning_culture_sweeps_open_borders_through_player_view_and_boosts_uncovered_routes() {
+    let mut g = Game::new_full(4, 30, 16, 79_204, 200, 0, false);
+    for rival in 1..4 {
+        g.record_contact(0, rival);
+        g.players[rival].gold = 500.0;
+        // Player view hides rival civics while keeping public borders_enforced.
+        g.players[rival]
+            .civics
+            .remove(&crate::name!("early_empire"));
+        g.players[rival].borders_enforced = Some(true);
+    }
+    g.players[0].gold = 500.0;
+    g.players[0].civics.insert(crate::name!("early_empire"));
+    g.turn = 12; // trade_turn for seat 0 (12 % 6 == 0)
+    Arc::make_mut(&mut g.observed_tourism_per_turn).insert(0, 60.0);
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(!ai.culture_keeps_every_border_open);
+    ai.strategic_bilateral_trade(&mut g, 0, None, GrandStrategy::Culture);
+    for rival in 1..4 {
+        assert!(
+            g.has_open_borders(0, rival),
+            "planning Culture seat should sweep Open Borders from rival {rival} even with hidden civics"
+        );
+        assert!(
+            !g.players[rival]
+                .civics
+                .contains(&crate::name!("early_empire")),
+            "temporary Early Empire reveal must be restored after trade"
+        );
+    }
+
+    // Trade route bonus for uncovered rivals clears routine domestic routes.
+    let planning_bonus = ai.culture_route_bonus(&g, 0, 1, GrandStrategy::Culture);
+    let legacy = AdvancedAi::legacy();
+    let legacy_bonus = legacy.culture_route_bonus(&g, 0, 1, GrandStrategy::Culture);
+    assert!(
+        planning_bonus > legacy_bonus + 50.0,
+        "planning Culture route bonus ({planning_bonus}) should decisively outbid legacy ({legacy_bonus})"
+    );
+}

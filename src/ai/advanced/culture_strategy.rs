@@ -677,7 +677,61 @@ impl AdvancedAi {
             .max(1) as f64;
         let resistance = (g.domestic_tourists(target).max(0) as f64 / bar).clamp(0.0, 1.0);
         let modifier = (25.0 + g.policy_effect(pid, "trade_partner_tourism_pct")).max(0.0);
-        (12.0 + g.tourism_per_turn(pid).min(400.0) * modifier / 100.0) * (1.0 + resistance)
+        let tourism = g.tourism_per_turn(pid);
+        if self.plays_planning_rules()
+            && tourism >= super::culture_open_borders::OPEN_BORDERS_TOURISM_FLOOR
+        {
+            (65.0 + tourism.min(1_200.0) * modifier / 100.0 * 1.6) * (1.0 + resistance)
+        } else {
+            (12.0 + tourism.min(400.0) * modifier / 100.0) * (1.0 + resistance)
+        }
+    }
+
+    /// Zero-Gold mutual Open Borders swap quote for Culture seats when Gold
+    /// lump purchases are unavailable or unaffordable (e.g. CPL rules).
+    pub(super) fn mutual_open_borders_quote(
+        g: &Game,
+        pid: usize,
+        partner: usize,
+    ) -> Option<QuickDeal> {
+        let other = &g.players[partner];
+        if partner == pid
+            || !other.alive
+            || !other.is_major()
+            || !g.has_met(pid, partner)
+            || g.is_at_war(pid, partner)
+            || g.has_open_borders(pid, partner)
+            || g.has_open_borders(partner, pid)
+            || !g.enforces_borders(pid)
+        {
+            return None;
+        }
+        let offer = crate::game::DealItems {
+            open_borders: true,
+            ..crate::game::DealItems::default()
+        };
+        let request = crate::game::DealItems {
+            open_borders: true,
+            ..crate::game::DealItems::default()
+        };
+        let (my_value, partner_value) = g.trade_utilities(pid, partner, &offer, &request);
+        if !my_value.is_finite()
+            || !partner_value.is_finite()
+            || my_value < 0.0
+            || partner_value < 0.0
+        {
+            return None;
+        }
+        Some(QuickDeal {
+            partner,
+            category: "agreement".to_string(),
+            item: "open_borders".to_string(),
+            direction: "buy".to_string(),
+            offer,
+            request,
+            my_value,
+            partner_value,
+        })
     }
 }
 

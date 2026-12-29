@@ -520,6 +520,56 @@ impl AdvancedAi {
             return;
         }
         if objective == GrandStrategy::Culture && trade_turn {
+            let revealed = if self.plays_planning_rules() {
+                Self::reveal_enforcing_civics(g, pid)
+            } else {
+                Vec::new()
+            };
+            let mut closed = false;
+            // On planning Culture seats with active Tourism, sweep every legal
+            // peaceful rival for Open Borders (+25% Tourism each, highest
+            // domestic bar first) on our trade turn instead of waiting six
+            // turns per rival. When a Gold lump is unavailable or unaffordable
+            // (e.g. under CPL NO_TRADING_GOLD rules), offer a 0-Gold mutual
+            // Open Borders swap with non-threat rivals.
+            if self.plays_planning_rules()
+                && g.tourism_per_turn(pid)
+                    >= super::culture_open_borders::OPEN_BORDERS_TOURISM_FLOOR
+            {
+                let mut tried = BTreeSet::new();
+                loop {
+                    let best = (0..g.players.len())
+                        .filter(|partner| {
+                            Some(*partner) != excluded_partner && !tried.contains(partner)
+                        })
+                        .filter_map(|partner| {
+                            Self::lump_open_borders_quote(g, pid, partner)
+                                .filter(|deal| Self::open_borders_affordable(g, pid, deal))
+                                .or_else(|| {
+                                    (!culture_ob_threats.contains(&partner))
+                                        .then(|| Self::mutual_open_borders_quote(g, pid, partner))
+                                        .flatten()
+                                })
+                        })
+                        .filter(|deal| {
+                            self.culture_deal_allowed(deal, &culture_threats)
+                                && self.science_denial_deal_allowed(deal, &science_threats)
+                                && Self::passage_deal_allowed(deal, &passage_holds)
+                        })
+                        .max_by(|left, right| {
+                            g.domestic_tourists(left.partner)
+                                .cmp(&g.domestic_tourists(right.partner))
+                                .then_with(|| right.partner.cmp(&left.partner))
+                        });
+                    let Some(deal) = best else {
+                        break;
+                    };
+                    tried.insert(deal.partner);
+                    if self.base.close_quick_deal(g, pid, deal) {
+                        closed = true;
+                    }
+                }
+            }
             let deals: Vec<_> = g
                 .quick_deals(pid)
                 .into_iter()
@@ -535,24 +585,25 @@ impl AdvancedAi {
                 })
                 .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
                 .collect();
-            let mut closed = false;
-            let best = deals
-                .iter()
-                .filter(|deal| deal.item == "open_borders" && deal.direction == "buy")
-                .max_by(|left, right| {
-                    g.domestic_tourists(left.partner)
-                        .cmp(&g.domestic_tourists(right.partner))
-                        .then_with(|| {
-                            self.base
-                                .deal_objective(left)
-                                .partial_cmp(&self.base.deal_objective(right))
-                                .unwrap()
-                        })
-                        .then_with(|| right.partner.cmp(&left.partner))
-                })
-                .cloned();
-            if let Some(deal) = best {
-                closed = self.base.close_quick_deal(g, pid, deal);
+            if !closed {
+                let best = deals
+                    .iter()
+                    .filter(|deal| deal.item == "open_borders" && deal.direction == "buy")
+                    .max_by(|left, right| {
+                        g.domestic_tourists(left.partner)
+                            .cmp(&g.domestic_tourists(right.partner))
+                            .then_with(|| {
+                                self.base
+                                    .deal_objective(left)
+                                    .partial_cmp(&self.base.deal_objective(right))
+                                    .unwrap()
+                            })
+                            .then_with(|| right.partner.cmp(&left.partner))
+                    })
+                    .cloned();
+                if let Some(deal) = best {
+                    closed = self.base.close_quick_deal(g, pid, deal);
+                }
             }
 
             if !closed {
@@ -590,6 +641,11 @@ impl AdvancedAi {
                 if let Some(deal) = best {
                     self.base.close_quick_deal(g, pid, deal);
                 }
+            }
+            for rival in revealed {
+                g.players[rival]
+                    .civics
+                    .remove(&crate::name!("early_empire"));
             }
             self.clear_surplus_market_deals(
                 g,
