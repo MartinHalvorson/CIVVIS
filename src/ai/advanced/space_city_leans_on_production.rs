@@ -46,4 +46,42 @@ impl AdvancedAi {
     pub fn space_city_leans_on_production(&self) -> bool {
         self.space_city_leans_on_production
     }
+
+    /// Board-aware `space-city-leans-on-production`: automatically active on
+    /// large No-Barbarians planning boards so every live seat building a
+    /// Spaceport or launch project (including Adaptive and pivoting lanes)
+    /// switches its launch city to Production focus, while preserving small,
+    /// Barbarian-active, and frozen rival parity.
+    pub fn space_city_leans_on_production_for(&self, g: &Game) -> bool {
+        self.space_city_leans_on_production || self.large_no_barbarians_planning_game(g)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_no_barbarians_board_arms_space_city_production_focus_with_parity() {
+        let mut g = Game::new_full(6, 74, 46, 91_210, 250, 0, false);
+        g.barb_pid = None;
+
+        let adaptive = AdvancedAi {
+            victory_planning: true,
+            ..Default::default()
+        };
+        assert!(!adaptive.space_city_leans_on_production());
+        assert!(adaptive.space_city_leans_on_production_for(&g));
+
+        let mut frozen = adaptive.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.space_city_leans_on_production_for(&g));
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(5);
+        assert!(!adaptive.space_city_leans_on_production_for(&with_barbs));
+
+        let small = Game::new_full(2, 24, 16, 91_210, 250, 0, false);
+        assert!(!adaptive.space_city_leans_on_production_for(&small));
+    }
 }
