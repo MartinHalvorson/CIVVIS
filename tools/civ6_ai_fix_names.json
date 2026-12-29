@@ -225,6 +225,7 @@
 "HasBeenPlaced": "brg",
 "HasBoostBeenTriggered": "brg",
 "HasBuilding": "brg",
+"HasCapability": "brga",
 "HasCivic": "brg",
 "HasGovernor": "rg",
 "HasMet": "brg",

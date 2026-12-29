@@ -19,8 +19,11 @@ local function improvable(player, plot, only)
         end
     end
     local function allowed(row)
-        return row and (not row.PrereqTech or player:GetTechs():HasTech(GameInfo.Technologies[row.PrereqTech].Index))
-            and (not row.PrereqCivic or player:GetCulture():HasCivic(GameInfo.Civics[row.PrereqCivic].Index))
+        if not row then return false end
+        local tech = row.PrereqTech and GameInfo.Technologies[row.PrereqTech]
+        local civic = row.PrereqCivic and GameInfo.Civics[row.PrereqCivic]
+        return (not row.PrereqTech or (tech ~= nil and player:GetTechs():HasTech(tech.Index)))
+            and (not row.PrereqCivic or (civic ~= nil and player:GetCulture():HasCivic(civic.Index)))
     end
     -- What grows on a tile decides alone: a Farm fits plains, not the woods on them.
     local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
@@ -38,27 +41,38 @@ local function resourceWorth(player, plot)
     local kind = plot:GetResourceType() >= 0 and GameInfo.Resources[plot:GetResourceType()]
     if not kind or not player:GetResources():IsResourceVisible(kind.Hash) then return nil end
     if not wants then
-        wants = {}
+        local found, byBuilder, modeSkip = {}, {}, {}
         -- What a Builder makes. The game's own mark "Buildable" is off for an Oil Well.
-        local byBuilder = {}
         for row in GameInfo.Improvement_ValidBuildUnits() do
             if row.UnitType == "UNIT_BUILDER" then byBuilder[row.ImprovementType] = true end
         end
-        for row in GameInfo.Improvement_ValidResources() do
-            local made = GameInfo.Improvements[row.ImprovementType]
-            if made and byBuilder[row.ImprovementType] and not made.TraitType then
-                wants[row.ResourceType] = wants[row.ResourceType] or {}
-                table.insert(wants[row.ResourceType], {made = made, clear = row.MustRemoveFeature})
+        -- DLC/KublaiKhan_Vietnam/Data/KublaiKhan_Vietnam_Monopolies_MODE.xml:818-853:
+        -- Industries/Corporations need monopoly prerequisites beyond ordinary resource improvements.
+        if GameInfo.Improvements_MODE then
+            for row in GameInfo.Improvements_MODE() do
+                if row.Industry or row.Corporation then modeSkip[row.ImprovementType] = true end
             end
         end
+        for row in GameInfo.Improvement_ValidResources() do
+            local made = GameInfo.Improvements[row.ImprovementType]
+            -- Crew operates on land tiles only (siteWorth rejects water); skip DOMAIN_SEA
+            -- improvements so land Amber/Oil/Penguins do not pick Fishing Boats or Offshore Rigs.
+            if made and byBuilder[row.ImprovementType] and not made.TraitType
+                and made.Domain ~= "DOMAIN_SEA" and not modeSkip[row.ImprovementType] then
+                found[row.ResourceType] = found[row.ResourceType] or {}
+                table.insert(found[row.ResourceType], {made = made, clear = row.MustRemoveFeature})
+            end
+        end
+        wants = found
     end
     local feature = GameInfo.Features[plot:GetFeatureType()]
     for _, want in ipairs(wants[kind.ResourceType] or {}) do
-        local tech, civic = want.made.PrereqTech, want.made.PrereqCivic
+        local tech = want.made.PrereqTech and GameInfo.Technologies[want.made.PrereqTech]
+        local civic = want.made.PrereqCivic and GameInfo.Civics[want.made.PrereqCivic]
         -- Trees in the way would have to be felled first.
         if not (want.clear and feature and feature.Removable)
-            and (not tech or player:GetTechs():HasTech(GameInfo.Technologies[tech].Index))
-            and (not civic or player:GetCulture():HasCivic(GameInfo.Civics[civic].Index)) then
+            and (not want.made.PrereqTech or (tech ~= nil and player:GetTechs():HasTech(tech.Index)))
+            and (not want.made.PrereqCivic or (civic ~= nil and player:GetCulture():HasCivic(civic.Index))) then
             return kind.ResourceClassType == "RESOURCECLASS_BONUS" and 1 or 3
         end
     end
@@ -144,7 +158,7 @@ local function look(id, own, at, sight, diplo)
     if not units or not units[1] then return end
     for _, unit in ipairs(units) do
         local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-        if owner ~= id and (kind.Combat > 0 or kind.RangedCombat > 0) and sight:IsUnitVisible(unit) then
+        if owner ~= id and kind and ((kind.Combat or 0) > 0 or (kind.RangedCombat or 0) > 0) and sight:IsUnitVisible(unit) then
             local foe = Players[owner]:IsBarbarian() and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or diplo:IsAtWarWith(owner)
             local calm = not foe and mayStrike(diplo, owner)
             if foe or calm then own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn, calm = calm} end
@@ -266,14 +280,18 @@ end
 local function madeOf(player, plot)
     local feature = GameInfo.Features[plot:GetFeatureType()]
     if (resourceWorth(player, plot) or 0) > 0 then
-        for _, want in ipairs(wants[GameInfo.Resources[plot:GetResourceType()].ResourceType] or {}) do
-            local tech, civic = want.made.PrereqTech, want.made.PrereqCivic
-            if not (want.clear and feature and feature.Removable) and (not tech or player:GetTechs():HasTech(GameInfo.Technologies[tech].Index))
-                and (not civic or player:GetCulture():HasCivic(GameInfo.Civics[civic].Index)) then return want.made.Index end
+        local resource = GameInfo.Resources[plot:GetResourceType()]
+        for _, want in ipairs(resource and wants[resource.ResourceType] or {}) do
+            local tech = want.made.PrereqTech and GameInfo.Technologies[want.made.PrereqTech]
+            local civic = want.made.PrereqCivic and GameInfo.Civics[want.made.PrereqCivic]
+            if not (want.clear and feature and feature.Removable)
+                and (not want.made.PrereqTech or (tech ~= nil and player:GetTechs():HasTech(tech.Index)))
+                and (not want.made.PrereqCivic or (civic ~= nil and player:GetCulture():HasCivic(civic.Index))) then return want.made.Index end
         end
     end
     for _, name in ipairs({"IMPROVEMENT_MINE", "IMPROVEMENT_LUMBER_MILL", "IMPROVEMENT_FARM"}) do
-        if improvable(player, plot, name) then return GameInfo.Improvements[name].Index end
+        local row = GameInfo.Improvements[name]
+        if row and improvable(player, plot, name) then return row.Index end
     end
 end
 
@@ -291,10 +309,12 @@ function crewOrders(id, ready, denied)
     refused[id], aims[id], sent[id] = closed, aim, marks
     for _, index in ipairs(denied or {}) do closed[index] = turn + 10 end
     local function open(index) return turn >= (closed[index] or 0) end
+    local builder = GameInfo.Units.UNIT_BUILDER
+    if not builder then return orders end
     for _, unit in player:GetUnits():Members() do
         local uid = unit:GetID()
         -- A unit can be on no tile at all: seen with one in a test game.
-        local plot = unit:GetType() == GameInfo.Units.UNIT_BUILDER.Index and Map.GetPlot(unit:GetX(), unit:GetY())
+        local plot = unit:GetType() == builder.Index and Map.GetPlot(unit:GetX(), unit:GetY())
         local away = flee and plot and peril(player, plot) >= 0.12 and refuge(player, unit, fled)
         if away then
             fled[away[#away]] = true

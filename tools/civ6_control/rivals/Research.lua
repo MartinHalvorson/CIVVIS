@@ -265,7 +265,8 @@ local function firstStep(techs, land)
         landTechs = {}
         for row in GameInfo.Improvement_ValidResources() do
             local made = GameInfo.Improvements[row.ImprovementType]
-            local tech = made and not made.TraitType and made.PrereqTech and GameInfo.Technologies[made.PrereqTech]
+            local tech = made and not made.TraitType and made.Domain ~= "DOMAIN_SEA"
+                and made.PrereqTech and GameInfo.Technologies[made.PrereqTech]
             if tech and tech.EraType == "ERA_ANCIENT" then landTechs[row.ResourceType] = tech.TechnologyType end
         end
     end
@@ -273,7 +274,8 @@ local function firstStep(techs, land)
     for name, value in pairs(firstWorth) do worth[name] = value end
     for _, tile in ipairs(land) do
         local kind = GameInfo.Resources[tile.resource]
-        if kind and kind.PrereqTech and not techs:HasTech(GameInfo.Technologies[kind.PrereqTech].Index) then kind = nil end
+        local reveal = kind and kind.PrereqTech and GameInfo.Technologies[kind.PrereqTech]
+        if kind and kind.PrereqTech and (not reveal or not techs:HasTech(reveal.Index)) then kind = nil end
         local tech = kind and landTechs[kind.ResourceType]
         if tech then worth[tech] = (worth[tech] or 0) + (resourceClass[kind.ResourceClassType] or 0)
         elseif not kind and tile.hill then hills = hills + 1 end
@@ -284,7 +286,9 @@ local function firstStep(techs, land)
         local found = {}
         local left = missing(techs, name, found)
         if left > 0 then
-            local rate = value * GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier / 100 / left
+            local speed = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+            local mult = speed and tonumber(speed.CostMultiplier)
+            local rate = value * (mult and mult > 0 and mult or 100) / 100 / left
             if rate >= 0.018 and (not most or rate > most or rate == most and name < best.name) then best, most = {name = name, found = found}, rate end
         end
     end
@@ -322,7 +326,16 @@ end
 
 -- What will be researched next and in which order, the technology under way first: the cities earn boosts by it (Cities.lua, boostJobs).
 -- The same rule as below, followed for up to fourteen technologies; it ends where the Future Era still hides what comes next.
+-- Base/Assets/UI/Screens/CivicsTree.lua:2407 and DLC/TreeRandomizer/Data/TreeRandomizer_GameCapabilities.xml:8.
+local function techTreeShuffled()
+    local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
+    if shuffled and tonumber(shuffled) ~= 0 then return true end
+    return GameCapabilities ~= nil and GameCapabilities.HasCapability ~= nil
+        and GameCapabilities.HasCapability("CAPABILITY_TREE_RANDOMIZER") == true
+end
+
 local function coming(id)
+    if techTreeShuffled() then return {} end
     local techs, known, plan = Players[id]:GetTechs(), {}, {}
     local ahead, forecast = {}, {}
     function ahead:HasTech(index) return known[index] or techs:HasTech(index) end
@@ -331,8 +344,12 @@ local function coming(id)
     function ahead:CanResearch(index)
         if self:HasTech(index) then return false end
         if techs:CanResearch(index) then return true end
-        local before = techBefore and techBefore[GameInfo.Technologies[index].TechnologyType]
-        for _, name in ipairs(before or {}) do if not self:HasTech(GameInfo.Technologies[name].Index) then return false end end
+        local info = GameInfo.Technologies[index]
+        local before = info and techBefore and techBefore[info.TechnologyType]
+        for _, name in ipairs(before or {}) do
+            local prereq = GameInfo.Technologies[name]
+            if not prereq or not self:HasTech(prereq.Index) then return false end
+        end
         return before ~= nil
     end
     local now = techs:GetResearchingTech()
@@ -430,8 +447,7 @@ end
 
 local function directResearch(player, choice, enabled, mode)
     -- The Tech and Civic Shuffle mode draws a tree of its own, partly hidden.
-    local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
-    if shuffled and tonumber(shuffled) ~= 0 then return end
+    if techTreeShuffled() then return end
     local techs = player and player.GetTechs and player:GetTechs()
     if not (techs and techs.HasTech and techs.CanResearch and techs.GetResearchingTech
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end

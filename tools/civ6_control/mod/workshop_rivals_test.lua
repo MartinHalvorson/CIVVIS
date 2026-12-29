@@ -2063,6 +2063,16 @@ local function strategyNames()
     first.tip = "custom tooltip"
     events.UserOptionChanged()
     assert(first.tip == "custom tooltip")
+    -- UI mods (CQUI, Better Leader Icon) append intel lines after the localized title.
+    second.tip = plain .. "[NEWLINE]Extra mod intel"
+    events.UserOptionChanged()
+    local modExpected = plain .. "[NEWLINE]Extra mod intel[NEWLINE]Lv 8 (Deity) CIVVIS HolyRoller" .. suffix
+    assert(second.tip == modExpected, second.tip)
+    events.LocalPlayerTurnBegin()
+    assert(second.tip == modExpected, "no duplicate label on modded multi-line tooltip")
+    first.tip = nil
+    events.UserOptionChanged()
+    assert(first.tip == nil, "nil tooltip does not crash")
     assert(not inspected, "read an unmet rival's properties")
 
     -- The active planner can assign a different strategy from the fixed
@@ -2791,4 +2801,55 @@ local function pauseElo()
     assert(c.PauseElo.hidden)
 end
 pauseElo()
+
+local function modCompat()
+    -- BBG Traditional Domination victory counts as domination when standard conquest is off.
+    local bbg = world("siege")
+    bbg.off.VICTORY_CONQUEST = true
+    bbg.info.Victories = {
+        VICTORY_CONQUEST = {VictoryType = "VICTORY_CONQUEST"},
+        VICTORY_TRADITIONAL_DOMINATION = {VictoryType = "VICTORY_TRADITIONAL_DOMINATION"},
+        VICTORY_TECHNOLOGY = {VictoryType = "VICTORY_TECHNOLOGY"},
+    }
+    bbg:load()
+    bbg:start(1)
+    assert(bbg.p.properties.CivvisRivalsMemory1 and bbg.p.properties.CivvisRivalsMemory1:match("^siege|"),
+        "BBG Traditional Domination keeps siege lane: " .. tostring(bbg.p.properties.CivvisRivalsMemory1))
+
+    -- GAME_TURN_LIMIT = TURNLIMIT_GAMESPEED uses GameSpeed_Turns sum instead of stale GetMaxTurns() = 500.
+    local timed = world("moonshot")
+    timed.info.GameSpeeds = {[1] = {GameSpeedType = "GAMESPEED_ONLINE", CostMultiplier = 50}}
+    timed.info.GameSpeed_Turns = rows({
+        {GameSpeedType = "GAMESPEED_ONLINE", TurnsPerIncrement = 100},
+        {GameSpeedType = "GAMESPEED_ONLINE", TurnsPerIncrement = 150},
+    })
+    timed.env.GameConfiguration.GetMaxTurns = constant(500)
+    local origGet = timed.env.GameConfiguration.GetValue
+    local turnLimitMode = "TURNLIMIT_GAMESPEED"
+    timed.env.GameConfiguration.GetValue = function(k)
+        if k == "GAME_TURN_LIMIT" then return turnLimitMode end
+        return origGet(k)
+    end
+    timed.turn = 240
+    timed:load()
+    timed:start(1)
+    -- At turn 240 on 250-turn Online speed (age = 478, turnLimit = 500), rival is near end of game, not 1000-turn cap.
+    assert(timed.p.properties.CivvisRivalsMemory1 ~= nil, "TURNLIMIT_GAMESPEED runs cleanly")
+    turnLimitMode = "TURNLIMIT_NONE"
+    timed.turn = 241
+    timed:start(1)
+    assert(timed.p.properties.CivvisRivalsMemory1 ~= nil, "TURNLIMIT_NONE runs cleanly")
+
+    -- Missing vanilla rows (deleted Temple, deleted Settler, dangling BuildingReplaces, CostMultiplier = 0) never crash.
+    local res = world("holy")
+    res.info.Buildings = {}
+    res.info.BuildingReplaces = rows({{CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}})
+    res.info.Units = {}
+    res.info.GameSpeeds = {[1] = {CostMultiplier = 0}}
+    res:addCity(1)
+    res:load()
+    res:start(1)
+    assert(res.observe(1) ~= nil, "observe survives missing Temple/Settler/speed rows")
+end
+modCompat()
 print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, " .. #choices .. " AI choices and local report.")
