@@ -1,0 +1,111 @@
+diff --git a/src/ai/advanced/air_surge/heretic_hunt.rs b/src/ai/advanced/air_surge/heretic_hunt.rs
+index 9d7b303317..1020c52ccd 100644
+--- a/src/ai/advanced/air_surge/heretic_hunt.rs
++++ b/src/ai/advanced/air_surge/heretic_hunt.rs
+@@ -203,6 +203,11 @@ impl AdvancedAi {
+                             && !g.is_embarked(unit)
+                             && near_home(g, &homes, unit.pos, hunter_reach)
+                             && g.wdist(unit.pos, at) <= hunter_reach
++                            // At Gao (civvis-t12-20261229T012213Z t70), pursuit
++                            // took the fortified Chariot from the breached city
++                            // before the hold assigned posts. Leave it to the
++                            // hold. Immediate condemnations already ran above.
++                            && !self.defend_hold_centre_v2(g, pid, unit)
+                     })
+                     .map(|uid| {
+                         let unit = &g.units[&uid];
+diff --git a/src/ai/advanced/air_surge/heretic_hunt/tests.rs b/src/ai/advanced/air_surge/heretic_hunt/tests.rs
+index d0a03fd5df..e0636f0b6f 100644
+--- a/src/ai/advanced/air_surge/heretic_hunt/tests.rs
++++ b/src/ai/advanced/air_surge/heretic_hunt/tests.rs
+@@ -83,3 +83,64 @@ fn no_hunt_at_peace_far_from_home_out_of_reach_or_off_the_lane() {
+         assert!(g.units.contains_key(&target), "{case}");
+     }
+ }
++
++fn city_and_spreader(at: Pos) -> (Game, AdvancedAi, u32, u32) {
++    let (mut g, mut ai) = fixture();
++    ai.victory_target = Some(VictoryTarget::Science);
++    ai.enable_faith_war_at_match_point_2();
++    ai.enable_defend_force_holds_the_city_2();
++    g.players[1].religion = Some("catholicism".into());
++    let home = g.city_at((10, 12)).unwrap();
++    let city = g.cities.get_mut(&home).unwrap();
++    city.hp = 42;
++    city.pressure.insert("catholicism".into(), 100.0);
++    let guard = g.spawn_test_unit("warrior", 0, (10, 12));
++    let target = spreader(&mut g, "missionary", at);
++    assert!(ai.faith_war_v2_pursues(&g, 0, 1));
++    (g, ai, guard, target)
++}
++
++#[test]
++fn pursuit_leaves_the_threatened_centre_to_the_hold_and_can_use_another_soldier() {
++    for spare in [false, true] {
++        let (mut g, mut ai, guard, target) = city_and_spreader((15, 12));
++        g.spawn_test_unit("warrior", 1, (8, 12));
++        let other = spare.then(|| g.spawn_test_unit("warrior", 0, (10, 13)));
++        ai.preview_hold_members(&g, 0);
++        assert!(ai.defend_hold_member_v2(guard));
++        let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
++        assert_eq!(g.units[&guard].pos, (10, 12));
++        assert_eq!(hunters, other.into_iter().collect());
++        assert!(g.units.contains_key(&target));
++    }
++}
++
++#[test]
++fn a_quiet_centre_or_one_outside_the_current_hold_can_still_pursue() {
++    for case in ["quiet", "off", "frozen"] {
++        let (mut g, mut ai, guard, _) = city_and_spreader((15, 12));
++        if case != "quiet" {
++            g.spawn_test_unit("warrior", 1, (8, 12));
++        }
++        match case {
++            "off" => ai.disable_defend_force_holds_the_city_2(),
++            "frozen" => ai.set_rival_rules_frozen(),
++            _ => {}
++        }
++        ai.preview_hold_members(&g, 0);
++        let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
++        assert!(hunters.contains(&guard), "{case}");
++        assert_ne!(g.units[&guard].pos, (10, 12), "{case}");
++    }
++}
++
++#[test]
++fn the_guard_can_still_condemn_immediately() {
++    let (mut g, mut ai, guard, target) = city_and_spreader((11, 12));
++    g.spawn_test_unit("warrior", 1, (8, 12));
++    ai.preview_hold_members(&g, 0);
++    assert!(ai.defend_hold_member_v2(guard));
++    let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
++    assert!(hunters.contains(&guard));
++    assert!(!g.units.contains_key(&target));
++}
+diff --git a/src/ai/advanced/defend_force_holds_the_city.rs b/src/ai/advanced/defend_force_holds_the_city.rs
+index 1765a6a4b2..6bd09e3222 100644
+--- a/src/ai/advanced/defend_force_holds_the_city.rs
++++ b/src/ai/advanced/defend_force_holds_the_city.rs
+@@ -1842,6 +1842,21 @@ impl AdvancedAi {
+         self.defend_force_holds_the_city_2 && self.defend_hold_members.contains(&uid)
+     }
+ 
++    /// The preview includes reinforcements and soldiers near other cities.
++    /// Only protect the centre of a city that itself faces a visible attack.
++    pub(super) fn defend_hold_centre_v2(
++        &self,
++        g: &Game,
++        pid: usize,
++        unit: &crate::game::Unit,
++    ) -> bool {
++        self.plays_planning_rules()
++            && self.defend_hold_member_v2(unit.id)
++            && g.city_at(unit.pos)
++                .is_some_and(|cid| g.cities[&cid].owner == pid)
++            && self.capturer_within(g, pid, unit.pos, CENTRE_THREAT_REACH)
++    }
++
+     fn hold_the_cities_v2(&mut self, g: &mut Game, pid: usize, claimed: &BTreeSet<u32>) {
+         let mut taken: BTreeSet<u32> = BTreeSet::new();
+         for (cid, at) in self.held_cities_v2(g, pid) {

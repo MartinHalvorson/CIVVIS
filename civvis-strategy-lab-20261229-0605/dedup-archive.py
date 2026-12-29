@@ -4,10 +4,10 @@ import json,subprocess,hashlib,os,sys
 root=Path(os.environ['LAB'])
 assert root.name=='civvis-strategy-lab-20261229-0605' and root.parent==Path.home()
 for lab in sys.argv[1:]:
- assert lab in {'guard','slot','repair','uu','mach','feudal'}
- src=root/(('feud' if lab=='feudal' else lab)+'-pre')
+ assert lab in {'guard','slot','repair','uu','mach','feudal','slot-trace','growth-study','board-study'}
+ src=root/(lab if '-' in lab else ('feud' if lab=='feudal' else lab)+'-pre')
  assert src.is_dir() and not (src/'.git').exists() and src.resolve()==src and (src/'Cargo.toml').exists()
- rev=(root/('source-feudal.txt' if lab=='feudal' else 'source-'+lab+'-before.txt')).read_text().strip()
+ rev=(root/({'slot-trace':'source-slot-before.txt','board-study':'source-feudal.txt','growth-study':'source-baseline.txt'}[lab] if '-' in lab else 'source-feudal.txt' if lab=='feudal' else 'source-'+lab+'-before.txt')).read_text().strip()
  saved=0;log=[]
  tree=subprocess.check_output(['git','ls-tree','-r','-z',rev,'--','docs/eval','docs/gene_screens'])
  for line in tree.split(b'\0'):
