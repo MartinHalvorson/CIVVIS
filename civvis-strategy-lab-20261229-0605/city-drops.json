@@ -1,0 +1,1484 @@
+[
+ {
+  "tag": "civvis-20261223T052403Z",
+  "lane": "religious",
+  "outcome": "VICTORY_RELIGIOUS",
+  "turn": 130,
+  "next": 131,
+  "name": "St. Petersburg",
+  "pos": [
+   48,
+   13
+  ],
+  "pop": 14,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 2,
+  "end": 162
+ },
+ {
+  "tag": "civvis-20261223T052403Z",
+  "lane": "religious",
+  "outcome": "VICTORY_RELIGIOUS",
+  "turn": 135,
+  "next": 136,
+  "name": "Novgorod",
+  "pos": [
+   50,
+   9
+  ],
+  "pop": 8,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 1,
+  "end": 162
+ },
+ {
+  "tag": "civvis-20261223T070733Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 102,
+  "next": 103,
+  "name": "Smolensk",
+  "pos": [
+   21,
+   33
+  ],
+  "pop": 5,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_PIKEMAN",
+  "hostiles": 1,
+  "end": 168
+ },
+ {
+  "tag": "civvis-20261223T070733Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 118,
+  "next": 119,
+  "name": "St. Petersburg",
+  "pos": [
+   21,
+   37
+  ],
+  "pop": 8,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 0,
+  "end": 168
+ },
+ {
+  "tag": "civvis-20261223T070733Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 123,
+  "next": 124,
+  "name": "Voronezh",
+  "pos": [
+   21,
+   41
+  ],
+  "pop": 4,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 168
+ },
+ {
+  "tag": "civvis-20261223T070733Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 126,
+  "next": 127,
+  "name": "Moscow",
+  "pos": [
+   25,
+   38
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "BUILDING_STATUE_LIBERTY",
+  "hostiles": 0,
+  "end": 168
+ },
+ {
+  "tag": "civvis-20261223T070733Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 129,
+  "next": 130,
+  "name": "Novgorod",
+  "pos": [
+   18,
+   35
+  ],
+  "pop": 8,
+  "loyalty": 0.078125,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 168
+ },
+ {
+  "tag": "civvis-20261223T070733Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 140,
+  "next": 141,
+  "name": "Astrakhan",
+  "pos": [
+   25,
+   34
+  ],
+  "pop": 5,
+  "loyalty": 4.42188,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 168
+ },
+ {
+  "tag": "civvis-20261223T070733Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 145,
+  "next": 146,
+  "name": "Yaroslavl",
+  "pos": [
+   18,
+   42
+  ],
+  "pop": 5,
+  "loyalty": 5.28125,
+  "walls": true,
+  "capital": false,
+  "head": "BUILDING_CASTLE",
+  "hostiles": 0,
+  "end": 168
+ },
+ {
+  "tag": "civvis-20261223T084202Z",
+  "lane": "religious",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 67,
+  "next": 68,
+  "name": "Kazan",
+  "pos": [
+   62,
+   31
+  ],
+  "pop": 4,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_SPEARMAN",
+  "hostiles": 5,
+  "end": 144
+ },
+ {
+  "tag": "civvis-20261223T170821Z",
+  "lane": "diplomatic",
+  "outcome": null,
+  "turn": 45,
+  "next": 46,
+  "name": "Byblos",
+  "pos": [
+   49,
+   26
+  ],
+  "pop": 4,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_ARCHER",
+  "hostiles": 0,
+  "end": 84
+ },
+ {
+  "tag": "civvis-20261223T170821Z",
+  "lane": "diplomatic",
+  "outcome": null,
+  "turn": 62,
+  "next": 63,
+  "name": "Tyre",
+  "pos": [
+   45,
+   27
+  ],
+  "pop": 8,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 0,
+  "end": 84
+ },
+ {
+  "tag": "civvis-20261223T170821Z",
+  "lane": "diplomatic",
+  "outcome": null,
+  "turn": 66,
+  "next": 67,
+  "name": "Aynook",
+  "pos": [
+   45,
+   23
+  ],
+  "pop": 6,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 0,
+  "end": 84
+ },
+ {
+  "tag": "civvis-20261223T170821Z",
+  "lane": "diplomatic",
+  "outcome": null,
+  "turn": 74,
+  "next": 75,
+  "name": "Lixus",
+  "pos": [
+   47,
+   36
+  ],
+  "pop": 6,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 0,
+  "end": 84
+ },
+ {
+  "tag": "civvis-20261223T170821Z",
+  "lane": "diplomatic",
+  "outcome": null,
+  "turn": 75,
+  "next": 76,
+  "name": "Ziz",
+  "pos": [
+   42,
+   33
+  ],
+  "pop": 3,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_HEAVY_CHARIOT",
+  "hostiles": 0,
+  "end": 84
+ },
+ {
+  "tag": "civvis-20261224T003101Z",
+  "lane": "religious",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 65,
+  "next": 66,
+  "name": "Yaroslavl",
+  "pos": [
+   23,
+   36
+  ],
+  "pop": 4,
+  "loyalty": 100,
+  "walls": false,
+  "capital": false,
+  "head": "BUILDING_WALLS",
+  "hostiles": 5,
+  "end": 170
+ },
+ {
+  "tag": "civvis-20261224T005956Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 38,
+  "next": 39,
+  "name": "Kazan",
+  "pos": [
+   18,
+   10
+  ],
+  "pop": 2,
+  "loyalty": 100,
+  "walls": false,
+  "capital": false,
+  "head": "UNIT_WARRIOR",
+  "hostiles": 0,
+  "end": 160
+ },
+ {
+  "tag": "civvis-20261224T005956Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 39,
+  "next": 40,
+  "name": "Moscow",
+  "pos": [
+   16,
+   15
+  ],
+  "pop": 4,
+  "loyalty": 100,
+  "walls": false,
+  "capital": false,
+  "head": "BUILDING_WALLS",
+  "hostiles": 1,
+  "end": 160
+ },
+ {
+  "tag": "civvis-20261224T005956Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 92,
+  "next": 93,
+  "name": "Solikamsk",
+  "pos": [
+   18,
+   10
+  ],
+  "pop": 6,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_ARCHER",
+  "hostiles": 3,
+  "end": 160
+ },
+ {
+  "tag": "civvis-20261224T005956Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 103,
+  "next": 104,
+  "name": "St. Petersburg",
+  "pos": [
+   15,
+   8
+  ],
+  "pop": 9,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_SPEARMAN",
+  "hostiles": 4,
+  "end": 160
+ },
+ {
+  "tag": "civvis-20261224T005956Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 114,
+  "next": 115,
+  "name": "Astrakhan",
+  "pos": [
+   21,
+   8
+  ],
+  "pop": 3,
+  "loyalty": 1,
+  "walls": true,
+  "capital": false,
+  "head": "BUILDING_CASTLE",
+  "hostiles": 3,
+  "end": 160
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 91,
+  "next": 92,
+  "name": "Ziz",
+  "pos": [
+   22,
+   24
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_COURSER",
+  "hostiles": 1,
+  "end": 151
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 145,
+  "next": 146,
+  "name": "Byblos",
+  "pos": [
+   14,
+   28
+  ],
+  "pop": 8,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_LINE_INFANTRY",
+  "hostiles": 0,
+  "end": 151
+ },
+ {
+  "tag": "civvis-20261224T030320Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 136,
+  "next": 137,
+  "name": "Novgorod",
+  "pos": [
+   29,
+   32
+  ],
+  "pop": 9,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_RUSSIAN_COSSACK",
+  "hostiles": 0,
+  "end": 155
+ },
+ {
+  "tag": "civvis-20261224T030320Z",
+  "lane": "religious",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 142,
+  "next": 143,
+  "name": "Yaroslavl",
+  "pos": [
+   32,
+   31
+  ],
+  "pop": 10,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": null,
+  "hostiles": 0,
+  "end": 155
+ },
+ {
+  "tag": "civvis-t11-20261228T011145Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 117,
+  "next": 118,
+  "name": "Montr\u00e9al",
+  "pos": [
+   35,
+   15
+  ],
+  "pop": 1,
+  "loyalty": 2,
+  "walls": false,
+  "capital": false,
+  "head": "DISTRICT_HARBOR",
+  "hostiles": 1,
+  "end": 149
+ },
+ {
+  "tag": "civvis-t11-20261228T041544Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 106,
+  "next": 107,
+  "name": "Quebec City",
+  "pos": [
+   63,
+   12
+  ],
+  "pop": 8,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": null,
+  "hostiles": 1,
+  "end": 171
+ },
+ {
+  "tag": "civvis-t12-20261224T192803Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 94,
+  "next": 95,
+  "name": "Kitu Kara",
+  "pos": [
+   68,
+   27
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": false,
+  "capital": false,
+  "head": "BUILDING_WALLS",
+  "hostiles": 3,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T192803Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 98,
+  "next": 99,
+  "name": "Ollantaytambo",
+  "pos": [
+   62,
+   25
+  ],
+  "pop": 10,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_KNIGHT",
+  "hostiles": 0,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T194046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 63,
+  "next": 64,
+  "name": "Stockholm",
+  "pos": [
+   12,
+   20
+  ],
+  "pop": 5,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_HEAVY_CHARIOT",
+  "hostiles": 0,
+  "end": 152
+ },
+ {
+  "tag": "civvis-t12-20261224T194046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 69,
+  "next": 70,
+  "name": "V\u00e4ster\u00e5s",
+  "pos": [
+   9,
+   18
+  ],
+  "pop": 5,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_HEAVY_CHARIOT",
+  "hostiles": 0,
+  "end": 152
+ },
+ {
+  "tag": "civvis-t12-20261224T194046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 136,
+  "next": 137,
+  "name": "Uppsala",
+  "pos": [
+   16,
+   21
+  ],
+  "pop": 12,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 1,
+  "end": 152
+ },
+ {
+  "tag": "civvis-t12-20261224T194046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 140,
+  "next": 141,
+  "name": "\u00d6rebro",
+  "pos": [
+   26,
+   22
+  ],
+  "pop": 9,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 0,
+  "end": 152
+ },
+ {
+  "tag": "civvis-t12-20261224T194046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 144,
+  "next": 145,
+  "name": "Karlstad",
+  "pos": [
+   20,
+   15
+  ],
+  "pop": 5,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "PROJECT_TRAIN_ATHLETES",
+  "hostiles": 0,
+  "end": 152
+ },
+ {
+  "tag": "civvis-t12-20261224T194046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 145,
+  "next": 146,
+  "name": "Ume\u00e5",
+  "pos": [
+   29,
+   23
+  ],
+  "pop": 4,
+  "loyalty": 72.2812,
+  "walls": false,
+  "capital": false,
+  "head": "UNIT_SWEDEN_CAROLEAN",
+  "hostiles": 0,
+  "end": 152
+ },
+ {
+  "tag": "civvis-t12-20261224T194046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 147,
+  "next": 148,
+  "name": "Link\u00f6ping",
+  "pos": [
+   13,
+   16
+  ],
+  "pop": 8,
+  "loyalty": 98.5156,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_SWEDEN_CAROLEAN",
+  "hostiles": 0,
+  "end": 152
+ },
+ {
+  "tag": "civvis-t12-20261224T195337Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 96,
+  "next": 97,
+  "name": "Tenochtitlan",
+  "pos": [
+   13,
+   19
+  ],
+  "pop": 11,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_MAN_AT_ARMS",
+  "hostiles": 0,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T195337Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 105,
+  "next": 106,
+  "name": "Chalco",
+  "pos": [
+   17,
+   19
+  ],
+  "pop": 8,
+  "loyalty": 2.875,
+  "walls": true,
+  "capital": false,
+  "head": "BUILDING_MONUMENT",
+  "hostiles": 0,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T195337Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 136,
+  "next": 137,
+  "name": "Malinalco",
+  "pos": [
+   14,
+   15
+  ],
+  "pop": 9,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_MAN_AT_ARMS",
+  "hostiles": 3,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T200507Z",
+  "lane": "diplomatic",
+  "outcome": null,
+  "turn": 33,
+  "next": 34,
+  "name": "Chalkidiki",
+  "pos": [
+   57,
+   34
+  ],
+  "pop": 3,
+  "loyalty": 63.1719,
+  "walls": false,
+  "capital": false,
+  "head": "UNIT_WARRIOR",
+  "hostiles": 0,
+  "end": 63
+ },
+ {
+  "tag": "civvis-t12-20261224T200507Z",
+  "lane": "diplomatic",
+  "outcome": null,
+  "turn": 56,
+  "next": 57,
+  "name": "Amphipolis",
+  "pos": [
+   65,
+   29
+  ],
+  "pop": 4,
+  "loyalty": 51.1875,
+  "walls": false,
+  "capital": false,
+  "head": "BUILDING_WALLS",
+  "hostiles": 0,
+  "end": 63
+ },
+ {
+  "tag": "civvis-t12-20261224T201046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 67,
+  "next": 68,
+  "name": "Willi Mapu",
+  "pos": [
+   19,
+   21
+  ],
+  "pop": 5,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": null,
+  "hostiles": 0,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T201046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 127,
+  "next": 128,
+  "name": "Pewen Mapu",
+  "pos": [
+   11,
+   17
+  ],
+  "pop": 9,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_MAPUCHE_MALON_RAIDER",
+  "hostiles": 7,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T201046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 128,
+  "next": 129,
+  "name": "Puel Mapu",
+  "pos": [
+   15,
+   18
+  ],
+  "pop": 6,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_FIELD_CANNON",
+  "hostiles": 7,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T201046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 132,
+  "next": 133,
+  "name": "Ngulu Mapu",
+  "pos": [
+   16,
+   22
+  ],
+  "pop": 10,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_MAPUCHE_MALON_RAIDER",
+  "hostiles": 6,
+  "end": 151
+ },
+ {
+  "tag": "civvis-t12-20261224T202542Z",
+  "lane": "science",
+  "outcome": "VICTORY_CULTURE",
+  "turn": 123,
+  "next": 124,
+  "name": "Larsa",
+  "pos": [
+   14,
+   9
+  ],
+  "pop": 6,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_AT_CREW",
+  "hostiles": 1,
+  "end": 126
+ },
+ {
+  "tag": "civvis-t12-20261224T202542Z",
+  "lane": "science",
+  "outcome": "VICTORY_CULTURE",
+  "turn": 125,
+  "next": 126,
+  "name": "Shuruppak",
+  "pos": [
+   17,
+   11
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_AT_CREW",
+  "hostiles": 1,
+  "end": 126
+ },
+ {
+  "tag": "civvis-t12-20261224T203545Z",
+  "lane": "science",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 131,
+  "next": 132,
+  "name": "Preston",
+  "pos": [
+   46,
+   14
+  ],
+  "pop": 1,
+  "loyalty": 100,
+  "walls": false,
+  "capital": false,
+  "head": "BUILDING_WALLS",
+  "hostiles": 1,
+  "end": 166
+ },
+ {
+  "tag": "civvis-t12-20261224T204824Z",
+  "lane": "science",
+  "outcome": null,
+  "turn": 55,
+  "next": 56,
+  "name": "Leeds",
+  "pos": [
+   8,
+   18
+  ],
+  "pop": 5,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_HORSEMAN",
+  "hostiles": 0,
+  "end": 76
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "lane": "science",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 138,
+  "next": 139,
+  "name": "Alexandria",
+  "pos": [
+   29,
+   29
+  ],
+  "pop": 6,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_INFANTRY",
+  "hostiles": 0,
+  "end": 165
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "lane": "science",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 150,
+  "next": 151,
+  "name": "Alexandroupoli",
+  "pos": [
+   22,
+   38
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": null,
+  "hostiles": 0,
+  "end": 165
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "lane": "science",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 162,
+  "next": 163,
+  "name": "Pella",
+  "pos": [
+   26,
+   36
+  ],
+  "pop": 3,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 0,
+  "end": 165
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "lane": "science",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 163,
+  "next": 164,
+  "name": "Methone",
+  "pos": [
+   26,
+   32
+  ],
+  "pop": 3,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "DISTRICT_CANAL",
+  "hostiles": 0,
+  "end": 165
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "lane": "science",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 164,
+  "next": 165,
+  "name": "Amphipolis",
+  "pos": [
+   23,
+   34
+  ],
+  "pop": 1,
+  "loyalty": 80.25,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_BUILDER",
+  "hostiles": 0,
+  "end": 165
+ },
+ {
+  "tag": "civvis-t12-20261228T015046Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 85,
+  "next": 86,
+  "name": "Quebec City",
+  "pos": [
+   58,
+   7
+  ],
+  "pop": 3,
+  "loyalty": 4.15625,
+  "walls": true,
+  "capital": false,
+  "head": "PROJECT_ENHANCE_DISTRICT_HOLY_SITE",
+  "hostiles": 1,
+  "end": 131
+ },
+ {
+  "tag": "civvis-t12-20261228T024416Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 136,
+  "next": 137,
+  "name": "Victoria",
+  "pos": [
+   6,
+   9
+  ],
+  "pop": 13,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_CUIRASSIER",
+  "hostiles": 3,
+  "end": 159
+ },
+ {
+  "tag": "civvis-t12-20261228T024416Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 158,
+  "next": 159,
+  "name": "Ottawa",
+  "pos": [
+   18,
+   11
+  ],
+  "pop": 11,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 1,
+  "end": 159
+ },
+ {
+  "tag": "civvis-t12-20261228T052321Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 136,
+  "next": 137,
+  "name": "Victoria",
+  "pos": [
+   69,
+   27
+  ],
+  "pop": 4,
+  "loyalty": 100,
+  "walls": false,
+  "capital": false,
+  "head": "BUILDING_WALLS",
+  "hostiles": 3,
+  "end": 140
+ },
+ {
+  "tag": "civvis-t12-20261228T195514Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 57,
+  "next": 58,
+  "name": "Tver",
+  "pos": [
+   46,
+   28
+  ],
+  "pop": 2,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": null,
+  "hostiles": 0,
+  "end": 163
+ },
+ {
+  "tag": "civvis-t12-20261228T195514Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 132,
+  "next": 133,
+  "name": "Moscow",
+  "pos": [
+   52,
+   34
+  ],
+  "pop": 9,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_SPY",
+  "hostiles": 7,
+  "end": 163
+ },
+ {
+  "tag": "civvis-t12-20261228T195514Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 134,
+  "next": 135,
+  "name": "Smolensk",
+  "pos": [
+   49,
+   29
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": null,
+  "hostiles": 5,
+  "end": 163
+ },
+ {
+  "tag": "civvis-t12-20261228T195514Z",
+  "lane": "diplomatic",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 138,
+  "next": 139,
+  "name": "Yaroslavl",
+  "pos": [
+   47,
+   32
+  ],
+  "pop": 8,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_LINE_INFANTRY",
+  "hostiles": 3,
+  "end": 163
+ },
+ {
+  "tag": "civvis-t12-20261229T002614Z",
+  "lane": "religious",
+  "outcome": null,
+  "turn": 80,
+  "next": 81,
+  "name": "Washington",
+  "pos": [
+   48,
+   28
+  ],
+  "pop": 6,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 0,
+  "end": 108
+ },
+ {
+  "tag": "civvis-t12-20261229T002614Z",
+  "lane": "religious",
+  "outcome": null,
+  "turn": 104,
+  "next": 105,
+  "name": "Chicago",
+  "pos": [
+   48,
+   24
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": null,
+  "hostiles": 0,
+  "end": 108
+ },
+ {
+  "tag": "civvis-t12-20261229T002614Z",
+  "lane": "religious",
+  "outcome": null,
+  "turn": 105,
+  "next": 106,
+  "name": "New York",
+  "pos": [
+   48,
+   20
+  ],
+  "pop": 5,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_HORSEMAN",
+  "hostiles": 0,
+  "end": 108
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 69,
+  "next": 70,
+  "name": "Kumbi Saleh",
+  "pos": [
+   7,
+   14
+  ],
+  "pop": 5,
+  "loyalty": 100,
+  "walls": false,
+  "capital": false,
+  "head": "UNIT_SPEARMAN",
+  "hostiles": 4,
+  "end": 171
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 70,
+  "next": 71,
+  "name": "Gao",
+  "pos": [
+   14,
+   15
+  ],
+  "pop": 4,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_HEAVY_CHARIOT",
+  "hostiles": 3,
+  "end": 171
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 130,
+  "next": 131,
+  "name": "Walata",
+  "pos": [
+   12,
+   10
+  ],
+  "pop": 11,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 171
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 155,
+  "next": 156,
+  "name": "Niani",
+  "pos": [
+   7,
+   10
+  ],
+  "pop": 14,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_LINE_INFANTRY",
+  "hostiles": 0,
+  "end": 171
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 169,
+  "next": 170,
+  "name": "Timbuktu",
+  "pos": [
+   9,
+   13
+  ],
+  "pop": 2,
+  "loyalty": 20,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_LINE_INFANTRY",
+  "hostiles": 0,
+  "end": 171
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "outcome": "VICTORY_DIPLOMATIC",
+  "turn": 171,
+  "next": 172,
+  "name": "Kangaba",
+  "pos": [
+   9,
+   7
+  ],
+  "pop": 6,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 171
+ },
+ {
+  "tag": "civvis-t12-20261229T014207Z",
+  "lane": "culture",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 38,
+  "next": 39,
+  "name": "Ulm",
+  "pos": [
+   19,
+   22
+  ],
+  "pop": 4,
+  "loyalty": 100,
+  "walls": false,
+  "capital": false,
+  "head": "UNIT_WARRIOR",
+  "hostiles": 2,
+  "end": 150
+ },
+ {
+  "tag": "civvis-t12-20261229T014207Z",
+  "lane": "culture",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 41,
+  "next": 42,
+  "name": "Frankfurt",
+  "pos": [
+   20,
+   30
+  ],
+  "pop": 3,
+  "loyalty": 51.5312,
+  "walls": false,
+  "capital": false,
+  "head": "BUILDING_WALLS",
+  "hostiles": 1,
+  "end": 150
+ },
+ {
+  "tag": "civvis-t12-20261229T014207Z",
+  "lane": "culture",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 125,
+  "next": 126,
+  "name": "Aachen",
+  "pos": [
+   26,
+   28
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_PIKEMAN",
+  "hostiles": 0,
+  "end": 150
+ },
+ {
+  "tag": "civvis-t12-20261229T014207Z",
+  "lane": "culture",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 129,
+  "next": 130,
+  "name": "Ulm",
+  "pos": [
+   19,
+   22
+  ],
+  "pop": 13,
+  "loyalty": 11.8281,
+  "walls": true,
+  "capital": false,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 150
+ },
+ {
+  "tag": "civvis-t12-20261229T014207Z",
+  "lane": "culture",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 141,
+  "next": 142,
+  "name": "Munich",
+  "pos": [
+   22,
+   26
+  ],
+  "pop": 14,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 150
+ },
+ {
+  "tag": "civvis-t12-20261229T014207Z",
+  "lane": "culture",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 144,
+  "next": 145,
+  "name": "Hamburg",
+  "pos": [
+   25,
+   24
+  ],
+  "pop": 9,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 150
+ },
+ {
+  "tag": "civvis-t12-20261229T014207Z",
+  "lane": "culture",
+  "outcome": "VICTORY_TECHNOLOGY",
+  "turn": 147,
+  "next": 148,
+  "name": "Nuremberg",
+  "pos": [
+   29,
+   30
+  ],
+  "pop": 7,
+  "loyalty": 100,
+  "walls": true,
+  "capital": true,
+  "head": "UNIT_PIKE_AND_SHOT",
+  "hostiles": 0,
+  "end": 150
+ }
+]

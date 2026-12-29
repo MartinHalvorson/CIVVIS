@@ -1,0 +1,674 @@
+{
+  "kind": "deity_gene_screen_report",
+  "profile": "rhai-5-live-science",
+  "meta": {
+    "generated_utc": "2026-12-29 08:45 UTC",
+    "mode": "paired",
+    "design": null,
+    "games": 400,
+    "start_seed": 1863600000,
+    "confirm_blocks": 2,
+    "block_stride": 100000,
+    "block_seeds": [
+      1863600000,
+      1863700000
+    ],
+    "profile_args": [
+      "--difficulty",
+      "deity",
+      "--rivals",
+      "firaxis-faithful",
+      "--handicap",
+      "rivals",
+      "--rival-chairs",
+      "5",
+      "--rival-host-tactics",
+      "--rival-mod",
+      "rhai-5-live",
+      "--rival-war-pace",
+      "560",
+      "--rival-luxury-sales",
+      "60",
+      "--rival-live-yields",
+      "--rival-peace-rate",
+      "65",
+      "--rival-victory-pace",
+      "280",
+      "--turns",
+      "250",
+      "--trace",
+      "--victories",
+      "science,culture,religious,domination,score",
+      "--target-mix",
+      "science",
+      "--seat-cheat-level",
+      "2"
+    ],
+    "baseline_genome": "647 genes, the rules a live science seat plays",
+    "build": {
+      "commit": "e1489a49eb54310029ca1a57ad4928ed73a21309",
+      "commit_source": "env",
+      "dirty": false,
+      "genes_sha256": "8191f41380df542af42e3f361b6a695daf492a93cdb8c05ebaa8b705d99eeacf",
+      "binary_sha256": "0d924d5b454edfc1d3333786d57e0efad77255e30a0523ceaa5f7186030d70e2"
+    }
+  },
+  "baseline_summary": {
+    "games": 800,
+    "wins": 391,
+    "eliminations": 30,
+    "means": {
+      "win_pp": 48.875,
+      "alive_t80_pp": 99.875,
+      "alive_t100_pp": 99.625,
+      "cities_lost_100": 0.27875,
+      "cities_lost": 0.5825,
+      "score_ratio": 0.7545417548601945,
+      "score_share_pp": 17.74345617901904,
+      "turn_margin": 0.17875,
+      "cities_taken": 0.41875,
+      "t100_production": 535.8722700000001,
+      "kd_ratio": 4.572390150575057,
+      "capital_held_pp": 92.25
+    },
+    "our_win_turn_median": 155.0,
+    "rival_win_turn_median": 162.0,
+    "rival_science_turn_median": 165.0,
+    "our_wins_by_victory": {
+      "science": 391
+    },
+    "rival_wins_by_victory": {
+      "culture": 93,
+      "religious": 6,
+      "science": 310
+    },
+    "field_check": []
+  },
+  "summary": {
+    "spearman_rho_prince_vs_deity": null,
+    "inversion_count": 0,
+    "inversions": []
+  },
+  "results": [
+    {
+      "tag": "science-feudalism-for-builders",
+      "mode": "paired",
+      "baseline_default_on": false,
+      "replaced_siblings": [],
+      "pairs": 800,
+      "changed_pairs": 676,
+      "seed_first": 1863600000,
+      "seed_last": 1863700399,
+      "arm_vs_base_composite_z": 0.0038060858194213266,
+      "on_summary": {
+        "games": 800,
+        "wins": 387,
+        "eliminations": 32,
+        "means": {
+          "win_pp": 48.375,
+          "alive_t80_pp": 99.75,
+          "alive_t100_pp": 99.75,
+          "cities_lost_100": 0.28,
+          "cities_lost": 0.625,
+          "score_ratio": 0.7539797040023407,
+          "score_share_pp": 17.752244394959092,
+          "turn_margin": -0.15125,
+          "cities_taken": 0.4025,
+          "t100_production": 534.6089450000001,
+          "kd_ratio": 4.412340707384344,
+          "capital_held_pp": 91.5
+        },
+        "our_win_turn_median": 154.0,
+        "rival_win_turn_median": 163.0,
+        "rival_science_turn_median": 165.0,
+        "our_wins_by_victory": {
+          "science": 387
+        },
+        "rival_wins_by_victory": {
+          "culture": 92,
+          "religious": 5,
+          "science": 316
+        },
+        "field_check": []
+      },
+      "off_summary": {
+        "games": 800,
+        "wins": 391,
+        "eliminations": 30,
+        "means": {
+          "win_pp": 48.875,
+          "alive_t80_pp": 99.875,
+          "alive_t100_pp": 99.625,
+          "cities_lost_100": 0.27875,
+          "cities_lost": 0.5825,
+          "score_ratio": 0.7545417548601945,
+          "score_share_pp": 17.74345617901904,
+          "turn_margin": 0.17875,
+          "cities_taken": 0.41875,
+          "t100_production": 535.8722700000001,
+          "kd_ratio": 4.572390150575057,
+          "capital_held_pp": 92.25
+        },
+        "our_win_turn_median": 155.0,
+        "rival_win_turn_median": 162.0,
+        "rival_science_turn_median": 165.0,
+        "our_wins_by_victory": {
+          "science": 391
+        },
+        "rival_wins_by_victory": {
+          "culture": 93,
+          "religious": 6,
+          "science": 310
+        },
+        "field_check": []
+      },
+      "metrics": {
+        "win_pp": {
+          "metric": "win_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 48.375,
+          "mean_off": 48.875,
+          "delta": -0.5,
+          "se": 1.4477767686922443,
+          "z": -0.34535710947457926,
+          "signed_z": -0.34535710947457926,
+          "ci95": [
+            -3.375,
+            2.378124999999983
+          ],
+          "p_beneficial": 0.371
+        },
+        "alive_t80_pp": {
+          "metric": "alive_t80_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 99.75,
+          "mean_off": 99.875,
+          "delta": -0.125,
+          "se": 0.125,
+          "z": -1.0,
+          "signed_z": -1.0,
+          "ci95": [
+            -0.375,
+            0.0
+          ],
+          "p_beneficial": 0.17525
+        },
+        "alive_t100_pp": {
+          "metric": "alive_t100_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 99.75,
+          "mean_off": 99.625,
+          "delta": 0.125,
+          "se": 0.216596655997355,
+          "z": 0.5771095561213394,
+          "signed_z": 0.5771095561213394,
+          "ci95": [
+            -0.25,
+            0.5
+          ],
+          "p_beneficial": 0.72625
+        },
+        "cities_lost_100": {
+          "metric": "cities_lost_100",
+          "unit": "",
+          "higher_is_better": false,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 0.28,
+          "mean_off": 0.27875,
+          "delta": 0.00125,
+          "se": 0.016066524620830098,
+          "z": 0.0778015177208509,
+          "signed_z": -0.0778015177208509,
+          "ci95": [
+            -0.03,
+            0.03253124999999983
+          ],
+          "p_beneficial": 0.46825
+        },
+        "cities_lost": {
+          "metric": "cities_lost",
+          "unit": "",
+          "higher_is_better": false,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 0.625,
+          "mean_off": 0.5825,
+          "delta": 0.0425,
+          "se": 0.04050207043642395,
+          "z": 1.0493290723671078,
+          "signed_z": -1.0493290723671078,
+          "ci95": [
+            -0.03625,
+            0.12125
+          ],
+          "p_beneficial": 0.14775
+        },
+        "score_ratio": {
+          "metric": "score_ratio",
+          "unit": "x",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 0.7539797040023407,
+          "mean_off": 0.7545417548601945,
+          "delta": -0.0005620508578536717,
+          "se": 0.006235312356565801,
+          "z": -0.09013996825064115,
+          "signed_z": -0.09013996825064115,
+          "ci95": [
+            -0.012284137105557516,
+            0.011375044570953357
+          ],
+          "p_beneficial": 0.441
+        },
+        "score_share_pp": {
+          "metric": "score_share_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 17.752244394959092,
+          "mean_off": 17.74345617901904,
+          "delta": 0.008788215940051263,
+          "se": 0.10113075258446369,
+          "z": 0.08689954059929898,
+          "signed_z": 0.08689954059929898,
+          "ci95": [
+            -0.18199406031539808,
+            0.1998099741833976
+          ],
+          "p_beneficial": 0.535
+        },
+        "turn_margin": {
+          "metric": "turn_margin",
+          "unit": "t",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": -0.15125,
+          "mean_off": 0.17875,
+          "delta": -0.33,
+          "se": 2.6110045827543,
+          "z": -0.1263881351184337,
+          "signed_z": -0.1263881351184337,
+          "ci95": [
+            -5.35159375,
+            5.034062499999999
+          ],
+          "p_beneficial": 0.4545
+        },
+        "cities_taken": {
+          "metric": "cities_taken",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 0.4025,
+          "mean_off": 0.41875,
+          "delta": -0.01625,
+          "se": 0.048777109692071656,
+          "z": -0.3331480709411799,
+          "signed_z": -0.3331480709411799,
+          "ci95": [
+            -0.1175,
+            0.0775
+          ],
+          "p_beneficial": 0.38675
+        },
+        "t100_production": {
+          "metric": "t100_production",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 534.6089450000001,
+          "mean_off": 535.8722700000001,
+          "delta": -1.2633250000000067,
+          "se": 4.188123436128738,
+          "z": -0.3016446433030045,
+          "signed_z": -0.3016446433030045,
+          "ci95": [
+            -9.524871124999997,
+            6.852582374999995
+          ],
+          "p_beneficial": 0.3845
+        },
+        "kd_ratio": {
+          "metric": "kd_ratio",
+          "unit": "x",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 4.412340707384344,
+          "mean_off": 4.572390150575057,
+          "delta": -0.16004944319071301,
+          "se": 0.08927849913820794,
+          "z": -1.7926986310886324,
+          "signed_z": -1.7926986310886324,
+          "ci95": [
+            -0.33162324385244873,
+            0.010796317907646845
+          ],
+          "p_beneficial": 0.0335
+        },
+        "capital_held_pp": {
+          "metric": "capital_held_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 91.5,
+          "mean_off": 92.25,
+          "delta": -0.75,
+          "se": 0.8292505324429681,
+          "z": -0.9044311346903855,
+          "signed_z": -0.9044311346903855,
+          "ci95": [
+            -2.25,
+            0.875
+          ],
+          "p_beneficial": 0.1855
+        }
+      },
+      "prince": null,
+      "verdict": {
+        "composite_z": 0.0038060858194213266,
+        "best_metric": "alive_t100_pp",
+        "best_signed_z": 0.5771095561213394,
+        "primary_beneficial": 1,
+        "primary_active": 4,
+        "deity_signal": "flat",
+        "prince_vs_deity": "no-prince-ref",
+        "inverted": false,
+        "deity_rank": 1
+      },
+      "block_confirmation": {
+        "num_blocks": 2,
+        "block_composite_zs": [
+          0.4116174334338776,
+          -0.3581651864936616
+        ],
+        "arm_vs_base_composite_zs": [
+          0.4116174334338776,
+          -0.3581651864936616
+        ],
+        "positive_blocks": 1,
+        "negative_blocks": 1,
+        "zero_blocks": 0,
+        "sign_consistent": false,
+        "sign_flip": true,
+        "strong_sign_flip": false,
+        "primary_metric_flips": [],
+        "max_block_spread": 0.7697826199275392,
+        "status": "sign-flip",
+        "blocks": [
+          {
+            "block": 0,
+            "start_seed": 1863600000,
+            "seed_first": 1863600000,
+            "seed_last": 1863600399,
+            "pairs": 400,
+            "changed_pairs": 338,
+            "composite_z": 0.4116174334338776,
+            "arm_vs_base_composite_z": 0.4116174334338776,
+            "best_metric": "alive_t100_pp",
+            "best_signed_z": 1.0,
+            "deity_signal": "flat",
+            "primary_metrics": {
+              "win_pp": {
+                "delta": -0.25,
+                "z": -0.11532754808852742,
+                "signed_z": -0.11532754808852742,
+                "ci95": [
+                  -4.5,
+                  4.0
+                ],
+                "p_beneficial": 0.47525
+              },
+              "turn_margin": {
+                "delta": 0.09,
+                "z": 0.022788398849477996,
+                "signed_z": 0.022788398849477996,
+                "ci95": [
+                  -7.364249999999999,
+                  7.972749999999999
+                ],
+                "p_beneficial": 0.51625
+              },
+              "score_ratio": {
+                "delta": 0.006332863903222637,
+                "z": 0.7390088829745597,
+                "signed_z": 0.7390088829745597,
+                "ci95": [
+                  -0.010238453133070296,
+                  0.02312046312374186
+                ],
+                "p_beneficial": 0.768
+              },
+              "alive_t100_pp": {
+                "delta": 0.25,
+                "z": 1.0,
+                "signed_z": 1.0,
+                "ci95": [
+                  0.0,
+                  0.75
+                ],
+                "p_beneficial": 0.8235
+              }
+            }
+          },
+          {
+            "block": 1,
+            "start_seed": 1863700000,
+            "seed_first": 1863700000,
+            "seed_last": 1863700399,
+            "pairs": 400,
+            "changed_pairs": 338,
+            "composite_z": -0.3581651864936616,
+            "arm_vs_base_composite_z": -0.3581651864936616,
+            "best_metric": "score_ratio",
+            "best_signed_z": -0.8232912206609446,
+            "deity_signal": "flat",
+            "primary_metrics": {
+              "win_pp": {
+                "delta": -0.75,
+                "z": -0.3901526196159553,
+                "signed_z": -0.3901526196159553,
+                "ci95": [
+                  -4.5,
+                  3.25
+                ],
+                "p_beneficial": 0.33625
+              },
+              "turn_margin": {
+                "delta": -0.75,
+                "z": -0.21921690569774638,
+                "signed_z": -0.21921690569774638,
+                "ci95": [
+                  -7.377625,
+                  6.190249999999999
+                ],
+                "p_beneficial": 0.42225
+              },
+              "score_ratio": {
+                "delta": -0.00745696561892998,
+                "z": -0.8232912206609446,
+                "signed_z": -0.8232912206609446,
+                "ci95": [
+                  -0.024886502179887693,
+                  0.009819673455815307
+                ],
+                "p_beneficial": 0.1975
+              },
+              "alive_t100_pp": {
+                "delta": 0.0,
+                "z": 0.0,
+                "signed_z": 0.0,
+                "ci95": [
+                  -0.75,
+                  0.75
+                ],
+                "p_beneficial": 0.50175
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "block_baselines": [
+    {
+      "block": 0,
+      "start_seed": 1863600000,
+      "games": 400,
+      "summary": {
+        "games": 400,
+        "wins": 190,
+        "eliminations": 16,
+        "means": {
+          "win_pp": 47.5,
+          "alive_t80_pp": 99.75,
+          "alive_t100_pp": 99.5,
+          "cities_lost_100": 0.3,
+          "cities_lost": 0.61,
+          "score_ratio": 0.7521056420245594,
+          "score_share_pp": 17.636463722622572,
+          "turn_margin": -1.9575,
+          "cities_taken": 0.375,
+          "t100_production": 534.5589650000001,
+          "kd_ratio": 4.54574193570982,
+          "capital_held_pp": 91.5
+        },
+        "our_win_turn_median": 154.5,
+        "rival_win_turn_median": 164.0,
+        "rival_science_turn_median": 166.5,
+        "our_wins_by_victory": {
+          "science": 190
+        },
+        "rival_wins_by_victory": {
+          "culture": 47,
+          "religious": 3,
+          "science": 160
+        },
+        "field_check": []
+      }
+    },
+    {
+      "block": 1,
+      "start_seed": 1863700000,
+      "games": 400,
+      "summary": {
+        "games": 400,
+        "wins": 201,
+        "eliminations": 14,
+        "means": {
+          "win_pp": 50.25,
+          "alive_t80_pp": 100.0,
+          "alive_t100_pp": 99.75,
+          "cities_lost_100": 0.2575,
+          "cities_lost": 0.555,
+          "score_ratio": 0.7569778676958294,
+          "score_share_pp": 17.850448635415507,
+          "turn_margin": 2.315,
+          "cities_taken": 0.4625,
+          "t100_production": 537.185575,
+          "kd_ratio": 4.599038365440294,
+          "capital_held_pp": 93.0
+        },
+        "our_win_turn_median": 156.0,
+        "rival_win_turn_median": 161.0,
+        "rival_science_turn_median": 164.0,
+        "our_wins_by_victory": {
+          "science": 201
+        },
+        "rival_wins_by_victory": {
+          "culture": 46,
+          "religious": 3,
+          "science": 150
+        },
+        "field_check": []
+      }
+    }
+  ],
+  "butterfly_bias": {
+    "flagged": true,
+    "reasons": [
+      "Cross-block sign flip on `science-feudalism-for-builders` (B0=+0.41, B1=-0.36)"
+    ],
+    "same_sign_threshold": 0.8,
+    "min_arms": 3,
+    "blocks": [
+      {
+        "block": 0,
+        "n_arms": 1,
+        "n_active": 1,
+        "n_better_than_baseline": 1,
+        "n_worse_than_baseline": 0,
+        "same_sign_fraction": 1.0,
+        "majority_direction": "better-than-baseline",
+        "mean_arm_vs_base_z": 0.4116174334338776,
+        "binom_p": 1.0,
+        "flagged": false
+      },
+      {
+        "block": 1,
+        "n_arms": 1,
+        "n_active": 1,
+        "n_better_than_baseline": 0,
+        "n_worse_than_baseline": 1,
+        "same_sign_fraction": 1.0,
+        "majority_direction": "worse-than-baseline",
+        "mean_arm_vs_base_z": -0.3581651864936616,
+        "binom_p": 1.0,
+        "flagged": false
+      }
+    ],
+    "pooled_same_sign": {
+      "n_arms": 1,
+      "n_active": 1,
+      "n_better_than_baseline": 1,
+      "n_worse_than_baseline": 0,
+      "same_sign_fraction": 1.0,
+      "majority_direction": "better-than-baseline",
+      "mean_arm_vs_base_z": 0.0038060858194213266,
+      "binom_p": 1.0,
+      "flagged": false
+    },
+    "sign_flip_arms": [
+      {
+        "tag": "science-feudalism-for-builders",
+        "block_composite_zs": [
+          0.4116174334338776,
+          -0.3581651864936616
+        ],
+        "max_abs_block_z": 0.4116174334338776,
+        "strong": false,
+        "primary_metric_flips": []
+      }
+    ],
+    "strong_sign_flip_arms": [],
+    "baseline_block_drift": []
+  }
+}
