@@ -11144,7 +11144,6 @@ mod capital_walls_before_the_surprise;
 /// gene: it changes no decision. See `docs/COMMITMENTS.md`.
 pub mod commitments;
 mod competitive_economy;
-mod science_feudalism;
 mod forward_airfield_project;
 /// `four-faces-bars-the-surprise`: see `advanced/four_faces_bars_the_surprise.rs`.
 mod four_faces_bars_the_surprise;
@@ -11168,6 +11167,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod science_feudalism;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
