@@ -105,8 +105,10 @@ class Bindings(unittest.TestCase):
         binary = bench.finish(module)
         inputs = [(0, bytes([k, 0, 0, 0]) + (DATA + k).to_bytes(4, "little") + bytes([k]) * 24)
                   for k in roots[:200]]
-        _, pages = bench.compare_pages(binary, inputs + [(0, bytes(32))], page=48000)
+        size = 50_000  # Fit the numeric runtime while forcing the payload across pages.
+        _, pages = bench.compare_pages(binary, inputs + [(0, bytes(32))], page=size)
         self.assertGreater(len(pages), 3)
+        self.assertTrue(all(len(body.encode()) <= size for body in pages.values()))
         self.assertTrue(any(data[:70].decode() in body for body in pages.values()))
         self.assertTrue(any("M.packed{" in body for body in pages.values()))
         text = "".join(body for body in pages.values() if f"F[{roots[0]}]=" in body)

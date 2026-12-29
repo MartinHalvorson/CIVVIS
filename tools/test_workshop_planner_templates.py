@@ -165,12 +165,12 @@ class Templates(unittest.TestCase):
                     + bench.get(0) + bench.access(0x28, 2) + b"\xad")
             roots.append(module.add(bench.ROOT, bench.I64, [], code))
         binary = bench.finish(module)
-        size = 48000
+        size = 50_000  # Fit the numeric runtime while forcing calls across pages.
         inputs = [(i % 2, (i + 1).to_bytes(4, "little") + bench.DATA.to_bytes(4, "little") + bytes(24))
                   for i in roots]
         replies, payload = bench.compare_pages(binary, inputs + [(1, bytes(32)), (0, bytes(32))], page=size)
         pages = list(payload.values())[:-1]
-        self.assertTrue(all(len(page) <= size for page in pages))
+        self.assertTrue(all(len(page.encode()) <= size for page in payload.values()))
         self.assertIn(f"D.make{roots[0]}=function(", pages[0])
         self.assertTrue(any(re.search(rf"F\[{roots[-1]}\]=D.make{roots[0]}\(", page) for page in pages[1:]))
         self.assertNotIn("trap", replies)
