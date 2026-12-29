@@ -325,10 +325,10 @@ impl AdvancedAi {
             return;
         };
 
-        // Prune cached decisions from earlier turns.
+        // Of earlier turns keep only the overrides: the next one waits for them.
         self.early_prod_turn_decisions
             .borrow_mut()
-            .retain(|&(t, _), _| t == g.turn);
+            .retain(|&(t, _), chosen| t == g.turn || chosen.is_some());
 
         for &cid in idle_cities_before {
             let Some(city) = g.cities.get(&cid) else {
@@ -355,6 +355,9 @@ impl AdvancedAi {
                         );
                     }
                 }
+                continue;
+            }
+            if self.early_prod_override_stands(g.turn, ranker.horizon_turns) {
                 continue;
             }
 
@@ -413,6 +416,15 @@ impl AdvancedAi {
                 .borrow_mut()
                 .insert((g.turn, cid), chosen_override);
         }
+    }
+
+    /// Whether an override, in any city, is younger than the `horizon` its
+    /// payoff was measured over. Scripted play has to follow it until then.
+    fn early_prod_override_stands(&self, turn: u32, horizon: u32) -> bool {
+        self.early_prod_turn_decisions
+            .borrow()
+            .iter()
+            .any(|(&(made, _), chosen)| chosen.is_some() && turn < made.saturating_add(horizon))
     }
 
     /// Re-assert any active `forced_early_prod` pin or same-turn
@@ -488,7 +500,59 @@ mod tests {
             bias: 0.0,
             temperature: 1.0,
             min_margin,
+            horizon_turns: 0,
         }
+    }
+
+    /// Turns in `1..=60` on which a ranker that always wants another item gets
+    /// its way in a capital that is idle every turn.
+    fn override_turns(horizon_turns: u32) -> Vec<u32> {
+        let mut start = Game::new(2, 32, 20, 105, 80, 2);
+        start.current = 0;
+        let settler = start
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| start.units[uid].kind.as_str() == "settler")
+            .expect("starting settler");
+        start
+            .apply(0, &Action::FoundCity { unit: settler })
+            .expect("found capital");
+        let cid = start.player_city_ids(0)[0];
+        start.cities.get_mut(&cid).unwrap().queue.clear();
+
+        // The scripted choice scores below every other candidate.
+        let ranker = Arc::new(EarlyProdRanker {
+            horizon_turns,
+            ..early_prod_ranker(0, -6.0, 0.01)
+        });
+        let mut ai = AdvancedAi::new();
+        ai.enable_live_bridge();
+        ai.set_early_prod_ranker(Some(ranker));
+        let mut turns = Vec::new();
+        for turn in 1..=EARLY_PROD_MAX_TURN {
+            // The same idle capital every turn, so only the ranker's own memory differs.
+            let mut g = start.clone();
+            g.turn = turn;
+            let before = ai.early_prod_ranker_stats().1;
+            ai.take_turn(&mut g, 0);
+            if ai.early_prod_ranker_stats().1 > before {
+                turns.push(turn);
+            }
+        }
+        turns
+    }
+
+    #[test]
+    fn an_override_is_followed_by_the_scripted_play_its_payoff_assumed() {
+        let free = override_turns(0);
+        assert!(free.len() > 30, "no limit without a horizon: {free:?}");
+        let held = override_turns(20);
+        assert_eq!(held.first(), free.first(), "the first override is not held");
+        assert!(held.len() > 1, "the ranker acts again after the horizon");
+        assert!(
+            held.windows(2).all(|pair| pair[1] - pair[0] >= 20),
+            "{held:?}"
+        );
     }
 
     #[test]

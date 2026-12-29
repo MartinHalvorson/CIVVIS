@@ -2306,7 +2306,8 @@ pub struct AdvancedAi {
     /// `early_prod_ranker` is attached.
     early_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
     /// Cached per-turn early-prod decisions `((turn, city_id) -> chosen_override)`
-    /// so multi-frame observed turns never double-count or flip mid-turn.
+    /// so multi-frame observed turns never double-count or flip mid-turn. Past
+    /// overrides stay, so the next one can wait out `EarlyProdRanker::horizon_turns`.
     early_prod_turn_decisions: RefCell<BTreeMap<(u32, u32), Option<Item>>>,
     /// Optional counterfactual production pin `(city_id, start_turn, item)`
     /// used by `decision_corpus collect --domain early-prod-queue`; `None` in

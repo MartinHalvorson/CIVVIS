@@ -219,6 +219,7 @@ class Decision:
     candidates: tuple[Candidate, ...]
     rollout_repeats: int = 1
     scripted_target: int | None = None
+    horizon: int = 0
 
 
 @dataclass(frozen=True)
@@ -262,6 +263,7 @@ class RankerModel:
     temperature: float
     min_probability: float = 0.0
     min_margin: float = 0.0
+    horizon_turns: int = 0
 
     @property
     def is_listwise(self) -> bool:
@@ -476,6 +478,7 @@ def load_corpus(
                         candidates=tuple(parsed_candidates),
                         rollout_repeats=max(1, int(row.get("rollout_repeats", 1))),
                         scripted_target=scripted_target,
+                        horizon=int(row.get("horizon", 0)),
                     )
                 )
     if not decisions:
@@ -1237,6 +1240,7 @@ def train_and_evaluate(
             temperature=temperature,
             min_probability=0.0,
             min_margin=min_margin,
+            horizon_turns=max(d.horizon for d in train_decisions),
         )
     else:
         best_l2, temperature, cv_scores = select_l2_and_temperature_pairwise(
@@ -1389,6 +1393,10 @@ def build_artifact(model: RankerModel, report: dict[str, object]) -> dict[str, o
         payload["min_margin"] = model.min_margin
     else:
         payload["min_probability"] = model.min_probability
+    if model.domain == "early-prod-queue":
+        # Each payoff is one override and then this much scripted play. The
+        # controller makes no second override inside it.
+        payload["horizon_turns"] = model.horizon_turns
     payload["training"] = report
     return payload
 
