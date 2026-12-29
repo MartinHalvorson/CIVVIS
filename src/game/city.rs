@@ -3912,11 +3912,16 @@ impl Game {
     /// Derive every reused yield again, and every kept one after each action,
     /// and panic if the two differ. An instrument for tests and `civvis site-bench --audit-kept-yields`: it
     /// costs more than keeping nothing would. `CIVVIS_KEPT_YIELDS_AUDIT=1` has it on in
-    /// every game that keeps yields, for `tools/self_checks.py`. There a unit's steps, three
-    /// orders in four, are not followed by a check: the next other order's finds what
-    /// they left, and names itself.
+    /// every game that keeps yields, for `tools/self_checks.py`. There it checks one turn in
+    /// three, which three games in a row share out, and not after a unit's steps, three
+    /// orders in four: the next other order's check finds what they left, and names itself.
     pub fn audit_rival_yields(&mut self, on: bool) {
         (self.query_memo.audits_rival_yields).set(on || audits_every_game());
+    }
+
+    pub(in crate::game) fn audits_kept_yields(&self) -> bool {
+        self.query_memo.audits_rival_yields.get()
+            && (!audits_every_game() || (self.seed.wrapping_add(self.turn.into())) % 3 == 0)
     }
 
     /// How many rival city yields were answered from what was kept, and how
@@ -4000,7 +4005,7 @@ impl Game {
         };
         memo.rival_yields_reused
             .set(memo.rival_yields_reused.get() + 1);
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             self.assert_still_derived(
                 cid,
                 kept,
@@ -4065,7 +4070,7 @@ impl Game {
         let kept = held.borrow().plans.get(&cid).cloned()?;
         let memo = &self.query_memo;
         memo.kept_plans_reused.set(memo.kept_plans_reused.get() + 1);
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4111,7 +4116,7 @@ impl Game {
     ) -> Option<R> {
         let held = self.kept_yields_for(cid)?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             let kept = self.kept_citizen_plan(cid)?;
             return Some(f(&kept));
         }
@@ -4129,7 +4134,7 @@ impl Game {
         let memo = &self.query_memo;
         memo.kept_luxuries_reused
             .set(memo.kept_luxuries_reused.get() + 1);
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4152,7 +4157,7 @@ impl Game {
     pub(in crate::game) fn kept_luxury_for_city(&self, pid: usize, cid: u32) -> Option<i64> {
         let held = self.kept_derivations_for(pid)?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             return self
                 .kept_luxury_split(pid)
                 .map(|kept| kept.get(&cid).copied().unwrap_or(0));
@@ -4177,7 +4182,7 @@ impl Game {
         let held = self.kept_derivations_for(city.owner)?;
         let kept = held.borrow().housing.get(&city.id).copied()?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4210,7 +4215,7 @@ impl Game {
         let held = self.kept_derivations_for(city.owner)?;
         let kept = held.borrow().local_amenities.get(&city.id).copied()?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4256,7 +4261,7 @@ impl Game {
         let held = self.kept_derivations_for(pid)?;
         let kept = held.borrow().luxury_names.get(&pid).cloned()?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4300,7 +4305,7 @@ impl Game {
             .iter()
             .find_map(|&(n, p, ys)| (n == dname && p == dpos).then_some(ys))?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();

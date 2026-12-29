@@ -136,9 +136,7 @@ impl Game {
         if result.is_ok() {
             self.earn_boosts_at_once(pid, may_earn);
         }
-        if self.query_memo.audits_rival_yields.get()
-            && !(steps && crate::game::city::audits_every_game())
-        {
+        if self.audits_kept_yields() && !(steps && crate::game::city::audits_every_game()) {
             self.audit_kept_after(action);
         }
         result
