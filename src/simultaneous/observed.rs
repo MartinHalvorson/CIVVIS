@@ -1,6 +1,8 @@
 //! Simultaneous practice with a player's observation as the entire planning world.
 
 use super::{step_cycle_with_planner, Ai, Bindings, Game, PlannedSeat, SimultaneousCensus};
+use std::num::NonZeroUsize;
+
 mod research;
 
 /// Plan each major's turn serially on what that civilization can see after
@@ -17,13 +19,42 @@ pub fn step_observed_cycle<A: Ai>(
     ais: &mut [A],
     census: &mut SimultaneousCensus,
 ) -> bool {
+    observed_cycle(g, ais, census, None)
+}
+
+/// As [`step_observed_cycle`], but submit at most the first `limit`
+/// orders of each major's plan. The controller plans once on its own
+/// view. There is no replay on a fresh view or replacement of refused
+/// orders. Minor seats and mandatory end-of-turn choices are unchanged.
+///
+/// The census counts only submitted orders. Its `unit_conflicts` remains
+/// an advisory count for the full plan, including any withheld suffix.
+pub fn step_observed_cycle_with_limit<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    census: &mut SimultaneousCensus,
+    limit: NonZeroUsize,
+) -> bool {
+    observed_cycle(g, ais, census, Some(limit))
+}
+
+fn observed_cycle<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    census: &mut SimultaneousCensus,
+    limit: Option<NonZeroUsize>,
+) -> bool {
     step_cycle_with_planner(g, census, |prepared| {
         prepared
             .into_iter()
             .map(|(seat, world)| {
                 let ai = &mut ais[seat];
                 let plan = if world.players[seat].is_major() {
-                    record_observed(world, seat, ai)
+                    let mut major = record_observed(world, seat, ai);
+                    if let Some(cap) = limit {
+                        major.actions.truncate(cap.get());
+                    }
+                    major
                 } else {
                     PlannedSeat::record(world, seat, ai)
                 };

@@ -66,7 +66,7 @@ use identity::Bindings;
 mod moves;
 pub use moves::StepRefusals;
 mod observed;
-pub use observed::step_observed_cycle;
+pub use observed::{step_observed_cycle, step_observed_cycle_with_limit};
 
 /// What became of every action the seats planned, over a whole game.
 ///
