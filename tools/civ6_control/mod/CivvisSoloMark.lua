@@ -665,6 +665,9 @@ local function press(open, waking)
 	open.asked, open.waking = 0, waking;
 	UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloPressed" });
 end
+local function returned(open)
+	return thisMark and open.returned == thisMark and open.presses == open.pairPress;
+end
 local function pressing(open, dt)
 	local phase = open.prepared ~= nil and "prepared" or "asked";
 	if open[phase] == nil then return false; end
@@ -682,7 +685,9 @@ local function pressing(open, dt)
 			if Game.GetLocalPlayer() == open.seat and open.prepared < LATE then return true; end
 		end
 		open.paired, open.prepared = nil, nil;
-		open.ending = open.submitted and -0.35 or 0;
+		-- A diplomatic message can finish the turn without a UI
+		-- request. Give the observed return the same settling time.
+		open.ending = (open.submitted or returned(open)) and -0.35 or 0;
 	elseif phase == "prepared" and Game.GetLocalPlayer() == open.seat and Players[open.seat]:IsTurnActive() then
 		open.prepared = nil;
 		endTurn();
@@ -1161,8 +1166,19 @@ local function finish(open, dt)
 	-- changes of visibility on a Huge map took 2.7 s, charged to the
 	-- next frame. One slow draw cannot tell us the core refused our
 	-- End Turn. Give it several updates before covering a retry.
-	if open.submitted and open.presses == open.pairPress then dt = math.min(dt, 0.1); end
+	local back = returned(open);
+	if back or (open.submitted and open.presses == open.pairPress) then dt = math.min(dt, 0.1); end
 	open.ending = (open.ending or 0.5) + dt;
+	-- After a complete return the UI can still be waiting for the next
+	-- activation. A request for an inactive player would only cover and
+	-- mute the person. Keep the mark until activation or the same timeout
+	-- as a lost operation in pressing(), and only release an idle game.
+	if back and not open.borrowed and Game.GetLocalPlayer() == open.person and not Players[open.seat]:IsTurnActive() then
+		if open.ending >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
+			X.CivvisSoloRelease(open);
+		end
+		return;
+	end
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
 		open.ending = 0;
@@ -1231,6 +1247,11 @@ local function finish(open, dt)
 		open.freed, open.ending = (open.freed or 0) + 1, 0;
 		return;
 	end
+	-- A message can finish the turn before End Turn is sent. Give the
+	-- exchange time to finish after checking for sessions. Only an idle,
+	-- fully active seat can retry without a screen and mixer change.
+	if back and open.ending < LATE and (not Players[open.seat]:IsTurnActiveComplete()
+			or UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then return; end
 	-- The next seat stays marked however often End Turn is refused: the turn can still
 	-- pass a moment after (solo-20261224T081825Z t15 took its mark off just then).
 	press(open);
