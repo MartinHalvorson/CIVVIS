@@ -193,6 +193,11 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
   return [key, label, averageStat(value), averageTitle(name, value, signed) + extra];
 }
 
+// Game Elo comes from the server (`src/game_elo.rs`): how strongly each empire
+// is playing this game, fitted to self-play games of rated agents. The mirror
+// of a live Civ VI game has no such reading yet and is timed against that
+// game's own pace, below.
+//
 // Online turn and median empire output for stock Prince through Deity.
 // See docs/ELO.md for the sample, fit and limitations. Only the seat's
 // rules-based handicap enters here, never its identity, rating or win odds.
@@ -286,7 +291,7 @@ function updateGameElo(st, reset) {
   const previous = gameEloSeats;
   gameEloSeats = new Map();
   const age = reportedTurn(st) * 50 / GAME_ELO_SPEED[st.game_speed];
-  if (!Number.isFinite(age) || age < 10 || (st.start_era && st.start_era !== "ancient") ||
+  if (!st.game_elo_by_pace || !Number.isFinite(age) || age < 10 || (st.start_era && st.start_era !== "ancient") ||
       isBattlefieldMapScript(st.map.script)) return;
   const reference = gameEloReference(age);
   for (const p of st.players) {
@@ -299,16 +304,40 @@ function updateGameElo(st, reset) {
   }
 }
 
+// "62 above its own 1500": what the game has done to a player's rating so far.
+function gameEloMove(reading) {
+  const move = reading.elo - reading.own;
+  return `${move ? `${Math.abs(move)} ${move > 0 ? "above" : "below"}` : "level with"} ` +
+    (reading.rated ? `its own ${reading.own}` : `the ${reading.own} its empire is worth`);
+}
+
+function gameEloNote(player) {
+  const reading = player.game_elo;
+  if (reading) {
+    return `${reading.elo} · ${gameEloMove(reading)}` + (gameFinished() ? " · final"
+      : player.alive === false ? " · out of the game"
+      : ` · a win makes it ${reading.if_won}, a loss from here ${reading.if_lost}`);
+  }
+  const seat = gameEloSeats.get(player.id);
+  if (seat) return `${Math.round(seat.value / 10) * 10} · ` +
+    `${seat.age < 25 ? "Early estimate" : seat.age > 180 ? "Projected pace" : "This game"} · ` +
+    `Seat handicap ${player.odds_handicap_elo > 0 ? "+" : ""}${player.odds_handicap_elo} Elo accounted for`;
+  const first = Math.ceil(GAME_ELO_SPEED[state.game_speed] / 5);
+  return state.start_era && state.start_era !== "ancient" ? "Available for Ancient starts"
+    : player.alive !== false && reportedTurn(state) < first ? `First estimate on turn ${first}`
+    : "No current reading";
+}
+
+// Beside the turn on the result card of a game you played.
+function playedGameElo(st) {
+  const you = st.players.find(player => player.id === st.player);
+  return you?.game_elo ? ` · <span title="${escapeAttr(`Game Elo ${gameEloNote(you)}`)}">Your Game Elo ${you.game_elo.elo}</span>` : "";
+}
+
 function gameEloRow(player) {
   const seat = gameEloSeats.get(player.id);
-  const value = seat ? Math.round(seat.value / 10) * 10 : null;
-  const first = Math.ceil(GAME_ELO_SPEED[state.game_speed] / 5);
-  const note = seat
-    ? `${value} · ${seat.age < 25 ? "Early estimate" : seat.age > 180 ? "Projected pace" : "This game"} · ` +
-      `Seat handicap ${player.odds_handicap_elo > 0 ? "+" : ""}${player.odds_handicap_elo} Elo accounted for`
-    : state.start_era && state.start_era !== "ancient" ? "Available for Ancient starts"
-    : reportedTurn(state) < first ? `First estimate on turn ${first}` : "No current reading";
-  return ["game_elo", "Game ELO est", value, `Game ELO est · ${note}`];
+  const value = player.game_elo?.elo ?? (seat ? Math.round(seat.value / 10) * 10 : null);
+  return ["game_elo", "Game ELO est", value, `Game ELO est · ${gameEloNote(player)}`];
 }
 
 // What each figure means, in a sentence, shown in a box under its heading
@@ -325,7 +354,7 @@ const PLAYER_HUD_HEAD_EXPLAIN = {
   win_start:"Its chance of winning when the game began, in %.",
   win_delta:"Its chance of winning since the start: ↗ up, ↘ down, → about the same.",
   win:"Its chance of winning now, in %, from its player’s strength and how it stands on the board.",
-  game_elo:"This game only. Compares score, production, military, faith, science and culture at the same pace and handicap. Sustained gains raise the estimate. Prince pace is 1000.",
+  game_elo:"How strongly it is playing this game. It starts at the player’s own rating and moves with its chance of winning and where it stands. Winning ends above that rating, losing does not.",
   closest_victory:"The victory it is nearest to and about how many turns away: score-82 is a Score victory in about 82 turns.",
   plan:"The victory its AI is playing for now.",
   age:"Its age this era, as in Civ 6: Dark, Normal, Golden or Heroic.",
@@ -586,6 +615,8 @@ function finalStandingsMarkup(st, winnerIds) {
     [kind, Math.max(...majors.map(player => Number(figure(player, kind)[2] || 0)))]));
   const rated = majors.some(player => playerHudEloValue(player) !== null);
   const bestElo = Math.max(...majors.map(player => playerHudEloValue(player) ?? -Infinity));
+  const played = majors.some(player => player.game_elo);
+  const bestGame = Math.max(...majors.map(player => player.game_elo?.elo ?? -Infinity));
   const founded = new Set(), seat = new Set();
   for (const city of st.cities || []) {
     if (!city.is_capital) continue;
@@ -602,6 +633,7 @@ function finalStandingsMarkup(st, winnerIds) {
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
   const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
     (rated ? `<th scope="col" class="elo" title="Each player’s published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
+    (played ? `<th scope="col" class="game-elo" title="How strongly each player played this game. The winner ends above its own rating, and the others no higher than theirs.">Game Elo</th>` : ``) +
     `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner’s is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
@@ -635,6 +667,8 @@ function finalStandingsMarkup(st, winnerIds) {
       `<td class="final-player">${playerNameLines(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
+      (played ? `<td class="final-stat game-elo" title="${escapeAttr(`Game Elo ${gameEloNote(player)}`)}">` +
+        `${tile(player.game_elo?.elo === bestGame, player.game_elo?.elo ?? "—")}</td>` : ``) +
       `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +
       (closest
         ? `<span class="ai-plan${tone ? ` ${tone}` : ""}">${escapeAttr(titleCase(closest.victory))} ` +

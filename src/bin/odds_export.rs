@@ -112,9 +112,33 @@ const DEAL: u64 = 0x6A3E_E100;
 const HOUSE: &str = "house";
 
 /// What Game Elo is fitted on: each seat's position as the standings publish
-/// it, and the published clock of each road to a win.
+/// it, and the published clock of each road to a win. Its reading by the model
+/// in this build goes beside them, for `fit.py --check`.
 fn brief(game: &Game, ratings: &[f64]) -> Value {
     let odds = civvis::odds::table(game, |pid| ratings[pid]);
+    let finish: std::collections::BTreeMap<usize, Vec<(&str, f64)>> = odds
+        .keys()
+        .filter(|pid| game.players[**pid].alive)
+        .map(|pid| {
+            let clocks = AdvancedAi::victory_clocks(game, *pid);
+            let named = clocks
+                .iter()
+                .filter_map(|clock| Some((clock.target.as_str(), clock.finish_turn?)));
+            (*pid, named.collect())
+        })
+        .collect();
+    let readings = civvis::game_elo::table(
+        game,
+        |pid| Some(ratings[pid]),
+        |pid| {
+            finish
+                .get(&pid)?
+                .iter()
+                .map(|clock| clock.1)
+                .reduce(f64::min)
+        },
+    )
+    .unwrap_or_default();
     let leading_score = game
         .players
         .iter()
@@ -128,7 +152,8 @@ fn brief(game: &Game, ratings: &[f64]) -> Value {
             let player = &game.players[*pid];
             if !player.alive {
                 return json!({"alive": false, "start": odds.start, "now": odds.now,
-                    "handicap": odds.handicap_elo});
+                    "handicap": odds.handicap_elo,
+                    "game_elo": readings.get(pid).and_then(|seat| Some(seat.reading?.elo))});
             }
             let cities = game.player_city_ids(*pid);
             let mut yields = [0.0; 6];
@@ -142,11 +167,6 @@ fn brief(game: &Game, ratings: &[f64]) -> Value {
                 population += game.cities[cid].pop;
             }
             let races = game.victory_races(*pid, leading_score);
-            let clocks: std::collections::BTreeMap<&str, f64> =
-                AdvancedAi::victory_clocks(game, *pid)
-                    .into_iter()
-                    .filter_map(|clock| Some((clock.target.as_str(), clock.finish_turn?)))
-                    .collect();
             json!({
                 "alive": true, "start": odds.start, "now": odds.now,
                 "handicap": odds.handicap_elo, "standing": odds.standing_elo,
@@ -157,7 +177,8 @@ fn brief(game: &Game, ratings: &[f64]) -> Value {
                 "races": [races.science, races.culture, races.religious,
                           races.diplomatic, races.domination],
                 "dvp": player.dvp, "tourism": game.tourism_per_turn(*pid),
-                "clocks": clocks,
+                "clocks": finish[pid].iter().copied().collect::<std::collections::BTreeMap<_, _>>(),
+                "game_elo": readings.get(pid).and_then(|seat| Some(seat.reading?.elo)),
             })
         })
         .collect();

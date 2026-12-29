@@ -3349,7 +3349,7 @@
   .final-stat.tourism { --stat-color: #e9b5dd; } .final-stat.faith { --stat-color: #eee7cf; }
   .final-stat.gold { --stat-color: #e8c64c; } .final-stat.military { --stat-color: #f2a09b; }
   .final-stat.suzerain { --stat-color: #8dd6b1; } .final-stat.wonders { --stat-color: #e9d88e; }
-  .final-stat.score { --stat-color: var(--gold-bright); } .final-stat.elo { --stat-color: #e6ebe8; }
+  .final-stat.score { --stat-color: var(--gold-bright); } :is(.final-stat.elo, .final-stat.game-elo) { --stat-color: #e6ebe8; }
   .final-stat b { display: inline-block; min-width: 1.7em; padding: 2px 4px; color: var(--stat-color); font-weight: 800; }
   .final-stat b.category-leader {
     border-radius: 4px; background: #000000a6; box-shadow: inset 0 0 0 1.5px var(--stat-color);

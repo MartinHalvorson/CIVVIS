@@ -1368,6 +1368,7 @@ const metPlayer = player => player.met !== false;
 const playerHudEloValue = player => player.ai_elo ?? null;
 const playerEloLabel = player => player.ai_elo === undefined ? "—" : String(player.ai_elo);
 const playerEloTitle = player => `Elo ${player.ai_elo}`;
+const gameEloNote = player => String(player.game_elo?.elo ?? "no reading");
 const playerClosestVictory = player => player.closest || null;
 const closestVictoryTurnsLabel = turns => String(turns);
 const closestVictoryTitle = () => "the planner's estimate";
@@ -1486,6 +1487,12 @@ check(!plain.includes("founded-religion-marker") && !plain.includes("lost-capita
 // An unrated table has no rating column.
 const unrated = {turn:5, players:[{...seat(0, "Rome", 10), ai_elo:undefined}, {...seat(1, "Korea", 20), ai_elo:undefined}], cities:[]};
 check(!finalStandingsMarkup(unrated, [1]).includes(">Elo<") && !finalStandingsMarkup(unrated, [1]).includes("final-stat elo"), "no Elo column without ratings");
+// Game Elo has its column where the game was read, beside the rating it moved from.
+check(!table.includes("game-elo"), "no Game Elo column without a reading");
+const read = {turn:5, players:[{...seat(0, "Rome", 10), game_elo:{elo:1240}}, {...seat(1, "Korea", 20), game_elo:{elo:950}}, seat(2, "Egypt", 5)], cities:[]};
+const readTable = finalStandingsMarkup(read, [0]);
+check(readTable.includes(">Elo</th>") && readTable.indexOf(">Game Elo</th>") > readTable.indexOf(">Elo</th>"), "Game Elo follows Elo");
+check(readTable.includes('<b class="category-leader">1240</b>') && readTable.includes("<b>950</b>") && /game-elo" title="[^"]*"><b>—<\/b>/.test(readTable), "the highest is tiled, and a seat with none reads a dash");
 // A seat nobody has met is no row, and an arena has no table.
 const fogged = {turn:5, players:[seat(0, "Rome", 10), {...seat(1, "Korea", 20), met:false}], cities:[]};
 check(!finalStandingsMarkup(fogged, [0]).includes("Korea"), "an unmet seat is not listed");
@@ -1537,7 +1544,7 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
             self.assertIn(kept, played)
         card = self.app[self.app.index("        ${headline}"):self.app.index("        ${reignSummary(st)}", self.app.index("        ${headline}"))]
         # Under the line the standings, where a played card says its turn.
-        self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
+        self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}${playedGameElo(st)}</span>`}', card)
         # One count on the card, and no line of its own for who played it.
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
