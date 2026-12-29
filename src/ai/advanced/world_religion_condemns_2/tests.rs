@@ -165,3 +165,43 @@ fn v2_hunts_and_pursues_option_b_spreaders_at_peace_on_any_lane() {
         "peaceful option B condemnation pays +25 Favor"
     );
 }
+
+/// Seat 0 of a table of three beside the person in seat `person`, told of it.
+/// The seat in the middle plays for Religion.
+fn at_the_table(g: &mut Game, person: usize) -> AdvancedAi {
+    g.human_seats = [person].into();
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    ai.enable_world_religion_condemns_the_faith_2();
+    crate::strategies::sit_at(&mut ai, "jack:me,holy,tourist").unwrap();
+    ai.choose_early_victory(g, 0);
+    ai
+}
+
+#[test]
+fn a_table_condemns_the_persons_faith_and_not_its_own() {
+    // Seat 1 founded Orthodoxy, which is one civilization from winning.
+    for (person, condemned) in [(3, false), (1, true)] {
+        let mut g = make_board();
+        g.players[2].religion = None;
+        g.turn = 1;
+        g.active_congress_effects.push(CongressEffect {
+            resolution: "world_religion".into(),
+            outcome: "B".into(),
+            target: "Orthodoxy".into(),
+            expires: g.turn + 20,
+        });
+        let mut ai = at_the_table(&mut g, person);
+        let threat = ai.leading_religious_threat_faith(&g, 0);
+        assert_eq!(threat.is_some(), condemned, "the ballot, person {person}");
+        g.spawn_test_unit("scout", 0, (6, 5));
+        let apostle = g.spawn_test_unit("apostle", 1, (8, 5));
+        g.units.get_mut(&apostle).unwrap().religion = Some("Orthodoxy".into());
+        ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
+        assert_eq!(
+            !g.units.contains_key(&apostle),
+            condemned,
+            "person {person}"
+        );
+    }
+}

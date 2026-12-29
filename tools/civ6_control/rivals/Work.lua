@@ -125,7 +125,9 @@ local function foundPantheon(player, lane)
                     if ground == "TERRAIN_DESERT" or ground == "TERRAIN_DESERT_HILLS" then add("sand") end
                     if ground == "TERRAIN_TUNDRA" or ground == "TERRAIN_TUNDRA_HILLS" then add("cold") end
                     local kind = GameInfo.Resources[plot:GetResourceType()]
-                    if kind and (not kind.PrereqTech or player:GetTechs():HasTech(GameInfo.Technologies[kind.PrereqTech].Index)) then
+                    -- Another mod can leave the technology blank, or delete it.
+                    local reveal = kind and kind.PrereqTech and GameInfo.Technologies[kind.PrereqTech]
+                    if kind and (not reveal or player:GetTechs():HasTech(reveal.Index)) then
                         for improvement in pairs(works[kind.ResourceType] or {}) do add(improvement) end
                         if kind.ResourceClassType == "RESOURCECLASS_STRATEGIC" then add("strategic") end
                     end
@@ -145,7 +147,9 @@ local function foundPantheon(player, lane)
     local best, choice = 0, nil
     for name, value in pairs(worth) do
         local row = GameInfo.Beliefs["BELIEF_" .. name]
-        if row and value > best and not beliefs:IsInSomePantheon(row.Index) then best, choice = value, row end
+        -- Another mod may have taken a stock belief out of the pantheons without deleting it.
+        if row and row.BeliefClassType == "BELIEF_CLASS_PANTHEON" and value > best
+                and not beliefs:IsInSomePantheon(row.Index) then best, choice = value, row end
     end
     if not choice then return end
     -- The call takes the Faith itself.

@@ -1516,6 +1516,61 @@ fn diplomacy_is_verified_by_the_answer_and_the_war_flag() {
 }
 
 #[test]
+fn an_unanswered_single_player_peace_is_pending_only_while_it_is_in_the_outbox() {
+    use serde_json::json;
+
+    let peace = order("peace", Some(1), Some("MAKE_PEACE"), Some((9, 0)));
+    let mut before = frame(180);
+    before.rivals.push(StateRival {
+        player: 1,
+        at_war: true,
+        ..StateRival::default()
+    });
+    let mut after = before.clone();
+    after.turn += 1;
+    let treaty = json!({"type":"AGREEMENT","name":"MAKE_PEACE","duration":0});
+    let sent = json!({"kind":"deal_answer","ctx":"agent","verb":"PEACE","turn":180,
+        "session":"CIVVIS_SOLO_ASK","to":1,"to_kind":"civvis","sent":true,"pending_from_us":true});
+    let offer = json!({"to":1,"to_kind":"civvis","id":670015434,"proposed_turn":180,"pending_turns":1,
+        "give":[treaty,{"type":"GOLD","duration":30,"amount":1}],"get":[treaty]});
+    after.deals = Some(json!({"v":1,"outgoing":[offer]}));
+    let read = |state: &StateSnapshot, sent| check(&peace, &before, state, &[sent]);
+    assert_eq!(read(&after, sent.clone()), Verdict::Unverifiable);
+    let silence = failed("no_peace_response");
+    assert_eq!(check(&peace, &before, &after, &[]), silence);
+    for (key, value) in [
+        ("to", json!(2)),
+        ("turn", json!(179)),
+        ("sent", json!(false)),
+        ("pending_from_us", json!(false)),
+        ("verb", json!("PROPOSE")),
+        ("session", json!("MAKE_DEAL")),
+    ] {
+        let mut other = sent.clone();
+        other[key] = value;
+        assert_eq!(read(&after, other), silence, "{key}");
+    }
+    for (key, value) in [
+        ("to", json!(2)),
+        ("to_kind", json!("person")),
+        ("proposed_turn", json!(179)),
+        ("get", json!([])),
+        ("give", json!([{"type":"AGREEMENT","name":"OPEN_BORDERS"}])),
+    ] {
+        let mut other = after.clone();
+        other.deals.as_mut().unwrap()["outgoing"][0][key] = value;
+        assert_eq!(read(&other, sent.clone()), silence, "{key}");
+    }
+    let no = json!({"kind":"peace_response","turn":181,"target":1,"accepted":false});
+    assert_eq!(
+        check(&peace, &before, &after, &[sent.clone(), no]),
+        failed("peace_declined")
+    );
+    after.rivals[0].at_war = false;
+    assert_eq!(read(&after, sent), Verdict::Verified);
+}
+
+#[test]
 fn peace_needs_enactment_or_a_native_war_to_peace_transition() {
     let peace = order("peace", Some(2), Some("MAKE_PEACE"), None);
     let mut before = frame(80);

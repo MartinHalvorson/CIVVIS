@@ -29,7 +29,7 @@ A turn that never reaches the changed code says nothing about it. `--reach`
 counts the replies that hold a text, a name from the note for example, and it
 fails when none does. `--with` turns on a gene the live list leaves off.
 
-Exit status: 0 the same, 1 a reply differs, 2 nothing was proved.
+Exit status: 0 all requested turns matched, 1 a reply differs, 2 incomplete evidence.
 """
 
 from __future__ import annotations
@@ -45,6 +45,8 @@ from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
 from pathlib import Path
 from typing import NamedTuple
+
+from live_decisions import NO_BOARD
 
 REPO = Path(__file__).resolve().parent.parent
 LIVE_GENES = REPO / "deploy" / "live-force-on.txt"
@@ -208,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
         return case, decide(args.old, *case, genes), decide(args.new, *case, genes)
 
     different = answered = 0
+    incomplete = False
     reached = dict.fromkeys(args.reach, 0)
     with ThreadPoolExecutor(args.jobs) as pool:
         for (run, turns, victory), old, new in pool.map(both, cases):
@@ -217,9 +220,17 @@ def main(argv: list[str] | None = None) -> int:
                 at = f"turn {changed[0]}" if changed else "same replies"
                 print(f"DIFFERENT {run.name} {at} for {victory} (exit {old.status}, {new.status})")
                 print(first_difference(old, new))
-            answered += sum(bool(reply.strip()) for reply in old.replies) if old.status == 0 else 0
+            # Equal processes can both stop early, lose the board or send extra lines.
+            # Count each request separately so a surplus cannot hide another's gap.
+            valid = [reply for reply in old.replies[:len(turns)]
+                     if old.status == 0 and reply.strip() and NO_BOARD not in reply]
+            if len(valid) != len(turns) or len(old.replies) != len(turns):
+                incomplete = True
+                print(f"INCOMPLETE {run.name} for {victory}: expected {len(turns)}, "
+                      f"got {len(old.replies)} replies ({len(valid)} usable, exit {old.status}) from the old build")
+            answered += len(valid)
             for text in reached:
-                reached[text] += sum(text in reply for reply in old.replies)
+                reached[text] += sum(text in reply for reply in valid)
     unanswered = sum(len(turns) for _, turns, _ in cases) - answered
     print(f"{answered} decisions of {len({run for run, _, _ in cases})} recorded games: {different} differ"
           + (f"; {unanswered} more had no reply from the old build" if unanswered else ""))
@@ -227,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {text}: in {count} replies" + ("" if count else ", so its code is not proved"))
     if different:
         return 1
-    return 0 if answered and all(reached.values()) else 2
+    return 0 if not incomplete and all(reached.values()) else 2
 
 
 if __name__ == "__main__":

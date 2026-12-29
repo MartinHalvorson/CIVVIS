@@ -2561,6 +2561,7 @@ SAVED_SEAT_NAME = re.compile(rb"CIVVIS (?:jack \d+|[A-Z][A-Za-z]+)")
 # A resumed game can still carry the name it had when it was created.
 SAVED_AGENT_IDS = {f"CIVVIS {handle}": agent for agent, handle in AGENT_HANDLES.items()}
 SAVED_AGENT_IDS["CIVVIS HolyRoller"] = "holy"
+SAVED_AGENT_IDS["CIVVIS TouristTrap"] = "tourist"
 
 
 def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | None) -> list[int] | None:

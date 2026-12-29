@@ -37,12 +37,13 @@ and it fails when none does.
 Live turns are the other half: `compare_deciders.py`. The cost of a change is
 `speed_ab.py`.
 
-Exit status: 0 the same, 1 a game differs, 2 nothing was proved.
+Exit status: 0 all requested games matched, 1 a game differs, 2 incomplete evidence.
 """
 
 from __future__ import annotations
 
 import argparse
+import filecmp
 import json
 import random
 import re
@@ -177,6 +178,17 @@ class Played(NamedTuple):
     written: dict[str, str]
     complaint: str
 
+    def missing_evidence(self) -> str | None:
+        """A failed journal write can leave gene_screen's exit status at zero."""
+        if self.status:
+            return self.complaint.splitlines()[-1] if self.complaint else f"exit {self.status}"
+        if not any(name.endswith(".jsonl") and text.partition("\n")[2].strip()
+                   for name, text in self.written.items()):
+            return "no game row after the header"
+        if not any(".journal." in name and text.strip() for name, text in self.written.items()):
+            return "no journal"
+        return None
+
 
 def play(binary: Path, options: list[str], only_here: frozenset[str] | None = None) -> Played:
     """One game of `binary`.
@@ -282,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
     old_build, new_build = args.old.resolve(), args.new.resolve()
-    if old_build.read_bytes() == new_build.read_bytes():
+    if filecmp.cmp(old_build, new_build, shallow=False):
         print("the two builds are the same file, byte for byte: nothing to compare")
         return 2
 
@@ -311,8 +323,8 @@ def main(argv: list[str] | None = None) -> int:
             if (old.status, old.written) != (new.status, new.written):
                 different += 1
                 print(f"DIFFERENT {' '.join(options)}\n{first_difference(old, new)}")
-            if old.status != 0:
-                refused.add(old.complaint.splitlines()[-1] if old.complaint else f"exit {old.status}")
+            if reason := old.missing_evidence():
+                refused.add(reason)
                 continue
             finished += 1
             lines += sum(text.count("\n") for text in old.written.values())
@@ -325,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {text}: in {count} games" + ("" if count else ", so its code is not proved"))
     if different:
         return 1
-    return 0 if finished and all(reached.values()) else 2
+    return 0 if finished == args.games > 0 and all(reached.values()) else 2
 
 
 if __name__ == "__main__":
