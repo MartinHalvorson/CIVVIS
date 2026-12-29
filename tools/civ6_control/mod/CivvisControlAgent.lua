@@ -1479,20 +1479,42 @@ end;
 -- BEGIN own city building and Great Work reads
 -- Both records use the same HasBuilding answer for this city and frame.
 -- Retain real rows, including Wonders, without another catalog sweep.
-CivvisK.readOwnedBuildingRoster = function(blds)
+CivvisK.readOwnedBuildingRoster = function(blds, catalog)
 	local built = {};
 	if blds == nil then return built, nil, nil; end
+	-- Share the definitions for this export only. Each city still answers
+	-- HasBuilding for every entry, even on a replan in the same turn.
+	local buildings = catalog and catalog.Buildings;
+	if not buildings then
+		buildings = {};
+		for row in GameInfo.Buildings() do buildings[#buildings + 1] = row; end
+		if catalog then catalog.Buildings = buildings; end
+	end
 	local pillaged, rows, complete = {}, {}, true;
-	for row in GameInfo.Buildings() do
-		local owned = try(function() return blds:HasBuilding(row.Index); end);
-		if owned == nil then complete = false; end
-		if owned then
-			built[#built + 1] = row.BuildingType;
-			rows[#rows + 1] = row;
-			if try(function() return blds:IsPillaged(row.Index); end, false) then
-				pillaged[#pillaged + 1] = row.BuildingType;
+	local cursor = 1;
+	local function scan()
+		for i = cursor, #buildings do
+			cursor = i;
+			local row = buildings[i];
+			local owned = blds:HasBuilding(row.Index);
+			if owned == nil then complete = false; end
+			if owned then
+				built[#built + 1] = row.BuildingType;
+				rows[#rows + 1] = row;
+				if try(function() return blds:IsPillaged(row.Index); end, false) then
+					pillaged[#pillaged + 1] = row.BuildingType;
+				end
 			end
 		end
+	end
+	-- One protected call normally. After a failed read, resume at the
+	-- next entry so a bad row cannot hide later buildings or repeat reads.
+	while cursor <= #buildings do
+		local ok, message = pcall(scan);
+		if ok then break; end
+		cursor = cursor + 1;
+		complete = false;
+		CivvisK.noteError(message, "try");
 	end
 	return built, pillaged, rows, complete;
 end;
@@ -11998,6 +12020,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	end, nil);
 	-- Read occupied and available Great Work slots from the same board.
 	local gwSurvey = CivvisGreatWorks.beginSurvey();
+	local cityCatalog = {};
 	eachCity(player, function(city)
 		CivvisExportClock.lap(nil);
 		local outgoing = try(function()
@@ -12127,7 +12150,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- cannot be read — "could not ask" must stay distinguishable from
 		-- "nothing pillaged".
 		local blds = try(function() return city:GetBuildings(); end);
-		local built, pillagedBuildings, ownedBuildingRows, rosterComplete = CivvisK.readOwnedBuildingRoster(blds);
+		local built, pillagedBuildings, ownedBuildingRows, rosterComplete =
+			CivvisK.readOwnedBuildingRoster(blds, cityCatalog);
 		if gwSurvey and not rosterComplete then gwSurvey.unreadable = true; end
 		local workPlots = gwSurvey and ownedBuildingRows and {};
 		CivvisExportClock.lap("buildings");
