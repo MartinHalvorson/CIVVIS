@@ -2365,6 +2365,9 @@
   body.civ6-frame #map-area-tools {
     top: max(calc(var(--map-area-top) + var(--panel-edge)), calc(var(--civtop-height) + var(--panel-edge)));
   }
+  html.phone-stage body:not(.playing-solo) #map-area-tools {
+    top: max(calc(var(--map-area-top) + var(--panel-edge)), calc(var(--phone-top) + var(--phone-strip) + 6px));
+  }
   #map-area-tools .map-area-panel {
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
     max-width: calc(100% - 24px); padding: 9px 12px;
@@ -2599,7 +2602,7 @@
      their own width. */
   #livetracker {
     position: relative; box-sizing: border-box;
-    width: calc(240px * var(--lt-scale)); max-width: 100%; overflow-y: auto; padding: 6px 7px;
+    width: calc(240px * var(--lt-scale)); max-width: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 6px 7px;
     /* A short window keeps the masthead clear: past this the box scrolls. */
     max-height: min(70vh, calc(100vh - 240px));
     border-radius: 10px; border: 1px solid #4d685f; background: #0a1512eb; backdrop-filter: blur(12px);
@@ -2905,7 +2908,7 @@
     animation: rise .18s ease-out;
   }
   .city-build {
-    top: var(--solo-bar-top, 47px); right: var(--panel-edge);
+    top: var(--solo-below-bars, 116px); right: var(--panel-edge);
     bottom: var(--solo-corner-clearance, var(--panel-edge));
     width: var(--solo-action-width, 320px);
   }
@@ -4846,6 +4849,9 @@
       border: 1px solid #536c63;
       background: radial-gradient(circle at 12% 0, #1d322df5, #091310fc 58%);
       box-shadow: 0 28px 100px #000e; backdrop-filter: blur(20px);
+    }
+    @media (min-height: 481px) {
+      body.civ6-frame #cityscreen.open { top: calc(var(--civtop-height, 42px) + 4px); }
     }
     #cityscreen.open .city-panel, #cityscreen.open .city-build {
       position: static; width: auto; max-height: none; border: 0; border-radius: 0;
@@ -7616,6 +7622,14 @@
     .ubar-next::after { content: ""; position: absolute; inset: -5px; }
     body.civ6-frame #ubar > button { min-height: 36px; min-width: 36px; box-sizing: border-box; }
     #site-pick button { min-height: 36px; box-sizing: border-box; }
+    #map-area-tools button { min-height: 36px; height: auto; box-sizing: border-box; }
+    #map-area-tools label { min-height: 36px; }
+    #map-area-tools input[type="checkbox"] { width: 22px; height: 22px; }
+    .livepause-buttons button { min-height: 36px; box-sizing: border-box; }
+    #livetracker button.lt-study { min-height: 36px; box-sizing: border-box; }
+    #livetracker .lt-grip { width: 24px; height: 24px; background: repeating-linear-gradient(135deg, #0000 0 2px, #d7e2dd 2px 3.5px) top left / 15px 15px no-repeat; }
+    #livetracker .lt-govs { padding-left: 22px; }
+    #side input[type="checkbox"] { width: 20px; height: 20px; }
     .lens-choice { min-height: 38px; box-sizing: border-box; }
     .overlay-menu > summary { min-height: 36px; }
     .overlay-menu > summary > input[type="checkbox"] { width: 22px; height: 22px; }
