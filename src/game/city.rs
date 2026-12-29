@@ -1763,6 +1763,13 @@ impl City {
     }
 }
 
+fn kept_yields_audit_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("CIVVIS_KEPT_YIELDS_AUDIT").is_some_and(|on| !on.is_empty() && on != "0")
+    })
+}
+
 impl Game {
     // -------------------------------------------------------- city helpers
 
@@ -3790,6 +3797,9 @@ impl Game {
     /// play the same seed with and without and compare the saves.
     pub fn keep_rival_yields(&mut self, on: bool) {
         self.query_memo.keeps_rival_yields.set(on);
+        if on && kept_yields_audit_enabled() {
+            self.audit_rival_yields(true);
+        }
         self.board_written();
     }
 
@@ -3900,9 +3910,10 @@ impl Game {
 
     /// Derive every reused yield again, and every kept one after each action,
     /// and panic if the two differ. An instrument for tests and `civvis site-bench --audit-kept-yields`: it
-    /// costs more than keeping nothing would.
+    /// costs more than keeping nothing would. `CIVVIS_KEPT_YIELDS_AUDIT=1` has it on in
+    /// every game that keeps yields, for `tools/self_checks.py`.
     pub fn audit_rival_yields(&mut self, on: bool) {
-        self.query_memo.audits_rival_yields.set(on);
+        (self.query_memo.audits_rival_yields).set(on || kept_yields_audit_enabled());
     }
 
     /// How many rival city yields were answered from what was kept, and how
