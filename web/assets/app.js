@@ -33193,7 +33193,7 @@ function drawEvents() {
       ? "Nothing in this log matches that filter."
       : (playerView
         ? `Waiting for ${player.civ}’s next turn…`
-        : "The world is quiet—for now.")}</div>`;
+        : "The world is quiet — for now.")}</div>`;
     return;
   }
   writeListRows(el, events.map(e =>
@@ -39020,6 +39020,11 @@ const SCREEN_CLOSERS = {pedia: () => closePedia(), trade: () => closeTrade(), em
   tree: () => document.getElementById("tree").classList.remove("open")};
 let screenOrder = [];
 function bringToFront(id) {
+  // Below 720px the command deck floats at z-index 35 over the map; dismiss it
+  // (without touching the saved desktop preference) so opening a screen never
+  // leaves it hidden behind the drawer.
+  if (typeof window !== "undefined" && window.innerWidth <= 720 && typeof togglePanel === "function" &&
+      !document.body?.classList?.contains("sidebar-hidden")) togglePanel(true, false);
   screenOrder = screenOrder.filter(other => other !== id && screenIsOpen(other)).concat(id);
   screenOrder.forEach((screen, at) => {
     document.getElementById(screen).style.zIndex = 20 - screenOrder.length + at;

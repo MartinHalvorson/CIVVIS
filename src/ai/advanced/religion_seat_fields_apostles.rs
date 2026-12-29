@@ -78,6 +78,14 @@ use super::*;
 /// target up to this ceiling. Charges alone do not guarantee conversions.
 const APOSTLE_CAP_CEILING: usize = 6;
 
+/// Higher Apostle corps ceiling on Large+ maps (8+ living majors), where 70-90
+/// foreign cities outgrow the 6-player ceiling and leave deep Faith banks idle.
+const LARGE_MAP_APOSTLE_CAP_CEILING: usize = 9;
+
+/// Living major-power count at which the Large-map religious corps scaling
+/// activates.
+const LARGE_MAP_MAJOR_FLOOR: usize = 8;
+
 /// One more Apostle for this many major-power cities not yet following us.
 const CITIES_PER_APOSTLE: usize = 6;
 
@@ -149,8 +157,18 @@ impl AdvancedAi {
             return shipped;
         }
         let workload = Self::unconverted_major_cities(g, pid);
+        let living_majors = g
+            .players
+            .iter()
+            .filter(|player| player.alive && player.is_major())
+            .count();
+        let ceiling = if self.plays_planning_rules() && living_majors >= LARGE_MAP_MAJOR_FLOOR {
+            LARGE_MAP_APOSTLE_CAP_CEILING
+        } else {
+            APOSTLE_CAP_CEILING
+        };
         let cap = (shipped + workload.div_ceil(CITIES_PER_APOSTLE))
-            .min(APOSTLE_CAP_CEILING)
+            .min(ceiling)
             .max(shipped);
         think!(self.journal(), Faith, Detail, "Sizing the Apostle corps to {cap}";
                "religion-seat-fields-apostles: up to {workload} major-power cities may still need conversion; public city totals size the corps without revealing their locations or religions");
