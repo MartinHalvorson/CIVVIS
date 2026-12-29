@@ -57,20 +57,30 @@ fn the_trader_trained_during_upkeep_transfers_under_its_bound_id() {
     g.current = 0;
     g.board_written();
     let turn = g.turn;
-    let unit = g.next_id;
-    let planned = Action::TransferTrader { unit, city };
+    let first = g.next_id;
     let orders = |v: &mut Game, pid| {
         if pid == 0 {
             settle(v, pid);
         } else {
-            assert_eq!(v.units[&unit].kind, "trader");
-            v.apply(pid, &planned).unwrap();
+            let unit = v
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|id| v.units[id].kind == "trader")
+                .unwrap();
+            v.apply(pid, &Action::TransferTrader { unit, city })
+                .unwrap();
         }
     };
     let mut ais = vec![Controller(orders); g.players.len()];
     let (c, mut rows) = compare(&mut g, &mut ais, None);
     assert_eq!((c.applied, c.dropped, rows.len()), (2, 0, 2));
-    assert_eq!(g.cities[&unit].owner, 0);
+    assert_eq!(g.cities[&first].owner, 0);
+    let planned = rows[1].planned.clone();
+    let Action::TransferTrader { unit, city: target } = planned else {
+        panic!("expected a transfer from upkeep");
+    };
+    assert_eq!(target, city);
+    assert_ne!(unit, first);
     let actual = g
         .player_unit_ids(1)
         .into_iter()
