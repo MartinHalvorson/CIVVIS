@@ -1940,6 +1940,28 @@ The whole rule of civvis.ai, where a conquest with nothing under way is left fro
 on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-in won 88 instead of
 77 (within chance), so live games keep their later clock.
 
+**At a large table CultureShock plays for Science.** A Culture Victory needs more visitors than the
+most cultured of all the others keeps at home, so every further player puts it further away. With six
+players CultureShock wins about as often as the other rivals. With ten and Religious Victory off it
+won 2 of 127 seats. Since 2026-12-29 a rival that plays for Culture turns to Science on its first turn
+when the game has eight civilizations or more, no teams, Science Victory and another CIVVIS rival
+(`culture_is_hopeless_at_a_large_table` in `src/ai/advanced/deity_culture_lane_takes_science.rs`).
+JackOfAllTrades does too where it was dealt Culture.
+
+It was found on 80 maps with ten players and confirmed on 360 new ones, half on Deity and half on
+Prince, each played with and without it, a strong stand-in for the person in every game:
+
+| Religious Victory off | CultureShock wins | The person's stand-in wins |
+|---|---:|---:|
+| 8 players, 80 maps | 4 -> **16** | 39 -> **31** |
+| 10 players, 80 maps | 0 -> **9** | 32 -> **28** |
+| 12 players, 40 maps | 1 -> **9** | 15 -> **13** |
+| together, 200 maps | 5 -> **34** | 86 -> **72** |
+
+On Prince the stand-in won 27 instead of 39 of 100 and on Deity 45 instead of 47. With every victory
+open LeapOfFaith decides most games as before (144 of 160, now 147), and the stand-in won 5 instead
+of 3, within chance. The price is variety: such a table has no Culture race.
+
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
 city of three or more citizens that they can take as they stand
