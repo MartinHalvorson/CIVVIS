@@ -9,7 +9,7 @@ def offered(c,route):
  if pop not in [3,6,9] or fd<=0:return
  ignore={'DISTRICT_CITY_CENTER','DISTRICT_AQUEDUCT','DISTRICT_BATH','DISTRICT_NEIGHBORHOOD','DISTRICT_MBANZA','DISTRICT_DAM','DISTRICT_CANAL','DISTRICT_SPACEPORT','DISTRICT_GOVERNMENT_PLAZA_UNUSED','DISTRICT_WONDER'}
  slots=sum(d['type'] not in ignore for d in c['districts'])
- if slots<c['district_capacity'] or c['housing']-pop<2 or c['amenities']<c['amenities_needed'] or c['loyalty']<76:return
+ if slots!=c['district_capacity'] or c['housing']-pop<2 or c['amenities']<c['amenities_needed'] or c['loyalty']<76:return
  rem=c['growth_threshold']-c['food']
  if rem<=0 or sur+fd<=0:return
  before=min(10,math.ceil(rem/sur)) if sur>0 else 10
@@ -47,7 +47,7 @@ def scan(path):
  return found
 if __name__=='__main__':
  rr=[r for p in (lab/'replay').glob('*/events.jsonl') for r in scan(p)]
- (lab/'route-offers.json').write_text(json.dumps(rr,indent=1)+'\n')
+ (lab/'route-offers-exact.json').write_text(json.dumps(rr,indent=1)+'\n')
  for k in ('total','native','idle'):
   d=[r for r in rr if k=='total' or r['native'] and (k!='idle' or r['idle'])];print(k,len(d),'domestic',sum(q['domestic'] for q in d),'pop',C.Counter(q['pop'] for q in d),'other/at/chosen',*[sum(bool(r[x]) and r['gold_ok'] for r in d) for x in ('all','here','chosen')])
  for r in rr:
