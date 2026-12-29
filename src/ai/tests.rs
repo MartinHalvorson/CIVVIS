@@ -11790,6 +11790,49 @@ fn builder_routes_to_a_royal_society_project_and_contributes() {
 }
 
 #[test]
+fn a_naturalist_tests_only_routes_that_can_win_both_ties() {
+    // Equal distances inside and across two parks have opposite tie breaks.
+    // Include an overlapping site and a more appealing but farther park.
+    let sites = [
+        (12, [(1, 0), (0, 0), (3, 1), (2, 1)]),
+        (12, [(3, 1), (2, 1), (5, 0), (4, 0)]),
+        (16, [(3, 1), (2, 1), (7, 2), (6, 2)]),
+    ];
+    for mask in 0u32..256 {
+        let open = |pos: Pos| mask & (1 << pos.0) != 0;
+        let previous = sites
+            .iter()
+            .filter_map(|&(appeal, tiles)| {
+                tiles
+                    .into_iter()
+                    .filter(|&pos| open(pos))
+                    .min_by_key(|&pos| (pos.1, pos))
+                    .map(|pos| (appeal, std::cmp::Reverse(pos.1), pos))
+            })
+            .max()
+            .map(|(_, _, pos)| pos);
+        for order in [sites, [sites[2], sites[1], sites[0]]] {
+            assert_eq!(
+                BasicAi::park_approach(order.into_iter(), |p| p.1, open),
+                previous,
+                "route mask {mask}"
+            );
+        }
+    }
+    let mut tried = Vec::new();
+    let first = BasicAi::park_approach(
+        sites.into_iter().rev(),
+        |p| p.1,
+        |p| {
+            tried.push(p);
+            true
+        },
+    );
+    assert_eq!(first, Some((2, 1)));
+    assert_eq!(tried, [(2, 1)]);
+}
+
+#[test]
 fn headless_naturalist_routes_to_and_establishes_a_complete_park() {
     let mut g = Game::new_full(1, 20, 14, 36, 40, 0, false);
     let settler = g

@@ -8422,17 +8422,26 @@ impl BasicAi {
 
     pub(crate) fn military_engineer_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let current = g.units[&uid].pos;
-        let target = g
+        // A road search can cross the whole map. Keep the original ordering
+        // of jobs and ask for a road only until the first reachable one.
+        let mut component = None;
+        let mut reachable = |position| {
+            position == current
+                || g.route_step_with_unreachable(uid, position, 0, &mut component)
+                    .is_some()
+        };
+        let mut jobs: Vec<_> = g
             .player_city_ids(pid)
             .into_iter()
             .filter_map(|city| {
                 let position = g.district_contribution_target(pid, city)?;
-                if position != current {
-                    g.route_step(uid, position, 0)?;
-                }
                 Some((g.wdist(current, position), position, city))
             })
-            .min();
+            .collect();
+        jobs.sort_unstable();
+        let target = jobs
+            .into_iter()
+            .find(|&(_, position, _)| reachable(position));
         if let Some((_, position, city)) = target {
             if current == position && g.can_contribute_district(pid, uid, city) {
                 return g
@@ -8453,14 +8462,16 @@ impl BasicAi {
                 || g.players[pid].techs.contains(&g.rules.railroad_tech()));
         let railroad_target = has_rail_material
             .then(|| {
-                g.player_city_ids(pid)
+                let mut centers: Vec<_> = g
+                    .player_city_ids(pid)
                     .into_iter()
                     .map(|city| g.cities[&city].pos)
                     .filter(|position| g.map.tiles[position].road < 5)
-                    .filter(|position| {
-                        *position == current || g.route_step(uid, *position, 0).is_some()
-                    })
-                    .min_by_key(|position| (g.wdist(current, *position), *position))
+                    .collect();
+                centers.sort_unstable_by_key_shared(|&position| {
+                    (g.wdist(current, position), position)
+                });
+                centers.into_iter().find(|&position| reachable(position))
             })
             .flatten();
         if let Some(position) = railroad_target {
@@ -8472,6 +8483,34 @@ impl BasicAi {
             }
         }
         self.military_step(g, pid, uid)
+    }
+
+    fn park_approach(
+        sites: impl Iterator<Item = (i32, [Pos; 4])>,
+        distance: impl Fn(Pos) -> i32,
+        mut reachable: impl FnMut(Pos) -> bool,
+    ) -> Option<Pos> {
+        use std::cmp::Reverse;
+        let mut best: Option<(i32, Reverse<i32>, Pos)> = None;
+        for (appeal, site) in sites {
+            if best.is_some_and(|(score, ..)| score > appeal) {
+                continue;
+            }
+            // Within a park the smaller position wins a distance tie.
+            // Between equally appealing parks the larger one wins it.
+            let mut tiles = site.map(|pos| (distance(pos), pos));
+            tiles.sort_unstable();
+            for (steps, pos) in tiles {
+                if best.is_some_and(|(score, Reverse(d), _)| score == appeal && d < steps) {
+                    break;
+                }
+                if reachable(pos) {
+                    best = best.max(Some((appeal, Reverse(steps), pos)));
+                    break;
+                }
+            }
+        }
+        best.map(|(_, _, pos)| pos)
     }
 
     fn naturalist_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
@@ -8490,28 +8529,21 @@ impl BasicAi {
                 )
                 .is_ok();
         }
-        let target = g
-            .national_park_sites(pid)
-            .into_iter()
-            .filter_map(|site| {
-                let appeal = site
-                    .iter()
-                    .map(|position| g.tile_appeal(*position).max(0))
-                    .sum::<i32>();
-                site.into_iter()
-                    .filter(|position| g.rules.is_passable(&g.map.tiles[position]))
-                    .filter(|position| g.route_step(uid, *position, 0).is_some())
-                    .min_by_key(|position| (g.wdist(current, *position), *position))
-                    .map(|position| {
-                        (
-                            appeal,
-                            std::cmp::Reverse(g.wdist(current, position)),
-                            position,
-                        )
-                    })
-            })
-            .max();
-        target.is_some_and(|(_, _, position)| self.step_toward(g, pid, uid, position))
+        let sites = g.national_park_sites(pid).into_iter().map(|site| {
+            let appeal = site.iter().map(|&p| g.tile_appeal(p).max(0)).sum();
+            (appeal, site)
+        });
+        let mut component = None;
+        let target = Self::park_approach(
+            sites,
+            |pos| g.wdist(current, pos),
+            |pos| {
+                g.rules.is_passable(&g.map.tiles[&pos])
+                    && g.route_step_with_unreachable(uid, pos, 0, &mut component)
+                        .is_some()
+            },
+        );
+        target.is_some_and(|position| self.step_toward(g, pid, uid, position))
     }
 
     fn archaeologist_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
@@ -8533,15 +8565,20 @@ impl BasicAi {
         }
         let target = {
             let _memo = g.query_memo();
-            g.excavation_sites(pid)
+            let mut sites = g.excavation_sites(pid);
+            sites.sort_unstable_by_key_shared(|(position, improvement)| {
+                (
+                    g.wdist(current, *position),
+                    improvement == "shipwreck_excavation",
+                    *position,
+                )
+            });
+            let mut component = None;
+            sites
                 .into_iter()
-                .filter(|(position, _)| g.route_step(uid, *position, 0).is_some())
-                .min_by_key(|(position, improvement)| {
-                    (
-                        g.wdist(current, *position),
-                        improvement == "shipwreck_excavation",
-                        *position,
-                    )
+                .find(|(position, _)| {
+                    g.route_step_with_unreachable(uid, *position, 0, &mut component)
+                        .is_some()
                 })
                 .map(|(position, _)| position)
         };
