@@ -1119,7 +1119,7 @@
         <p class="bt-kicker">Recommended · Single Player · Public beta</p>
         <h3 id="bt-mod-title">CIVVIS AI fix is now on the Steam Workshop</h3>
       </div>
-      <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
+      <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener" title="Open CIVVIS AI fix (Steam Workshop ID 3859997201) in a new tab">Open Steam Workshop <span aria-hidden="true">↗</span></a>
       <div class="bt-workshop-body">
         <p class="intro">Free 1-click Single Player install — fast deterministic game AI (not an LLM) running 100% offline inside <cite>Civilization VI</cite> with no separate app.</p>
         <ol class="bt-ws-steps" aria-label="Three-step Steam Workshop setup">
@@ -1207,7 +1207,7 @@
           </div>
           <div class="bt-proof-card">
             <b>Portrait hover &amp; offline Your Elo</b>
-            <span>Hover any met leader&#8217;s top-right portrait to see their strategy and bonus tier (on by default), or press Escape / open <b>Reports → Global → CIVVIS active</b> for an offline pace estimate:</span>
+            <span>Hover any met leader&#8217;s top-right portrait to see their strategy and bonus tier (on by default), or press Escape / open <b>Reports → Global → CIVVIS active</b> for an offline <b>Your Elo</b> estimate (from turn 10 Online / turn 20 Standard, updated through game end):</span>
             <div class="bt-mini-ui" aria-label="Example leader portrait tooltip and offline Your Elo estimate">
               <div class="bt-mini-hover">
                 <span class="bt-mini-badge"><span class="bt-mini-crest" aria-hidden="true">R</span>Rome</span>
@@ -1222,7 +1222,7 @@
           <span class="bt-sep" aria-hidden="true">·</span>
           <a href="../charts/win-analytics/">Win Analytics →</a>
           <span class="bt-sep" aria-hidden="true">·</span>
-          <a href="../charts/tournaments/">Tournaments (vs. Firaxis &amp; RHAI) →</a>
+          <a href="../charts/tournaments/" title="Browse CIVVIS tournament results against Firaxis AI and AI mods such as RomanHoliday&#8217;s AI Rework (RHAI)">Tournaments (vs. Firaxis &amp; RHAI) →</a>
           <span class="bt-sep" aria-hidden="true">·</span>
           <a href="../charts/unreviewed-gen-ai-charts/#civ-fix" title="Early v4–v8 priority-only Steam mod tests against Firaxis AI; see ELO Rankings and Win Analytics for full v13+ engine results">Early mod benchmarks (v4–v8) →</a>
         </p>
@@ -1239,8 +1239,8 @@
           <li><b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings).</li>
           <li><b>CIVVIS last sightings</b> (optional in Advanced Setup) lets CIVVIS opponents remember plot details and foreign cities as they last saw them under fog of war — after reloading a save, they must scout those places again.</li>
           <li><b>Show CIVVIS strategies</b> is on by default in new Single Player and Hot Seat games. Hover over the portrait of a CIVVIS leader you&#8217;ve met to see their strategy and bonuses. To hide them, uncheck the box below <b>Choose AI</b>. If your version leaves it off, check it before starting. To see recent decisions in Reports, turn on <b>CIVVIS open playbooks</b> in Advanced Setup.</li>
-          <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> pace estimate (from turn 10 on Online speed or turn 20 on Standard), or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
-          <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game. From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
+          <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> estimate (from turn 10 on Online speed or turn 20 on Standard, tracking how strongly your match is going through victory or defeat), or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
+          <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game (for full native CIVVIS turns in Hot Seat, use the <a href="#desktop-app">optional desktop app</a> below). From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
         </ul>
       </details>
       <details class="bt-ai-help" id="strategies">
@@ -1248,7 +1248,7 @@
         <p class="bt-roster-lead">Hover over any met leader&#8217;s top-right portrait in Civ VI to see their strategy and bonus tier (<b>Show CIVVIS strategies</b> is on by default), or open <b>Reports → Global → CIVVIS active</b> for these playbooks in-game. <a href="../charts/elo-rankings/">Compare live Elo ratings →</a></p>
         <ul class="bt-roster">
           <li><b>JackOfAllTrades</b> <em>Adaptive</em> <span>Reads the table and pivots toward whichever victory path is most open.</span> <small class="bt-counter"><b>Counterplay:</b> Watch which districts it stacks first to spot its pivot early, and keep pace in cities and Science.</small></li>
-          <li><b>ForwardSettle</b> <em>Expansion</em> <span>Same adaptive planner, founding new cities wherever another city pays back its cost.</span> <small class="bt-counter"><b>Counterplay:</b> Scout chokepoints and settle key land first; watch for loyalty pressure and border wars.</small></li>
+          <li><b>ForwardSettle</b> <em>Expansion</em> <span>Same adaptive planner, founding new cities wherever another city pays back its cost.</span> <small class="bt-counter"><b>Counterplay:</b> Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.</small></li>
           <li><b>HammerTime</b> <em>Industry</em> <span>Builds Mines, Workshops, and Factories first, then channels that production into an open victory.</span> <small class="bt-counter"><b>Counterplay:</b> Contest Great Engineers, keep your Production up, and pillage Industrial Zones if war breaks out.</small></li>
           <li><b>MoonshotMaven</b> <em>Science</em> <span>Prioritizes Campuses, industry, and Spaceports to race straight through space projects.</span> <small class="bt-counter"><b>Counterplay:</b> Train spies before Rocketry, watch Science rankings for launches, and disrupt the leading Spaceport.</small></li>
           <li><b>CultureShock</b> <em>Culture</em> <span>Builds a cultural core, Theater Squares, and Great Works to push Tourism.</span> <small class="bt-counter"><b>Counterplay:</b> Build domestic tourists with Culture, contest early Great Writers, and watch Open Borders.</small></li>
@@ -1435,7 +1435,7 @@
         <a class="bt-jump is-primary" href="#steam-workshop">Install free Steam Workshop mod (3 steps) <span aria-hidden="true">↑</span></a>
         <a class="bt-jump" href="#strategies">Meet all 8 strategies <span aria-hidden="true">↑</span></a>
         <a class="bt-jump" href="#bonus-levels">Compare bonus tiers <span aria-hidden="true">↑</span></a>
-        <a class="bt-jump" href="../charts/elo-rankings/">See ELO Rankings (vs. Firaxis &amp; RHAI) <span aria-hidden="true">→</span></a>
+        <a class="bt-jump" href="../charts/elo-rankings/" title="Compare CIVVIS against Firaxis AI and AI mods such as RomanHoliday&#8217;s AI Rework (RHAI)">See ELO Rankings (vs. Firaxis &amp; RHAI) <span aria-hidden="true">→</span></a>
       </div>
     </section>
 
@@ -1444,7 +1444,7 @@
         <p class="bt-kicker">Optional · Gathering Storm · Faster turns &amp; Hot Seat</p>
         <h3 id="bt-engine-title">Use the desktop app for faster AI turns</h3>
       </div>
-      <a class="bt-btn is-battle" href="#desktop-app">Get the CIVVIS app</a>
+      <a class="bt-btn is-battle" href="#desktop-app" title="Jump to the optional Windows and macOS desktop app install steps">Get the CIVVIS app</a>
       <div class="bt-workshop-body">
         <p class="bt-setup-hint">Runs the planner natively on your computer for faster late-game turns in Gathering Storm, and unlocks Hot Seat play against CIVVIS agents.</p>
         <ul class="bt-quick">
@@ -1516,7 +1516,7 @@
             <pre id="bt-win-line">&amp; { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; $a="x86_64"; if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment").PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe" }</pre>
           </div>
           <div class="bt-actions">
-            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip">Or download for Windows <small>zip</small></a>
+            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" title="Download the 64-bit Windows (Intel or AMD) CIVVIS desktop app zip archive">Or download for Windows <small>zip</small></a>
           </div>
           <ul class="bt-list">
             <li>With the zip: unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder. Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
@@ -1576,7 +1576,7 @@
             <pre id="bt-mac-line">curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app</pre>
           </div>
           <div class="bt-actions">
-            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip">Or download for Mac <small>zip</small></a>
+            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip" title="Download the Apple silicon macOS (M1 or later) CIVVIS desktop app zip archive">Or download for Mac <small>zip</small></a>
           </div>
           <ul class="bt-list">
             <li>With the zip: unzip it, move <code>CIVVIS.app</code> to Applications and open it. The Mac stops it the first time (it isn&#8217;t signed yet): press <span class="bt-ui">Done</span>, then <span class="bt-ui">Open Anyway</span> in System Settings → Privacy &amp; Security.</li>
