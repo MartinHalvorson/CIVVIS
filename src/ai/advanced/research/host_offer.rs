@@ -19,15 +19,22 @@
 //! Where the board carries the host's answer, a technology is a candidate
 //! only when the host says it can be researched, and a drawn (future-era)
 //! node the host did not list is hidden. A fixed technology the export did
-//! not list is unknown, not refused, and a board without the answer at all (a
-//! simulated game, an older export) offers what the rules do, as before.
+//! not list is unknown, not refused. But the host lists every technology it
+//! has revealed (`research_tree`, `CivvisControlAgent.lua`), so where it lists
+//! all that lead to a fixed one, the seat knows them all, and that one is still
+//! not there, it is not in this game: another mod took it out (Real Era Stop
+//! deletes what comes after the last era), or Tech and Civic Shuffle hides
+//! it. A board without the answer at all (a simulated game, an older export)
+//! offers what the rules do, as before.
 
 use super::*;
 
 impl AdvancedAi {
     /// Whether the host would take a research order for `tech`: its own
     /// `can_research` where the board carries the tree; a drawn node it did
-    /// not list is hidden; `true` for anything else it did not answer for.
+    /// not list is hidden, and a fixed one missing right behind technologies
+    /// it did list and the seat knows is gone; `true` for anything else it
+    /// did not answer for.
     pub(super) fn host_offers_research(g: &Game, pid: usize, tech: Name) -> bool {
         let Some(rows) = g
             .host_research_eligibility
@@ -38,11 +45,16 @@ impl AdvancedAi {
         };
         match rows.get(&tech) {
             Some(can) => *can,
-            None => !g
-                .rules
-                .techs
-                .get(tech.as_str())
-                .is_some_and(|spec| spec.random_prereqs),
+            None => !g.rules.techs.get(tech.as_str()).is_some_and(|spec| {
+                let passed = |parent: &Name| {
+                    g.players[pid].techs.contains(parent)
+                        && g.host_research_prerequisites_revealed(*parent)
+                };
+                spec.random_prereqs
+                    || !spec.requires.is_empty()
+                        && !g.host_research_prerequisites_revealed(tech)
+                        && spec.requires.iter().all(passed)
+            }),
         }
     }
 

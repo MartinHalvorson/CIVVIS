@@ -104,3 +104,37 @@ fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
     assert!(!AdvancedAi::host_offers_research(&g, 0, shown));
     assert!(!AdvancedAi::host_offers_research(&g, 0, drawn_open[0]));
 }
+
+/// Real Era Stop deletes the technologies after the last era of the game.
+#[test]
+fn a_fixed_technology_the_host_does_not_have_is_not_ordered() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let [pottery, writing] = [crate::name!("pottery"), crate::name!("writing")];
+    let offers = |g: &Game, tech| AdvancedAi::host_offers_research(g, 0, tech);
+    let mut tree: BTreeMap<Name, Vec<Name>> = (g.rules.techs.iter())
+        .filter(|(_, spec)| !spec.random_prereqs)
+        .map(|(name, spec)| (*name, spec.requires.clone()))
+        .collect();
+    tree.remove(&writing);
+    g.set_host_research_prerequisites(tree.clone()).unwrap();
+    assert!(offers(&g, writing), "a board without the host's answers");
+    g.host_research_eligibility =
+        std::sync::Arc::new(BTreeMap::from([(0, BTreeMap::from([(pottery, true)]))]));
+    assert!(offers(&g, writing), "nobody asked yet: Pottery is missing");
+    g.players[0].techs.insert(pottery);
+    assert!(!offers(&g, writing), "the host would list it by now");
+    let answers = g.host_research_eligibility.clone();
+    let mut short = tree.clone();
+    short.remove(&pottery);
+    g.set_host_research_prerequisites(short).unwrap();
+    g.host_research_eligibility = answers;
+    assert!(
+        offers(&g, writing),
+        "a list without Pottery is not all of it"
+    );
+    tree.insert(writing, vec![pottery]);
+    g.set_host_research_prerequisites(tree).unwrap();
+    g.host_research_eligibility =
+        std::sync::Arc::new(BTreeMap::from([(0, BTreeMap::from([(pottery, false)]))]));
+    assert!(offers(&g, writing), "listed, with no answer");
+}

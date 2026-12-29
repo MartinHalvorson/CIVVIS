@@ -1843,6 +1843,27 @@ function CivvisK.gameSpeed(name)
 	return best;
 end
 
+-- Another mod can move a governor's promotions about: `GovernorPromotionSets`, which the
+-- stock screen reads (GovernorDetailsPanel.lua:159). The planner knows the shipped ones, and
+-- would ask for one this governor no longer has all game, with the title unspent. Then name
+-- the lowest promotion there that is open (`CanEarnPromotion`, :186). Nil for one they have.
+function CivvisK.governorPromotion(governors, governor, wanted)
+	return try(function()
+		local open = nil;
+		for set in GameInfo.GovernorPromotionSets() do
+			if set.GovernorType == governor.GovernorType then
+				if set.GovernorPromotion == wanted then return nil; end
+				local row = GameInfo.GovernorPromotions[set.GovernorPromotion];
+				if row ~= nil and row.Level ~= 0 and (open == nil or row.Level < open.Level)
+						and governors:CanEarnPromotion(governor.Hash, row.Hash) then
+					open = row;
+				end
+			end
+		end
+		return open;
+	end, nil);
+end
+
 -- What a city is CURRENTLY building, as a name rather than a hash.
 --
 -- ★★★★ `GetCurrentProductionTypeHash()` returns a signed hash, and the export
@@ -2023,13 +2044,16 @@ local function survey()
 			try(function() return GameConfiguration.GetRuleSet(); end)) or "?",
 		-- Better Balanced Game (BBG) runs under RULESET_EXPANSION_2 while changing
 		-- governor trees, dedications, policies and yields. Detect the public mod id
-		-- (`BetterBalancedGame.modinfo`) or its signature promotion row so the live
-		-- mirror loads the BBG rules overlay instead of stock Gathering Storm.
+		-- (`BetterBalancedGame.modinfo`), or for a build with another id its signature
+		-- promotion row, so the live mirror loads the BBG rules overlay instead of stock
+		-- Gathering Storm. A governor mod can carry that row alone (AfireBao's has BBG's
+		-- governors and no other rule of it), so BBG's own victory has to be there too.
 		bbg = try(function()
 			local active = Modding ~= nil and Modding.IsModActive ~= nil
 				and Modding.IsModActive("cb84075d-5007-4207-b662-c35a5f7be260") == true;
 			local row = GameInfo ~= nil and GameInfo.GovernorPromotions ~= nil
-				and GameInfo.GovernorPromotions["BBG_AGRICULTURE_PROMOTION"] ~= nil;
+				and GameInfo.GovernorPromotions["BBG_AGRICULTURE_PROMOTION"] ~= nil
+				and GameInfo.Victories["VICTORY_TRADITIONAL_DOMINATION"] ~= nil;
 			return (active or row) or nil;
 		end, nil),
 		-- Public lobby settings (`SetupParameters.xml`, MPH league presets): nil
@@ -22829,9 +22853,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local promotion, promotionName = resolveType(
 			GameInfo.GovernorPromotions, promotionType);
 		if governor == nil then return false, "unknown_" .. governorType; end
-		if promotion == nil then return false, "unknown_" .. promotionType; end
 		local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
 		if governors == nil then return false, "no_governors"; end
+		local instead = CivvisK.governorPromotion(governors, governor, promotionName);
+		if instead ~= nil then promotion, promotionName = instead, instead.GovernorPromotionType; end
+		if promotion == nil then return false, "unknown_" .. promotionType; end
 		if not try(function()
 			return governors:CanEarnPromotion(governor.Hash, promotion.Hash);
 		end, false) then
