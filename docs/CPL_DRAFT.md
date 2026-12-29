@@ -1,5 +1,8 @@
 # Drafting a private Premier League game
 
+For ten independent seats, use the [FFA practice picker](CPL_FFA_DRAFT.md).
+The order and restrictions below belong to Premier 4v4.
+
 The [Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
 defines the regular season map pool, the order of the bans and picks, and the
 lobby order. Use the [private mod set](CPL_MATCHES.md) and keep these AI

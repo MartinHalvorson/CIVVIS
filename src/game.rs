@@ -12377,7 +12377,7 @@ pub struct Game {
     /// A private two-player BBG game may bar both sides from signing
     /// friendship or alliance deals. Distinct from temporary bench settings.
     pub(crate) no_duel_pacts: bool,
-    /// Optional trade item restrictions for private BBG duels.
+    /// Optional Multiplayer Helper terms for a private duel or CPL FFA.
     pub duel_trades: Option<DuelTrades>,
     /// The Mercy Rule threshold this world was set up with, if any. Absent
     /// in saves written before the rule existed, all of which play to the

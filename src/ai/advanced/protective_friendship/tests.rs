@@ -197,6 +197,24 @@ fn the_founder_whose_faith_leads_the_race_is_not_befriended() {
     assert_eq!(first_offer(&ai, &game), Some(2));
 }
 
+/// `friendship-spares-the-converter`: told its table, a rival may befriend the
+/// founder that plays for Religion beside it, and still not the person.
+#[test]
+fn the_founder_our_own_table_plays_for_is_befriended() {
+    for (person, asked) in [(1, 2), (2, 1)] {
+        let mut game = three_majors();
+        found_faith(&mut game, 2, "Christianity", &[2]);
+        game.human_seats = [person].into();
+        let mut ai = AdvancedAi::new();
+        ai.enable_adaptive_early_victory();
+        ai.enable_befriend_the_strongest();
+        ai.enable_friendship_spares_the_converter();
+        crate::strategies::sit_at(&mut ai, "jack:me,holy").unwrap();
+        ai.choose_early_victory(&game, 0);
+        assert_eq!(first_offer(&ai, &game), Some(asked), "person {person}");
+    }
+}
+
 /// `friendship-spares-the-converter`: a trailing faith that already holds
 /// a city of ours is passed over too, so with the leader also passed over
 /// nobody is asked.

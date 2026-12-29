@@ -69,7 +69,13 @@ impl Game {
         (*seat == viewer).then(|| {
             quotes
                 .iter()
-                .filter(|deal| !self.is_at_war(viewer, deal.partner))
+                .filter(|deal| {
+                    if deal.direction == "swap" {
+                        self.ffa_swap_stands(viewer, deal)
+                    } else {
+                        !self.is_at_war(viewer, deal.partner)
+                    }
+                })
                 .filter(|deal| {
                     self.check_league_terms(viewer, &deal.offer, &deal.request)
                         .is_ok()
