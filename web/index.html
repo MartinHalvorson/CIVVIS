@@ -806,7 +806,7 @@
     position: absolute; top: calc(100% + 3px); left: 0; z-index: 30;
     display: none; gap: 3px; width: max-content; min-width: 100%; max-width: 100cqw; padding: 4px;
     border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6); overscroll-behavior: contain;
   }
   .home-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -4px; height: 4px; }
   .home-folder:hover > .home-menu,
@@ -7624,6 +7624,9 @@
     #pedialist button { min-height: 36px; box-sizing: border-box; }
     #treehead button, #pediahead button, .trade-head button { min-height: 36px; box-sizing: border-box; }
     #side .section-back { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .home-menu { gap: 5px; }
+    .home-menu > .home-link { min-height: 36px; display: flex; align-items: center; padding: 4px 8px; box-sizing: border-box; }
+    .dossier-window .dossier-btn { min-height: 36px; box-sizing: border-box; }
     .sim-guide summary { padding: 10px 4px; }
     #side select, #side button.mini, .save-entry button,
     #side input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 36px; box-sizing: border-box; }
@@ -8371,13 +8374,50 @@
       (() => {
         const folder = document.getElementById("otherfolder");
         if (!folder) return;
+        const side = document.getElementById("side");
+        const fit = () => {
+          const menu = folder.lastElementChild;
+          if (!menu) return;
+          menu.style.left = "";
+          menu.style.top = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
+          const sideRect = side ? side.getBoundingClientRect() : null;
+          const bound = sideRect ? Math.min(window.innerHeight, sideRect.bottom) : window.innerHeight;
+          const hl = folder.parentElement;
+          const hlRect = hl ? hl.getBoundingClientRect() : folder.getBoundingClientRect();
+          const below = bound - menu.getBoundingClientRect().top - 8;
+          if (below < 140 && sideRect && sideRect.right - hlRect.right > 190) {
+            menu.style.left = "calc(100% + 6px)";
+            menu.style.top = "0";
+            const beside = bound - hlRect.top - 10;
+            if (beside > 96 && menu.scrollHeight > beside) {
+              menu.style.maxHeight = `${Math.floor(beside)}px`;
+              menu.style.overflowY = "auto";
+            }
+            return;
+          }
+          if (below > 72 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
+        };
+        folder.addEventListener("pointerenter", fit);
+        folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
           folder.classList.add("is-open");
+          fit();
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
