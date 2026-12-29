@@ -813,9 +813,11 @@ impl Turn<'_> {
         }
         // The host refuses Activate to every Great Person on a shared plot.
         if ai.stacked_great_people_step_apart_on() {
-            let stepped = stacked_great_people_step_apart::step_apart(state, &mut people);
+            let stepped =
+                stacked_great_people_step_apart::step_apart(state, self.snapshot, &mut people);
             notes.push_count("stacked_people_stepped_apart", stepped);
-            let freed = stacked_great_people_step_apart::free_the_slot(state, &mut people);
+            let freed =
+                stacked_great_people_step_apart::free_the_slot(state, self.snapshot, &mut people);
             notes.push_count("idle_people_freed_a_slot", freed);
         }
         notes.push_count("generals_leading", stall.generals_leading);
