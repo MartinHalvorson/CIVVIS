@@ -189,6 +189,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn('href="../charts/win-analytics/"', card)
         self.assertIn("Quick troubleshooting & FAQ", said(card))
         self.assertIn("Built-in victory warnings", said(card))
+        self.assertIn("pause the game", said(card))
         self.assertIn("not an LLM", said(card))
         self.assertIn("no API keys", said(card))
         self.assertEqual(len(re.findall(r'<li class="bt-ws-step">', card)), 3)

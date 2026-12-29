@@ -478,6 +478,9 @@
   .chr-card { min-width: 0; padding: 18px 20px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .chr-card-title { margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
   .chr-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
+  .chr-cta { margin: 0; font-size: 12.5px; }
+  .chr-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .chr-cta a:hover { text-decoration: underline; }
   .chr-counted { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
   /* The timeline: a row a category, a dot a milestone, time left to right.
@@ -664,8 +667,13 @@
       <!-- "post the important milestones along a timeline": a row a
            category, a dot a milestone. -->
       <section class="chr-card" aria-labelledby="chr-chart-title">
-        <h2 class="chr-card-title" id="chr-chart-title">Milestones along the timeline</h2>
-        <p class="chr-counted" id="chr-counted"></p>
+        <div class="chr-list-head">
+          <div>
+            <h2 class="chr-card-title" id="chr-chart-title">Milestones along the timeline</h2>
+            <p class="chr-counted" id="chr-counted"></p>
+          </div>
+          <p class="chr-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play CIVVIS AI fix in Civ VI →</a></p>
+        </div>
         <div class="chr-plot" id="chr-plot">
           <svg id="chr-svg" role="group" aria-labelledby="chr-chart-title"></svg>
           <div class="chr-tip" id="chr-tip" role="presentation" hidden></div>
