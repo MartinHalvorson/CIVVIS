@@ -100,6 +100,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertIn(name, roster)
         self.assertIn("founding new cities wherever another city pays back its cost", roster)
         self.assertNotIn("aggressive Settlers", roster)
+        self.assertIn("Science, Culture, Religion, Diplomacy, and Domination", roster)
 
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]

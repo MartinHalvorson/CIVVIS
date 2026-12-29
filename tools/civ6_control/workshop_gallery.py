@@ -454,7 +454,7 @@ def card_eight_strategies() -> str:
     </div>
     <div class="modes">
       <div class="mode"><b>CIVVIS - civvis.ai lineup (default)</b>Mixes top-rated strategies from civvis.ai’s live Elo leaderboard.</div>
-      <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Gives opponents different victory goals (Science, Culture, Religion, War).</div>
+      <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Different victory goals: Science, Culture, Religion, Diplomacy, and Domination.</div>
       <div class="mode"><b>CIVVIS + Firaxis</b>Alternates CIVVIS and stock Firaxis AI on one map to compare head-to-head.</div>
     </div>
   </div>
