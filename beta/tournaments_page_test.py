@@ -2033,6 +2033,8 @@ class Drawn(unittest.TestCase):
         self.assertIn("const playerTip = (p) =>", page)
         self.assertIn("if (tip) playerCell.title = tip;", page)
         self.assertIn("if (LANE_TIPS[lane]) th.title = LANE_TIPS[lane];", page)
+        self.assertIn("RomanHoliday\\u2019s AI Rework (RHAI) v3.2.8 gives its AI extra Amenities", page)
+        self.assertIn("standard RomanHoliday\\u2019s AI Rework (RHAI) builds also add +1\\u2605 extra AI-only bonuses", page)
         lane_tips = self.dev.evaluate(
             "[...document.querySelectorAll('[data-lanes] tbody th')].map((th) => [th.textContent, th.title])"
         )
