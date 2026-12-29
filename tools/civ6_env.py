@@ -30,6 +30,7 @@ installs are out of scope.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import signal
@@ -384,14 +385,15 @@ def game_pids(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[int]:
 
     On Windows there is no `ps`; the process table is read in-process
     (`windows_processes`) and matched on the executable names in
-    `WINDOWS_GAME_EXES`, which are the Steam depot's and unmeasured. There an
-    `OSError` is Windows short of memory, so UNKNOWN again: the last listing.
+    `WINDOWS_GAME_EXES`. A failed or incomplete Toolhelp read leaves the
+    last successful listing in place.
     """
     global _LAST_GAME_PIDS
     if on_windows():
+        wanted = {exe.lower() for exe in WINDOWS_GAME_EXES}
         try:
             _LAST_GAME_PIDS = [pid for pid, name in windows_processes()
-                               if name.lower() in {exe.lower() for exe in WINDOWS_GAME_EXES}]
+                               if name.lower() in wanted]
         except OSError:
             pass
         return list(_LAST_GAME_PIDS)
@@ -974,9 +976,10 @@ def _windows_pid_alive(pid: int) -> bool:
         kernel32.CloseHandle(handle)
 
 
-def windows_processes() -> list[tuple[int, str]]:
-    """(pid, executable name) for every process, from a Toolhelp snapshot:
-    in-process, so `game_pids` can be polled without spawning anything."""
+@functools.cache
+def _windows_process_api():
+    """Bind Toolhelp once. ctypes keeps each POINTER target type alive,
+    so declaring a new Entry on every poll leaks memory for the whole game."""
     import ctypes  # noqa: PLC0415 - Windows only
     from ctypes import wintypes  # noqa: PLC0415
 
@@ -993,6 +996,15 @@ def windows_processes() -> list[tuple[int, str]]:
     kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
     kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    return kernel32, Entry
+
+
+def windows_processes() -> list[tuple[int, str]]:
+    """(pid, executable name) for every process, from a Toolhelp snapshot:
+    in-process, so `game_pids` can be polled without spawning anything."""
+    import ctypes  # noqa: PLC0415 - Windows only
+
+    kernel32, Entry = _windows_process_api()
     snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
     if not snapshot or snapshot == ctypes.c_void_p(-1).value:
         raise OSError(ctypes.get_last_error(), "CreateToolhelp32Snapshot failed")
@@ -1004,6 +1016,9 @@ def windows_processes() -> list[tuple[int, str]]:
         while more:
             rows.append((int(entry.th32ProcessID), entry.szExeFile))
             more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        error = ctypes.get_last_error()
+        if error != 18:  # ERROR_NO_MORE_FILES is the normal end of the snapshot.
+            raise OSError(error, "Toolhelp process enumeration failed")
     finally:
         kernel32.CloseHandle(snapshot)
     return rows

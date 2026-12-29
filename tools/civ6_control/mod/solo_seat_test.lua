@@ -59,6 +59,7 @@ local function game(refuse, set, X0)
 		end
 	end
 	g.hooks, hooks.camera, hooks.layer, hooks.icons = hooks, {}, {}, {}
+	hooks.layerOff, hooks.iconsOff = {}, {}
 	hooks.defeat, hooks.restored, hooks.changed, hooks.published = {}, {}, {}, {}
 	g.defeated = {}
 	local X = X0 or {}
@@ -320,13 +321,14 @@ local function game(refuse, set, X0)
 			UnitMoveComplete = event(hooks.move), CombatVisBegin = event(hooks.attack), CombatVisEnd = event(hooks.done), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
+			LensLayerOff = event(hooks.layerOff),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
 			DiplomacyStatement = event(hooks.said) },
 		Keys = { VK_ESCAPE = 27 },
 		Controls = { TurnWait = { SetHide = function(_, hide) g.cover = not hide end },
 			NoticeText = { SetText = function(_, text) g.text = text end },
 			Notice = { SetHide = function(_, hide) g.notice = not hide and g.text or nil end } },
-		LuaEvents = { PlotInfo_ShowYieldIcons = event(hooks.icons),
+		LuaEvents = { PlotInfo_ShowYieldIcons = event(hooks.icons), PlotInfo_HideYieldIcons = event(hooks.iconsOff),
 			CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
 	}
@@ -423,11 +425,12 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			assert(now[bus] == (expected or initial), bus .. " at " .. tostring(now[bus]))
 		end
 	end
-	local hides = 0
+	local hides, cityHides = 0, 0
 	local function toggle(layer, value)
 		if layer == 71 and not value then hides = hides + 1 end
+		if layer == 72 and not value then cityHides = cityHides + 1 end
 		if layer == 71 then on = value else assert(layer == 72); city = value end
-		if value then fire(h.hooks.layer, layer) end
+		fire(value and h.hooks.layer or h.hooks.layerOff, layer)
 	end
 	local function refreshIcons()
 		-- PlotInfo has switched the layer on. Its LensLayerOn event
@@ -490,6 +493,8 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 		assert(message == (changes == "late" and 1 or nil))
 		-- The guard is armed while the human is still looking around.
 		if yields then fire(h.hooks.icons); assert(on and hides == 0) end
+		fire(h.hooks.layer, yields and 71 or 72)
+		assert(on == yields and city ~= yields and hides == 0, "covered the person before the switch")
 		fire(h.hooks.changed, 0) -- an echo before the first change
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
@@ -512,8 +517,31 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			assert(h.X.CivvisSoloViewer == 0 and (h.alpha or .7) == .7 and writes == 0)
 		end
 		h.processing = true
+		local expectedIcons, expectedCity = on, city
+		-- A last hotkey or city preview while the person is still
+		-- local, with no intervening update to sample the new state.
+		if changes == "key" then
+			expectedIcons, on = not on, not on
+			fire(on and h.hooks.icons or h.hooks.iconsOff)
+		elseif changes == "preview" then
+			expectedCity = not city
+			toggle(72, expectedCity)
+		end
+		assert(on == expectedIcons and city == expectedCity)
 		for _, id in ipairs(queued) do
 			h.localPlayer = id
+			-- The ID is already the rival's. MinimapPanel or the lens
+			-- can run before our LocalPlayerChanged or publication hook.
+			if id == 1 and (changes == "icons" or changes == "layer" or changes == "banner"
+					or changes == "key" or changes == "preview") then
+				if changes == "icons" or changes == "key" then refreshIcons()
+				else toggle(changes == "layer" and 71 or 72, true) end
+				assert(not on and not city and h.alpha == 0, "yield refresh beat the player change")
+				local before = cityHides
+				fire(h.hooks.layer, 72)
+				assert(cityHides == before, "late lens notification hid city yields twice")
+				assert(#h.sent == 0 and writes == 0, "a lens event must not submit or mute")
+			end
 			if id == 1 and (changes == "early" or changes == "lasting") then
 				-- Turn 215, last rival. The local ID was visible at
 				-- publication one update before either player change.
@@ -551,7 +579,7 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 		h.processing = nil
 		assert(not h.X.CivvisSoloHandoff and h.X.CivvisSoloViewer == nil)
 		assert(previous.returned == h.X.CivvisSoloMark and previous.returned)
-		assert(on == yields and city ~= yields and added == 2)
+		assert(on == expectedIcons and city == expectedCity and added == 2, "restore the person's latest yields")
 		assert(restored == (yields and 0 or 1), "refresh only a changed panel")
 		assert(h.alpha == .7 and not h.cover and not h.input(nil, 65))
 		if changes == "late" then
@@ -641,6 +669,11 @@ for _, embedded in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, "late")
 		privacy(embedded, initial, 73, false, "delayed")
 		privacy(embedded, initial, 73, false, "early")
+		privacy(embedded, initial, 73, false, "icons")
+		privacy(embedded, initial, 73, false, "layer")
+		privacy(embedded, initial, 73, false, "banner")
+		privacy(embedded, initial, 73, false, "key")
+		privacy(embedded, initial, 73, false, "preview")
 		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do
 			privacy(embedded, initial, 73, quit)

@@ -30,6 +30,25 @@ impl Game {
             .is_some_and(|(_, home)| *home != ground)
     }
 
+    /// The building one pillage of the `district` on `ground` takes: the dearest of those
+    /// that stand there unpillaged. The district itself falls once none is left.
+    pub(crate) fn next_building_to_fall(
+        &self,
+        city: &City,
+        district: Name,
+        ground: Pos,
+    ) -> Option<Name> {
+        let cost = |building: &Name| self.rules.buildings[building].cost;
+        (city.buildings.iter().copied())
+            .filter(|building| !city.pillaged_buildings.contains(building))
+            .filter(|building| {
+                (self.rules.buildings[building].district)
+                    .is_some_and(|family| self.district_is_family(district, family))
+            })
+            .filter(|building| !self.stands_elsewhere(city, *building, ground))
+            .max_by(|a, b| cost(a).partial_cmp(&cost(b)).unwrap().then(a.cmp(b)))
+    }
+
     /// `fallen` are pillaged in `city` from now on.
     pub(in crate::game) fn pillage_buildings(
         &mut self,

@@ -944,6 +944,9 @@ class HomeRankings(unittest.TestCase):
             self.assertIn(f'id="res-rates-{name}"', TOURNAMENTS)
         self.assertIn('for (const mod of MODS.mods) {', script)
         self.assertIn("section.hidden = !holder.children.length;", script)
+        self.assertIn("No-cheat CIVVIS vs. <cite>Civilization VI</cite>&#8217;s built-in AI", TOURNAMENTS)
+        self.assertIn("Standard RHAI builds (v3.2.8, v5.222 Beta) add extra AI-only bonuses", TOURNAMENTS)
+        self.assertIn("+1\\u2605 extra AI-only bonuses", script)
 
     def test_github_and_youtube_stand_out_and_the_top_playlists_are_listed_under_youtube(self):
         # Operator 2026-11-22: "make the GitHub, dev progress stand out a bit
