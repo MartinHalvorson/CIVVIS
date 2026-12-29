@@ -304,8 +304,10 @@ def fetch_the_versions_blame_will_read(base: str, paths: list[str], oldest: int)
             ["git", "-c", "fetch.negotiationAlgorithm=noop", "fetch", remote,
              "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no",
              "--filter=blob:none", "--stdin"],
-            input="".join(f"{name}\n" for name in missing),
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            # fetch --stdin reads LF-delimited refspecs. Windows text pipes
+            # add a CR that git takes for part of each object name.
+            input="".join(f"{name}\n" for name in missing).encode("ascii"),
+            capture_output=True,
             check=False,
         )
         missing = missing_here(set(missing))
@@ -493,4 +495,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A Windows pipe may not encode the arrow or a commit subject. An
+    # encoding error exits with 1, which ship reads as an overwrite refusal.
+    sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main())
