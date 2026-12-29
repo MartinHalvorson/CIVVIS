@@ -46,7 +46,7 @@ impl AdvancedAi {
     /// The gene is on, the seat aims at Religion, holds exactly two cities
     /// and it is still before the band turn.
     fn third_city_applies(&self, g: &Game, pid: usize) -> bool {
-        self.religion_seat_third_city_first
+        (self.religion_seat_third_city_first || self.large_no_barbarians_planning_game(g))
             && !self.base.minor
             && !self.base.barb
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)

@@ -217,3 +217,32 @@ fn extinct_founded_religion_hands_over_after_two_consecutive_turns() {
     ai.hand_over_a_lost_religion_lane(&g, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_religion_handover() {
+    let mut g = Game::new_full(6, 74, 46, 902_119, 250, 0, false);
+    g.barb_pid = None;
+    close_the_race(&mut g);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Religion));
+    g.turn += 1;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Science),
+        "large No-Barbarians planning game auto-arms handover after lost Prophet race"
+    );
+
+    g.barb_pid = Some(6);
+    let mut barb_ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    barb_ai.hand_over_a_lost_religion_lane(&g, 0);
+    g.turn += 1;
+    barb_ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(
+        barb_ai.victory_target,
+        Some(VictoryTarget::Religion),
+        "Barbarian boards keep opt-in gating"
+    );
+}
