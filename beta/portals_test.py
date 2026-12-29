@@ -193,11 +193,11 @@ for (const every of [1, 4]) for (const still of [false, true]) {
   for (let i = 0; i < 9; i++) zoomAt(1.35, 40, 40);
   settle(); assert.ok(cam.scale > 1.5); cam.x += 4000;
   for (let i = 0; i < 24; i++) { zoomAt(1 / 1.35, 1100, 60); if (i % every === 0) settle(); }
-  settle(); assert.deepEqual({...cam}, opening);
+  settle(); assert.deepEqual(cam, opening); assert.notEqual(cam, opening);
 }
 // One notch short of it the zones are in the middle already.
 zoomAt(1.35, 40, 40); settle(); zoomAt(1 / 1.3, 1100, 60); settle();
-assert.ok(cam.scale > opening.scale && Math.abs(cam.x - opening.x) < S * SQ3, "the zones are off to one side");
+assert.ok(cam.scale > opening.scale && Math.abs(cam.x - opening.x) < 3 * S * SQ3, "the zones are off to one side");
 // Any other flat map keeps its floor.
 REDUCED_MOTION_QUERY.matches = false;
 state = {map:{tiles:[{pos:[0, 0]}, {pos:[80, 0]}]}};

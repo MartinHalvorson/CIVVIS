@@ -35839,8 +35839,8 @@ function clampCameraY(y, scale = cam.scale) {
 // is now something to hold it, at a distance that is not the world's own edge.
 // Portals is held as `cameraYBounds` holds the rows, so that its zones close on
 // the middle of the frame from every side as the camera pulls back.
-function clampCameraX(x, scale = cam.scale) {
-  const bounds = state?.map?.zones ? zoneSheetXBounds(scale) : mapVeilPanBounds()?.x;
+function clampCameraX(x) {
+  const bounds = state?.map?.zones ? zoneSheetXBounds(cam.scale) : mapVeilPanBounds()?.x;
   return bounds ? Math.max(bounds.min, Math.min(bounds.max, x)) : x;
 }
 function zoneSheetXBounds(scale) {

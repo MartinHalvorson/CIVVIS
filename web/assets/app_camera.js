@@ -562,7 +562,9 @@ function fitFullWorldView(preservePresentation = false) {
   }
 
   cameraFlight = null; cameraZoom = null; clearCameraInertia();
-  return Object.assign(cam, wholeBoardShot());
+  const shot = wholeBoardShot();
+  Object.assign(cam, shot);
+  return shot;
 }
 // The camera that has all of a flat board in the frame.
 function wholeBoardShot() {
