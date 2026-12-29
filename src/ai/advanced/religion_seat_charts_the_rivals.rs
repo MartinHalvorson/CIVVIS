@@ -460,6 +460,8 @@ impl AdvancedAi {
             .exploration_goal(g, pid, uid, false)
             .filter(|goal| !Self::religious_tile_in_reach(g, pid, *goal, threats))
             .filter(|goal| g.route_step(uid, *goal, 0).is_some())
+            // No unseen tile is open to it: see `spreaders_look_past_the_shore`.
+            .or_else(|| self.water_edge_goal(g, pid, uid, threats))
     }
 
     /// A spreader of ours with nothing left to convert walks into an
@@ -485,7 +487,8 @@ impl AdvancedAi {
             "{} spreader charts a rival's ground", religion;
             "religion-seat-charts-the-rivals: nothing we know is left to convert and a rival holds cities we have not seen; a religious unit crosses closed borders and the sea, so it makes for unexplored ground {} tiles away",
             g.wdist(g.units[&uid].pos, goal));
-        self.religious_step_toward_range(g, pid, uid, goal, 0)
+        let stop = self.charting_stop_range(g, uid, goal);
+        self.religious_step_toward_range(g, pid, uid, goal, stop)
     }
 
     /// Cap the extra scouts by what the remaining units can actually cover.
@@ -652,7 +655,8 @@ impl AdvancedAi {
         let kept = self.charting_goals.borrow().get(&uid).copied();
         if let Some(goal) = kept.filter(|goal| {
             open(*goal)
-                && g.route_step(uid, *goal, 0).is_some()
+                && g.route_step(uid, *goal, self.charting_stop_range(g, uid, *goal))
+                    .is_some()
                 && (all_anchors.is_empty()
                     || all_anchors
                         .iter()
