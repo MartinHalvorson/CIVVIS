@@ -29107,7 +29107,7 @@ function drawQuickDeals() {
   document.querySelectorAll(".trade-filter").forEach(button =>
     button.classList.toggle("active", button.dataset.filter === tradeFilter));
   document.getElementById("tradecount").textContent = `${visible.length} ${visible.length === 1 ? "offer" : "offers, the best for you first"}`;
-  balance.innerHTML = `<span>🪙 ${compactStat(state.me.gold)} Gold</span>` +
+  balance.innerHTML = `<span>🪙 ${compactStat(state.me.gold)} Gold</span> ` +
     `<span>⚜ ${compactStat(state.me.diplomatic_favor || 0)} Favor</span>`;
   if (!visible.length) {
     list.innerHTML = `<div class="trade-empty"><b>No ${tradeFilter === "all" ? "" : tradeFilter.replace("_", " ") + " "}deal that both sides would accept right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`;
@@ -29122,7 +29122,7 @@ function drawQuickDeals() {
       <div class="deal-icon">${tradeItemIcon(deal.item)}</div>
       <div class="deal-main"><div class="deal-name">${direction} ${workKindWords(deal.item)}</div>
         <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · <span class="mutual-gain" title="How much more, in Gold, each side values what it gets than what it gives">gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}</span></div>
-        <div class="deal-terms">${give.join("")}<span class="term-arrow">→</span>${get.join("")}</div></div>
+        <div class="deal-terms">${give.join(" ")} <span class="term-arrow">→</span> ${get.join(" ")}</div></div>
       <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button></div>
     </article>`;
   }).join("");
@@ -29884,7 +29884,7 @@ async function sendFromEmpire(action) {
 }
 function empireGroup(heading, note, body) {
   return `<div class="empire-group"><div class="empire-heading">${heading}` +
-    (note ? `<span>${note}</span>` : "") + `</div>${body}</div>`;
+    (note ? ` <span>${note}</span>` : "") + `</div>${body}</div>`;
 }
 function empireGrid(cards, empty) {
   return cards.length ? `<div class="empire-grid">${cards.join("")}</div>`
@@ -30164,7 +30164,7 @@ function empireGreatPeople() {
         : `Great ${titleCase(kind)}`,
       cls: recruit.has(kind) ? "filled" : "",
       note: `<div class="empire-meter"><b>${points}</b>` +
-        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") + greatPersonPace(kind, offer) +
+        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : points === 1 ? " point" : " points") + greatPersonPace(kind, offer) +
         ` · you have recruited <b>${claimed}</b></div>` +
         (offer && greatPersonWords(offer.id).length
           ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
@@ -30245,7 +30245,7 @@ function empireGovernors() {
     });
   });
   const plain = assign.map(a => empireCard({
-    title: cityName(a.city), kind: "Assign a governor",
+    title: cityName(a.city), kind: "Assign a Governor",
     note: "Send the next available Governor to this city.",
     actions: [empireAct(a, "Assign", "primary")],
   }));
@@ -30358,7 +30358,7 @@ function empireSpies() {
       .concat(missions.filter(a => a.spy === spy.id)
         .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
-        .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)}<small>${escapeAttr((RULES.promotions?.[a.promotion] || {}).note || "")}</small>`, "worded")));
+        .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)} <small>${escapeAttr((RULES.promotions?.[a.promotion] || {}).note || "")}</small>`, "worded")));
     return empireCard({
       title: `Agent #${spy.id}`,
       kind: `${spyRank(spy)}${(spy.promotions || []).length
@@ -30532,7 +30532,7 @@ function empireEra() {
     `<div class="empire-card-note">${score} era score · Dark below ${normal} · ` +
     `Normal from ${normal} · Golden from ${golden}</div>`;
   const overview = [empireCard({title: `${titleCase(me.age || "normal")} Age`, kind: `${era} Era`,
-    note: `Heading for a ${heading}` + meter})];
+    note: `Heading for a ${heading} ` + meter})];
   const taken = (me.dedications || []).map(name => empireCard({
     title: `✦ ${escapeAttr(titleCase(name))}`, kind: "Dedicated", note: escapeAttr(dedicationWords(name))}));
   const choices = legalFor("choose_dedication").map(action => empireCard({
@@ -30712,10 +30712,11 @@ function drawDiplomacy() {
     const expiry = pending && pending.expires > state.turn
       ? `Expires turn ${pending.expires}` : "";
     const stuck = actions.some(action => action.type === "accept_deal") ? "" : ". You cannot accept it as things stand.";
+    const summary = pending ? dealWords(pending, true) + stuck : "";
     inbox += `<div class="diplo-proposal">` +
       `<div class="diplo-proposal-title">${from ? `${from.civ} proposes` : `Proposal #${id}`}` +
-      `<span class="diplo-subtitle" style="margin-left:8px">${expiry}</span></div>` +
-      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending, true) + stuck)}</div>` : "") +
+      (expiry ? ` <span class="diplo-subtitle" style="margin-left:8px">${expiry}</span>` : "") + `</div>` +
+      (summary ? `<div class="leader-agenda">${escapeAttr(summary.charAt(0).toUpperCase() + summary.slice(1))}</div>` : "") +
       `<div class="leader-actions">` +
       actions.map(action => diploButton(action,
         action.type === "accept_deal" ? "✔ Accept" : "✕ Reject",
@@ -30797,7 +30798,7 @@ function drawDiplomacy() {
           diploButton(action, "☒ Denounce", "",
             denounceWords())));
       const meter = (label, value, tone = "") =>
-        `<div class="leader-meter"><span>${label}</span><b class="${tone}">${value}</b></div>`;
+        `<div class="leader-meter"><span>${label}</span> <b class="${tone}">${value}</b></div>`;
       const missionName = mission => mission ? titleCase(mission.kind || "delegation") : "none";
       // A city-state has no leader, no agenda and no opinion of anyone. Its
       // relationship is envoys and suzerainty, so say that instead of six
@@ -30825,9 +30826,9 @@ function drawDiplomacy() {
       return `<div class="leader ${atWar ? "at-war" : ""} ${player.allied ? "allied" : ""}" ` +
         `data-seat="${player.id}">` +
         `<div class="leader-head">${player.is_minor ? "" : fdCrest(player.civ, "fd-crest-small")}` +
-        `<span class="leader-name">${player.leader || player.civ}</span>` +
+        `<span class="leader-name">${player.leader || player.civ}</span> ` +
         `<span class="leader-civ">${player.is_minor
-          ? `${player.cs_type ? titleCase(player.cs_type) + " city" : "City"}-state` : player.civ}</span>` +
+          ? `${player.cs_type ? titleCase(player.cs_type) + " city" : "City"}-state` : player.civ}</span> ` +
         `<span class="leader-stance ${stance}">${stanceWord}</span></div>` +
         (player.agenda ? `<div class="leader-agenda"><b>${player.agenda.name}</b> — ` +
           `${player.agenda.description}</div>` : "") +
@@ -31449,9 +31450,9 @@ const CITY_BUILD_TABS = [["production", "⚙ Production"], ["gold", "💰 Buy ·
 function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
   return (onclick ? `<button class="build-item${current ? " current" : ""}" type="button" ` +
     `title="${escapeAttr(title)}" onclick='${onclick}'>` : `<div class="build-item dear" title="${escapeAttr(title)}">`) +
-    `<span class="build-glyph">${glyph}</span>` +
+    `<span class="build-glyph">${glyph}</span> ` +
     `<span class="build-text"><span class="build-name">${name}</span>` +
-    (note ? `<span class="build-note">${note}</span>` : "") + `</span>` +
+    (note ? ` <span class="build-note">${note}</span>` : "") + `</span> ` +
     `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
 function drawCityScreen() {
@@ -31494,7 +31495,7 @@ function drawCityScreen() {
     const each = `${titleCase(kind)} per turn${kind === "food" ? foodWords() : ""}`;
     const body =
       `<i class="city-yield-icon" style="--cell:${CIV6_YIELD_ICON_INDEX.get(kind)};--fill:${YPIP[kind]}"></i>` +
-      `<b>${Math.round((yields[kind] || 0) * 10) / 10}</b><span>${titleCase(kind)}</span>`;
+      `<b>${Math.round((yields[kind] || 0) * 10) / 10}</b> <span>${titleCase(kind)}</span>`;
     if (!emphasis)
       return `<div class="city-yield" title="${each}">${body}</div>`;
     const stance = cityFocusStance(Number(emphasis[kind]) || 0);
@@ -31507,10 +31508,10 @@ function drawCityScreen() {
       (stance ? `<em class="city-focus-mark">${favoured ? "✓" : "✕"}</em>` : "") + `</button>`;
   };
   const meter = (label, note, bar) =>
-    `<div class="city-meter"><div class="row"><span class="small">${label}</span>` +
+    `<div class="city-meter"><div class="row"><span class="small">${label}</span> ` +
     `<b>${note}</b></div>${bar}</div>`;
   const fact = (label, value) =>
-    `<div class="city-fact"><span class="small">${label}</span><b>${value}</b></div>`;
+    `<div class="city-fact"><span class="small">${label}</span> <b>${value}</b></div>`;
   const growth = cityGrowth(city);
   const queueCost = current ? city.queue_cost || itemCost(current) : 0;
   const queueTurns = current ? buildTurns(city) : null;
@@ -31533,7 +31534,7 @@ function drawCityScreen() {
     fact("Amenities", `${city.amenities} of ${city.amenities_required} needed`) +
     fact("Loyalty", `${Math.round(city.loyalty)} · ${titleCase(city.loyalty_state || "")}` +
       ` (${city.loyalty_per_turn >= 0 ? "+" : ""}${Math.round(city.loyalty_per_turn)})`) +
-    (governor ? `<div class="city-fact wide"><span class="small">Governor</span>` +
+    (governor ? `<div class="city-fact wide"><span class="small">Governor</span> ` +
       `<b>${governor.name} · ${governor.title} · ${governorStatus(governor)}</b></div>` : "") +
     `</div>`;
 
@@ -31545,14 +31546,14 @@ function drawCityScreen() {
   dossier += `<div class="city-tools">` +
     (plotBuys.length
       ? `<button type="button" title="Every plot the treasury can afford is priced on the map" ` +
-        `onclick="beginPlotPick(${city.id})">⬡ Purchase tile` +
+        `onclick="beginPlotPick(${city.id})">⬡ Purchase tile ` +
         `<small>from ${Math.round(plotBuys[0].cost)} Gold</small></button>` : "") +
     // Placing citizens needs a server that says which are placed.
     (city.citizens && Array.isArray(city.citizens.locked)
       ? `<button type="button" title="See who works which tile, and place a citizen by hand" ` +
         `onclick="beginCitizenPick(${city.id})">☻ Manage citizens` +
         (city.citizens.locked.length
-          ? `<small>${city.citizens.locked.length} placed</small>` : "") + `</button>` : "") +
+          ? ` <small>${city.citizens.locked.length} placed</small>` : "") + `</button>` : "") +
     `<button type="button" aria-expanded="${cityDetailsOpen}" ` +
     `onclick="toggleCityDetails()">${cityDetailsOpen ? "▾" : "▸"} City details</button></div>`;
   const strikes = cityStrikeButtons(city.id);
@@ -31567,19 +31568,19 @@ function drawCityScreen() {
           `<span class="city-tag ${cls}">${titleCase(name)}</span>`).join("")}</div>`
       : `<div class="empty-state">None yet.</div>`;
     dossier +=
-      `<div class="city-group"><div class="city-group-head">Districts<span>${districts.length}</span></div>` +
+      `<div class="city-group"><div class="city-group-head">Districts <span>${districts.length}</span></div>` +
       tags(districts, "district") + `</div>` +
-      `<div class="city-group"><div class="city-group-head">Buildings<span>${buildings.length}</span></div>` +
+      `<div class="city-group"><div class="city-group-head">Buildings <span>${buildings.length}</span></div>` +
       tags(buildings, "") + `</div>`;
     if (wonders.length) {
-      dossier += `<div class="city-group"><div class="city-group-head">Wonders<span>${wonders.length}</span></div>` +
+      dossier += `<div class="city-group"><div class="city-group-head">Wonders <span>${wonders.length}</span></div>` +
         tags(wonders, "wonder") + `</div>`;
     }
     if (city.citizens) {
       const specialists = city.citizens.specialists || [];
-      dossier += `<div class="city-group"><div class="city-group-head">Citizens` +
+      dossier += `<div class="city-group"><div class="city-group-head">Citizens ` +
         `<span>${city.citizens.worked_tiles.length} tile${city.citizens.worked_tiles.length === 1 ? "" : "s"} · ${specialists.length} specialist${specialists.length === 1 ? "" : "s"}</span></div>` +
-        `<div class="row"><span class="small">Focus</span><b>${titleCase(city.citizens.focus)}</b></div>` +
+        `<div class="row"><span class="small">Focus</span> <b>${titleCase(city.citizens.focus)}</b></div>` +
         (specialists.length
           ? `<div class="city-tags">${specialists.map(job =>
               `<span class="city-tag">${titleCase(job)}</span>`).join("")}</div>` : "") +
@@ -31591,7 +31592,7 @@ function drawCityScreen() {
     document.getElementById("cityscreen-build").innerHTML =
       `<div class="build-head"><div class="build-title">${escapeAttr(
         titleCase(state.players[city.owner]?.civ || "Rival"))} city</div></div>` +
-      `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing` +
+      `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing ` +
       `<span>${!current ? "nothing" : queueTurns === Infinity ? "stalled" : `${turnsWord(queueTurns)} left`}</span></div>` +
       (current ? `<div class="build-item current"><span class="build-glyph">` +
         `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
@@ -31647,33 +31648,33 @@ function drawCityScreen() {
     `</div></div><div class="build-scroll">`;
   if (purchasing) {
     const purse = cityBuildTab === "faith" ? state.me.faith : state.me.gold;
-    build += `<div class="city-group"><div class="city-group-head">Treasury` +
+    build += `<div class="city-group"><div class="city-group-head">Treasury ` +
       `<span>${Math.round(purse)} ${titleCase(cityBuildTab)}</span></div></div>`;
   } else if (current) {
-    build += `<div class="city-group"><div class="city-group-head">Producing` +
+    build += `<div class="city-group"><div class="city-group-head">Producing ` +
       `<span>${queueTurns === Infinity ? "stalled" : `${turnsWord(queueTurns)} left`}</span></div>` +
       `<div class="build-item current"><span class="build-glyph">` +
-      `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
+      `${current.unit ? "⚔" : prodGlyph(current)}</span> ` +
       `<span class="build-text"><span class="build-name">${escapeAttr(itemPlainName(current))}</span>` +
       prog(banked, queueCost, "#d7b66a") + `</span></div></div>`;
   } else {
-    build += `<div class="city-group"><div class="city-group-head">Producing<span>nothing</span></div>` +
+    build += `<div class="city-group"><div class="city-group-head">Producing <span>nothing</span></div>` +
       `<div class="empty-state">${Math.round(banked) ? `${Math.round(banked)} ⚙ saved for the next build.` : "Choose what to build below."}</div></div>`;
   }
   if (!purchasing) {
     const queued = cityQueueFor(city.id);
-    build += `<div class="city-group"><div class="city-group-head">Queue` +
+    build += `<div class="city-group"><div class="city-group-head">Queue ` +
       `<span>${queued.length ? `${queued.length} to follow` : "empty"}</span></div>` +
       (queued.length ? `<div class="build-list">` + queued.map((held, index) =>
-        `<div class="build-item queued"><span class="build-glyph">${index + 1}</span>` +
-        `<span class="build-text"><span class="build-name">${escapeAttr(held.name)}</span></span>` +
+        `<div class="build-item queued"><span class="build-glyph">${index + 1}</span> ` +
+        `<span class="build-text"><span class="build-name">${escapeAttr(held.name)}</span></span> ` +
         `<button type="button" class="build-unqueue" title="Take it off the queue" ` +
         `aria-label="Take ${escapeAttr(held.name)} off the queue" ` +
         `onclick="unqueueCityItem(${city.id},${index})">✕</button></div>`).join("") + `</div>` : "") +
       `<button type="button" class="build-queue-mode" aria-pressed="${cityQueueMode}" ` +
       `title="While this is on, a row is added after what the city is building instead of replacing it. Shift-click does the same for one row." ` +
       `onclick="toggleCityQueueMode()">☰ ${cityQueueMode
-        ? "Adding to the queue" : "Add to queue"}<small class="by-mouse">or Shift-click a row</small></button></div>`;
+        ? "Adding to the queue" : "Add to queue"} <small class="by-mouse">or Shift-click a row</small></button></div>`;
   }
   let listed = 0;
   for (const category of order) {
@@ -31702,7 +31703,7 @@ function drawCityScreen() {
       group.sort((a, b) => rank(a) - rank(b) || home(a).localeCompare(home(b)) ||
         priced(a) - priced(b));
     }
-    build += `<div class="city-group"><div class="city-group-head">${category}` +
+    build += `<div class="city-group"><div class="city-group-head">${category} ` +
       `<span>${group.length}</span></div><div class="build-list">` +
       group.map((entry, index) => {
         const district = home(entry);
@@ -31737,8 +31738,8 @@ function drawCityScreen() {
         const several = entry.sites.length > 1;
         return lead + cityBuildRow({glyph, name, current: isCurrent,
           note: (several ? `<span class="build-sites">Choose a tile · ${entry.sites.length} sites</span>` : "") +
-            (note || ""),
-          cost: `<b>${turns === Infinity ? "—" : turnsWord(turns)}</b>` +
+            (several && note ? " " : "") + (note || ""),
+          cost: `<b>${turns === Infinity ? "—" : turnsWord(turns)}</b> ` +
             `<small>${Math.round(cost)} ⚙</small>`,
           onclick: several ? `pickSiteFromCity(event,${city.id},${itemId})`
             : `orderFromCity(event,${JSON.stringify(entry.sites[0])})`,
@@ -33994,7 +33995,7 @@ function drawWarLog() {
     // engine has already combined and deduplicated all fronts in the conflict.
     const moments = [...(war.highlights || [])].sort((a, b) => a.turn - b.turn).map(moment =>
       `<div class="war-moment ${WAR_MOMENT_TONE[moment.kind] || ""}">` +
-      `<em>Turn ${moment.turn}</em><span>${warMomentText(moment)}</span></div>`).join("");
+      `<em>Turn ${moment.turn}</em> <span>${warMomentText(moment)}</span></div>`).join("");
     const settlements = (war.peace_terms || []).map(peace =>
       `<div class="war-settlement"><b>Turn ${peace.turn} · ${warEntityLink(peace.first)}–${warEntityLink(peace.second)}</b>` +
       `<ul>${(peace.terms || []).map(term => `<li>${term}</li>`).join("")}</ul></div>`
@@ -34027,8 +34028,8 @@ function drawWarLog() {
     return `<div class="war-card${over ? " ended" : ""}${conquest ? " conquest" : ""}` +
       `${detonations ? " nuclear" : ""}${watched ? " watched" : ""}" ` +
       `data-war-key="${escapeAttr(warLogKey(war))}">` +
-      `<div class="war-period"><span>Started<b>Turn ${war.started}</b></span>` +
-      `<span>${over ? "Ended" : "Status"}<b>${over ? `Turn ${war.ended}` : `Ongoing · ${length} turn${length === 1 ? "" : "s"}`}</b>${nuclearBadge}</span>` +
+      `<div class="war-period"><span>Started <b>Turn ${war.started}</b></span> ` +
+      `<span>${over ? "Ended" : "Status"} <b>${over ? `Turn ${war.ended}` : `Ongoing · ${length} turn${length === 1 ? "" : "s"}`}</b>${nuclearBadge ? ` ${nuclearBadge}` : ""}</span> ` +
       `<button type="button" class="war-map-action${over ? " aftermath" : ""}${watched ? " watching" : ""}" ` +
       `data-war-key="${escapeAttr(warLogKey(war))}" aria-pressed="${watched ? "true" : "false"}" ` +
       `title="${escapeAttr(mapActionTitle)}" ` +
@@ -34097,7 +34098,7 @@ function drawSide(force = true) {
       : titleCase(me.government || "None yet");
     const tried = new Set(me.past_governments || []);
     let politics =
-      `<div class="row"><span class="muted">Current</span><b>${current}</b></div>` +
+      `<div class="row"><span class="muted">Current</span> <b>${current}</b></div>` +
       (SPEC ? "" : govs.map(a => `<button title='${tried.has(a.government)
         ? "You have held it before: 2 turns of Anarchy." : "New to you: no Anarchy."} ${escapeAttr(((RULES.governments || {})[a.government] || {}).note || "").replaceAll("'", "&#39;")}' ` +
         `onclick='send({type:"government",government:"${a.government}"})'>` +
@@ -34108,24 +34109,24 @@ function drawSide(force = true) {
     politics += activeEmergencies.map(emergency => emergencyRow(emergency, seat)).join("") +
       competitions.map(running => competitionRow(running, seat)).join("");
     if (!SPEC && dedications.length) {
-      politics += `<div class="row"><span class="muted">Dedicate this ${titleCase(me.age)} Age</span><b>${me.dedication_choices || 1} to choose</b></div>` +
-        dedications.map(a => `<button class="worded" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}` +
+      politics += `<div class="row"><span class="muted">Dedicate this ${titleCase(me.age)} Age</span> <b>${me.dedication_choices || 1} to choose</b></div>` +
+        dedications.map(a => `<button class="worded" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)} ` +
           `<small>${escapeAttr(dedicationWords(a.dedication))}</small></button>`).join("");
     }
     if (!SPEC && societies.length) {
-      politics += `<div class="row"><span class="muted">Secret Society</span><b>Choose membership</b></div>` +
+      politics += `<div class="row"><span class="muted">Secret Society</span> <b>Choose membership</b></div>` +
         societies.map(a => `<button onclick='send(${JSON.stringify(a)})'>◈ ${titleCase(a.society)}</button>`).join("");
     }
     if (!SPEC && congressVotes.length) {
-      politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
+      politics += `<div class="row"><span class="muted">World Congress</span> <b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
         congressBallots();
     }
     if (!SPEC && sessionCalls.length) {
-      politics += `<div class="row"><span class="muted">Call a Special Session</span><b>30 Favor each</b></div>` +
+      politics += `<div class="row"><span class="muted">Call a Special Session</span> <b>30 Favor each</b></div>` +
         sessionCalls.map(a => {
           const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
           const target = state.players[request.target]?.civ || `player ${request.target}`;
-          return `<button class="worded" onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}` +
+          return `<button class="worded" onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)} ` +
             `<small>${escapeAttr(sessionWords(request))}</small></button>`;
         }).join("");
     }
@@ -34133,7 +34134,7 @@ function drawSide(force = true) {
       const requests = new Map((state.active_emergencies || [])
         .filter(emergency => emergency.kind === "aid" || emergency.kind === "military_aid")
         .map(emergency => [emergency.id, emergency]));
-      politics += `<div class="row"><span class="muted">Aid Requests</span><b>${aidActions.length} option${aidActions.length === 1 ? "" : "s"}</b></div>` +
+      politics += `<div class="row"><span class="muted">Aid Requests</span> <b>${aidActions.length} option${aidActions.length === 1 ? "" : "s"}</b></div>` +
         aidActions.map(a => {
           const target = requests.get(a.emergency)?.target;
           const civilization = target === undefined ? "recipient" : (state.players[target]?.civ || `player ${target}`);
@@ -34141,11 +34142,11 @@ function drawSide(force = true) {
         }).join("");
     }
     if (!SPEC && levies.length) {
-      politics += `<div class="row"><span class="muted">Suzerain militaries</span><b>${levies.length} available</b></div>` +
+      politics += `<div class="row"><span class="muted">Suzerain militaries</span> <b>${levies.length} available</b></div>` +
         levies.map(a => `<button title="${LEVY_WORDS}" onclick='send(${JSON.stringify(a)})'>⚔ Levy ${(state.players[a.player] || {}).civ || `city-state #${a.player}`}${levyPrice(a)}</button>`).join("");
     }
     if (!SPEC && dealReplies.length) {
-      politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${new Set(dealReplies.map(a => a.deal)).size}</b></div>` +
+      politics += `<div class="row"><span class="muted">Diplomatic proposals</span> <b>${new Set(dealReplies.map(a => a.deal)).size}</b></div>` +
         dealReplies.map((a, index) => {
           const deal = (state.pending_deals || []).find(pending => pending.id === a.deal);
           const first = dealReplies.findIndex(other => other.deal === a.deal) === index;
@@ -34221,7 +34222,7 @@ function drawPedia() {
   detail.innerHTML =
     `<h3>${entry.name}</h3><div class="pedia-summary">${entry.summary || titleCase(entry.category)}</div>` +
     entry.facts.map(([label, value], i) =>
-      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") + pediaSpeedNote(entry) +
+      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span> <span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") + pediaSpeedNote(entry) +
     (entry.links.length
       ? `<div class="pedia-links">` + entry.links.map(link => {
           const target = byKey.get(link);
