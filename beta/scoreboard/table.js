@@ -100,6 +100,17 @@
     const OPEN = "continents6_no_diplo";
     const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",
       centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
+    const PLAYBOOKS = {
+      holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+      siege: "Assembles a combined field army and late air power to press directly for capitals.",
+      jack: "Reads the map and pivots toward whichever victory path is most open.",
+      forward: "Claims contested land early with aggressive Settlers, then turns a wide empire into a win.",
+      foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+    };
+    const playbookOf = (r) => r.kind === "agent" && PLAYBOOKS[r.id] ? "\nPlaybook: " + PLAYBOOKS[r.id] : "";
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
     const columns = board.columns.map((c) => c.key);
     const days = board.days || 30;
@@ -385,7 +396,7 @@
             : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
             // The game pays any AI of its own a little at Prince (`PRINCE_AI`).
             : r.kind === "level" || r.kind === "mod" ? ": plays with only the small bonus Civilization VI gives an AI at Prince"
-            : ": plays with no bonus") + handed(r);
+            : ": plays with no bonus") + handed(r) + playbookOf(r);
         row.append(name);
         // Its place on the scale in stars, a star a step: none is no star,
         // and "(none)", a little faint. The cell says the number to a reader

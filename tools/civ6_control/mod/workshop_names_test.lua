@@ -5,16 +5,9 @@
 -- The names come from the compiled code, so every line counts. The scripts of the engine's seats (CivvisSolo*) share names
 -- with one another and belong to the app: they have tests of their own. Run from the repository root under Lua 5.1.
 local scripts, count = {}, 0
-if built then -- Python's embedded Lua has no popen
-    for name, text in pairs(built) do
-        if name:match("%.lua$") and not name:match("^CivvisSolo") then scripts[name], count = text, count + 1 end
-    end
-else
-    local file = assert(io.popen([[PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files
-for name, text in files().items():
-    if name.endswith(".lua") and "Solo" not in name: print("\x01" + name + "\n" + text)']]))
-    for name, text in file:read("*a"):gmatch("\1(%S+)\n([^\1]*)") do scripts[name], count = text, count + 1 end
-    file:close()
+local payload = built or dofile("tools/civ6_control/mod_test_payload.lua")("rivals")
+for name, text in pairs(payload) do
+    if name:match("%.lua$") and not name:match("^CivvisSolo") then scripts[name], count = text, count + 1 end
 end
 
 local function set(words)

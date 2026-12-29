@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import random
-import shutil
 import struct
 import subprocess
 import sys
@@ -32,7 +31,7 @@ def natural(name: str) -> int:
 
 
 class Memory(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_large_growth_leaves_unused_words_zero_and_private(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = """
@@ -66,7 +65,7 @@ class Memory(unittest.TestCase):
         b[word]=42
         assert(b[word]==42 and a[word]~=42)
         """
-        subprocess.run(["lua5.1", "-"], input=code, text=True, check=True)
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
     @bench.TOOLS
     def test_aligned_half_words_include_zero_and_sign_bits_in_either_half(self):
@@ -85,7 +84,7 @@ class Memory(unittest.TestCase):
         answers = bench.compare(bench.finish(module), requests)
         self.assertNotIn("trap", answers)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_new_seats_fill_gaps_and_apply_overlapping_segments_in_order(self):
         from civ6_control import planner
         from types import SimpleNamespace
@@ -108,7 +107,7 @@ class Memory(unittest.TestCase):
         """)
         self.assertEqual(bench.lua_bytes(code), expected)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_every_pair_in_the_byte_lookup(self):
         numbers = Path(__file__).parent / "civ6_control/planner/Numbers.lua"
         code = ("local O,N,P,W={},{},{},{}\n" + numbers.read_text(encoding="utf-8") + """
@@ -117,7 +116,7 @@ class Memory(unittest.TestCase):
         expected = bytes(x & y for x in range(256) for y in range(256))
         self.assertEqual(bench.lua_bytes(code), expected)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_partial_words_with_overlap_and_at_the_end_of_memory(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """
@@ -145,9 +144,9 @@ class Memory(unittest.TestCase):
             end
         end
         """
-        subprocess.run(["lua5.1", "-"], input=code, text=True, check=True)
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_unaligned_moves_keep_neighboring_bytes_and_yield_after_each_block(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """
@@ -182,7 +181,7 @@ class Memory(unittest.TestCase):
             end
         end
         """
-        subprocess.run(["lua5.1", "-"], input=code, text=True, check=True)
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
     @bench.TOOLS
     def test_every_access_and_bulk_instruction(self):

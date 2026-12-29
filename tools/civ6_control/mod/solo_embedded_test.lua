@@ -102,11 +102,11 @@ local function game(mode, quick, rules, query)
         return X.CivvisSoloOpen
     end
     function h.turn(unmarked, turn) X.CivvisSoloPlanner.turn(unmarked, turn + late) end
-    function h.frame(dt)
+    function h.frame(dt, moving)
         -- The calls to send above a frame stand in for the poll
         -- at the end of the last update, unless a test advances first.
         h.scheduler.finishFrame()
-        h.scheduler.advance(X.CivvisSoloOpen, dt or 0.03)
+        h.scheduler.advance(X.CivvisSoloOpen, dt or 0.03, moving)
     end
     return h
 end
@@ -411,7 +411,7 @@ end
 -- In game the clock may advance only between callbacks. Replay the
 -- checkpoint counts of a late Culture turn and its two replans. Model
 -- both render time added to the script and a refresh cap hiding its cost.
-local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pattern, wall)
+local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pattern, wall, moving)
     local h = game(nil, nil, nil, wall and function(mock)
         return {{seconds=1700000000 + (mock.ticks or 0)*perTick}}
     end)
@@ -447,7 +447,7 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pat
                     shown, carried=dt+carried, 0
                 end
             end
-            h.frame(shown*scale)
+            h.frame(shown*scale, moving)
             assert(h.live(), "slow rendering starved the planner at "..fps.." Hz")
             local ticks = h.ticks-before
             assert(ticks <= 1536)
@@ -471,6 +471,47 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pat
     end
     return elapsed,longest,quiet,after
 end
+-- Scrolling an already responsive map leaves time for input on each
+-- draw. Returning to rest immediately restores the planner's allowance.
+for _, scale in ipairs({1, 3}) do
+    for _, clock in ipairs({"wall", "ui", "slow", "frozen"}) do
+        local h = game(nil, nil, nil, (clock=="wall" or clock=="slow") and function(mock)
+            return {{seconds=100 + (mock.ticks or 0)*0.000125}}
+        end)
+        local a = h.agent(1)
+        h.X.CivvisTimeScale = scale
+        h.delay = clock=="ui" and scale*0.000125 or 0
+        assert(h.scheduler.start({1}))
+        local dt = scale*(clock=="slow" and 0.04 or 0.01)
+        for i=1,6 do h.frame(dt) end
+        local open = h.open(1,118)
+        h.response, h.work = "118\t0\t0\n", 5000
+        a.send("state", {turn=118,frame=0})
+        local function take(moving)
+            local start = h.ticks or 0
+            h.scheduler.advance(open,dt,moving)
+            return (h.ticks or 0) - start
+        end
+        local first = take(true)
+        if first == 0 then first = take(true) end
+        local still = take(false)
+        if clock=="slow" then
+            assert(first >= 192 and still >= 192, "a slow display lost its budget")
+        elseif clock=="frozen" then
+            assert(first==512, "a missing clock lost the checkpoint cap")
+        else
+            assert(first >= 60 and first <= 96, "camera movement: "..clock.." "..first)
+            assert(still >= 128, "map at rest: "..clock.." "..still)
+            assert(take(true) <= 96, "scroll again")
+        end
+        while not a.CivvisOrdersReady(118,0) do
+            take(true)
+            assert(h.live() and not open.close)
+        end
+        assert(h.ticks == h.work and #h.inputs == 1)
+    end
+end
+
 for _, scale in ipairs({1,3}) do
     local elapsed, slice = pace(30,0.00004,scale,false)
     assert(elapsed < 36 and slice < 0.026)
@@ -498,6 +539,15 @@ for _, scale in ipairs({1,3}) do
     assert(elapsed < 7 and slice < 0.039, "charged a slow draw to the planner")
     elapsed, slice = pace(12,0.00008,scale,false,60,"late",nil,nil,nil,true)
     assert(elapsed < 100 and slice < 0.04)
+end
+
+-- Keep scrolling across a large board, including the replans. A
+-- sustained drag must not spend the whole turn on short batches.
+for _, scale in ipairs({1,3}) do
+    local elapsed = pace(60,0.00012,scale,false,60,"late",nil,nil,nil,true,true)
+    assert(elapsed < 90, "continuous drag starved a big seat")
+    elapsed = pace(30,0.00008,scale,false,60,"late",nil,nil,nil,true,true)
+    assert(elapsed < 65, "slow frames while dragging")
 end
 
 -- The camera was drawing at 60 Hz before the seat opened. A change
