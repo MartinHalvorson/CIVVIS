@@ -430,7 +430,8 @@
     .chr-tile-now { font-size: 21px; }
   }
   .chr-tile { position: relative; overflow: hidden; min-width: 0; padding: 14px 16px 13px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
-  .chr-tile:hover, .chr-tile:focus-visible { border-color: var(--border-strong); outline: none; }
+  .chr-tile:hover { border-color: var(--border-strong); }
+  .chr-tile:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
   .chr-tile.is-picked { border-color: rgba(108, 179, 240, 0.55); box-shadow: 0 0 0 1px rgba(108, 179, 240, 0.3), var(--shadow-card); }
   .chr-empty-filter { margin: 14px 0 4px; color: var(--muted); font-size: 13.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .chr-empty-filter button { min-height: 30px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px var(--sans); cursor: pointer; }
