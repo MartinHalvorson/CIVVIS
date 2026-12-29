@@ -79,6 +79,66 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
 }
 
 #[test]
+fn a_builder_short_of_movement_stays_next_to_the_mine_then_repairs_it() {
+    for step in [
+        AdvancedAi::planning_strategic_repair_step,
+        AdvancedAi::native_war_strategic_repair_step,
+    ] {
+        let (mut g, mut ai, worker, _, mine) = fixture();
+        g.map.tiles.get_mut(&mine).unwrap().hills = true;
+        assert_eq!(step(&mut ai, &mut g, 0, worker), Some(true));
+        let foot = g.units[&worker].pos;
+        assert_eq!(g.wdist(foot, mine), 1);
+        g.units.get_mut(&worker).unwrap().moves_left = 1.0;
+        assert!(g.step_movement_shortfall(worker, mine).is_some());
+
+        assert_eq!(step(&mut ai, &mut g, 0, worker), Some(true));
+        assert!(ai.base.is_waiting(&g, worker));
+        assert_eq!(ai.builder_targets.get(&worker), Some(&mine));
+        assert_eq!(g.units[&worker].pos, foot);
+        assert!(g.map.tiles[&mine].pillaged);
+
+        g.turn += 1;
+        g.units.get_mut(&worker).unwrap().moves_left = 2.0;
+        assert!(!ai.base.is_waiting(&g, worker));
+        assert_eq!(step(&mut ai, &mut g, 0, worker), Some(true));
+        assert_eq!(g.units[&worker].pos, mine);
+        assert!(g.map.tiles[&mine].pillaged);
+        g.turn += 1;
+        g.units.get_mut(&worker).unwrap().moves_left = 2.0;
+        assert_eq!(step(&mut ai, &mut g, 0, worker), Some(true));
+        assert!(!g.map.tiles[&mine].pillaged);
+        assert_eq!(g.units[&worker].charges, 1);
+        assert!(!ai.builder_targets.contains_key(&worker));
+    }
+}
+
+#[test]
+fn waiting_for_a_repair_does_not_override_a_new_threat() {
+    let (mut g, mut ai, worker, _, mine) = fixture();
+    g.map.tiles.get_mut(&mine).unwrap().hills = true;
+    assert_eq!(
+        ai.planning_strategic_repair_step(&mut g, 0, worker),
+        Some(true)
+    );
+    g.units.get_mut(&worker).unwrap().moves_left = 1.0;
+    assert_eq!(
+        ai.planning_strategic_repair_step(&mut g, 0, worker),
+        Some(true)
+    );
+    assert!(ai.base.is_waiting(&g, worker));
+    let foot = g.units[&worker].pos;
+
+    g.turn += 1;
+    g.units.get_mut(&worker).unwrap().moves_left = 2.0;
+    g.spawn_test_unit("warrior", 1, (10, 7));
+    assert_eq!(ai.planning_strategic_repair_step(&mut g, 0, worker), None);
+    assert!(!ai.base.is_waiting(&g, worker));
+    assert_eq!(g.units[&worker].pos, foot);
+    assert!(g.map.tiles[&mine].pillaged);
+}
+
+#[test]
 fn one_nearby_builder_repairs_the_mine_without_spending_its_last_charge() {
     let (mut g, mut ai, worker, _, mine) = fixture();
     let distant = g.spawn_test_unit("builder", 0, (7, 8));
