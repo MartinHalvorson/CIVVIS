@@ -1,0 +1,885 @@
+{
+  "kind": "deity_gene_screen_report",
+  "profile": "rhai-5-live-whole",
+  "meta": {
+    "generated_utc": "2026-12-29 12:37 UTC",
+    "mode": "paired",
+    "design": null,
+    "games": 400,
+    "start_seed": 1866300000,
+    "confirm_blocks": 2,
+    "block_stride": 100000,
+    "block_seeds": [
+      1866300000,
+      1866400000
+    ],
+    "profile_args": [
+      "--difficulty",
+      "deity",
+      "--rivals",
+      "firaxis-faithful",
+      "--handicap",
+      "rivals",
+      "--rival-chairs",
+      "5",
+      "--rival-host-tactics",
+      "--rival-mod",
+      "rhai-5-live",
+      "--rival-war-pace",
+      "560",
+      "--rival-luxury-sales",
+      "60",
+      "--rival-live-yields",
+      "--rival-peace-rate",
+      "65",
+      "--rival-victory-pace",
+      "280",
+      "--turns",
+      "250",
+      "--trace",
+      "--rival-statue",
+      "100:89-116",
+      "--assigned-lanes-stay"
+    ],
+    "baseline_genome": "635 genes, the rules every live seat plays",
+    "build": {
+      "commit": "e70964e73eafe4ab0b6327052707129c0df38674",
+      "commit_source": "env",
+      "dirty": false,
+      "genes_sha256": "142de0d56b1fd5eb91599951d5119a0865fb96b9b920eede54f6009e7abffa04",
+      "binary_sha256": "25e33ee3817d476ca3da275a713fce7ae2172779e9f01ed26cde06fb495847ce"
+    }
+  },
+  "baseline_summary": {
+    "games": 800,
+    "wins": 358,
+    "eliminations": 263,
+    "means": {
+      "win_pp": 44.75,
+      "alive_t80_pp": 91.5,
+      "alive_t100_pp": 85.75,
+      "cities_lost_100": 0.97875,
+      "cities_lost": 2.26125,
+      "score_ratio": 0.21892525542298266,
+      "score_share_pp": 5.925470724926385,
+      "turn_margin": -23.165,
+      "cities_taken": 0.00625,
+      "t100_production": 82.614125,
+      "kd_ratio": 1.8627285035166243,
+      "capital_held_pp": 53.0
+    },
+    "our_win_turn_median": 152.0,
+    "rival_win_turn_median": 160.0,
+    "rival_science_turn_median": 162.0,
+    "our_wins_by_victory": {
+      "diplomatic": 356,
+      "religious": 2
+    },
+    "rival_wins_by_victory": {
+      "culture": 93,
+      "diplomatic": 38,
+      "religious": 7,
+      "science": 304
+    },
+    "field_check": [
+      {
+        "mark": "wars_100",
+        "label": "wars opened on us by t100",
+        "field": 2.15625,
+        "live": 1.97,
+        "games": 800,
+        "live_games": 36,
+        "z": 0.8842248365335074,
+        "off": false
+      },
+      {
+        "mark": "war_by_45",
+        "label": "at war by t45",
+        "field": 0.46625,
+        "live": 0.42,
+        "games": 800,
+        "live_games": 36,
+        "z": 0.5429574481046745,
+        "off": false
+      },
+      {
+        "mark": "met_100",
+        "label": "rivals met by t100",
+        "field": 4.12875,
+        "live": 3.72,
+        "games": 800,
+        "live_games": 36,
+        "z": 2.5474565373518363,
+        "off": true
+      },
+      {
+        "mark": "friends_90",
+        "label": "turns at peace as friends to t90",
+        "field": 0.06257748460640314,
+        "live": 0.052,
+        "games": 799,
+        "live_games": 36,
+        "z": 0.49410532791023426,
+        "off": false
+      },
+      {
+        "mark": "alive_100",
+        "label": "alive at t100",
+        "field": 0.8575,
+        "live": 0.67,
+        "games": 800,
+        "live_games": 36,
+        "z": 2.316239142455972,
+        "off": false
+      },
+      {
+        "mark": "rival_science_turn",
+        "label": "turn of a rival's Science win",
+        "field": 162.8059210526316,
+        "live": 165.7,
+        "games": 304,
+        "live_games": 10,
+        "z": -0.5680609973108122,
+        "off": false
+      }
+    ]
+  },
+  "summary": {
+    "spearman_rho_prince_vs_deity": null,
+    "inversion_count": 0,
+    "inversions": []
+  },
+  "results": [
+    {
+      "tag": "science-denial-trains-spies",
+      "mode": "paired",
+      "baseline_default_on": false,
+      "replaced_siblings": [],
+      "pairs": 800,
+      "changed_pairs": 336,
+      "seed_first": 1866300000,
+      "seed_last": 1866400399,
+      "arm_vs_base_composite_z": -0.39682625891233786,
+      "on_summary": {
+        "games": 800,
+        "wins": 357,
+        "eliminations": 262,
+        "means": {
+          "win_pp": 44.625,
+          "alive_t80_pp": 91.5,
+          "alive_t100_pp": 85.75,
+          "cities_lost_100": 0.9775,
+          "cities_lost": 2.3025,
+          "score_ratio": 0.21724797120412156,
+          "score_share_pp": 5.882335509935541,
+          "turn_margin": -23.6325,
+          "cities_taken": 0.00625,
+          "t100_production": 82.63456249999999,
+          "kd_ratio": 1.8757022329061466,
+          "capital_held_pp": 52.0
+        },
+        "our_win_turn_median": 152.0,
+        "rival_win_turn_median": 160.0,
+        "rival_science_turn_median": 162.0,
+        "our_wins_by_victory": {
+          "diplomatic": 356,
+          "religious": 1
+        },
+        "rival_wins_by_victory": {
+          "culture": 93,
+          "diplomatic": 41,
+          "religious": 6,
+          "science": 303
+        },
+        "field_check": []
+      },
+      "off_summary": {
+        "games": 800,
+        "wins": 358,
+        "eliminations": 263,
+        "means": {
+          "win_pp": 44.75,
+          "alive_t80_pp": 91.5,
+          "alive_t100_pp": 85.75,
+          "cities_lost_100": 0.97875,
+          "cities_lost": 2.26125,
+          "score_ratio": 0.21892525542298266,
+          "score_share_pp": 5.925470724926385,
+          "turn_margin": -23.165,
+          "cities_taken": 0.00625,
+          "t100_production": 82.614125,
+          "kd_ratio": 1.8627285035166243,
+          "capital_held_pp": 53.0
+        },
+        "our_win_turn_median": 152.0,
+        "rival_win_turn_median": 160.0,
+        "rival_science_turn_median": 162.0,
+        "our_wins_by_victory": {
+          "diplomatic": 356,
+          "religious": 2
+        },
+        "rival_wins_by_victory": {
+          "culture": 93,
+          "diplomatic": 38,
+          "religious": 7,
+          "science": 304
+        },
+        "field_check": []
+      },
+      "metrics": {
+        "win_pp": {
+          "metric": "win_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 44.625,
+          "mean_off": 44.75,
+          "delta": -0.125,
+          "se": 0.649910338477605,
+          "z": -0.19233422304499517,
+          "signed_z": -0.19233422304499517,
+          "ci95": [
+            -1.375,
+            1.125
+          ],
+          "p_beneficial": 0.4175
+        },
+        "alive_t80_pp": {
+          "metric": "alive_t80_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 91.5,
+          "mean_off": 91.5,
+          "delta": 0.0,
+          "se": 0.0,
+          "z": 0.0,
+          "signed_z": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "p_beneficial": 0.5
+        },
+        "alive_t100_pp": {
+          "metric": "alive_t100_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 85.75,
+          "mean_off": 85.75,
+          "delta": 0.0,
+          "se": 0.0,
+          "z": 0.0,
+          "signed_z": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "p_beneficial": 0.5
+        },
+        "cities_lost_100": {
+          "metric": "cities_lost_100",
+          "unit": "",
+          "higher_is_better": false,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 0.9775,
+          "mean_off": 0.97875,
+          "delta": -0.00125,
+          "se": 0.00125,
+          "z": -1.0,
+          "signed_z": 1.0,
+          "ci95": [
+            -0.00375,
+            0.0
+          ],
+          "p_beneficial": 0.815
+        },
+        "cities_lost": {
+          "metric": "cities_lost",
+          "unit": "",
+          "higher_is_better": false,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 2.3025,
+          "mean_off": 2.26125,
+          "delta": 0.04125,
+          "se": 0.02437063718537179,
+          "z": 1.6926106480613425,
+          "signed_z": -1.6926106480613425,
+          "ci95": [
+            -0.0075,
+            0.09
+          ],
+          "p_beneficial": 0.04525
+        },
+        "score_ratio": {
+          "metric": "score_ratio",
+          "unit": "x",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 0.21724797120412156,
+          "mean_off": 0.21892525542298266,
+          "delta": -0.0016772842188611348,
+          "se": 0.0008394208595979592,
+          "z": -1.9981445536920184,
+          "signed_z": -1.9981445536920184,
+          "ci95": [
+            -0.003287246548819343,
+            -4.927755071958874e-05
+          ],
+          "p_beneficial": 0.022
+        },
+        "score_share_pp": {
+          "metric": "score_share_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 5.882335509935541,
+          "mean_off": 5.925470724926385,
+          "delta": -0.04313521499084482,
+          "se": 0.01880776347053563,
+          "z": -2.2934792357645684,
+          "signed_z": -2.2934792357645684,
+          "ci95": [
+            -0.08090218871209255,
+            -0.006096339117876682
+          ],
+          "p_beneficial": 0.013
+        },
+        "turn_margin": {
+          "metric": "turn_margin",
+          "unit": "t",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": -23.6325,
+          "mean_off": -23.165,
+          "delta": -0.4675,
+          "se": 1.161281629694896,
+          "z": -0.4025724579168849,
+          "signed_z": -0.4025724579168849,
+          "ci95": [
+            -2.6450625,
+            1.8000625
+          ],
+          "p_beneficial": 0.346
+        },
+        "cities_taken": {
+          "metric": "cities_taken",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 0.00625,
+          "mean_off": 0.00625,
+          "delta": 0.0,
+          "se": 0.0,
+          "z": 0.0,
+          "signed_z": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "p_beneficial": 0.5
+        },
+        "t100_production": {
+          "metric": "t100_production",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 82.63456249999999,
+          "mean_off": 82.614125,
+          "delta": 0.020437500000000063,
+          "se": 0.048922660397485024,
+          "z": 0.4177511981963004,
+          "signed_z": 0.4177511981963004,
+          "ci95": [
+            -0.06770156249999985,
+            0.12700312500000016
+          ],
+          "p_beneficial": 0.6425
+        },
+        "kd_ratio": {
+          "metric": "kd_ratio",
+          "unit": "x",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 1.8757022329061466,
+          "mean_off": 1.8627285035166243,
+          "delta": 0.012973729389522204,
+          "se": 0.02405195508371708,
+          "z": 0.5394043579561348,
+          "signed_z": 0.5394043579561348,
+          "ci95": [
+            -0.0325719669736896,
+            0.062041291504373895
+          ],
+          "p_beneficial": 0.7105
+        },
+        "capital_held_pp": {
+          "metric": "capital_held_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 800,
+          "n_off": 800,
+          "paired": true,
+          "mean_on": 52.0,
+          "mean_off": 53.0,
+          "delta": -1.0,
+          "se": 0.5856011106769117,
+          "z": -1.7076470344191694,
+          "signed_z": -1.7076470344191694,
+          "ci95": [
+            -2.25,
+            0.125
+          ],
+          "p_beneficial": 0.04175
+        }
+      },
+      "prince": {
+        "rank": 704,
+        "default_on": false,
+        "diff_pp": -0.18,
+        "p_positive_pct": 30.7,
+        "versions": "1 | 1",
+        "batch_deltas": [
+          -14,
+          9,
+          -5
+        ]
+      },
+      "verdict": {
+        "composite_z": -0.39682625891233786,
+        "best_metric": "score_ratio",
+        "best_signed_z": -1.9981445536920184,
+        "primary_beneficial": 1,
+        "primary_active": 3,
+        "deity_signal": "hurts",
+        "prince_vs_deity": "AGREE (strong)",
+        "inverted": false,
+        "deity_rank": 1
+      },
+      "block_confirmation": {
+        "num_blocks": 2,
+        "block_composite_zs": [
+          0.24965948236113833,
+          -1.4709094119303963
+        ],
+        "arm_vs_base_composite_zs": [
+          0.24965948236113833,
+          -1.4709094119303963
+        ],
+        "positive_blocks": 1,
+        "negative_blocks": 1,
+        "zero_blocks": 0,
+        "sign_consistent": false,
+        "sign_flip": true,
+        "strong_sign_flip": true,
+        "primary_metric_flips": [],
+        "max_block_spread": 1.7205688942915347,
+        "status": "sign-flip",
+        "blocks": [
+          {
+            "block": 0,
+            "start_seed": 1866300000,
+            "seed_first": 1866300000,
+            "seed_last": 1866300399,
+            "pairs": 400,
+            "changed_pairs": 173,
+            "composite_z": 0.24965948236113833,
+            "arm_vs_base_composite_z": 0.24965948236113833,
+            "best_metric": "cities_lost_100",
+            "best_signed_z": 1.0,
+            "deity_signal": "flat",
+            "primary_metrics": {
+              "win_pp": {
+                "delta": 0.5,
+                "z": 0.5768685417221939,
+                "signed_z": 0.5768685417221939,
+                "ci95": [
+                  -1.25,
+                  2.25
+                ],
+                "p_beneficial": 0.72925
+              },
+              "alive_t100_pp": {
+                "delta": 0.0,
+                "z": 0.0,
+                "signed_z": 0.0,
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "p_beneficial": 0.5
+              },
+              "cities_lost_100": {
+                "delta": -0.0025,
+                "z": -1.0,
+                "signed_z": 1.0,
+                "ci95": [
+                  -0.0075,
+                  0.0
+                ],
+                "p_beneficial": 0.82325
+              },
+              "score_ratio": {
+                "delta": -0.0010879230556948664,
+                "z": -0.8278900946387789,
+                "signed_z": -0.8278900946387789,
+                "ci95": [
+                  -0.003574003415784815,
+                  0.0015111369318213253
+                ],
+                "p_beneficial": 0.199
+              }
+            }
+          },
+          {
+            "block": 1,
+            "start_seed": 1866400000,
+            "seed_first": 1866400000,
+            "seed_last": 1866400399,
+            "pairs": 400,
+            "changed_pairs": 163,
+            "composite_z": -1.4709094119303963,
+            "arm_vs_base_composite_z": -1.4709094119303963,
+            "best_metric": "score_ratio",
+            "best_signed_z": -2.167610131938536,
+            "deity_signal": "hurts",
+            "primary_metrics": {
+              "win_pp": {
+                "delta": -0.75,
+                "z": -0.7742086919222568,
+                "signed_z": -0.7742086919222568,
+                "ci95": [
+                  -2.75,
+                  1.25
+                ],
+                "p_beneficial": 0.22575
+              },
+              "alive_t100_pp": {
+                "delta": 0.0,
+                "z": 0.0,
+                "signed_z": 0.0,
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "p_beneficial": 0.5
+              },
+              "cities_lost_100": {
+                "delta": 0.0,
+                "z": 0.0,
+                "signed_z": -0.0,
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "p_beneficial": 0.5
+              },
+              "score_ratio": {
+                "delta": -0.002266645382027403,
+                "z": -2.167610131938536,
+                "signed_z": -2.167610131938536,
+                "ci95": [
+                  -0.004353465498812739,
+                  -0.0002574743484908841
+                ],
+                "p_beneficial": 0.0135
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "block_baselines": [
+    {
+      "block": 0,
+      "start_seed": 1866300000,
+      "games": 400,
+      "summary": {
+        "games": 400,
+        "wins": 179,
+        "eliminations": 128,
+        "means": {
+          "win_pp": 44.75,
+          "alive_t80_pp": 92.75,
+          "alive_t100_pp": 86.5,
+          "cities_lost_100": 0.8925,
+          "cities_lost": 2.265,
+          "score_ratio": 0.22085811522876198,
+          "score_share_pp": 5.975359381254361,
+          "turn_margin": -22.7275,
+          "cities_taken": 0.005,
+          "t100_production": 85.312875,
+          "kd_ratio": 1.8207728534405763,
+          "capital_held_pp": 53.5
+        },
+        "our_win_turn_median": 152.0,
+        "rival_win_turn_median": 160.0,
+        "rival_science_turn_median": 161.0,
+        "our_wins_by_victory": {
+          "diplomatic": 179
+        },
+        "rival_wins_by_victory": {
+          "culture": 43,
+          "diplomatic": 17,
+          "religious": 6,
+          "science": 155
+        },
+        "field_check": [
+          {
+            "mark": "wars_100",
+            "label": "wars opened on us by t100",
+            "field": 2.165,
+            "live": 1.97,
+            "games": 400,
+            "live_games": 36,
+            "z": 0.9039924642062518,
+            "off": false
+          },
+          {
+            "mark": "war_by_45",
+            "label": "at war by t45",
+            "field": 0.46,
+            "live": 0.42,
+            "games": 400,
+            "live_games": 36,
+            "z": 0.4598308454384507,
+            "off": false
+          },
+          {
+            "mark": "met_100",
+            "label": "rivals met by t100",
+            "field": 4.15,
+            "live": 3.72,
+            "games": 400,
+            "live_games": 36,
+            "z": 2.622656456695668,
+            "off": true
+          },
+          {
+            "mark": "friends_90",
+            "label": "turns at peace as friends to t90",
+            "field": 0.06478861555565858,
+            "live": 0.052,
+            "games": 400,
+            "live_games": 36,
+            "z": 0.5841917972345142,
+            "off": false
+          },
+          {
+            "mark": "alive_100",
+            "label": "alive at t100",
+            "field": 0.865,
+            "live": 0.67,
+            "games": 400,
+            "live_games": 36,
+            "z": 2.3836085384083057,
+            "off": false
+          },
+          {
+            "mark": "rival_science_turn",
+            "label": "turn of a rival's Science win",
+            "field": 162.50967741935483,
+            "live": 165.7,
+            "games": 155,
+            "live_games": 10,
+            "z": -0.6219049754263573,
+            "off": false
+          }
+        ]
+      }
+    },
+    {
+      "block": 1,
+      "start_seed": 1866400000,
+      "games": 400,
+      "summary": {
+        "games": 400,
+        "wins": 179,
+        "eliminations": 135,
+        "means": {
+          "win_pp": 44.75,
+          "alive_t80_pp": 90.25,
+          "alive_t100_pp": 85.0,
+          "cities_lost_100": 1.065,
+          "cities_lost": 2.2575,
+          "score_ratio": 0.21699239561720338,
+          "score_share_pp": 5.87558206859841,
+          "turn_margin": -23.6025,
+          "cities_taken": 0.0075,
+          "t100_production": 79.915375,
+          "kd_ratio": 1.9046841535926726,
+          "capital_held_pp": 52.5
+        },
+        "our_win_turn_median": 152.0,
+        "rival_win_turn_median": 161.0,
+        "rival_science_turn_median": 163.0,
+        "our_wins_by_victory": {
+          "diplomatic": 177,
+          "religious": 2
+        },
+        "rival_wins_by_victory": {
+          "culture": 50,
+          "diplomatic": 21,
+          "religious": 1,
+          "science": 149
+        },
+        "field_check": [
+          {
+            "mark": "wars_100",
+            "label": "wars opened on us by t100",
+            "field": 2.1475,
+            "live": 1.97,
+            "games": 400,
+            "live_games": 36,
+            "z": 0.8196052963157229,
+            "off": false
+          },
+          {
+            "mark": "war_by_45",
+            "label": "at war by t45",
+            "field": 0.4725,
+            "live": 0.42,
+            "games": 400,
+            "live_games": 36,
+            "z": 0.6034436718381709,
+            "off": false
+          },
+          {
+            "mark": "met_100",
+            "label": "rivals met by t100",
+            "field": 4.1075,
+            "live": 3.72,
+            "games": 400,
+            "live_games": 36,
+            "z": 2.3575740976812507,
+            "off": false
+          },
+          {
+            "mark": "friends_90",
+            "label": "turns at peace as friends to t90",
+            "field": 0.06036081197557062,
+            "live": 0.052,
+            "games": 399,
+            "live_games": 36,
+            "z": 0.38486997556722435,
+            "off": false
+          },
+          {
+            "mark": "alive_100",
+            "label": "alive at t100",
+            "field": 0.85,
+            "live": 0.67,
+            "games": 400,
+            "live_games": 36,
+            "z": 2.19584887136183,
+            "off": false
+          },
+          {
+            "mark": "rival_science_turn",
+            "label": "turn of a rival's Science win",
+            "field": 163.11409395973155,
+            "live": 165.7,
+            "games": 149,
+            "live_games": 10,
+            "z": -0.5041517124368503,
+            "off": false
+          }
+        ]
+      }
+    }
+  ],
+  "butterfly_bias": {
+    "flagged": true,
+    "reasons": [
+      "Strong cross-block sign flip on `science-denial-trains-spies` (B0=+0.25, B1=-1.47)"
+    ],
+    "same_sign_threshold": 0.8,
+    "min_arms": 3,
+    "blocks": [
+      {
+        "block": 0,
+        "n_arms": 1,
+        "n_active": 1,
+        "n_better_than_baseline": 1,
+        "n_worse_than_baseline": 0,
+        "same_sign_fraction": 1.0,
+        "majority_direction": "better-than-baseline",
+        "mean_arm_vs_base_z": 0.24965948236113833,
+        "binom_p": 1.0,
+        "flagged": false
+      },
+      {
+        "block": 1,
+        "n_arms": 1,
+        "n_active": 1,
+        "n_better_than_baseline": 0,
+        "n_worse_than_baseline": 1,
+        "same_sign_fraction": 1.0,
+        "majority_direction": "worse-than-baseline",
+        "mean_arm_vs_base_z": -1.4709094119303963,
+        "binom_p": 1.0,
+        "flagged": false
+      }
+    ],
+    "pooled_same_sign": {
+      "n_arms": 1,
+      "n_active": 1,
+      "n_better_than_baseline": 0,
+      "n_worse_than_baseline": 1,
+      "same_sign_fraction": 1.0,
+      "majority_direction": "worse-than-baseline",
+      "mean_arm_vs_base_z": -0.39682625891233786,
+      "binom_p": 1.0,
+      "flagged": false
+    },
+    "sign_flip_arms": [
+      {
+        "tag": "science-denial-trains-spies",
+        "block_composite_zs": [
+          0.24965948236113833,
+          -1.4709094119303963
+        ],
+        "max_abs_block_z": 1.4709094119303963,
+        "strong": true,
+        "primary_metric_flips": []
+      }
+    ],
+    "strong_sign_flip_arms": [
+      {
+        "tag": "science-denial-trains-spies",
+        "block_composite_zs": [
+          0.24965948236113833,
+          -1.4709094119303963
+        ],
+        "max_abs_block_z": 1.4709094119303963,
+        "strong": true,
+        "primary_metric_flips": []
+      }
+    ],
+    "baseline_block_drift": []
+  }
+}

@@ -7,7 +7,7 @@ def load(p):return json.loads(p.read_text())
 def plots(row):
  tag=row['tag'];p=Path(row['file']);assert row['source']==digest(p)
  q=load(LAB/'plots'/(tag+'.json'))
- originals={(a['t'],a['frame']):a for a in q['matched']if a['t']<75 and a['observed']==10 and a['match']}
+ originals={(a['t'],a['frame']):a for a in q['matched']if a['yields'] and a['t']<75 and a['observed']==10 and a['match']}
  def distance(a,b):
   x,y=a;l,m=b;dy=y-m
   return min((abs(dx)+abs(dy)+abs(dx+dy))//2 for n in (-74,0,74)for dx in [x-l-y//2+m//2+n])

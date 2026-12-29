@@ -3,6 +3,7 @@ from pairs import LAB
 z=runpy.run_path(str(LAB/'cash-report.py'));stats=z['stats']
 def rows(source):
  for a in z['results']('plots-'+source+'.json'):
+  if not a['yields']:continue
   matches=[p for p in a['city']['idle']if all(x>=y for x,y in zip(p[1],a['yields']))]
   yield dict(a,same=len(matches),options=matches,anybetter=any(v[1]!=a['yields']for v in matches))
 if __name__=='__main__':
