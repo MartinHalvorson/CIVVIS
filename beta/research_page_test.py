@@ -1583,6 +1583,9 @@ class Windows(unittest.TestCase):
         # The page colours them in that order, and the stack runs in it.
         colours = re.findall(r"--v-(\w+): #[0-9a-f]{6};", PAGE)
         self.assertEqual(colours, research_page.VICTORIES)
+        # Benchmark disclosure explains zero-bonus CIVVIS vs. Firaxis Deity handicaps.
+        for phrase in ("zero AI bonuses", "+100% Production/Gold", 'href="../../battle-civvis-ai-in-civ-6/#bonus-levels"', 'href="../elo-rankings/"'):
+            self.assertIn(phrase, PAGE)
 
 
 class SelfPlay(unittest.TestCase):

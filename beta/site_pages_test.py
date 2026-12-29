@@ -280,7 +280,9 @@ class Charts(Page):
             '<script type="application/json" id="performance-data">null</script>',
             '/blob/main/docs/SIMULATOR_PERFORMANCE.md"',
             '<link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">',
+            'build and test smarter',
         ))
+        self.lacks(self.performance, ('train and test',))
         self.assertTrue((ROOT / "docs" / "SIMULATOR_PERFORMANCE.md").is_file())
         self.holds(self.interpretability, (
             '<script type="application/json" id="interpretability-data">null</script>',
