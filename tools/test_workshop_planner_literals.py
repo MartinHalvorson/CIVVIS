@@ -98,12 +98,11 @@ class Literals(unittest.TestCase):
 
     @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_stop_at_a_missing_page_before_decoding_the_next(self):
-        from unittest.mock import patch
-        from test_workshop_planner import Builder, finish
+        from test_workshop_planner import Builder, finish, small_pages
 
         # The first page defines the decoder used by later pages.
         module = Builder(bytes(range(128, 255)) * 800)
-        with patch.object(planner, "MAX_SOURCE", 50_000):
+        with small_pages():
             pages = planner.render(finish(module))
         self.assertIn("M.packed{", pages["CivvisPlanner0001.lua"])
         for missing in (0, 1):
