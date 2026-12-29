@@ -11056,6 +11056,7 @@ const TOMORROW_STYLE = `
   #tmr-jump { grid-area: jump; }
   #tmr-wake { grid-area: wake; }
   #tomorrowbar button { font: inherit; cursor: pointer; white-space: nowrap; }
+  #tomorrowbar :is(button, select):focus-visible { outline: 2px solid #f5a742; outline-offset: 2px; }
   #tomorrowbar button:disabled { cursor: default; opacity: .38; }
   #tmr-jump {
     display: grid; justify-items: center; gap: 1px; width: 100%; min-width: 0; height: 40px; padding: 0 12px; border-radius: 10px;
@@ -11120,8 +11121,12 @@ const TOMORROW_STYLE = `
     #tomorrowbar .tmr-acts #tmr-jump, #tomorrowbar .tmr-acts #tmr-wake, #tomorrowbar .tmr-acts #autoplaybtn {
       height: 42px; margin: 0; padding: 0 5px; white-space: normal; line-height: 1.2;
     }
+    #tomorrowbar .tmr-acts #tmr-jump { padding: 3px 4px; }
     #tmr-jump span { letter-spacing: 0; }
     #tomorrowbar .tmr-said { min-height: 28px; }
+  }
+  @media (max-width: 380px) {
+    #tmr-jump span { font-size: 10.5px; white-space: nowrap; }
   }
   /* A phone held sideways has the width and not the height: the loop, the
      pickers and the buttons are one row, over a lower line. The bar took 161
@@ -13081,8 +13086,9 @@ const WORLDSEND_STYLE = `
   #worldsend.is-folded .we-head { border-bottom: 0; }
   #worldsend .we-title { margin: 0; font: 700 14px/1 var(--font-display, Georgia, serif); color: #d8c27a; letter-spacing: .02em; white-space: nowrap; }
   #worldsend .we-turn { color: var(--muted, #a9bbb4); font-size: 11px; white-space: nowrap; margin-right: auto; }
-  #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; }
+  #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
   #worldsend button:hover, #worldsend button:focus-visible { color: #fff; border-color: #d8c27a; }
+  #worldsend button:focus-visible { outline: 2px solid #d8c27a; outline-offset: 2px; }
   #worldsend .we-body { overflow-y: auto; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
   #worldsend .we-how { margin: 0; color: var(--muted, #a9bbb4); font-size: 11px; }
   #worldsend .we-tally { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -13239,7 +13245,7 @@ function worldsendMount() {
   // The standings gain a row as rivals are met, and either card can be put
   // away or pulled taller between two turns.
   const sized = new ResizeObserver(() => worldsendPlace());
-  for (const id of WORLDSEND_OVER) {
+  for (const id of [...WORLDSEND_OVER, "maparea"]) {
     const card = document.getElementById(id);
     if (card) sized.observe(card);
   }
