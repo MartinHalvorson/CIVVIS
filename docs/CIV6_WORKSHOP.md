@@ -60,10 +60,9 @@ supports Standard Rules, Rise and Fall and Gathering Storm.
 2. Launch Civ VI and open **Single Player → Create Game**.
 3. Leave **Choose AI** on **CIVVIS - civvis.ai lineup**, choose your
    difficulty and start. Leave opponents set to **Computer**.
-4. After a computer rival takes a turn, open **Reports → Global → CIVVIS AI fix**
-   to verify **CIVVIS active** (once the built-in engine is running, the button
-   in the Global Reports list itself updates to **CIVVIS active**, or
-   **CIVVIS ready** before the first rival turn).
+4. After a computer rival plays, open **Reports → Global**. Look for
+   **CIVVIS active** on the report button. Before the first rival turn it
+   reads **CIVVIS ready**.
 
 In Gathering Storm, look for **Choose AI** below **Game Modes** on
 the regular Create Game screen or above difficulty in Advanced Setup.
@@ -94,7 +93,7 @@ build. The name identifies the assigned strategy even if the rival changes
 its immediate goal. **CIVVIS open playbooks** controls recent decisions
 separately. Leave the box unchecked for the usual tooltips.
 
-Use **Reports → Global → CIVVIS AI fix** after a rival plays. In Single Player, **CIVVIS active** confirms that the game received the
+In Single Player, **CIVVIS active** under **Reports → Global** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
@@ -843,6 +842,26 @@ rivals and identify the same input package. Listen for delayed sounds in
 normal play too. Check a saved game from the
 current subscription and open Options during a handoff. Confirm that the
 player's own notifications, camera, sound and map controls return.
+
+### Review the Workshop page for each release
+
+Before staging, read the [live page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+and recent player questions. Walk through the three setup steps in the build
+being tested. Use the labels players actually see, including the status on the
+Reports button. Improve one confusing instruction or remove an obsolete detail
+where that helps. Keep the full strategy list and technical explanations here.
+
+Edit [Workshop.txt](../tools/civ6_control/rivals/Workshop.txt). Replace the
+previous **What changed in version N** paragraph with the most useful changes
+for players, including any action needed for existing saves. Leave the history
+in Steam’s Change Notes. Keep a blank line before and after the release block.
+
+When the descriptions differ, the read-only `check` below reports
+`live.page_review`. Compare the word counts and check `guide_changed` and
+`summary_changed` separately. A new version number alone changes neither.
+These are review prompts. Keep wording that already works. If you edit the
+page, stage it again before upload. After publishing, open the public listing
+and verify the first steps, links, formatting and version against Change Notes.
 
 ### Publish the existing item
 
