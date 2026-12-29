@@ -246,3 +246,18 @@ fn large_no_barbarians_planning_game_auto_arms_religion_handover() {
         "Barbarian boards keep opt-in gating"
     );
 }
+
+/// No Prophet comes to a game that opens in the Industrial era, so the seat has a lane it
+/// can win by its second turn.
+#[test]
+fn a_religion_seat_of_a_late_start_plays_science() {
+    let (mut g, mut ai) = open_race();
+    ai.enable_religion_lane_hands_over();
+    g.start_era = 3;
+    assert!(!AdvancedAi::religion_race_lost(&g, 0));
+    g.start_era = 4;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    g.turn += 1;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+}

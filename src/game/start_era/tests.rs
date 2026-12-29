@@ -209,3 +209,19 @@ fn a_bare_city_state_defends_with_eighteen_and_its_largest_delegation() {
         assert_eq!(game.city_banner_strength(city), reads);
     }
 }
+
+#[test]
+fn no_religion_is_founded_in_a_game_that_opens_industrial_or_later() {
+    for era in 0..=crate::setup::last_start_era() {
+        let game = world(era, "prince");
+        let open = era < 4;
+        let slots = if open {
+            game.map_size().max_religions
+        } else {
+            0
+        };
+        assert_eq!(game.max_religions(), slots, "start era {era}");
+        // Points of a class with nobody left are paid as Faith.
+        assert_eq!(game.great_person_class_earnable(0, "prophet"), open);
+    }
+}
