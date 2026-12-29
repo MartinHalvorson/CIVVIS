@@ -143,6 +143,7 @@ def read_pair(data, game, binary_hash):
                     and audit.natural(call["elapsed_us"]), "invalid planning time")
             check_receipts(call, game.get("order-limit"))
             previous = call["turn"]
+        check_reviews(row)
         require(result["turn"] == 1 or previous > 0, "missing planning trace")
         if result["finished"]:
             require(result["victory"] in VICTORIES and result["turn"] <= (game["through"] or 250),
@@ -193,6 +194,52 @@ def check_receipts(call, limit):
         changes["rebound"] += int(rebound)
     require(all(changes[k] == call[k] for k in ("dropped", "skipped", "rebound")),
             "missing or extra receipt detail")
+
+
+def check_reviews(row):
+    """An optional reason refers to the same submitted order as the host receipt."""
+    notes = row.get("reviews", None if row["agent"] in ("ffa", "ffa-raid") else [])
+    require(isinstance(notes, list), "missing decision review")
+    calls = {c["turn"]: c for c in row["planning"]}
+    last_turn = 0
+    for note in notes:
+        turn = note["turn"]
+        require(audit.natural(turn) and turn in calls and turn >= last_turn,
+                "invalid decision review turn")
+        if turn != last_turn:
+            call = calls[turn]
+            changes = {e["index"]: e for e in call["changes"]}
+            remaining = Counter(call["planned_by_kind"])
+            committed = Counter(call["committed_by_kind"])
+            last_turn, previous = turn, -1
+        order, index, planned = note["order"], note["index"], note["planned"]
+        require(isinstance(order, dict) and audit.identifier(order.get("type"))
+                and audit.identifier(note["reason"]) and type(planned) is bool,
+                "invalid decision review")
+        if planned:
+            require(audit.natural(index) and previous < index < call["orders"] and note["error"] is None,
+                    "duplicate or missing decision index")
+            previous = index
+            remaining[order["type"]] -= 1
+            require(remaining[order["type"]] >= 0, "extra reviewed order")
+        else:
+            require(index is None and audit.identifier(note["error"]), "invalid planning refusal")
+        submitted = planned and index < call["submitted"]
+        require(note["submitted"] is submitted, "invalid decision submission")
+        bound = state = success = None
+        if submitted:
+            change = changes.get(index)
+            if change is not None:
+                require(change["planned"] == order, "decision disagrees with receipt")
+                bound, state = change["bound"], change["outcome"]
+            else:
+                bound, state = order, "committed"
+            success = state == "committed"
+            if success:
+                committed[order["type"]] -= 1
+                require(committed[order["type"]] >= 0, "extra reviewed commitment")
+        require(note["bound"] == bound and note["committed"] is success and note["outcome"] == state,
+                "invalid decision outcome")
 
 
 def check_budget(row, limit):
@@ -275,6 +322,7 @@ def review(root, expected):
     timing = {arm: [] for arm in ARMS}
     diagnostics = {arm: Counter() for arm in ARMS}
     focal = {arm: Counter() for arm in ARMS}
+    decisions = {arm: {} for arm in ARMS}
     metrics = ("cities", "pop", "raw_prod", "sci", "cul", "happy", "cities_lost")
     samples = {turn: [] for turn in (30, 50, 80, 100)}
     games = record["games"]
@@ -293,6 +341,9 @@ def review(root, expected):
         flags.extend(dict(fixture=i, arm=arm, seat=entry["seat"], turn=entry["turn"])
                      for arm, row in arms.items() for entry in row["separation"] if entry["review"])
         for arm, row in arms.items():
+            for note in row.get("reviews", []):
+                state = note["outcome"] or ("withheld" if note["planned"] else "refused")
+                decisions[arm].setdefault(note["reason"], Counter())[state] += 1
             timing[arm].extend(call["elapsed_us"] for call in row["planning"])
             for call in row["planning"]:
                 focal[arm].update({k: call[k] for k in FOCAL})
@@ -310,7 +361,8 @@ def review(root, expected):
                    incomplete_attempts=len(list(root.glob("*.partial"))),
                    outcomes=Counter(outcomes), victories=victories, firsts=None,
                    winners=winners, focal_victories=focal_victories,
-                   checkpoints={}, planning_us={}, orders=diagnostics, focal_orders=focal)
+                   checkpoints={}, planning_us={}, orders=diagnostics, focal_orders=focal,
+                   decisions=decisions)
     for arm, calls in timing.items():
         if calls:
             calls.sort()

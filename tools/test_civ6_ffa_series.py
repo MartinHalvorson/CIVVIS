@@ -37,6 +37,7 @@ def sample(plan, i=0):
         row["rules_id"] = series.audit.fingerprint(row["settings"])
         row["swaps"] = 0
         row["separation"] = []
+        row["reviews"] = []
         n = min(6, game.get("order-limit", 6))
         row["planning"] = [dict(turn=1, elapsed_us=315, orders=6, submitted=n, committed=n,
                                 dropped=0, skipped=0, rebound=0, planned_by_kind={"move": 6},
@@ -65,6 +66,60 @@ class Series(unittest.TestCase):
 
     def review(self):
         return series.review(self.root, self.expected)
+
+    def test_reviewed_actions_need_matching_receipts_and_unique_indices(self):
+        plan = self.create()
+        rows = sample(plan)
+        row = rows[1]
+        order = dict(type="move", unit=7)
+        note = dict(turn=1, index=0, order=order, reason="defend", error=None, submitted=True,
+                    planned=True, bound=order, outcome="committed", committed=True)
+        refusal = dict(note, planned=False, index=None, error="blocked", submitted=False,
+                       outcome=None, bound=None, committed=None)
+        row["reviews"] = [refusal, note]
+        file = series.receipt(self.root, 0)
+        file.write_bytes(encode(rows))
+        self.assertEqual({"refused": 1, "committed": 1}, self.review()["decisions"]["candidate"]["defend"])
+        for edits in (dict(index=6), dict(turn=2), dict(submitted=False), dict(committed=False),
+                      dict(bound=None), dict(order=dict(type="buy")), dict(planned=False)):
+            with self.subTest(edits=edits), self.assertRaises(ValueError):
+                row["reviews"] = [dict(note, **edits)]
+                file.write_bytes(encode(rows))
+                self.review()
+        row["reviews"] = [note, note]
+        file.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.review()
+        call = row["planning"][0]
+        change = dict(index=0, planned=order, bound=None, outcome="dropped")
+        call.update(committed=5, dropped=1, committed_by_kind={"move": 5}, changes=[change])
+        row["reviews"] = [note]
+        file.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "decision outcome"):
+            self.review()
+        note.update(outcome="dropped", committed=False, bound=None)
+        file.write_bytes(encode(rows))
+        self.assertEqual(1, self.review()["decisions"]["candidate"]["defend"]["dropped"])
+        change["planned"] = dict(type="move", unit=11)
+        file.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            self.review()
+
+    def test_an_input_limit_can_withhold_a_reviewed_action(self):
+        plan = self.create(order_limit=2)
+        rows = sample(plan)
+        for row in rows:
+            row["submissions"] = [dict(seat=i, planned=6, submitted=2, turn=1) for i in range(10)]
+            row["calls_per_seat"] = [1] * 10
+        rows[1]["reviews"] = [dict(turn=1, index=2, order=dict(type="move"), reason="cover", error=None,
+                                   planned=True, submitted=False, outcome=None, bound=None, committed=None)]
+        file = series.receipt(self.root, 0)
+        file.write_bytes(encode(rows))
+        self.assertEqual(1, self.review()["decisions"]["candidate"]["cover"]["withheld"])
+        rows[1]["reviews"][0].update(committed=False, outcome="dropped")
+        file.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "decision outcome"):
+            self.review()
 
     def test_seat_map_and_public_draft_stay_balanced(self):
         plan = self.create(100, draft="public_pressure")

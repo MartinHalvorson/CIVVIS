@@ -81,6 +81,13 @@ separate from development and control games.
   into committed, dropped and skipped. The `rebound` count overlaps with
   those outcomes. It counts orders that needed a change of unit, city or
   other ID. For the individual orders inspect `planning[].changes`.
+* `decisions` counts the [practice player](CPL_FFA_STRATEGY.md)'s
+  additional orders by reason and outcome. Separate planning refusals
+  and withheld orders from commitments, drops and skipped submissions.
+  The review checks the reported kind, order index, any change of IDs
+  and the host outcome. A committed offer alone does not imply agreement.
+  These reasons cover the additional decisions only. Use `focal_orders`
+  for totals across the entire planner.
 * `orders` counts the whole table. `lost_seats` counts submitted plans that
   never reached the host cursor. A victory can stop a turn early, or a
   seat can be eliminated before it acts. A player appearing during
