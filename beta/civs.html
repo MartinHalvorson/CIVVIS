@@ -1047,7 +1047,7 @@
         <div class="civ-tiles" id="civ-capital-tiles"></div>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the win rate these games would have had if each had won as often as all the games here at its own level, begun the same week with the same victories on and the same one aimed for: none of those is spread evenly over the turns. These rates show what went with winning, not what caused it.</p>
+          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the expected win rate adjusted for each game&#8217;s difficulty, week, allowed victories, and target victory, since those mix unevenly across settlement turns. These rates show what went with winning, not what caused it.</p>
         </details>
       </section>
 
@@ -1200,7 +1200,7 @@
             <p class="rank-note"><b>Order.</b> A tech counts from the turn after it was researched; techs of one turn share the middle of their places. A late tech is researched only in games that last.</p>
             <p class="rank-note"><b>Before the others.</b> How often it came ahead of another tech of the same game, a tie counting half.</p>
             <p class="rank-note"><b>Ahead of the tree.</b> How many places sooner it came than its cost puts it.</p>
-            <p class="rank-note"><b>Edge when early.</b> How far above par the games that took it by its median place won, less how far the later ones did, with its 95% margin. A place and not a turn: a fast game has every tech early. The sentence over the table names only a tech that is clear with every tech compared at once.</p>
+            <p class="rank-note"><b>Edge when early.</b> Win rate above par for games that researched the tech by its median order, minus those that took it later (with a 95% margin). Ranked by research order rather than turn number because faster games hit every tech earlier. The headline calls out only techs that stay statistically clear across all comparisons.</p>
             <p class="rank-note"><b>Par.</b> The win rate of the games that had the tech, begun the same week with the same victories on and the same one aimed for. Games invaded by the tech&#8217;s middle turn are compared only with each other, as an attack brings the military techs forward.</p>
             <p class="rank-note">More games&#8217; logs list their techs and cards than their cities, so decisions 4 and 5 count a few more games than the rest.</p>
           </details>
@@ -1223,10 +1223,10 @@
           <div data-chart></div>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A card</b> counts in a span of ten turns when a board of one of them shows it slotted. Any turn is the games that ever slotted it. The top 25 cards slotted in at least ten games show by default; the rest sit under Show all (under five games, not at all).</p>
-            <p class="rank-note"><b>Par.</b> A card is read against the games that could have slotted it on the same turns, begun the same week with the same victories on and the same one aimed for: only a game going well unlocks a late card. A game whose log does not say what was on offer is left out.</p>
-            <p class="rank-note"><b>A cell.</b> The win rate of the card&#8217;s games, blue over par and orange under, full at 15 points.</p>
-            <p class="rank-note"><b>Edge.</b> Win rate less par, averaged over the card&#8217;s spans by their games, with its 95% margin; the cards stand by what is left past the margin. With this many, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once.</p>
+            <p class="rank-note"><b>A card</b> counts in a 10-turn bucket if it was slotted on at least one recorded turn in that span. &#8220;Any turn&#8221; counts every game that ever slotted it. The top 25 cards slotted in at least ten games show by default; the rest sit under Show all (cards with under five games are omitted).</p>
+            <p class="rank-note"><b>Par.</b> A card is read against the games that could have slotted it on the same turns, matched by week, allowed victories, and target victory, since only games going well unlock late cards. Games whose logs omit available cards are left out.</p>
+            <p class="rank-note"><b>A cell.</b> The win rate of the card&#8217;s games — blue above par and orange below, saturated at ±15 points.</p>
+            <p class="rank-note"><b>Edge.</b> Game-weighted average of (win rate − par) across a card&#8217;s 10-turn spans, with a 95% margin; cards are ordered by their conservative lower bound. With dozens of cards, about one in twenty passes by luck, so the headline calls out only cards that stay clear across all comparisons.</p>
           </details>
         </section>
         <header class="civ-step" id="civ-step-faith">

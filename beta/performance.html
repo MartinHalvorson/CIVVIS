@@ -1730,10 +1730,10 @@
           <details class="fine">
             <summary>How it is worked out</summary>
             <p class="rank-note">
-              One game on one core is the measured time, times the measured processor&#8217;s single thread score, over the row&#8217;s own.
-              Games a minute on every core are the measured run&#8217;s, times the row&#8217;s multithread score, over the measured processor&#8217;s.
-              A score is not this simulator, so a theoretical row is what the scores predict until the benchmark is run on that processor.
-              The age is how old the readings are that a row&#8217;s figures rest on.
+              Estimated single-core game time scales the measured benchmark by the ratio of single-thread CPU scores (measured CPU ÷ target CPU).
+              Estimated all-core games a minute scales the measured throughput by the ratio of multithread CPU scores (target CPU ÷ measured CPU).
+              Synthetic CPU scores do not capture simulator bottlenecks perfectly, so a theoretical row is only a rough estimate until the benchmark is run on that processor.
+              Age shows how old the underlying measurements are.
             </p>
           </details>
         </details>
@@ -1824,9 +1824,9 @@
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p>
-              A latency is timed from the program&#8217;s launch to its exit, over twelve games one after another, each a program of its own. The fastest is also the luckiest: a game won early is a short one.
-              A seat at a time is the game as the tournament plays it, on one thread. Every seat at once is the fast self-play mode: the seats plan a turn together, a thread each, which is another game under the same rules.
-              Throughput is the games-per-minute test: a worker on every core playing one game after another, counted over the minutes after a cold first one. For the standard game it is that or the self-play tournament&#8217;s best full hour, whichever is more.
+              Latency is timed from process launch to exit across twelve consecutive games, each run in its own fresh process. The fastest is also the luckiest: a game won early is a short one.
+              &#8220;A seat at a time&#8221; runs the standard single-threaded tournament engine. &#8220;Every seat at once&#8221; uses parallel self-play, where all seats plan each turn simultaneously on separate threads (yielding different game trajectories under the same rules).
+              Throughput is the games-per-minute benchmark: one worker per core running games back to back, measured after a cold warm-up minute. For the standard game it shows either that run or the self-play tournament&#8217;s best full hour, whichever is higher.
             </p>
             <p id="perf-headless-note"></p>
           </div>
