@@ -2853,6 +2853,40 @@ impl Game {
         });
     }
 
+    fn probe_stale_rates(&self, other: usize) {
+        let kept: Vec<_> = self.query_memo.public_city_rates.borrow().entries[other]
+            .as_ref()
+            .unwrap()
+            .per_city
+            .iter()
+            .map(|&(cid, _, _, y)| (cid, y))
+            .collect();
+        let player = &self.players[other];
+        let mut out = format!(
+            "PROBE owner {other} {} gov {:?} cards {:?} pantheon {:?} age {} soc {:?} beliefs {:?} alliances {:?} envoys {:?} roster {:?} effects {:?}",
+            player.civ, player.government, player.policies.iter().collect::<Vec<_>>(), player.pantheon, player.age,
+            player.secret_society, player.religion_beliefs, player.alliances.iter().map(|(p, a)| (*p, a.kind.clone(), a.level, a.ends)).collect::<Vec<_>>(), player.envoys,
+            player.governor_roster.iter().map(|(n, s)| (*n, s.city, s.assigned_turn)).collect::<Vec<_>>(), self.active_congress_effects,
+        );
+        for (cid, y) in kept {
+            let fresh = self.city_yields(cid);
+            if y != fresh {
+                let c = &self.cities[&cid];
+                let routes: Vec<_> = self
+                    .routes
+                    .iter()
+                    .filter(|r| r.origin == cid || r.dest == cid)
+                    .collect();
+                out += &format!(
+                    "\n  city {cid} {} pop {} loyalty {} religion {:?} kept {y:?} fresh {fresh:?} buildings {:?} districts {:?} wonders {:?} queue {:?} production {} works {:?} routes {routes:?}",
+                    c.name, c.pop, c.loyalty, self.city_religion(c), c.buildings, c.districts.0,
+                    c.wonders, c.queue, c.production, player.great_work_pieces,
+                );
+            }
+        }
+        panic!("{out}");
+    }
+
     fn public_science_and_culture_cached(
         &self,
         other: usize,
@@ -2890,6 +2924,9 @@ impl Game {
             if let Some(cached) = cached {
                 if public_rate_audit_enabled() {
                     let fresh = self.public_science_and_culture(other);
+                    if cached != fresh {
+                        self.probe_stale_rates(other);
+                    }
                     assert_eq!(
                         (cached.0.to_bits(), cached.1.to_bits()),
                         (fresh.0.to_bits(), fresh.1.to_bits()),
