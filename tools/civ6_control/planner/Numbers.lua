@@ -66,6 +66,12 @@ do
             + O[(c - b) / 65536] * 65536
             + O[(z + y - c) / 16777216] * 16777216)
     end
+    -- Only the zero test of (a XOR b) OR (c XOR d). Evaluate both
+    -- pairs even if the first differs. An out-of-bounds load gives nil.
+    function N.diff(a, b, c, d)
+        if not (a and b and c and d) then error("planner memory out of bounds") end
+        return a == b and c == d and 0 or 1
+    end
     function N.bxor(x, y)
         if x == y then return 0 end
         if y == 0 then return x end
