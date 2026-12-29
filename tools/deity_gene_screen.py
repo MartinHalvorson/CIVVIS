@@ -238,6 +238,38 @@ RHAI_WHOLE_GAME_MARKS = {
     "rival_science_turn": LiveMark("turn of a rival's Science win", 165.7, 16.0, 10),
 }
 
+#: The roadmap's Deity target: the 32 live games against the stock AI with the
+#: Diplomatic victory alone switched off (2026-12-06 to 12-28, 6P Continents,
+#: Online). Our own seat's growth is here beside the rivals' clock: a rule for
+#: the first hundred turns is priced wrong on a seat that grows unlike the live one.
+#: The marks of turn 100 are of the 29 games whose log reads that turn.
+STOCK_NO_DIPLO_MARKS = {
+    "alive_100": LiveMark("alive at t100", 0.94, 0.25, 32),
+    "met_100": LiveMark("rivals met by t100", 3.03, 1.09, 29),
+    "cities_100": LiveMark("our cities at t100", 6.83, 2.74, 29),
+    "population_100": LiveMark("our population at t100", 42.4, 18.3, 29),
+    "science_100": LiveMark("our Science a turn at t100", 62.3, 39.3, 29),
+    "production_100": LiveMark("our Production a turn at t100", 91.7, 45.3, 29),
+    "techs_100": LiveMark("our techs at t100", 25.1, 5.7, 30),
+    "rival_science_turn": LiveMark("turn of a rival's Science win", 188.0, 9.4, 17),
+}
+
+#: Five stock rivals on real yields, whose launches come when live ones do.
+STOCK_RIVAL_ARGS = (
+    "--difficulty", "deity",
+    "--rivals", "firaxis-faithful",
+    "--handicap", "rivals",
+    "--rival-chairs", "5",
+    "--rival-rung", "-2",
+    "--rival-pace",
+    "--rival-live-yields",
+    "--rival-space-floor", "57",
+    "--rival-victory-pace", "700",
+    "--rival-lanes", "science:100",
+    "--rival-host-tactics",
+    "--rival-war-pace", "100",
+)
+
 RHAI_LIVE_ARGS = (
     "--difficulty", "deity",
     "--rivals", "firaxis-faithful",
@@ -353,6 +385,33 @@ PROFILES: dict[str, Profile] = {
             "so no rule could be told from another by wins (docs/DEITY_GENE_SCREEN.md)."
         ),
     ),
+    "deity-no-diplo": Profile(
+        name="deity-no-diplo",
+        description=(
+            "Deity 6P Continents with the Diplomatic victory alone off vs calibrated Firaxis rivals: the "
+            "roadmap's 40% target, our seat without bonuses in the Religious or the Science lane."
+        ),
+        gene_screen_args=(
+            *STOCK_RIVAL_ARGS,
+            "--victories", "domination,science,culture,religious,score",
+            "--target-mix", "religion,science",
+            "--assigned-lanes-stay",
+            "--turns", "250",
+            "--trace",
+        ),
+        primary_metrics=(
+            "win_pp",
+            "turn_margin",
+            "score_ratio",
+            "t100_production",
+        ),
+        default_turns=250,
+        reference_note=(
+            "The rivals of deity-no-diplo-religion with the Religious victory open, held to the 32 live games "
+            "of 2026-12-06 to 12-28 in this shape (docs/DEITY_GENE_SCREEN.md)."
+        ),
+        live_reference=STOCK_NO_DIPLO_MARKS,
+    ),
     "deity-no-diplo-religion": Profile(
         name="deity-no-diplo-religion",
         description=(
@@ -360,18 +419,7 @@ PROFILES: dict[str, Profile] = {
             "Firaxis rivals (wins, turn margin, score ratio, captures, t100 production)."
         ),
         gene_screen_args=(
-            "--difficulty", "deity",
-            "--rivals", "firaxis-faithful",
-            "--handicap", "rivals",
-            "--rival-chairs", "5",
-            "--rival-rung", "-2",
-            "--rival-pace",
-            "--rival-live-yields",
-            "--rival-space-floor", "57",
-            "--rival-victory-pace", "700",
-            "--rival-lanes", "science:100",
-            "--rival-host-tactics",
-            "--rival-war-pace", "100",
+            *STOCK_RIVAL_ARGS,
             "--victories", "domination,science,culture,score",
             "--target-mix", "science,culture,domination,civvis",
             "--turns", "250",
@@ -835,6 +883,9 @@ def _field_marks(row: dict[str, Any], recorded: set[str], rival_science_turn: in
     marks = {"alive_100": 1.0 if _alive_at_turn(row, 100) else 0.0}
     if rival_science_turn is not None:
         marks["rival_science_turn"] = float(rival_science_turn)
+    ours = next((s for s in row.get("trace") or [] if s.get("turn") == 100 and s.get("alive")), {})
+    marks.update({f"{key}_100": float(ours[key]) for key in ("cities", "population", "science", "production", "techs")
+                  if key in ours})
     if "war_starts" in recorded:
         wars = row.get("war_starts") or []
         marks["wars_100"] = float(sum(1 for turn in wars if turn <= 100))

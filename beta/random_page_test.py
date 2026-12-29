@@ -131,6 +131,9 @@ class TheCharts(unittest.TestCase):
             self.assertIn('title="', control)
         for level in ("5", "6", "7", "8"):
             self.assertRegex(PAGE, rf'<button type="button" data-level="{level}"[^>]+title="Zero-bonus CIVVIS vs\. Lv {level}')
+        self.assertIn("Standard RomanHoliday&#8217;s AI Rework (RHAI) builds", PAGE)
+        self.assertIn("const LEVEL_TIPS = {", PAGE)
+        self.assertIn('button.title = "Show the AI rules that add the most " + thing(one) + " and how each affects win rate";', PAGE)
 
     def test_the_groups_stand_in_the_order_of_charts(self):
         self.assertEqual(re.findall(r'<section class="rnd-group rnd-([a-z]+)"', PAGE), [g[0] for g in GROUPS])

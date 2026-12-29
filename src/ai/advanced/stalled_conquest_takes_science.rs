@@ -48,6 +48,11 @@
 //! In teams and on a live board nothing changes, nor for a bench seat told to
 //! play as a filmed one (`gene_screen --assigned-lanes-stay`).
 //!
+//! **Beside other CIVVIS rivals a conqueror far from the last capital leaves
+//! too** (2026-12-29, [`AdvancedAi::conquest_is_spent`]). One capital taken used
+//! to keep the seat on conquest to the end, with twelve to twenty-six cities and
+//! four capitals to go.
+//!
 //! **On the live clock the air surge under way finishes** (2026-12-25). The
 //! hand-over comes at turn 119, about when a conquest's first Bombers do, and
 //! since #9919 a seat at peace that turns to Science drops its surge. In game
@@ -75,6 +80,11 @@ pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
 /// The share of the clock, turn 75 Online, from which a conquest with nothing
 /// under way is left.
 const IDLE_CONQUEST_PERCENT: u32 = 30;
+
+/// The share of the clock, turn 100 Online, from which a conqueror counts the
+/// capitals it still lacks, and how many are too many.
+const SPENT_CONQUEST_PERCENT: u32 = 40;
+const SPENT_CONQUEST_CAPITALS: usize = 3;
 
 /// How many rivals a seat may have for a race given up to go to Diplomacy. A
 /// duel has a rule of its own, and larger tables were not measured.
@@ -231,14 +241,40 @@ impl AdvancedAi {
     /// `original_owner` (the Domination check in `Game::transfer_city` reads
     /// capitals the same way).
     pub(super) fn holds_a_rival_capital(g: &Game, pid: usize) -> bool {
-        g.player_city_ids(pid).into_iter().any(|cid| {
-            let city = &g.cities[&cid];
-            city.is_capital
-                && city.original_owner != pid
-                && g.players
-                    .get(city.original_owner)
-                    .is_some_and(|owner| owner.is_major())
-        })
+        Self::rival_capitals_held(g, pid) > 0
+    }
+
+    fn rival_capitals_held(g: &Game, pid: usize) -> usize {
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| {
+                let city = &g.cities[cid];
+                city.is_capital
+                    && city.original_owner != pid
+                    && g.players
+                        .get(city.original_owner)
+                        .is_some_and(|owner| owner.is_major())
+            })
+            .count()
+    }
+
+    /// Whether a conqueror is better off with another victory: it plays in
+    /// Civilization VI beside other CIVVIS rivals, has taken a capital, and at
+    /// turn 100 of an Online game still lacks three or more. Those games end
+    /// around turn 130 and no such seat came near the last capital.
+    fn conquest_is_spent(&self, g: &Game, pid: usize) -> bool {
+        let Some(rivals) = Self::rivals_without_teams(g, pid) else {
+            return false;
+        };
+        if self.table_seats.len() < 2
+            || !self.conquest_keeps_the_live_clock(g, pid)
+            || self.forced_target_player.is_some()
+            || 100 * g.turn < SPENT_CONQUEST_PERCENT * g.game_speed.turn_limit()
+        {
+            return false;
+        }
+        let held = Self::rival_capitals_held(g, pid);
+        held > 0 && rivals >= held + SPENT_CONQUEST_CAPITALS
     }
 
     /// The lane a stalled conquest takes: a duel's own
@@ -446,7 +482,9 @@ impl AdvancedAi {
             self.retarget(VictoryTarget::Score);
             return;
         }
-        if !self.idle_conquest_leaves_early(g, pid)
+        let spent = self.conquest_is_spent(g, pid);
+        if !spent
+            && !self.idle_conquest_leaves_early(g, pid)
             && !self.hopeless_large_table_conquest_leaves_early(g, pid)
             && (g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
                 || !self.phase_specialization_active(g)
@@ -480,8 +518,8 @@ impl AdvancedAi {
         };
         think!(self.journal(), Strategy, Strategy,
                "Handing the Domination lane to {}", lane.as_str();
-               "stalled-conquest-takes-science: turn {} and no rival capital is ours; a Domination victory needs every one",
-               g.turn);
+               "stalled-conquest-takes-science: turn {} and {} rival capital(s) ours; a Domination victory needs every one",
+               g.turn, Self::rival_capitals_held(g, pid));
         self.conquest_surge_appointed = self
             .air_surge_plan
             .as_ref()

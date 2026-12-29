@@ -7759,6 +7759,21 @@
     html.phone-stage body:not(.playing-solo) #maparea #playerhud { --hud-row-height: 34px; }
     html.phone-stage #winner.visible:not(:has(.game-stats)) { padding-block: 8px; }
   }
+  /* A landscape phone leaves ~258px between the top strip and bottom dock;
+     without compacting the masthead and scrolling the deck as one column, the
+     fixed masthead plus sticky command card leave ~11px for all menu sections. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    html.phone-stage body:not(.playing-solo) #side { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+    html.phone-stage body:not(.playing-solo) #side .side-head { min-height: 0; padding: 8px 12px; }
+    html.phone-stage body:not(.playing-solo) #side .brand { align-items: center; gap: 6px 10px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-mark { flex: 0 0 36px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-copy h1 { font-size: 20px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-copy .tagline { display: none; }
+    html.phone-stage body:not(.playing-solo) #side .side-scroll { flex: 0 0 auto; overflow: visible; }
+    html.phone-stage body:not(.playing-solo) #side .side-actions { position: static; margin: 8px 0; }
+    html.phone-stage body:not(.playing-solo) #side.deck-stops .sidebar-section:not([open]),
+    html.phone-stage body:not(.playing-solo) #side.deck-stops .sidebar-section[open] > .section-label { position: static; box-shadow: none; }
+  }
 </style>
 <script>
   // Read this before the replacement document can paint. The old page writes

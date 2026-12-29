@@ -771,6 +771,7 @@
   .rnd-civs .road-part { align-self: center; color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
   .rnd-civs .is-head .road-part { color: var(--gold); font-size: 11.5px; font-weight: 600; }
   @media (max-width: 520px) { .rnd-civs .road-row { grid-template-columns: 52px repeat(11, minmax(0, 1fr)) 36px; gap: 2px; } .rnd-civs .road-row.is-head { font-size: 10px; } .rnd-civs .road-cell { font-size: 10.5px; } .rnd-civs .road-name small { font-size: 10px; letter-spacing: -0.01em; white-space: nowrap; } .rnd-civs .road-part { font-size: 13px; } .rnd-civs .road-row .is-nine::before { left: -2px; } }
+  @media (max-width: 360px) { .rnd-civs .road-row { grid-template-columns: 48px repeat(10, minmax(0, 1fr)) minmax(18px, 1.3fr) 33px; gap: 1px; } .rnd-civs .road-row.is-head { font-size: 9px; } .rnd-civs .is-head .road-part { font-size: 10px; } .rnd-civs .road-cell { font-size: 9.5px; } .rnd-civs .road-name { font-size: 11.5px; } .rnd-civs .road-name small { font-size: 8.5px; } .rnd-civs .road-part { font-size: 11.5px; } .rnd-civs .road-row .is-nine::before { left: -1px; } }
   .rnd-civs .car-row.is-better, .rnd-civs .sci-row .is-better { --ink: #7fb8f5; }
   .rnd-civs .car-row.is-worse, .rnd-civs .sci-row .is-worse { --ink: #e8906a; }
   .rnd-civs .sci-row { display: grid; grid-template-columns: minmax(130px, 170px) minmax(0, 1fr) 40px minmax(0, 1fr) 40px; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
@@ -789,7 +790,8 @@
   .rnd-civs .wide-top { padding-top: 16px; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .wide-top b { color: var(--text); font-size: 13px; }
   .rnd-civs .wide-top span { grid-column: 2 / -1; }
-  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(0, 1fr) 34px; } }
+  @media (max-width: 520px) { .rnd-civs .wide-bar span { min-width: max-content; padding: 0 3px; font-size: 11.5px; box-sizing: border-box; } .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(0, 1fr) 34px; } }
+  @media (max-width: 360px) { .rnd-civs .wide-bar span { padding: 0 2px; font-size: 10.5px; } }
   .rnd-civs .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 22px 32px; }
   .rnd-civs .mod-name { margin: 0 0 6px; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .mod-name small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
@@ -1575,7 +1577,7 @@
               Rivals are those CIVVIS had met. CIVVIS changed over these weeks, and the mods were not all played in the same ones. A mod&#8217;s equivalent level shift is fit across all games &#8212; showing how many Firaxis difficulty levels harder (or easier) that mod plays for CIVVIS.
             </p>
             <p class="rank-note">
-              <b>AI-only bonuses &amp; pre-v13 mod builds.</b> Standard RHAI builds (v3.2.8 and v5.222 Beta) add extra AI-only bonuses on top of Civ VI&#8217;s difficulty (extra stars on <a href="../elo-rankings/">ELO Rankings</a>); <b>Fair</b> variants remove them. The <b>CIVVIS AI fix</b> row here tested early priority-only builds (before v13+ embedded the full CIVVIS engine); see <a href="../elo-rankings/">ELO Rankings</a> and <a href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a> for full-engine ratings.
+              <b>AI-only bonuses &amp; pre-v13 mod builds.</b> Standard RomanHoliday&#8217;s AI Rework (RHAI) builds (v3.2.8 and v5.222 Beta) add extra AI-only bonuses on top of Civ VI&#8217;s difficulty (extra stars on <a href="../elo-rankings/">ELO Rankings</a>); <b>Fair</b> variants remove them. The <b>CIVVIS AI fix</b> row here tested early priority-only builds (before v13+ embedded the full CIVVIS engine); see <a href="../elo-rankings/">ELO Rankings</a> and <a href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a> for full-engine ratings.
             </p>
           </details>
         </section>
@@ -3092,6 +3094,7 @@
         const button = el("button", "", thing(one)[0].toUpperCase() + thing(one).slice(1));
         button.type = "button";
         button.dataset.value = one.name;
+        button.title = "Show the AI rules that add the most " + thing(one) + " and how each affects win rate";
         button.addEventListener("click", () => open(one));
         return button;
       }));
@@ -3133,11 +3136,19 @@
     const ALLOWED = { on: "every victory allowed", off: "Diplomatic victory off", religion_off: "Diplomatic and Religious victories off" };
     const allowed = (r) => pick.diplo === "any" || (bothOff(r) ? "religion_off" : r[DIPLO] === 1 ? "on" : r[DIPLO] === 0 ? "off" : "") === pick.diplo;
     // The game picker: Deity first, down to Prince, then self-play.
+    const LEVEL_TIPS = {
+      8: "Lv 8 Deity \u2014 Civ VI AI gets +3 Settlers, +5 Warriors, +2 Builders, +80% Production/Gold, +32% Science/Culture/Faith, +4 Combat Strength (CIVVIS plays with no extra bonuses)",
+      7: "Lv 7 Immortal \u2014 Civ VI AI gets +2 Settlers, +3 Warriors, +1 Builder, +60% Production/Gold, +24% Science/Culture/Faith, +3 Combat Strength (CIVVIS plays with no extra bonuses)",
+      6: "Lv 6 Emperor \u2014 Civ VI AI gets +2 Settlers, +2 Warriors, +1 Builder, +40% Production/Gold, +16% Science/Culture/Faith, +2 Combat Strength (CIVVIS plays with no extra bonuses)",
+      5: "Lv 5 King \u2014 Civ VI AI gets +1 Settler, +1 Warrior, +20% Production/Gold, +8% Science/Culture/Faith, +1 Combat Strength (CIVVIS plays with no extra bonuses)",
+      4: "Lv 4 Prince \u2014 base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP; CIVVIS adds none)",
+    };
     const gamesBox = document.getElementById("rnd-civ-f-games");
     for (const lv of levels) {
       const b = el("button", "", "Lv " + lv + (lv === 8 ? " Deity" : ""));
       b.type = "button";
       b.dataset.value = String(lv);
+      if (LEVEL_TIPS[lv]) b.title = LEVEL_TIPS[lv];
       gamesBox.append(b);
     }
     const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;

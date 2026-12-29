@@ -1583,6 +1583,13 @@ class TheSiteList(unittest.TestCase):
         self.assertIn("""    "interpretability": "charts/ai-interpretability",\n""", verify)
         self.assertIn("""    "charts/ai-interpretability": "charts/civ-ai-interpretability",\n""", verify)
 
+    def test_acronyms_and_dynamic_control_tooltips_are_defined(self):
+        self.assertIn("ten-player CPL (Civilization Players League) free-for-alls", PAGE)
+        self.assertIn("const RULE_TIPS = {", PAGE)
+        self.assertIn("const STATUS_TIPS = {", PAGE)
+        self.assertIn('gSort.title = "Choose how to order matching rules";', PAGE)
+        self.assertIn('gMoreBtn.title = "Expand or collapse the full list of matching rules";', PAGE)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1862,6 +1862,28 @@ sooner: a notice tells them when a rival's religion has reached a third of the c
 thirds. A religion of their own, soldiers against Missionaries or a war hold it up, and
 Religious Victory can be switched off in Advanced Setup.
 
+**A conqueror that cannot finish turns to Science.** A SiegeTheDay rival that had taken one original
+capital stayed on conquest to the end of the game. It ended with more cities than anybody else and
+won the least: 7 of 217 seats in one survey, where the other strategies won 9% to 18%. Since
+2026-12-29 it counts at turn 100 of an Online game: if it still lacks three or more of the rivals'
+capitals, it plays for Science (`conquest_is_spent` in
+`src/ai/advanced/stalled_conquest_takes_science.rs`). This needs another CIVVIS rival in the game.
+
+It was chosen on 160 maps and confirmed on 320 new ones, six players, Religious Victory off, a
+SiegeTheDay in every game, half on Deity and half on Prince. 259 of the 320 games came out the same.
+
+| | SiegeTheDay wins | The person's stand-in wins | SiegeTheDay's cities at the end |
+|---|---:|---:|---:|
+| before | 13 of 320 | 86 of 320 | 12.5 |
+| **turning to Science** | **21 of 320** | **87 of 320** | 12.3 |
+
+So it makes this one rival better and the table no harder: the wins come from the other rivals.
+With every victory open LeapOfFaith has mostly won by then: 156 of 160 further games came out the same,
+and nobody won more or less.
+The whole rule of civvis.ai, where a conquest with nothing under way is left from turn 75, was tried
+on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-in won 88 instead of
+77 (within chance), so live games keep their later clock.
+
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
 city of three or more citizens that they can take as they stand

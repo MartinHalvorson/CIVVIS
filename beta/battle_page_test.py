@@ -235,7 +235,7 @@ class SetupPage(unittest.TestCase):
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
         for phrase in ("How CIVVIS AI fix compares", "1. Fog of war enforced",
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
-                       "Stock Firaxis AI", "Weight-tweak AI mods",
+                       "Stock Firaxis AI", "Weight-tweak AI mods (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+)",
                        "CIVVIS's own AI engine", "Zero hidden cheats, full fog of war",
                        "8 distinct strategies built and tested across millions of simulator games",
                        "In-game tools & alerts", "Offline Your Elo",
