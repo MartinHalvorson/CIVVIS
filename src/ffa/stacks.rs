@@ -2,6 +2,7 @@
 //! every major follow the same rule, even if no shot is planned. This is
 //! a decision on the acting player's disposable board.
 use civvis::game::{Action, Game};
+use civvis::shared_sort::SharedSort;
 use civvis::simultaneous::{OrderOutcome, OrderReceipt};
 use std::collections::BTreeMap;
 
@@ -126,7 +127,7 @@ fn departures(v: &Game, pid: usize, ids: &[u32]) -> Vec<Action> {
             moves.push((score, action));
         }
     }
-    moves.sort_by(|a, b| a.0.total_cmp(&b.0));
+    moves.sort_by_shared(|a, b| a.0.total_cmp(&b.0));
     moves.into_iter().map(|(_, a)| a).collect()
 }
 
@@ -167,7 +168,7 @@ fn plan(v: &Game, pid: usize, group: &[u32]) -> Option<Vec<Action>> {
         }
     }
     let mut least = group.to_vec();
-    least.sort_by(|&a, &b| strength(v, a).total_cmp(&strength(v, b)));
+    least.sort_by_shared(|&a, &b| strength(v, a).total_cmp(&strength(v, b)));
     least.into_iter().find_map(|unit| {
         let order = Action::DisbandUnit { unit };
         v.speculative_clone()
