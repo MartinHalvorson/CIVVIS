@@ -454,6 +454,7 @@
   .rank-row.is-few { opacity: 0.55; }
   .rank-more { margin-top: 8px; padding: 5px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease; }
   .rank-more:hover, .rank-more:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
+  .rank-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* Why a civ wins (operator, 2026-11-24: "add a note that winningest civs
      is just due to whatever modifications and chosen for the civ and how
      well the ai straetgy handles that"): said once, over both tables. */
@@ -671,6 +672,7 @@
   .civ-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .civ-step-ext { margin-left: 4px; color: var(--accent); font-size: 11px; }
   .civ-col:hover .civ-bar, .civ-col:focus-visible .civ-bar { background: var(--accent); }
+  .civ-col:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .civ-col:focus-visible .civ-cap { text-decoration: underline; }
   .civ-col.is-few .civ-bar { opacity: 0.4; }
   .civ-col.is-few .civ-cap { color: var(--faint); font-weight: 600; }
@@ -693,6 +695,7 @@
   .civ-table { margin-top: 8px; color: var(--muted); font-size: 12px; }
   .civ-table summary { width: max-content; cursor: pointer; color: var(--muted); }
   .civ-table summary:hover, .civ-table summary:focus-visible { color: #fff; }
+  .civ-table summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .civ-table table { width: 100%; margin-top: 4px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   .civ-table th, .civ-table td { padding: 3px 6px; border-top: 1px solid var(--border); text-align: right; }
   .civ-table th:first-child, .civ-table td:first-child { text-align: left; }
@@ -723,6 +726,7 @@
     .civ-row { grid-template-columns: minmax(0, 1fr) 82px; gap: 0 8px; }
     .civ-row .civ-range { grid-column: 1 / -1; grid-row: 2; }
   }
+  .civ-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
   .civ-row:focus-visible .civ-row-name { text-decoration: underline; }
   .civ-row-name { min-width: 0; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
   .civ-row-value { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
@@ -743,7 +747,8 @@
   .civ-heat { border-collapse: separate; border-spacing: 2px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
   .civ-heat th { padding: 0; color: var(--faint); font-size: 10.5px; font-weight: 600; white-space: nowrap; vertical-align: bottom; }
   .civ-heat th button { width: 100%; min-height: 22px; padding: 0 2px; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; cursor: pointer; }
-  .civ-heat th button:hover, .civ-heat th button:focus-visible { color: #fff; outline: none; background: var(--panel-raised); }
+  .civ-heat th button:hover, .civ-heat th button:focus-visible { color: #fff; background: var(--panel-raised); }
+  .civ-heat th button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .civ-heat th.is-sorted button { color: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
   .civ-heat td { height: 22px; padding: 0 3px; border-radius: 2px; text-align: center; white-space: nowrap; }
   .civ-heat .civ-heat-name { position: sticky; left: 0; z-index: 1; max-width: 190px; padding: 0 8px 0 0; overflow: hidden; background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 600; text-align: left; text-overflow: ellipsis; }
@@ -1003,15 +1008,15 @@
         <a class="civ-play-link" href="../../battle-civvis-ai-in-civ-6/">Play against this AI in Civ VI &#8594;</a>
       </div>
       <ol class="civ-steps-list">
-        <li><a href="#civ-capital-settlement" style="--from: 1; --to: 5"><span class="civ-step-n">1</span><span class="civ-step-name">When to settle the capital</span><span class="civ-step-turns">Turns 1&#8211;5</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#res-side-builds" style="--from: 1; --to: 30"><span class="civ-step-n">2</span><span class="civ-step-name">Capital Build Order</span><span class="civ-step-turns">Turns 1&#8211;30</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-expand" style="--from: 1; --to: 100"><span class="civ-step-n">3</span><span class="civ-step-name">How fast and how wide to expand</span><span class="civ-step-turns">Turns 1&#8211;100</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-techs" style="--from: 1; --to: 250"><span class="civ-step-n">4</span><span class="civ-step-name">Which techs to research first</span><span class="civ-step-turns">Turns 1&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-cards" style="--from: 9; --to: 250"><span class="civ-step-n">5</span><span class="civ-step-name">Which policy cards to slot</span><span class="civ-step-turns">Turns 9&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">6</span><span class="civ-step-name">A pantheon, and a religion or none</span><span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-invaded" style="--from: 30; --to: 150"><span class="civ-step-n">7</span><span class="civ-step-name">Holding the land when a neighbour invades</span><span class="civ-step-turns">Turns 30&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-science" style="--from: 50; --to: 150"><span class="civ-step-n">8</span><span class="civ-step-name">Keeping up with the leader&#8217;s science</span><span class="civ-step-turns">Turns 50&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-victory" style="--from: 100; --to: 250"><span class="civ-step-n">9</span><span class="civ-step-name">Which victory to race for<span class="civ-step-ext" aria-hidden="true">&#8599;</span></span><span class="civ-step-turns">Turns 100&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-capital-settlement" style="--from: 1; --to: 5"><span class="civ-step-n">1</span> <span class="civ-step-name">When to settle the capital</span> <span class="civ-step-turns">Turns 1&#8211;5</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#res-side-builds" style="--from: 1; --to: 30"><span class="civ-step-n">2</span> <span class="civ-step-name">Capital Build Order</span> <span class="civ-step-turns">Turns 1&#8211;30</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-expand" style="--from: 1; --to: 100"><span class="civ-step-n">3</span> <span class="civ-step-name">How fast and how wide to expand</span> <span class="civ-step-turns">Turns 1&#8211;100</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-techs" style="--from: 1; --to: 250"><span class="civ-step-n">4</span> <span class="civ-step-name">Which techs to research first</span> <span class="civ-step-turns">Turns 1&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-cards" style="--from: 9; --to: 250"><span class="civ-step-n">5</span> <span class="civ-step-name">Which policy cards to slot</span> <span class="civ-step-turns">Turns 9&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">6</span> <span class="civ-step-name">A pantheon, and a religion or none</span> <span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-invaded" style="--from: 30; --to: 150"><span class="civ-step-n">7</span> <span class="civ-step-name">Holding the land when a neighbour invades</span> <span class="civ-step-turns">Turns 30&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-science" style="--from: 50; --to: 150"><span class="civ-step-n">8</span> <span class="civ-step-name">Keeping up with the leader&#8217;s science</span> <span class="civ-step-turns">Turns 50&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-victory" style="--from: 100; --to: 250"><span class="civ-step-n">9</span> <span class="civ-step-name">Which victory to race for<span class="civ-step-ext" aria-hidden="true">&#8599;</span></span> <span class="civ-step-turns">Turns 100&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
       </ol>
       <div class="civ-steps-axis" aria-hidden="true"><span class="civ-steps-ticks"><span style="--at: 1">Turn 1</span><span style="--at: 50">50</span><span style="--at: 100">100</span><span style="--at: 150">150</span><span style="--at: 200">200</span><span style="--at: 250">250</span></span></div>
       <p class="civ-steps-note">Turns at Online speed, a game of 250. <a href="#civ-civs">Winningest civs</a> close the page.</p>
@@ -1030,7 +1035,7 @@
       <section class="civ-part civ-settlement" id="civ-capital-settlement" aria-labelledby="civ-capital-title" hidden>
         <header class="res-side-head">
           <div class="res-side-name">
-            <p class="civ-step-tag"><span class="civ-step-n">1</span>When to settle the capital &#183; turns 1&#8211;5</p>
+            <p class="civ-step-tag"><span class="civ-step-n">1</span> When to settle the capital &#183; turns 1&#8211;5</p>
             <h2 class="res-side-title" id="civ-capital-title">Win rate by capital settlement turn</h2>
             <p class="res-counted">Finished games at Online speed against Civilization VI&#8217;s AI, all difficulties. Par: what the same weeks and levels won.</p>
           </div>
@@ -1130,7 +1135,7 @@
           </div>
         </div>
         <header class="civ-step" id="civ-step-expand">
-          <h3 class="civ-step-title"><span class="civ-step-n">3</span><span>How fast and how wide to expand <span class="civ-step-turns">turns 1&#8211;100</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">3</span> <span>How fast and how wide to expand <span class="civ-step-turns">turns 1&#8211;100</span></span></h3>
           <p class="civ-step-why">An early city yields all game, and the land runs out fast. <a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a></p>
         </header>
         <div class="civ-pair">
@@ -1171,7 +1176,7 @@
              say how sure that order is, how far ahead of its place in the
              tree a tech was taken, and the win rate when it came early. -->
         <header class="civ-step" id="civ-step-techs">
-          <h3 class="civ-step-title"><span class="civ-step-n">4</span><span>Which techs to research first <span class="civ-step-turns">turns 1&#8211;250</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">4</span> <span>Which techs to research first <span class="civ-step-turns">turns 1&#8211;250</span></span></h3>
           <p class="civ-step-why">A tech taken early puts every other one later.</p>
         </header>
         <section class="res-section" id="civ-techs" aria-labelledby="civ-techs-title">
@@ -1206,7 +1211,7 @@
              so a card that only late, long games reach is not mistaken for
              a good one. -->
         <header class="civ-step" id="civ-step-cards">
-          <h3 class="civ-step-title"><span class="civ-step-n">5</span><span>Which policy cards to slot <span class="civ-step-turns">turns 9&#8211;250</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">5</span> <span>Which policy cards to slot <span class="civ-step-turns">turns 9&#8211;250</span></span></h3>
           <p class="civ-step-why">Every slot holds one card, and the card in it is the choice.</p>
         </header>
         <section class="res-section" id="civ-cards" aria-labelledby="civ-cards-title">
@@ -1222,7 +1227,7 @@
           </details>
         </section>
         <header class="civ-step" id="civ-step-faith">
-          <h3 class="civ-step-title"><span class="civ-step-n">6</span><span>A pantheon, and a religion or none <span class="civ-step-turns">turns 10&#8211;60</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">6</span> <span>A pantheon, and a religion or none <span class="civ-step-turns">turns 10&#8211;60</span></span></h3>
           <p class="civ-step-why">Great Prophets run out early at Deity.</p>
         </header>
         <p class="rank-sub" id="civ-religion-say"></p>
@@ -1243,7 +1248,7 @@
              that a civ is first invaded by another civ and add to civ
              analytics". -->
         <header class="civ-step" id="civ-step-invaded">
-          <h3 class="civ-step-title"><span class="civ-step-n">7</span><span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">7</span> <span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
           <p class="civ-step-why">The Deity AI fields armies early. <a href="../unreviewed-gen-ai-charts/#civ-attacks">A declared friend hardly ever attacks.</a></p>
         </header>
         <section class="res-section" id="civ-invaded" aria-labelledby="civ-invaded-title">
@@ -1252,7 +1257,7 @@
           <div data-chart></div>
         </section>
         <header class="civ-step" id="civ-step-science">
-          <h3 class="civ-step-title"><span class="civ-step-n">8</span><span>Keeping up with the leader&#8217;s science <span class="civ-step-turns">turns 50&#8211;150</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">8</span> <span>Keeping up with the leader&#8217;s science <span class="civ-step-turns">turns 50&#8211;150</span></span></h3>
           <p class="civ-step-why">A civ far behind the leader at turn 100 seldom catches up.</p>
         </header>
         <!-- CIVVIS's science at turn 100 as a share of the best rival's,
@@ -1267,7 +1272,7 @@
           <div class="civ-tiles civ-stand" id="civ-science100-stand" aria-label="Where CIVVIS stands at turn 100"></div>
         </div>
         <header class="civ-step" id="civ-step-victory">
-          <h3 class="civ-step-title"><span class="civ-step-n">9</span><span>Which victory to race for <span class="civ-step-turns">turns 100&#8211;250</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">9</span> <span>Which victory to race for <span class="civ-step-turns">turns 100&#8211;250</span></span></h3>
           <p class="civ-step-why">By turn 100 the map shows which victory is in reach. <a href="../unreviewed-gen-ai-charts/#civ-clock">How soon must CIVVIS win?</a></p>
         </header>
         <!-- Its chart, the win rate by the victory aimed for, is on Unreviewed Gen
