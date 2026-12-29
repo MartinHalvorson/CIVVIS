@@ -2374,13 +2374,12 @@
     }
     .civvis-engine-bar > div { width: 0; height: 100%; background: #d7b66a; transition: width 200ms linear; }
     #civvis-engine-note {
-      position: fixed; left: 50%; top: 50%; z-index: 99998; transform: translate(-50%, -50%);
+      position: fixed; left: 50%; top: 50%; z-index: 11; transform: translate(-50%, -50%);
       box-sizing: border-box; max-width: calc(100vw - 32px); padding: 20px 28px;
       border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 14px;
       background: rgba(7, 17, 15, 0.9); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);
       pointer-events: none; animation: civvis-engine-note-in 300ms ease both;
     }
-    html.phone-stage #civvis-engine-note { z-index: 11; }
     .civvis-note-card {
       position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 99998;
       transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(460px, calc(100vw - 32px));

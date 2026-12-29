@@ -106,7 +106,12 @@ end
 local function guardMenu()
 	local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
 	if menu == nil or menu:IsHidden() then return; end
-	for _, name in ipairs({ "QuickSaveButton", "SaveGameButton", "LoadGameButton", "RetireButton" }) do
+	for _, name in ipairs({
+		"QuickSaveButton", "SaveGameButton", "LoadGameButton", "RetireButton",
+		-- Multiplayer Helper's pause-menu entry (opens ForceEnd/Remap) and
+		-- Base's Turn-1 Restart button must stay locked during rival handoff.
+		"HelperButton", "RestartButton",
+	}) do
 		local button = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/" .. name);
 		if button ~= nil then button:SetDisabled(true); end
 	end
@@ -150,12 +155,23 @@ function gaze.watch(open, dt)
 	end
 	gaze.x, gaze.y = x, y;
 end
--- PlotInfo.lua:507-522,667-687 draws both layers for the local player,
--- independently of WorldViewControls and the observer. Remember actual
--- visibility, which can differ from the saved preference in a city lens.
+-- PlotInfo.lua:507-522,667-687 and MinimapPanel.lua / More Lenses draw
+-- world-space lens layers for `Game.GetLocalPlayer()`, independently of
+-- WorldViewControls and the observer. Remember actual visibility, which can
+-- differ from the saved preference in a city lens, and guard active 3D hex
+-- lenses (including More Lenses' shared `Hex_Coloring_Appeal_Level` layer).
+local LENS_LAYERS = {
+	"Yield_Icons", "City_Yields",
+	"Hex_Coloring_Appeal_Level", "Hex_Coloring_Water_Availablity",
+	"Hex_Coloring_Owning_Civ", "Hex_Coloring_Continent",
+	"Hex_Coloring_Government", "Hex_Coloring_Religion",
+	"Hex_Coloring_Great_People", "Cultural_Identity_Lens",
+	"Power_Lens",
+};
 local yields, hidden = {}, {};
 local function hideYield(name)
 	local layer = yields[name] or UILens.CreateLensLayerHash(name);
+	if layer == nil then return; end
 	yields[name] = layer;
 	local on = UILens.IsLayerOn(layer);
 	if hidden[layer] == nil then hidden[layer] = on; end
@@ -225,8 +241,7 @@ end
 local function protect(brief)
 	X.CivvisSoloViewer, X.CivvisSoloRestore = view.me, restore;
 	if UILens then
-		pcall(hideYield, "Yield_Icons");
-		pcall(hideYield, "City_Yields");
+		for _, name in ipairs(LENS_LAYERS) do pcall(hideYield, name); end
 	end
 	if not brief and Options then
 		local ok, menu = pcall(menuUp);
@@ -265,6 +280,20 @@ local function beginView(open, brief)
 			end
 		end);
 	end
+	-- Mod <AddUserInterfaces> contexts live under /InGame/AdditionalUserInterfaces
+	-- (InGame.xml:132-133). Hide sibling mod panels during handoff while leaving
+	-- this context (`ContextPtr`, owning TurnWait/Notice) visible.
+	pcall(function()
+		local extra = ContextPtr:LookUpControl("/InGame/AdditionalUserInterfaces");
+		if extra ~= nil and extra.GetChildren ~= nil then
+			for _, child in ipairs(extra:GetChildren() or {}) do
+				if child ~= nil and child ~= ContextPtr then
+					view.layers[child] = child:GetAlpha();
+					child:SetAlpha(0);
+				end
+			end
+		end
+	end);
 end
 -- The seconds the HUD takes to fade back in between two rivals, and the
 -- seconds of a handoff before the strip says what everybody waits for.
@@ -347,8 +376,23 @@ if cfg.RequireHarness == true then
 		end);
 	end
 	if ContextPtr.SetInputHandler then
-		ContextPtr:SetInputHandler(function(_, key)
-			return view ~= nil and Game.GetLocalPlayer() ~= view.me and key ~= Keys.VK_ESCAPE;
+		-- Legacy 2-arg handler receives (uiMsg, wParam) (FrontEnd/Mods.lua:847).
+		-- Pass KeyUp and Mouse*Up through so held keys/buttons tracked by mods
+		-- (WASD Camera Panning, Detailed Map Tacks, CQUI) never stick down.
+		ContextPtr:SetInputHandler(function(uiMsg, key)
+			if view == nil or Game.GetLocalPlayer() == view.me or key == Keys.VK_ESCAPE then
+				return false;
+			end
+			if uiMsg ~= nil then
+				if KeyEvents ~= nil and uiMsg == KeyEvents.KeyUp then return false; end
+				if MouseEvents ~= nil and (uiMsg == MouseEvents.LButtonUp
+						or uiMsg == MouseEvents.RButtonUp
+						or uiMsg == MouseEvents.MButtonUp
+						or uiMsg == MouseEvents.PointerUp) then
+					return false;
+				end
+			end
+			return true;
 		end);
 	end
 end
@@ -1275,7 +1319,10 @@ local function rivals()
 	local lineup = CivvisSoloLineup();
 	local found, list, others = {}, {}, ",";
 	for i, id in ipairs(order) do
-		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
+		-- Only seats 1..SoloMaxSeat (default 11) have CivvisSoloAgent contexts
+		-- (solo.py:32). Keep seat 0 in `others` when a custom scenario or TSL
+		-- setup places the human player at a non-zero seat id.
+		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id >= 1 and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
 			found[id] = true;
 			list[#list + 1] = id;
 		else
