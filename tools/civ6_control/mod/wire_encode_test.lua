@@ -97,10 +97,42 @@ same({
 	{["\n"]=true, ['"']=false}, {['"']=true, ["\n"]=false},
 });
 
+-- Alternating equal-width records should only sort each set of keys
+-- once. These names are ordinary fields even when the cache uses them.
+local a = {root=0, left=false, prefix="same"};
+local b = {root=1, left=true, ["prefix\0"]="other"};
+local alternating = {a, b, a, b, a, b};
+local want = original(alternating);
+local sort, sorts = table.sort, 0;
+table.sort = function(keys) sorts = sorts + 1; return sort(keys); end
+local actual = encode(alternating, {});
+table.sort = sort;
+assert(actual == want and sorts == 2, "alternating records sorted " .. sorts .. " times");
+
+-- A shorter or longer path must still be exact, even after the cache
+-- fills. Mixed keys retain the original string conversion and lookup.
+local shapes = {a, {root=1}, b, {left=1, root=0}, {root=2, prefix=3, left=4, extra=5}};
+for i = 1, 600 do shapes[#shapes + 1] = {root=0, ["k"..i]=false}; end
+shapes[#shapes + 1] = {[true]=1, ["true"]=false, root=0};
+shapes[#shapes + 1] = a;
+shapes[#shapes + 1] = {root=3, left="now", prefix="changed"};
+same(shapes);
+
+-- A mod can put many fields on one record. Reuse that row too, but
+-- reject a missing field even if a metatable can supply it.
+local wide, changed = {}, {};
+for i = 1, 80 do wide["column"..i], changed["column"..i] = i, false; end
+changed.column80, changed.extra = nil, 81;
+setmetatable(changed, {__index = wide});
+same({wide, wide, changed, changed, wide});
+
 -- Cross each side of an output buffer boundary, then cross many with
 -- arrays of nested records. A short final chunk must have no stale tail.
 local values = {};
 for i = 1, 2047 do values[i] = i; end
+-- A cached scalar immediately after the key at the flush boundary.
+values[2048] = {x=0};
+same(values);
 for i = 2048, 2050 do
 	values[i] = 0;
 	same(values);
