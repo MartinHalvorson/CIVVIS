@@ -1037,9 +1037,9 @@ and verify the first steps, links, formatting and version against Change Notes.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 15** on [December 29, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   The downloaded copy of build `b3e587603b17` holds 91 files, totaling
-   45,062,702 bytes under Steam manifest `3361409268980664492`. Use the
+   Steam published **version 16** on [December 29, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   The downloaded copy of build `26d88ff9b2c8` holds 98 files, totaling
+   46,280,843 bytes under Steam manifest `507079328123001769`. Use the
    preserved release package for comparison.
 
    To check just the files after the build artifacts expire, run this from
@@ -1057,11 +1057,14 @@ and verify the first steps, links, formatting and version against Change Notes.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "030d84297a21563f737aedcff67f86db3755d3dce35292915a3a996b6737f50f":
-       raise SystemExit("Files differ from the published version 15")
-   print("Verified all 91 files of version 15 (b3e587603b17)")
+   if hashlib.sha256(encoded).hexdigest() != "215205f3538abcd8ee570cabc1c58baa6409d4e671dbb88cbbdae6e51e872f54":
+       raise SystemExit("Files differ from the published version 16")
+   print("Verified all 98 files of version 16 (26d88ff9b2c8)")
    PYTHON
    ```
+
+   For **version 15** (build `b3e587603b17`), use digest
+   `030d84297a21563f737aedcff67f86db3755d3dce35292915a3a996b6737f50f`.
 
    For **version 14** (build `6c4a905a8b7b`), use digest
    `03db4f25968ceac29a756fc9b37d087cec23c0e6984edc37c09c71e95820951c`.
