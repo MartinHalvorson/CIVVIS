@@ -2523,7 +2523,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate(rows), 25)
         self.assertEqual(self.dev.evaluate("document.querySelector('#civ-cards .rank-more').textContent"), "Show all 32")
         self.assertIn("Expand the table", self.dev.evaluate("document.querySelector('#civ-cards .rank-more').title"))
-        self.assertIn("Lv 8 Deity", self.dev.evaluate("document.querySelector('#civ-f-games button[data-value=\"8\"]').title"))
+        self.assertIn("Lv 8 Deity — Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers", self.dev.evaluate("document.querySelector('#civ-f-games button[data-value=\"8\"]').title"))
         self.assertIn("Military (red)", self.dev.evaluate("document.querySelector('#civ-cards button[data-slot=\"military\"]').title"))
         self.assertIn("RomanHoliday&#8217;s AI Rework", PAGE)
         self.dev.evaluate("document.querySelector('#civ-cards .rank-more').click()")

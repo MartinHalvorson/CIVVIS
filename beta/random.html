@@ -3137,10 +3137,10 @@
     const allowed = (r) => pick.diplo === "any" || (bothOff(r) ? "religion_off" : r[DIPLO] === 1 ? "on" : r[DIPLO] === 0 ? "off" : "") === pick.diplo;
     // The game picker: Deity first, down to Prince, then self-play.
     const LEVEL_TIPS = {
-      8: "Lv 8 Deity \u2014 Civ VI AI gets +3 Settlers, +5 Warriors, +2 Builders, +80% Production/Gold, +32% Science/Culture/Faith, +4 Combat Strength (CIVVIS plays with no extra bonuses)",
-      7: "Lv 7 Immortal \u2014 Civ VI AI gets +2 Settlers, +3 Warriors, +1 Builder, +60% Production/Gold, +24% Science/Culture/Faith, +3 Combat Strength (CIVVIS plays with no extra bonuses)",
-      6: "Lv 6 Emperor \u2014 Civ VI AI gets +2 Settlers, +2 Warriors, +1 Builder, +40% Production/Gold, +16% Science/Culture/Faith, +2 Combat Strength (CIVVIS plays with no extra bonuses)",
-      5: "Lv 5 King \u2014 Civ VI AI gets +1 Settler, +1 Warrior, +20% Production/Gold, +8% Science/Culture/Faith, +1 Combat Strength (CIVVIS plays with no extra bonuses)",
+      8: "Lv 8 Deity \u2014 Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers (CIVVIS plays with zero AI bonuses)",
+      7: "Lv 7 Immortal \u2014 Civ VI AI gets +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler (CIVVIS plays with zero AI bonuses)",
+      6: "Lv 6 Emperor \u2014 Civ VI AI gets +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler (CIVVIS plays with zero AI bonuses)",
+      5: "Lv 5 King \u2014 Civ VI AI gets +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder (CIVVIS plays with zero AI bonuses)",
       4: "Lv 4 Prince \u2014 base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP; CIVVIS adds none)",
     };
     const gamesBox = document.getElementById("rnd-civ-f-games");
