@@ -828,6 +828,19 @@ local function endTurn(open)
 		if ok and ready then UI.RequestAction(ActionTypes.ACTION_ENDTURN); end
 	end
 end
+-- NotificationPanel.lua:1794 and this context can see the new local
+-- player in either order. Cover it at the first callback. A different
+-- listener can repaint before the second, ahead of the lens events.
+local function coverSwitch(open)
+	if not thisMark or X.CivvisSoloMark ~= thisMark or X.CivvisSoloHandoff ~= open
+			or Game.GetLocalPlayer() ~= open.seat then return; end
+	if view and not view.back and UILens then
+		for _, name in ipairs(ICONS) do pcall(hideYield, name); end
+	end
+	-- Between callbacks in one publication keep the person's static
+	-- paint. LensLayerOn still suppresses new activations.
+	beginView(open, true, open.paired and open.paint);
+end
 -- Gameplay cannot target End Turn at another seat. During this UI
 -- callback Civ VI has applied the first change but not yet the return.
 -- Both normally arrive between draws, with no need to mute the mixer
@@ -890,14 +903,7 @@ if canPair then
 			if open.inspected or open.inspectedUnit then pcall(reselect, open); end
 			pcall(refocus, open, previous);
 		elseif id == open.seat then
-			-- Another listener can repaint between the first cover and
-			-- this callback, before the corresponding lens events arrive.
-			if view and not view.back and UILens then
-				for _, name in ipairs(ICONS) do pcall(hideYield, name); end
-			end
-			-- Between callbacks in a single publication keep the person's
-			-- static paint. LensLayerOn still suppresses new activations.
-			beginView(open, true, open.paired and open.paint);
+			coverSwitch(open);
 			-- An embassy or denouncement queued with the switch can end
 			-- this turn itself. The UI can still say active after Civ VI
 			-- has disabled End Turn (ActionPanel.lua:152).
@@ -910,14 +916,6 @@ if canPair then
 			end
 		end
 	end);
-end
--- NotificationPanel.lua:1794 can see the temporary player before
--- this context does. Only our LocalPlayerChanged may submit the turn.
-local function coverPair(open)
-	if not view and thisMark and X.CivvisSoloMark == thisMark and X.CivvisSoloHandoff == open
-			and open.paired and Game.GetLocalPlayer() == open.seat then
-		beginView(open, true, open.paint);
-	end
 end
 local function press(open, waking)
 	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
@@ -939,7 +937,7 @@ local function press(open, waking)
 			open.pairPress = (open.presses or 0) + 1;
 			open.submitted, open.returned, open.waits = nil, nil, nil;
 			pcall(inspect, open);
-			X.CivvisSoloHandoff, open.paired, open.coverView = open, true, coverPair;
+			X.CivvisSoloHandoff, open.paired, open.coverView = open, true, coverSwitch;
 			X.CivvisSoloViewer, X.CivvisSoloRestore = open.person, restore;
 		else
 			X.CivvisSoloHandoff, open.paired = nil, nil;

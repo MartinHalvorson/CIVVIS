@@ -568,7 +568,13 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			end
 			-- The panel can run on either side of the controller.
 			local after = (id == 0 and changes == "late") or changes == "controller"
-			if after then fire(h.hooks.changed, id) end
+			if after then
+				fire(h.hooks.changed, id)
+				if id == 1 and changes == "controller" then
+					assert(h.alpha == 0 and not on and not city and #h.sent == 1)
+					on, city = true, true -- a repaint before the panel sees the switch
+				end
+			end
 			local sent, muted = #h.sent, writes
 			panel.OnLocalPlayerChanged(id)
 			-- On Windows the panel can run before both the handoff
