@@ -20333,6 +20333,7 @@ impl AdvancedAi {
             self.with_forecast_sites(&mut preview, |governor| {
                 governor.forecast_production(&mut board, pid, &plan, target);
             });
+            self.keep_the_rivals_culture(&preview);
         } else {
             preview.advanced_production(&mut board, pid, &plan);
         }

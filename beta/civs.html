@@ -460,7 +460,7 @@
   .rank-value { color: #fff; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
   .rank-value small { margin-left: 4px; color: var(--faint); font-size: 11px; font-weight: 400; }
   .rank-value .rank-par { margin-left: 8px; color: var(--muted); }
-  .rank-row.is-few { opacity: 0.55; }
+  .rank-row.is-few .rank-name, .rank-row.is-few .rank-value { color: var(--muted); font-weight: 600; }
   .rank-more { margin-top: 8px; padding: 5px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease; }
   .rank-more:hover, .rank-more:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
   .rank-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -670,7 +670,8 @@
   .civ-ci.is-open { background: linear-gradient(to top, rgba(255, 255, 255, 0.55) 60%, transparent); }
   .civ-ci.is-open::before { display: none; }
   .civ-col.is-few .civ-ci { opacity: 0.35; }
-  .res-build.is-few { opacity: 0.58; }
+  .res-build.is-few .civ-range { opacity: 0.4; }
+  .res-build.is-few .res-build-name, .res-build.is-few .res-build-rate { color: var(--muted); font-weight: 600; }
   .civ-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 6px; }
   .civ-search {
     min-width: 170px; max-width: 240px; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
