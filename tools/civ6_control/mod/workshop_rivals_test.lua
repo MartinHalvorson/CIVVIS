@@ -2258,7 +2258,7 @@ local function screen()
     row:start(1)
     buttons.RivalsButton()
     assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")
-    assert(controls.Page.text=="1  /  6" and controls.Title.text=="Victory pace","no spoilers by default")
+    assert(controls.Page.text=="1  /  9" and controls.Title.text=="Victory pace","no spoilers by default")
     assert(controls.Connection.text=="TouristTrap   /   Waiting", "planning alone is not a game query")
     -- Bonuses past the difficulty's own are said on every page, and only where there are any.
     assert(controls.Bonuses.text=="", "an ordinary game says nothing of bonuses")
@@ -2351,9 +2351,14 @@ local function screen()
     end
     row.off={}
     buttons.Previous()
-    assert(controls.Title.text=="SiegeTheDay")
+    assert(controls.Title.text=="ProdMaxxer" and controls.Status.text=="Industry")
     -- The Mac report font draws a box for a right arrow. Use its existing divider.
     assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
+    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "TouristTrap", "HolyRoller"}
+    for _, name in ipairs(expectedBooks) do
+        buttons.Previous()
+        assert(controls.Title.text == name and controls.HistoryLabel.text == "COUNTERPLAY" and #controls.History.text > 0, name)
+    end
     buttons.Close()
     row.open=true
     buttons.RivalsButton()
@@ -2370,7 +2375,7 @@ local function screen()
     assert(ctx.hidden and controls.Report.hidden)
     row.players[0].met[1]=false
     buttons.RivalsButton()
-    assert(controls.Page.text=="1  /  6")
+    assert(controls.Page.text=="1  /  9")
     assert(ctx.input({GetMessageType=constant(1),GetKey=constant(27)}))
     assert(ctx.hidden and controls.Report.hidden)
     buttons.RivalsButton()
@@ -2412,7 +2417,7 @@ local function splitReport()
     for key in pairs(ids) do row:active(1,key) end
     buttons.RivalsButton()
     assert(controls.Connection.text=="CIVVIS + Firaxis   /   Connected")
-    assert(controls.Title.text=="Known empire 1" and controls.Page.text=="1  /  7")
+    assert(controls.Title.text=="Known empire 1" and controls.Page.text=="1  /  10")
     buttons.Close()
     for _,id in ipairs({1,3,5}) do row.players[id].IsAlive=constant(false) end
     buttons.RivalsButton()
@@ -2445,7 +2450,7 @@ local function appReport(mode, prefix)
         assert(controls.RivalsButton.tip == controls.Connection.tip)
         assert(controls.Connection.tip:find("close") and controls.Connection.tip:find("AI fix"))
         assert(controls.Connection.tip:find("separately") and controls.Connection.tip:find("reload"))
-        assert(controls.Page.text == "1  /  6", "no old decisions for a rival the app plays")
+        assert(controls.Page.text == "1  /  9", "no old decisions for a rival the app plays")
     end
     for _, state in ipairs({"ready", "active"}) do
         shared.CivvisRivalsEngine = state
@@ -2556,18 +2561,18 @@ local function handoff()
         assert(controls.Title.text==(id==0 and "Known empire 1" or "Known empire 3"))
         assert(controls.History.text:find(id==0 and "Accelerate the expedition" or "Reinforce defenses"))
         buttons.Next()
-        assert(controls.Title.text=="Victory pace" and controls.Page.text=="2  /  7")
+        assert(controls.Title.text=="Victory pace" and controls.Page.text=="2  /  10")
         events.LocalPlayerTurnEnd()
         assert(ctx.hidden and controls.Report.hidden)
         seat=-1
         events.LocalPlayerChanged()
         buttons.RivalsButton()
-        assert(controls.Guide.hidden and controls.Page.text=="1  /  6")
+        assert(controls.Guide.hidden and controls.Page.text=="1  /  9")
     end
     seat,row.open=4,false
     events.LocalPlayerChanged()
     buttons.RivalsButton()
-    assert(controls.Guide.hidden and controls.Page.text=="1  /  6")
+    assert(controls.Guide.hidden and controls.Page.text=="1  /  9")
     assert(reads==3)
 end
 handoff()
@@ -2608,7 +2613,7 @@ local function playerElo()
     assert(view()==1000 and c.Title.text:find("Your Elo") and c.Status.text:find("Provisional"))
     assert(c.Summary.text:find("All three measures"))
     assert(c.EloYou.text==c.EloPrince.text and c.EloYou.text=="339[NEWLINE]57[NEWLINE]47")
-    assert(c.EloDeity.text=="606[NEWLINE]145[NEWLINE]153" and c.Page.text=="1  /  7")
+    assert(c.EloDeity.text=="606[NEWLINE]145[NEWLINE]153" and c.Page.text=="1  /  10")
     buttons.Next()
     assert(c.EloTable.hidden and c.Title.text=="Victory pace" and not c.ClockRows.hidden)
     buttons.Previous()
