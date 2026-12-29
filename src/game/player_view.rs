@@ -595,9 +595,6 @@ struct FreshRedactedViewTiles {
 
 type CachedAmenitySnapshot = (Vec<(u32, i64)>, BTreeMap<u32, i64>);
 type ViewModeledSweep = (Vec<(u32, crate::rules::Yields)>, Vec<(usize, (f64, f64))>);
-static PROBED: std::sync::Mutex<std::collections::BTreeMap<(usize, u64), String>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
 #[derive(Clone, Copy)]
 struct OwnerRatesStamp {
     stamp: u64,
@@ -2854,111 +2851,6 @@ impl Game {
             per_city,
             amenities,
         });
-        drop(cache_guard);
-        self.probe_note("own", pid, stamps.stamp);
-    }
-
-    fn probe_note(&self, site: &str, owner: usize, stamp: u64) {
-        if !public_rate_audit_enabled() || !(110..=135).contains(&self.turn) || owner != 0 {
-            return;
-        }
-        let said = format!(
-            "{site} t{} by {}\n{}",
-            self.turn,
-            self.current,
-            self.probe_text(owner)
-        );
-        PROBED
-            .lock()
-            .unwrap()
-            .entry((owner, stamp))
-            .or_insert(said);
-    }
-
-    fn probe_text(&self, owner: usize) -> String {
-        let mut out = String::new();
-        let minors: Vec<_> = self
-            .players
-            .iter()
-            .filter(|p| p.is_city_state())
-            .map(|p| {
-                (
-                    p.id,
-                    p.civ.clone(),
-                    p.alive,
-                    self.suzerain_of(p.id),
-                    self.is_at_war(owner, p.id),
-                )
-            })
-            .collect();
-        out += &format!(
-            "MINORS {minors:?}\nWARS {:?}\nCIVICS {} TECHS {} FAVOR {} COUNTERS {:?}\n",
-            self.at_war,
-            self.players[owner].civics.len(),
-            self.players[owner].techs.len(),
-            self.players[owner].diplomatic_favor,
-            self.players[owner].counters,
-        );
-        for cid in self.player_city_ids(owner) {
-            let c = &self.cities[&cid];
-            let y = self.city_yields(cid);
-            let l = self.city_yield_ledger(cid);
-            out += &format!(
-                "CITY {cid} {} pop {} loyalty {:?} culture {} works {:?} amenities {} pillaged {:?} queue {:?} CENTER {:?} TILES {:?} SPEC {:?} DIST {:?}\n",
-                c.name, c.pop, c.loyalty, y.culture, self.housed_great_works(owner).get(&cid),
-                self.city_amenity_surplus(c), c.pillaged_buildings, c.queue, l.center, l.tiles,
-                l.specialists, l.districts,
-            );
-        }
-        out
-    }
-
-    fn probe_stale_rates(&self, other: usize) {
-        let kept: Vec<_> = self.query_memo.public_city_rates.borrow().entries[other]
-            .as_ref()
-            .unwrap()
-            .per_city
-            .iter()
-            .map(|&(cid, _, _, y)| (cid, y))
-            .collect();
-        let player = &self.players[other];
-        let mut out = format!(
-            "PROBE owner {other} {} gov {:?} cards {:?} pantheon {:?} age {} soc {:?} beliefs {:?} alliances {:?} envoys {:?} roster {:?} effects {:?}",
-            player.civ, player.government, player.policies.iter().collect::<Vec<_>>(), player.pantheon, player.age,
-            player.secret_society, player.religion_beliefs, player.alliances.iter().map(|(p, a)| (*p, a.kind.clone(), a.level, a.ends)).collect::<Vec<_>>(), player.envoys,
-            player.governor_roster.iter().map(|(n, s)| (*n, s.city, s.assigned_turn)).collect::<Vec<_>>(), self.active_congress_effects,
-        );
-        for (cid, y) in kept {
-            let fresh = self.city_yields(cid);
-            if y != fresh {
-                let c = &self.cities[&cid];
-                let routes: Vec<_> = self
-                    .routes
-                    .iter()
-                    .filter(|r| r.origin == cid || r.dest == cid)
-                    .collect();
-                out += &format!(
-                    "\n  city {cid} {} pop {} loyalty {} religion {:?} kept {y:?} fresh {fresh:?} buildings {:?} districts {:?} wonders {:?} queue {:?} production {} works {:?} routes {routes:?}",
-                    c.name, c.pop, c.loyalty, self.city_religion(c), c.buildings, c.districts.0,
-                    c.wonders, c.queue, c.production, player.great_work_pieces,
-                );
-            }
-        }
-        let stamp = self.query_memo.public_city_rates.borrow().entries[other]
-            .as_ref()
-            .unwrap()
-            .stamps
-            .stamp;
-        let then = PROBED.lock().unwrap().get(&(other, stamp)).cloned();
-        let then = then.unwrap_or_else(|| "never noted".to_string());
-        let now = self.probe_text(other);
-        out += &format!("\nKEPT AT {}", then.lines().next().unwrap_or(""));
-        for (a, b) in then.lines().skip(1).zip(now.lines()) {
-            if a != b {
-                out += &format!("\nTHEN {a}\nNOW  {b}");
-            }
-        }
-        panic!("t{} by {} {out}", self.turn, self.current);
     }
 
     fn public_science_and_culture_cached(
@@ -2998,9 +2890,6 @@ impl Game {
             if let Some(cached) = cached {
                 if public_rate_audit_enabled() {
                     let fresh = self.public_science_and_culture(other);
-                    if cached != fresh {
-                        self.probe_stale_rates(other);
-                    }
                     assert_eq!(
                         (cached.0.to_bits(), cached.1.to_bits()),
                         (fresh.0.to_bits(), fresh.1.to_bits()),
@@ -3111,8 +3000,6 @@ impl Game {
                         per_city,
                         amenities,
                     });
-                    drop(cache_guard);
-                    self.probe_note("partial", other, stamps.stamp);
                     if public_rate_audit_enabled() {
                         let fresh = self.public_science_and_culture(other);
                         assert_eq!(
@@ -3189,8 +3076,6 @@ impl Game {
             per_city,
             amenities,
         });
-        drop(cache_guard);
-        self.probe_note("full", other, stamps.stamp);
         (science, culture)
     }
 

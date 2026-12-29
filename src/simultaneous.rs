@@ -540,21 +540,9 @@ impl Drop for SeatPlannerPool<'_> {
 /// only if the turn could not be closed within the bound — a state the
 /// census records and the caller must not spin on.
 fn close_seat_turn(g: &mut Game, seat: usize, forced: &mut u64) -> bool {
-    for step in 0..MANDATORY_RESOLUTION_BOUND {
-        let refusal = match g.apply(seat, &Action::EndTurn) {
-            Ok(()) => return true,
-            Err(refusal) => refusal,
-        };
-        if step + 1 == MANDATORY_RESOLUTION_BOUND {
-            eprintln!(
-                "PROBE bound: t{} seat {seat} ({}) refused {refusal:?} legal {:?}",
-                g.turn,
-                g.players[seat].civ,
-                g.legal_actions(seat)
-                    .into_iter()
-                    .take(4)
-                    .collect::<Vec<_>>()
-            );
+    for _ in 0..MANDATORY_RESOLUTION_BOUND {
+        if g.apply(seat, &Action::EndTurn).is_ok() {
+            return true;
         }
         if g.winner.is_some() {
             return true;
@@ -564,18 +552,9 @@ fn close_seat_turn(g: &mut Game, seat: usize, forced: &mut u64) -> bool {
             .into_iter()
             .find(|action| !matches!(action, Action::EndTurn))
         else {
-            eprintln!(
-                "PROBE nothing legal: t{} seat {seat} ({}, alive {}, cities {}) current {} refused {refusal:?}",
-                g.turn, g.players[seat].civ, g.players[seat].alive,
-                g.player_city_ids(seat).len(), g.current
-            );
             return false;
         };
-        if let Err(why) = g.apply(seat, &resolution) {
-            eprintln!(
-                "PROBE resolution refused: t{} seat {seat} ({}) end {refusal:?} then {resolution:?}: {why:?}",
-                g.turn, g.players[seat].civ
-            );
+        if g.apply(seat, &resolution).is_err() {
             return false;
         }
         *forced += 1;
@@ -925,15 +904,6 @@ fn step_cycle_pipelined(
     }
     census.lost_seats += (inbox.submitted - consumed.len()) as u64;
     if g.winner.is_none() && (g.turn, g.current) == opened {
-        eprintln!(
-            "PROBE stalled cursor: {opened:?} finished {} alive {:?}",
-            g.is_finished(),
-            g.players
-                .iter()
-                .filter(|p| p.alive)
-                .map(|p| p.id)
-                .collect::<Vec<_>>()
-        );
         census.aborted = true;
         return false;
     }
@@ -1041,15 +1011,6 @@ where
     // repeat forever. Nothing in the two phases above should be able to
     // do that; if one ever does, say so and stop rather than spin.
     if g.winner.is_none() && (g.turn, g.current) == opened {
-        eprintln!(
-            "PROBE stalled cursor: {opened:?} finished {} alive {:?}",
-            g.is_finished(),
-            g.players
-                .iter()
-                .filter(|p| p.alive)
-                .map(|p| p.id)
-                .collect::<Vec<_>>()
-        );
         census.aborted = true;
         return false;
     }
