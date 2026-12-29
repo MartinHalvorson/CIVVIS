@@ -20,12 +20,13 @@ LuaEvents.CivvisSoloPlaying.Add(function()
 		local open = ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen;
 		local previous = held;
 		held = nil;
-		if open and open.paired then
-			if id == open.seat and ExposedMembers.CivvisSoloViewer == open.person then
-				held = open;
-				return;
-			end
-			if previous == open and id == open.person then return; end
+		-- The controller may already have returned the view and cleared
+		-- the handoff, with a different rival now playing in gameplay.
+		if previous and previous.paired and id == previous.person and (previous == open
+				or (previous.returned and previous.returned == ExposedMembers.CivvisSoloMark)) then return; end
+		if open and open.paired and id == open.seat and ExposedMembers.CivvisSoloViewer == open.person then
+			held = open;
+			return;
 		end
 		return refresh(id, ...);
 	end
