@@ -1343,12 +1343,15 @@ class Scoreboard(unittest.TestCase):
             (0, "GAMESPEED_STANDARD"), ("54", "gamespeed_online"))], [54, 54, 54, 54, 54, 75, 55, 1, 0, 54])
         for turn, speed in ((None, None), (True, None), (-1, None), ("soon", None), (54, "GAMESPEED_SOMETHING")):
             self.assertIsNone(elo_page.online_turn(turn, speed), (turn, speed))
-        # The table is the engine's own (`GameSpeed::cost_percent`).
+        # The table is the engine's own (`GameSpeed::cost_percent`), which has
+        # two longer speeds besides that Civilization VI does not play.
         setup = (ROOT / "crates/civvis-rules/src/setup.rs").read_text(encoding="utf-8")
         body = setup[setup.index("pub const fn cost_percent"):]
         body = body[:body.index("}")]
         engine = {f"GAMESPEED_{name.upper()}": int(n) for name, n in re.findall(r"Self::(\w+) => (\d+)", body)}
-        self.assertEqual(engine, elo_page.SPEED_COST_PERCENT)
+        self.assertEqual({speed: engine.get(speed) for speed in elo_page.SPEED_COST_PERCENT}, elo_page.SPEED_COST_PERCENT)
+        self.assertEqual(set(engine) - set(elo_page.SPEED_COST_PERCENT),
+                         {"GAMESPEED_ULTRAMARATHON", "GAMESPEED_SUPERULTRAMARATHON"})
         # A line's handover turn is counted at Online speed for its name; a
         # game at another speed stands in none of the four categories, which
         # are Online's (`research_page.rate_table`), so the board holds

@@ -182,5 +182,15 @@ assert.deepEqual(ids(), [1,2,0]);
 """)
 
 
+class OurOwnSpeeds(unittest.TestCase):
+    def test_the_two_longest_speeds_have_their_first_reading_too(self):
+        GameElo.check(self, """
+for (const [game_speed, first] of Object.entries({ultramarathon:250, super_ultramarathon:500})) {
+  assert.equal(read(first - 1, player, {game_speed})[2], null);
+  assert.ok(Number.isFinite(read(first, player, {game_speed})[2]));
+}
+""")
+
+
 if __name__ == "__main__":
     unittest.main()
