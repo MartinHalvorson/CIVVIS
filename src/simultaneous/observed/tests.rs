@@ -5,6 +5,7 @@ use crate::setup::{BaseRuleset, GameSpeed, TurnStructure};
 
 mod limit;
 mod menus;
+mod provisional;
 mod receipts;
 
 fn table(majors: usize, minors: usize) -> Game {
