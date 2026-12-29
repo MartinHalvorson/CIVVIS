@@ -50,7 +50,7 @@ difference to that condition.
 | A pact ending | Reassess nearby forces and victory progress. Cover an empty border city from a reserve. Renew a useful flank, or turn down a lock that would prevent a needed defense. A pause on a repeated swap does not block peace. |
 | Combat | Use critical shots and retreats first. Look for a recently lost home city that is visible and recoverable. Price reachable objectives against setbacks, time since progress and stronger outsiders. Offer a plain exit when it is available and the campaign has stalled. |
 | A closing race | Track the gap between foreign tourists and their moving target. Consider protecting domestic tourists, denying access, launching projects and sending a Spy to a known Spaceport while there is time to act. Preserve the regular response to a religious threat. |
-| A crowded turn | Under an order cap, conserve inputs by joining steps only along an identical visible, unoccupied route. Favor city founding, research, production and Builder work. Replay any rearranged plan on the player's copy, falling back to the original on failure. |
+| A crowded turn | Conserve inputs by joining steps only along an identical visible, unoccupied route. In peace, move founding, idle research, Builder jobs and empty city queues ahead of routine movement. Give priority to ready Traders and Great People completing a job. Keep transfers with their planned route. Replay the whole plan on the player's copy and use the original if the new order fails. |
 
 ## Count actual Builders
 

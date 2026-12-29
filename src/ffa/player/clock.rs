@@ -40,70 +40,110 @@ fn join(g: &Game, pid: usize, orders: &[Action]) -> Option<(Action, usize)> {
     None
 }
 
-// Pull only choices that our current cities and research panel can
-// already make. Keep combat turns in their original order. Check that all
-// later choices still play through. If one fails, keep the original plan.
-fn bring_forward(g: &Game, pid: usize, orders: &mut [Action], left: usize) {
-    if left < 2 || g.at_war_with_a_major(pid) {
-        return;
-    }
-    let mut insert = 0;
-    for i in 0..orders.len() {
-        let safe = match &orders[i] {
-            Action::Research { .. } => g.players[pid].research.is_none(),
-            Action::Civic { .. } => g.players[pid].civic.is_none(),
-            Action::Produce { city, item } => g.cities.get(city).is_some_and(|c| {
-                c.owner == pid && c.queue.is_empty() && g.can_produce(pid, *city, item)
-            }),
-            _ => false,
-        };
-        if safe {
-            orders[insert..=i].rotate_right(1);
-            insert += 1;
-            if insert >= left {
-                break;
-            }
-        }
-    }
-}
+// On a peaceful turn, bring forward work we can complete. Keep the steps
+// leading to each job together, in the original order. Replaying the whole
+// turn below checks prerequisites, including other units vacating a tile.
+fn schedule(g: &Game, pid: usize, orders: &mut [Action]) {
+    use std::collections::{BTreeMap, BTreeSet};
 
-// Put a Settler who can found this turn ahead of routine movements.
-// A Builder already at the job site only needs one command. Keep each
-// path in order and replay the full plan to check earlier prerequisites.
-fn civilians(g: &Game, pid: usize, orders: &mut [Action]) {
     if g.at_war_with_a_major(pid)
         || orders.iter().any(|a| {
             matches!(
                 a,
-                Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
+                Action::DeclareWar { .. }
+                    | Action::DeclareWarWithCasusBelli { .. }
+                    | Action::Attack { .. }
+                    | Action::Ranged { .. }
+                    | Action::CityStrike { .. }
+                    | Action::DistrictStrike { .. }
+                    | Action::EncampmentStrike { .. }
+                    | Action::AirStrike { .. }
             )
         })
     {
         return;
     }
-    let task = |a: &Action| match a {
-        Action::FoundCity { unit } => Some((*unit, 0)),
-        Action::Improve { unit, .. } | Action::RepairImprovement { unit } => Some((*unit, 2)),
-        _ => None,
-    };
-    let finish: std::collections::BTreeMap<_, _> = orders
-        .iter()
-        .filter_map(task)
-        .filter(|(id, _)| {
-            g.units
-                .get(id)
-                .is_some_and(|u| u.owner == pid && u.linked_to.is_none())
-        })
-        .collect();
+
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    enum Priority {
+        Found,
+        Decision,
+        Work,
+        Project,
+        Route,
+        Routine,
+    }
+    use Priority::*;
+
+    let mut jobs = BTreeMap::new();
+    let mut moving = BTreeSet::new();
+    for order in orders.iter() {
+        let (unit, priority) = match *order {
+            Action::FoundCity { unit } => (unit, Found),
+            Action::Improve { unit, .. }
+            | Action::ImproveBeside { unit, .. }
+            | Action::RepairImprovement { unit } => (unit, Work),
+            Action::RetireGreatPerson { unit }
+            | Action::ContributeProject { unit, .. }
+            | Action::ContributeDistrict { unit, .. } => (unit, Project),
+            Action::Swap { unit, other } | Action::LinkUnits { unit, with: other } => {
+                moving.extend([unit, other]);
+                continue;
+            }
+            Action::Move { unit, .. }
+            | Action::MoveTo { unit, .. }
+            | Action::TransferTrader { unit, .. }
+            | Action::UnlinkUnits { unit, .. } => {
+                moving.insert(unit);
+                continue;
+            }
+            _ => continue,
+        };
+        if g.units
+            .get(&unit)
+            .is_some_and(|u| u.owner == pid && u.linked_to.is_none())
+        {
+            jobs.entry(unit).or_insert(priority);
+        }
+    }
+    // Some keys involve production legality, so compute each key once.
     orders.sort_by_cached_key(|a| match a {
-        Action::Research { .. } if g.players[pid].research.is_none() => 1,
-        Action::Civic { .. } if g.players[pid].civic.is_none() => 1,
+        Action::Research { .. } if g.players[pid].research.is_none() => Decision,
+        Action::Civic { .. } if g.players[pid].civic.is_none() => Decision,
+        Action::ChooseDedication { .. } | Action::CongressVote { .. } => Decision,
+        Action::Produce { city, item }
+            if g.cities.get(city).is_some_and(|c| {
+                c.owner == pid && c.queue.is_empty() && g.can_produce(pid, *city, item)
+            }) =>
+        {
+            Work
+        }
+        // Starting a route from an earlier location can be legal but
+        // serve an entirely different city. Keep transfers in place.
+        Action::TradeRoute { unit, city }
+            if !moving.contains(unit)
+                && g.cities.contains_key(city)
+                && g.units.get(unit).is_some_and(|u| {
+                    u.kind == "trader"
+                        && u.owner == pid
+                        && u.moves_left > 0.
+                        && g.city_at(u.pos)
+                            .is_some_and(|home| g.cities[&home].owner == pid)
+                }) =>
+        {
+            Route
+        }
         Action::Move { unit, .. }
         | Action::MoveTo { unit, .. }
         | Action::FoundCity { unit }
+        | Action::Fortify { unit }
+        | Action::Improve { unit, .. }
+        | Action::ImproveBeside { unit, .. }
         | Action::RepairImprovement { unit }
-        | Action::Improve { unit, .. } => finish.get(unit).copied().unwrap_or(3),
-        _ => 3,
+        | Action::RetireGreatPerson { unit }
+        | Action::ContributeProject { unit, .. }
+        | Action::ContributeDistrict { unit, .. } => jobs.get(unit).copied().unwrap_or(Routine),
+        _ => Routine,
     });
 }
 
@@ -149,8 +189,7 @@ pub(super) fn fit(g: &mut Game, pid: usize, ai: &mut AdvancedAi, limit: usize) {
         .map(|(_, a)| a.clone())
         .collect::<Vec<_>>();
     super::cards::reduce(&mut rest);
-    bring_forward(g, pid, &mut rest, limit - mark);
-    civilians(g, pid, &mut rest);
+    schedule(g, pid, &mut rest);
     if !replay(g, pid, &rest, limit) {
         *g = original;
     }
@@ -237,16 +276,16 @@ mod tests {
             },
             next.clone(),
         ];
-        bring_forward(&g, 0, &mut orders, 2);
+        schedule(&g, 0, &mut orders);
         assert_eq!(orders[0], next);
         orders.rotate_left(1);
         g.players[0].research = Some("mining".into());
-        bring_forward(&g, 0, &mut orders, 2);
+        schedule(&g, 0, &mut orders);
         assert_eq!(orders[2], next);
     }
 
     #[test]
-    fn a_switch_does_not_jump_ahead_of_an_existing_plan_in_either_pass() {
+    fn a_switch_does_not_jump_ahead_of_an_existing_plan() {
         let mut g = situation();
         let a = g.spawn_unit("warrior", 0, (2, 10));
         let b = g.spawn_unit("warrior", 0, (4, 11));
@@ -269,12 +308,103 @@ mod tests {
             },
         ];
         assert!(join(&g, 0, &plan).is_none());
-        for left in [1, 2] {
-            let mut work = plan.clone();
-            bring_forward(&g, 0, &mut work, left);
-            civilians(&g, 0, &mut work);
-            assert_eq!(work, plan);
+        let mut work = plan.clone();
+        schedule(&g, 0, &mut work);
+        assert_eq!(work, plan);
+    }
+
+    #[test]
+    fn a_ready_route_can_use_the_last_slot_but_a_transfer_must_keep_its_origin() {
+        let mut g = situation();
+        let unit = g.spawn_unit("trader", 0, (2, 10));
+        let city = g.city_at((7, 13)).unwrap();
+        let to = g.city_at((2, 16)).unwrap();
+        let walk = Action::Move {
+            unit: g.spawn_unit("warrior", 0, (3, 11)),
+            to: (4, 11),
+        };
+        let route = Action::TradeRoute { unit, city };
+        let mut ready = [walk.clone(), route.clone()];
+        schedule(&g, 0, &mut ready);
+        assert_eq!(ready, [route.clone(), walk.clone()]);
+        for before in [
+            Action::TransferTrader { unit, city: to },
+            Action::MoveTo { unit, to: (2, 16) },
+            Action::Swap {
+                unit: g.spawn_unit("warrior", 0, (2, 11)),
+                other: unit,
+            },
+        ] {
+            let plan = [walk.clone(), before, route.clone()];
+            let mut kept = plan.clone();
+            schedule(&g, 0, &mut kept);
+            assert_eq!(kept, plan);
         }
+        g.units.get_mut(&unit).unwrap().moves_left = 0.;
+        let mut idle = [walk.clone(), route.clone()];
+        schedule(&g, 0, &mut idle);
+        assert_eq!(idle, [walk, route]);
+    }
+
+    #[test]
+    fn a_free_queue_is_valuable_but_a_switch_or_future_city_cannot_skip_the_walk() {
+        let mut g = situation();
+        let city = g.city_at((2, 10)).unwrap();
+        let walk = Action::Move {
+            unit: g.spawn_unit("warrior", 0, (3, 11)),
+            to: (4, 11),
+        };
+        let item = civvis::game::Item::Unit {
+            unit: civvis::name!("scout"),
+        };
+        let produce = Action::Produce {
+            city,
+            item: item.clone(),
+        };
+        let future = Action::Produce {
+            city: u32::MAX,
+            item: item.clone(),
+        };
+        let mut work = [walk.clone(), future.clone(), produce.clone()];
+        schedule(&g, 0, &mut work);
+        assert_eq!(work, [produce.clone(), walk.clone(), future.clone()]);
+        g.cities.get_mut(&city).unwrap().queue.push(item);
+        let mut work = [walk.clone(), future.clone(), produce.clone()];
+        schedule(&g, 0, &mut work);
+        assert_eq!(work, [walk, future, produce]);
+    }
+
+    #[test]
+    fn the_last_input_for_a_project_keeps_the_persons_approach_and_defers_to_combat() {
+        let mut g = situation();
+        let unit = g.spawn_unit("great_general", 0, (2, 10));
+        let walk = Action::Move {
+            unit: g.spawn_unit("warrior", 0, (3, 11)),
+            to: (4, 11),
+        };
+        let destination = Action::MoveTo { unit, to: (2, 16) };
+        let use_person = Action::RetireGreatPerson { unit };
+        let plan = [walk.clone(), destination.clone(), use_person.clone()];
+        let mut safe = plan.clone();
+        schedule(&g, 0, &mut safe);
+        assert_eq!(safe, [destination, use_person, walk]);
+        for attack in [
+            Action::DeclareWar { player: 1 },
+            Action::Ranged {
+                unit: 7,
+                target: (8, 12),
+            },
+        ] {
+            let mut fight = plan.to_vec();
+            fight.push(attack);
+            let original = fight.clone();
+            schedule(&g, 0, &mut fight);
+            assert_eq!(fight, original);
+        }
+        g.at_war.insert((0, 1));
+        let mut busy = plan.clone();
+        schedule(&g, 0, &mut busy);
+        assert_eq!(busy, plan);
     }
 
     #[test]
@@ -304,7 +434,7 @@ mod tests {
             approach.clone(),
             plant.clone(),
         ];
-        civilians(&g, 0, &mut actions);
+        schedule(&g, 0, &mut actions);
         assert_eq!(actions, [approach, plant, improve, first, last]);
     }
 }
