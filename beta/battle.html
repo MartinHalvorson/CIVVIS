@@ -477,7 +477,68 @@
   .bt-stat-pill.is-active { background: #15412f; color: #7fe0a8; box-shadow: inset 0 0 0 1px rgba(127, 224, 168, 0.35); }
   .bt-stat-pill.is-conn { background: #20374c; color: #a8d8f5; box-shadow: inset 0 0 0 1px rgba(168, 216, 245, 0.3); }
   .bt-stat-pill.is-app { background: #443515; color: #f2ce7c; box-shadow: inset 0 0 0 1px rgba(242, 206, 124, 0.32); }
-  @media (max-width: 859px) { .bt-ws-steps { grid-template-columns: minmax(0, 1fr); } }
+  .bt-ui-tour { display: grid; gap: 8px; }
+  .bt-ui-tour-title { margin: 0; color: #91d8ff; font-size: 11.5px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+  .bt-screens { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .bt-screen {
+    display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    border: 1px solid rgba(215, 182, 106, 0.34); border-radius: 8px;
+    background: linear-gradient(180deg, #0c1b29 0%, #0e1622 100%);
+    box-shadow: inset 0 1px 0 rgba(215, 182, 106, 0.16), 0 4px 12px rgba(0, 0, 0, 0.25);
+  }
+  .bt-screen-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 10px; border-bottom: 1px solid rgba(215, 182, 106, 0.24);
+    background: linear-gradient(180deg, rgba(215, 182, 106, 0.14), rgba(14, 24, 37, 0.72));
+    color: #f1d997; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  }
+  .bt-screen-bar small { color: #9ab3c7; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: none; }
+  .bt-screen-body { display: grid; gap: 6px; padding: 10px; font-size: 12px; line-height: 1.35; }
+  .bt-mock-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 8px; border: 1px solid rgba(102, 192, 244, 0.14); border-radius: 5px;
+    background: rgba(18, 31, 46, 0.7); color: #8da6bc; font-size: 11.5px;
+  }
+  .bt-mock-row.is-dim { opacity: 0.62; }
+  .bt-mock-row.is-focus {
+    border-color: rgba(215, 182, 106, 0.65); background: rgba(31, 51, 74, 0.92); color: #fff;
+    box-shadow: 0 0 0 1px rgba(215, 182, 106, 0.18);
+  }
+  .bt-mock-label { font-weight: 700; min-width: 0; }
+  .bt-mock-select {
+    display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 100%;
+    padding: 2px 7px; border: 1px solid rgba(102, 192, 244, 0.35); border-radius: 4px;
+    background: #102032; color: #dbeaf7; font-size: 11px; font-weight: 700; white-space: nowrap;
+  }
+  .bt-mock-row.is-focus .bt-mock-select { border-color: #d7b66a; color: #fff5d6; background: #182e45; }
+  .bt-mock-check {
+    display: flex; align-items: center; gap: 7px; padding: 4px 8px;
+    border-radius: 5px; background: rgba(18, 31, 46, 0.55); color: #c7d9e8; font-size: 11.5px; font-weight: 600;
+  }
+  .bt-mock-box {
+    display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none;
+    border: 1px solid #66c0f4; border-radius: 3px; background: rgba(39, 75, 102, 0.85);
+    color: #fff; font-size: 10px; font-weight: 800; line-height: 1;
+  }
+  .bt-mock-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+  .bt-mock-tab {
+    padding: 4px 8px; border: 1px solid rgba(102, 192, 244, 0.16); border-radius: 4px;
+    background: rgba(18, 31, 46, 0.65); color: #7e98ae; font-size: 11px; font-weight: 700;
+  }
+  .bt-mock-tab.is-active {
+    border-color: rgba(127, 224, 168, 0.65); background: #15412f; color: #8af0b4;
+    box-shadow: 0 0 10px rgba(127, 224, 168, 0.18);
+  }
+  .bt-mock-sub {
+    padding: 4px 8px; border-left: 2px solid rgba(215, 182, 106, 0.65);
+    background: rgba(23, 47, 63, 0.55); color: #c9ddeb; font-size: 11px; line-height: 1.4;
+  }
+  .bt-screen-cap {
+    margin: auto 0 0; padding: 6px 10px 8px; border-top: 1px solid rgba(102, 192, 244, 0.1);
+    color: #9ab3c7; font-size: 11.5px; line-height: 1.4;
+  }
+  @media (max-width: 859px) { .bt-ws-steps, .bt-screens { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 419px) { .bt-mock-row { flex-wrap: wrap; } .bt-mock-select { white-space: normal; } }
   .bt-flow {
     display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: stretch; gap: 8px; margin: 0 0 16px;
@@ -877,6 +938,41 @@
             </ul>
           </li>
         </ol>
+        <div class="bt-ui-tour" aria-label="What you will see in Civilization VI">
+          <div class="bt-ui-tour-title">What you&#8217;ll see inside Civilization VI</div>
+          <div class="bt-screens">
+            <div class="bt-screen">
+              <div class="bt-screen-bar"><span>Create Game</span><small>Single Player</small></div>
+              <div class="bt-screen-body">
+                <div class="bt-mock-row is-dim"><span class="bt-mock-label">Game Modes</span><span class="bt-mock-select">Optional</span></div>
+                <div class="bt-mock-row is-focus"><span class="bt-mock-label">Choose AI</span><span class="bt-mock-select">CIVVIS - civvis.ai lineup ▾</span></div>
+                <div class="bt-mock-row"><span class="bt-mock-label">Opponents</span><span class="bt-mock-select">Computer</span></div>
+              </div>
+              <div class="bt-screen-cap">Pre-selected by default — just pick your civ and start.</div>
+            </div>
+            <div class="bt-screen">
+              <div class="bt-screen-bar"><span>Advanced Setup</span><small>Optional</small></div>
+              <div class="bt-screen-body">
+                <div class="bt-mock-row is-focus"><span class="bt-mock-label">CIVVIS bonuses</span><span class="bt-mock-select">Match difficulty ▾</span></div>
+                <div class="bt-mock-sub">Or pick independently: zero-bonus Prince up to Deity+2.</div>
+                <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span><span>CIVVIS competition tactics</span></div>
+              </div>
+              <div class="bt-screen-cap">Leave on default or decouple rival handicaps from your own.</div>
+            </div>
+            <div class="bt-screen">
+              <div class="bt-screen-bar"><span>Reports → Global</span><small>Turn 2+</small></div>
+              <div class="bt-screen-body">
+                <div class="bt-mock-tabs">
+                  <span class="bt-mock-tab">Yields</span>
+                  <span class="bt-mock-tab">Resources</span>
+                  <span class="bt-mock-tab is-active">CIVVIS active</span>
+                </div>
+                <div class="bt-mock-sub">Opens <b>Your Elo</b> (offline pace), <b>Victory pace</b>, and all 8 strategy playbooks.</div>
+              </div>
+              <div class="bt-screen-cap">Green status confirms the built-in CIVVIS engine is playing.</div>
+            </div>
+          </div>
+        </div>
         <div class="bt-proof">
           <div class="bt-proof-card"><b>Brief UI hide between turns is normal</b> The HUD hides briefly as each rival ends its turn so Civ VI never flashes rival yields or alerts. You can still pan around your empire while rivals think.</div>
           <div class="bt-proof-card"><b>Fair trades &amp; turn speed tips</b> Rivals price deals fairly (Quick Deals supported). Because a full engine runs locally inside Civ VI, try <b>Faster CIVVIS turns</b> in Advanced Setup on large maps.</div>
