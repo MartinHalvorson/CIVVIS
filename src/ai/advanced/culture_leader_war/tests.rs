@@ -157,6 +157,66 @@ fn live_rival() -> AdvancedAi {
     ai
 }
 
+/// Such a rival beside one that plays for Religion.
+fn rival_beside_a_crusader() -> AdvancedAi {
+    let mut ai = live_rival();
+    let named = |victory| TableSeat {
+        victory: Some(victory),
+        names_it_late: false,
+        no_prophet: false,
+    };
+    ai.sit_at(
+        vec![
+            named(VictoryTarget::Science),
+            named(VictoryTarget::Religion),
+        ],
+        0,
+    );
+    ai
+}
+
+#[test]
+fn a_person_who_runs_away_is_left_to_the_crusade_while_it_can_win() {
+    let mut g = board(4);
+    g.handicap_exempt.clear();
+    g.human_seats.insert(1);
+    race(&mut g, 10, 0, 60);
+    let ai = rival_beside_a_crusader();
+    let answers = |g: &Game| {
+        let bars = ai.culture_leader_bars_pact(g, 0, 1);
+        assert_eq!(bars, ai.culture_leader_race(g, 0, 1).is_some());
+        bars
+    };
+    let follow = |g: &mut Game, pids: &[usize]| {
+        let seen = Arc::make_mut(&mut g.observed_majority_religion);
+        seen.clear();
+        seen.extend(pids.iter().map(|&pid| (pid, "Orthodoxy".to_string())));
+        g.board_written();
+    };
+
+    g.players[2].religion = Some("Orthodoxy".into());
+    for converted in [&[][..], &[2], &[2, 3], &[0, 2], &[0, 1, 2, 3]] {
+        follow(&mut g, converted);
+        assert!(!answers(&g), "it can still win: {converted:?}");
+    }
+    follow(&mut g, &[0, 2, 3]);
+    assert!(answers(&g), "only the person is left");
+
+    // Nobody but the person has a religion.
+    follow(&mut g, &[]);
+    g.players[2].religion = None;
+    g.players[1].religion = Some("Orthodoxy".into());
+    assert!(answers(&g), "the crusader founded none");
+    g.players[0].met.remove(&3);
+    assert!(!answers(&g), "its founder may be the one we have not met");
+    g.players[0].met.insert(3);
+
+    g.players[2].religion = Some("Catholicism".into());
+    assert!(!answers(&g));
+    g.victory_conditions.religious = false;
+    assert!(answers(&g), "no crusade");
+}
+
 #[test]
 fn a_live_rival_answers_a_person_who_runs_away() {
     let reads = |g: &mut Game, first: usize, second: usize, knows: usize| {
@@ -179,26 +239,6 @@ fn a_live_rival_answers_a_person_who_runs_away() {
     assert_eq!(reads(&mut g, 10, 0, 50), (false, None), "they know no more");
 
     race(&mut g, 10, 0, 60);
-    let mut crusade = live_rival();
-    let named = |victory| TableSeat {
-        victory: Some(victory),
-        names_it_late: false,
-        no_prophet: false,
-    };
-    crusade.sit_at(
-        vec![
-            named(VictoryTarget::Science),
-            named(VictoryTarget::Religion),
-        ],
-        0,
-    );
-    assert!(
-        !crusade.culture_leader_bars_pact(&g, 0, 1),
-        "a crusade decides it"
-    );
-    g.victory_conditions.religious = false;
-    assert!(crusade.culture_leader_bars_pact(&g, 0, 1), "no crusade");
-
     let ai = live_rival();
     assert!(!ai.culture_leader_bars_pact(&g, 0, 2), "another rival");
     let mut frozen = live_rival();
