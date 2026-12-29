@@ -289,6 +289,10 @@ fn order_budget_is_the_same_for_every_major_and_ends_at_the_actual_prefix() {
     let [a, b] = setup.pair(4212).unwrap();
     assert_eq!(a["settings"]["order_limit"], 1);
     assert_eq!(a["submissions"], b["submissions"]);
+    assert_eq!(
+        a["calls_per_seat"],
+        serde_json::json!([3, 3, 3, 3, 3, 3, 3, 3, 3, 3])
+    );
     assert_eq!(a["decisions"], b["decisions"]);
     assert_eq!(a["towns"], b["towns"]);
     let rows = a["submissions"].as_array().unwrap();

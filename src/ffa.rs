@@ -307,6 +307,7 @@ impl Practice {
         let mut counts = SimultaneousCensus::default();
         let mut planning = self.measure.then(Vec::new);
         let mut submissions = self.order_limit.map(|_| Vec::new());
+        let mut calls_per_seat = [0u32; N];
         g.set_fog_memory(true);
         g.set_war_ledger(false);
         while !g.is_finished() && g.turn <= g.max_turns {
@@ -333,6 +334,7 @@ impl Practice {
                     .map(|r| r.confirm(&g, start, self.order_limit)),
             );
             for call in rx.try_iter() {
+                calls_per_seat[call.seat] += 1;
                 if let (Some(rows), Some(limit)) = (&mut submissions, self.order_limit) {
                     rows.push(call.submission(limit));
                 }
@@ -351,7 +353,7 @@ impl Practice {
             .is_finished()
             .then(|| record::field(&g, g.reported_turn()));
         Ok(json!({
-            "separation":separation,"submissions":submissions,"field":trace.field,"ending":ending,
+            "separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
             "arm":arm,"agent":focal.id,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
             "samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
