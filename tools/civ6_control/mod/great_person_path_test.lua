@@ -591,6 +591,105 @@ do
 	end
 	plots[start], plots[plotIndex(52, 38)] = nil, nil
 	plots[porto], plots[second] = nil, nil
+	-- The Artist in single-20261225T012721Z-p2 t98 has zero action
+	-- charges and an open slot at (52,17) in the city at (51,18).
+	-- The recording has the refusal. The menu is a host fixture.
+	local oldCities, oldSurvey = rawget(_G, "Cities"), CivvisGreatWorks.survey
+	local district, centre = plotIndex(52, 17), plotIndex(51, 18)
+	local function creator(case, class)
+		reset(83)
+		LOG = {}
+		class = class or "ARTIST"
+		local kind = "UNIT_GREAT_" .. class
+		GameInfo.Units[kind] = { UnitType = kind, Combat = 0, RangedCombat = 0 }
+		GameInfo.GreatPersonClasses[GP_CLASS] = { GreatPersonClassType = "GREAT_PERSON_CLASS_" .. class }
+		GameInfo.GreatPersonIndividuals[GP_INDIVIDUAL] = { GreatPersonIndividualType = "TEST_" .. class }
+		cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded = case ~= "other mode", true, case ~= "app"
+		CivvisSolo = { channel = { emit = function(_, _, line) LOG[#LOG + 1] = line end },
+			seat = PID, person = function() return 1 end, open = function() return true end }
+		PlayersVisibility = { [PID] = { IsVisible = function(_, x)
+			return not (case == "fog" and x == 52 or case == "hidden city" and x == 51)
+		end } }
+		local u = host.units[83]
+		u.kind, u.x, u.y = kind, 53, 21
+		owner, checked = PID, false
+		plots[district], plots[centre] = port(52, 17), port(51, 18)
+		plots[district].IsCity = function() return false end
+		if case == "lost city" then plots[centre].GetOwner = function() return 1 end end
+		Map.GetPlot = function(x, y) return plots[plotIndex(x, y)] end
+		Cities = { GetPlotPurchaseCity = function(p)
+			if p == plots[district] and case ~= "unknown city" then return plots[centre] end
+		end }
+		CivvisGreatWorks.survey = function(_, _, fresh)
+			if case == "unreadable" then return nil end
+			local slots = { { plot = district, accepts = {
+				GREATWORKOBJECT_PORTRAIT = true, GREATWORKOBJECT_MUSIC = true, GREATWORKOBJECT_WRITING = true } } }
+			if fresh and case == "filled" then slots = {} end
+			if case == "wrong work" then slots[1].accepts = { GREATWORKOBJECT_WRITING = true } end
+			if case == "different district" then slots[1].plot = centre end
+			if case == "nearer" or case == "fallback" then slots[2] = {plot = centre, accepts = slots[1].accepts} end
+			return { slots = slots, district_plots = { [district] = true } }
+		end
+		UnitManager.CanStartOperation = function(_, operation, _, params)
+			if operation ~= op then return true end
+			checked = params.x == 51 and params.y == 18
+			return checked and case ~= "refused"
+		end
+		host.charges, host.highlights, menu = 0, {district}, {plots = {centre}}
+		local origin = plotIndex(u.x, u.y)
+		local row = {kind = "unit", subject = 83, verb = "MOVE_TO", x = 52, y = 17}
+		local rows = {row}
+		local path = { plots = {origin}, turns = {0} }
+		host.paths["83:" .. district] = path
+		if case == "walk" or case == "nearer" then path.plots[2], path.turns[2] = district, 1 end
+		if case == "nearer" or case == "fallback" then
+			host.highlights[2] = centre
+			menu.plots = {}
+			host.paths["83:" .. centre] = { plots = {origin, centre}, turns = {0, 1} }
+		end
+		if case == "spent" then u.moves = 0
+		elseif case == "linked" then u.formationCount = 2
+		elseif case == "wrong menu" then menu.plots = {porto}
+		elseif case == "no highlight" then host.highlights = {}
+		elseif case == "foreign" then owner = 1
+		elseif case == "follow up" then rows[2] = {kind = "unit", subject = 83, verb = "ACTIVATE_GREAT_PERSON"}
+		elseif case == "city reserved" then rows[2] = {kind = "unit", subject = 84, verb = "MOVE_TO", x = 51, y = 18}
+		elseif case == "district reserved" then rows[2] = {kind = "unit", subject = 84, verb = "MOVE_TO", x = 52, y = 17}
+		elseif case == "linking" then rows[2] = {kind = "unit", subject = 84, verb = "ENTER_FORMATION", x = PID, y = 83}
+		elseif case == "activating" then CivvisLedger.expected_gp_activation["83"] = 98
+		elseif case == "close" then u.x, u.y = 53, 17 end
+		applyOrders(player, PID, 98, rows)
+		CivvisLedger.expected_gp_activation["83"] = nil
+		GameInfo.Units[kind] = nil
+		return row
+	end
+	for _, class in ipairs({"ARTIST", "WRITER", "MUSICIAN"}) do
+		local row = creator(class == "WRITER" and "app" or "embedded", class)
+		check(class .. " checks the offered city", checked, true)
+		check(class .. " transfers once", #host.ops, 1)
+		check(class .. " uses the transfer operation", host.ops[1] and host.ops[1].operation, op)
+		check(class .. " watches the city", row.x, 51)
+		check(class .. " keeps the activation plot", row._civvis_move_want and row._civvis_move_want[1], 52)
+		check(class .. " names the transfer", lastEvent("gp_transfer_requested") ~= nil, true)
+	end
+	for _, case in ipairs({"fog", "hidden city", "other mode", "filled", "unreadable", "unknown city",
+			"linking", "activating", "city reserved", "district reserved", "lost city", "wrong work", "different district",
+			"refused", "wrong menu", "no highlight", "foreign", "linked", "spent", "follow up", "close"}) do
+		local row = creator(case)
+		check("creator " .. case .. " keeps the destination", row.x, 52)
+		check("creator " .. case .. " does not transfer", lastEvent("gp_transfer_requested"), nil)
+		for _, sent in ipairs(host.ops) do check("creator " .. case .. " no transfer", sent.operation == op, false) end
+	end
+	for _, case in ipairs({"walk", "nearer", "fallback"}) do
+		creator(case)
+		check(case .. " sends just one walk", #host.ops, 1)
+		check(case .. " sends a walk", host.ops[1] and host.ops[1].operation, "UNITOPERATION_MOVE_TO")
+		check(case .. " takes the nearer slot only after refusal", host.ops[1] and host.ops[1].x,
+			case == "fallback" and 51 or 52)
+	end
+	rawset(_G, "Cities", oldCities)
+	CivvisGreatWorks.survey = oldSurvey
+	plots[district], plots[centre] = nil, nil
 	GameInfo.Units.UNIT_PORTUGUESE_NAU, GameInfo.Units.UNIT_MUSKETMAN, GameInfo.Units.UNIT_TRADER = nil, nil, nil
 	cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded = oldSeat, oldNamed, oldEmbedded
 	rawset(_G, "CivvisSolo", oldSolo)
