@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Verify the Steam Workshop visual gallery cards stay accurate and upload-ready."""
+
+from __future__ import annotations
+
+import re
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "civ6_control"))
+
+import workshop_gallery as gallery  # noqa: E402
+
+
+def jpeg_dimensions(data: bytes) -> tuple[int, int]:
+    """Read (width, height) from a JPEG SOF0/SOF2 frame header."""
+    if not data.startswith(b"\xff\xd8"):
+        raise ValueError("not a JPEG")
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            raise ValueError(f"corrupt JPEG marker at {i}")
+        while i < len(data) and data[i] == 0xFF:
+            i += 1
+        marker = data[i]
+        i += 1
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            continue
+        length = struct.unpack(">H", data[i:i + 2])[0]
+        if marker in (0xC0, 0xC1, 0xC2):
+            height, width = struct.unpack(">HH", data[i + 3:i + 7])
+            return width, height
+        i += length
+    raise ValueError("no SOF frame found in JPEG")
+
+
+class WorkshopGalleryTest(unittest.TestCase):
+    def test_cards_match_setup_strategies_and_key_clarity_facts(self):
+        cards = gallery.cards_html()
+        self.assertEqual(
+            list(cards.keys()),
+            [
+                "01-how-civvis-works.jpg",
+                "02-three-step-setup.jpg",
+                "03-eight-strategies.jpg",
+                "04-real-civ6-and-simulator.jpg",
+            ],
+        )
+
+        # Card 1: core differentiation & myth-busters.
+        how = cards["01-how-civvis-works.jpg"]
+        for phrase in (
+            "not an LLM",
+            "offline",
+            "No external app or API key",
+            "Fog of war",
+            "Zero hidden cheats",
+            "RHAI",
+            "CIVVIS AI fix",
+        ):
+            self.assertIn(phrase, how)
+
+        # Card 2: exact in-game menu labels from CivvisSetup.sql & Workshop.txt.
+        setup = cards["02-three-step-setup.jpg"]
+        for phrase in (
+            "Single Player → Create Game",
+            "Choose AI",
+            "CIVVIS - civvis.ai lineup",
+            "Computer",
+            "CIVVIS bonuses",
+            "Lv 4 (Prince) - No bonuses",
+            "Reports → Global",
+            "CIVVIS active",
+            "Additional Content → Mods",
+        ):
+            self.assertIn(phrase, setup)
+
+        # Card 3: every deployed strategy from CivvisSetup.sql appears verbatim.
+        setup_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisSetup.sql").read_text(encoding="utf-8")
+        sql_strategies = set(re.findall(
+            r"\('CivvisLineups',\s*'(?:jack|forward|foundry|holy|tourist|moonshot|swing|siege)',\s*'([^']+)'",
+            setup_sql,
+        ))
+        self.assertEqual(len(sql_strategies), 8)
+        roster = cards["03-eight-strategies.jpg"]
+        for name in sql_strategies:
+            self.assertIn(name, roster)
+
+        # Card 4: connects real Civ VI verification with live browser simulator.
+        proof = cards["04-real-civ6-and-simulator.jpg"]
+        for phrase in ("Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
+            self.assertIn(phrase, proof)
+
+        # Single naming rule across all cards (never legacy CIVVIS Rivals).
+        for filename, html_text in cards.items():
+            self.assertNotIn("CIVVIS Rivals", html_text, filename)
+
+    def test_committed_jpegs_meet_steam_workshop_specs(self):
+        for filename in gallery.cards_html():
+            path = gallery.OUT_DIR / filename
+            self.assertTrue(path.is_file(), f"missing {path}")
+            data = path.read_bytes()
+            self.assertGreater(len(data), 10_000, filename)
+            self.assertLessEqual(len(data), gallery.MAX_BYTES, filename)
+            self.assertEqual(jpeg_dimensions(data), (gallery.WIDTH, gallery.HEIGHT), filename)
+
+
+if __name__ == "__main__":
+    unittest.main()

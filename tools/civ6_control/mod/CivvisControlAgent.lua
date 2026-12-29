@@ -15629,11 +15629,18 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y, observed);
 					end
 					local healthMark = CivvisTiles.healthMark(shared.health);
-					shared.complete = try(function()
-						local district = CityManager.GetDistrictAt(x, y);
-						if district == nil then return nil; end
-						return district:IsComplete() and true or false;
-					end, nil);
+					-- GetDistrictType can name a foundation before GetDistrictAt
+					-- returns its object. An unknown completion and a confirmed
+					-- false have different meanings to the mirror.
+					shared.complete = nil;
+					if not noDistrict then
+						shared.complete = try(function()
+							local district = CityManager.GetDistrictAt(x, y);
+							if district == nil then return nil; end
+							local complete = district:IsComplete();
+							if type(complete) == "boolean" then return complete; end
+						end, nil);
+					end
 					-- Even if ownership is unchanged, a road, district, park,
 					-- weather event, or sight change may require a new payload.
 					-- Defaults in the signature never fill unknown payload facts.
@@ -15650,9 +15657,9 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						.. (shared.route or -1) .. ":"
 						.. (shared.routePillaged and "1:" or "0:")
 						.. (shared.district or -1) .. ":"
-						.. (shared.complete and "1:" or "0:")
+						.. (shared.complete == nil and "?:" or shared.complete and "1:" or "0:")
 						.. (shared.wonder or -1) .. ":"
-						.. (shared.appeal or "0") .. ":"
+						.. (shared.appeal or "?") .. ":"
 						.. (shared.park and "1:" or "0:")
 						.. (shared.visible and "1" or "0");
 				end
