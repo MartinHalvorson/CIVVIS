@@ -3849,7 +3849,7 @@ impl Game {
     /// why a flood can decide it once per tile. Everything a step must satisfy
     /// on the way — terrain, cliffs, borders, zone of control, foreign units —
     /// belongs to [`Game::entry_at`].
-    pub(crate) fn can_stop(&self, uid: u32, pos: Pos) -> bool {
+    pub fn can_stop(&self, uid: u32, pos: Pos) -> bool {
         let Some(u) = self.units.get(&uid) else {
             return false;
         };

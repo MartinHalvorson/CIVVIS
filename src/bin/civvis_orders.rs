@@ -959,11 +959,12 @@ fn retarget_friendly_held_walks(
     retargeted
 }
 
-/// A step onto a hex another of our units holds, with a further step behind it,
-/// is left out: the next `MOVE_TO` is sent from where the unit stands.
+/// Omit an occupied step only if another step follows for that unit.
+/// Send the next `MOVE_TO` from where the unit stands.
 ///
-/// A unit may cross its own line but not stop on it. The planner walks it
-/// across hex by hex, and most walks are folded into their last hex, so the
+/// A unit may cross a friendly line or a peaceful rival without being
+/// allowed to stop there. The planner walks across hex by hex. Most
+/// walks are folded into their last hex, so the
 /// host never hears of the hex between. The walks sent step by step do name
 /// it: a wounded unit's near an enemy (`wounded_local_routes`), a retry after
 /// a refusal, and any walk after an act. The host refuses that step
@@ -973,7 +974,7 @@ fn retarget_friendly_held_walks(
 ///
 /// `held` is asked as in [`retarget_friendly_held_walks`]: a mate that moves
 /// off first is waited for, not crossed. Returns how many steps were left out.
-fn cross_friendly_held_steps(
+fn cross_held_steps(
     orders: &mut Vec<Order>,
     held: impl Fn(i64, (i32, i32), usize) -> bool,
 ) -> usize {
@@ -1003,27 +1004,14 @@ fn cross_friendly_held_steps(
     crossed.len()
 }
 
-/// Whether a hex holds another of our units on the subject's stacking layer
-/// that does not move off before the order at an index, against the frame's
-/// authoritative board: our units where the host last exported them, and the
-/// order index at which each first moves off its hex.
-fn friendly_held_on_board<'a>(
+/// The observed board tells us who occupies a proposed stop. Our own
+/// orders can clear a tile before the walker arrives. A peaceful rival
+/// cannot be counted on to move during our turn.
+fn held_on_board<'a>(
     orders: &[Order],
-    mirror_state: &'a civvis::mirror::LiveMirror,
+    mirror: &'a civvis::mirror::LiveMirror,
 ) -> impl Fn(i64, (i32, i32), usize) -> bool + 'a {
-    let game = &mirror_state.game;
-    let mirror_of: FastMap<i64, u32> = mirror_state
-        .civ6_of
-        .iter()
-        .map(|(mirror, civ6)| (*civ6, *mirror))
-        .collect();
-    let mut standing: FastMap<(i32, i32), Vec<u32>> = FastMap::default();
-    for (uid, unit) in game.units.iter().filter(|(_, unit)| unit.owner == 0) {
-        standing
-            .entry(civvis::hex::axial_to_offset(unit.pos.0, unit.pos.1))
-            .or_default()
-            .push(*uid);
-    }
+    let game = &mirror.game;
     let mut leaves_at: FastMap<i64, usize> = FastMap::default();
     for (index, order) in orders.iter().enumerate() {
         if let (true, Some(subject)) = (moves_its_unit(order), order.subject) {
@@ -1031,28 +1019,36 @@ fn friendly_held_on_board<'a>(
         }
     }
     move |subject, hex, index| {
-        let Some(me) = mirror_of.get(&subject) else {
+        let Some(&me) = mirror.uid_of.get(&subject) else {
             return false;
         };
-        let here = game
-            .units
-            .get(me)
-            .map(|unit| civvis::hex::axial_to_offset(unit.pos.0, unit.pos.1));
-        if here == Some(hex) {
-            // Its own hex: cutting a walk back to it is no walk at all.
-            return true;
+        let pos = civvis::hex::offset_to_axial(hex.0, hex.1);
+        let occupants = game.unit_ids_at(pos);
+        let mut leaving = false;
+        let mut foreign = false;
+        for &other in occupants {
+            if other == me {
+                // Cutting a walk back to its own hex is no walk at all.
+                return true;
+            }
+            if game.units[&other].owner != 0 {
+                foreign = true;
+            } else if game.units_share_stacking_layer(me, other) {
+                if mirror
+                    .civ6_of
+                    .get(&other)
+                    .and_then(|id| leaves_at.get(id))
+                    .is_none_or(|at| *at >= index)
+                {
+                    return true;
+                }
+                leaving = true;
+            }
         }
-        standing.get(&hex).is_some_and(|ids| {
-            ids.iter().any(|other| {
-                other != me
-                    && game.units_share_stacking_layer(*me, *other)
-                    && !mirror_state
-                        .civ6_of
-                        .get(other)
-                        .and_then(|civ6| leaves_at.get(civ6))
-                        .is_some_and(|at| *at < index)
-            })
-        })
+        // can_stop sees the original board, including any departing mate.
+        // In that case keep waiting for its order as before. Use the engine's
+        // actual rule for foreign Traders, religious units and war targets.
+        foreign && !leaving && !game.can_stop(me, pos)
     }
 }
 
