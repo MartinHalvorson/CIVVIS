@@ -28129,13 +28129,15 @@ function drawPlayerHud() {
       // what it is rated and what that was worth when the table sat down.
       const isPerson = Boolean(p.player_username);
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
+      const strategyBlurb = seatStrategyBlurb(p);
       const leagueTitle = isPerson
         ? `You · ${playerName} · no rating changes in this game`
         : p.ai_controller ? playerTitle
         : p.ai_username
         ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
-          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}`
+          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}` +
+          `${strategyBlurb ? ` — ${strategyBlurb}` : ""}`
         : `${playerName}` +
           ` · ${strategy ? `${titleCase(strategy)} active strategy` : "no active strategy"}`;
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
