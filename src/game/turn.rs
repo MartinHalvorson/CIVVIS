@@ -431,6 +431,8 @@ impl Game {
         self.ask_sunk_land_again(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
+        // A Governor established this turn can cost somebody else a city-state.
+        self.end_broken_levies();
         self.show_city_state_maps(pid);
         self.process_spies(pid);
         self.advance_exoplanet(pid);
@@ -575,12 +577,9 @@ impl Game {
         self.settle_gold_budget(pid, gold);
         self.players[pid].faith += faith;
         self.study_with_science(pid, sci);
-        let tech_finished = self.finish_paid_technology(pid);
+        self.finish_paid_technology(pid);
         self.study_with_culture(pid, cul);
-        let civic_finished = self.finish_paid_civic(pid);
-        if self.players[pid].is_city_state() {
-            self.city_state_learns(pid, tech_finished, civic_finished);
-        }
+        self.finish_paid_civic(pid);
         self.forget_districts_finished(pid);
         if !self.players[pid].is_minor && !self.is_arena() {
             self.earn_boosts_now(pid);

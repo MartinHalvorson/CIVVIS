@@ -845,6 +845,7 @@ impl Game {
             for player in self.players.iter_mut() {
                 player.envoys.retain(|(minor, _)| *minor != pid);
             }
+            self.cancel_quests_of(pid);
         }
         for uid in self.player_unit_ids(pid) {
             self.remove_unit(uid);

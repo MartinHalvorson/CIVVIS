@@ -1283,7 +1283,7 @@ impl Game {
         }) {
             if self
                 .levy_cost(pid, city_state.id)
-                .is_some_and(|cost| p.gold >= cost)
+                .is_some_and(|cost| self.can_pay_a_levy(pid, cost))
             {
                 acts.push(Action::LevyMilitary {
                     player: city_state.id,

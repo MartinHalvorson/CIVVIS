@@ -3044,6 +3044,10 @@ impl Game {
             }
         };
         self.note_league_pillage(pid, pos);
+        // A raid from the sea leaves nobody on the tile to strike back at.
+        if let Some(city) = self.map.tiles[&pos].owner_city.filter(|_| !coastal) {
+            self.a_free_city_was_hurt(city, pid);
+        }
         self.scatter_aircraft_from(pos);
         if award_spoils {
             self.grant_pillage_reward(pid, uid, &source, improvement, coastal);

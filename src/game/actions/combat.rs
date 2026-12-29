@@ -844,6 +844,7 @@ impl Game {
         let received = damage(defense, attack, &self.rules.parameters, &mut self.rng);
         let dealt = self.blow_on_an_encampment(attack, defense);
         let (ram, tower) = self.siege_support_effects(pid, cid, target, &spec.promotion_class);
+        self.a_free_city_was_hurt(cid, pid);
         self.defending_district_take_damage(
             cid,
             target,
@@ -948,6 +949,7 @@ impl Game {
         let (attack, defense) = self.ranged_encampment_strengths(&attacker, cid, target);
         let dealt = self.blow_on_an_encampment(attack, defense);
         let share = self.ranged_wall_share(&attacker);
+        self.a_free_city_was_hurt(cid, attacker.owner);
         self.defending_district_take_damage(cid, target, dealt, share, false);
         self.consume_unit_attack(uid);
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {

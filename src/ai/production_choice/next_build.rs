@@ -40,6 +40,8 @@ pub(super) struct NextBuild<'a> {
     military_floor: f64,
     /// A city-state keeps its army within a budget.
     may_add_military: bool,
+    /// No unit of any kind, whatever asks for it.
+    units_enough: bool,
     settler_due: OnceCell<bool>,
 }
 
@@ -71,6 +73,7 @@ impl<'a> NextBuild<'a> {
             emergency: few_soldiers && alarmed(),
             military_floor: ai.w.mil_per_city * has.cities as f64,
             may_add_military: !ai.minor || has.military < BasicAi::minor_military_budget(g, pid),
+            units_enough: ai.minor && BasicAi::minor_has_units_enough(g, pid),
             settler_due: OnceCell::new(),
         }
     }
@@ -110,7 +113,8 @@ impl<'a> NextBuild<'a> {
     }
 
     fn first_of(&self, steps: &[Step<'a>]) -> Option<Item> {
-        steps.iter().find_map(|step| step(self))
+        let wanted = |item: &Item| !(self.units_enough && matches!(item, Item::Unit { .. }));
+        steps.iter().find_map(|step| step(self).filter(wanted))
     }
 
     /// `item`, if the board lets this city build it. An order that the board refuses

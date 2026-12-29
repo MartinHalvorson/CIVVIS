@@ -953,6 +953,9 @@ impl Game {
         if technology && first && node == "pottery" {
             self.grant_nihithaw_trader(pid);
         }
+        if first {
+            self.others_are_helped_to(pid, technology, Name::new(node));
+        }
     }
 
     pub(super) fn check_boosts(&mut self, pid: usize) {
