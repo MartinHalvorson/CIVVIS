@@ -392,33 +392,49 @@ fn a_menu_without_the_wonder_ends_the_loan() {
     build(&mut g, first, "temple");
     menus(&mut g, &bare, &bare);
     assert!(
-        !AdvancedAi::mahabodhi_settled(&g, 0),
+        !AdvancedAi::menu_leaves_the_mahabodhi_out(&g, 0),
         "no city of ours could host it yet"
     );
     build(&mut g, second, "temple");
-    assert!(AdvancedAi::mahabodhi_settled(&g, 0));
+    assert!(AdvancedAi::menu_leaves_the_mahabodhi_out(&g, 0));
 
     // A pillaged Holy Site or Woods with a resource explain the gap.
     let site = holy_site(&g, second);
     let mut pillaged = g.clone();
     pillaged.map.tiles.get_mut(&site).unwrap().pillaged = true;
-    assert!(!AdvancedAi::mahabodhi_settled(&pillaged, 0));
+    assert!(!AdvancedAi::menu_leaves_the_mahabodhi_out(&pillaged, 0));
     let mut deer = g.clone();
     for pos in g.nbrs(site) {
         deer.map.tiles.get_mut(&pos).unwrap().resource = Some(crate::name!("deer"));
     }
-    assert!(!AdvancedAi::mahabodhi_settled(&deer, 0));
+    assert!(!AdvancedAi::menu_leaves_the_mahabodhi_out(&deer, 0));
 
     menus(&mut g, &bare, &offered);
-    assert!(!AdvancedAi::mahabodhi_settled(&g, 0), "still on offer");
+    assert!(
+        !AdvancedAi::menu_leaves_the_mahabodhi_out(&g, 0),
+        "still on offer"
+    );
 
+    // The city that builds it keeps it on its menu; the others lose it.
+    menus(&mut g, &offered, &bare);
+    assert!(
+        !AdvancedAi::menu_leaves_the_mahabodhi_out(&g, 0),
+        "ours, half built"
+    );
+
+    // One turn's gap in the menu ends nothing.
+    let mut plays = |g: &Game| {
+        ai.diplomat_founds_first(g, 0);
+        ai.victory_target
+    };
     menus(&mut g, &bare, &bare);
-    let site = holy_site(&g, first);
-    let mut ours = g.clone();
-    ours.map.tiles.get_mut(&site).unwrap().wonder_foundation =
-        Some(crate::name!("mahabodhi_temple"));
-    assert!(!AdvancedAi::mahabodhi_settled(&ours, 0), "ours, half built");
-
-    ai.diplomat_founds_first(&g, 0);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+    assert_eq!(plays(&g), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    menus(&mut g, &bare, &offered);
+    assert_eq!(plays(&g), Some(VictoryTarget::Religion), "listed again");
+    g.turn += 1;
+    menus(&mut g, &bare, &bare);
+    assert_eq!(plays(&g), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    assert_eq!(plays(&g), Some(VictoryTarget::Diplomacy));
 }

@@ -120,7 +120,7 @@ impl AdvancedAi {
         Self::founding_lobby(g)
             && g.turn <= LOAN_LAST_TURN
             && !Self::religion_race_lost(g, pid)
-            && !Self::mahabodhi_settled(g, pid)
+            && !Self::mahabodhi_settled(g)
     }
 
     /// Whether anybody holds the Mahabodhi Temple, as far as this seat is
@@ -134,33 +134,42 @@ impl AdvancedAi {
     /// refuses an order for the wonder in every city, and the host's menu
     /// (`Game::host_buildable`) keeps a wonder a rival has finished from being
     /// ordered at all. The menu says it instead
-    /// ([`Self::menu_leaves_the_mahabodhi_out`]).
-    fn mahabodhi_settled(g: &Game, pid: usize) -> bool {
+    /// ([`Self::mahabodhi_stays_unlisted`]).
+    fn mahabodhi_settled(g: &Game) -> bool {
         g.wonder_built(MAHABODHI_TEMPLE)
             || g.host_unavailable_wonders
                 .contains(&crate::name!("mahabodhi_temple"))
-            || Self::menu_leaves_the_mahabodhi_out(g, pid)
     }
 
-    /// Whether a city of ours that meets every condition of the wonder is not
-    /// offered it by the host, with none of ours begun: a rival has it. In
-    /// five of seven live games that missed the wonder the loan ran on for 24
-    /// to 40 turns after that; in the 15 that built it no menu said so before.
+    /// Whether [`Self::menu_leaves_the_mahabodhi_out`] has held since an
+    /// earlier turn. A menu can drop the wonder for one: it was back on turn 71
+    /// of `civvis-t12-20261228T013647Z`, and later the same turn in
+    /// `civvis-t91-20261229T093755Z`, which built it.
+    fn mahabodhi_stays_unlisted(&mut self, g: &Game, pid: usize) -> bool {
+        if !Self::menu_leaves_the_mahabodhi_out(g, pid) {
+            self.mahabodhi_unlisted_since = None;
+            return false;
+        }
+        g.turn > *self.mahabodhi_unlisted_since.get_or_insert(g.turn)
+    }
+
+    /// Whether the host offers the wonder in no city of ours although one
+    /// meets its every condition: a rival has it. The city that is building it
+    /// keeps it on its menu while the menus of the others drop it. In five of
+    /// seven live games that missed the wonder the loan ran on for 24 to 40
+    /// turns after that.
     fn menu_leaves_the_mahabodhi_out(g: &Game, pid: usize) -> bool {
-        let wonder = crate::name!("mahabodhi_temple");
-        g.players[pid].religion.is_some()
-            && g.players[pid].civics.contains(&crate::name!("theology"))
-            && g.player_city_ids(pid).iter().any(|cid| {
-                g.host_buildable
-                    .get(cid)
-                    .is_some_and(|menu| !menu.contains_key("wonder:mahabodhi_temple"))
-                    && Self::could_host_the_mahabodhi(g, *cid)
+        if g.players[pid].religion.is_none()
+            || !g.players[pid].civics.contains(&crate::name!("theology"))
+        {
+            return false;
+        }
+        let cities = g.player_city_ids(pid);
+        let menus = || cities.iter().filter_map(|cid| g.host_buildable.get(cid));
+        !menus().any(|menu| menu.contains_key("wonder:mahabodhi_temple"))
+            && cities.iter().any(|cid| {
+                g.host_buildable.contains_key(cid) && Self::could_host_the_mahabodhi(g, *cid)
             })
-            && !g
-                .map
-                .tiles
-                .values()
-                .any(|tile| tile.wonder_foundation == Some(wonder))
     }
 
     /// A whole Temple in `cid`, and bare Woods of the city beside a working
@@ -198,7 +207,8 @@ impl AdvancedAi {
             return;
         }
         // Another rival of ours plays for Religion: it is the one to found.
-        let pays = !self.table_has_one_faith && Self::founding_still_pays(g, pid);
+        let gone = self.mahabodhi_stays_unlisted(g, pid);
+        let pays = !self.table_has_one_faith && !gone && Self::founding_still_pays(g, pid);
         if self.diplomat_founding {
             if self.victory_target != Some(VictoryTarget::Religion) {
                 // Another rule moved the seat. The loan is over.
@@ -209,9 +219,9 @@ impl AdvancedAi {
                 self.diplomacy_taken = true;
                 think!(self.journal(), Strategy, Strategy,
                        "Playing for Diplomacy from here";
-                       "diplomat-founds-for-the-mahabodhi: turn {}, religion ours={}, {} of {} founded, Mahabodhi Temple built={}",
+                       "diplomat-founds-for-the-mahabodhi: turn {}, religion ours={}, {} of {} founded, Mahabodhi Temple gone={}",
                        g.turn, g.players[pid].religion.is_some(), g.religions_founded(),
-                       g.max_religions(), Self::mahabodhi_settled(g, pid));
+                       g.max_religions(), gone || Self::mahabodhi_settled(g));
                 self.retarget(VictoryTarget::Diplomacy);
             }
             return;
