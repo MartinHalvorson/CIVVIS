@@ -108,6 +108,13 @@ army can go to war earlier. Uncheck **CIVVIS competition tactics**
 in **Single Player → Advanced Setup** for the civvis.ai settings.
 **Faster CIVVIS turns** works independently.
 
+If the interface flashing between rivals bothers you, check **Hide HUD
+between turns** in **Single Player → Advanced Setup** before starting a game.
+The main interface and yield icons disappear once when the first CIVVIS
+opponent starts. They stay off until your next turn. You can still watch
+the map, answer leaders and press Esc to open the pause menu. The option
+starts off and older saves keep their usual interface.
+
 New Single Player and Hot Seat games have **Show CIVVIS strategies** on
 by default. After you meet a CIVVIS opponent, hover over their leader portrait
 at the top right. Below the usual name you’ll see a line like
