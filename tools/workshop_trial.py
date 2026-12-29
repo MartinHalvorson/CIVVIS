@@ -428,8 +428,11 @@ Events.LocalPlayerTurnBegin.Add(function()
         ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).." "..tostring(quick == true or quick == 1).."\n")
     local read = ExposedMembers.CivvisRivalsSite
     if read then
-        Automation.Log("CIVVISLAB draw "..tostring(Game.GetCurrentGameTurn()).." "..tostring(read())
-            .." "..tostring(Game:GetProperty("CivvisRivalsSite1")).."\n")
+        -- Before PlayerTurnStartComplete the property can return no values.
+        -- Bind it first so tostring receives nil on that opening callback.
+        local current, saved = read(), Game:GetProperty("CivvisRivalsSite1")
+        Automation.Log("CIVVISLAB draw "..tostring(Game.GetCurrentGameTurn()).." "..tostring(current)
+            .." "..tostring(saved).."\n")
     end
 end)
 """
