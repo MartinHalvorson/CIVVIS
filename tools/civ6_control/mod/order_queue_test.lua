@@ -2783,6 +2783,49 @@ do
 		check("relief: do not send an impossible route", ops(AHEAD), "")
 		check("relief: no follower through the blocked formation", ops(BEHIND), "")
 		check("relief: name the blocked leader once", queue.stats.refusals.move_no_path, 1)
+		-- On a new Information Era start, our Settler left a guard and
+		-- sought (18,24) while the guard was passing through that tile.
+		-- Nobody was following the Settler out of its old tile.
+		local function part(kind, paced)
+			column()
+			host.units[AHEAD].kind = kind
+			local leave = row(AHEAD, "EXIT_FORMATION")
+			if paced then
+				queue.reset(7)
+				queue.push(AHEAD, leave)
+				queue.push(AHEAD, lead())
+				queue.pending[AHEAD].paced_first = true
+				queue.drain(player, PID, 7)
+			else
+				applyOrders(player, PID, 7, {leave, lead()})
+			end
+		end
+		for _, paced in ipairs({false, true}) do
+			blocked = true
+			part("UNIT_SETTLER", paced)
+			queue.drain(player, PID, 7)
+			if paced then queue.drain(player, PID, 7) end
+			check("unlinked Settler keeps its walk", queue.pendingCount(), 1)
+			check("a path probe issues no operation", ops(AHEAD), "")
+			check("no premature refusal", queue.stats.refused, 0)
+			blocked = false
+			queue.drain(player, PID, 7)
+			check("unlinked Settler walks once as soon as possible", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+			host.arrive(AHEAD)
+			queue.drain(player, PID, 7)
+			check("unlinked walk settles", queue.pendingCount(), 0)
+		end
+		part("UNIT_SETTLER")
+		queue.drain(player, PID, 7)
+		check("an open route needs no delay", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+		blocked = true
+		part("UNIT_SETTLER")
+		for _ = 1, 3 do queue.drain(player, PID, 7) end
+		check("unlinked Settler does not stall a blocked turn", queue.pendingCount(), 0)
+		check("unlinked Settler reports the block once", queue.stats.refusals.move_no_path, 1)
+		part("UNIT_WARRIOR")
+		queue.drain(player, PID, 7)
+		check("other unlinks still finish on the first callback", queue.stats.refusals.move_no_path, 1)
 		UnitManager.GetMoveToPathEx = path
 		-- The same handoff is common after a settler unlinks from its guard.
 		GameInfo.Units.UNIT_BUILDER = {UnitType = "UNIT_BUILDER", Domain = "DOMAIN_LAND",

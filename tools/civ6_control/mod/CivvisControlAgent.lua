@@ -33836,11 +33836,15 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
-						elseif row == entry.formation_walk and entry.wait <= 2 and entry.wait < grace
+						elseif (row == entry.formation_walk or (row == entry.after_exit
+								and verb == "MOVE_TO" and cfg.CapMovesToReach ~= false
+								and (tonumber(row.x) ~= ux or tonumber(row.y) ~= uy)
+								and CivvisFrames.nativeQueue() and unitTypeName(unit) == "UNIT_SETTLER"))
+								and entry.wait <= 2 and entry.wait < grace
 								and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path" then
-							-- On the first callback the escort can still have no route
-							-- through its replacement. Give the formation two callbacks
-							-- to settle. No move has been sent or refused yet.
+							-- A Settler leaving its escort can also have no route
+							-- through it yet, even without a waiting follower. Allow
+							-- the same two callbacks before requesting the walk.
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
 						elseif entry.sentry_wake ~= nil
@@ -33935,6 +33939,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								end
 							else
 								entry.expect = ok and CivvisQueue.expectFor(row) or nil;
+								if ok and verb == "EXIT_FORMATION" then entry.after_exit = entry.rows[entry.next]; end
 								entry.ready = false;
 								entry.wait = 0;
 								entry.war_wait = nil;
@@ -38087,6 +38092,10 @@ local function applyOrders(player, pid, turn, rows)
 					countRefusal("unit", "queue_prior_refused");
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
+					if firstRun[subject].exited then
+						CivvisQueue.pending[subject].after_exit = row;
+						firstRun[subject].exited = nil;
+					end
 					if row.verb == "RELIGIOUS_HEAL" then
 						movingGurus = movingGurus or {};
 						movingGurus[#movingGurus + 1] = subject;
@@ -38203,6 +38212,7 @@ local function applyOrders(player, pid, turn, rows)
 				if isUnit then
 					if not ok then CivvisQueue.noteRefused(pid, row, turn, why); end
 					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil,
+						exited = ok and row.verb == "EXIT_FORMATION",
 						transfer = ok and (why == "gp_transfer_requested" or row._civvis_admiral_ship ~= nil),
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
