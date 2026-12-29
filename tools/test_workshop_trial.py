@@ -428,6 +428,7 @@ class TrialTests(unittest.TestCase):
         script = self.root / "controller.lua"
         script.write_text("""ContextPtr:SetUpdate(function(dt)
             alpha=dt
+            if changePlayback then changePlayback() end
             if mute then Options.SetAudioOption("Sound", "SFX Volume", 0, 0) end
         end)""")
         w.trace_controller(script)
@@ -436,11 +437,22 @@ class TrialTests(unittest.TestCase):
                     'quickMoves=false; quickCombat=true; tick(1); quickCombat=false; '
                     'uiOnly=1; tick(1); uiOnly=0; tick(1); tick(0); tick(1); mute=true; tick(1)')
         self.assertEqual(lua.globals().log.splitlines(), [
-            "CIVVISLAB frame interrupted", "CIVVISLAB frame interrupted", "CIVVISLAB frame interrupted",
+            "CIVVISLAB frame playback changed", "CIVVISLAB frame playback changed", "CIVVISLAB frame playback changed",
             "CIVVISLAB playback normal",
             "CIVVISLAB frame 2 500.000", "CIVVISLAB frame interrupted", "CIVVISLAB frame interrupted",
             "CIVVISLAB mixer Sound SFX Volume", "CIVVISLAB frame 2 500.000"])
         self.assertEqual(lua.globals().volume, 0)
+
+        # A settings change after the initial check can shorten the exact
+        # animation the trial must exercise. Catch either edge of the update.
+        for setting, invalid, valid in (("quickMoves", "true", "false"), ("quickCombat", "true", "false"),
+                                        ("uiOnly", "1", "0")):
+            with self.subTest(setting=setting):
+                lua.execute(f'log=""; mute=false; changePlayback=function() {setting}={invalid} end; tick(1); '
+                            f'changePlayback=function() {setting}={valid} end; tick(1); tick(1)')
+                self.assertEqual(lua.globals().log.splitlines(), [
+                    "CIVVISLAB frame playback changed", "CIVVISLAB frame playback changed",
+                    "CIVVISLAB frame 2 500.000"])
 
     def test_trace_catches_one_muted_bus_or_one_bad_frame(self):
         script = self.root / "CivvisSoloMark.lua"
@@ -465,6 +477,9 @@ class TrialTests(unittest.TestCase):
         self.assertIs(trace["normal_playback"], True)
         with self.assertRaisesRegex(ValueError, "playback"):
             log.write_text(good.removeprefix(playback))
+            w.handoff_report(log, [1], True, trace=True)
+        with self.assertRaisesRegex(ValueError, "playback"):
+            log.write_text(good + "CIVVISLAB frame playback changed\n")
             w.handoff_report(log, [1], True, trace=True)
         self.assertEqual(trace["frame_ms"], dict(p95=103, p99=103, maximum=103, over_100=1))
         for bad in (away + home, away + frame + home, good.replace(frame, "CIVVISLAB frame 2 9.000\n"),
