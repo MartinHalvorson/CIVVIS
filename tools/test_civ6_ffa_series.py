@@ -67,6 +67,28 @@ class Series(unittest.TestCase):
     def review(self):
         return series.review(self.root, self.expected)
 
+    def test_available_time_uses_the_submitted_count_and_skips_empty_plans(self):
+        rows = sample(self.create(order_limit=3))
+        for row in rows:
+            row["submissions"] = [dict(seat=i, planned=6, submitted=3, turn=1) for i in range(10)]
+            row["submissions"].append(dict(seat=row["seat"], planned=0, submitted=0, turn=2))
+            row["calls_per_seat"] = [1] * 10
+            row["calls_per_seat"][row["seat"]] += 1
+            call = row["planning"][0]
+            call.update(clock_seconds=38, elapsed_us=2_000_000)
+            row["planning"].append(dict(call, turn=2, orders=0, submitted=0, committed=0,
+                                        planned_by_kind={}, committed_by_kind={}))
+        rows[0]["planning"][0]["elapsed_us"] = 40_000_000
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode(rows))
+        result = self.review()["seconds_per_submission"]
+        self.assertEqual(dict(turns=1, median=12, p05=12), result["candidate"])
+        self.assertEqual(0, result["reference"]["p05"])
+        rows[0]["planning"][0]["clock_seconds"] = -1
+        path.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "clock estimate"):
+            self.review()
+
     def test_a_short_pact_in_a_refusal_trial_cannot_hide_between_checkpoints(self):
         plan = self.create(refuse="pacts")
         rows = sample(plan)

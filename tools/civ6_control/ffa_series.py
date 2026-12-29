@@ -152,6 +152,9 @@ def read_pair(data, game, binary_hash):
         for call in row["planning"]:
             require(audit.natural(call["turn"]) and previous < call["turn"] <= result["turn"]
                     and audit.natural(call["elapsed_us"]), "invalid planning time")
+            if "clock_seconds" in call:
+                require(audit.natural(call["clock_seconds"]) and call["clock_seconds"] >= 30,
+                        "invalid regular clock estimate")
             check_receipts(call, game.get("order-limit"))
             previous = call["turn"]
         check_reviews(row)
@@ -411,6 +414,7 @@ def review(root, expected):
     winners = {arm: Counter() for arm in ARMS}
     focal_victories = {arm: Counter() for arm in ARMS}
     timing = {arm: [] for arm in ARMS}
+    available = {arm: [] for arm in ARMS}
     diagnostics = {arm: Counter() for arm in ARMS}
     focal = {arm: Counter() for arm in ARMS}
     decisions = {arm: {} for arm in ARMS}
@@ -448,6 +452,9 @@ def review(root, expected):
             timing[arm].extend(call["elapsed_us"] for call in row["planning"])
             for call in row["planning"]:
                 focal[arm].update({k: call[k] for k in FOCAL})
+                if call["submitted"] and "clock_seconds" in call:
+                    left = max(0, call["clock_seconds"] * 1_000_000 - call["elapsed_us"])
+                    available[arm].append(left / (1_000_000 * call["submitted"]))
             diagnostics[arm].update({k: row["orders"][k] for k in DIAGNOSTICS})
             if row["result"]["finished"]:
                 result = row["result"]
@@ -463,13 +470,16 @@ def review(root, expected):
                    forced_resolutions=resolutions, without_forced=None,
                    outcomes=Counter(outcomes), victories=victories, firsts=None,
                    winners=winners, focal_victories=focal_victories,
-                   checkpoints={}, planning_us={}, orders=diagnostics, focal_orders=focal,
+                   checkpoints={}, planning_us={}, seconds_per_submission={}, orders=diagnostics, focal_orders=focal,
                    decisions=decisions, builders=builders if record["options"].get("audit_builders") else None)
     for arm, calls in timing.items():
         if calls:
             calls.sort()
             summary["planning_us"][arm] = dict(calls=len(calls), median=median(calls),
                                                 p95=calls[math.ceil(0.95 * len(calls)) - 1], peak=calls[-1])
+        if intervals := sorted(available[arm]):
+            summary["seconds_per_submission"][arm] = dict(
+                turns=len(intervals), median=median(intervals), p05=intervals[math.ceil(0.05 * len(intervals)) - 1])
     for t, changes in samples.items():
         if changes:
             summary["checkpoints"][t] = dict(n=len(changes), delta={

@@ -80,6 +80,11 @@ separate from development and control games.
 * `planning_us` pools calls for the focal seat. It excludes the host,
   interface and other players. Machine load affects it. An order cap tests
   priorities under truncation. Neither measure reproduces a human timer.
+* `seconds_per_submission` subtracts planning time from the estimated
+  [regular turn clock](CPL_FFA_STRATEGY.md#check-how-much-time-a-plan-would-leave)
+  and divides what remains by submitted orders. A timed-out turn gets
+  zero. The fifth percentile describes busy turns. Turns with no
+  submission or no estimate are excluded. Actual input times are unknown.
 * `focal_orders` counts the measured player. Submitted orders break down
   into committed, dropped and skipped. The `rebound` count overlaps with
   those outcomes. It counts orders that needed a change of unit, city or
