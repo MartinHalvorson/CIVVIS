@@ -1,0 +1,98 @@
+name: exp-hints-ab
+on:
+  pull_request:
+    paths: [".github/workflows/exp-hints-ab.yml"]
+permissions:
+  contents: read
+jobs:
+  ab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dc25730bee280426e54ace79156cebee59692ff1
+          fetch-depth: 60
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: |
+          set -euo pipefail
+          bash .github/scripts/install-apt-packages.sh lua5.1
+          git cat-file -e b7dd1a50613e9a99806a2fa470081dd1de15c534^{commit} || git fetch -q --depth=1 origin b7dd1a50613e9a99806a2fa470081dd1de15c534
+          cat > /tmp/ab.py <<'PYEND'
+          """Runner side: build the Workshop planner twice (HEAD's src, then BASE's), compare every reply,
+          time both in Lua 5.1. Profile with local_prof.py from the artifact. Args: BASE OUT"""
+          import sys, os, json, re, subprocess, hashlib, tempfile, zipfile, time, shutil
+          from pathlib import Path
+          from collections import Counter
+          sys.path[:0] = ['tools']
+          import workshop_planner as wp, civ6_embedded_orders as worker
+          from civ6_control import planner, solo
+          BASE, OUT = sys.argv[1], Path(sys.argv[2]); OUT.mkdir(exist_ok=True)
+          saved = {}
+          orig = planner._functions
+          def functions(m):
+              parts = list(orig(m)); saved['m'], saved['parts'] = m, parts; return iter(parts)
+          planner._functions = functions
+          def names(m, parts):
+              fixed = set(m.exports.values()) | set(m.table.values())
+              slots = [i for i in range(1, len(m.code)) if i not in fixed]
+              uses = Counter(int(i) for part in parts for i in planner._FUNCTION.findall(part))
+              at = dict(zip(sorted(slots, key=uses.get, reverse=True), slots))
+              ids = sorted(m.names); text = subprocess.run(['c++filt', '-s', 'rust'], input='\n'.join(str(m.names[i]) for i in ids), text=True, stdout=subprocess.PIPE, check=True).stdout.splitlines()
+              return {at.get(i, i): re.sub(r'::h[0-9a-f]{16}$', '', t) for i, t in zip(ids, text)}
+          def make(label):
+              t = time.time(); d = OUT / label; d.mkdir(); wasm = OUT / f'{label}.wasm'
+              worker.build(wasm, 4, symbols=True); print(label, 'built', round(time.time() - t), 's', flush=True)
+              pages = planner.render(wasm.read_bytes())
+              for n, s in pages.items(): (d / n).write_bytes(s.encode())
+              (OUT / f'{label}-names.json').write_text(json.dumps(names(saved['m'], saved['parts'])))
+              with zipfile.ZipFile(OUT / f'{label}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+                  for n in pages: z.write(d / n, n)
+              print(label, 'pages', len(pages), 'after', round(time.time() - t), 's', flush=True); return wasm
+          new = make('new'); subprocess.run(['git', 'checkout', '-q', BASE, '--', 'src'], check=True); old = make('old')
+          EVENTS = wp.EVENTS
+          with worker.Instance(new) as a: plans = ['workshop:' + n for n in a.roster()] + sorted(set(solo.planner_lanes().values()))
+          print(len(plans), 'plans,', len(EVENTS), 'recordings'); same = differ = 0; cpu = Counter(); streams = {}
+          with worker.Instance(old) as a, worker.Instance(new) as b:
+              for ev in EVENTS:
+                  short = ev.name.replace('live_mirror_', '').replace('_events.jsonl', '').replace('events.jsonl', 'early')
+                  seat = next(worker.frames(ev, 1))[0]['seat']; bad = 0; n = 0
+                  for plan in plans:
+                      for x in (a, b): x.reset()
+                      told = worker.replay_table(ev, plan); keep = plan in ('workshop:jack', 'workshop:siege'); s = [f'reset {seat} 0\n'.encode()]
+                      for i, (stamp, prefix) in enumerate(worker.frames(ev, 0)):
+                          h = dict(stamp, plan=plan, format='tsv', **({'table': told} if told else {})); r = {}
+                          for k, x in ((('old', a), ('new', b)) if i % 2 else (('new', b), ('old', a))):
+                              t = time.perf_counter(); r[k] = x.ask(h, prefix); cpu[short, k] += time.perf_counter() - t
+                          n += 1; same += r['old'] == r['new']; bad += r['old'] != r['new']
+                          if keep:
+                              q, e, w = worker.lua_request(json.dumps(h, separators=(',', ':')).encode() + b'\n'), worker.lua_request(prefix), worker.lua_request(r['new'])
+                              s += [f'{plan}/{stamp["turn"]}/{stamp["frame"]} {len(q) + len(e)} {len(w)}\n'.encode(), q, e, w]
+                      if keep: p = OUT / f'{short}-{plan[9:]}.stream'; p.write_bytes(b''.join(s)); streams[short, plan[9:]] = p
+                  differ += bad; print(f'REPLIES {short}: {n} asked, {bad} differ; wasm old {cpu[short, "old"]:.2f} s new {cpu[short, "new"]:.2f} s', flush=True)
+          print(f'REPLIES total: {same} same, {differ} differ', flush=True)
+          lua = worker.lua_command(); drive = 'local measure=true\n' + wp.DRIVER
+          def play(label, key):
+              with streams[key].open('rb') as f: r = subprocess.run([lua, '-e', drive], cwd=OUT / label, stdin=f, stdout=subprocess.PIPE, check=True, timeout=900)
+              return [int(v) for v in r.stdout.split()][2:]
+          for key in (('war', 'siege'), ('assault', 'siege'), ('midgame', 'siege'), ('standard_rules', 'jack')):
+              t = {'old': [], 'new': []}
+              for i in range(5):
+                  for label in (('old', 'new') if i % 2 else ('new', 'old')): t[label].append(sum(play(label, key)) / 1e6)
+              lo, hi = (sorted(t[k]) for k in ('old', 'new')); print(f'LUA {key[0]}/{key[1]}: old median {lo[2]:.3f} s ({lo[0]:.3f}-{lo[-1]:.3f}), new {hi[2]:.3f} s ({hi[0]:.3f}-{hi[-1]:.3f}), {100 * (hi[2] / lo[2] - 1):+.1f}%', flush=True)
+          for k in ('new', 'old'): shutil.rmtree(OUT / k)
+          print('DONE', flush=True)
+
+          PYEND
+          CIVVIS_WORKSHOP_CARGO_DIR=target python3 -u /tmp/ab.py b7dd1a50613e9a99806a2fa470081dd1de15c534 /tmp/out 2>&1 | grep -v "Compiling\|Downloaded"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-ab
+          path: |
+            /tmp/out/*.zip
+            /tmp/out/*.json
+            /tmp/out/*.stream
+          retention-days: 3
