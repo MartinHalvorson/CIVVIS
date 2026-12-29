@@ -4548,7 +4548,6 @@ fn append_next_production_hints(
     ours: &mut std::collections::BTreeMap<i64, String>,
 ) -> usize {
     let mut hinted = 0;
-    let rivals = std::sync::Arc::default();
     // ★★★★★ THE HINT NEVER FIRED, IN ANY RECORDED GAME. `planned_game` is the
     // board the agent has already TAKEN ITS TURN ON, and `take_turn` ends with
     // `EndTurn`, so `current` is the next seat; `preview_live_production`
@@ -4582,14 +4581,10 @@ fn append_next_production_hints(
             .as_deref()
             .and_then(|head| production_hints::finishing_key(&planned_game.rules, state, head));
         let item = match finishing_key.as_deref() {
-            Some(key) => ai.preview_live_production_after_end_turn_avoiding(
-                planned_game,
-                0,
-                cid,
-                &rivals,
-                key,
-            ),
-            None => ai.preview_live_production_after_end_turn(planned_game, 0, cid, &rivals),
+            Some(key) => {
+                ai.preview_live_production_after_end_turn_avoiding(planned_game, 0, cid, key)
+            }
+            None => ai.preview_live_production_after_end_turn(planned_game, 0, cid),
         };
         let Some(item) = item else { continue };
         let Some(name) = civ6_live_build_name(&item, planned_game, cid) else {

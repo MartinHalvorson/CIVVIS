@@ -543,7 +543,6 @@ mod build_speed;
 use build_speed::OrderKind;
 mod built_from_beside;
 mod city;
-pub use city::ForecastYields;
 pub(crate) use city::CITY_WORK_RANGE;
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
@@ -2931,10 +2930,6 @@ pub struct QueryCache {
     // [`Game::keep_rival_yields`], which is the whole contract; like
     // `producible` this intentionally outlives `QueryMemo`.
     rival_yields: std::cell::RefCell<KeptDerivations>,
-    // What the other forecasts from this board's parent found its rivals'
-    // cities to yield, and the tiles' state it answers for. See
-    // `Game::share_rival_yields`.
-    forecast_yields: Option<(u64, Arc<ForecastYields>)>,
     // The acting seat's own cities, when `Game::keep_own_yields` asks. A
     // separate map because more drops it: see `ActionReach`.
     own_yields: std::cell::RefCell<KeptDerivations>,
@@ -3206,13 +3201,10 @@ pub(crate) struct KeptDerivations {
     pub(crate) luxury_names: BTreeMap<usize, Arc<BTreeSet<Name>>>,
     /// By city: yields of active built districts (`district_yields`).
     pub(crate) district_yields: BTreeMap<u32, Vec<(Name, Pos, Yields)>>,
-    /// Nothing was dropped since [`Game::share_rival_yields`] set it.
-    whole: bool,
 }
 
 impl KeptDerivations {
     pub(crate) fn clear(&mut self) {
-        self.whole = false;
         self.yields.clear();
         self.plans.clear();
         self.luxuries.clear();
@@ -3224,7 +3216,6 @@ impl KeptDerivations {
 
     /// Drop what is kept about one city. Its empire's luxury split stands.
     pub(crate) fn forget_city(&mut self, cid: u32) {
-        self.whole = false;
         self.yields.remove(&cid);
         self.plans.remove(&cid);
         self.housing.remove(&cid);
@@ -3347,7 +3338,6 @@ impl QueryCache {
             self.rival_yields_epoch.set(map_epoch);
         }
         let mut rival = self.rival_yields.borrow_mut();
-        rival.whole = false;
         rival
             .yields
             .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
