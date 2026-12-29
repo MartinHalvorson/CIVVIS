@@ -160,7 +160,7 @@ fn through_fog(mut ai: AdvancedAi) -> AdvancedAi {
 ///
 /// ⭐ An agent told to win one way sits out the Congress unless told otherwise
 /// (`AdvancedAi::enable_tournament_ballots`), and only the gene screen told
-/// it. So HolyRoller, MoonshotMaven, TouristTrap and SiegeTheDay cast no vote
+/// it. So LeapOfFaith, MoonshotMaven, TouristTrap and SiegeTheDay cast no vote
 /// at any rated table or on the website, and the few that did carried every
 /// resolution, where Civilization VI makes every player vote on every
 /// proposal (operator 2026-12-24, asked whether every strategy should vote in
@@ -190,7 +190,7 @@ pub struct PlayerStrategy {
     pub industry_first: bool,
     /// Gene tags switched on over the chassis.
     pub genes: &'static [&'static str],
-    /// Older ids that still resolve here, so a remembered choice keeps working.
+    /// Older ids and handles that still resolve here, so a remembered choice keeps working.
     pub aliases: &'static [&'static str],
 }
 
@@ -245,14 +245,14 @@ pub const ROSTER: &[PlayerStrategy] = &[
     },
     PlayerStrategy {
         id: "holy",
-        handle: "HolyRoller",
+        handle: "LeapOfFaith",
         tilt: "Religion",
         blurb: "Founds a faith and sends Apostles until yours is gone.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Religion),
         industry_first: false,
         genes: &[],
-        aliases: &[],
+        aliases: &["HolyRoller"],
     },
     PlayerStrategy {
         id: "swing",
@@ -377,7 +377,7 @@ pub(crate) fn line_up(rows: &[Option<&PlayerStrategy>]) -> Vec<SeatPlan> {
         .collect()
 }
 
-/// A strategy by id, handle or an older id.
+/// A strategy by current or former id or handle.
 pub fn find(name: &str) -> Option<&'static PlayerStrategy> {
     ROSTER
         .iter()
@@ -762,7 +762,7 @@ pub fn level_name(level: usize) -> String {
 /// 8 (Deity) CIVVIS HolyRoller" or "Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6
 /// (Emperor) Firaxis". like that for all players. so it is easily apparent
 /// what cheat level each player gets, who made the AI, and anything else
-/// relevant"). `who` is the maker and the AI ("CIVVIS HolyRoller", "Firaxis",
+/// relevant"). `who` is the maker and the AI ("CIVVIS LeapOfFaith", "Firaxis",
 /// "Human Rowan"); a player whose level nothing says is `who` alone.
 /// This replaces "8 Deity AI Firaxis" (2026-11-19).
 pub fn player_name(level: Option<usize>, who: &str) -> String {
@@ -773,7 +773,7 @@ pub fn player_name(level: Option<usize>, who: &str) -> String {
 }
 
 /// A CIVVIS player's maker and AI, with the version of CIVVIS playing it:
-/// `CIVVIS HolyRoller 20261224` (operator, 2026-12-24: "maybe we should version
+/// `CIVVIS LeapOfFaith 20261224` (operator, 2026-12-24: "maybe we should version
 /// civvis too", then "for the civ ai versioning, lets use 20261224 instead of
 /// 26-12-24"). The version is the day its build was committed, `built` as
 /// ISO-8601; a build nobody stamped has none, and is named without one.
@@ -1473,6 +1473,16 @@ mod tests {
     }
 
     #[test]
+    fn the_renamed_religion_agent_keeps_its_seat_and_rating() {
+        let seat = seat_json(find("holy").unwrap());
+        assert_eq!(seat["ai_agent"], json!("holy"));
+        assert_eq!(seat["ai_username"], json!("LeapOfFaith"));
+        for handle in ["HolyRoller", "LeapOfFaith"] {
+            assert_eq!(seat_json(find(handle).unwrap()), seat);
+        }
+    }
+
+    #[test]
     fn a_seat_carries_its_agents_handle_and_published_rating() {
         let seat = seat_json(find("jack").expect("the flagship"));
         assert_eq!(seat["ai_username"], json!("JackOfAllTrades"));
@@ -1524,7 +1534,7 @@ mod tests {
         for (id, handle) in [
             ("science", "CIVVIS MoonshotMaven"),
             ("culture", "CIVVIS TouristTrap"),
-            ("religious", "CIVVIS HolyRoller"),
+            ("religious", "CIVVIS LeapOfFaith"),
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),
             ("score", "CIVVIS Score"),
@@ -1555,8 +1565,8 @@ mod tests {
     #[test]
     fn a_player_is_named_by_its_level_its_maker_and_its_ai() {
         assert_eq!(
-            player_name(Some(8), "CIVVIS HolyRoller"),
-            "Lv 8 (Deity) CIVVIS HolyRoller"
+            player_name(Some(8), "CIVVIS LeapOfFaith"),
+            "Lv 8 (Deity) CIVVIS LeapOfFaith"
         );
         assert_eq!(player_name(Some(6), "Firaxis"), "Lv 6 (Emperor) Firaxis");
         assert_eq!(player_name(None, "Firaxis"), "Firaxis");
@@ -1564,13 +1574,13 @@ mod tests {
         assert_eq!(
             player_name(
                 Some(8),
-                &civvis_name("HolyRoller", Some("2026-12-24T11:34:05-08:00"))
+                &civvis_name("LeapOfFaith", Some("2026-12-24T11:34:05-08:00"))
             ),
-            "Lv 8 (Deity) CIVVIS HolyRoller 20261224"
+            "Lv 8 (Deity) CIVVIS LeapOfFaith 20261224"
         );
         assert_eq!(version_date("2027-01-05"), Some("20270105".to_string()));
         assert_eq!(version_date("yesterday, noon"), None);
-        assert_eq!(civvis_name("HolyRoller", None), "CIVVIS HolyRoller");
+        assert_eq!(civvis_name("LeapOfFaith", None), "CIVVIS LeapOfFaith");
         // The two steps past Deity, which the game has no word for.
         assert_eq!(level_name(9), "Lv 9 (Deity+1)");
         assert_eq!(level_name(10), "Lv 10 (Deity+2)");

@@ -25,7 +25,7 @@ Levels run 0 to 6 on the scale of cheating ([CHEAT_SCALE.md](CHEAT_SCALE.md)):
 game has no difficulty for.
 
 A single level applies to all CIVVIS seats. A list follows CIVVIS seat order:
-the second example gives HolyRoller Deity bonuses, JackOfAllTrades none, and
+the second example gives LeapOfFaith Deity bonuses, JackOfAllTrades none, and
 the third agent Emperor bonuses. Human and Firaxis AI rows are skipped. The
 lobby's `--difficulty` stays independent, including for Firaxis AI. Levels
 are fixed at game creation. A CIVVIS-recorded save restores them and doesn't
@@ -225,7 +225,7 @@ The initial, experimental control is for scripted Hot Seat launches with an
 Ancient Era start. The desktop app and the manual lobby do not expose this option yet;
 the Steam mod has [its own](#in-the-steam-mod). The desktop control should sit on each CIVVIS row near the
 agent picker (display `AI bonuses · 4 Deity`), with an optional apply-to-all.
-Do not make this a hidden change to the game's difficulty box or to HolyRoller
+Do not make this a hidden change to the game's difficulty box or to LeapOfFaith
 itself.
 
 ## Raising Civ VI's own AI past Deity

@@ -1650,7 +1650,7 @@ Measured on this MacBook Air (10 cores) with a release build: the site's
 opening world on seed 7, from turn 20 for 20 turns, eight roster Civ AIs,
 JackOfAllTrades seated, a Need of six cities by turn 40, do not lose, and the
 most Score. On eight cores 1,310 lines in 78 s. No line met the Need. The
-best line, SiegeTheDay, then HolyRoller from turn 35, then ByTheBook from turn
+best line, SiegeTheDay, then LeapOfFaith from turn 35, then ByTheBook from turn
 38, came to Score 105 against 82 for JackOfAllTrades alone (+28%). Played
 again on seeds 11 and 13 (`--robust 11,13`) it came to +1.5% and −4.2%
 against JackOfAllTrades alone there: the +28% was a fact about one world.

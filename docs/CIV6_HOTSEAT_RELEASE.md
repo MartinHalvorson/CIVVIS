@@ -64,11 +64,11 @@ copy does not have.
    before starting or loading your game (see
    [Use the desktop app for faster AI turns](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine)).
    With the Steam mod enabled, the desktop app honors **Choose AI** and
-   **CIVVIS bonuses** and keeps each rival's strategy on reload. Network games
+   **CIVVIS bonuses** and keeps each opponent's strategy on reload. Network games
    default to Firaxis.
 
-With CIVVIS AI fix enabled, open **Reports → Global → CIVVIS AI fix** after a
-computer opponent takes a turn:
+With CIVVIS AI fix enabled, open **Reports → Global** after a computer opponent
+takes a turn and check the CIVVIS button label:
 - **`CIVVIS active`** — the built-in Single Player CIVVIS engine is issuing orders (v13+, no desktop app needed).
 - **`CIVVIS app`** — the optional desktop app is running the CIVVIS engine natively.
 - **`Connected`** — priority scripts only (Hot Seat, experimental network play, fallback, or version 12 and earlier), with Civ VI moving units.
@@ -279,7 +279,7 @@ Each new item still needs a subscribed play test of its own.
    - Choose the map, speed and anything else you like, then **Confirm Settings**.
    - In the staging room the **first row is you**, and the rows the game had
      filled with its own AI (up to five) are already Human and named CIVVIS 1
-     to 5, or after the agents you chose ("CIVVIS HolyRoller", numbered when
+     to 5, or after the agents you chose ("CIVVIS LeapOfFaith", numbered when
      two rows share one). To have Civ VI's own AI in a row, switch that row
      back to AI; a row can be closed as well. **Start Game.** A row keeps its
      name in the game (#6384); in a download older than 2026-12-04 every
@@ -342,7 +342,7 @@ option, named in brackets):
 - **CIVVIS plays as** (the last two since #6273): the all-rounder in every
   seat; a mix of specialists (`--agents jack,holy,tourist,moonshot,siege`, in
   row order); the highest rated agent in every seat (`--agents strongest`, by
-  the ELO Rankings page's ratings; on 2026-12-04 that was HolyRoller); or
+  the ELO Rankings page's ratings; on 2026-12-04 that was LeapOfFaith); or
   **Choose each seat**, which opens a line for each of the five rows, a click
   stepping a row through the agents, highest rated first, and then to Civ
   VI's own AI. Each of the last three played a real game on 2026-12-04
@@ -843,14 +843,14 @@ by the unpacked download, not a checkout, opened as in section 1.
   log and its lobby record:
   - **The highest rated agent in every seat**
     (`picker-strongest-20261204T0017Z`): five seats of `holy`, named CIVVIS
-    HolyRoller 1 to 5 in the staging room and the game, 8 turns each.
+    LeapOfFaith 1 to 5 in the staging room and the game, 8 turns each.
   - **A mix of specialists** (`picker-mix-20261204T0028Z`): `jack`, `holy`,
     `tourist`, `moonshot`, `siege` in row order, named CIVVIS
-    JackOfAllTrades, HolyRoller, TouristTrap, MoonshotMaven and SiegeTheDay,
+    JackOfAllTrades, LeapOfFaith, TouristTrap, MoonshotMaven and SiegeTheDay,
     8 turns each.
   - **Choose each seat** (`picker-each-20261204T0033Z`; stored as holy, holy,
     Civ VI's AI, siege, Civ VI's AI): the game was made with 4 human and 2 AI
-    players; rows 2, 3 and 5 were CIVVIS HolyRoller 1, CIVVIS HolyRoller 2
+    players; rows 2, 3 and 5 were CIVVIS LeapOfFaith 1, CIVVIS LeapOfFaith 2
     and CIVVIS SiegeTheDay and took 8 turns each as Hot Seat humans; rows 4
     and 6 were Civ VI's own AI (`computer` in the lobby record). This game
     ran behind Finder throughout with the notice in the window's trace; the

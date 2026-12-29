@@ -2558,6 +2558,9 @@ SAVE_HEAD_BYTES = 1 << 20
 #: A CIVVIS seat's name as a save holds it (`seat_name`); the mod's own name,
 #: "CIVVIS Control", is in every save too and is not a seat.
 SAVED_SEAT_NAME = re.compile(rb"CIVVIS (?:jack \d+|[A-Z][A-Za-z]+)")
+# A resumed game can still carry the name it had when it was created.
+SAVED_AGENT_IDS = {f"CIVVIS {handle}": agent for agent, handle in AGENT_HANDLES.items()}
+SAVED_AGENT_IDS["CIVVIS HolyRoller"] = "holy"
 
 
 def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | None) -> list[int] | None:
@@ -2690,9 +2693,17 @@ def save_is_of(head: bytes, settings: dict) -> bool:
     """Whether a save is this run's game: every name the run gave a seat, the
     person's included, is in it. A run that names no seat cannot be told."""
     names = [str(name) for name in (settings.get("names") or {}).values() if name]
-    if settings.get("name"):
-        names.append(str(settings["name"]))
-    return bool(names) and all(name.encode("utf-8") in head for name in names)
+    person = settings.get("name")
+    if person and str(person).encode("utf-8") not in head:
+        return False
+    for name in names:
+        if name.encode("utf-8") in head:
+            continue
+        agent = SAVED_AGENT_IDS.get(name)
+        if not agent or not any(key == agent and label.encode("utf-8") in head
+                                for label, key in SAVED_AGENT_IDS.items()):
+            return False
+    return bool(names or person)
 
 
 #: A save the mod made: `<tag>-T<turn>` (`HotseatSaveName`, `HotseatSaveEvery`).
@@ -2951,8 +2962,7 @@ def gone_record(args: argparse.Namespace, typed: set[str], save: Path,
                            firaxis_of(args)))
     where = RUN_ROOT if root is None else root
     if names and len(names) != seats:
-        guess = [next((agent for agent, handle in AGENT_HANDLES.items()
-                       if name == f"CIVVIS {handle}"), STRATEGY) for name in names]
+        guess = [SAVED_AGENT_IDS.get(name, STRATEGY) for name in names]
         return [f"⚠ no run in {where} recorded the game in {save.name}, so who plays which "
                 f"seat is not known, and the save has {len(names)} CIVVIS seats "
                 f"({', '.join(names)}) where this command plays {seats}. Resume it with its "

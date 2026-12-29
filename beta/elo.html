@@ -467,7 +467,7 @@
 
   /* The graph: every listed agent's rating from fit to fit over every
      Firaxis level's day by day, each on a scale of its own over the same
-     days. Until 2026-12-24 they shared one axis, and HolyRoller's line stood
+     days. Until 2026-12-24 they shared one axis, and LeapOfFaith's line stood
      50 over Lv 8 Deity's under a sentence that said 14 below: a level is
      placed by its games at our agents' ratings of the day, so the two are
      not one scale. The agents are the ones Civilization
@@ -567,6 +567,9 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary, .elo-details summary { padding: 7px 0; }
+  }
 </style>
 </head>
 <body>
@@ -828,7 +831,7 @@
       }
     }
     // Every player in full, `elo_page.player_name`'s way: "Lv 8 (Deity)
-    // Firaxis", "Lv 4 (Prince) CIVVIS HolyRoller 20261224".
+    // Firaxis", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261224".
     const levelName = (l) => "Lv " + l.level + " (" + l.name + ")";
     // The record is shown first: the graph is drawn at the width its card
     // is given, and a hidden card has none.
@@ -879,7 +882,7 @@
       // What the lines are read for: whether the best of ours has passed the
       // hardest of theirs. The gap between their lines does not say: a level
       // is placed by its games at our agents' self-play ratings of the day,
-      // and on 2026-12-23 HolyRoller stood "at least 45 above" Deity by it,
+      // and on 2026-12-23 LeapOfFaith stood "at least 45 above" Deity by it,
       // or 23 below with the same games read at that day's ratings. The table
       // above rates both in Civilization VI itself, and its record says how
       // well the distance between them is known (`hardest`): far better than
@@ -1018,10 +1021,11 @@
           const hiVal = Math.max(...points.map((p) => showBands ? Math.min(p.elo + 360, bandSpan(p)[1]) : p.elo));
           const ends = (step) => [Math.floor((loVal - 40) / step) * step, Math.ceil((hiVal + 40) / step) * step];
           const step = ends(100)[1] - ends(100)[0] > 1000 ? 200 : 100, [lo, hi] = ends(step);
-          half.top = under;
-          half.end = under + half.tall;
           half.ticks = [];
           for (let v = lo; v <= hi; v += step) half.ticks.push(v);
+          if (half.ticks.length > 10) half.tall = Math.max(half.tall, (half.ticks.length - 1) * 18);
+          half.top = under;
+          half.end = under + half.tall;
           half.y = (v) => half.top + (hi - v) / (hi - lo) * half.tall;
           // Inside the half, for a band wider than it.
           half.held = (v) => Math.max(half.top, Math.min(half.end, half.y(v)));

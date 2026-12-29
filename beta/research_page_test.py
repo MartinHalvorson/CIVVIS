@@ -735,7 +735,7 @@ class SimulatedLevels(unittest.TestCase):
         seat = lambda name, aim, real, sim: {"name": name, "aim": aim, "real": real, "sim": sim}
         self.assertEqual(found, {"days": 30, "taken": "2026-12-23", "tables": {
             "on": [{"level": 8, "name": "Lv 8 Deity", "seats": [
-                seat("MoonshotMaven", "Science", [3, 2, 1], [96, 5, 0]), seat("HolyRoller", "Religious", [1, 1, 1], [96, 1, 0])]}],
+                seat("MoonshotMaven", "Science", [3, 2, 1], [96, 5, 0]), seat("LeapOfFaith", "Religious", [1, 1, 1], [96, 1, 0])]}],
             "off": [{"level": 8, "name": "Lv 8 Deity", "seats": [seat("MoonshotMaven", "Science", [2, 1, 0], [96, 4, 0])]}]}, "launches": []})
         self.assertIsNone(research_page.simulated_levels(self.RECORD, []))
 

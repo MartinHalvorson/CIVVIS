@@ -2840,7 +2840,7 @@
   }
   .leader.at-war { border-color: #6b3f3c; background: #1c1312bb; }
   .leader.allied { border-color: #4a805d; background: #14261fbb; }
-  .leader-head { display: flex; align-items: center; gap: 9px; }
+  .leader-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
   .leader-name { color: var(--gold-bright); font: 600 17px Georgia, serif; }
   .leader-civ { color: var(--muted); font-size: var(--type-secondary); }
   .leader-stance {
@@ -4794,7 +4794,7 @@
       background: radial-gradient(circle at 12% 0, #1d322df5, #091310fc 58%);
       box-shadow: 0 28px 100px #000e; backdrop-filter: blur(20px);
     }
-    .city-panel, .city-build {
+    #cityscreen.open .city-panel, #cityscreen.open .city-build {
       position: static; width: auto; max-height: none; border: 0; border-radius: 0;
       background: none; box-shadow: none; backdrop-filter: none; animation: none;
     }
@@ -4886,6 +4886,7 @@
        floor only. */
     --hud-ident-min: 30px; --hud-ident-num-min: 60px;
     --hud-odds-min: 36px; --hud-odds-trend-min: 22px;
+    --hud-game-elo-min: 72px;
     /* A player's name stands on the label floor, and its rating on one of
        its own. At a table of rated agents syncRatedPlayerFloors() raises
        both to what the widest handle and rating need to be shown whole. */
@@ -4925,6 +4926,7 @@
       minmax(var(--hud-odds-min), .55fr)
       minmax(var(--hud-odds-trend-min), .2fr)
       minmax(var(--hud-odds-min), .55fr)
+      minmax(var(--hud-game-elo-min), 1.4fr)
       minmax(var(--hud-ident-min), 2.035fr)
       minmax(var(--hud-closest-min), 2.035fr)
       minmax(var(--hud-ident-min), 1.3fr)
@@ -5040,6 +5042,7 @@
     display: grid; place-items: center; border-left: 0;
     font-size: var(--type-caption); letter-spacing: .015em;
   }
+  .hud-head-stat.game_elo { text-transform: none; letter-spacing: 0; }
   .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
   /* Every data heading is also its sort target. The invisible button keeps the
      compact label's exact footprint; the active direction is a line under the
@@ -5776,9 +5779,16 @@
   .turn-gauge-scale > b.long { font-size: 7.5px; letter-spacing: -.03em; }
   .turn-gauge-scale > b.cap { top: 0; padding-top: 5px; border-top: 0; transform: none; }
   /* A short bar, in the shallow band a narrow window gives the tracker, has
-     room for every other figure; the lines of the rest stay. */
+     room for every other figure; the lines of the rest stay. Shorter still,
+     keep only the cap (then the hairlines alone) so numbers never collide. */
   @container turn-gauge (max-height: 150px) {
     .turn-gauge-scale > b.minor { font-size: 0; }
+  }
+  @container turn-gauge (max-height: 74px) {
+    .turn-gauge-scale > b:not(.cap) { font-size: 0; }
+  }
+  @container turn-gauge (max-height: 28px) {
+    .turn-gauge-scale > b.cap { font-size: 0; }
   }
   /* A tracker too narrow to give the paths six millimetres keeps the bar
      and gives up the scale. */
@@ -5863,6 +5873,7 @@
     color: inherit; cursor: grab; touch-action: none; user-select: none;
   }
   .hud-section-heading.widget-drag-handle, .minimap-label.widget-drag-handle { width: 100%; }
+  .minimap-frame.minimap-world-planet > .minimap-label.widget-drag-handle { width: auto; }
   .widget-drag-handle:active { cursor: grabbing; }
   .widget-drag-handle::before {
     content: "\22ee"; flex: 0 0 auto; color: #d7b66aa6; font-size: var(--type-control);
@@ -6846,7 +6857,6 @@
      they keep clear of each other. */
   @container map-stage (max-width: 620px) {
     body.civ6-frame #actionpanel { width: clamp(200px, 38cqi, 240px); }
-    body.civ6-frame #modeline { max-width: calc(100% - clamp(200px, 38cqi, 240px) - 3 * var(--panel-edge)); }
     body.civ6-frame #zoomctl button { width: 30px; }
     body.civ6-frame #zoomctl-main > button,
     body.civ6-frame #spin-wrap { flex: 0 0 30px; width: 30px; }
@@ -7041,6 +7051,9 @@
     bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--minimap-height)
       + 2 * var(--panel-gap));
     max-width: min(360px, calc(100% - var(--solo-action-width) - 3 * var(--panel-edge)));
+  }
+  @container map-stage (max-width: 620px) {
+    body.civ6-frame #modeline { max-width: calc(100% - clamp(200px, 38cqi, 240px) - 3 * var(--panel-edge)); }
   }
 
   /* Narrow windows: the strip's resource chips are the first thing that can
@@ -7747,7 +7760,7 @@
       <button type="button" class="fd-entry" id="fd-continue" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
       <button type="button" class="fd-entry fd-primary" id="fd-play"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
       <button type="button" class="fd-entry" id="fd-watch"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
-      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top"><b>Battle CIVVIS AI in Civ 6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
+      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
       <a class="fd-entry" href="/home" target="_top"><b>About CIVVIS</b><small>Elo leaderboard, benchmarks, and how the AI works</small></a>
     </nav>
   </section>
@@ -8002,7 +8015,7 @@
   <div id="pedia" role="dialog" aria-modal="true" aria-labelledby="pediatitle">
     <div id="pediahead">
       <b id="pediatitle">Civilopedia</b>
-      <input id="pediaq" type="search" placeholder="Search…" autocomplete="off">
+      <input id="pediaq" type="search" placeholder="Search…" aria-label="Search Civilopedia" autocomplete="off">
       <button class="ghost" onclick='closePedia()'>✕ Close</button>
     </div>
     <div id="pediabody">
@@ -8820,7 +8833,7 @@
             </select>
           </div>
           <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
+            <select id="specspeed" aria-label="Simulation speed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
               <option value="0" selected>Max</option>
               <option value="100">10 turns/s</option>
               <option value="200">5 turns/s</option>

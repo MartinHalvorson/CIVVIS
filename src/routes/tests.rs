@@ -415,6 +415,12 @@ fn mirror_standings_survive_the_followers_save_load_without_revealing_the_map() 
         assert_eq!(row["unit_count"], 29);
         assert_eq!(row["avg_housing_surplus"], 1.5);
         assert_eq!(row["met"], before["players"][1]["met"]);
+        assert_eq!(frame["start_era"], "ancient");
+        assert!(row["odds_handicap_elo"].is_number());
+        if row["met"] == false {
+            assert!(before["players"][1]["odds_handicap_elo"].is_null());
+            assert!(row["odds_now"].is_null() && row["odds_prior_elo"].is_null());
+        }
         assert!(row["units"].is_null());
         assert_ne!(row["ai_plan"], "ignored");
         for key in ["map", "cities", "units", "visible"] {

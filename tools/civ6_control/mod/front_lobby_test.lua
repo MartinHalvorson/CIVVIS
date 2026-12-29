@@ -361,11 +361,11 @@ end
 -- left to Civ VI's AI stays the game's, and a row with no name gets the hook's.
 do
 	local w = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 4 },
-			Names = { [1] = "CIVVIS HolyRoller 1", [4] = "CIVVIS HolyRoller 2" } },
+			Names = { [1] = "CIVVIS LeapOfFaith 1", [4] = "CIVVIS LeapOfFaith 2" } },
 		now = 1000, rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = AI } })
 	w.show()
 	w.staging()
-	check(w.rows[1].name == "CIVVIS HolyRoller 1" and w.rows[4].name == "CIVVIS HolyRoller 2",
+	check(w.rows[1].name == "CIVVIS LeapOfFaith 1" and w.rows[4].name == "CIVVIS LeapOfFaith 2",
 		"each picked row is named for its agent")
 	check(w.rows[2].status ~= AI and w.rows[2].name == "CIVVIS 2", "a picked row with no name: the hook's own")
 	check(w.rows[3].status == AI and w.rows[3].name == "", "a row left to Civ VI stays its AI")
@@ -950,7 +950,7 @@ do
 			["6"] = "DIFFICULTY_PRINCE" },
 		ModesOff = true,
 	}
-	local names = { [1] = "CIVVIS HolyRoller", [2] = "CIVVIS TouristTrap", [3] = "CIVVIS JackOfAllTrades" }
+	local names = { [1] = "CIVVIS LeapOfFaith", [2] = "CIVVIS TouristTrap", [3] = "CIVVIS JackOfAllTrades" }
 	local rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = CLOSED, [5] = CLOSED, [6] = CLOSED }
 	local P = page()
 	local readyBtn = { IsHidden = function() return false end, IsDisabled = function() return false end }
@@ -998,7 +998,7 @@ do
 	local r = menu.rows
 	check(r[0].status == HUMAN and r[1].status == HUMAN and r[2].status == HUMAN and r[3].status == HUMAN,
 		"crowded: row 0 (human) and rows 1..3 (CIVVIS) are SS_TAKEN")
-	check(r[1].name == "CIVVIS HolyRoller" and r[2].name == "CIVVIS TouristTrap"
+	check(r[1].name == "CIVVIS LeapOfFaith" and r[2].name == "CIVVIS TouristTrap"
 		and r[3].name == "CIVVIS JackOfAllTrades",
 		"crowded: top 3 CIVVIS agents named cleanly")
 	check(r[4].status == AI and r[5].status == AI and r[6].status == AI

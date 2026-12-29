@@ -124,7 +124,7 @@ end
 local function keepMap()
 	if view == nil or view.back or view.moving or view.x == nil then return; end
 	view.moving = true;
-	pcall(UI.LookAtPlot, view.x, view.y, view.zoom, 0.0, true);
+	pcall(UI.LookAtPlot, view.x, view.y, view.combatZoom or view.zoom, 0.0, true);
 	view.moving = false;
 end
 -- The camera follows the rivals only while the person leaves the map alone:
@@ -136,6 +136,13 @@ end
 local gaze = { left = 0, PAUSE = 8 };
 function gaze.watch(open, dt)
 	gaze.left = math.max(0, gaze.left - dt);
+	if gaze.battle and open and gaze.battle.open ~= open then
+		-- CombatVisEnd normally restores zoom. If the game advanced
+		-- without it, leave any manual zoom the person made alone.
+		local old = gaze.battle;
+		gaze.battle = nil;
+		if old.restore and UI.GetMapZoom() == old.zoom then UI.RestoreMapZoom(); end
+	end
 	if type(open) ~= "table" or Game.GetLocalPlayer() ~= open.person or (view and not view.back) then
 		gaze.x = nil;
 		return;
@@ -267,6 +274,9 @@ local function beginView(open, brief)
 	pcall(function()
 		local wx, wy = UI.GetMapLookAtWorldTarget();
 		view.zoom = UI.GetMapZoom();
+		if gaze.battle and gaze.battle.open == open then
+			view.zoom, view.combatZoom = gaze.battle.prior, gaze.battle.zoom;
+		end
 		view.x, view.y = UI.GetPlotCoordFromWorld(wx, wy);
 	end);
 	-- InGame.lua:161, plus the new turn strip. Leave the menu, diplomacy
@@ -405,8 +415,8 @@ local thisMark = X.CivvisSoloMark;
 -- events visible to the person and pin the view at that new location
 -- instead. Never trust the temporary local player's visibility.
 if cfg.RequireHarness == true then
-	local fighting = false;
-	local function follow(owner, x, y, unitID, visible, own)
+	local fighting;
+	local function follow(owner, x, y, unitID, visible, members)
 		local open = X.CivvisSoloOpen;
 		if not thisMark or X.CivvisSoloMark ~= thisMark or not open or owner ~= open.seat
 				or not (X.CivvisSoloSeats or listed)[owner] or GameConfiguration.IsAnyMultiplayer() then return; end
@@ -416,27 +426,59 @@ if cfg.RequireHarness == true then
 		if not sight or not sight:IsVisible(x, y) then return; end
 		local style = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombat");
 		if style ~= 1 and style ~= 2 then return; end
+		local own = members and members[2] and members[2].playerID == me;
 		if unitID ~= nil then
 			-- TutorialUIRoot.lua:2469. A visible tile is insufficient for
 			-- stealth units, including submarines. Ignore stale destinations.
 			-- On Mac, UnitMoveComplete omits visibleToLocalPlayer.
 			-- Respect an explicit veto and always check the observer below.
-			if fighting or visible == false or UserConfiguration.IsQuickMovement() then return; end
+			if fighting == open or visible == false or UserConfiguration.IsQuickMovement() then return; end
 			local unit = UnitManager.GetUnit(owner, unitID);
 			if not unit or not sight:IsUnitVisible(unit) or unit:GetX() ~= x or unit:GetY() ~= y then return; end
 		else
 			if UserConfiguration.IsQuickCombat() then return; end
-			fighting = true;
+			-- UnitFlagManager.lua:1714-1733 identifies units by component.
+			-- A visible plot can still hold a hidden submarine. Fights
+			-- against the person are already shown by CameraManager.
+			if not own and ComponentType and ComponentType.UNIT ~= nil then
+				for i = 1, 2 do
+					local member = members[i];
+					if member and member.componentType == ComponentType.UNIT then
+						local unit = UnitManager.GetUnit(member.playerID, member.componentID);
+						if not unit or not sight:IsUnitVisible(unit) then return; end
+					end
+				end
+			end
+			-- A missing CombatVisEnd must not hold any later rival's camera.
+			fighting = open;
 		end
 		-- CameraManager shows the person a fight of their own all the same.
 		pcall(gaze.watch, open, 0);
 		if not own and (gaze.left > 0 or gaze.opened) then return; end
 		gaze.goal = { x = x, y = y };
+		-- CameraManager.lua:37-61 remembers the prior zoom for the
+		-- person's own battles and restores it at CombatVisEnd. Do the
+		-- same for a visible fight between rivals in Move and Zoom mode.
+		local zoom, prior;
+		if members and style == 2 and UI.SetRestoreMapZoom and UI.RestoreMapZoom then
+			pcall(function()
+				local level = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombatZoomLevel");
+				local current = UI.GetMapZoom();
+				if type(level) ~= "number" or type(current) ~= "number" then return; end
+				zoom, prior = level, current;
+			end);
+		end
 		if view and not view.back then
-			view.x, view.y = x, y;
+			view.x, view.y, view.combatZoom = x, y, zoom;
 			keepMap();
+		elseif zoom then
+			UI.LookAtPlot(x, y, zoom);
 		else
 			UI.LookAtPlot(x, y);
+		end
+		if zoom then
+			if not own then UI.SetRestoreMapZoom(prior); end
+			gaze.battle = { open = open, prior = prior, zoom = zoom, restore = not own };
 		end
 	end
 	if Events.UnitMoveComplete then
@@ -447,10 +489,15 @@ if cfg.RequireHarness == true then
 	if Events.CombatVisBegin and Events.CombatVisEnd then
 		Events.CombatVisBegin.Add(function(members)
 			if not members or not members[1] then return; end
-			local own = members[2] ~= nil and members[2].playerID == Game.GetLocalObserver();
-			pcall(follow, members[1].playerID, members.x, members.y, nil, nil, own);
+			pcall(follow, members[1].playerID, members.x, members.y, nil, nil, members);
 		end);
-		Events.CombatVisEnd.Add(function() fighting = false; end);
+		Events.CombatVisEnd.Add(function()
+			fighting, gaze.battle = nil, nil;
+			if view and view.combatZoom then
+				view.combatZoom = nil;
+				keepMap();
+			end
+		end);
 	end
 end
 if ContextPtr.SetShutdown then

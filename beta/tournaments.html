@@ -999,6 +999,10 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary, .sp-early summary, .tour-hyper-box > summary { padding: 7px 0; }
+    .tour-reel-step { min-width: 36px; min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -2176,9 +2180,11 @@
         line("In the pool", num(p.pool));
         if (p.games != null) line("Games", num(p.games));
         tip.hidden = false;
-        const scale = (plot.clientWidth || W) / W;
+        const plotW = plot.clientWidth || W, scale = plotW / W;
         const wide = tip.offsetWidth || 200;
-        tip.style.left = Math.max(0, x * scale > (plot.clientWidth || W) / 2 ? x * scale - wide - 10 : x * scale + 10) + "px";
+        const px = x * scale;
+        const raw = px > plotW / 2 ? px - wide - 10 : px + 10;
+        tip.style.left = Math.max(0, Math.min(Math.max(0, plotW - wide), raw)) + "px";
       };
       const nearest = (event) => {
         const frame = svg.getBoundingClientRect();

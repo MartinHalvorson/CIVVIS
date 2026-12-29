@@ -446,6 +446,46 @@ class InPlace(unittest.TestCase):
         shutil.rmtree(item)
         self.assertEqual(solo.mod_in_place(lambda _: None), (helper, True), "and it is used again")
 
+    def test_released_item_needs_only_the_panels_it_shipped(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        # The published v12, v13 and v15 manifests import the notification
+        # panel. Only later builds add technology filters and city banners.
+        with mock.patch.object(solo.solo, "PANELS", ("NotificationPanel_Civvis.lua",)):
+            item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        self.assertFalse((item / "CityBannerManager_Civvis.lua").exists())
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertFalse(helper.exists())
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, False))
+
+    def test_an_incomplete_import_does_not_retire_the_helper(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        manifest = item / rivals.MANIFEST
+        info = ET.parse(manifest)
+        imports = info.find("InGameActions/ImportFiles[@id='CivvisSoloBody']")
+        for name in ("CivvisSoloAdapter.lua", "CivvisPlanner.lua", "CivvisPlanner0000.lua"):
+            ET.SubElement(imports, "File").text = name
+            ET.SubElement(info.find("Files"), "File").text = name
+            (item / name).write_text("-- packaged script")
+        info.write(manifest, encoding="utf-8")
+        for node in imports.findall("File"):
+            name = node.text
+            with self.subTest(name=name):
+                script = item / name
+                saved = script.read_bytes()
+                script.unlink()
+                with self.assertRaisesRegex(SystemExit, name):
+                    solo.mod_in_place(print)
+                script.write_bytes(saved)
+                imports.remove(node)
+                info.write(manifest, encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, name):
+                    solo.mod_in_place(print)
+                imports.append(node)
+                info.write(manifest, encoding="utf-8")
+                self.assertTrue((helper / solo.solo.MANIFEST).is_file())
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+
     def test_a_partial_or_duplicate_install_does_not_remove_a_working_helper(self) -> None:
         helper, _ = solo.mod_in_place(lambda _: None)
         item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)

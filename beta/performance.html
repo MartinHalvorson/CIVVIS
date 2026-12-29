@@ -1141,6 +1141,9 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary, .res-details summary { padding: 7px 0; }
+  }
 </style>
 </head>
 <body>
@@ -2036,11 +2039,13 @@
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
       const px = event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX;
       const py = event.pageY != null ? event.pageY : (event.clientY || 0) + window.scrollY;
+      const minX = window.scrollX + 8, maxX = Math.max(minX, window.scrollX + document.documentElement.clientWidth - w - 8);
+      const minY = window.scrollY + 8, maxY = Math.max(minY, window.scrollY + window.innerHeight - h - 8);
       let x = px + pad, y = py + pad;
-      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = px - w - pad;
-      if (y + h > window.scrollY + window.innerHeight - 8) y = py - h - pad;
-      tip.style.left = Math.max(4, x) + "px";
-      tip.style.top = Math.max(4, y) + "px";
+      if (x > maxX) x = px - w - pad;
+      if (y > maxY) y = py - h - pad;
+      tip.style.left = Math.max(minX, Math.min(maxX, x)) + "px";
+      tip.style.top = Math.max(minY, Math.min(maxY, y)) + "px";
     };
     const hideTip = () => { tip.hidden = true; };
 

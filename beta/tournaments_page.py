@@ -383,7 +383,8 @@ def by_player(played: list, seated: dict) -> dict | None:
         """Who the player is on the page: the level whose AI bonuses it got,
         a CIVVIS agent's its own (`cheat`), and its maker and AI."""
         if player.get("kind") == "civvis":
-            return elo_page.BASELINE_LEVEL + int(player.get("cheat") or 0), "CIVVIS " + player["name"]
+            name = elo_page.tournament_handle(player["name"])
+            return elo_page.BASELINE_LEVEL + int(player.get("cheat") or 0), "CIVVIS " + name
         return ranks.level(result.get("difficulty")), "Firaxis" if player["name"] == "Firaxis AI" else player["name"]
 
     for key, result in played:

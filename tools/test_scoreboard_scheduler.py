@@ -54,7 +54,7 @@ def _sample_scoreboard(snapshot_utc: str | None = None) -> dict:
                 },
             },
             {
-                "kind": "agent", "id": "holy", "name": "HolyRoller", "note": "Religion", "cheat": 0,
+                "kind": "agent", "id": "holy", "name": "LeapOfFaith", "note": "Religion", "cheat": 0,
                 "elo": {
                     "continents6": _make_cell(1938.6, 358, 78, 39),
                     "continents6_no_diplo": _make_cell(2006.1, 354, 298, 101),
@@ -240,7 +240,7 @@ class ScoreboardSchedulerRankingTest(unittest.TestCase):
     def test_lower_bound_picks_enabled_strong_agent_and_never_picks_disabled_lane(self):
         ranked = sched.score_scoreboard(self.board)
         rhai_no_diplo = next(c for c in ranked if c.column == "continents6_no_diplo" and c.target_id == "rhai-5-lv6")
-        # HolyRoller is the strongest enabled agent in continents6_no_diplo (2006 Elo).
+        # LeapOfFaith is the strongest enabled agent in continents6_no_diplo (2006 Elo).
         self.assertEqual(rhai_no_diplo.recommended_agent, "holy")
         self.assertEqual(rhai_no_diplo.recommended_victory, "religious")
 
