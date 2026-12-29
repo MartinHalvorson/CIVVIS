@@ -445,7 +445,7 @@ end
 local function observe(t)
 	local names = {}
 	for _, index in ipairs(host.slots) do names[#names + 1] = policyRows[index].PolicyType end
-	CivvisPolicy.observe(0, culture, names, t)
+	CivvisPolicy.observe(0, culture, names, t, culture:GetNumPolicySlots())
 end
 CivvisPolicy.full_deck = nil
 before = #host.calls
@@ -543,6 +543,107 @@ policyRows[11] = { PolicyType = "POLICY_AGOGE", Index = 11, Hash = 111, Governme
 policyRows.POLICY_AGOGE = policyRows[11]
 host.slots[2] = 11
 assert(not CivvisPolicy.settleDeck(327, 60) and #host.calls == before)
+
+-- On a loaded turn 5 the game reported all four policies active even
+-- though only Discipline still had a modifier. No upkeep card was held.
+-- An instance belonging to someone else must not mask a lost effect.
+local scans, foreign = 0, 0
+local links = {
+	{ PolicyType = "POLICY_AGOGE", ModifierId = "missing" },
+	{ PolicyType = "POLICY_FIVE_YEAR_PLAN", ModifierId = "present" },
+}
+GameInfo.PolicyModifiers = function()
+	local i = 0
+	return function() i = i + 1; return links[i] end
+end
+GameInfo.Modifiers = {
+	missing = { RunOnce = false, Permanent = false, NewOnly = false },
+	present = { RunOnce = 0, Permanent = 0, NewOnly = 0 },
+}
+GameEffects = {
+	GetModifierCount = function() return host.count or 3 end,
+	GetModifiers = function() scans = scans + 1; return { 40, 41, 42 } end,
+	GetModifierOwner = function(id) return id end,
+	GetObjectType = function(id)
+		if id == 41 and host.unknown == "type" then return end
+		return id == 42 and "LOC_MODIFIER_OBJECT_CITY" or "LOC_MODIFIER_OBJECT_PLAYER"
+	end,
+	GetObjectsPlayerId = function(id)
+		if id == 41 and host.unknown == "player" then return end
+		return id == 41 and not host.recovered and 1 or 0
+	end,
+	GetModifierDefinition = function(id)
+		if id == 42 or (id == 41 and not host.recovered) then foreign = foreign + 1 end
+		if host.throws then error("unavailable") end
+		if id == 41 and host.unknown == "definition" then return {} end
+		return { Id = id == 40 and "present" or "missing" }
+	end,
+}
+function culture:IsPolicyActive() return true end
+local function resume(t)
+	CivvisPolicy.full_deck, CivvisPolicy.savedHand = nil, nil
+	host.turn, host.discount, host.changeMade = t, 0, false
+	observe(t)
+end
+CivvisControlConfig.SoloEmbedded = true
+host.unlockCost = 90
+resume(328)
+assert(not CivvisPolicy.settleDeck(328, 61) and scans == 0)
+host.turn, host.unlockCost = 329, 0
+observe(329)
+assert(CivvisPolicy.settleDeck(329, 62) and #host.calls == before + 1,
+	"a loaded full hand with no maintenance card lost a player-owned effect")
+for i, id in ipairs(host.slots) do assert(host.calls[#host.calls].add[i - 1] == policyRows[id].Hash) end
+assert(scans == 1 and foreign == 0)
+before = #host.calls
+assert(not CivvisPolicy.settleDeck(329, 63))
+host.turn = 330
+observe(330)
+assert(not CivvisPolicy.settleDeck(330, 64) and scans == 1)
+
+-- A bound but conditional modifier is not missing. A new game, a
+-- partial first hand or a failed read must not cause a confirmation.
+host.recovered = true
+resume(331)
+assert(not CivvisPolicy.settleDeck(331, 65) and scans == 2)
+host.recovered, host.turn = false, 332
+observe(332)
+assert(not CivvisPolicy.settleDeck(332, 66) and scans == 2)
+resume(1)
+assert(not CivvisPolicy.settleDeck(1, 67) and scans == 2)
+host.capacity = 9
+resume(333)
+host.capacity, host.turn = 8, 334
+observe(334)
+assert(not CivvisPolicy.settleDeck(334, 68) and scans == 2)
+for _, field in ipairs({"Permanent", "RunOnce", "NewOnly", "OwnerRequirementSetId"}) do
+	GameInfo.Modifiers.missing[field] = true
+	resume(host.turn + 1)
+	assert(not CivvisPolicy.settleDeck(host.turn, 69), field)
+	GameInfo.Modifiers.missing[field] = field ~= "OwnerRequirementSetId" and 0 or nil
+end
+host.count = 4
+resume(339)
+assert(not CivvisPolicy.settleDeck(339, 70))
+host.count, host.throws = nil, true
+resume(340)
+assert(not CivvisPolicy.settleDeck(340, 71) and #host.calls == before and foreign == 0)
+host.throws, host.recovered = false, true
+for _, field in ipairs({"type", "player", "definition"}) do
+	host.unknown = field
+	resume(host.turn + 1)
+	assert(not CivvisPolicy.settleDeck(host.turn, 72), field)
+end
+host.unknown, host.recovered = nil, false
+links[3] = {PolicyType = "POLICY_ANOTHER", ModifierId = "missing"}
+resume(344)
+assert(not CivvisPolicy.settleDeck(344, 73))
+links[3] = nil
+resume(345)
+local checks = scans
+host.slots[1], host.slots[2] = host.slots[2], host.slots[1]
+assert(not CivvisPolicy.settleDeck(345, 74) and scans == checks)
+assert(#host.calls == before and foreign == 0)
 
 realPrint(staged and "policy_deck_repair_test: packaged policies ok"
 	or "ok   policy repairs, native locks and government and civic transitions preserve slot ordering")
