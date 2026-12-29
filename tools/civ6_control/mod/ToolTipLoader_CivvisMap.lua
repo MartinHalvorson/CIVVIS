@@ -1,5 +1,58 @@
 -- ToolTipHelper runs before either manager has defined its handlers.
 local panel = ContextPtr and ContextPtr:GetID();
+-- Simple UI Adjustments draws a preview in its own context. After the
+-- cursor leaves it clears the tiles but can leave City_Yields enabled.
+-- Each End Turn would then hide and restore an empty layer.
+if panel == "PlotInfo_Citizens" then
+	if CivvisMapListening or not Game.GetLocalObserver or not UI.GetHeadSelectedCity then return; end
+	CivvisMapListening = true;
+	local installed = false;
+	LuaEvents.CivvisSoloPlaying.Add(function()
+		local mark, lens = ExposedMembers.CivvisSoloMark, UILens;
+		if installed or not mark or type(ShowCitizens) ~= "function" or type(HideCitizens) ~= "function"
+				or not lens or not lens.SetLayerHexesArea or not lens.ToggleLayerOn or not lens.ClearLayerHexes
+				or not lens.ToggleLayerOff then return; end
+		local layer = lens.CreateLensLayerHash("City_Yields");
+		local function ordinary(player)
+			local mode = UI.GetInterfaceMode();
+			return player ~= nil and mark == ExposedMembers.CivvisSoloMark and not ExposedMembers.CivvisSoloHandoff
+				and ExposedMembers.CivvisSoloViewer == nil and player == Game.GetLocalPlayer()
+				and player == Game.GetLocalObserver() and not UI.GetHeadSelectedCity()
+				and (mode == InterfaceModeTypes.SELECTION or mode == InterfaceModeTypes.MAKE_TRADE_ROUTE);
+		end
+
+		-- PlotInfo_Citizens.lua:100-101 paints then enables the layer.
+		-- Its enter and exit listeners can be registered after load.
+		-- Observe only the actual lens calls of this one context.
+		local preview, shown;
+		local api = {};
+		function api.SetLayerHexesArea(key, player, ...)
+			if key == layer then
+				preview, shown = nil, nil;
+				if ordinary(player) and not lens.IsLayerOn(layer) then preview = player; end
+			end
+			return lens.SetLayerHexesArea(key, player, ...);
+		end
+		function api.ToggleLayerOn(key, ...)
+			if key == layer then shown = preview; end
+			return lens.ToggleLayerOn(key, ...);
+		end
+		local function cleared(player, ...)
+			if ordinary(player) and lens.IsLayerOn(layer) then lens.ToggleLayerOff(layer); end
+			return ...;
+		end
+		function api.ClearLayerHexes(key, ...)
+			if key ~= layer then return lens.ClearLayerHexes(key, ...); end
+			-- HideCitizens:173 clears only if it had an active preview.
+			local player = shown;
+			preview, shown = nil, nil;
+			return cleared(player, lens.ClearLayerHexes(key, ...));
+		end
+		UILens = setmetatable(api, {__index=lens});
+		installed = true;
+	end);
+	return;
+end
 if (panel ~= "MapLabelManager" and panel ~= "UnitFlagManager") or CivvisMapListening then return; end
 CivvisMapListening = true;
 local function temporary(mark)
