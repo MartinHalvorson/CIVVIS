@@ -465,6 +465,24 @@ for _, scale in ipairs({1,3}) do
     assert(slice < 0.025 and quiet == 0)
 end
 
+-- Gradually varying redraws can give two consistently fast pairs even
+-- when most frames in the cycle take much longer. This used to time out.
+for _, scale in ipairs({1,3}) do
+    local cycle = {}
+    for _, factor in ipairs({1.2,1.1,1,0.9,0.8,0.8,0.9,1,1.1,1.2}) do
+        for i=1,4 do cycle[#cycle+1] = factor end
+    end
+    local warm = {0.4,0.4,0.4,0.4,0.4,0.4}
+    local elapsed, slice, quiet = pace(3,0.00008,scale,false,warm,"late",{36000},nil,cycle)
+    assert(elapsed < 110 and slice < 0.043 and quiet == 10)
+    -- A real speedup with expensive work has no cheap pair. Applying
+    -- the correction here would raise the post-change peak past 68 ms.
+    local d = 1/3
+    local _, _, samples, after = pace(3,0.0003,scale,false,{d,d,d,d,d,d},"late",{13000},
+        {at=3000,fps=4})
+    assert(samples == 5 and after > 0 and after < 0.058)
+end
+
 -- One delayed frame before the handoff cannot hide a slow slice.
 do
     local h = game()
