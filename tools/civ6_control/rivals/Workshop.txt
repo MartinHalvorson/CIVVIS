@@ -1,6 +1,6 @@
-[b]CIVVIS replaces Civ VI’s built-in AI in Single Player with a full custom planning engine[/b] — not just priority-weight tweaks. Your opponents plan cities, choose research, negotiate fair trades and move units under full fog of war, with zero hidden cheats.
+[b]CIVVIS replaces Civ VI’s built-in AI in Single Player with a full custom strategy engine[/b] — not just priority-weight tweaks. Each computer opponent commits to a real victory path (Science, Culture, Religion, Domination, Diplomacy or Industry), plans its own cities, research, fair trades and unit moves under full fog of war, and uses zero hidden cheats.
 
-Trained across millions of simulated games and benchmarked live without AI bonuses against Firaxis AI (Prince–Deity) and popular AI mods at [url=https://civvis.ai/]civvis.ai[/url], the open-source AI runs 100% offline inside Civ VI without a language model. [b]No external app, separate account or API key required.[/b]
+Built and tested across millions of simulated games and benchmarked live with zero AI bonuses against Firaxis AI (Prince–Deity) and popular AI mods at [url=https://civvis.ai/]civvis.ai[/url], this open-source deterministic game AI runs 100% offline inside Civ VI (not an LLM). [b]No external app, account or API key required.[/b]
 
 [h2]Start your first game[/h2]
 [olist]
