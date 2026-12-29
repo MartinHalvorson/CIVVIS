@@ -1352,6 +1352,104 @@ do
 	update()
 end
 
+-- UnitFlagManager hides every flag at both player changes. Only the
+-- same fully bright flag, now visible again, may finish its second fade.
+do
+	local playing, publish = {}, {}
+	local me, viewer, hidden = 0, 0, false
+	local calls, finished, alpha = 0, 0, 1
+	local state = {CivvisSoloMark=function() end}
+	local env = setmetatable({
+		ContextPtr={GetID=function() return "UnitFlagManager" end},
+		Game={GetLocalPlayer=function() return me end, GetLocalObserver=function() return viewer end},
+		LuaEvents={CivvisSoloPlaying=event(playing)}, Events={GameCoreEventPublishComplete=event(publish)},
+		ExposedMembers=state, RevealedState={VISIBLE=2, REVEALED=1, HIDDEN=0},
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisMap.lua"
+	run(name, env); run(name, env)
+	local function set(flag, value)
+		calls = calls + 1
+		flag.m_eVisibility = value
+		flag.m_IsCurrentlyVisible = value == 2
+		if value == 2 then alpha = flag.m_IsDimmed and .5 or 0 end
+	end
+	env.UnitFlag = {SetFogState=set}
+	assert(env.UnitFlag.SetFogState == set and #playing == 1)
+	fire(playing); fire(playing)
+	assert(#publish == 1)
+	local function root()
+		return {GetAlpha=function() return alpha end, SetToEnd=function() finished, alpha = finished + 1, 1 end}
+	end
+	-- A unit hidden from the person can be revealed to the temporary
+	-- rival. A visible then hidden sequence would leave its flag fading
+	-- out over the person's map after the return.
+	for _, mode in ipairs({"same","unpaired","missing","viewer","person","local","observer","stale"}) do
+		local flag = {m_eVisibility=0, m_IsCurrentlyVisible=false}
+		local mark = state.CivvisSoloMark
+		local open = {seat=1, person=0, paired=mode~="unpaired"}
+		state.CivvisSoloHandoff, state.CivvisSoloViewer = open, 0
+		me, viewer = 1, 1
+		if mode == "missing" then state.CivvisSoloHandoff = nil end
+		if mode == "viewer" then state.CivvisSoloViewer = 1 end
+		if mode == "person" then open.person = 1 end
+		if mode == "local" then me = 2 end
+		if mode == "observer" then viewer = 0 end
+		if mode == "stale" then state.CivvisSoloMark = function() end end
+		env.UnitFlag.SetFogState(flag, 2)
+		assert(flag.m_IsCurrentlyVisible == (mode~="same"), "rival-only flag: " .. mode)
+		me, viewer, state.CivvisSoloMark = 0, 0, mark
+		env.UnitFlag.SetFogState(flag, 0)
+		assert(not flag.m_IsCurrentlyVisible)
+		env.UnitFlag.SetFogState(flag, 2)
+		assert(flag.m_IsCurrentlyVisible and alpha == 0, "newly visible flags must fade in")
+		fire(publish)
+	end
+	for _, mode in ipairs({"same","early","fresh","dim","spent","partial","hidden","force","combat","changed",
+			"removed","observer","another","stale","ordinary","late","incompatible","replaced"}) do
+		local done, count = finished, calls
+		local current = {FlagRoot=root(), Anchor={IsHidden=function() return hidden end}}
+		local flag = {m_Instance=current, m_IsCurrentlyVisible=true, m_eVisibility=2}
+		local open = {seat=1, person=0, paired=mode~="ordinary"}
+		state.CivvisSoloHandoff, state.CivvisSoloViewer = open, 0
+		me, viewer, hidden, alpha = 1, 1, false, 1
+		if mode == "dim" then flag.m_IsDimmed, alpha = true, .5 end
+		if mode == "partial" then alpha = .4 end
+		if mode == "fresh" then flag.m_IsCurrentlyVisible, flag.m_eVisibility = false, 0 end
+		if mode == "force" then flag.m_IsForceHide = true end
+		if mode == "incompatible" then current.FlagRoot.GetAlpha = nil end
+		env.UnitFlag.SetFogState(flag, 0)
+		assert(not flag.m_IsCurrentlyVisible and done == finished)
+		if mode == "late" then fire(publish) end
+		me, viewer = 0, 0
+		if mode ~= "early" then
+			state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+			open.returned = state.CivvisSoloMark
+		end
+		if mode == "changed" then current.FlagRoot = root() end
+		if mode == "removed" then flag.m_Instance = nil end
+		if mode == "combat" then flag.m_IsForceHide = true end
+		if mode == "hidden" then hidden = true end
+		if mode == "spent" then flag.m_IsDimmed = true end
+		if mode == "observer" then viewer = 3 end
+		if mode == "another" then me, viewer = 3, 3 end
+		if mode == "stale" then open.returned = function() end end
+		if mode == "replaced" then state.CivvisSoloMark = function() end end
+		env.UnitFlag.SetFogState(flag, 2)
+		assert(calls == count + 2 and flag.m_IsCurrentlyVisible)
+		if mode == "same" or mode == "early" then
+			assert(finished == done + 1 and alpha == 1, mode)
+		else
+			assert(finished == done, mode)
+		end
+		if mode == "spent" or mode == "dim" then assert(alpha == .5) end
+		fire(publish)
+		local prior = finished
+		env.UnitFlag.SetFogState(flag, 0)
+		env.UnitFlag.SetFogState(flag, 2)
+		assert(finished == prior, "later changes must animate")
+	end
+end
+
 -- The tooltip extension loads several times before the production
 -- panel finishes registering its player-change listener.
 do
