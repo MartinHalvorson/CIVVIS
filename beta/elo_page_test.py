@@ -2045,7 +2045,7 @@ class TheLevelsAreToldApart(unittest.TestCase):
         self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)
         self.assertIn('if (note) th.title = line.name + " \\u2014 " + note;', PAGE)
         self.assertIn('title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>', PAGE)
-        self.assertIn('title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">How it is counted</summary>', PAGE)
+        self.assertIn('<details class="fine" id="elo-over-time-fine" title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">', PAGE)
 
 
 if __name__ == "__main__":
