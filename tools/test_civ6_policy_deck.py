@@ -26,14 +26,19 @@ for index, name in pairs(names) do
     GameInfo.Policies[index] = {
         Index = index, Hash = index, PolicyType = name, GovernmentSlotType = "SLOT_WILDCARD",
     }
+    GameInfo.Policies[name] = GameInfo.Policies[index]
 end
 culture = {
     GetNumPolicySlots = function() return 2 end,
     GetSlotType = function() return 0 end,
     GetSlotPolicy = function(_, slot) return held[slot] end,
     GetCurrentGovernment = function() return government end,
-    IsPolicyObsolete = function() return false end,
+    IsPolicyObsolete = function(_, hash) return obsolete == hash end,
     IsPolicyUnlocked = function() return true end,
+    IsPolicyBanned = function() return false end,
+    CanPolicyBeSlotted = function() return true end,
+    PolicyChangeMade = function() return false end,
+    GetCostToUnlockPolicies = function() return 0 end,
     RequestPolicyChanges = function(_, clear, add)
         local cards = 0
         for _ in pairs(add) do cards = cards + 1 end
@@ -66,15 +71,13 @@ def cut(source: str, start: str, end: str) -> str:
 class PolicyDeck(unittest.TestCase):
     def setUp(self) -> None:
         source = MOD.read_text(encoding="utf-8")
-        state = cut(source, "CivvisPolicy = {", "-- Match GovernmentScreen")
+        state = cut(source, "CivvisPolicy = {", "-- Per-city production")
         arm = cut(source, '\n\tif kind == "policy_deck" then', '\n\tif kind == "policy" then')
         self.lua = LuaRuntime()
         self.lua.execute(
             HOST
             + state
-            + "CivvisPolicy.isAvailable = function() return true end\n"
-            + "CivvisPolicy.changeWindow = function() return true end\n"
-            + "function order(verb)\n\tlocal kind = 'policy_deck'\n"
+            + "function order(verb)\n\tlocal kind, row, pid = 'policy_deck', {}, 0\n"
             + arm
             + "\nend\n"
         )
@@ -103,6 +106,12 @@ class PolicyDeck(unittest.TestCase):
                 self.assertEqual(self.order(2, "POLICY_A,POLICY_B", held), whole)
                 applied = ("policy_deck_already_applied", [])
                 self.assertEqual(self.order(3, "POLICY_A,POLICY_B", (0, 1)), applied)
+
+    def test_a_civic_replacing_a_card_needs_one_confirmation(self) -> None:
+        self.order(1, "POLICY_A,POLICY_B", (-1, -1))
+        self.lua.execute("obsolete = 0")
+        self.assertEqual(self.order(2, "POLICY_C,POLICY_B", (2, 1)), ("policy_deck", ["2 cleared, 2 placed"]))
+        self.assertEqual(self.order(3, "POLICY_C,POLICY_B", (2, 1)), ("policy_deck_already_applied", []))
 
 
 if __name__ == "__main__":
