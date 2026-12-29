@@ -3659,6 +3659,22 @@ impl Game {
         self.memory_follows = hold;
     }
 
+    /// The mirror places our own pieces before any foreign pieces. There is
+    /// nobody to meet yet. When the host supplies sight, placing an existing
+    /// city or unit must not simulate the view from a new founding or birth.
+    pub(crate) fn place_host_piece<R>(
+        &mut self,
+        owner: usize,
+        host_sight: bool,
+        place: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let old = self.visibility_suppressed;
+        self.visibility_suppressed |= host_sight && owner == MIRRORED_SEAT;
+        let result = place(self);
+        self.visibility_suppressed = old;
+        result
+    }
+
     /// Stop (or resume) maintaining the remembered map of fogged tiles and
     /// cities. Outcomes are unchanged either way; only observations are.
     pub fn set_fog_memory(&mut self, track: bool) {
