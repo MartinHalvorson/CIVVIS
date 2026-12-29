@@ -961,7 +961,7 @@ end
 pcall(function()
 	Events.DiplomacyStatement.Add(function(from, to, said)
 		-- Not `GetLocalPlayer`: while End Turn is pressed that is the seat itself.
-		if to ~= hearer then return; end
+		if to ~= hearer or not thisMark or thisMark ~= X.CivvisSoloMark then return; end
 		telling[from], showing = nil, from;
 		-- A friendship offered, for when to ask again (CivvisSoloSeat.lua, `befriend`). One
 		-- sent while the person had the trade table open with that rival never came up
@@ -973,6 +973,10 @@ pcall(function()
 		local last = wooed[from];
 		if last == nil or last.turn ~= turn then
 			wooed[from] = { turn = turn, times = (last ~= nil and last.times or 0) + 1 };
+			if (X.CivvisSoloSeats or listed)[from] then
+				pcall(UI.RequestPlayerOperation, to, PlayerOperations.EXECUTE_SCRIPT,
+					{ OnStart = "CivvisSoloHeard", Target = from, Turn = turn });
+			end
 		end
 	end);
 end);
@@ -1496,6 +1500,24 @@ local function announce(list, lineup, agents)
 		Events.PlayerRestored.Add(changed);
 	end);
 end
+-- Restore the spacing between different leaders as well as the waiting
+-- period for the one who asked. A pre-update save has no such history.
+local function loadFriendships(list)
+	local player = Players[Game.GetLocalPlayer()];
+	if not player or not player.GetProperty then return; end
+	local now, heard = Game.GetCurrentGameTurn(), {};
+	for _, seat in ipairs(list) do
+		local saved = player:GetProperty("CivvisSoloFriend1_" .. seat);
+		if type(saved) == "string" then
+			local turn, times = saved:match("^(%d+)|(%d+)$");
+			turn, times = tonumber(turn), tonumber(times);
+			if turn and turn <= now and times > 0 and times <= turn + 1 then
+				heard[seat] = { turn = turn, times = times };
+			end
+		end
+	end
+	X.CivvisSoloWooed = heard;
+end
 local function start()
 	planLoad, X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
@@ -1509,6 +1531,7 @@ local function start()
 	-- Only reserve seats for a working controller. Without one, the
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
+	pcall(loadFriendships, list);
 	if cfg.SoloEmbedded == true then
 		if #list == 0 then return; end
 		local ok, barred = pcall(withoutProphet, list);
