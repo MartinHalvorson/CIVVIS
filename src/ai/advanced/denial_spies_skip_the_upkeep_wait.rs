@@ -82,7 +82,7 @@ impl AdvancedAi {
         item: &Item,
     ) -> Option<usize> {
         if !self.denial_spies_skip_the_upkeep_wait
-            || !self.science_denial_trains_spies
+            || !self.science_denial_trains_spies_active(g)
             || !Self::denial_spy_item(item)
             || self.spy_losses_pause_training(g)
         {

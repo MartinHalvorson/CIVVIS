@@ -279,8 +279,8 @@ function gameEloStep(previous, age, target) {
   return {age, fast, slow, value:Math.max(400, Math.min(2600, previous.value + change))};
 }
 
-// Keep only the current view's visible majors. A rewind or change of world
-// or viewpoint starts afresh, including when the new game reuses seat ids.
+// Keep only visible majors. A rewind, a new world or a switch into another
+// seat's fog starts afresh, even if the same seat ids appear again.
 let gameEloSeats = new Map();
 function updateGameElo(st, reset) {
   const previous = gameEloSeats;

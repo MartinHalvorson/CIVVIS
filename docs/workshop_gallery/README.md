@@ -21,6 +21,14 @@ how to start in 3 steps, and all 8 built-in strategies at a glance.
 
 ![Real Civ VI and live browser simulator](04-real-civ6-and-simulator.jpg)
 
+## 5. Built-in tools, victory threat alerts & offline Your Elo
+
+![Built-in tools, victory threat alerts, and offline Your Elo](05-in-game-tools-and-alerts.jpg)
+
+## 6. Independent AI bonuses (zero-bonus Prince to Deity+2)
+
+![Independent AI bonuses from zero-bonus Prince to Deity+2](06-independent-ai-bonuses.jpg)
+
 ## Updating the Steam Workshop carousel
 
 1. Regenerate the cards after any setup or strategy change:
@@ -34,7 +42,8 @@ how to start in 3 steps, and all 8 built-in strategies at a glance.
 3. **Or upload/replace manually in Steam**: On the
    [CIVVIS AI fix Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201),
    open **Add/Edit Images & Videos** to upload, reorder, or replace `01-how-civvis-works.jpg`,
-   `02-three-step-setup.jpg`, `03-eight-strategies.jpg`, and
-   `04-real-civ6-and-simulator.jpg` (each is `1280×720`
+   `02-three-step-setup.jpg`, `03-eight-strategies.jpg`,
+   `04-real-civ6-and-simulator.jpg`, `05-in-game-tools-and-alerts.jpg`, and
+   `06-independent-ai-bonuses.jpg` (each is `1280×720`
    and well under Steam's 1 MiB image cap) behind the cover thumbnail
    (`tools/civ6_control/rivals/preview.jpg`).

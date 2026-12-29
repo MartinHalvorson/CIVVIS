@@ -62,7 +62,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<u32> {
-        if !self.religion_seat_second_city_first
+        if !(self.religion_seat_second_city_first || self.large_no_barbarians_planning_game(g))
             || self.base.minor
             || self.base.barb
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)

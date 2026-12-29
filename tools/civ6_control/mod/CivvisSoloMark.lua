@@ -127,12 +127,9 @@ local function keepMap()
 	pcall(UI.LookAtPlot, view.x, view.y, view.combatZoom or view.zoom, 0.0, true);
 	view.moving = false;
 end
--- The camera follows the rivals only while the person leaves the map alone:
--- they may be looking around their empire (#11799). No event says who moved
--- it, so watch the tile it is over while a rival thinks. On its way to where
--- we or CameraManager sent it, it never gets farther from there. Any other
--- move is the person's. Following waits until they have let the map rest for
--- PAUSE seconds, and while a city or unit they inspected stays selected.
+-- A glide to a visible move can cross several tiles. Its distance to
+-- the target should never increase. Once the map has stopped, even a
+-- small pan or zoom is the player's. Pause following for PAUSE seconds.
 local gaze = { left = 0, PAUSE = 8 };
 -- False means nothing selected. Nil means we have not seen the
 -- selection yet, for example during a reload.
@@ -151,7 +148,9 @@ function gaze.watch(open, dt)
 		if old.restore and UI.GetMapZoom() == old.zoom then UI.RestoreMapZoom(); end
 	end
 	if type(open) ~= "table" or Game.GetLocalPlayer() ~= open.person or (view and not view.back) then
-		gaze.x, gaze.wx = nil, nil;
+		gaze.x, gaze.wx, gaze.zoom = nil, nil, nil;
+		gaze.px, gaze.py, gaze.sliding = nil, nil, nil;
+		if type(open) ~= "table" then gaze.goal = nil; end
 		return;
 	end
 	local wx, wy = UI.GetMapLookAtWorldTarget();
@@ -160,24 +159,45 @@ function gaze.watch(open, dt)
 	if id ~= gaze.city then gaze.opened = id and gaze.city ~= nil; end
 	if unit ~= gaze.unit then gaze.picked = unit and gaze.unit ~= nil; end
 	gaze.city, gaze.unit = id, unit;
-	if gaze.x and x and (x ~= gaze.x or y ~= gaze.y) then
-		local goal, far = gaze.goal, Map.GetPlotDistance;
-		-- The last tile may be off by one, for the tilt of the camera.
-		if not goal or far(x, y, goal.x, goal.y) > math.max(1, far(gaze.x, gaze.y, goal.x, goal.y)) then
-			gaze.left, gaze.goal = gaze.PAUSE, nil;
-		end
+	local zoom = UI.GetMapZoom and UI.GetMapZoom();
+	local pan = gaze.wx and gaze.wy and wx and wy and (math.abs(wx - gaze.wx) + math.abs(wy - gaze.wy)) or 0;
+	local scale = zoom and gaze.zoom and math.abs(zoom - gaze.zoom) or 0;
+	local moving = pan > 0.01 or scale > 0.0001;
+	local goal = gaze.goal;
+	local changed = gaze.x and x and (x ~= gaze.x or y ~= gaze.y);
+	local away = false;
+	if changed and goal then
+		local far = Map.GetPlotDistance;
+		-- The last tile can be off by one because of the camera tilt.
+		away = far(x, y, goal.x, goal.y) > math.max(1, far(gaze.x, gaze.y, goal.x, goal.y));
+	end
+	if away or (not goal and (changed or pan > 0.1)) or (scale > 0.001 and not (goal and goal.zoom)) then
+		gaze.left, gaze.goal = gaze.PAUSE, nil;
+	elseif goal and not gaze.battle and dt > 0 then
+		-- Ignore jitter where the glide ends. A slow draw alone
+		-- cannot settle the camera before it starts to move.
+		goal.rest = (moving or changed) and 0 or (goal.rest or 0) + math.min(dt, 0.1);
+		if goal.rest >= 0.25 then gaze.goal = nil; end
 	end
 	gaze.x, gaze.y = x, y;
-	-- Panning and zooming can keep the same tile under the cursor.
-	-- Only compare consecutive draws. A movement event also calls
-	-- watch with zero elapsed time to check whether it may pan.
-	if dt > 0 and cfg.SoloEmbedded == true then
-		local zoom = UI.GetMapZoom and UI.GetMapZoom();
-		local moving = gaze.wx and gaze.wy and wx and wy
-			and (math.abs(wx - gaze.wx) + math.abs(wy - gaze.wy) > 0.01
-				or (zoom and gaze.zoom and math.abs(zoom - gaze.zoom) > 0.0001));
+	-- A movement event can check the camera before the next UI
+	-- update. Keep the previous draw for the planner's time budget.
+	if dt > 0 then
 		gaze.wx, gaze.wy, gaze.zoom = wx, wy, zoom;
-		return moving;
+		-- LookAtPlot sets the target at the start of the glide. The
+		-- ground under a fixed screen point is still moving, even with
+		-- that target and zoom constant (WorldInput.lua:523,535).
+		if cfg.SoloEmbedded == true and UI.GetWorldFromNormalizedScreenPos_NoWrap then
+			local ok, px, py = pcall(UI.GetWorldFromNormalizedScreenPos_NoWrap, 0.5, 0.5);
+			if ok and px and py and gaze.px and gaze.py and math.abs(px - gaze.px) + math.abs(py - gaze.py) > 0.05 then
+				moving = true;
+			end
+			gaze.px, gaze.py = ok and px, ok and py;
+		end
+		if cfg.SoloEmbedded == true then
+			gaze.sliding = moving and open or nil;
+			return moving;
+		end
 	end
 end
 -- PlotInfo.lua:507-522,667-687 and MinimapPanel.lua / More Lenses draw
@@ -500,21 +520,25 @@ local function updateView(open, dt)
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
-	-- MinimapPanel.lua:242,525 asks PlotInfo to show yields twice
-	-- on a return. LensLayerOn can arrive a draw later, after the
-	-- icons have already flashed. Keep the saved setting untouched.
+	-- MinimapPanel.lua:242,525 can reapply the person's yield option
+	-- during a switch. LensLayerOn may arrive a draw later. A paired
+	-- switch arms the viewer before it covers the map, so wait for
+	-- the cover unless the person hid the HUD for the whole wait.
 	if LuaEvents and LuaEvents.PlotInfo_ShowYieldIcons then
 		LuaEvents.PlotInfo_ShowYieldIcons.Add(function()
-			if waitHUD and X.CivvisSoloRestore == restore then pcall(hideYield, "Yield_Icons"); end
+			if X.CivvisSoloRestore == restore and (waitHUD or (view and X.CivvisSoloViewer ~= nil)) then
+				pcall(hideYield, "Yield_Icons");
+			end
 		end);
 	end
 	if Events.LensLayerOn then
 		Events.LensLayerOn.Add(function(layer)
 			-- A minimap or lens refresh can happen between frames.
 			if X.CivvisSoloRestore ~= restore or hidden[layer] == nil then return; end
-			if waitHUD and layer == yields.Yield_Icons then
+			if not X.CivvisSoloViewer and not heldIcon(layer) then return; end
+			if layer == yields.Yield_Icons then
 				pcall(hideYield, "Yield_Icons"); -- already hidden on a late notification
-			elseif X.CivvisSoloViewer or heldIcon(layer) then
+			else
 				pcall(UILens.ToggleLayerOff, layer);
 			end
 		end);
@@ -606,6 +630,7 @@ if cfg.RequireHarness == true then
 				zoom, prior = level, current;
 			end);
 		end
+		gaze.goal.zoom = zoom ~= nil;
 		if view and not view.back then
 			view.wx, view.wy = nil, nil; -- the new visible action takes precedence
 			view.x, view.y, view.combatZoom = x, y, zoom;
@@ -1401,6 +1426,14 @@ local function finish(open, dt)
 	if canPair and not open.presses and (open.drain or 0) < 0.15
 			and (UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then
 		open.drain = (open.drain or 0) + dt;
+		return;
+	end
+	-- The return must restore the exact target immediately, even in
+	-- the middle of a glide. Let the camera arrive first if it can.
+	-- A person can pan continuously, so bound this wait too.
+	if canPair and not open.presses and open.close == "agent" and gaze.sliding == open
+			and (open.glide or 0) < 0.7 then
+		open.glide = (open.glide or 0) + math.max(dt, 1/120);
 		return;
 	end
 	-- A pending offer may have cleared during the handoff delay. Check

@@ -428,8 +428,11 @@ Events.LocalPlayerTurnBegin.Add(function()
         ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).." "..tostring(quick == true or quick == 1).."\n")
     local read = ExposedMembers.CivvisRivalsSite
     if read then
-        Automation.Log("CIVVISLAB draw "..tostring(Game.GetCurrentGameTurn()).." "..tostring(read())
-            .." "..tostring(Game:GetProperty("CivvisRivalsSite1")).."\n")
+        -- Before PlayerTurnStartComplete the property can return no values.
+        -- Bind it first so tostring receives nil on that opening callback.
+        local current, saved = read(), Game:GetProperty("CivvisRivalsSite1")
+        Automation.Log("CIVVISLAB draw "..tostring(Game.GetCurrentGameTurn()).." "..tostring(current)
+            .." "..tostring(saved).."\n")
     end
 end)
 """
@@ -565,9 +568,10 @@ class Trial(lab.Game):
         if any(config.get(key) for key in ("Hotseat", "SoloSeats", "FiraxisSelfPlay", "CivvisDecides", "RivalMods")):
             raise RuntimeError("another controller selected")
         # The lab's menu script hosts with `GameValues` alone.
+        # The trial drives the human locally. No app creates the orders tables.
         config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup, **dict.fromkeys(self.modes, True)},
                       DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
-                      MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
+                      MaxTurns=500, OrdersDb=None)
         # Exercise both profiles explicitly, even if the menu default changes.
         config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
         if self.use_saved_memory:

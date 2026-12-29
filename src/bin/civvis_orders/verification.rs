@@ -382,6 +382,15 @@ pub(super) fn settle_pending_orders_with_moves(
     let mut orders = answered.iter().flat_map(|frame| &frame.orders);
     let repairs =
         |order: &IssuedOrder| order.kind == "unit" && order.verb.as_deref() == Some("REPAIR");
+    let spreader_escape = answered.iter().any(|frame| {
+        frame.frame > 0
+            && frame.before.seat.computer
+            && frame
+                .before
+                .units
+                .iter()
+                .any(|unit| matches!(unit.kind.as_str(), "UNIT_MISSIONARY" | "UNIT_APOSTLE"))
+    });
     let needs = ReceiptNeeds {
         repairs: orders.clone().any(repairs),
         improvements: orders.clone().any(|order| {
@@ -397,6 +406,7 @@ pub(super) fn settle_pending_orders_with_moves(
             .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("PILLAGE")),
         levies: orders.any(|order| order.kind == "levy"),
         detours: native_settler_detour::needs_quotes(&answered, after),
+        spreader_escape,
     };
     let turns: Vec<u32> = answered.iter().flat_map(|p| [p.turn, p.turn + 1]).collect();
     let (evidence, states, arrivals) = ledger_evidence_and_states(events, &turns, needs);

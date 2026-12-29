@@ -1028,7 +1028,11 @@ impl AdvancedAi {
         match goals.objective {
             GrandStrategy::Culture if self.phase_specialization_active(g) => {
                 if self.plays_planning_rules() {
-                    first_unknown(&["printing", "flight", "radio", "computers"])
+                    if g.world_era >= 5 {
+                        first_unknown(&["printing", "flight", "steel", "radio", "computers"])
+                    } else {
+                        first_unknown(&["printing", "flight", "radio", "computers", "steel"])
+                    }
                 } else {
                     first_unknown(&["printing", "radio", "computers"])
                 }
@@ -1036,7 +1040,13 @@ impl AdvancedAi {
             GrandStrategy::Diplomacy if self.phase_specialization_active(g) => {
                 first_unknown(&["seasteads"])
             }
-            GrandStrategy::Religion => first_unknown(&["astrology"]),
+            GrandStrategy::Religion => {
+                if self.plays_planning_rules() && g.world_era >= 4 {
+                    first_unknown(&["astrology", "steel"])
+                } else {
+                    first_unknown(&["astrology"])
+                }
+            }
             _ => None,
         }
     }
@@ -1560,7 +1570,7 @@ impl AdvancedAi {
                 && (plan.strategy == GrandStrategy::Recovery
                     || strongest_enemy_power >= our_power * 0.90)
                 && needs_urban_defenses()
-                && within(steel, 24.0)
+                && within(steel, 38.0)
             {
                 return Some("steel");
             }
@@ -1617,9 +1627,10 @@ impl AdvancedAi {
         // require `ballistics` already known: empires with Cavalry/Bombards
         // (`city_lift >= 60`) bypass clause 3 yet still need Steel's 400-HP
         // Urban Defenses against Modern/Atomic assaults.
+        let steel_in_reach_cap = if g.world_era >= 5 { 46.0 } else { 34.0 };
         if needs_urban_defenses()
             && (g.world_era >= 5 || visible_enemy_cs >= 55.0)
-            && within(steel, 34.0)
+            && within(steel, steel_in_reach_cap)
         {
             return Some("steel");
         }
@@ -2107,5 +2118,71 @@ mod culture_tourism_tests {
             Some(crate::name!("rocketry")),
             "Science seat with Steel already securing Urban Defenses keeps Rocketry ahead of 3+ step Guidance Systems detour"
         );
+    }
+
+    #[test]
+    fn modern_culture_and_industrial_religion_target_steel_urban_defenses() {
+        let mut g = Game::new_full(2, 32, 20, 936_503, 250, 0, false);
+        g.found_city_for(0, (6, 8), None);
+        g.found_city_for(1, (22, 12), None);
+        for tech in ["astrology", "printing", "flight"] {
+            let mut stack = vec![Name::new(tech)];
+            while let Some(t) = stack.pop() {
+                if g.players[0].techs.insert(t) {
+                    stack.extend(g.rules.techs[t.as_str()].requires.iter().copied());
+                }
+            }
+        }
+        g.players[0].techs.remove(&crate::name!("steel"));
+        g.players[0].techs.remove(&crate::name!("radio"));
+        g.players[0].techs.remove(&crate::name!("computers"));
+
+        let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let mut frozen_cul = cul_ai.clone();
+        frozen_cul.set_rival_rules_frozen();
+        let cul_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: 90,
+        };
+
+        // Before Modern era (world_era 4), Culture keeps Radio ahead of Steel.
+        g.world_era = 4;
+        g.turn = 90;
+        let goal_for = |seat: &AdvancedAi, game: &Game, plan: &StrategicPlan| {
+            let interrupts = seat.research_interrupts(game, 0);
+            let goals = seat.technology_goals(game, 0, plan, interrupts);
+            seat.lane_technology(game, 0, &goals)
+        };
+        assert_eq!(goal_for(&cul_ai, &g, &cul_plan), Some("radio"));
+
+        // In Modern era (world_era 5), Culture prioritizes Steel (Urban Defenses)
+        // right after Flight; frozen rival keeps legacy Radio order.
+        g.world_era = 5;
+        g.turn = 115;
+        assert_eq!(goal_for(&cul_ai, &g, &cul_plan), Some("steel"));
+        assert_eq!(goal_for(&frozen_cul, &g, &cul_plan), Some("radio"));
+
+        // Religion: before Industrial era returns None after Astrology; in
+        // Industrial+ era targets Steel so it enters Modern with Urban Defenses.
+        let rel_ai = AdvancedAi::targeting(VictoryTarget::Religion);
+        let mut frozen_rel = rel_ai.clone();
+        frozen_rel.set_rival_rules_frozen();
+        let rel_plan = StrategicPlan {
+            strategy: GrandStrategy::Religion,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: 85,
+        };
+        g.world_era = 3;
+        assert_eq!(goal_for(&rel_ai, &g, &rel_plan), None);
+        g.world_era = 4;
+        assert_eq!(goal_for(&rel_ai, &g, &rel_plan), Some("steel"));
+        assert_eq!(goal_for(&frozen_rel, &g, &rel_plan), None);
     }
 }

@@ -302,6 +302,12 @@ impl AdvancedAi {
                 }))
     }
 
+    /// Whether `capital-campaign-router` is active on `g`: explicitly armed,
+    /// or auto-armed on large No-Barbarians planning games.
+    pub(super) fn capital_campaign_router_on(&self, g: &Game) -> bool {
+        self.capital_campaign_router || self.large_no_barbarians_planning_game(g)
+    }
+
     /// A bounded campaign beam: the next capital plus one subsequent capital.
     /// Only seen cities and actual approach routes are considered. Existing
     /// war/forced-target selection still chooses the opponent.
@@ -311,7 +317,10 @@ impl AdvancedAi {
         pid: usize,
         city: &crate::game::City,
     ) -> Option<f64> {
-        if !self.capital_campaign_router || !self.conversion_domination(g) || city.owner == pid {
+        if !self.capital_campaign_router_on(g)
+            || !self.conversion_domination(g)
+            || city.owner == pid
+        {
             return None;
         }
         let visible = g.player_visibility(pid);
@@ -385,7 +394,7 @@ impl AdvancedAi {
         pid: usize,
         target: Option<usize>,
     ) -> Option<u32> {
-        if !self.capital_campaign_router || !self.conversion_domination(g) {
+        if !self.capital_campaign_router_on(g) || !self.conversion_domination(g) {
             return None;
         }
         let target = target?;

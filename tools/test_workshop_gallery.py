@@ -47,6 +47,8 @@ class WorkshopGalleryTest(unittest.TestCase):
                 "02-three-step-setup.jpg",
                 "03-eight-strategies.jpg",
                 "04-real-civ6-and-simulator.jpg",
+                "05-in-game-tools-and-alerts.jpg",
+                "06-independent-ai-bonuses.jpg",
             ],
         )
 
@@ -99,6 +101,44 @@ class WorkshopGalleryTest(unittest.TestCase):
         proof = cards["04-real-civ6-and-simulator.jpg"]
         for phrase in ("Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
             self.assertIn(phrase, proof)
+
+        # Card 5: in-game tools, victory threat alerts, offline Your Elo, and between-turns QoL.
+        tools = cards["05-in-game-tools-and-alerts.jpg"]
+        for phrase in (
+            "Leader Portrait Hover",
+            "Show CIVVIS strategies",
+            "MoonshotMaven",
+            "Built-In Victory Threat Alerts",
+            "Culture Victory",
+            "Your Elo",
+            "Reports → Global",
+            "Quick Deals",
+            "Faster CIVVIS turns",
+            "Hide HUD between turns",
+        ):
+            self.assertIn(phrase, tools)
+
+        # Card 6: independent AI bonuses ladder matches CivvisBonusOptions.sql verbatim.
+        bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
+        sql_bonuses = re.findall(
+            r"\('CivvisBonusLevels',\s*'(?:fair4|ai4|ai5|ai6|ai7|ai8|lv9|lv10)',\s*'([^']+)'",
+            bonus_sql,
+        )
+        self.assertEqual(len(sql_bonuses), 8)
+        bonuses = cards["06-independent-ai-bonuses.jpg"]
+        for label in sql_bonuses:
+            self.assertIn(label, bonuses)
+        for phrase in (
+            "Advanced Setup → CIVVIS bonuses",
+            "Match game difficulty",
+            "+8%",
+            "+40%",
+            "+100%",
+            "+56%",
+            "+140%",
+            "civvis.ai/charts/elo-rankings",
+        ):
+            self.assertIn(phrase, bonuses)
 
         # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording).
         for filename, html_text in cards.items():

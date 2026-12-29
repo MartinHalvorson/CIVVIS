@@ -423,9 +423,21 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			assert(now[bus] == (expected or initial), bus .. " at " .. tostring(now[bus]))
 		end
 	end
+	local hides = 0
 	local function toggle(layer, value)
+		if layer == 71 and not value then hides = hides + 1 end
 		if layer == 71 then on = value else assert(layer == 72); city = value end
 		if value then fire(h.hooks.layer, layer) end
+	end
+	local function refreshIcons()
+		-- PlotInfo has switched the layer on. Its LensLayerOn event
+		-- can be a draw later than the minimap request.
+		local before = hides
+		on = true
+		fire(h.hooks.icons)
+		assert(not on, "yield icons exposed before LensLayerOn")
+		fire(h.hooks.layer, 71)
+		assert(not on and hides == before + 1, "late event hid the same layer twice")
 	end
 	shared.UILens = {
 		CreateLensLayerHash = function(name) return ({Yield_Icons = 71, City_Yields = 72})[name] end,
@@ -476,6 +488,8 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 		assert(table.concat(queued, ",") == "1,0" and #h.sent == 0 and h.X.CivvisSoloViewer == 0)
 		assert(not h.pins and h.observer == 0, "the paired return already restores the observer")
 		assert(message == (changes == "late" and 1 or nil))
+		-- The guard is armed while the human is still looking around.
+		if yields then fire(h.hooks.icons); assert(on and hides == 0) end
 		fire(h.hooks.changed, 0) -- an echo before the first change
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
@@ -524,6 +538,7 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			if id == 1 then
 				assert(h.alpha == 0 and not on and not city and h.input(nil, 65))
 				assert(added == 1 and restored == 0)
+				refreshIcons()
 				fire(h.hooks.changed, id)
 				-- Only a change to the human list warrants a replay.
 				panel.OnNotificationDismissed(1, 18)
@@ -574,6 +589,7 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 		"a longer switch must keep the person's observer and alerts")
 	exact(0)
 	-- A lens refresh can re-enable yields before the next frame.
+	refreshIcons()
 	toggle(71, true); toggle(72, true); assert(not on and not city, "yield flash on a lens refresh")
 	on = true; h.frame(.05); assert(not on, "a silent yield reset lasted into the next frame")
 	if quit then
@@ -1133,6 +1149,50 @@ for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settl
 	end
 end
 
+-- The final camera target is already right while the map still slides
+-- under it. Do not jump straight to that target in the middle of a glide.
+local function glide(mode)
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local ui = h.shared.UI
+	local px, zoom, calls = 364, .51, 0
+	ui.GetMapZoom = function() return zoom end
+	ui.GetWorldFromNormalizedScreenPos_NoWrap = function()
+		if mode == "unavailable" then error("no projection") end
+		return px, 274
+	end
+	ui.LookAtPosition = function(x,y,now)
+		assert(x == 117 and y == 34 and now and h.localPlayer == 0)
+		calls = calls + 1
+	end
+	fire(h.hooks.loaded); h.toFirst(); h.frame(.05)
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	if mode == "timeout" then open.close = "timeout" end
+	for i = 1, 25 do
+		if mode == "pan" or mode == "timeout" or (mode == "glide" and i < 8) then px = px + 5 end
+		if mode == "zoom" and i < 8 then zoom = zoom - .01 end
+		if mode == "jitter" then px = px - .002 end
+		h.frame(.05)
+		if open.prepared then
+			assert(open.paired and open.presses == 1 and calls == 0)
+			h.localPlayer = 1; fire(h.hooks.changed, 1)
+			h.localPlayer = 0; fire(h.hooks.changed, 0)
+			assert(calls == 1, mode)
+			return i
+		end
+	end
+	error("pan blocked turn end")
+end
+do
+	local still = glide("still")
+	assert(glide("glide") == 8, "wait until the projected map stops")
+	assert(glide("zoom") == 8, "wait through zoom")
+	assert(glide("pan") == still + 14, "a continuous drag gets a bounded wait")
+	for _,mode in ipairs({"jitter", "unavailable", "timeout"}) do
+		assert(glide(mode) == still, mode)
+	end
+end
+
 -- The native camera queues a trip to the capital during a paired
 -- return. Reassert the last world target even if it still looks right.
 for _, mode in ipairs({"still", "moved", "split", "follow", "attack", "advanced", "menu", "city", "observer", "reload", "missing"}) do
@@ -1372,6 +1432,165 @@ for _, kind in ipairs({"City", "Unit"}) do
 	assert(calls == expected, "do not skip other " .. kind .. " panel animations")
 end
 
+-- MapLabelManager builds labels while the temporary rival is local.
+-- A satellite can reveal the full map here. Pass through every plot
+-- update for the person, including a return in the same publication.
+do
+	local playing, plots = {}, {}
+	local state = {CivvisSoloMark=function() end}
+	local me, viewer, calls, context = 0, 0, 0, "UnitPanel"
+	local function plot(x, y, visible, last)
+		assert(x == 7 and y == 3 and visible == 2 and last == 9)
+		calls = calls + 1
+		return 8
+	end
+	local changed = event(plots)
+	changed.Remove = function(cb)
+		assert(#plots == 1 and cb == plots[1])
+		table.remove(plots)
+	end
+	local env = setmetatable({
+		ContextPtr={GetID=function() return context end},
+		Game={GetLocalPlayer=function() return me end, GetLocalObserver=function() return viewer end},
+		LuaEvents={CivvisSoloPlaying=event(playing)}, Events={PlotVisibilityChanged=changed},
+		ExposedMembers=state,
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisMap.lua"
+	run(name, env)
+	assert(#playing == 0)
+	context = "MapLabelManager"
+	run(name, env); run(name, env)
+	-- ToolTipHelper is included before MapLabelManager defines this.
+	env.OnPlotVisibilityChanged = plot
+	changed.Add(plot)
+	assert(#playing == 1 and plots[1] == plot)
+	fire(playing); fire(playing)
+	assert(#plots == 1)
+	local function update(skip)
+		local before = calls
+		local result = plots[1](7, 3, 2, 9)
+		if skip then assert(calls == before) else assert(calls == before + 1 and result == 8) end
+	end
+	update()
+	local open = {person=0, seat=1, paired=true}
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = open, 0
+	update()
+	me, viewer = 1, 1
+	update(true); update(true)
+	me, viewer = 0, 0
+	update()
+	me = 1
+	update()
+	me, viewer = 2, 2
+	update()
+	me, viewer, state.CivvisSoloViewer = 1, 1, nil
+	update()
+	state.CivvisSoloViewer, open.paired = 0, false
+	update()
+	open.paired, state.CivvisSoloHandoff = true, nil
+	update()
+	state.CivvisSoloHandoff, state.CivvisSoloMark = open, function() end
+	update()
+end
+
+-- UnitFlagManager hides every flag at both player changes. Only the
+-- same fully bright flag, now visible again, may finish its second fade.
+do
+	local playing, publish = {}, {}
+	local me, viewer, hidden = 0, 0, false
+	local calls, finished, alpha = 0, 0, 1
+	local state = {CivvisSoloMark=function() end}
+	local env = setmetatable({
+		ContextPtr={GetID=function() return "UnitFlagManager" end},
+		Game={GetLocalPlayer=function() return me end, GetLocalObserver=function() return viewer end},
+		LuaEvents={CivvisSoloPlaying=event(playing)}, Events={GameCoreEventPublishComplete=event(publish)},
+		ExposedMembers=state, RevealedState={VISIBLE=2, REVEALED=1, HIDDEN=0},
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisMap.lua"
+	run(name, env); run(name, env)
+	local function set(flag, value)
+		calls = calls + 1
+		flag.m_eVisibility = value
+		flag.m_IsCurrentlyVisible = value == 2
+		if value == 2 then alpha = flag.m_IsDimmed and .5 or 0 end
+	end
+	env.UnitFlag = {SetFogState=set}
+	assert(env.UnitFlag.SetFogState == set and #playing == 1)
+	fire(playing); fire(playing)
+	assert(#publish == 1)
+	local function root()
+		return {GetAlpha=function() return alpha end, SetToEnd=function() finished, alpha = finished + 1, 1 end}
+	end
+	-- A unit hidden from the person can be revealed to the temporary
+	-- rival. A visible then hidden sequence would leave its flag fading
+	-- out over the person's map after the return.
+	for _, mode in ipairs({"same","unpaired","missing","viewer","person","local","observer","stale"}) do
+		local flag = {m_eVisibility=0, m_IsCurrentlyVisible=false}
+		local mark = state.CivvisSoloMark
+		local open = {seat=1, person=0, paired=mode~="unpaired"}
+		state.CivvisSoloHandoff, state.CivvisSoloViewer = open, 0
+		me, viewer = 1, 1
+		if mode == "missing" then state.CivvisSoloHandoff = nil end
+		if mode == "viewer" then state.CivvisSoloViewer = 1 end
+		if mode == "person" then open.person = 1 end
+		if mode == "local" then me = 2 end
+		if mode == "observer" then viewer = 0 end
+		if mode == "stale" then state.CivvisSoloMark = function() end end
+		env.UnitFlag.SetFogState(flag, 2)
+		assert(flag.m_IsCurrentlyVisible == (mode~="same"), "rival-only flag: " .. mode)
+		me, viewer, state.CivvisSoloMark = 0, 0, mark
+		env.UnitFlag.SetFogState(flag, 0)
+		assert(not flag.m_IsCurrentlyVisible)
+		env.UnitFlag.SetFogState(flag, 2)
+		assert(flag.m_IsCurrentlyVisible and alpha == 0, "newly visible flags must fade in")
+		fire(publish)
+	end
+	for _, mode in ipairs({"same","early","fresh","dim","spent","partial","hidden","force","combat","changed",
+			"removed","observer","another","stale","ordinary","late","incompatible","replaced"}) do
+		local done, count = finished, calls
+		local current = {FlagRoot=root(), Anchor={IsHidden=function() return hidden end}}
+		local flag = {m_Instance=current, m_IsCurrentlyVisible=true, m_eVisibility=2}
+		local open = {seat=1, person=0, paired=mode~="ordinary"}
+		state.CivvisSoloHandoff, state.CivvisSoloViewer = open, 0
+		me, viewer, hidden, alpha = 1, 1, false, 1
+		if mode == "dim" then flag.m_IsDimmed, alpha = true, .5 end
+		if mode == "partial" then alpha = .4 end
+		if mode == "fresh" then flag.m_IsCurrentlyVisible, flag.m_eVisibility = false, 0 end
+		if mode == "force" then flag.m_IsForceHide = true end
+		if mode == "incompatible" then current.FlagRoot.GetAlpha = nil end
+		env.UnitFlag.SetFogState(flag, 0)
+		assert(not flag.m_IsCurrentlyVisible and done == finished)
+		if mode == "late" then fire(publish) end
+		me, viewer = 0, 0
+		if mode ~= "early" then
+			state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+			open.returned = state.CivvisSoloMark
+		end
+		if mode == "changed" then current.FlagRoot = root() end
+		if mode == "removed" then flag.m_Instance = nil end
+		if mode == "combat" then flag.m_IsForceHide = true end
+		if mode == "hidden" then hidden = true end
+		if mode == "spent" then flag.m_IsDimmed = true end
+		if mode == "observer" then viewer = 3 end
+		if mode == "another" then me, viewer = 3, 3 end
+		if mode == "stale" then open.returned = function() end end
+		if mode == "replaced" then state.CivvisSoloMark = function() end end
+		env.UnitFlag.SetFogState(flag, 2)
+		assert(calls == count + 2 and flag.m_IsCurrentlyVisible)
+		if mode == "same" or mode == "early" then
+			assert(finished == done + 1 and alpha == 1, mode)
+		else
+			assert(finished == done, mode)
+		end
+		if mode == "spent" or mode == "dim" then assert(alpha == .5) end
+		fire(publish)
+		local prior = finished
+		env.UnitFlag.SetFogState(flag, 0)
+		env.UnitFlag.SetFogState(flag, 2)
+		assert(finished == prior, "later changes must animate")
+	end
+end
+
 -- The tooltip extension loads several times before the production
 -- panel finishes registering its player-change listener.
 do
@@ -1594,7 +1813,15 @@ do
 	zoom = .51; draw(true)
 	draw(false)
 	x = x + 0.00001; draw(false)
-	h.localPlayer = 1; y = 64; draw(false)
+	-- The target reaches its final hex before the camera gets there.
+	-- Sample one point on the map, offset from that target by the tilt.
+	local wx, wy = 364, 274
+	h.shared.UI.GetWorldFromNormalizedScreenPos_NoWrap = function() return wx, wy end
+	draw(false)
+	wx = wx + 12; draw(true)
+	wy = wy - 3; draw(true)
+	wx = wx + .002; draw(false)
+	h.localPlayer = 1; y, wy = 64, 500; draw(false)
 	h.localPlayer = 0; draw(false)
 end
 
@@ -1686,7 +1913,11 @@ for _,roles in ipairs({{ATTACKER=0,DEFENDER=1,INTERCEPTOR=2},{ATTACKER=1,DEFENDE
 	fire(h.hooks.done)
 	hidden, style = nil, 2
 	assert(fight(2) and h.camera[3] == .77 and restore == .45, "use off-turn combat zoom and preserve the original")
-	fire(h.hooks.done)
+	zoom = .77; h.frame(.05)
+	fire(h.hooks.done); h.shared.UI.RestoreMapZoom()
+	for _=1,4 do h.frame(.1) end
+	h.camera = nil; fire(h.hooks.move,1,44,8,3)
+	assert(h.camera and h.camera[1] == 8, "combat zoom and restoration are not manual input")
 	h.agent.UI.RequestAction("end")
 	for _=1,12 do h.frame(.1) end
 	assert(h.localPlayer==1 and h.observer==0)
@@ -1745,6 +1976,48 @@ do
 	for _=1,12 do h.frame(.1) end
 	assert(h.localPlayer==1 and not moved(14,9)); fire(h.hooks.camera)
 	assert(at[1]==33 and at[2]==20, "the handoff keeps the person's place")
+end
+-- A zoom or a short drag can leave the same hex under the center.
+-- The unit move may be delivered before the next update.
+for _, style in ipairs({"drag", "zoom", "settled", "glide", "jitter"}) do
+	local h = game(0, {embedded=true, lineup="site"})
+	local x, y, zoom = 1280, 388, .707
+	h.shared.Options = {GetUserOption=function() return 1 end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return false end, IsQuickCombat=function() return false end}
+	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
+	h.shared.UnitManager.GetUnit = function() return {GetX=function() return 82 end, GetY=function() return 40 end} end
+	h.shared.Map = {GetPlotDistance=function(a,b,c,d) return math.max(math.abs(a-c), math.abs(b-d)) end}
+	h.shared.UI.GetMapLookAtWorldTarget = function() return x, y end
+	h.shared.UI.GetMapZoom = function() return zoom end
+	h.shared.UI.GetPlotCoordFromWorld = function(xx) return math.floor((xx-1280)/64+.5)+73, 40 end
+	local function follows()
+		h.camera = nil
+		fire(h.hooks.move, 1, 42, 82, 40)
+		return h.camera ~= nil
+	end
+	fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+	if style == "settled" or style == "glide" then
+		assert(follows())
+		-- One long frame before the first motion should not end the glide.
+		h.frame(.4)
+		x = x + 9; h.frame(.02)
+		assert(follows(), "still on the way")
+		x = 1280 + 9*64; h.frame(.02)
+		for _=1,4 do h.frame(.09) end
+	end
+	if style == "zoom" then zoom = .57
+	elseif style == "jitter" or style == "glide" then x = x + .003; zoom = zoom + .00001
+	else x, y = x + 7.125, y - 4.25 end
+	if style == "settled" then h.frame(.02) end
+	if style == "jitter" or style == "glide" then
+		assert(follows(), style)
+	else
+		assert(not follows(), "leave the map alone after "..style)
+		h.frame(.03)
+		assert(not follows(), "still paused after "..style)
+		for _=1,82 do h.frame(.1) end
+		assert(follows(), "resume after "..style)
+	end
 end
 -- A click can arrive before the first update of a rival's turn.
 -- A selection carried over from our own turn still permits following.
@@ -2924,16 +3197,9 @@ g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
 assert(#g.talks == 0); theirs(g)
 assert(g.talks[1] == "1>0 DENOUNCE" and table.concat(g.acts, ",") == "1>0 denounces", "said, and done")
--- A busy diplomacy screen stopped a legal declaration on the Cree at
--- t90 (single-20261225T040308Z). Exercise the complete order path, including
--- the Solo adapter and the game core's handler, while the session stays open.
+-- Exercise the complete order path, including the installed agent and Solo adapter.
 do
-	local function busyWar(target, verb, setup)
-		local h = game(0, person)
-		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
-		h.shared.WarTypes.FORMAL_WAR = "formal"
-		local key = target .. ">1"
-		h.sessions[key] = 42
+	local function controller(h)
 		local function stub()
 			return setmetatable({}, {
 				__index = function() return stub() end, __call = function() return stub() end,
@@ -2945,11 +3211,56 @@ do
 				HotseatSeat = 1, HotseatSeats = {1, 2}, HotseatSeatsNeverWar = false },
 			CivvisSolo = h.agent.CivvisSolo, Players = h.shared.Players,
 			DiplomacyManager = h.agent.DiplomacyManager,
+			DealManager = h.agent.DealManager, DealDirection = h.shared.DealDirection,
+			DealItemTypes = h.shared.DealItemTypes, DealProposalAction = h.shared.DealProposalAction,
 			PlayerOperations = { PARAM_PLAYER_ONE = "one", PARAM_PLAYER_TWO = "two" },
 			Game = { GetCurrentGameTurn = function() return 90 end },
 			Automation = { Log = function() end }, print = function() end,
 		}, { __index = function(_, k) if _G[k] ~= nil then return _G[k] end; return stub() end })
 		run("CivvisControlAgent.lua", agent)
+		return agent
+	end
+	-- No session is opened if the working deal fails validation. The
+	-- person must find neither a proposal nor its unsent Gold on return.
+	for _, mode in ipairs({"invalid", "interrupted", "valid"}) do
+		local h = game(0, person)
+		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		local agent = controller(h)
+		local get = h.shared.DealManager.GetWorkingDeal
+		h.shared.DealManager.GetWorkingDeal = function(direction, from, to)
+			local d = get(direction, from, to)
+			local add = d.AddItemOfType
+			function d:AddItemOfType(...)
+				local item = add(self, ...)
+				function item:GetMaxAmount() return 500 end
+				function item:IsValid() return true end
+				return item
+			end
+			function d:IsValid() return mode == "valid" end
+			return d
+		end
+		local checked
+		h.validate = function(items)
+			checked = items[1]:GetAmount()
+			if mode == "interrupted" then error("validation interrupted") end
+		end
+		agent.Players[1].GetTreasury = function() return { GetGoldBalance = function() return 500 end } end
+		local ok, why = agent.CivvisApplyOrder(agent.Players[1], 1, {
+			kind = "aid_gift", subject = 0, verb = "TRIBUTE", x = 40,
+		}, 90)
+		assert(checked == 40 and ok == (mode == "valid"), tostring(why))
+		theirs(h)
+		assert(#h.table(1, 0) == 0 and #h.deals == 0, mode .. " tribute left on the table")
+	end
+	-- A busy diplomacy screen stopped a legal declaration on the Cree at
+	-- t90 (single-20261225T040308Z). Keep the session open through the order.
+	local function busyWar(target, verb, setup)
+		local h = game(0, person)
+		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		h.shared.WarTypes.FORMAL_WAR = "formal"
+		local key = target .. ">1"
+		h.sessions[key] = 42
+		local agent = controller(h)
 		if setup then setup(h, agent) end
 		local ok, why = agent.CivvisApplyOrder(agent.Players[1], 1, {
 			kind = "war", subject = target, verb = verb,

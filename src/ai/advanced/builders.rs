@@ -272,6 +272,75 @@ impl AdvancedAi {
         } else {
             self.yield_value(yields, strategy)
         };
+        if self.plays_planning_rules() && !unworked_ring {
+            if let Some(city) = tile.owner_city.and_then(|cid| g.cities.get(&cid)) {
+                let amenity = spec.effects.get("amenity").copied().unwrap_or(0.0)
+                    + if spec
+                        .effects
+                        .get("adjacent_water_amenity")
+                        .copied()
+                        .unwrap_or(0.0)
+                        > 0.0
+                        && g.nbrs(pos).into_iter().any(|n| {
+                            g.map
+                                .get(n)
+                                .is_some_and(|t| matches!(t.terrain.as_str(), "coast" | "ocean"))
+                        })
+                    {
+                        spec.effects
+                            .get("adjacent_water_amenity")
+                            .copied()
+                            .unwrap_or(0.0)
+                    } else {
+                        0.0
+                    };
+                if amenity > 0.0 {
+                    let surplus = g.city_amenity_surplus(city);
+                    // BBG Happy (+8%) and Ecstatic (+16%) multiply every city
+                    // yield; even a non-deficit city gains strongly from
+                    // Liang's City Park (+1 Amenity, +2 Housing, +3 Sci, +2 Cul)
+                    // or a Golf Course.
+                    let per_amenity = if surplus < 0 {
+                        16.0
+                    } else if surplus < 3 {
+                        10.0
+                    } else {
+                        5.0
+                    };
+                    value += amenity * per_amenity;
+                }
+                if spec.housing >= 1.0 && city.pop >= 3 {
+                    let headroom = g.city_housing_headroom(city);
+                    let per_housing = if headroom <= 1.0 {
+                        5.0
+                    } else if headroom <= 2.0 {
+                        2.5
+                    } else {
+                        0.0
+                    };
+                    value += spec.housing * per_housing;
+                }
+            }
+            let adj_appeal = spec.effects.get("adjacent_appeal").copied().unwrap_or(0.0);
+            if adj_appeal > 0.0
+                && (strategy == GrandStrategy::Culture
+                    || self.active_victory_target(g) == Some(VictoryTarget::Culture))
+            {
+                let boosted_neighbors = g
+                    .nbrs(pos)
+                    .into_iter()
+                    .filter(|&n| {
+                        g.map.get(n).is_some_and(|t| {
+                            !matches!(t.terrain.as_str(), "coast" | "ocean")
+                                && t.owner_city
+                                    .and_then(|cid| g.cities.get(&cid))
+                                    .is_some_and(|c| c.owner == pid)
+                        })
+                    })
+                    .count() as f64;
+                value += adj_appeal * boosted_neighbors * 1.5;
+            }
+        }
         let values_tourism = strategy == GrandStrategy::Culture
             || (self.plays_planning_rules()
                 && self.active_victory_target(g) == Some(VictoryTarget::Culture));
