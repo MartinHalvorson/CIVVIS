@@ -708,6 +708,20 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(w.lab.SEAT, key)
         self.assertTrue(self.root.is_dir())
 
+    def test_a_profile_inside_a_trial_keeps_the_seat_the_trial_holds(self):
+        with patch.object(w.gamelock, "LOCK", self.root / "seat"), \
+                patch.object(w.gamelock, "operator_halt", return_value=None), \
+                patch.object(w.gamelock, "foreign_run", return_value=None):
+            with w.profile():
+                self.assertIsNone(w.lab.hold_seat())
+                outer = w.lab.LAB
+                with w.profile():
+                    self.assertNotEqual(w.lab.LAB, outer)
+                    self.assertIsNone(w.lab.hold_seat())
+                self.assertEqual(w.lab.LAB, outer)
+                self.assertTrue(w.gamelock.LOCK.exists(), "the trial still has the seat")
+            self.assertFalse(w.gamelock.LOCK.exists())
+
     def test_lineup_observer_handles_no_property_before_the_first_save(self):
         self.write_controller_manifest()
         target = self.root / "Agent.lua"
