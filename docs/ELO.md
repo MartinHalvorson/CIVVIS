@@ -1374,9 +1374,11 @@ Quick, 20 on Standard, 30 on Epic and 60 on Marathon. A dash means too
 early, missing figures, an eliminated seat or an unsupported start. Hover
 for details. Each new turn updates a short and a long moving average.
 Gaining ground faster than the benchmark lifts the estimate. A one-turn
-spike has less effect as the game goes on. The browser keeps these averages
-only for the current view. Opening a game partway through, rewinding or
-changing viewpoint starts a fresh estimate from that position.
+spike has less effect as the game goes on. Switching to watch your own
+seat or the whole board keeps the estimates you could already see.
+Newly visible rivals get their first reading from that position. Opening
+a game partway through, rewinding or switching into another player's
+view starts fresh.
 
 ### How the estimate was checked
 
