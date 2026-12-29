@@ -1368,6 +1368,9 @@ class TournamentsPage(unittest.TestCase):
         self.assertIn("""    "tournaments": "charts/tournaments",\n""", verify)
         self.assertIn("""    "auto-tourneys": "tournaments",\n""", verify)
         self.assertIn("""    "experiments": "tournaments",\n""", verify)
+        self.assertIn("ten-player CPL (Civilization Players League) free-for-alls", PAGE)
+        self.assertIn("RomanHoliday&#8217;s AI Rework", PAGE)
+        self.assertIn('button.title = "Expand or hide the exact AI rules turned on, turned off, or upgraded in this tournament";', PAGE)
 
 
 #: Open every kind of game under the benchmark, whose card is drawn then,

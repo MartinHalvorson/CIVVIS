@@ -1047,7 +1047,7 @@
         <details class="fine">
           <summary>How it is counted</summary>
           <p class="rank-note">
-            The difference is in percentage points of win rate over the newest 200,000 games, and ± is its 95% range (wider where batches disagree). For a single victory-rules filter it uses the last week&#8217;s batches, weighted by their precision. <span id="int-genes-bar"></span> Because active rules were selected partly from these same games, a rule that barely clears zero may have a smaller true effect. Each group&#8217;s score is the unweighted average across all its current rules (both on and off; removed rules are excluded). The latest three batches propose turning rules on or off whenever the evidence clears a 95% margin. A helpful rule can still be off if another version is active or it is held off by hand; rules that hurt wins stay listed while switched off as a record of what was tried. In a tournament each player gets a random mix: default-on rules are active for about three players in four, and other rules for about one in four. These games pit CIVVIS AIs against each other at Prince with no bonuses (six-player standard games, plus ten-player CPL free-for-alls since Dec 29, 2026, adjusted for table size), whereas real Civ VI games pit one CIVVIS AI against five Firaxis AIs (often at Deity), so a rule that wins here may not win there.
+            The difference is in percentage points of win rate over the newest 200,000 games, and ± is its 95% range (wider where batches disagree). For a single victory-rules filter it uses the last week&#8217;s batches, weighted by their precision. <span id="int-genes-bar"></span> Because active rules were selected partly from these same games, a rule that barely clears zero may have a smaller true effect. Each group&#8217;s score is the unweighted average across all its current rules (both on and off; removed rules are excluded). The latest three batches propose turning rules on or off whenever the evidence clears a 95% margin. A helpful rule can still be off if another version is active or it is held off by hand; rules that hurt wins stay listed while switched off as a record of what was tried. In a tournament each player gets a random mix: default-on rules are active for about three players in four, and other rules for about one in four. These games pit CIVVIS AIs against each other at Prince with no bonuses (six-player standard games, plus ten-player CPL (Civilization Players League) free-for-alls since Dec 29, 2026, adjusted for table size), whereas real Civ VI games pit one CIVVIS AI against five Firaxis AIs (often at Deity), so a rule that wins here may not win there.
           </p>
         </details>
         <div class="rank-note">
@@ -1561,10 +1561,16 @@
       const ringed = el("li");
       if (past) ringed.append(el("i", "int-was-key"), "The games begun " + day(past.began));
       $("int-aims-key").append(ringed);
+      const RULE_TIPS = {
+        none: "Games where every Civilization VI victory condition is enabled",
+        diplomatic: "Games with Diplomatic victory turned off (so Diplomatic seats pivot toward Science or other open victories)",
+        "diplomatic+religious": "Games with both Diplomatic and Religious victories turned off (mainly Science, Culture, and Domination races)",
+      };
       for (const r of rules) {
         const button = el("button", "", RULES[r]);
         button.type = "button";
         button.dataset.rule = r;
+        if (RULE_TIPS[r]) button.title = RULE_TIPS[r];
         $("int-rules").append(button);
       }
       $("int-rules-control").hidden = rules.length < 2;
@@ -1970,10 +1976,17 @@
       statusSeg.setAttribute("aria-label", "Show rules that are on, or off");
       const statusChoices = [["all", "All"], ["on", "On"], ["off", "Off"]];
       if (SETS.length > 1 && pooled.some((r) => turns(prices.get(r[0])))) statusChoices.push(["conflict", "Depends on the victories"]);
+      const STATUS_TIPS = {
+        all: "Show all tested AI rules (both enabled and disabled)",
+        on: "Show only AI rules currently enabled by default in CIVVIS",
+        off: "Show only AI rules currently turned off by default",
+        conflict: "Show AI rules that help under one victory ruleset but hurt under another",
+      };
       for (const [id, label] of statusChoices) {
         const b = el("button", "", label);
         b.type = "button";
         b.dataset.status = id;
+        if (STATUS_TIPS[id]) b.title = STATUS_TIPS[id];
         b.setAttribute("aria-pressed", String(gState.status === id));
         statusSeg.append(b);
       }
@@ -1982,6 +1995,7 @@
       gSearch.placeholder = "Search " + fmt(rows.length) + " rules…";
       gSearch.setAttribute("aria-label", "Search rules by name or description");
       const gSort = el("select", "int-search");
+      gSort.title = "Choose how to order matching rules";
       gSort.setAttribute("aria-label", "Sort matching rules");
       for (const [val, label] of [["pos", "Most positive"], ["neg", "Most negative"], ["abs", "Largest either way"], ["cert", "Most certain"], ["az", "A–Z"]]) {
         const opt = el("option", "", label);
@@ -1990,6 +2004,7 @@
       }
       const gMoreBtn = el("button", "res-seg-btn", "");
       gMoreBtn.type = "button";
+      gMoreBtn.title = "Expand or collapse the full list of matching rules";
       gMoreBtn.hidden = true;
       gMoreBtn.style.cssText = "min-height:28px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--accent);font:600 12px/1 var(--sans);cursor:pointer;";
       const gMeta = el("span", "int-tools-meta", "");
