@@ -404,6 +404,11 @@ impl Game {
     }
 }
 
+/// How many tiles a [`RouteReach`] looks at from its unit before it looks from a target too.
+const NEAR_TILES: usize = 16;
+/// How many tiles it then looks at from there.
+const POCKET_TILES: usize = 48;
+
 /// One unit's answers to many [`Game::route_step_avoiding_when`] (or
 /// [`Game::route_step_avoiding_tiles`]) reachability questions, from one
 /// breadth-first search grown only as far as each question needs.
@@ -433,6 +438,8 @@ pub(crate) struct RouteReach {
     seen: Vec<bool>,
     unindexed_seen: BTreeSet<Pos>,
     queue: VecDeque<Pos>,
+    /// How many tiles have left `queue`.
+    searched: usize,
 }
 
 impl Game {
@@ -456,6 +463,7 @@ impl Game {
             seen,
             unindexed_seen,
             queue: VecDeque::from([start]),
+            searched: 0,
         })
     }
 }
@@ -500,7 +508,16 @@ impl RouteReach {
             return true;
         }
         let _memo = g.query_memo();
+        let mut from_there = false;
         while let Some(current) = self.queue.pop_front() {
+            if self.searched >= NEAR_TILES && !from_there {
+                from_there = true;
+                if let Some(open) = self.from_the_target(g, &beside, &blocked) {
+                    self.queue.push_front(current);
+                    return open;
+                }
+            }
+            self.searched += 1;
             let mut found = false;
             // `target` is searched by the shared predicate like any tile. If
             // the search can enter it, a tile beside it was explored first.
@@ -537,6 +554,54 @@ impl RouteReach {
             }
         }
         false
+    }
+
+    /// The same question asked from the other end: back from the tiles `beside` the target,
+    /// over every tile a route could come in by. A target shut in by units, borders or water
+    /// has few, and the search from the unit goes over its whole region to find that out.
+    /// `None` when there are more than [`POCKET_TILES`].
+    fn from_the_target(
+        &self,
+        g: &Game,
+        beside: &[Pos],
+        blocked: &impl Fn(Pos) -> bool,
+    ) -> Option<bool> {
+        let first_steps = g.nbrs(self.start);
+        // Whether a route comes to this tile, if that is known without looking further.
+        let arrives = |pos: Pos| {
+            self.explored(g, pos)
+                // The first step has a rule of its own.
+                || (first_steps.into_iter().any(|step| step == pos)
+                    && g.can_enter_neighbor(self.uid, self.start, pos))
+        };
+        let mut pocket: Vec<Pos> = Vec::with_capacity(POCKET_TILES);
+        let mut looked_from = 0;
+        let mut before: Vec<Pos> = beside.to_vec();
+        loop {
+            for pos in before {
+                if pocket.contains(&pos) || blocked(pos) {
+                    continue;
+                }
+                if arrives(pos) {
+                    return Some(true);
+                }
+                if g.can_path_through_neighbor(self.uid, pos, &self.access) {
+                    if pocket.len() == POCKET_TILES {
+                        return None;
+                    }
+                    pocket.push(pos);
+                }
+            }
+            let Some(&tile) = pocket.get(looked_from) else {
+                return Some(false);
+            };
+            looked_from += 1;
+            before = g
+                .nbrs(tile)
+                .into_iter()
+                .filter(|pos| *pos != self.start && g.unit_can_cross_cliff(self.uid, *pos, tile))
+                .collect();
+        }
     }
 }
 
