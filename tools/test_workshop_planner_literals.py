@@ -138,6 +138,8 @@ assert(not memory.packed)
             subprocess.run(["lua5.1", "-"], cwd=tmp, input=code.encode(), check=True)
 
     def round_trip(self, data: bytes) -> str:
+        from test_workshop_planner import lua_bytes
+
         module = SimpleNamespace(names={}, data=[(4, data)], table={}, code=[])
         script = """local pos = 4
 M = {init = function(offset, s)
@@ -147,7 +149,7 @@ M = {init = function(offset, s)
 end}
 """ + "".join(planner._chunks(module))
         self.assertTrue(all(c == "\n" or " " <= c <= "~" for c in script))
-        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=script.encode()), data)
+        self.assertEqual(lua_bytes(script), data)
         return script
 
 
