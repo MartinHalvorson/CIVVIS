@@ -17,6 +17,8 @@ import workshop_dispatch as dispatch  # noqa: E402
 from civ6_control import install, lua_names  # noqa: E402
 from civ6_control.lua_names import short_names  # noqa: E402
 
+LUA = shutil.which("lua5.1")
+
 
 class ShortNamesTest(unittest.TestCase):
     def check(self, source: str, want: str, *keep: str, most: int = 3) -> None:
@@ -109,7 +111,7 @@ class AgentNamesTest(unittest.TestCase):
             self.assertEqual(lua_names.main([short, "pid"]), 0)
         self.assertEqual(shown.getvalue(), f"{short} = {name}\npid = pid\n")
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_every_script_of_the_mod_can_be_read(self) -> None:
         """The grammar here and Lua's agree on scripts nobody wrote for this test."""
         scripts = {path.name: path.read_text(encoding="utf-8") for path in sorted(install.MOD_SOURCE.glob("*.lua"))}
@@ -119,7 +121,7 @@ class AgentNamesTest(unittest.TestCase):
         for name, source in scripts.items():
             with self.subTest(name):
                 code, _ = short_names(source, 4)
-                subprocess.run(["lua5.1", "-e", 'assert(loadstring(io.read("*a")))'],
+                subprocess.run([LUA, "-e", 'assert(loadstring(io.read("*a")))'],
                                input=code.encode("utf-8"), check=True, capture_output=True)
 
 

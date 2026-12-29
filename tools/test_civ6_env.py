@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import subprocess
@@ -38,7 +39,7 @@ class InstallResolutionTest(unittest.TestCase):
         `C:\` or `D:\`, on a fleet that runs entirely on macOS. The audit
         that checks we are modelling Gathering Storm rather than Vanilla
         therefore never found an install and never ran."""
-        rendered = [str(path) for path in civ6_env.INSTALL_CANDIDATES]
+        rendered = [path.as_posix() for path in civ6_env.INSTALL_CANDIDATES]
         self.assertTrue(
             any("Library/Application Support/Steam" in path for path in rendered),
             "a macOS Steam install must be findable",
@@ -97,6 +98,8 @@ class InstallResolutionTest(unittest.TestCase):
         self.assertTrue(search.search(owner.read_text(encoding="utf-8")))
 
 
+@mock.patch.object(civ6_env, "_LAST_GAME_PIDS", [])
+@mock.patch.object(civ6_env, "on_windows", new=lambda: False)
 class AStuckProcessListingMustNotLookLikeAnExitedGame(unittest.TestCase):
     """⚠⚠⚠ `game_pids` ran with no timeout, and it stopped a game being played.
 
@@ -154,6 +157,7 @@ class AStuckProcessListingMustNotLookLikeAnExitedGame(unittest.TestCase):
             self.assertEqual(civ6_env.game_pids(), [])
 
 
+@mock.patch.object(civ6_env, "on_windows", new=lambda: False)
 class AGameThatWillNotExitReportsTheSafeStopFailure(unittest.TestCase):
     """The supervisor must get a diagnostic instead of a second exception."""
 
@@ -202,6 +206,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@mock.patch.object(civ6_env, "on_windows", new=lambda: False)
 class ExitConfirmationWiringTests(unittest.TestCase):
     """The graceful quit has to answer the question it just asked."""
 
@@ -636,6 +641,57 @@ class ScannedUserModsFolder(unittest.TestCase):
                 self.assertIsNone(civ6_env.scanned_user_mods_dir())
 
 
+class WindowsProcessSnapshots(unittest.TestCase):
+    def setUp(self):
+        civ6_env._windows_process_api.cache_clear()
+        self.addCleanup(civ6_env._windows_process_api.cache_clear)
+        self.kernel = mock.Mock()
+        self.kernel.CreateToolhelp32Snapshot.side_effect = [21, 22]
+        self.kernel.Process32NextW.return_value = False
+        dll = mock.patch.object(ctypes, "WinDLL", return_value=self.kernel, create=True)
+        error = mock.patch.object(ctypes, "get_last_error", return_value=18, create=True)  # EOF
+        dll.start()
+        self.addCleanup(dll.stop)
+        self.error = error.start()
+        self.addCleanup(error.stop)
+
+    def test_polls_reuse_the_entry_type_but_read_new_snapshots(self):
+        entries = []
+
+        def first(handle, ptr):
+            entry = ptr._obj
+            entries.append(entry)
+            entry.th32ProcessID = 100 + handle
+            entry.szExeFile = "CivilizationVI.exe"
+            return True
+
+        self.kernel.Process32FirstW.side_effect = first
+        self.assertEqual(civ6_env.windows_processes(), [(121, "CivilizationVI.exe")])
+        self.assertEqual(civ6_env.windows_processes(), [(122, "CivilizationVI.exe")])
+        self.assertIsNot(entries[0], entries[1])
+        self.assertIs(type(entries[0]), type(entries[1]))
+        self.assertEqual(self.kernel.CloseHandle.call_args_list, [mock.call(21), mock.call(22)])
+
+    def test_a_failed_first_or_next_read_keeps_the_last_known_game(self):
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+             mock.patch.object(civ6_env, "_LAST_GAME_PIDS", [4242]):
+            self.error.return_value = 8  # ERROR_NOT_ENOUGH_MEMORY
+            for read_one_row in (False, True):
+                with self.subTest(read_one_row=read_one_row):
+                    self.kernel.Process32FirstW.return_value = read_one_row
+                    self.assertEqual(civ6_env.game_pids(), [4242])
+        self.assertEqual(self.kernel.CloseHandle.call_args_list, [mock.call(21), mock.call(22)])
+
+    def test_a_complete_empty_snapshot_clears_the_last_known_game(self):
+        self.kernel.Process32FirstW.return_value = False
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+             mock.patch.object(civ6_env, "_LAST_GAME_PIDS", [4242]):
+            self.assertEqual(civ6_env.game_pids(), [])
+        self.kernel.Process32NextW.assert_not_called()
+        self.kernel.CloseHandle.assert_called_once_with(21)
+
+
+@mock.patch.object(civ6_env, "_LAST_GAME_PIDS", [])
 class WindowsProcesses(unittest.TestCase):
     def test_the_game_is_found_by_its_executable_names(self):
         table = [(4, "System"), (88, "civilizationvi_dx12.exe"), (90, "CivilizationVI.exe"),

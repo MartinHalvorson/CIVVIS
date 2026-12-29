@@ -198,7 +198,9 @@ impl AdvancedAi {
     /// Spies against a capacity of 2-5 when it mattered.
     pub(crate) fn denial_spy_racers(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
         let mut racers = self.decisive_space_racers(g, pid);
-        if !self.space_denial_spies_from_rocketry || !g.victory_conditions.science {
+        if !(self.space_denial_spies_from_rocketry || self.large_no_barbarians_planning_game(g))
+            || !g.victory_conditions.science
+        {
             return racers;
         }
         racers.extend(
@@ -211,7 +213,9 @@ impl AdvancedAi {
                         && !g.shares_the_win(pid, rival.id)
                         && g.has_met(pid, rival.id)
                         && (rival.techs.contains(&crate::name!("rocketry"))
-                            || Self::science_denial_stages(g, rival.id) >= 1)
+                            || Self::science_denial_stages(g, rival.id) >= 1
+                            || (self.plays_planning_rules()
+                                && Self::science_denial_pad(g, pid, rival.id).is_some()))
                 })
                 .map(|rival| rival.id),
         );
