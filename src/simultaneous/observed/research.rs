@@ -36,7 +36,9 @@ fn guess(view: &Game, seat: usize, source: u64) -> Arc<Rules> {
         let seed =
             0x9e37_79b9 ^ seat as u64 ^ (seat as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let prior = Rules::for_game(seed, None, view.base_ruleset, view.future_era);
-        // Retain the host's costs, all fixed rules and the unknown terrain.
+        // The live export quotes every unfinished technology's cost.
+        // A hidden civic has no such quote. Its cost would give away
+        // whether it sits in the first or second randomized column.
         let mut rules = Arc::clone(&view.rules);
         let sheet = Rules::edit(&mut rules);
         for (name, spec) in sheet.techs.iter_mut() {
@@ -47,6 +49,7 @@ fn guess(view: &Game, seat: usize, source: u64) -> Arc<Rules> {
         for (name, spec) in sheet.civics.iter_mut() {
             if spec.random_prereqs {
                 spec.requires.clone_from(&prior.civics[name].requires);
+                spec.cost = prior.civics[name].cost;
             }
         }
         sheet.index_tech_ancestors();
@@ -102,6 +105,11 @@ pub(super) fn show(view: &mut Game, seat: usize, source: u64) {
     }
     let (techs, research) = view.shown_research_tree(seat);
     let (civics, progress) = shown_civics(view, seat);
+    let civic_costs: Vec<_> = civics
+        .keys()
+        .filter(|name| view.rules.civics[name].random_prereqs)
+        .map(|name| (*name, view.rules.civics[name].cost))
+        .collect();
     view.rules = guess(view, seat, source);
     // Every observed parent is also shown. An invalid overlay is an
     // engine error, never permission to give the controller the real draw.
@@ -109,6 +117,12 @@ pub(super) fn show(view: &mut Game, seat: usize, source: u64) {
         .expect("valid observed technology tree");
     view.set_host_civic_prerequisites(civics)
         .expect("valid observed civic tree");
+    if !civic_costs.is_empty() {
+        let sheet = Rules::edit(&mut view.rules);
+        for (name, cost) in civic_costs {
+            sheet.civics.get_mut(name).unwrap().cost = cost;
+        }
+    }
     view.host_research_eligibility = Arc::new(BTreeMap::from([(seat, research)]));
     view.host_civic_eligibility = Arc::new(BTreeMap::from([(seat, progress)]));
 }

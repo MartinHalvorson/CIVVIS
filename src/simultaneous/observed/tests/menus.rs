@@ -1,3 +1,4 @@
+//! What a major can see before a secret ballot closes or the Future tree opens.
 use super::*;
 use crate::game::{CongressResolution, CongressSession};
 use crate::protocol::{game_from_save, save_value};
@@ -47,7 +48,7 @@ fn a_different_hidden_draw_and_a_later_reload_leave_the_choice_alone() {
     let actual = base.rules.future_tree_layout();
     let other = Rules::for_game(880_151, None, base.base_ruleset, base.future_era);
     let mut alternate = base.clone();
-    // Alter only the hidden edges. Costs are a host quote and stay public.
+    // Alter hidden edges and civic columns. Technology costs are quoted.
     let sheet = Rules::edit(&mut alternate.rules);
     for (name, spec) in sheet.techs.iter_mut() {
         if spec.random_prereqs {
@@ -57,6 +58,7 @@ fn a_different_hidden_draw_and_a_later_reload_leave_the_choice_alone() {
     for (name, spec) in sheet.civics.iter_mut() {
         if spec.random_prereqs {
             spec.requires.clone_from(&other.civics[name].requires);
+            spec.cost = other.civics[name].cost;
         }
     }
     sheet.index_tech_ancestors();
@@ -64,6 +66,10 @@ fn a_different_hidden_draw_and_a_later_reload_leave_the_choice_alone() {
     let changed = alternate.rules.future_tree_layout();
     assert_ne!(actual.techs, changed.techs);
     assert_ne!(actual.civics, changed.civics);
+    assert!(changed
+        .civics
+        .iter()
+        .any(|(name, entry)| entry.cost != actual.civics[name].cost));
     let mut later = base.clone();
     later.turn = 52;
     let restored = game_from_save(save_value(&later).unwrap()).unwrap();
@@ -82,9 +88,8 @@ fn a_different_hidden_draw_and_a_later_reload_leave_the_choice_alone() {
                 assert!(!v.host_research_prerequisites_revealed(*name));
                 assert_eq!(entry.cost, actual.techs[name].cost);
             }
-            for (name, entry) in &layout.civics {
+            for name in layout.civics.keys() {
                 assert!(!v.host_civic_prerequisites_revealed(*name));
-                assert_eq!(entry.cost, actual.civics[name].cost);
             }
             let mut seen = first.lock().unwrap();
             assert_eq!(*seen.get_or_insert_with(|| layout.clone()), layout);
@@ -128,6 +133,7 @@ fn the_host_still_offers_real_future_choices_as_the_gateways_open() {
             }
             for &civic in &civics {
                 assert_eq!(seen.host_can_progress_civic(pid, civic), Some(true));
+                assert_eq!(seen.rules.civics[civic].cost, real.civics[civic].cost);
                 assert_eq!(
                     seen.rules.civics[civic].requires,
                     real.civics[civic].requires

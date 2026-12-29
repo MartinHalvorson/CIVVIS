@@ -1,3 +1,4 @@
+//! Limit major submissions without interfering with identity or turn closure.
 use super::*;
 
 #[derive(Clone)]
