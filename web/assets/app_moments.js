@@ -822,9 +822,10 @@ function gameStatsStep(value) {
 // holds the strip's own ceiling label, the cities strip, then the turn labels.
 // The left margin fits the widest axis label and the right one a line's last
 // figure.
-function gameStatsBox(w, h, widest) {
+function gameStatsBox(w, h, widest, widestRight = 3) {
   const font = w >= 620 && h >= 340 ? 12 : w >= 430 && h >= 220 ? 11 : 10;
-  const left = Math.max(22, Math.ceil(widest * font * 0.6) + 8), right = w - Math.ceil(font * 3.2);
+  const left = Math.max(22, Math.ceil(widest * font * 0.6) + 8);
+  const right = w - Math.max(Math.ceil(font * 3.2), Math.ceil(widestRight * font * 0.62) + 8);
   const axis = font + 6, strip = Math.round(Math.min(48, Math.max(18, h * 0.14))), gap = font + 8;
   const top = Math.ceil(font / 2) + 2, stripTop = h - axis - strip;
   return {w, h, font, left, right, top, bottom: stripTop - gap, stripTop, stripBottom: stripTop + strip};
@@ -832,14 +833,21 @@ function gameStatsBox(w, h, widest) {
 
 // One scale for every chart, so the same height means the same amount in each.
 function gameStatsScales(view, log, w, h) {
-  let high = 1, low = 0, cities = 1;
+  let high = 1, low = 0, cities = 1, widestRight = 3;
   for (const row of view.rows) {
-    for (const series of GAME_STATS_SERIES)
-      for (const value of row[series.key] || []) if (value !== null) {
+    for (const series of GAME_STATS_SERIES) {
+      const vals = row[series.key] || [];
+      for (const value of vals) if (value !== null) {
         if (value > high) high = value;
         if (value < low) low = value;
       }
-    for (const value of row.cities || []) if (value !== null && value > cities) cities = value;
+      const last = gameStatsLastPlayed(vals);
+      if (last >= 0) widestRight = Math.max(widestRight, compactStat(vals[last]).length);
+    }
+    const cityVals = row.cities || [];
+    for (const value of cityVals) if (value !== null && value > cities) cities = value;
+    const lastCity = gameStatsLastPlayed(cityVals);
+    if (lastCity >= 0) widestRight = Math.max(widestRight, compactStat(cityVals[lastCity]).length);
   }
   const t0 = view.turns[0], t1 = view.turns[view.turns.length - 1];
   // Enough rules to read a height from, never so many that their labels
@@ -865,7 +873,7 @@ function gameStatsScales(view, log, w, h) {
     if (!ticks.includes(bottom)) ticks.push(bottom);
   }
   const cityTicks = log ? [1, cities] : [0, cities];
-  const box = gameStatsBox(w, h, Math.max(...[...ticks, ...cityTicks].map(tick => compactStat(tick).length)));
+  const box = gameStatsBox(w, h, Math.max(...[...ticks, ...cityTicks].map(tick => compactStat(tick).length)), widestRight);
   const x = turn => box.left + (box.right - box.left) * (turn - t0) / Math.max(1, t1 - t0);
   // Log: anything under 1 (a deficit, a turn of anarchy) sits on the floor.
   const logY = (value, ceiling, y0, y1) =>

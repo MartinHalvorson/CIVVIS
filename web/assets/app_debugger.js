@@ -2095,13 +2095,23 @@ function debugPlaceWindow(win, bar, anchor) {
   const frame = bar.getBoundingClientRect(), put = debugWindowPlace[debugWindowKey(win)];
   if (put) {
     // Never out of the browser window, and never with its title out of reach.
+    const top = Math.max(4, Math.min(window.innerHeight - 44, put.y));
     win.style.left = `${Math.max(4, Math.min(window.innerWidth - win.offsetWidth - 4, put.x)) - frame.left}px`;
-    win.style.top = `${Math.max(4, Math.min(window.innerHeight - 44, put.y)) - frame.top}px`;
+    win.style.top = `${top - frame.top}px`;
+    win.style.maxHeight = `${Math.max(80, window.innerHeight - top - 8)}px`;
     return;
   }
   const from = anchor.getBoundingClientRect();
-  win.style.left = `${Math.max(8, Math.min(from.left - frame.left, frame.width - win.offsetWidth - 8))}px`;
-  win.style.top = `${from.bottom - frame.top + 6}px`;
+  const maxLeft = Math.min(frame.width - win.offsetWidth - 8, window.innerWidth - frame.left - win.offsetWidth - 8);
+  win.style.left = `${Math.max(8, Math.min(from.left - frame.left, maxLeft))}px`;
+  const below = from.bottom + 6;
+  const room = window.innerHeight - below - 8;
+  // On normal viewports open directly below the anchor button and cap height to
+  // the remaining screen so the bottom never clips off-screen; on very short
+  // landscape viewports where under-button space is < 140px, lift it to fit.
+  const top = room < 140 ? Math.max(8, window.innerHeight - Math.min(win.scrollHeight + 8, window.innerHeight - 16) - 8) : below;
+  win.style.top = `${top - frame.top}px`;
+  win.style.maxHeight = `${Math.max(80, window.innerHeight - top - 8)}px`;
 }
 function debugMoveWindows(bar) {
   const titled = target => {
@@ -5571,7 +5581,7 @@ function debugDrawSearch(bar) {
   else if (debugWindowPlace[debugWindowKey(panel)] || open.getBoundingClientRect().width > 0) debugPlaceWindow(panel, bar, open);
   else { panel.style.left = "8px"; panel.style.top = ""; }
   // As tall as the window has room for under it, and what does not fit scrolls.
-  panel.style.maxHeight = `${Math.max(160, window.innerHeight - panel.getBoundingClientRect().top - 8)}px`;
+  panel.style.maxHeight = `${Math.max(80, window.innerHeight - panel.getBoundingClientRect().top - 8)}px`;
   const root = debugSearchRoot();
   const text = (id, words) => {
     const part = document.getElementById(id);
