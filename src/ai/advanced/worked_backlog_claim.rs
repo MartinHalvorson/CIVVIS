@@ -32,7 +32,9 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.base.builders_cover_the_worked_backlog {
+        let armed = self.base.builders_cover_the_worked_backlog
+            || self.large_no_barbarians_planning_game(g);
+        if !armed {
             return;
         }
         let counts = self.counts(g, pid);
@@ -74,7 +76,8 @@ impl AdvancedAi {
                 if !g.cities[&city].queue.is_empty() || plan.threatened_city == Some(city) {
                     continue;
                 }
-                let Some(turns) = self.base.worked_backlog_claim_turns(
+                let Some(turns) = self.base.worked_backlog_claim_turns_when_armed(
+                    armed,
                     g,
                     pid,
                     city,
@@ -93,8 +96,13 @@ impl AdvancedAi {
             }
         }
         let Some((turns, city)) = best else {
-            self.base
-                .buy_worked_backlog_builder(g, pid, &city_ids, counts.builders);
+            self.base.buy_worked_backlog_builder_when_armed(
+                armed,
+                g,
+                pid,
+                &city_ids,
+                counts.builders,
+            );
             return;
         };
         let item = Item::Unit {
@@ -340,5 +348,58 @@ mod tests {
         let p = plan(&held, &besieged);
         held.claim_idle_queue_for_worked_backlog(&mut besieged, 0, &p);
         assert_eq!(builders_alive(&besieged), 0, "besieged: no purchase");
+    }
+
+    #[test]
+    fn no_barbarians_planning_seat_claims_worked_backlog_builder_without_opt_in() {
+        let mut game = Game::new_full(6, 74, 46, 936_229, 200, 0, false);
+        assert!(game.barb_pid.is_none(), "No-Barbarians 6p Standard fixture");
+        for uid in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(uid);
+        }
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = true;
+            tile.feature = None;
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let capital = game.found_city_for(0, (10, 10), None);
+        let second = game.found_city_for(0, (16, 10), None);
+        game.spawn_unit("settler", 0, (10, 10));
+        game.players[0].techs.insert(crate::name!("mining"));
+        game.players[0].gold = 0.0;
+        game.players[0].gold_per_turn = 5.0;
+        for cid in [capital, second] {
+            let city = game.cities.get_mut(&cid).unwrap();
+            city.pop = 4;
+            city.queue.clear();
+        }
+        game.board_written();
+
+        let planning = AdvancedAi::targeting(VictoryTarget::Science);
+        assert!(!planning.base.builders_cover_the_worked_backlog);
+        let mut nobarb = game.clone();
+        let p = plan(&planning, &nobarb);
+        planning.claim_idle_queue_for_worked_backlog(&mut nobarb, 0, &p);
+        assert_eq!(
+            builders_queued(&nobarb),
+            1,
+            "large No-Barbarians planning seat trains a backlog Builder without opt-in"
+        );
+
+        // With barbarians enabled, a planning seat without the opt-in stays quiet.
+        let mut with_barbs = game.clone();
+        with_barbs.barb_pid = Some(5);
+        let p = plan(&planning, &with_barbs);
+        planning.claim_idle_queue_for_worked_backlog(&mut with_barbs, 0, &p);
+        assert_eq!(builders_queued(&with_barbs), 0);
+
+        // Legacy/frozen controller stays quiet even on a large No-Barbarians map.
+        let legacy = AdvancedAi::legacy();
+        let mut leg_game = game;
+        let p = plan(&legacy, &leg_game);
+        legacy.claim_idle_queue_for_worked_backlog(&mut leg_game, 0, &p);
+        assert_eq!(builders_queued(&leg_game), 0);
     }
 }
