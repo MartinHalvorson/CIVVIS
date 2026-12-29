@@ -477,6 +477,8 @@ class Drawn(unittest.TestCase):
             'href="../../battle-civvis-ai-in-civ-6/"',
         ):
             self.assertIn(href, elo_src)
+        for control in ('data-board="6p"', 'data-board="4p"', 'data-diplo="on"', 'data-diplo="off"', 'data-ci="off"', 'data-ci="on"'):
+            self.assertRegex(elo_src, rf'{re.escape(control)}[^>]+title="[^"]+"')
         # Every filter checkbox, Scale of Cheating header, and sortable map column explains itself on hover.
         self.assertEqual(len(re.findall(r'<label title="[^"]+"><input type="checkbox" data-fair-check=', FAIR_MARKUP)), 3)
         cheat_head = re.search(r'<th class="is-cheat"[^>]+title="([^"]+)"', FAIR_MARKUP)
