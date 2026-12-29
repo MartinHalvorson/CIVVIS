@@ -263,4 +263,8 @@
     .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 9.5px; }
     .fair-elo-name span { white-space: normal; }
   }
+  @media (pointer: coarse) {
+    .fair-elo-guide summary { padding: 7px 0; }
+    .fair-elo-checks label { min-height: 36px; }
+  }
   /* fair-elo: end */
