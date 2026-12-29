@@ -3613,6 +3613,12 @@
     #winner .game-stats-grid { flex: none; grid-template-rows: none; gap: 8px; }
     #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
   }
+  @media (max-width: 640px) {
+    #winner .game-stats-grid { grid-template-columns: repeat(min(var(--gs-cols, 2), 2), minmax(0, 1fr)); }
+  }
+  @media (max-width: 359px) {
+    #winner .game-stats-grid { grid-template-columns: minmax(0, 1fr); }
+  }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
     min-height: 0; margin-top: 10px; padding-top: 8px; border-top: 1px solid #d7b66a33;
@@ -3649,7 +3655,7 @@
     color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .game-stats-civ figcaption small span + span::before { content: "\00b7"; margin-right: 5px; }
-  .gs-by { color: #cbd3ce; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .gs-by { color: #cbd3ce; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .gs-won, .gs-out { margin-left: auto; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
   .gs-won { color: var(--gold-bright); }
   .gs-out { color: var(--muted); }
@@ -6508,7 +6514,11 @@
   @media (prefers-reduced-motion: reduce) {
     .section-label.overlay-return-flash { animation-duration: .01ms; }
     #world-transition::before, .world-transition-mark::before,
-    .world-transition-mark::after, #world-transition-stage::after { animation: none; }
+    .world-transition-mark::after, #world-transition-stage::after,
+    .notice.blocking::before, .notice.blocking::after,
+    .sidebar-section[open] > .sec, .section-flash,
+    #empire.open, #diplomacy.open, .city-panel, .city-build,
+    #pedia.open, #tree.open, #trade.open, #capture-choice.open { animation: none; }
   }
   /* ═══════════════════════════════════════════════════════════════════════
      THE CIVILIZATION VI ARRANGEMENT
