@@ -1378,7 +1378,20 @@ impl AdvancedAi {
         let space_race = Game::is_space_race_project(project.as_str());
         let repeatable_economic_project =
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
-        let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)
+        // On large No-Barbarians planning boards, Industrial Zone Logistics
+        // powering completed Terrestrial Laser Stations is an active Space
+        // Race accelerator (Projects_XP2 gives full Power while active).
+        // Scoring it at -10,000 under `strategic_land_force_gap` triggered
+        // `recovery_preemption` and ping-ponged it against unpowered lasers.
+        let powers_terrestrial_lasers = self.large_no_barbarians_planning_game(g)
+            && project == "industrial_zone_logistics"
+            && g.laser_power_shortfall(cid)
+            && g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition");
+        let forbidden_project = (!powers_terrestrial_lasers
+            && strategic_land_force_gap
+            && repeatable_economic_project)
             // Never destroy our own Power Plants for a Climate Accords
             // competition score (mirrors `diplo_competition_claim.rs`, which
             // explicitly skips `consumes_buildings` projects; Game 4 p5
@@ -1491,7 +1504,24 @@ impl AdvancedAi {
                 "manhattan_project"
                 | "operation_ivy"
                 | "build_nuclear_device"
-                | "build_thermonuclear_device" => self.nuclear_project_value(g, pid, project, plan),
+                | "build_thermonuclear_device" => {
+                    let space_race_nuclear_hold = self.large_no_barbarians_planning_game(g)
+                        && plan.strategy != GrandStrategy::Conquest
+                        && self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                        && (Self::holds_a_spaceport(g, cid)
+                            || g.players[pid]
+                                .science_projects
+                                .contains("launch_mars_colony")
+                            || g.players[pid]
+                                .science_projects
+                                .contains("exoplanet_expedition"));
+                    if space_race_nuclear_hold {
+                        -10_000.0
+                    } else {
+                        self.nuclear_project_value(g, pid, project, plan)
+                    }
+                }
+                "industrial_zone_logistics" if powers_terrestrial_lasers => 1_800.0,
                 _ if spec.requires_host_competition() => {
                     // See `competition_victory_points`: first place in
                     // a scored competition pays one or two of the
@@ -2488,6 +2518,113 @@ mod first_campus_theater_credit_tests {
         assert!(
             live_val > -5_000.0 && frozen_val <= -9_999.0,
             "planning Science should allow Commercial Hub up to city_count trade capacity (live={live_val}, frozen={frozen_val})"
+        );
+    }
+
+    #[test]
+    fn large_nobarb_preserves_laser_power_logistics_and_blocks_spaceport_manhattan() {
+        let mut g = Game::new_full(6, 74, 46, 914_411, 250, 0, false);
+        g.barb_pid = None;
+        g.turn = 152;
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.victory_conditions.science = true;
+        g.players[0].techs = g.rules.techs.keys().copied().collect();
+        g.players[0]
+            .science_projects
+            .insert("exoplanet_expedition".to_string());
+        for pos in g.map.tiles.keys().copied().collect::<Vec<_>>() {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+            tile.owner_city = None;
+            g.players[0].explored.insert(pos);
+        }
+        let cid = g.found_city_for(0, (12, 12), None);
+        let nbrs = g.nbrs((12, 12));
+        {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 12;
+            city.districts.insert(crate::name!("spaceport"), nbrs[0]);
+            city.districts
+                .insert(crate::name!("industrial_zone"), nbrs[1]);
+            city.buildings.push(crate::name!("workshop"));
+            city.buildings.push(crate::name!("factory"));
+        }
+        g.players[0]
+            .counters
+            .insert("project:terrestrial_laser_station".to_string(), 1);
+        g.players[0]
+            .counters
+            .insert(format!("terrestrial_laser:{cid}"), 1);
+        // Enemy military gap puts `strategic_land_force_gap = true` and opens
+        // nuclear war demand against rival 1.
+        let rival_city = g.found_city_for(1, (20, 12), None);
+        g.cities.get_mut(&rival_city).unwrap().pop = 12;
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        for idx in 0..8 {
+            g.spawn_test_unit("modern_armor", 1, (20 + (idx % 4), 13 + (idx / 4)));
+        }
+        g.players[0].city_power.insert(cid, 0.0);
+        g.board_written();
+        assert!(g.laser_power_shortfall(cid), "fixture: unpowered laser");
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        let dom_ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: Some(rival_city),
+            threatened_city: None,
+            desired_cities: 8,
+            assessed_turn: g.turn,
+        };
+        let counts = ai.counts(&g, 0);
+        let logistics = Item::Project {
+            project: crate::name!("industrial_zone_logistics"),
+        };
+        let manhattan = Item::Project {
+            project: crate::name!("manhattan_project"),
+        };
+
+        // 1. Laser-powering Industrial Zone Logistics is exempt from
+        //    `strategic_land_force_gap` -10,000 veto on large No-Barbarians
+        //    boards, while frozen rivals and Barbarian games keep parity.
+        let live_log = ai.production_value(&g, 0, cid, &logistics, &plan, &counts);
+        let frozen_log = frozen.production_value(&g, 0, cid, &logistics, &plan, &counts);
+        assert!(
+            live_log > 0.0 && frozen_log <= -9_999.0,
+            "laser-powering logistics must not be vetoed on large No-Barbarians (live={live_log}, frozen={frozen_log})"
+        );
+        let mut barb_g = g.clone();
+        barb_g.barb_pid = Some(99);
+        assert!(
+            ai.production_value(&barb_g, 0, cid, &logistics, &plan, &counts) <= -9_999.0,
+            "Barbarian game keeps historical logistics parity"
+        );
+
+        // 2. Non-Domination Spaceport city refuses Manhattan Project on large
+        //    No-Barbarians boards; Domination, Barbarian, and frozen rivals keep parity.
+        let live_nuke = ai.production_value(&g, 0, cid, &manhattan, &plan, &counts);
+        let frozen_nuke = frozen.production_value(&g, 0, cid, &manhattan, &plan, &counts);
+        let barb_nuke = ai.production_value(&barb_g, 0, cid, &manhattan, &plan, &counts);
+        let dom_nuke = dom_ai.production_value(&g, 0, cid, &manhattan, &plan, &counts);
+        assert!(
+            live_nuke <= -9_999.0,
+            "non-Domination Spaceport city must refuse Manhattan Project ({live_nuke})"
+        );
+        assert_eq!(
+            barb_nuke, frozen_nuke,
+            "Barbarian game preserves exact nuclear scoring parity"
+        );
+        assert_eq!(
+            dom_nuke, frozen_nuke,
+            "Domination seat preserves exact nuclear scoring parity"
         );
     }
 }
