@@ -479,6 +479,9 @@ pub struct PacedSeat {
     /// this chair's turns met and at peace with it, and of those the turns
     /// they were friends.
     pub bond_census: BTreeMap<usize, [[u32; 2]; 6]>,
+    /// [`stops_the_leader`]: the turn this chair first saw each measured seat
+    /// close to its win.
+    near_since: BTreeMap<usize, u32>,
 }
 
 impl PacedSeat {
@@ -495,6 +498,7 @@ impl PacedSeat {
             answered: BTreeSet::new(),
             prey: None,
             losses: rival_army::Losses::default(),
+            near_since: BTreeMap::new(),
             refused: 0,
             vetoed_walls: 0,
             footing: None,
@@ -906,6 +910,12 @@ impl Ai for PacedSeat {
                     continue;
                 };
                 let chance = if joins { chance.max(join) } else { chance };
+                let chance = if pace.live_army && close_to_its_win(g, target) {
+                    let since = *self.near_since.entry(target).or_insert(g.turn);
+                    chance.max(stops_the_leader(g.turn - since))
+                } else {
+                    chance
+                };
                 if roll(pace.seed, g.turn, pid, target) < chance
                     && g.apply(pid, &Action::DeclareWar { player: target }).is_ok()
                     && g.is_at_war(pid, target)
@@ -1037,6 +1047,29 @@ pub fn veto_walls(g: &mut Game, pid: usize, seed: u64, walls_pct: u32) -> u32 {
         }
     }
     vetoed
+}
+
+/// Whether `target` is close enough to a win for the live field to turn on it:
+/// three space projects done, or three quarters of the visitors it needs.
+fn close_to_its_win(g: &Game, target: usize) -> bool {
+    g.turn >= 60
+        && (g.players[target].science_projects.len() >= 3
+            || g.victory_races(target, i64::MAX).culture >= 75.0)
+}
+
+/// This turn's chance that a chair opens a war on a seat it has seen close to
+/// its win for `age` turns. Of 58 live rivals at peace with such a seat and no
+/// friend of it, 40 were at war with it within three turns (24 such seats in the
+/// Hot Seat games of 2026-12-17 to 12-29); of 28 friends and allies one was.
+/// A chair here takes no friendship below Deity, so the third of the live
+/// rivals that are friends is taken off.
+fn stops_the_leader(age: u32) -> f64 {
+    match age {
+        0 => 0.30,
+        1 => 0.17,
+        2 => 0.12,
+        _ => 0.02,
+    }
 }
 
 /// A uniform draw in `[0, 1)` per city for `--rival-walls`.
@@ -1405,6 +1438,28 @@ mod tests {
         let without = over(per_turn(hazard_logit(None, 0, false, false, 0.0, false)));
         assert!((0.15..0.30).contains(&with), "{with}");
         assert!((0.02..0.05).contains(&without), "{without}");
+    }
+
+    /// Seven live rivals in ten that are no friend of a seat three projects
+    /// into the Space Race were at war with it within three turns.
+    #[test]
+    fn the_field_turns_on_a_seat_close_to_its_win() {
+        let within = |turns| {
+            1.0 - (0..turns)
+                .map(|age| 1.0 - stops_the_leader(age))
+                .product::<f64>()
+        };
+        assert!((0.45..0.52).contains(&within(3)), "{}", within(3));
+        assert!(stops_the_leader(30) < 0.05, "the rest stay out of it");
+        let mut g = Game::new_full(4, 60, 38, 5_600_000, 250, 0, false);
+        g.turn = 110;
+        assert!(!close_to_its_win(&g, 0));
+        for project in ["launch_satellite", "moon_landing", "mars_colony"] {
+            g.players[0].science_projects.insert(project.into());
+        }
+        assert!(close_to_its_win(&g, 0) && !close_to_its_win(&g, 1));
+        g.turn = 59;
+        assert!(!close_to_its_win(&g, 0), "none was seen that early");
     }
 
     #[test]
