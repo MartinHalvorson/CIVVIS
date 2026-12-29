@@ -69,6 +69,7 @@ mod observed;
 pub use observed::{
     step_observed_cycle, step_observed_cycle_with_limit, step_observed_cycle_with_receipts,
 };
+mod policies;
 mod provisional;
 mod receipts;
 pub use receipts::{OrderOutcome, OrderReceipt};
@@ -147,10 +148,29 @@ impl SimultaneousCensus {
         receipts: &mut [OrderReceipt],
     ) {
         let mut failed = BTreeSet::new();
-        for (index, action) in actions.iter_mut().enumerate() {
+        let one_hand = policies::one_confirmation(g, seat);
+        let mut confirmed = false;
+        let mut next = 0;
+        for index in 0..actions.len() {
+            if index < next {
+                continue;
+            }
             if g.winner.is_some() {
                 break;
             }
+            if one_hand && policies::edit(&actions[index]) {
+                // Card edits have no piece ids or creations. Keep their
+                // individual indices, including in a rejected request.
+                next = index
+                    + actions[index..]
+                        .iter()
+                        .take_while(|a| policies::edit(a))
+                        .count();
+                let rows = receipts.get_mut(index..next).unwrap_or_default();
+                confirmed = self.confirm_policies(g, seat, &actions[index..next], rows, confirmed);
+                continue;
+            }
+            let action = &mut actions[index];
             // The order has been attempted. Any early refusal leaves it
             // dropped. Only a complete binding can supply a bound action.
             let mut receipt = receipts.get_mut(index);
