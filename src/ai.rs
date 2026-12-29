@@ -2932,6 +2932,10 @@ pub struct BasicAi {
     /// the Advanced seat for its delegated call; `None` by default. See
     /// `AdvancedAi::goal_project`.
     pub(crate) goal_project: Option<&'static str>,
+    /// Lent on large No-Barbarians planning boards for Religion-goal seats so
+    /// delegated fallback Wonder selection skips off-lane Wonders and lets
+    /// developed Holy Site cities fall through to `holy_site_prayers`.
+    pub(crate) filter_religion_fallback_wonders: bool,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -4334,6 +4338,7 @@ impl BasicAi {
             digs_one_museum: false,
             dig_museums_wanted: 0,
             goal_project: None,
+            filter_religion_fallback_wonders: false,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,

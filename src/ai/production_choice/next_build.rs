@@ -928,7 +928,13 @@ impl<'a> NextBuild<'a> {
         if late_science_fallback_skip {
             return None;
         }
-        BasicAi::fallback_wonder_for_goal(self.g, self.pid, self.cid, self.ai.goal_project)
+        BasicAi::fallback_wonder_for_goal(
+            self.g,
+            self.pid,
+            self.cid,
+            self.ai.goal_project,
+            self.ai.filter_religion_fallback_wonders,
+        )
     }
 
     /// Their first cost is low, so any earlier in the list a city would repeat them for ever.
