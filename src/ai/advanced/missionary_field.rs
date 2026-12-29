@@ -401,38 +401,22 @@ impl AdvancedAi {
     ) -> Option<Pos> {
         let origin = g.units[&uid].pos;
         let explored = &g.players[pid].explored;
-        let mut explored_bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
-        let mut explored_on_map = 0usize;
-        for &pos in explored {
-            if let Some(idx) = g.map.tiles.index_of(pos) {
-                if !explored_bits.contains(idx) {
-                    explored_bits.insert(idx);
-                    explored_on_map += 1;
-                }
-            }
-        }
-        if explored_on_map >= g.map.tiles.len() {
-            return None;
-        }
+        // ExploredSet already has constant-time membership. Iterating it
+        // here would build its ordered view just to copy it into another set.
         let sight = g.unit_sight(uid);
         g.wdisk(origin, MISSIONARY_EXPLORE_RADIUS)
             .into_iter()
             .filter(|position| {
                 *position != origin
-                    && g.map.tiles.index_of(*position).is_some_and(|idx| {
-                        !explored_bits.contains(idx) && {
-                            let tile = &g.map.tiles.values().as_slice()[idx];
-                            g.rules.is_passable(tile) && !g.rules.is_water(tile)
-                        }
-                    })
+                    && !explored.contains(position)
+                    && g.map
+                        .get(*position)
+                        .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
             })
             .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, threats))
             .max_by_key(|position| {
                 let reveal = g.map.disk_count(*position, sight, |pos| {
-                    !g.map
-                        .tiles
-                        .index_of(pos)
-                        .is_some_and(|idx| explored_bits.contains(idx))
+                    !explored.contains(&pos) || g.map.tiles.index_of(pos).is_none()
                 });
                 (
                     reveal,
@@ -459,7 +443,6 @@ impl AdvancedAi {
         let class = g.unit_traversal(uid)?;
         let explored = &g.players[pid].explored;
         let tiles_slice = g.map.tiles.values().as_slice();
-        let tile_count = tiles_slice.len();
         let ruler = g.map.ruler(origin);
         let tables = g.movement_tables();
         let max_radius = MISSIONARY_EXPEDITION_RADIUS as usize;
@@ -473,8 +456,8 @@ impl AdvancedAi {
         let has_threats = !threats.is_empty();
         for (idx, tile) in tiles_slice.iter().enumerate() {
             if tile.pos == origin
-                || tables.is_water(tile)
                 || explored.contains(&tile.pos)
+                || tables.is_water(tile)
                 || !g.rules.is_passable(tile)
             {
                 continue;
@@ -500,73 +483,38 @@ impl AdvancedAi {
         let sight = g.unit_sight(uid);
         let width = g.map.width;
         let height = g.map.height;
-        let slots = g.map.tiles.slot_slice();
         let dense_cylinder_disk = g.map.topology.wraps_east_west()
             && g.map.sphere().is_none()
             && g.map.tiles.is_complete_dense()
             && sight >= 0
             && width > 2 * sight
             && height > 0
-            && slots.len() == (width * height) as usize;
+            && g.map.tiles.slot_slice().len() == (width * height) as usize;
         if dense_cylinder_disk {
             let max_reveal = (1 + 3 * sight * (sight + 1)) as usize;
             let mut unreachable: Option<crate::world::TileBits> = None;
             let mut by_reveal: Vec<Vec<Pos>> = vec![Vec::new(); max_reveal];
-            let mut explored_bits: Option<crate::world::TileBits> = None;
-            let mut evaluated = 0usize;
             for d in (0..=max_dist_seen).rev() {
                 for &position in &by_dist[d] {
-                    evaluated += 1;
-                    if evaluated == 33 && explored_bits.is_none() {
-                        let mut bits = crate::world::TileBits::with_capacity(tile_count);
-                        for &pos in explored {
-                            if let Some(idx) = g.map.tiles.index_of(pos) {
-                                bits.insert(idx);
-                            }
-                        }
-                        explored_bits = Some(bits);
-                    }
                     let mut count = 0usize;
                     let dr_lo = (-sight).max(-position.1);
                     let dr_hi = sight.min(height - 1 - position.1);
-                    if let Some(bits) = explored_bits.as_ref() {
-                        for dr in dr_lo..=dr_hi {
-                            let row = position.1 + dr;
-                            let row_base = (row * width) as usize;
-                            let col_base = position.0 + (row >> 1);
-                            let dq_lo = (-sight).max(-dr - sight);
-                            let dq_hi = sight.min(-dr + sight);
-                            for dq in dq_lo..=dq_hi {
-                                let mut col = col_base + dq;
-                                if col < 0 {
-                                    col += width;
-                                } else if col >= width {
-                                    col -= width;
-                                }
-                                let idx = slots[row_base + col as usize] as usize;
-                                if !bits.contains(idx) {
-                                    count += 1;
-                                }
+                    // The complete grid has exactly one tile at each
+                    // wrapped column. No slot or ordered-set walk is needed.
+                    for dr in dr_lo..=dr_hi {
+                        let row = position.1 + dr;
+                        let col_base = position.0 + (row >> 1);
+                        let dq_lo = (-sight).max(-dr - sight);
+                        let dq_hi = sight.min(-dr + sight);
+                        for dq in dq_lo..=dq_hi {
+                            let mut col = col_base + dq;
+                            if col < 0 {
+                                col += width;
+                            } else if col >= width {
+                                col -= width;
                             }
-                        }
-                    } else {
-                        for dr in dr_lo..=dr_hi {
-                            let row = position.1 + dr;
-                            let row_base = (row * width) as usize;
-                            let col_base = position.0 + (row >> 1);
-                            let dq_lo = (-sight).max(-dr - sight);
-                            let dq_hi = sight.min(-dr + sight);
-                            for dq in dq_lo..=dq_hi {
-                                let mut col = col_base + dq;
-                                if col < 0 {
-                                    col += width;
-                                } else if col >= width {
-                                    col -= width;
-                                }
-                                let idx = slots[row_base + col as usize] as usize;
-                                if !explored.contains(&tiles_slice[idx].pos) {
-                                    count += 1;
-                                }
+                            if !explored.contains(&crate::hex::offset_to_axial(col, row)) {
+                                count += 1;
                             }
                         }
                     }
@@ -595,12 +543,6 @@ impl AdvancedAi {
             }
             return None;
         }
-        let mut explored_bits = crate::world::TileBits::with_capacity(tile_count);
-        for &pos in explored {
-            if let Some(idx) = g.map.tiles.index_of(pos) {
-                explored_bits.insert(idx);
-            }
-        }
         let mut candidates: Vec<(Pos, i32)> = Vec::new();
         for (d, bucket) in by_dist.into_iter().enumerate() {
             let dist = d as i32;
@@ -610,10 +552,7 @@ impl AdvancedAi {
         }
         candidates.sort_by_cached_key(|&(position, dist)| {
             let reveal = g.map.disk_count(position, sight, |pos| {
-                !g.map
-                    .tiles
-                    .index_of(pos)
-                    .is_some_and(|idx| explored_bits.contains(idx))
+                !explored.contains(&pos) || g.map.tiles.index_of(pos).is_none()
             });
             std::cmp::Reverse((reveal, dist, std::cmp::Reverse(position)))
         });

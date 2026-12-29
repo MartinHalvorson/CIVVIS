@@ -1129,8 +1129,6 @@ pub(super) struct SettlerDecisionCache {
     /// Map slots within `UNRESOLVED_MAJOR_BORDER_RADIUS` of any tile in
     /// `g.unseen_major_borders`; inner `None` when `g.unseen_major_borders` is empty.
     unseen_major_border_near: Option<Option<TileBits>>,
-    /// Map slots in `g.players[pid].explored`.
-    explored_bits: Option<TileBits>,
     /// `(pos, pop)` of all own cities (`city.owner == pid`).
     own_cities: Option<Vec<(Pos, i32)>>,
     /// Positions of all visible rival major cities.
@@ -1369,20 +1367,11 @@ impl SettlerDecisionCache {
         {
             return false;
         }
-        let explored = self.explored_bits.get_or_insert_with(|| {
-            let mut bits = TileBits::with_capacity(g.map.tiles.len());
-            for &pos in &g.players[pid].explored {
-                if let Some(idx) = g.map.tiles.index_of(pos) {
-                    bits.insert(idx);
-                }
-            }
-            bits
-        });
+        // Check the player's existing bitset before looking up a map
+        // slot. A single unseen tile in this disk ends the search.
+        let explored = &g.players[pid].explored;
         g.map.disk_any(site, 9, |pos| {
-            g.map
-                .tiles
-                .index_of(pos)
-                .is_some_and(|idx| !explored.contains(idx))
+            !explored.contains(&pos) && g.map.tiles.index_of(pos).is_some()
         })
     }
 
