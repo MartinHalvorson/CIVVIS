@@ -1003,6 +1003,7 @@ fn a_second_peace_request_waits_for_the_first_answer() {
     terms.apply(&mut v);
     v.apply(0, peace).unwrap();
     assert!(v.peace_offer_waits(0, 1));
+    assert!(!Order::new(peace.clone(), "offer_exit").terms_available(&v, 0));
     assert!(v.apply(0, peace).is_err());
     assert_eq!(
         v.pending_deals
@@ -1058,4 +1059,18 @@ fn take_an_incoming_plain_peace_during_our_own_cooldown() {
     assert!(g.is_at_war(0, 1) && g.is_at_war(0, 2));
     g.apply(0, peace).unwrap();
     assert!(!g.is_at_war(0, 1) && g.is_at_war(0, 2));
+}
+
+#[test]
+fn a_city_disposition_closes_the_peace_menu_until_resolved() {
+    let mut g = situation();
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    g.turn = g.peace_available_at(0, 1).unwrap();
+    let ask = Order::new(Action::offer_peace(1), "offer_exit");
+    assert!(ask.terms_available(&g, 0));
+    let city = g.player_city_ids(0)[2];
+    g.cities.get_mut(&city).unwrap().captured_from = Some(2);
+    assert!(!ask.terms_available(&g, 0));
+    g.apply(0, &Action::KeepCity { city }).unwrap();
+    assert!(ask.terms_available(&g, 0));
 }

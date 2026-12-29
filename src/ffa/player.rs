@@ -67,6 +67,19 @@ impl Order {
         Self { action, reason }
     }
 
+    // A second observation can lose a restriction on a proposal,
+    // and a tactical action can change what is available. Read the
+    // acting copy's current choices. Never query the host for a retry.
+    fn terms_available(&self, g: &Game, pid: usize) -> bool {
+        use civvis::game::ActionFamilies;
+        !matches!(
+            self.action,
+            Action::ProposeDeal { .. } | Action::AcceptDeal { .. }
+        ) || g
+            .legal_actions_within(pid, ActionFamilies::DIPLOMACY | ActionFamilies::DEALS)
+            .contains(&self.action)
+    }
+
     fn spends(&self) -> bool {
         matches!(
             self.action,
@@ -142,11 +155,24 @@ impl Player {
             if self.available(g) == 0 || g.is_finished() {
                 break;
             }
-            let index = g.log.len();
-            let result = g.apply(pid, &order.action);
-            if result.is_err() {
-                self.borders.refused(g.turn, &order.action);
+            // After a capture all other orders must wait for the city's
+            // disposition. Leave that choice to the next planner pass.
+            if g.player_city_ids(pid)
+                .iter()
+                .any(|id| g.cities[id].captured_from.is_some())
+            {
+                break;
             }
+            let index = g.log.len();
+            let result = if order.terms_available(g, pid) {
+                let result = g.apply(pid, &order.action);
+                if result.is_err() {
+                    self.borders.refused(g.turn, &order.action);
+                }
+                result
+            } else {
+                Err("terms no longer on the menu".into())
+            };
             if let Some(notes) = &self.notes {
                 notes.record(g.turn, index, order.reason, order.action, result);
             }
