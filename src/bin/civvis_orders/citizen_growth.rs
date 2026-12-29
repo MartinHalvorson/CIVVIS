@@ -203,10 +203,14 @@ fn imminent_loss(city: &mirror::StateCity) -> bool {
         && city.growth_threshold > 0.0
         && city.growth_turns.is_finite()
         && city.growth_turns < 0.0
-        && city.yields.as_ref().is_some_and(|yields| {
-            let net = yields.food - 2.0 * f64::from(city.pop);
-            yields.food >= 0.0 && (net - city.food_surplus).abs() <= 0.001
-        })
+        && food_balance_confirmed(city)
+}
+
+fn food_balance_confirmed(city: &mirror::StateCity) -> bool {
+    city.yields.as_ref().is_some_and(|yields| {
+        let net = yields.food - 2.0 * f64::from(city.pop);
+        yields.food >= 0.0 && (net - city.food_surplus).abs() <= 0.001
+    })
 }
 
 /// The focus requests for this frame. `widened` (the gene
@@ -460,61 +464,106 @@ fn production_target(order: &IssuedOrder) -> Option<bool> {
     }
 }
 
-/// The next board can show the end of two successful changes. On turn 180
-/// a Spaceport city leaned on Production, switched to a Spy, then released
-/// the focus in a replan. Require both transitions on the host's own boards.
+#[derive(Clone, Copy, PartialEq)]
+enum Focus {
+    Production,
+    Food,
+}
+
+fn focus_target(order: &IssuedOrder) -> Option<(Focus, bool)> {
+    match order.verb.as_deref()? {
+        "FAVOR_FOOD" => Some((Focus::Food, true)),
+        "RELEASE_FOOD" => Some((Focus::Food, false)),
+        _ => production_target(order).map(|target| (Focus::Production, target)),
+    }
+}
+
+/// A Spaceport city leaned on Production, switched to a Spy, then released
+/// the focus in a replan. Fukuoka did the same with Food and a Settler.
 /// A later order alone says nothing about whether the first one landed.
 pub(super) fn verify_turn(read: &super::Readback<'_>) -> Verdict {
     let verdict = verify(read.order, read.after);
-    if verdict != Verdict::Verified
-        && production_target(read.order).is_some_and(|target| observed_reversal(read, target))
-    {
-        return Verdict::Verified;
+    if matches!(verdict, Verdict::Failed(_)) {
+        if let Some(observed) = observed_reversal(read) {
+            return observed;
+        }
     }
     verdict
 }
 
-fn observed_reversal(read: &super::Readback<'_>, target: bool) -> bool {
+fn observed_reversal(read: &super::Readback<'_>) -> Option<Verdict> {
     let (order, before, after) = (read.order, read.before, read.after);
+    let (focus, target) = focus_target(order)?;
     let mut sent = read.later.frames.iter().flat_map(|frame| {
         frame.orders.iter().filter_map(move |other| {
             (other.kind == "city_focus" && other.subject == order.subject).then_some((frame, other))
         })
     });
-    // A repeat, a second reversal or a missing frame is ambiguous.
-    let (Some((original, first)), Some((later, reverse)), None) =
-        (sent.next(), sent.next(), sent.next())
-    else {
-        return false;
-    };
-    let changed = &later.before;
+    let (original, first) = sent.next()?;
     if first != order
-        || production_target(reverse) != Some(!target)
         || original.turn != before.turn
         || original.frame != before.frame
-        || later.turn != before.turn
-        || later.frame <= before.frame
-        || changed.turn != before.turn
-        || changed.frame != later.frame
         || before.turn.checked_add(1) != Some(after.turn)
     {
-        return false;
+        return None;
     }
-    let Some(city) = before.cities.iter().find(|c| Some(c.id) == order.subject) else {
-        return false;
+    let city = before.cities.iter().find(|c| Some(c.id) == order.subject)?;
+    let same_city = |c: &mirror::StateCity| c.id == city.id && c.x == city.x && c.y == city.y;
+    let later_board = |frame: &super::PendingOrders| {
+        frame.turn == before.turn
+            && frame.frame > before.frame
+            && frame.before.turn == before.turn
+            && frame.before.frame == frame.frame
+            && frame.before.seat.local_player == before.seat.local_player
     };
     let shows = |state: &mirror::StateSnapshot, active| {
         state.seat.local_player == before.seat.local_player
             && state.cities.iter().any(|c| {
-                c.id == city.id
-                    && c.x == city.x
-                    && c.y == city.y
-                    && c.production_favored == Some(active)
-                    && c.production_focus_managed == Some(active)
-                    && c.production_disfavored == Some(false)
+                same_city(c)
+                    && match focus {
+                        Focus::Production => {
+                            c.production_favored == Some(active)
+                                && c.production_focus_managed == Some(active)
+                                && c.production_disfavored == Some(false)
+                        }
+                        Focus::Food => {
+                            c.food_favored == Some(active)
+                                && c.food_focus_managed == Some(active)
+                                && c.food_disfavored == Some(false)
+                                && c.food_focus_release_blocked == Some(false)
+                        }
+                    }
             })
     };
-    shows(before, !target) && shows(changed, target) && shows(after, !target)
+    if !shows(before, !target) || !shows(after, !target) {
+        return None;
+    }
+    // A repeat, a second reversal or a missing frame is ambiguous.
+    if let Some((later, reverse)) = sent.next() {
+        return (sent.next().is_none()
+            && focus_target(reverse) == Some((focus, !target))
+            && later_board(later)
+            && shows(&later.before, target))
+        .then_some(Verdict::Verified);
+    }
+    // CivvisCitizenGrowth.read restores Food itself if the new allocation
+    // would starve the city. The release was provisional, as in verify().
+    (focus == Focus::Food
+        && !target
+        && read.later.frames.iter().any(|frame| {
+            later_board(frame)
+                && frame.before.cities.iter().any(|c| {
+                    same_city(c)
+                        && c.food_favored == Some(false)
+                        && c.food_focus_managed == Some(true)
+                        && c.food_disfavored == Some(false)
+                        && c.food_focus_release_blocked == Some(true)
+                        && c.food_surplus.is_finite()
+                        && c.food_surplus < 0.0
+                        && food_balance_confirmed(c)
+                })
+        }))
+    .then_some(Verdict::Unverifiable)
 }
 
 pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verdict {
