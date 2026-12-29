@@ -1,12 +1,24 @@
 {
  "totals": {
-  "baseline_maps": 3448,
-  "distinct_seeds": 3416,
+  "baseline_maps": 3864,
+  "distinct_seeds": 3832,
   "duplicated_seeds": 32,
-  "recorded_games": 9616,
-  "paired_comparisons": 6168
+  "recorded_games": 12176,
+  "paired_comparisons": 8312
  },
  "results": [
+  {
+   "name": "defense-scout",
+   "arms": 7,
+   "maps": 144,
+   "pairs": 1008,
+   "games": 1152,
+   "comparisons": "rules",
+   "proof": "232d03fec44c1e6a5467915dc3d5de04397c9242f85c3284608b04f52e3d9fdb",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-whole"
+  },
   {
    "name": "early-scout",
    "arms": 7,
@@ -66,6 +78,18 @@
    "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
    "source": "765837a48434c321cf2b87bb00fb43b01d53274d",
    "profile": "rhai-5-science-unassisted"
+  },
+  {
+   "name": "growth-scout",
+   "arms": 7,
+   "maps": 144,
+   "pairs": 1008,
+   "games": 1152,
+   "comparisons": "rules",
+   "proof": "71db631da07ed7e02823ab928b2e7a36fd71442195c52c9dc7e187ebc01b9e7f",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-science"
   },
   {
    "name": "iz-science",
@@ -138,6 +162,30 @@
    "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
    "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
    "profile": "rhai-5-science-unassisted"
+  },
+  {
+   "name": "mach-science",
+   "arms": 1,
+   "maps": 64,
+   "pairs": 64,
+   "games": 128,
+   "comparisons": "source",
+   "proof": "84a94d7957ee683213f7ba20d9f3b9c16e710a4ac2d6b07ecf322bcce07dabd6",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "4302d6bf3eee2f60c8dada4ada56a8664e403446",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "mach-unassisted",
+   "arms": 1,
+   "maps": 64,
+   "pairs": 64,
+   "games": 128,
+   "comparisons": "source",
+   "proof": "834a43de3daa73f7bf5b0a74769e75e05868e39ecaf5f3ca06e9389cda3817f1",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "4302d6bf3eee2f60c8dada4ada56a8664e403446",
+   "profile": "rhai-5-live-science-unassisted"
   },
   {
    "name": "mach-whole",

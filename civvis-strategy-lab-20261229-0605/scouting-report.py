@@ -19,6 +19,13 @@ def make_table(f):
    assert b['added']==[tag] and len(b['removed'])==1
    verb='Replace `'+b['removed'][0]+'` with'
   msg.append(f"| {verb} `{tag}` | {b['changed']} | {b['arm_wins']} | {fl['gains']} / {fl['losses']} | {w['mean']:+.1f} ± {w['se']:.1f} | {b['production_100']['mean']:+.1f} | {b['science_100']['mean']:+.1f} | {b['cities_lost_100']['mean']:+.2f} |")
+ samples={b[key]['n']for b in s['by_tag'].values()for key in ('production_100','science_100','cities_lost_100')}
+ if samples != {n}:
+  if f=='growth-scout':
+   assert samples=={143}
+   msg.extend(['','The baseline lost to Religion on turn 99 at seed `1865500082`. All 144 outcomes count. The three turn 100 columns have 143 matched observations.'])
+  else:
+   msg.extend(['',f'The three turn 100 columns include only pairs with both observations. Their sample sizes range from {min(samples)} to {max(samples)}.'])
  return '\n'.join(msg)
 text="""## Tests against five simulated Deity rivals
 

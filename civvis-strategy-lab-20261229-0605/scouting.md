@@ -68,4 +68,34 @@ The baseline won 62 of 144 maps. Each comparison uses the same seats and five ri
 | Remove `expansion-best-idle-city-2` | 7 | 60 | 0 / 2 | -1.4 ± 1.0 | +1.0 | +0.3 | +0.00 |
 | Add `eureka-chasing-builder-2` | 3 | 62 | 0 / 0 | +0.0 ± 0.0 | +0.0 | +0.0 | +0.00 |
 
+### 144 Science maps from seed 1865500000 on `5edb512d6e`
+
+The baseline won 73 of 144 maps. Each comparison uses the same seats and five rivals on the same maps.
+
+| Change to live rules | Changed | Wins | Gained / lost | Win change (pp ± SE) | Production | Science | Cities lost |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Add `production-first-crews-repair-and-synergize` | 144 | 75 | 18 / 16 | +1.4 ± 4.1 | -7.7 | +2.8 | +0.01 |
+| Replace `connect-the-luxury` with `connect-the-luxury-2` | 59 | 74 | 9 / 8 | +0.7 ± 2.9 | +0.9 | -5.4 | -0.01 |
+| Remove `food-focus-grows-the-small-city` | 0 | 73 | 0 / 0 | +0.0 ± 0.0 | +0.0 | +0.0 | +0.00 |
+| Remove `aqueduct-claims-the-capped-queue` | 51 | 74 | 5 / 4 | +0.7 ± 2.1 | -6.5 | -1.3 | +0.00 |
+| Remove `granary-claims-the-bound-queue` | 102 | 77 | 13 / 9 | +2.8 ± 3.3 | -9.1 | -3.3 | -0.01 |
+| Remove `amenity-stages-match-the-shortage` | 27 | 75 | 3 / 1 | +1.4 ± 1.4 | -0.9 | -0.2 | +0.01 |
+| Remove `retainers-garrison-the-short-cities` | 34 | 72 | 2 / 3 | -0.7 ± 1.6 | +2.7 | -1.3 | -0.01 |
+
+The baseline lost to Religion on turn 99 at seed `1865500082`. All 144 outcomes count. The three turn 100 columns have 143 matched observations.
+
+### 144 mixed maps from seed 1865400000 on `5edb512d6e`
+
+The baseline won 61 of 144 maps. Each comparison uses the same seats and five rivals on the same maps.
+
+| Change to live rules | Changed | Wins | Gained / lost | Win change (pp ± SE) | Production | Science | Cities lost |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Remove `expansion-best-idle-city-2` | 7 | 60 | 0 / 1 | -0.7 ± 0.7 | +0.1 | +0.0 | +0.00 |
+| Remove `science-drive-answers-the-launch` | 5 | 61 | 0 / 0 | +0.0 ± 0.0 | +0.0 | +0.0 | +0.00 |
+| Add `science-denial-trains-spies` | 70 | 60 | 2 / 3 | -0.7 ± 1.6 | -0.0 | +0.0 | +0.00 |
+| Add `tower-assault` | 0 | 61 | 0 / 0 | +0.0 ± 0.0 | +0.0 | +0.0 | +0.00 |
+| Add `siege-train-upgrades-first` | 0 | 61 | 0 / 0 | +0.0 ± 0.0 | +0.0 | +0.0 | +0.00 |
+| Add `safe-capital-yields-the-falling-city` | 0 | 61 | 0 / 0 | +0.0 ± 0.0 | +0.0 | +0.0 | +0.00 |
+| Remove `campus-unlock-every-lane` | 56 | 64 | 8 / 5 | +2.1 ± 2.5 | -0.1 | -1.2 | -0.01 |
+
 The Monument test illustrates the cost of dropping early Culture. Removing the existing Science preference lost 18 wins and gained six. Rival Science wins rose from 31 to 41. Rushing both the Campus and Library past other claims also gave up production, even on the assisted seat. Neither test suggests that every city should start the same building. Only one of 72 recorded games changed when Magnus stopped following Settlers. That test says little about Magnus elsewhere.

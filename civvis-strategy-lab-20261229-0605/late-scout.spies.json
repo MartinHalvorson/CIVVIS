@@ -1,0 +1,3314 @@
+[
+ {
+  "seed": 1865300000,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": 163
+   },
+   {
+    "launch_earth_satellite": 145,
+    "exoplanet_expedition": 167
+   }
+  ]
+ },
+ {
+  "seed": 1865300001,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 154,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 145,
+    "exoplanet_expedition": 162
+   }
+  ]
+ },
+ {
+  "seed": 1865300002,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "culture",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 121,
+    "exoplanet_expedition": 157
+   },
+   {
+    "launch_earth_satellite": 120,
+    "exoplanet_expedition": 151
+   }
+  ]
+ },
+ {
+  "seed": 1865300003,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "religious"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 146,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300004,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": 149
+   },
+   {
+    "launch_earth_satellite": 136,
+    "exoplanet_expedition": 162
+   }
+  ]
+ },
+ {
+  "seed": 1865300005,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 156,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 147,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300006,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 120,
+    "exoplanet_expedition": 144
+   },
+   {
+    "launch_earth_satellite": 121,
+    "exoplanet_expedition": 141
+   }
+  ]
+ },
+ {
+  "seed": 1865300007,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 159,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300008,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 151,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 148,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300009,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 113,
+    "exoplanet_expedition": 129
+   },
+   {
+    "launch_earth_satellite": 114,
+    "exoplanet_expedition": 138
+   }
+  ]
+ },
+ {
+  "seed": 1865300010,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300011,
+  "first": null,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300012,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 120,
+    "exoplanet_expedition": 154
+   },
+   {
+    "launch_earth_satellite": 120,
+    "exoplanet_expedition": 159
+   }
+  ]
+ },
+ {
+  "seed": 1865300013,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 124,
+    "exoplanet_expedition": 150
+   },
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 150
+   }
+  ]
+ },
+ {
+  "seed": 1865300014,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": 146
+   },
+   {
+    "launch_earth_satellite": 130,
+    "exoplanet_expedition": 147
+   }
+  ]
+ },
+ {
+  "seed": 1865300015,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300016,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": 158
+   },
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 155
+   }
+  ]
+ },
+ {
+  "seed": 1865300017,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300018,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 138,
+    "exoplanet_expedition": 164
+   },
+   {
+    "launch_earth_satellite": 144,
+    "exoplanet_expedition": 166
+   }
+  ]
+ },
+ {
+  "seed": 1865300019,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": 150
+   }
+  ]
+ },
+ {
+  "seed": 1865300020,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 157,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 152,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300021,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 123,
+    "exoplanet_expedition": 144
+   },
+   {
+    "launch_earth_satellite": 124,
+    "exoplanet_expedition": 147
+   }
+  ]
+ },
+ {
+  "seed": 1865300022,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 135,
+    "exoplanet_expedition": 152
+   },
+   {
+    "launch_earth_satellite": 130,
+    "exoplanet_expedition": 144
+   }
+  ]
+ },
+ {
+  "seed": 1865300023,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 129,
+    "exoplanet_expedition": 141
+   },
+   {
+    "launch_earth_satellite": 131,
+    "exoplanet_expedition": 144
+   }
+  ]
+ },
+ {
+  "seed": 1865300024,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 123,
+    "exoplanet_expedition": 135
+   },
+   {
+    "launch_earth_satellite": 118,
+    "exoplanet_expedition": 128
+   }
+  ]
+ },
+ {
+  "seed": 1865300025,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 153,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300026,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 129,
+    "exoplanet_expedition": 157
+   },
+   {
+    "launch_earth_satellite": 131,
+    "exoplanet_expedition": 156
+   }
+  ]
+ },
+ {
+  "seed": 1865300027,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 127,
+    "exoplanet_expedition": 143
+   },
+   {
+    "launch_earth_satellite": 127,
+    "exoplanet_expedition": 144
+   }
+  ]
+ },
+ {
+  "seed": 1865300028,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 156
+   },
+   {
+    "launch_earth_satellite": 124,
+    "exoplanet_expedition": 148
+   }
+  ]
+ },
+ {
+  "seed": 1865300029,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 129,
+    "exoplanet_expedition": 144
+   },
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 142
+   }
+  ]
+ },
+ {
+  "seed": 1865300030,
+  "first": 70,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 120,
+    "exoplanet_expedition": 129
+   },
+   {
+    "launch_earth_satellite": 119,
+    "exoplanet_expedition": 130
+   }
+  ]
+ },
+ {
+  "seed": 1865300031,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300032,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300033,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 146,
+    "exoplanet_expedition": 159
+   },
+   {
+    "launch_earth_satellite": 138,
+    "exoplanet_expedition": 154
+   }
+  ]
+ },
+ {
+  "seed": 1865300034,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 138,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 124,
+    "exoplanet_expedition": 156
+   }
+  ]
+ },
+ {
+  "seed": 1865300035,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "culture",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 136,
+    "exoplanet_expedition": 172
+   },
+   {
+    "launch_earth_satellite": 131,
+    "exoplanet_expedition": 163
+   }
+  ]
+ },
+ {
+  "seed": 1865300036,
+  "first": 70,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 104,
+    "exoplanet_expedition": 127
+   },
+   {
+    "launch_earth_satellite": 108,
+    "exoplanet_expedition": 126
+   }
+  ]
+ },
+ {
+  "seed": 1865300037,
+  "first": null,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 156
+   },
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 156
+   }
+  ]
+ },
+ {
+  "seed": 1865300038,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 152,
+    "exoplanet_expedition": 165
+   },
+   {
+    "launch_earth_satellite": 155,
+    "exoplanet_expedition": 167
+   }
+  ]
+ },
+ {
+  "seed": 1865300039,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 130,
+    "exoplanet_expedition": 142
+   },
+   {
+    "launch_earth_satellite": 127,
+    "exoplanet_expedition": 144
+   }
+  ]
+ },
+ {
+  "seed": 1865300040,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 129,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 128,
+    "exoplanet_expedition": 156
+   }
+  ]
+ },
+ {
+  "seed": 1865300041,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 159
+   },
+   {
+    "launch_earth_satellite": 141,
+    "exoplanet_expedition": 163
+   }
+  ]
+ },
+ {
+  "seed": 1865300042,
+  "first": 70,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 117,
+    "exoplanet_expedition": 141
+   },
+   {
+    "launch_earth_satellite": 125,
+    "exoplanet_expedition": 147
+   }
+  ]
+ },
+ {
+  "seed": 1865300043,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 136,
+    "exoplanet_expedition": 151
+   },
+   {
+    "launch_earth_satellite": 136,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300044,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 179,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 175,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300045,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 118,
+    "exoplanet_expedition": 128
+   },
+   {
+    "launch_earth_satellite": 123,
+    "exoplanet_expedition": 130
+   }
+  ]
+ },
+ {
+  "seed": 1865300046,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 148,
+    "exoplanet_expedition": 154
+   },
+   {
+    "launch_earth_satellite": 142,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300047,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 156,
+    "exoplanet_expedition": 179
+   }
+  ]
+ },
+ {
+  "seed": 1865300048,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "culture",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 123,
+    "exoplanet_expedition": 138
+   },
+   {
+    "launch_earth_satellite": 117,
+    "exoplanet_expedition": 132
+   }
+  ]
+ },
+ {
+  "seed": 1865300049,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 135,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300050,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": 161
+   },
+   {
+    "launch_earth_satellite": 141,
+    "exoplanet_expedition": 160
+   }
+  ]
+ },
+ {
+  "seed": 1865300051,
+  "first": null,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300052,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 117,
+    "exoplanet_expedition": 133
+   },
+   {
+    "launch_earth_satellite": 115,
+    "exoplanet_expedition": 138
+   }
+  ]
+ },
+ {
+  "seed": 1865300053,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 109,
+    "exoplanet_expedition": 138
+   },
+   {
+    "launch_earth_satellite": 109,
+    "exoplanet_expedition": 137
+   }
+  ]
+ },
+ {
+  "seed": 1865300054,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300055,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 112,
+    "exoplanet_expedition": 154
+   },
+   {
+    "launch_earth_satellite": 116,
+    "exoplanet_expedition": 151
+   }
+  ]
+ },
+ {
+  "seed": 1865300056,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 160,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 163,
+    "exoplanet_expedition": 177
+   }
+  ]
+ },
+ {
+  "seed": 1865300057,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 137,
+    "exoplanet_expedition": 161
+   },
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 165
+   }
+  ]
+ },
+ {
+  "seed": 1865300058,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 146
+   }
+  ]
+ },
+ {
+  "seed": 1865300059,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 123,
+    "exoplanet_expedition": 132
+   },
+   {
+    "launch_earth_satellite": 122,
+    "exoplanet_expedition": 133
+   }
+  ]
+ },
+ {
+  "seed": 1865300060,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": 154
+   },
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": 150
+   }
+  ]
+ },
+ {
+  "seed": 1865300061,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 135,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 138,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300062,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 119,
+    "exoplanet_expedition": 132
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300063,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 139,
+    "exoplanet_expedition": 160
+   },
+   {
+    "launch_earth_satellite": 140,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300064,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300065,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 142,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300066,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 112,
+    "exoplanet_expedition": 136
+   },
+   {
+    "launch_earth_satellite": 113,
+    "exoplanet_expedition": 138
+   }
+  ]
+ },
+ {
+  "seed": 1865300067,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 163,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300068,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300069,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 141,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300070,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 102,
+    "exoplanet_expedition": 117
+   },
+   {
+    "launch_earth_satellite": 102,
+    "exoplanet_expedition": 121
+   }
+  ]
+ },
+ {
+  "seed": 1865300071,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 135,
+    "exoplanet_expedition": 167
+   },
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": 167
+   }
+  ]
+ },
+ {
+  "seed": 1865300072,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 151,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 147,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300073,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 118,
+    "exoplanet_expedition": 133
+   },
+   {
+    "launch_earth_satellite": 118,
+    "exoplanet_expedition": 132
+   }
+  ]
+ },
+ {
+  "seed": 1865300074,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 150,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 147,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300075,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300076,
+  "first": 70,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 123,
+    "exoplanet_expedition": 146
+   },
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": 145
+   }
+  ]
+ },
+ {
+  "seed": 1865300077,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 155
+   },
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 151
+   }
+  ]
+ },
+ {
+  "seed": 1865300078,
+  "first": 70,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 108,
+    "exoplanet_expedition": 134
+   },
+   {
+    "launch_earth_satellite": 111,
+    "exoplanet_expedition": 135
+   }
+  ]
+ },
+ {
+  "seed": 1865300079,
+  "first": 150,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 137,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 137,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300080,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 118,
+    "exoplanet_expedition": 146
+   },
+   {
+    "launch_earth_satellite": 123,
+    "exoplanet_expedition": 149
+   }
+  ]
+ },
+ {
+  "seed": 1865300081,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 142,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300082,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 119,
+    "exoplanet_expedition": 148
+   },
+   {
+    "launch_earth_satellite": 122,
+    "exoplanet_expedition": 151
+   }
+  ]
+ },
+ {
+  "seed": 1865300083,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 139
+   },
+   {
+    "launch_earth_satellite": 124,
+    "exoplanet_expedition": 136
+   }
+  ]
+ },
+ {
+  "seed": 1865300084,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 160,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": 165
+   }
+  ]
+ },
+ {
+  "seed": 1865300085,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 114,
+    "exoplanet_expedition": 135
+   },
+   {
+    "launch_earth_satellite": 113,
+    "exoplanet_expedition": 140
+   }
+  ]
+ },
+ {
+  "seed": 1865300086,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 140,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 144,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300087,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 129,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 127,
+    "exoplanet_expedition": 150
+   }
+  ]
+ },
+ {
+  "seed": 1865300088,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 131,
+    "exoplanet_expedition": 150
+   },
+   {
+    "launch_earth_satellite": 150,
+    "exoplanet_expedition": 168
+   }
+  ]
+ },
+ {
+  "seed": 1865300089,
+  "first": 70,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 129,
+    "exoplanet_expedition": 143
+   },
+   {
+    "launch_earth_satellite": 124,
+    "exoplanet_expedition": 137
+   }
+  ]
+ },
+ {
+  "seed": 1865300090,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 119,
+    "exoplanet_expedition": 146
+   },
+   {
+    "launch_earth_satellite": 119,
+    "exoplanet_expedition": 144
+   }
+  ]
+ },
+ {
+  "seed": 1865300091,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 114,
+    "exoplanet_expedition": 129
+   },
+   {
+    "launch_earth_satellite": 116,
+    "exoplanet_expedition": 132
+   }
+  ]
+ },
+ {
+  "seed": 1865300092,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300093,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 161,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 156,
+    "exoplanet_expedition": 189
+   }
+  ]
+ },
+ {
+  "seed": 1865300094,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": 155
+   },
+   {
+    "launch_earth_satellite": 137,
+    "exoplanet_expedition": 153
+   }
+  ]
+ },
+ {
+  "seed": 1865300095,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 164,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300096,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 142,
+    "exoplanet_expedition": 152
+   },
+   {
+    "launch_earth_satellite": 138,
+    "exoplanet_expedition": 152
+   }
+  ]
+ },
+ {
+  "seed": 1865300097,
+  "first": 150,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 155
+   },
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 156
+   }
+  ]
+ },
+ {
+  "seed": 1865300098,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 118,
+    "exoplanet_expedition": 128
+   },
+   {
+    "launch_earth_satellite": 117,
+    "exoplanet_expedition": 126
+   }
+  ]
+ },
+ {
+  "seed": 1865300099,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 142,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300100,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 130,
+    "exoplanet_expedition": 161
+   },
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": 167
+   }
+  ]
+ },
+ {
+  "seed": 1865300101,
+  "first": null,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300102,
+  "first": null,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300103,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 107,
+    "exoplanet_expedition": 133
+   },
+   {
+    "launch_earth_satellite": 107,
+    "exoplanet_expedition": 133
+   }
+  ]
+ },
+ {
+  "seed": 1865300104,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 142,
+    "exoplanet_expedition": 165
+   },
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": 166
+   }
+  ]
+ },
+ {
+  "seed": 1865300105,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 116,
+    "exoplanet_expedition": 148
+   },
+   {
+    "launch_earth_satellite": 116,
+    "exoplanet_expedition": 147
+   }
+  ]
+ },
+ {
+  "seed": 1865300106,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300107,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 131,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 131,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300108,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 131,
+    "exoplanet_expedition": 153
+   },
+   {
+    "launch_earth_satellite": 130,
+    "exoplanet_expedition": 157
+   }
+  ]
+ },
+ {
+  "seed": 1865300109,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "culture",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 127,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 156
+   }
+  ]
+ },
+ {
+  "seed": 1865300110,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 137,
+    "exoplanet_expedition": 158
+   },
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": 157
+   }
+  ]
+ },
+ {
+  "seed": 1865300111,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 139,
+    "exoplanet_expedition": 146
+   },
+   {
+    "launch_earth_satellite": 134,
+    "exoplanet_expedition": 146
+   }
+  ]
+ },
+ {
+  "seed": 1865300112,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300113,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 135,
+    "exoplanet_expedition": 169
+   }
+  ]
+ },
+ {
+  "seed": 1865300114,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 144
+   },
+   {
+    "launch_earth_satellite": 127,
+    "exoplanet_expedition": 146
+   }
+  ]
+ },
+ {
+  "seed": 1865300115,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "religious",
+   "religious"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300116,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 135,
+    "exoplanet_expedition": 146
+   },
+   {
+    "launch_earth_satellite": 133,
+    "exoplanet_expedition": 144
+   }
+  ]
+ },
+ {
+  "seed": 1865300117,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 129,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 142,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300118,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 128,
+    "exoplanet_expedition": 153
+   },
+   {
+    "launch_earth_satellite": 140,
+    "exoplanet_expedition": 155
+   }
+  ]
+ },
+ {
+  "seed": 1865300119,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 138,
+    "exoplanet_expedition": 147
+   },
+   {
+    "launch_earth_satellite": 140,
+    "exoplanet_expedition": 149
+   }
+  ]
+ },
+ {
+  "seed": 1865300120,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 130,
+    "exoplanet_expedition": 175
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300121,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 162
+   },
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": 154
+   }
+  ]
+ },
+ {
+  "seed": 1865300122,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 119,
+    "exoplanet_expedition": 134
+   },
+   {
+    "launch_earth_satellite": 121,
+    "exoplanet_expedition": 134
+   }
+  ]
+ },
+ {
+  "seed": 1865300123,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 117,
+    "exoplanet_expedition": 144
+   },
+   {
+    "launch_earth_satellite": 116,
+    "exoplanet_expedition": 158
+   }
+  ]
+ },
+ {
+  "seed": 1865300124,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 144,
+    "exoplanet_expedition": 177
+   },
+   {
+    "launch_earth_satellite": 147,
+    "exoplanet_expedition": 180
+   }
+  ]
+ },
+ {
+  "seed": 1865300125,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 119,
+    "exoplanet_expedition": 140
+   },
+   {
+    "launch_earth_satellite": 115,
+    "exoplanet_expedition": 133
+   }
+  ]
+ },
+ {
+  "seed": 1865300126,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 128,
+    "exoplanet_expedition": 138
+   },
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 136
+   }
+  ]
+ },
+ {
+  "seed": 1865300127,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": 155
+   },
+   {
+    "launch_earth_satellite": 130,
+    "exoplanet_expedition": 152
+   }
+  ]
+ },
+ {
+  "seed": 1865300128,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 131,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": 167
+   }
+  ]
+ },
+ {
+  "seed": 1865300129,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 127,
+    "exoplanet_expedition": 137
+   },
+   {
+    "launch_earth_satellite": 129,
+    "exoplanet_expedition": 139
+   }
+  ]
+ },
+ {
+  "seed": 1865300130,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 163,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300131,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 109,
+    "exoplanet_expedition": 118
+   },
+   {
+    "launch_earth_satellite": 109,
+    "exoplanet_expedition": 119
+   }
+  ]
+ },
+ {
+  "seed": 1865300132,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   false,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 159
+   },
+   {
+    "launch_earth_satellite": 135,
+    "exoplanet_expedition": 155
+   }
+  ]
+ },
+ {
+  "seed": 1865300133,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 162,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 154,
+    "exoplanet_expedition": 187
+   }
+  ]
+ },
+ {
+  "seed": 1865300134,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 115,
+    "exoplanet_expedition": 138
+   },
+   {
+    "launch_earth_satellite": 118,
+    "exoplanet_expedition": 143
+   }
+  ]
+ },
+ {
+  "seed": 1865300135,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 115,
+    "exoplanet_expedition": 141
+   },
+   {
+    "launch_earth_satellite": 114,
+    "exoplanet_expedition": 134
+   }
+  ]
+ },
+ {
+  "seed": 1865300136,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 132,
+    "exoplanet_expedition": 153
+   },
+   {
+    "launch_earth_satellite": 135,
+    "exoplanet_expedition": 159
+   }
+  ]
+ },
+ {
+  "seed": 1865300137,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 150,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 152,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300138,
+  "first": 80,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 130,
+    "exoplanet_expedition": 148
+   },
+   {
+    "launch_earth_satellite": 126,
+    "exoplanet_expedition": 147
+   }
+  ]
+ },
+ {
+  "seed": 1865300139,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "culture",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 161,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300140,
+  "first": 125,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "culture"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 154,
+    "exoplanet_expedition": 179
+   },
+   {
+    "launch_earth_satellite": 153,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300141,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": null,
+    "exoplanet_expedition": null
+   }
+  ]
+ },
+ {
+  "seed": 1865300142,
+  "first": 90,
+  "lane": "science",
+  "wins": [
+   true,
+   true
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 143,
+    "exoplanet_expedition": 151
+   },
+   {
+    "launch_earth_satellite": 137,
+    "exoplanet_expedition": 147
+   }
+  ]
+ },
+ {
+  "seed": 1865300143,
+  "first": 100,
+  "lane": "science",
+  "wins": [
+   false,
+   false
+  ],
+  "victory": [
+   "science",
+   "science"
+  ],
+  "project": [
+   {
+    "launch_earth_satellite": 139,
+    "exoplanet_expedition": null
+   },
+   {
+    "launch_earth_satellite": 138,
+    "exoplanet_expedition": null
+   }
+  ]
+ }
+]
