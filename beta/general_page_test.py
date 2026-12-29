@@ -246,7 +246,10 @@ class Counted(unittest.TestCase):
             (None, 5),
             (datetime.datetime(2026, 12, 13, tzinfo=UTC), 1000),
         ])
-        part = general_page.kind(games, TO)
+        # Two tournaments share a date. Include the undated one, but skip
+        # the future report and any report that contributed no games.
+        part = general_page.record(None, found + [("empty.json", report(0))], TO)["self_play"]
+        self.assertEqual(part["tournaments"], 5)
         self.assertEqual((part["from"], part["daily"]), ("2026-12-03", [110, 0, 7, 0, 0, 0, 0, 0, 0, 3]))
         # The 5th's games ended a second before the 6th: under seven days
         # of 24 hours before 04:50 on the 12th, so the week's.
@@ -269,7 +272,7 @@ class Counted(unittest.TestCase):
                                                    "videos": general_page.YOUTUBE_VIDEOS["hotseat_testing"]})
         # Tournaments that say no day are counted and set on none.
         undated = general_page.record(None, [("a-probe.json", report(4))], TO)["self_play"]
-        self.assertEqual(undated, {"week": 0, "prior": 0, "total": 4, "undated": 4, "from": None, "daily": [],
+        self.assertEqual(undated, {"tournaments": 1, "week": 0, "prior": 0, "total": 4, "undated": 4, "from": None, "daily": [],
                                    "videos": general_page.YOUTUBE_VIDEOS["self_play"]})
 
     def test_the_tree_is_read_and_what_cannot_be_is_left_out(self):
@@ -447,6 +450,7 @@ class Pages(unittest.TestCase):
             r'</span>\s*'
             r'<span class="games-tile-stats">\s*'
             r'<span class="games-tile-value" data-games-total></span>\s*'
+            r'(?:<span class="games-tile-tournaments" data-games-tournaments hidden></span>\s*)?'
             r'(<span class="games-tile-max" data-games-max hidden></span>\s*)?'
             r'</span>\s*'
             r'<svg class="games-tile-spark"[^>]*></svg>\s*'
@@ -631,6 +635,7 @@ class Pages(unittest.TestCase):
         shown = self_play_page.self_play(ROOT)
         counted = general_page.record(None, found, datetime.datetime.now(UTC))["self_play"]
         self.assertEqual(counted["total"], shown["totals"]["games"])
+        self.assertEqual(counted["tournaments"], shown["totals"]["tournaments"])
         self.assertEqual(counted["undated"], sum(row["games"] for row in shown["tournaments"] if not row["started"] and not row["date"]))
         self.assertEqual(sum(counted["daily"]), counted["total"] - counted["undated"])
         self.assertEqual(counted["from"], min(row["date"] for row in shown["tournaments"] if row["date"]))
@@ -711,6 +716,7 @@ HOME_READ = """(() => {
         labelSize: parseFloat(getComputedStyle(tile.querySelector(".games-tile-label")).fontSize),
         desc: text(tile.querySelector(".games-tile-desc")),
         total: text(tile.querySelector("[data-games-total]")),
+        tournaments: tile.querySelector("[data-games-tournaments]")?.innerText ?? null,
         unit: text(tile.querySelector("[data-games-unit]")),
         max: maxNode ? text(maxNode) : null,
         maxHidden: maxNode ? maxNode.hidden : null,
@@ -788,6 +794,7 @@ class Drawn(unittest.TestCase):
         }
         single = {
             **cls.record,
+            "self_play": {**edge["self_play"], "tournaments": 1},
             "firaxis": {"week": 1, "prior": 0, "total": 1, "undated": 0, "from": "2026-12-12", "daily": [1]},
         }
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -883,6 +890,8 @@ class Drawn(unittest.TestCase):
         for tile, (tid, label, part, has_max, is_sub, dur) in zip(seen["tiles"][:6], expected):
             self.assertEqual((tile["id"], tile["hidden"], tile["sub"], tile["label"], tile["total"], tile["time"]),
                              (tid, False, is_sub, label, number(part["total"]), dur))
+            expected_count = f'{number(part["tournaments"])} tournaments' if tid == "games-self-play" else None
+            self.assertEqual(tile["tournaments"], expected_count)
             self.assertEqual(tile["videos"], number(part["videos"]))
             self.assertEqual(tile["videosLbl"], "video" if part["videos"] == 1 else "videos")
             self.assertEqual(tile["videosEmpty"], part["videos"] == 0)
@@ -1037,12 +1046,14 @@ class Drawn(unittest.TestCase):
         edge = self.opened("home-edge", 1280, HOME_READ)
         by_id = {tile["id"]: tile for tile in edge["tiles"]}
         self.assertEqual(by_id["games-self-play"]["total"], "120")
+        self.assertEqual(by_id["games-self-play"]["tournaments"], "")  # Older record.
         self.assertTrue(by_id["games-self-play"]["maxHidden"])
         self.assertEqual(by_id["games-self-play"]["max"], "")
         self.assertEqual(by_id["games-firaxis"]["max"], "24 hr peak: 10")
         self.assertFalse(by_id["games-firaxis"]["maxHidden"])
         self.assertEqual(by_id["games-firaxis"]["maxTitle"], "Peak single UTC day: 10 games on Dec 12, 2026")
         single = self.opened("home-single", 1280, HOME_READ)
+        self.assertEqual(next(tile for tile in single["tiles"] if tile["id"] == "games-self-play")["tournaments"], "1 tournament")
         firaxis_single = next(tile for tile in single["tiles"] if tile["id"] == "games-firaxis")
         self.assertEqual(firaxis_single["max"], "24 hr peak: 1")
         self.assertEqual(firaxis_single["maxTitle"], "Peak single UTC day: 1 game on Dec 12, 2026")
@@ -1078,10 +1089,11 @@ class Drawn(unittest.TestCase):
         for card, part in zip(seen["cards"], parts):
             self.assertFalse(card["hidden"])
             first = datetime.date.fromisoformat(part["from"])
+            prefix = f'{number(part["tournaments"])} tournaments ' if card["id"] == "self-play" else ""
             tiles = [
                 ["Last 7 days", number(part["week"]), self.moved(part)],
                 ["The 7 days before", number(part["prior"]), ""],
-                ["All time", number(part["total"]), f"since {first:%b} {first.day}, {first.year}"],
+                ["All time", number(part["total"]), f"{prefix}since {first:%b} {first.day}, {first.year}"],
             ]
             # It opens on the seven-day total, a line, over every day there
             # is, with the week the newest is to be read against.
