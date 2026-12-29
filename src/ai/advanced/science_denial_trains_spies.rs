@@ -149,6 +149,12 @@ impl AdvancedAi {
         if racers.is_empty() {
             return;
         }
+        let stand_in = self.denial_is_stand_in(g, pid);
+        // Never hijack wartime Recovery queues for speculative pre-Rocketry
+        // stand-in Spies while fighting a losing major war.
+        if stand_in && plan.strategy == GrandStrategy::Recovery {
+            return;
+        }
         let spy = Item::Unit {
             unit: crate::name!("spy"),
         };
@@ -193,6 +199,7 @@ impl AdvancedAi {
                     // their own launch, Builders and religious units. False
                     // with that gene off.
                     && !self.denial_fill_keeps_the_launch(g, *cid)
+                    && !self.denial_stand_in_keeps_core_head(g, *cid, stand_in)
                     && g.can_produce(pid, *cid, &spy)
             })
             .map(|cid| (g.city_yields(cid).production, cid))

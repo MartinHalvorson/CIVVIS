@@ -2019,6 +2019,8 @@
   .dossier-btn:hover { border-color: #7fa294; color: #fff; }
   .dossier-ability { margin: 0 2px 7px; color: #cfdad4; font-size: var(--type-small); line-height: 1.4; }
   .dossier-ability b { color: var(--gold-bright); }
+  .dossier-ability-part { display: block; }
+  .dossier-ability-part + .dossier-ability-part { margin-top: 5px; }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
   .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
@@ -4469,16 +4471,17 @@
     background: #0b1a16; color: inherit; font: inherit;
   }
   #pediabody { display: grid; flex: 1; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; min-height: 0; }
-  #pedialist { overflow-y: auto; padding-right: 4px; }
+  #pedialist { min-width: 0; overflow-y: auto; padding-right: 4px; }
   #pedialist .pedia-cat {
     margin: 10px 0 4px; color: #82968f; font-size: var(--type-small); font-weight: 850; letter-spacing: .08em;
   }
   #pedialist button {
-    display: block; width: 100%; padding: 4px 7px; border: 0; border-radius: 6px;
-    background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+    display: block; width: 100%; margin: 0; padding: 4px 7px; border: 0; border-radius: 6px;
+    background: none; color: inherit; font: inherit; text-align: left; white-space: normal;
+    overflow-wrap: break-word; cursor: pointer;
   }
   #pedialist button:hover, #pedialist button.on { background: #ffffff14; }
-  #pediadetail { overflow-y: auto; padding-right: 4px; }
+  #pediadetail { min-width: 0; overflow-y: auto; padding-right: 4px; }
   #pediadetail h3 { margin: 0 0 2px; font-size: 17px; }
   #pediadetail .pedia-summary { margin-bottom: 12px; color: var(--muted); }
   #pediadetail .pedia-fact { display: flex; gap: 10px; padding: 3px 0; border-top: 1px solid #ffffff0d; }
@@ -4659,7 +4662,7 @@
     grid-column: 1 / -1; display: grid; gap: 5px; padding: 8px 9px 9px;
     border: 1px solid #2c4239; border-radius: 11px; background: #0a1512b8;
   }
-  .autoplay-fields { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 5px; }
+  .autoplay-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .autoplay-field { display: grid; gap: 3px; min-width: 0; }
   .autoplay-field > span {
     color: var(--muted); font-size: var(--type-label); letter-spacing: .07em; text-transform: uppercase;
@@ -4763,7 +4766,7 @@
       position: static; width: auto; max-height: none; border: 0; border-radius: 0;
       background: none; box-shadow: none; backdrop-filter: none; animation: none;
     }
-    .city-panel { flex: 0 1 auto; max-height: 48%; border-bottom: 1px solid var(--line-soft); }
+    .city-panel { flex: 0 1 auto; max-height: 54%; border-bottom: 1px solid var(--line-soft); }
     .city-build { flex: 1; min-height: 0; }
     .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .diplo-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -4784,6 +4787,10 @@
     .quick-deal .deal-icon { width: 38px; height: 38px; font-size: 19px; }
     .quick-deal .deal-action { grid-column: 2; min-width: 0; text-align: left; }
     .quick-deal .deal-action button { width: auto; }
+  }
+  @container map-stage (max-width: 480px) {
+    #pediabody { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(110px, 34%) minmax(0, 1fr); gap: 10px; }
+    #pedialist { padding-bottom: 8px; border-bottom: 1px solid #ffffff14; }
   }
 
   /* The standings are the map's masthead, with the turn plate as the left cell
@@ -6994,6 +7001,12 @@
   /* A phone on its side is wide and very short: the tabs of a screen are one
      row that slides, and what a city can build has the whole height, over
      the corner, as it has on a phone held upright. */
+  @media (max-height: 760px) {
+    #winner.visible:not(:has(.game-stats)),
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
+      top: 50%; max-height: calc(100% - 16px); overflow-y: auto;
+    }
+  }
   @media (max-height: 480px) {
     #winner:not(:has(.game-stats, .final-standings)) {
       top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 12px 20px;
@@ -7118,6 +7131,7 @@
   .fd-dossier-sub { margin: 3px 0 8px; font-size: 13px; color: #a9bbb4; }
   .fd-ability { margin: 0; font-size: 14px; line-height: 1.42; color: #dbe5e0; }
   .fd-ability b { display: block; color: var(--gold-bright); }
+  .fd-ability + .fd-ability { margin-top: 8px; }
   .fd-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #a9bbb4; }
   .fd-field select { padding: 9px 10px; border-radius: 8px; color: #edf3f0; background: #0c1a16; border: 1px solid #36504680;
     font-size: 14px; letter-spacing: 0; text-transform: none; }
@@ -7131,7 +7145,9 @@
   :is(#fd-difficulty-note, #fd-rivals-note) { min-height: 1.3em; font-size: 13px; letter-spacing: 0; text-transform: none; color: #cfdad5; }
   .fd-create-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
   .fd-link { background: none; border: 0; color: #a9bbb4; cursor: pointer; text-decoration: underline; padding: 8px; }
-  .fd-link:hover, .fd-link:focus-visible { color: var(--gold-bright); outline: none; }
+  .fd-link:hover { color: var(--gold-bright); }
+  .fd-link:focus-visible { color: var(--gold-bright); outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+  #fd-rivals-note .fd-link { margin: 0; padding: 2px 0; font: inherit; }
   #fd-begin {
     padding: 13px 44px; border-radius: 10px; cursor: pointer; font-size: 17px; font-weight: 700;
     letter-spacing: .1em; text-transform: uppercase; color: #1a1407; border: 1px solid #f0d28c;
@@ -7152,6 +7168,8 @@
   .fd-begin-card h2 { margin: 0; font: 600 30px/1.1 Georgia, "Times New Roman", serif; color: var(--gold-bright); }
   .fd-intro-ability { margin: 6px 0 0; font-size: 15px; line-height: 1.45; color: #dbe5e0; }
   .fd-intro-ability b { display: block; color: var(--gold-bright); }
+  .fd-intro-ability .fd-ability-part { display: block; }
+  .fd-intro-ability .fd-ability-part + .fd-ability-part { margin-top: 8px; }
   .fd-intro-goal { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; color: #a9bbb4; }
   #fd-intro-go {
     padding: 12px 34px; border-radius: 10px; cursor: pointer; font-size: 15px; font-weight: 700;
@@ -7292,6 +7310,10 @@
     body.civ6-frame .civtop-turn b + small { display: none; }
     body.civ6-frame #trade { top: 42px; }
     #winner:not(:has(.game-stats, .final-standings)) { max-height: calc(100% - 20px); overflow-y: auto; padding: 18px 16px; }
+    #winner.visible:not(:has(.game-stats)),
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
+      top: 50%; max-height: calc(100% - 16px); overflow-y: auto;
+    }
     #winner:not(:has(.game-stats)) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: minmax(0, 1fr); gap: 7px; }
     /* What a tile is chosen for, and the way back, within the width. */
     #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
@@ -7405,6 +7427,9 @@
     content: attr(data-phone-label); position: absolute; inset: auto 0 5px; width: auto; height: auto; margin: 0;
     border-radius: 0; background: none; color: #b8c7c0;
     font: 700 var(--type-label)/1 var(--font-ui); text-align: center; letter-spacing: 0;
+  }
+  @media (max-width: 359px) {
+    html.phone-stage body:not(.playing-solo) #zoomctl-main [data-phone-label]::after { font-size: 9.5px; letter-spacing: -0.02em; }
   }
   .phone-button svg {
     display: block; width: 21px; height: 21px; margin: 0 auto;
@@ -8249,7 +8274,7 @@
           </div>
           <div class="victory-endgame civ6-hidden" id="victory-endgame">
             <label class="small">Mercy Rule<select id="mercyrule" style="margin-top:4px"
-              title="End the game the moment one civilization's live win odds reach this share — the NOW column of the player standings. None plays every game to its natural end.">
+              title="End the game the moment one civilization’s live win odds reach this share — the NOW column of the player standings. None plays every game to its natural end.">
               <option value="" selected>None</option>
               <option value="0.99">99% win odds</option>
               <option value="0.97">97% win odds</option>
@@ -8270,7 +8295,7 @@
         <div class="tactics-options tactics-only" id="tactics-options" role="group" aria-labelledby="tactics-options-title">
           <h2 id="tactics-options-title">Tactics settings</h2>
           <label class="small">Fog of war<span class="setup-info" style="cursor:help;opacity:.7"
-            title="Off, both commanders see the whole field: an arena is meant to test what each side does with what is in front of it rather than who finds the other first, and both armies are set down out of each other's sight with no city to march on and no border to trespass. On, each side sees only what its own units can, and finding the enemy is part of the battle. Either way the rule is symmetric — it is never a handicap given to one side."> ⓘ</span><select id="tacticsfog" style="margin-top:4px">
+            title="Off, both commanders see the whole field: an arena is meant to test what each side does with what is in front of it rather than who finds the other first, and both armies are set down out of each other’s sight with no city to march on and no border to trespass. On, each side sees only what its own units can, and finding the enemy is part of the battle. Either way the rule is symmetric — it is never a handicap given to one side."> ⓘ</span><select id="tacticsfog" style="margin-top:4px">
             <option value="0" selected>Off · the whole field</option>
             <option value="1">On · only what a side can see</option>
           </select></label>
@@ -8294,7 +8319,7 @@
             <option value="10000">10s</option>
           </select></label>
           <label class="small">Era<span class="setup-info" style="cursor:help;opacity:.7"
-            title="Which era's units the two armies are drawn from, and how far the technology behind them reaches. Random rolls one of the built eras fresh for every battle of the match; the Modified Future Era's drones and missiles, and the Moon, join the list when their units exist. Customize opens the era pool below, where several eras can be fielded together on one ground."> ⓘ</span><select id="tacticsera" style="margin-top:4px">
+            title="Which era’s units the two armies are drawn from, and how far the technology behind them reaches. Random rolls one of the built eras fresh for every battle of the match; the Modified Future Era’s drones and missiles, and the Moon, join the list when their units exist. Customize opens the era pool below, where several eras can be fielded together on one ground."> ⓘ</span><select id="tacticsera" style="margin-top:4px">
             <option value="random" selected>Random · a fresh era each battle</option>
             <option value="ancient">Ancient</option>
             <option value="classical">Classical</option>
@@ -8317,7 +8342,7 @@
                ships. -->
           <div class="tactics-era-pool" id="tactics-era-pool" role="group" aria-labelledby="tactics-era-pool-title" hidden>
             <div class="small" id="tactics-era-pool-title">Era pool<span class="setup-info" style="cursor:help;opacity:.7"
-              title="The eras fielded together. Both armies are dealt across every checked era in the same mix, and research and the build menu reach the latest of them, so the later rungs' units can be built or upgraded to mid-battle wherever the economy allows it."> ⓘ</span></div>
+              title="The eras fielded together. Both armies are dealt across every checked era in the same mix, and research and the build menu reach the latest of them, so the later rungs’ units can be built or upgraded to mid-battle wherever the economy allows it."> ⓘ</span></div>
             <div class="victory-option-grid">
               <label class="victory-option"><input type="checkbox" id="erapool-ancient" checked>Ancient</label>
               <label class="victory-option"><input type="checkbox" id="erapool-classical" checked>Classical</label>
@@ -8332,9 +8357,9 @@
             </div>
           </div>
           <label class="small">Capture the flag<span class="setup-info" style="cursor:help;opacity:.7"
-            title="On, each side is given a flag in place of a city, standing where its city would have stood, and the battle is won by moving a unit onto the OTHER side's flag. Standing on your own captures nothing, so a flag is something to defend as well as something to take, and every flag is visible through the fog — both commanders know where they are marching. Off, a battle is decided the way an arena always has been: by the armies, and by the city each side holds if the economy grants one. The clock can still run out first either way, which stays a draw."> ⓘ</span><select id="tacticsflag" style="margin-top:4px">
+            title="On, each side is given a flag in place of a city, standing where its city would have stood, and the battle is won by moving a unit onto the OTHER side’s flag. Standing on your own captures nothing, so a flag is something to defend as well as something to take, and every flag is visible through the fog — both commanders know where they are marching. Off, a battle is decided the way an arena always has been: by the armies, and by the city each side holds if the economy grants one. The clock can still run out first either way, which stays a draw."> ⓘ</span><select id="tacticsflag" style="margin-top:4px">
             <option value="0" selected>Off · last army standing</option>
-            <option value="1">On · take the enemy's flag</option>
+            <option value="1">On · take the enemy’s flag</option>
           </select></label>
           <label class="small">Cities per side<span class="setup-info" style="cursor:help;opacity:.7"
             title="An arena is handed its economy rather than earning it. With one city, each side has a place the other side can take — and, if Production per turn is raised above zero, somewhere to build reinforcements; with none, each side is exactly the army it was dealt and the battle is decided by that army alone. Either way no Settler is ever produced and the city is placed at setup, so there is no founding decision to make. Capture the flag overrides this: there a flag stands where the city would have, and the battle plays city-less."> ⓘ</span><select id="tacticscities" style="margin-top:4px">
@@ -8374,9 +8399,9 @@
             <option value="11">Best of 11</option>
           </select></label>
           <label class="small">Unique units<span class="setup-info" style="cursor:help;opacity:.7"
-            title="Whether each civilization fields its own unique units. Off, both sides are dealt the identical roster and build from the identical menu, so the only thing separating them is how they are played — which is what an arena is for. On, a civilization's replacements arrive in its opening army and its build menu, and the match becomes a test of the two civilizations as well as of the play."> ⓘ</span><select id="tacticsuniqueunits" style="margin-top:4px">
+            title="Whether each civilization fields its own unique units. Off, both sides are dealt the identical roster and build from the identical menu, so the only thing separating them is how they are played — which is what an arena is for. On, a civilization’s replacements arrive in its opening army and its build menu, and the match becomes a test of the two civilizations as well as of the play."> ⓘ</span><select id="tacticsuniqueunits" style="margin-top:4px">
             <option value="0" selected>Off · identical rosters</option>
-            <option value="1">On · each civilization's own</option>
+            <option value="1">On · each civilization’s own</option>
           </select></label>
         </div>
         <label class="small game-advanced-setting" data-advanced-order="10">Base game ruleset<select id="baseruleset" style="margin-top:4px">
@@ -8446,7 +8471,7 @@
         </div>
         <label class="small game-advanced-setting civ6-hidden" data-advanced-order="60">Map seed<input id="mapseed" type="number" min="0" max="9007199254740991" step="1"
           inputmode="numeric" placeholder="Random" aria-describedby="mapseed-hint"
-          title="Leave blank for a fresh random map; use a seed to replay one exactly"><small class="setup-number-hint" id="mapseed-hint">Leave blank for a fresh random map.</small><small class="setup-number-hint" id="mapseed-current" hidden>This world is seed <b id="mapseed-current-value"></b> <button type="button" class="mini" id="mapseed-replay" title="Fill in this world's seed, so the next game replays this exact map and these civilizations">Replay it</button></small></label>
+          title="Leave blank for a fresh random map; use a seed to replay one exactly"><small class="setup-number-hint" id="mapseed-hint">Leave blank for a fresh random map.</small><small class="setup-number-hint" id="mapseed-current" hidden>This world is seed <b id="mapseed-current-value"></b> <button type="button" class="mini" id="mapseed-replay" title="Fill in this world’s seed, so the next game replays this exact map and these civilizations">Replay it</button></small></label>
         <label class="small human-setting civ6-hidden">Leader<select id="leader" style="margin-top:4px">
           <option value="">Random</option>
         </select></label>
@@ -8464,7 +8489,7 @@
           <div class="advanced-settings-body">
             <div class="mod-options" role="group" aria-labelledby="mod-options-title">
               <h2 id="mod-options-title">Game mods</h2>
-              <div class="small mod-help">Better Balanced Game plays the next game with that mod's costs, strengths and yields, and its policy cards, governments, beliefs and World Congress. A leader, Governor or Great Person whose ability it replaces with a new one keeps the standard ability for now. The other boxes change nothing yet: your choice is only saved.</div>
+              <div class="small mod-help">Better Balanced Game plays the next game with that mod’s costs, strengths and yields, and its policy cards, governments, beliefs and World Congress. A leader, Governor or Great Person whose ability it replaces with a new one keeps the standard ability for now. The other boxes change nothing yet: your choice is only saved.</div>
               <div class="mod-tier">
                 <div class="mod-tier-title">Civ 6 tournament defaults</div>
                 <div class="mod-option-grid">
@@ -8480,7 +8505,7 @@
                   <label class="mod-option"><input type="checkbox" data-game-mod="quick-deals"><span>Quick Deals<small>Trade quality of life</small></span></label>
                   <label class="mod-option"><input type="checkbox" data-game-mod="detailed-map-tacks"><span>Detailed Map Tacks<small>Planning tools</small></span></label>
                   <label class="mod-option"><input type="checkbox" data-game-mod="extended-policy-cards"><span>Extended Policy Cards<small>Policy yield previews</small></span></label>
-                  <label class="mod-option"><input type="checkbox" data-game-mod="sukritacts-oceans"><span>Sukritact's Oceans<small>Expanded ocean rules</small></span></label>
+                  <label class="mod-option"><input type="checkbox" data-game-mod="sukritacts-oceans"><span>Sukritact’s Oceans<small>Expanded ocean rules</small></span></label>
                 </div>
               </div>
               <div class="mod-tier">
@@ -8552,14 +8577,14 @@
           <div id="reasoningcontext" class="strategy-reasoning-context"></div>
           <div class="strategy-reason-filters">
             <label class="log-filter"><span>Depth</span>
-              <select id="reasonlevel" aria-label="How deep into this civilization's reasoning to show">
+              <select id="reasonlevel" aria-label="How deep into this civilization’s reasoning to show">
                 <option value="strategy">Grand strategy only</option>
                 <option value="decision">Decisions</option>
                 <option value="detail" selected>Everything</option>
               </select>
             </label>
             <label class="log-filter"><span>Topic</span>
-              <select id="reasontopic" aria-label="Which part of this civilization's reasoning to show">
+              <select id="reasontopic" aria-label="Which part of this civilization’s reasoning to show">
                 <option value="all">All topics</option>
               </select>
             </label>
@@ -8655,7 +8680,7 @@
           </div>
           <div class="speed-row"><span>Unit Tail (Turns)</span>
             <select id="unittail" aria-label="Unit tail turns"
-                    title="How many turns each unit's walked tile route stays traced on the map — 0 draws no tail">
+                    title="How many turns each unit’s walked tile route stays traced on the map — 0 draws no tail">
               <option value="0">0 (no tail)</option>
               <option value="1" selected>1</option>
               <option value="2">2</option>
@@ -8789,7 +8814,7 @@
               <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels, which a slow graphics processor pays for on every frame, has the minimap follow a turning world once a second, and stamps each unit's flag from a picture of it. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels, which a slow graphics processor pays for on every frame, has the minimap follow a turning world once a second, and stamps each unit’s flag from a picture of it. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
               <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">One turn</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Whole game</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">This game</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
@@ -8857,17 +8882,17 @@
               <span class="map-lens-label">Empire</span>
             </button>
             <button type="button" data-map-lens="religion" aria-pressed="false"
-              title="Religion lens — each city's main religion and the pressure on it">
+              title="Religion lens — each city’s main religion and the pressure on it">
               <span class="map-lens-icon" aria-hidden="true">✦</span>
               <span class="map-lens-label">Religion</span>
             </button>
             <button type="button" data-map-lens="government" aria-pressed="false"
-              title="Government lens — each civilization's government (5)">
+              title="Government lens — each civilization’s government (5)">
               <span class="map-lens-icon" aria-hidden="true">♜</span>
               <span class="map-lens-label">Government</span>
             </button>
             <button type="button" data-map-lens="appeal" aria-pressed="false"
-              title="Appeal lens — each tile's Appeal, from Breathtaking to Disgusting (3)">
+              title="Appeal lens — each tile’s Appeal, from Breathtaking to Disgusting (3)">
               <span class="map-lens-icon" aria-hidden="true">❀</span>
               <span class="map-lens-label">Appeal</span>
             </button>
@@ -8969,7 +8994,7 @@
   </div>
   <button id="side-resize-handle" type="button" role="separator" aria-orientation="vertical"
           aria-label="Resize the command deck from its right edge; use Left and Right Arrow keys or drag"
-          title="Drag the command deck's right edge to resize · double-click to reset"></button>
+          title="Drag the command deck’s right edge to resize · double-click to reset"></button>
 </div>
 <script src="/assets/app_palette.js"></script>
 <script src="/assets/app_arena.js"></script>

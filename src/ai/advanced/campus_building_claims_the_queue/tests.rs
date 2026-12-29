@@ -521,3 +521,49 @@ fn campus_building_claim_spares_held_diplo_wonder_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix University selection"
     );
 }
+
+#[test]
+fn culture_campus_building_claim_avoids_ping_pong_with_theater_building_claim() {
+    let (mut game, ranked) = with_education("CULTUREPINGPONG", 94_555, 2);
+    let first = ranked[0];
+    let second = ranked[1];
+    game.players[0].civics.insert(crate::name!("humanism"));
+    let first_pos = game.cities[&first].pos;
+    let first_city = game.cities.get_mut(&first).unwrap();
+    first_city
+        .districts
+        .insert(crate::name!("theater_square"), first_pos);
+    first_city.buildings.push(crate::name!("amphitheater"));
+    let art_museum = building("art_museum");
+    all_queue(&mut game, &ranked, &unit("knight"));
+    game.cities.get_mut(&first).unwrap().queue = vec![art_museum.clone()];
+    game.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_campus_building_claims_the_queue();
+    ai.enable_culture_theater_buildings_pass_the_claims();
+    let plan = ai.assess(&game, 0);
+
+    let mut live = game.clone();
+    ai.claim_campus_building(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, first),
+        Some(art_museum),
+        "planning Culture seat skips claiming University in a city whose Art Museum would reclaim it same-frame"
+    );
+    assert_eq!(
+        head(&live, second),
+        Some(building("university")),
+        "the second Campus city gets the University claim instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_campus_building(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, first),
+        Some(building("university")),
+        "frozen rival preserves legacy Campus building claim order"
+    );
+}

@@ -350,7 +350,8 @@ end
 -- difficulty is the player's own setting (SetupParameters.xml `PlayerDifficulty`,
 -- ConfigurationId HANDICAP_TYPE_ID, hashed). Returns the level and the
 -- difficulty's name, or nil and why not.
-local ROW_LEVELS = { DIFFICULTY_KING = 1, DIFFICULTY_EMPEROR = 2, DIFFICULTY_IMMORTAL = 3,
+local ROW_LEVELS = { DIFFICULTY_SETTLER = 0, DIFFICULTY_CHIEFTAIN = 0, DIFFICULTY_WARLORD = 0,
+	DIFFICULTY_PRINCE = 0, DIFFICULTY_KING = 1, DIFFICULTY_EMPEROR = 2, DIFFICULTY_IMMORTAL = 3,
 	DIFFICULTY_DEITY = 4 };
 local function rowLevel(pid)
 	local config = PlayerConfigurations ~= nil and PlayerConfigurations[pid] or nil;
@@ -361,11 +362,15 @@ local function rowLevel(pid)
 	local direct = nil;
 	pcall(function() direct = GameInfo.Difficulties[id]; end);
 	if type(direct) == "table" and type(direct.DifficultyType) == "string" then
-		return ROW_LEVELS[direct.DifficultyType] or 0, direct.DifficultyType;
+		local lvl = ROW_LEVELS[direct.DifficultyType];
+		if lvl ~= nil then return lvl, direct.DifficultyType; end
+		return nil, "its row's difficulty " .. direct.DifficultyType .. " is not a standard difficulty";
 	end
 	for row in GameInfo.Difficulties() do
 		if row.Hash == id or DB.MakeHash(row.DifficultyType) == id then
-			return ROW_LEVELS[row.DifficultyType] or 0, row.DifficultyType;
+			local lvl = ROW_LEVELS[row.DifficultyType];
+			if lvl ~= nil then return lvl, row.DifficultyType; end
+			return nil, "its row's difficulty " .. tostring(row.DifficultyType) .. " is not a standard difficulty";
 		end
 	end
 	return nil, "its row's difficulty " .. tostring(id) .. " is not a known difficulty";

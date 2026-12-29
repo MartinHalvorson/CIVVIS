@@ -5133,7 +5133,7 @@ function updateCompass() {
   const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north"
     : found ? "Face north"
     : unlocks ? `Turn the map to face north, for the rest of this game (your civilization finds north with ${northTechLabel()})`
-    : around ? `Square the chart to the world's axis · ${northTechLabel()} finds north`
+    : around ? `Square the chart to the world’s axis · ${northTechLabel()} finds north`
     : `Bearing unknown · a way round the world squares the chart · ${northTechLabel()} finds north`;
   if (compassButton.title === title) return;
   compassButton.title = title;
@@ -6418,7 +6418,7 @@ function updatePerformanceStatsDisplay(now = performance.now(), force = false) {
   setTextIfChanged(canvasValue, performanceCanvasText());
   const workload = viewerPerformance.workload;
   setTextIfChanged(workloadValue, workload
-    ? `${performanceInteger(workload.tiles)} tiles · ${performanceInteger(workload.units)} units · ${performanceInteger(workload.cities)} cities`
+    ? `${performanceInteger(workload.tiles)} tile${Math.round(Number(workload.tiles)) === 1 ? "" : "s"} · ${performanceInteger(workload.units)} unit${Math.round(Number(workload.units)) === 1 ? "" : "s"} · ${performanceInteger(workload.cities)} ${Math.round(Number(workload.cities)) === 1 ? "city" : "cities"}`
     : "Waiting for a map…");
   updateSimulationStatsDisplay(now);
 }
@@ -6683,7 +6683,7 @@ function updateMachineMetricsDisplay() {
     : cpuOver ? "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below."
     : memoryOver ? "Memory is over its warning threshold. Prefer the Balanced or Fast preset and hide unneeded overlays below."
     : cpuNear || memoryNear ? "Near a selected warning threshold. Lower render resolution or optional map detail below before load rises further."
-    : "Within the selected warning thresholds. High quality — this display's native resolution — and optional map detail are available.";
+    : "Within the selected warning thresholds. High quality — this display’s native resolution — and optional map detail are available.";
   if (advice.textContent !== words) advice.textContent = words;
 }
 function setDisplayResourceCap(kind, value) {
@@ -26988,7 +26988,7 @@ function victoryDescription(victory, metric, team = false) {
       `${metric.capitals || 0} of ${metric.target || 0} original capitals ` +
       (team ? "held by its team, its own included" : "controlled, their own counted");
   }
-  return `${compactStat(metric.points || 0)} points${team ? " for its whole team" : ""} · ` +
+  return `${compactStat(metric.points || 0)} ${(metric.points || 0) === 1 ? "point" : "points"}${team ? " for its whole team" : ""} · ` +
     `the highest ${team ? "team " : ""}score at the turn limit wins; ` +
     `the bar fills as turns are played, less for those behind the leader`;
 }
@@ -28823,9 +28823,13 @@ function drawDossierWindows(majors, rankById, relationById) {
 // setting up a game was shown it: a visitor who watched asked on 2026-11-13
 // that "leaders and civs should have abilities", which they had.
 function civAbilityLine(civ, leader) {
-  const ability = typeof fdAbility === "function" ? fdAbility(civ, leader) : null; // that script may still be coming
-  if (!ability?.text) return "";
-  return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
+  const abilities = typeof fdAbilities === "function" ? fdAbilities(civ, leader)
+    : (typeof fdAbility === "function" ? [fdAbility(civ, leader)] : []); // that script may still be coming
+  const parts = abilities.filter(ability => ability?.text);
+  if (!parts.length) return "";
+  return `<p class="dossier-ability">${parts.map(ability =>
+    `<span class="dossier-ability-part">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</span>`
+  ).join(" ")}</p>`;
 }
 
 // A dossier answers "what is this civilization actually trying to do", which
@@ -28870,7 +28874,7 @@ function civDossier(p, rank, relation) {
         noVictoryPath
           ? "No victory condition was enabled, so no seat could win when the game began"
           : "Worked out before the first turn from " +
-            (ratedPrior ? "each player's Elo rating, " : "") +
+            (ratedPrior ? "each player’s Elo rating, " : "") +
             "the number of players, " +
             "their civilizations and the bonuses the difficulty setting gives each. " +
             "Nothing that happens in the game changes it" +
@@ -30172,7 +30176,7 @@ function empireGreatPeople() {
           ? `<div class="empire-meter" style="color:var(--danger)">${escapeAttr(offer.blocked.replace(/^./, c => c.toUpperCase()))}</div>`
           : ""),
       actions: (recruit.has(kind) ? [empireAct(recruit.get(kind), "Recruit", "primary")] : [])
-        .concat(pass.has(kind) && offer ? [empireAct(pass.get(kind), `Pass · ${Math.round(offer.pass)} points`, "",
+        .concat(pass.has(kind) && offer ? [empireAct(pass.get(kind), `Pass · ${Math.round(offer.pass)} point${Math.round(offer.pass) === 1 ? "" : "s"}`, "",
           `You give up ${offer.name} for good. The price falls by ${Math.round(offer.pass)} for everyone else, and you keep the rest of your points`)] : [])
         .concat(offers),
     });
@@ -30458,7 +30462,7 @@ function empireClimate() {
           ` · until turn ${drought.ends}`,
         actions: tiles.length && Array.isArray(tiles[0]) ? [go(tiles[0])] : []});
     }));
-  return empireGroup("The world's climate",
+  return empireGroup("The world’s climate",
       "Phases advance as the world burns fuel, and each one hits harder",
       empireGrid(overview, "")) +
     empireGroup("Weather in sight", `${weather.length} event${weather.length === 1 ? "" : "s"}`,
@@ -31242,7 +31246,7 @@ function itemNote(item, takes = 0) {
     return parts.join(" · ");
   }
   if (item.repair) return "Pillaged. It pays nothing until it is mended.";
-  if (item.product) return "A product of this city's corporation.";
+  if (item.product) return "A product of this city’s corporation.";
   if (item.project) {
     const words = (RULES.project_words || {})[item.project] || [];
     const resource = titleCase((RULES.projects[item.project] || {}).requires_resource || "");
@@ -32307,7 +32311,7 @@ function strategyPlanHtml(p) {
       ? `<span class="ai-plan ${reasonEscape(strategy)}">${titleCase(strategy)}</span>` : "",
       DOCTRINE_STORY[strategy] || "The medium-term plan research, production, treasury and armies are all serving") +
     (plan ? row("Campaign", target,
-        target ? "The rival this plan's armies are aimed at. This does not mean war has been declared" : "") +
+        target ? "The rival this plan’s armies are aimed at. This does not mean war has been declared" : "") +
       row("Defending", plan.threatened_city ? reasonEscape(plan.threatened_city.name) : "",
         plan.threatened_city ? "The city under the most pressure right now" : "") +
       (chips ? `<div class="dossier-row dossier-chips"><span>Forces</span><b>${chips}</b></div>` : "") +
@@ -32338,7 +32342,7 @@ function siteAgentName(p) {
     ? `${reasonEscape(seatPlayerName(p))}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
     : "CIVVIS Advanced AI";
 }
-const LIVE_SEAT_STORY = "CIVVIS's rule-based agent gives every order for this seat inside a real game of Civilization VI";
+const LIVE_SEAT_STORY = "CIVVIS’s rule-based agent gives every order for this seat inside a real game of Civilization VI";
 
 // What each doctrine asks of the empire, in the terms the assessment that
 // picks it uses (`src/ai/advanced/assessment.rs`).
@@ -32493,8 +32497,8 @@ function tacticsSideHtml(p, picked) {
       "The doctrine this AI is fighting under — the plan its orders serve") +
     row("Objective", objective,
       plan?.target_civ && plan?.target_city && plan.target_civ !== plan.target_city.owner_civ
-        ? `The city this side's fighting is aimed at, in a campaign against ${plan.target_civ}`
-        : "The city or civilization this side's fighting is aimed at") +
+        ? `The city this side’s fighting is aimed at, in a campaign against ${plan.target_civ}`
+        : "The city or civilization this side’s fighting is aimed at") +
     row("Defending", plan?.threatened_city ? reasonEscape(plan.threatened_city.name) : "",
       "The city this side expects to lose first") +
     (chips
@@ -32513,7 +32517,7 @@ function tacticsSideHtml(p, picked) {
     row("Damage dealt", dealt ? String(dealt) : "",
       "Battle damage dealt by the units still standing — losses take their tally with them") +
     row("Researching", researchValue,
-      "What this side is researching at the arena's tech pace") +
+      "What this side is researching at the arena’s tech pace") +
     `</div>`;
 }
 
@@ -32630,7 +32634,7 @@ function drawGeneProgram() {
   const seats = program.ranking?.seats || 0;
   const through = geneRankingDate(program.ranking?.newest_end);
   sum.textContent = `${inForce.length} on`;
-  sum.title = `${inForce.length} genes are steering ` + (live ? "this player" : "every major civilization in this game") + ".";
+  sum.title = `${inForce.length} ${inForce.length === 1 ? "gene is" : "genes are"} steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
       `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
@@ -34018,8 +34022,8 @@ function drawWarLog() {
     const mapActionTitle = watched
       ? "Held in place while the rest of the log moves around it — click to release"
       : (over
-        ? "View what became of this war's final battlefield, and hold this entry in place"
-        : "Focus the map on this war's active theater, and hold this entry in place");
+        ? "View what became of this war’s final battlefield, and hold this entry in place"
+        : "Focus the map on this war’s active theater, and hold this entry in place");
     return `<div class="war-card${over ? " ended" : ""}${conquest ? " conquest" : ""}` +
       `${detonations ? " nuclear" : ""}${watched ? " watched" : ""}" ` +
       `data-war-key="${escapeAttr(warLogKey(war))}">` +
@@ -34129,7 +34133,7 @@ function drawSide(force = true) {
       const requests = new Map((state.active_emergencies || [])
         .filter(emergency => emergency.kind === "aid" || emergency.kind === "military_aid")
         .map(emergency => [emergency.id, emergency]));
-      politics += `<div class="row"><span class="muted">Aid Requests</span><b>${aidActions.length} options</b></div>` +
+      politics += `<div class="row"><span class="muted">Aid Requests</span><b>${aidActions.length} option${aidActions.length === 1 ? "" : "s"}</b></div>` +
         aidActions.map(a => {
           const target = requests.get(a.emergency)?.target;
           const civilization = target === undefined ? "recipient" : (state.players[target]?.civ || `player ${target}`);
@@ -34444,7 +34448,7 @@ function openTree(kind, redraw = false) {
   const turnsText = turns => turns ? `${turns} turn${turns === 1 ? "" : "s"}` : "";
   const changeWords = name => {
     const change = known.has(name) ? 0 : studyChange(kind, name);
-    return change ? ` (${Math.abs(change)}% ${change < 0 ? "less, as its era is before the world's" : "more, as its era is after the world's"})` : "";
+    return change ? ` (${Math.abs(change)}% ${change < 0 ? "less, as its era is before the world’s" : "more, as its era is after the world’s"})` : "";
   };
   const studied = current ? Math.min(100, Math.round(100 * progress /
     Math.max(1, specs[current] ? studyCost(kind, current) : 1))) : 0;
@@ -34830,12 +34834,12 @@ const GOVERNMENT_LENS_COLORS = {
   digital_democracy:"#5a9faf", synthetic_technocracy:"#6676b9",
 };
 const MAP_LENS_INFO = {
-  religion:"RELIGION LENS — land has the color of its city's main religion · the ring on a city shows each religion's share of the pressure there",
+  religion:"RELIGION LENS — land has the color of its city’s main religion · the ring on a city shows each religion’s share of the pressure there",
   continent:"CONTINENT LENS — each continent has its own color",
   appeal:"APPEAL LENS — dark green Breathtaking · green Charming · gray Average · orange Uninviting · red Disgusting",
   settler:"SETTLER LENS — tile edges show the water: dark green fresh, +3 Housing · light green coast, +1 · gray none · dashed red: you cannot settle · a dot: a recommended site",
-  government:"GOVERNMENT LENS — land has the color of its owner's government · point at a tile to read which",
-  political:"POLITICAL LENS — land has its civilization's color · city-states are dark",
+  government:"GOVERNMENT LENS — land has the color of its owner’s government · point at a tile to read which",
+  political:"POLITICAL LENS — land has its civilization’s color · city-states are dark",
   tourism:"TOURISM LENS — the number is the Tourism a tile makes each turn · purple is little, gold the most",
   empire:"EMPIRE LENS — each civilization's land, with dashed lines between its cities · squares are districts, with their adjacency bonus · wonders",
   loyalty:"LOYALTY LENS — under a city: its Loyalty and the change each turn · green holds, orange falls, red is in danger · arrows: rival cities pulling on it",
@@ -37348,7 +37352,7 @@ function tileTipLines(t, pos, tileKey) {
     const owner = state.players[city.owner];
     if (!SPEC && city.owner !== 0 && owner && !owner.is_minor && !owner.is_barbarian)
       lines.push(cityCanBeRead(city) ? "Click the city's name to view its details"
-        : "Increase Access Level to view this city's details");
+        : "Increase Access Level to view this city’s details");
     if (mapLens === "religion") {
       const entries = religiousPressureEntries(city);
       const total = entries.reduce((sum, entry) => sum + entry.pressure, 0);
@@ -37975,7 +37979,7 @@ function turnBlockers() {
   const me = state.me, out = [];
   const legal = type => state.legal_actions.filter(a => a.type === type);
   if (legal("keep_city").length || legal("raze_city").length || legal("liberate_city").length)
-    out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city's fate",
+    out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city’s fate",
       button: "Keep city?",
       detail: `A ${legal("refuse_city").length ? "Free City" : "captured city"} is waiting on you.`, act: () => {}});
   // An offer the player cannot take as things stand, for want of the Gold, waits on the
@@ -38011,7 +38015,7 @@ function turnBlockers() {
   if (!watchingBattlefield() && emptyPolicySlots() > 0 && legal("slot_policy").length)
     out.push({kind: "policy", icon: "⚿", tone: "action", label: "Fill your policy slots",
       button: "Choose policies", hint: `${emptyPolicySlots()} empty`,
-      detail: "Choose cards for your government's empty slots.", act: () => openEmpire("government")});
+      detail: "Choose cards for your government’s empty slots.", act: () => openEmpire("government")});
   // The engine recruits for whoever ends the turn without an answer.
   const people = watchingBattlefield() ? [] : legal("recruit_great_person");
   if (people.length)
@@ -38044,7 +38048,7 @@ function turnBlockers() {
       label: waiting.length === 1 ? "A unit needs orders" : `${waiting.length} units need orders`,
       button: "Unit needs orders",
       hint: waiting.length === 1 ? "1 waiting" : `${waiting.length} waiting`,
-      detail: "Move it, fortify it, or skip its turn.", act: () => advanceToNextActionUnit(true)});
+      detail: waiting.length === 1 ? "Move it, fortify it, or skip its turn." : "Move them, fortify them, or skip their turn.", act: () => advanceToNextActionUnit(true)});
   return out;
 }
 
@@ -38068,11 +38072,11 @@ function standingNotices() {
       label: "A Great Prophet awaits", detail: "Found a religion with them."});
   if (empire && me.governor_titles_available > 0)
     out.push({kind: "governor", icon: "♜", tone: "good", topic: "governor",
-      label: "A Governor Title is unspent",
+      label: me.governor_titles_available === 1 ? "A Governor Title is unspent" : "Governor Titles are unspent",
       detail: `${me.governor_titles_available} title${me.governor_titles_available === 1 ? "" : "s"} available.`});
   if (empire && me.envoys_free > 0)
     out.push({kind: "envoy", icon: "◈", tone: "good", topic: "envoy",
-      label: "Envoys are waiting",
+      label: me.envoys_free === 1 ? "An Envoy is waiting" : "Envoys are waiting",
       detail: `${me.envoys_free} envoy${me.envoys_free === 1 ? "" : "s"} to send to a city-state.`});
   for (const alert of state.barbarian_alerts || []) {
     if (!Array.isArray(alert.camp)) continue;

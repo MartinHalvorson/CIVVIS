@@ -15,6 +15,9 @@ deploys again (`to-test-auto-30`), and both lanes are rebuilt from git every
 time. What an old deployment is good for is the dashboard's rollback, and the
 newest few are kept for that.
 
+A dry run also reports the Cloudflare build stages in the retained sample.
+Past deletions and builds on other projects are outside this list.
+
     site_deployments_prune.py --keep 20
     site_deployments_prune.py --keep 20 --before 2026-12-12T03:00:00Z
     site_deployments_prune.py --keep 20 --dry-run
@@ -141,6 +144,23 @@ def doomed(deployments: Sequence[Dict[str, Any]], *, keep: int, before: Optional
     return out[::-1]
 
 
+def build_summary(deployments: Sequence[Dict[str, Any]]) -> str:
+    """Count observed Pages build stages separately from uploads and quota."""
+    started = idle = 0
+    for deployment in deployments:
+        stages = deployment.get("stages")
+        if not isinstance(stages, list):
+            continue
+        builds = [s for s in stages if isinstance(s, dict) and s.get("name") == "build"]
+        if any(s.get("started_on") for s in builds):
+            started += 1
+        elif len(builds) == 1 and builds[0].get("status") == "idle":
+            idle += 1
+    unknown = len(deployments) - started - idle
+    return (f"Cloudflare build stages for {len(deployments)} retained deployments "
+            f"({started} started, {idle} idle, {unknown} unknown). Monthly quota is unavailable here.")
+
+
 def prune(call: Call, account: str, *, project: str = PROJECT, keep: int, before: Optional[datetime],
           dry_run: bool, limit: int, pause: float = PAUSE_SECONDS,
           say: Callable[[str], None] = print) -> int:
@@ -154,6 +174,7 @@ def prune(call: Call, account: str, *, project: str = PROJECT, keep: int, before
     if going:
         say(f"oldest to delete was made {going[0].get('created_on')}, newest {going[-1].get('created_on')}")
     if dry_run:
+        say(build_summary(deployments))
         say("dry run: nothing deleted")
         return 0
     deleted = refused = 0

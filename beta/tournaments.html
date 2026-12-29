@@ -870,6 +870,10 @@
   }
   .tour-bench { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .tour-bench th, .tour-bench td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  @container bench (max-width: 519px) {
+    .tour-bench th, .tour-bench td { padding-right: 5px; }
+  }
+  .tour-bench tr > :last-child { padding-right: 0; }
   .tour-bench thead th { border-top: 0; color: var(--faint); font-size: 11.5px; font-weight: 500; }
   .tour-bench tbody th { color: var(--text); font-weight: 600; }
   .tour-bench td { color: var(--muted); }
@@ -979,7 +983,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -2646,7 +2650,7 @@
       if (!mod || !mod.tables) continue;
       const block = el("div", "tour-mod");
       const title = el("h3", "tour-mod-title", String(mod.name || mod.mod));
-      title.append(el("small", "", count(Number(mod.games) || 0, "game", "games")));
+      title.append(" ", el("small", "", count(Number(mod.games) || 0, "game", "games")));
       const pair = el("div", "res-bench-pair");
       for (const name of NAMES) {
         const table = mod.tables[name] || {};

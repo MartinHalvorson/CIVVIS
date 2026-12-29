@@ -109,6 +109,7 @@ def own_ai(version: str = "") -> dict[str, str]:
         "CivvisSetup.sql": source("CivvisSetup.sql") + "\n" + source("CivvisBonusOptions.sql"),
         "CivvisPriorities.sql": priorities.sql(),
         "CivvisVotes.sql": source("CivvisVotes.sql"),
+        "CivvisVotesXP2.sql": source("CivvisVotesXP2.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (

@@ -296,7 +296,9 @@ class RivalsBuild(unittest.TestCase):
             self.assertIn("local siteRanks = " + install.lua_value(expected), payload["CivvisRivals.lua"])
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
-            rule, picked, opening, quick_deals = mod.findall("./ActionCriteria/Criteria")
+            rule, xp2, picked, opening, quick_deals = mod.findall("./ActionCriteria/Criteria")
+            self.assertEqual(xp2.get("id"), "CivvisRivalsExpansion2")
+            self.assertEqual(xp2.findtext("RuleSetInUse"), "RULESET_EXPANSION_2")
             self.assertEqual(quick_deals.get("id"), "CivvisQuickDealsActive")
             self.assertEqual(quick_deals.findtext("ModInUse"), install.QUICK_DEALS_MOD_ID)
             self.assertEqual((votes.get("criteria"), rule.get("any")), (rule.get("id"), "1"))
@@ -657,9 +659,9 @@ class RivalsBuild(unittest.TestCase):
             """)
         with closing(sqlite3.connect(self.stage / "DebugGameplay.sqlite")) as db:
             db.executescript(NativeLists.TABLES)
-            db.executemany("INSERT OR IGNORE INTO Types(Type) VALUES (?)",
-                           [(priorities.PREFIXES[system] + item,) for groups in priorities.PRIORITIES.values()
-                            for system, entries in groups.items() for item in entries])
+            NativeLists.seed_items(db, [priorities.PREFIXES[system] + item
+                                        for groups in priorities.PRIORITIES.values()
+                                        for system, entries in groups.items() for item in entries])
             db.executescript(payload["CivvisPriorities.sql"])
         config = self.stage / "GameCoreAppConfig.log"
         game = {"CIVVIS_BONUSES": {"value": "ai2"}, "CIVVIS_LINEUP": {"value": "siege"}}
@@ -1009,16 +1011,49 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE Modifiers(ModifierId PRIMARY KEY, ModifierType, SubjectRequirementSetId);
         CREATE TABLE ModifierArguments(ModifierId, Name, Value, PRIMARY KEY(ModifierId, Name));
         CREATE TABLE Notifications(NotificationType PRIMARY KEY, SeverityType, Icon);
+        CREATE TABLE Yields(YieldType PRIMARY KEY);
+        CREATE TABLE PseudoYields(PseudoYieldType PRIMARY KEY);
+        CREATE TABLE UnitPromotionClasses(PromotionClassType PRIMARY KEY);
+        CREATE TABLE Units(UnitType PRIMARY KEY);
+        CREATE TABLE Buildings(BuildingType PRIMARY KEY);
         CREATE TABLE Districts(DistrictType PRIMARY KEY);
+        CREATE TABLE Technologies(TechnologyType PRIMARY KEY);
+        CREATE TABLE Civics(CivicType PRIMARY KEY);
+        CREATE TABLE Projects(ProjectType PRIMARY KEY);
+        CREATE TABLE DiplomaticActions(DiplomaticActionType PRIMARY KEY);
+        CREATE TABLE AiOperationTypes(OperationType PRIMARY KEY, Value INTEGER DEFAULT 0);
+        CREATE TABLE Resolutions(ResolutionType PRIMARY KEY);
         INSERT INTO Leaders VALUES ('LEADER_DEFAULT',NULL,NULL), ('LEADER_GANDHI',NULL,'LEADER_DEFAULT'),
             ('LEADER_PETER_GREAT',NULL,'LEADER_DEFAULT'), ('LEADER_MINOR_CIV_KABUL',NULL,'LEADER_MINOR_CIV_MILITARISTIC');
         INSERT INTO TriggeredBehaviorTrees VALUES ('TRIGGER_RELIGION_FOUNDED');
         INSERT INTO DistrictReplaces VALUES ('DISTRICT_LAVRA','DISTRICT_HOLY_SITE');
         INSERT INTO BuildingReplaces VALUES ('BUILDING_PRASAT','BUILDING_TEMPLE');
+        INSERT INTO AiOperationTypes(OperationType) VALUES ('CITY_ASSAULT'), ('OP_SETTLE');
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('BaseOperationsLimits','CITY_ASSAULT',1);
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('BaseOperationsLimits','OP_SETTLE',1);
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('DefaultCitySettlement','SETTLEMENT_MIN_VALUE_NEEDED',30);
     """
+
+    @staticmethod
+    def seed_items(db: sqlite3.Connection, keys) -> None:
+        target_tables = {
+            "YIELD_": ("Yields", "YieldType"),
+            "PSEUDOYIELD_": ("PseudoYields", "PseudoYieldType"),
+            "PROMOTION_CLASS_": ("UnitPromotionClasses", "PromotionClassType"),
+            "UNIT_": ("Units", "UnitType"),
+            "BUILDING_": ("Buildings", "BuildingType"),
+            "DISTRICT_": ("Districts", "DistrictType"),
+            "TECH_": ("Technologies", "TechnologyType"),
+            "CIVIC_": ("Civics", "CivicType"),
+            "PROJECT_": ("Projects", "ProjectType"),
+            "DIPLOACTION_": ("DiplomaticActions", "DiplomaticActionType"),
+        }
+        for key in keys:
+            db.execute("INSERT OR IGNORE INTO Types(Type) VALUES (?)", (key,))
+            for prefix, (tbl, col) in target_tables.items():
+                if key.startswith(prefix):
+                    db.execute(f"INSERT OR IGNORE INTO {tbl}({col}) VALUES (?)", (key,))
+                    break
 
     def test_what_no_rival_builds_without_a_plan(self):
         """A list of a strategy cannot forbid Civ VI's AI a building, a list of every leader can, and a strategy gives a district back."""
@@ -1064,6 +1099,7 @@ class NativeLists(unittest.TestCase):
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(self.TABLES)
             db.execute("INSERT INTO Types(Type) VALUES ('YIELD_PRODUCTION')")
+            db.execute("INSERT INTO Yields(YieldType) VALUES ('YIELD_PRODUCTION')")
             db.executescript(priorities.sql())
             lists = {system for system, in db.execute("SELECT System FROM AiLists")}
             self.assertIn("Yields", lists)
@@ -1169,7 +1205,9 @@ class NativeLists(unittest.TestCase):
         available.remove("PROJECT_LAUNCH_EXOPLANET_EXPEDITION")
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(self.TABLES)
-            db.executemany("INSERT INTO Types(Type) VALUES (?)", [(key,) for key in available])
+            self.seed_items(db, available)
+            db.execute("INSERT OR IGNORE INTO Districts(DistrictType) VALUES ('DISTRICT_LAVRA')")
+            db.execute("INSERT OR IGNORE INTO Buildings(BuildingType) VALUES ('BUILDING_PRASAT')")
             db.executescript(priorities.sql())
             # A trial build's rows go in beside the published ones.
             db.executescript(rivals.trial_files()["CivvisTrialPriorities.sql"])
@@ -1234,6 +1272,71 @@ class NativeLists(unittest.TestCase):
                     self.assertIn(("Districts", "DISTRICT_DIPLOMATIC_QUARTER"), targets)
                     self.assertIn(("Buildings", "BUILDING_CONSULATE"), targets)
                     self.assertIn(("Buildings", "BUILDING_CHANCERY"), targets)
+
+    def test_mod_sql_compatibility_res_bbg_aiplus_rhai(self):
+        """Real Era Stop stale Types, BBG deleted Resolutions, AI+ invalid ops, RHAI late ops."""
+        payload = rivals.files()
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            # Stale Types rows (Real Era Stop leaves Types intact while deleting Buildings/Techs)
+            # plus a dangling BuildingReplaces row (BBG/RES deleting a unique replacement).
+            db.executemany("INSERT OR IGNORE INTO Types(Type) VALUES (?)",
+                           [("TECH_COMPUTERS",), ("BUILDING_BROADCAST_CENTER",), ("BUILDING_WALLS",),
+                            ("BUILDING_TSIKHE",), ("WC_RES_DIPLOVICTORY",), ("WC_RES_WORLD_RELIGION",)])
+            db.execute("INSERT INTO Buildings(BuildingType) VALUES ('BUILDING_WALLS')")
+            db.execute("INSERT INTO BuildingReplaces VALUES ('BUILDING_TSIKHE', 'BUILDING_WALLS')")
+            # AI+ writes invalid items into AiOperationTypes lists.
+            db.executescript("""
+                INSERT INTO AiLists VALUES ('AIPlusOps','AiOperationTypes','TRAIT_LEADER_MAJOR_CIV'),
+                    ('PerWarOperationsLimits','PerWarOperationTypes','TRAIT_LEADER_MAJOR_CIV');
+                INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES
+                    ('AIPlusOps', 'PSEUDOYIELD_UNIT_COMBAT', 1),
+                    ('AIPlusOps', 'OP_NAVAL_SETTLE', 1),
+                    ('PerWarOperationsLimits', 'CITY_ASSAULT', 1),
+                    ('PerWarOperationsLimits', 'OP_NAVAL_SETTLE', 1);
+            """)
+            # CivvisSolo.sql loads at LoadOrder 950; then RHAI v5 loads late operations.
+            db.executescript(payload["CivvisSolo.sql"])
+            db.execute("INSERT INTO AiOperationTypes(OperationType) VALUES ('OP_RH_NUKE_WATCH')")
+            db.execute("INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('PerWarOperationsLimits', 'OP_RH_NUKE_WATCH', 1)")
+            # CivvisPriorities.sql runs at LoadOrder 300000100 after mods.
+            db.executescript(payload["CivvisPriorities.sql"])
+            # Neither stale Types nor dangling BuildingReplaces appear in AiFavoredItems.
+            civvis_items = {item for item, in db.execute(
+                "SELECT Item FROM AiFavoredItems WHERE ListType GLOB 'CIVVIS_*'")}
+            self.assertIn("BUILDING_WALLS", civvis_items)
+            self.assertNotIn("TECH_COMPUTERS", civvis_items)
+            self.assertNotIn("BUILDING_BROADCAST_CENTER", civvis_items)
+            self.assertNotIn("BUILDING_TSIKHE", civvis_items)
+            # AI+ invalid operations excluded; RHAI v5 late operations swept.
+            plans = {item for item, in db.execute(
+                "SELECT Item FROM AiFavoredItems WHERE ListType = 'CIVVIS_ENGINE_SEAT_PLANS'")}
+            wars = {item for item, in db.execute(
+                "SELECT Item FROM AiFavoredItems WHERE ListType = 'CIVVIS_ENGINE_SEAT_WARS'")}
+            self.assertEqual(plans, {"CITY_ASSAULT", "OP_SETTLE", "OP_RH_NUKE_WATCH"})
+            self.assertEqual(wars, {"CITY_ASSAULT", "OP_RH_NUKE_WATCH"})
+            # BBG deletes WC_RES_WORLD_RELIGION from Resolutions without deleting from Types.
+            db.execute("INSERT INTO Resolutions(ResolutionType) VALUES ('WC_RES_DIPLOVICTORY')")
+            db.executescript(payload["CivvisVotes.sql"])
+            db.executescript(payload["CivvisVotesXP2.sql"])
+            votes = [item for item, in db.execute(
+                "SELECT Item FROM AiFavoredItems WHERE ListType = 'CIVVIS_LEADER_VOTES'")]
+            self.assertEqual(votes, ["WC_RES_DIPLOVICTORY"])
+            # When all resolutions are deleted (Real Era Stop), the empty list is removed cleanly.
+            db.execute("DELETE FROM Resolutions")
+            db.executescript(payload["CivvisVotesXP2.sql"])
+            for table in ("AiFavoredItems", "AiLists", "AiListTypes"):
+                self.assertEqual(db.execute(
+                    f"SELECT count(*) FROM {table} WHERE ListType = 'CIVVIS_LEADER_VOTES'").fetchone(), (0,))
+
+    def test_bonus_option_avoids_ynamp_sort_index_55(self):
+        payload = rivals.files()
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(RivalsBuild.SETUP_TABLES + payload["CivvisSetup.sql"])
+            sort_idx = dict(db.execute(
+                "SELECT ParameterId, SortIndex FROM Parameters WHERE ParameterId IN ('CivvisNetworkLineup', 'CivvisBonuses')"))
+            self.assertNotEqual(sort_idx["CivvisBonuses"], 55)
+            self.assertGreater(sort_idx["CivvisBonuses"], sort_idx["CivvisNetworkLineup"])
 
 
 if __name__ == "__main__":

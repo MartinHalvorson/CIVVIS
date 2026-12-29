@@ -444,6 +444,18 @@ impl AdvancedAi {
                 "{no_siege} and the urgent Defend row at {name} has gone unserved for {turns} turns"
             ));
         }
+        if self.plays_planning_rules()
+            && self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        {
+            let ours = g.military_power(pid);
+            let theirs = g.military_power(other);
+            if theirs > 0.0 && ours < theirs * 0.33 {
+                return Some(format!(
+                    "{no_siege} and our army ({ours:.0}) is heavily outgunned by {} ({theirs:.0})",
+                    g.players[other].civ
+                ));
+            }
+        }
         None
     }
 }

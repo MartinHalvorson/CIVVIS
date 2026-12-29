@@ -25,37 +25,13 @@ name: to-test-auto-30
 # and a promotion is nothing but moving the tag and deploying again — which
 # now moves every page at once, not just the viewer.
 #
-# **The cadence: every commit, half an hour of cooldown, one governor.**
-# The schedule fires every 30 minutes, and the `gate` job decides whether a
-# deploy is worth it:
+# GitHub Actions builds both lanes. Wrangler sends the finished site using
+# Pages Direct Upload. Counting these uploads cannot tell us how many of
+# Cloudflare's hosted builds remain. See beta/README.md, "Publishing".
 #
-#   - Nothing new? If /test already serves the commit this run would publish,
-#     skip in seconds, before any toolchain is installed.
-#   - Budget. Cloudflare Pages allows 500 deployments a month, and this
-#     repository has merged several hundred commits a day — an ungoverned
-#     half-hour cadence is ~1,440 a month, three times the cap, and blowing
-#     the cap would block promotions too, which are deployments like any
-#     other. So scheduled runs pace themselves against 320 a month
-#     (~10.7 a day), earned continuously rather than refilled at midnight.
-#   - Someone waiting. A run past that pace still deploys when a change to the
-#     site itself (web/ or beta/) has landed since /test was built, because
-#     that is what active work on the site looks like. Those runs answer to
-#     a second line, 470 a month plus 20, also earned continuously, so a busy
-#     week cannot run the month dry. to-prod-manual-only, to-prod-auto-6h
-#     (at most four a day) and manual runs never wait and spend from the
-#     same 500.
-#   - A promotion waiting. The same second line lets a run through when
-#     `site-stable` names a commit `/` is not serving: a promotion moved
-#     the tag and its own deploy never ran. That happens, because this
-#     workflow's queue holds one waiting run and a scheduled tick takes the
-#     place of a promotion waiting behind a build. The tick that displaced
-#     it is the one that publishes it.
-#
-# The effect: a change to the site is on /test within about half an hour of
-# merging plus the build (GitHub's cron drifts some minutes under load). A
-# commit that touches only the engine waits for the pace, and in a week of
-# round-the-clock merging that spacing stretches toward ~2¼ hours rather
-# than dying mid-month.
+# Every half hour, check for changes. Publish web/ and beta/ changes and
+# pending promotions on the next tick. Group other changes into roughly
+# two-hour batches to limit runner time on a busy main branch.
 #
 # Without the Cloudflare secrets this still builds and checks both lanes and
 # keeps the assembled site as an artifact — a scheduled run degrades to a dry
@@ -115,20 +91,9 @@ jobs:
     outputs:
       go: ${{ steps.decide.outputs.go }}
     steps:
-      # Successful run attempts are immutable. Keep their publish results
-      # on the default branch, out of pull requests and promotion jobs.
-      - name: Reuse completed publish checks
-        if: github.event_name == 'schedule' && !inputs.promotion
-        uses: actions/cache@v4
-        continue-on-error: true
-        with:
-          path: site-publishes.json
-          key: site-publishes-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: site-publishes-v1-
       - name: Is a scheduled deploy worth it?
         id: decide
         env:
-          PUBLISH_COUNTS: site-publishes.json
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -150,26 +115,19 @@ jobs:
           # every run look novel. An unreachable site reads as "new" — the
           # deploy is then the corrective act, not a waste.
           live_json="$(curl -fsS --max-time 10 https://civvis.pages.dev/test/build.json 2>/dev/null || true)"
-          live="$(printf '%s' "$live_json" \
-                  | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])' \
-                  2>/dev/null || echo unknown)"
-          live_ledger="$(printf '%s' "$live_json" \
-                  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("ledger", ""))' \
-                  2>/dev/null || true)"
+          live="$(jq -er '.commit' <<<"$live_json" 2>/dev/null || echo unknown)"
+          live_ledger="$(jq -er '.ledger' <<<"$live_json" 2>/dev/null || true)"
 
           # A promotion waiting: site-stable names a commit the front page is
           # not serving. A promotion deploys for itself, but its deploy waits
           # in this workflow's queue, which holds one waiting run, and a tick
           # that arrives meanwhile takes its place (2026-11-21: run
           # 44948629665, cancelled the second the 21:12Z tick was created).
-          # This is that tick, so it carries the promotion. Either reading
-          # failing reads as nothing waiting, for the same reason no count is
-          # not a licence to spend. The commit rather than the ref, so a tag
-          # object could never read as a promotion for ever.
+          # Only a known mismatch means a promotion is waiting.
           promoted="$(gh api -H "Accept: application/vnd.github.sha" \
                       "repos/$GITHUB_REPOSITORY/commits/tags/site-stable" 2>/dev/null || echo unknown)"
           front="$(curl -fsS --max-time 10 https://civvis.pages.dev/build.json \
-                   | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])' \
+                   | jq -er '.commit' \
                    2>/dev/null || echo unknown)"
           promotion=""
           if [[ "$promoted" =~ ^[0-9a-f]{40}$ && "$front" =~ ^[0-9a-f]{40}$ && "$promoted" != "$front" ]]; then
@@ -177,16 +135,14 @@ jobs:
             echo "site-stable names $promoted and / serves $front; a promotion is waiting"
           fi
 
-          # New live games on the ledger branch: even when main has no new
-          # commits, refresh the site inside the normal monthly deploy pace so
-          # the benchmark win-rate and ELO tables stay current as games land.
+          # New ledger games can change benchmarks even when main stands still.
           ledger_moved=""
           if [[ "$live_ledger" =~ ^[0-9a-f]{40}$ ]]; then
             ledger_head="$(gh api -H "Accept: application/vnd.github.sha" \
                            "repos/$GITHUB_REPOSITORY/commits/ledger" 2>/dev/null || echo unknown)"
             if [[ "$ledger_head" =~ ^[0-9a-f]{40}$ && "$ledger_head" != "$live_ledger" ]]; then
               ledger_moved="yes"
-              echo "ledger moved ($live_ledger -> $ledger_head); refreshing benchmark figures"
+              echo "ledger moved ($live_ledger -> $ledger_head); new benchmark figures"
             fi
           fi
 
@@ -196,180 +152,32 @@ jobs:
             exit 0
           fi
 
-          # Budget: pace scheduled deploys against 320 of Cloudflare's 500
-          # per month, so promotions always have room. The allowance is earned
-          # by the second: when it refilled by the day it was gone by morning,
-          # and on 2026-11-10 the last deploy went out at 06:42Z and /test then
-          # sat still for ten hours of working day. The two
-          # names these workflows carried before 2026-08-04 stay in the sum:
-          # a rename must not amnesty the deployments already spent this month.
-          #
-          # Count DEPLOYMENTS, not runs. Most scheduled runs stop at this gate
-          # and deploy nothing, yet they still finish green, so counting runs
-          # made the budget self-fulfilling: skipped ticks land at ~48 a day
-          # against an allowance that grows ~14 a day, so once the total passed
-          # the pace it could never come back under it and the test lane
-          # stopped following main for the rest of the month. Measured on
-          # 2026-08-07, the day it locked: 105 successful runs, 72 of which had
-          # actually deployed, against an allowance of 99 — held back entirely
-          # by the 33 runs that had done nothing.
-          #
-          # A run deployed only if its publish job ran: `publish` here,
-          # `deploy / publish` when a promotion calls this workflow in.
-          # A run whose jobs cannot be read counts as a deploy, so an API
-          # stumble slows the cadence rather than overspending the cap.
-          month_start="$(date -u +%Y-%m-01)"
-          day="$(date -u +%-d)"
-          days_in_month="$(python3 -c 'import calendar,datetime; now=datetime.datetime.utcnow(); print(calendar.monthrange(now.year, now.month)[1])')"
-          used="$(MONTH_START="$month_start" python3 - <<'PY'
-          import calendar, datetime, json, os, sys, urllib.error, urllib.request
-          from concurrent.futures import ThreadPoolExecutor
-          from pathlib import Path
+          # Compare the two directory IDs, even if hundreds of other files
+          # changed. A missing or truncated response cannot establish equality.
+          site_trees() {
+            gh api "repos/$GITHUB_REPOSITORY/git/trees/$1" | jq -cer '
+              select(.truncated == false)
+              | [.tree[] | select(.type == "tree" and (.path == "web" or .path == "beta")) | [.path, .sha]]
+              | sort | select(map(.[0]) == ["beta", "web"])
+              | select(all(.[]; .[1] | test("^[0-9a-f]{40}$")))'
+          }
 
-          repo = os.environ["GITHUB_REPOSITORY"]
-          since = datetime.date.fromisoformat(os.environ["MONTH_START"])
-          cache = Path(os.environ["PUBLISH_COUNTS"])
-          remaining = None
+          site_unchanged() {
+            local previous current
+            if [ "$live" = "$head" ]; then return 0; fi
+            previous="$(site_trees "$live")" || return 1
+            current="$(site_trees "$head")" || return 1
+            [ -n "$previous" ] && [ "$previous" = "$current" ]
+          }
 
-          def api(path):
-              global remaining
-              request = urllib.request.Request(
-                  "https://api.github.com/" + path,
-                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                           "Accept": "application/vnd.github+json"})
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  if "/actions/workflows/" in path:
-                      remaining = int(response.headers["X-RateLimit-Remaining"])
-                  return json.load(response)
-
-          # A filtered Actions search can report 1,238 matches yet give us
-          # nothing after the thousandth. Split a crowded date range at midnight
-          # UTC and check each half against its own total before using either.
-          def runs_for(workflow, first, last):
-              found = {}
-              for page in range(1, 11):
-                  try:
-                      result = api(f"repos/{repo}/actions/workflows/{workflow}/runs"
-                                   f"?status=success&created={first}..{last}&per_page=100&page={page}")
-                  except urllib.error.HTTPError as error:
-                      if error.code == 404 and page == 1 and workflow in ("publish-site.yml", "promote-site.yml"):
-                          return {}  # Retired workflows.
-                      raise
-                  total = result["total_count"]
-                  if total >= 1000:
-                      if first == last:
-                          raise ValueError("too many workflow runs in one day")
-                      middle = first + (last - first) // 2
-                      return (runs_for(workflow, first, middle)
-                              | runs_for(workflow, middle + datetime.timedelta(days=1), last))
-                  batch = result["workflow_runs"]
-                  for run in batch:
-                      found[run["id"]] = run["run_attempt"]
-                  if len(batch) < 100 or page * 100 >= total:
-                      if len(found) != total:
-                          raise ValueError("incomplete list of workflow runs")
-                      return found
-              raise ValueError("incomplete list of workflow runs")
-
-          def published(run):
-              try:
-                  result = api(f"repos/{repo}/actions/runs/{run}/jobs?per_page=50")
-                  jobs = result["jobs"]
-                  if jobs and len(jobs) == result["total_count"] and all(job["conclusion"] for job in jobs):
-                      return any(job["conclusion"] == "success" and job["name"].endswith("publish")
-                                 for job in jobs)
-              except (OSError, ValueError, KeyError, TypeError):
-                  pass
-              return None
-
-          through = since.replace(day=calendar.monthrange(since.year, since.month)[1])
-          runs = {}
-          for workflow in ("to-test-auto-30.yml", "to-prod-manual-only.yml", "to-prod-auto-6h.yml",
-                           "publish-site.yml", "promote-site.yml"):
-              runs.update(runs_for(workflow, since, through))
-
-          # Reuse only job results for the exact successful attempts still
-          # listed this month. Never save a guess, the token or a decision to deploy.
-          try:
-              saved = json.loads(cache.read_bytes())
-          except (OSError, ValueError):
-              saved = {}
-          if not isinstance(saved, dict):
-              saved = {}
-          keys = {run: f"{run}/{attempt}" for run, attempt in runs.items()}
-          known = {key: saved[key] for key in keys.values() if type(saved.get(key)) is bool}
-          todo = [run for run, key in keys.items() if key not in known]
-          # A cold cache can exceed the hourly API limit. Leave
-          # headroom for the rest of the gate. Resume on the next tick.
-          todo = todo[:max(0, remaining - 10)]
-          with ThreadPoolExecutor(max_workers=8) as pool:
-              for run, answer in zip(todo, pool.map(published, todo)):
-                  if answer is not None:
-                      known[keys[run]] = answer
-          cache.write_text(json.dumps(known, separators=(",", ":")))
-          unknown = len(keys) - len(known)
-          if unknown:
-              print(f"::warning::Counting {unknown} unchecked runs as deployments this time", file=sys.stderr)
-          print(sum(known.values()) + unknown)
-          PY
-          )" || used=""
-          elapsed=$(( (day - 1) * 86400 + $(date -u +%s) % 86400 ))
-          month_seconds=$(( days_in_month * 86400 ))
-          allowed=$(( 1 + 320 * elapsed / month_seconds ))
-          stretch=$(( 20 + 470 * elapsed / month_seconds ))
-          # No count is not a licence to spend: skip the tick and ask again in
-          # half an hour, the same answer as being ahead of the pace.
-          if [ -z "$used" ]; then
-            echo "::warning::could not count this month's deployments; skipping this tick"
+          # A promotion always goes out. Batch other updates only if the
+          # published timestamp and both site directories can be verified.
+          if [ -z "$promotion" ] && [[ "$live" =~ ^[0-9a-f]{40}$ ]] &&
+             jq -e 'now - (.built_at | fromdateiso8601) | . >= 0 and . < 7200' <<<"$live_json" >/dev/null 2>&1 &&
+             site_unchanged; then
             echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "No web/ or beta/ change. Grouping updates until the test build is two hours old."
             exit 0
-          fi
-          echo "deploys used this month: $used; pace allows: $allowed; with a site change waiting: $stretch (day $day/$days_in_month)"
-          if [ "$used" -ge "$allowed" ]; then
-            # Past the pace, a change to the site itself may still go out: it
-            # means someone is working on what /test shows. Asking by path
-            # rather than comparing the two commits, because a comparison
-            # lists at most 300 files and a long wait could push web/ off it.
-            # Any failure here reads as nothing waiting, for the same reason
-            # no count is not a licence to spend.
-            waiting=""
-            if [ "$used" -lt "$stretch" ]; then
-              waiting="$(LIVE="$live" HEAD="$head" python3 - <<'PY'
-          import json, os, urllib.request
-
-          repo = os.environ["GITHUB_REPOSITORY"]
-          head = os.environ["HEAD"]
-          live = os.environ["LIVE"]
-
-          def api(path):
-              request = urllib.request.Request(
-                  "https://api.github.com/" + path,
-                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                           "Accept": "application/vnd.github+json"})
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  return json.load(response)
-
-          built = api(f"repos/{repo}/commits/{live}")["commit"]["committer"]["date"]
-          for path in ("web", "beta"):
-              commits = api(f"repos/{repo}/commits?sha={head}&path={path}"
-                            f"&since={built}&per_page=5")
-              if any(commit["sha"] != live for commit in commits):
-                  print("yes")
-                  break
-          PY
-              )" || waiting=""
-              # A waiting promotion goes out on the same line: it was decided
-              # where promotions are decided, and only its deploy is missing.
-              if [ -n "$promotion" ]; then
-                waiting="yes"
-              fi
-            fi
-            if [ "$waiting" != "yes" ]; then
-              echo "go=false" >> "$GITHUB_OUTPUT"
-              echo "ahead of the monthly budget; the next half-hour tick will ask again"
-              exit 0
-            fi
-            echo "ahead of the pace, but a change to the site or a promotion is waiting"
           fi
 
           echo "go=true" >> "$GITHUB_OUTPUT"

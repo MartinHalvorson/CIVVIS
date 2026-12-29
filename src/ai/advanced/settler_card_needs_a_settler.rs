@@ -72,6 +72,22 @@ impl AdvancedAi {
         })
     }
 
+    /// Whether an expanding planning empire (`< 7` cities, before Industrial
+    /// era) has a paused Settler with banked production that will soon resume
+    /// (for instance after a 3-turn Library or Wall interruption), so
+    /// `Colonization` is not prematurely evicted for `Caravansaries`.
+    pub(super) fn has_paused_early_settler(&self, g: &Game, pid: usize, city_ids: &[u32]) -> bool {
+        if !self.plays_planning_rules() || city_ids.len() >= 7 || g.world_era >= 4 {
+            return false;
+        }
+        let settler = Item::Unit {
+            unit: crate::name!("settler"),
+        };
+        city_ids.iter().any(|&cid| {
+            g.item_invested_production(cid, &settler) > 0.0 && g.can_produce(pid, cid, &settler)
+        })
+    }
+
     /// `settler-card-needs-a-settler`: when no city is training a Settler,
     /// remove `expropriation` and `colonization` from `desired` and mark them
     /// unproductive so real economic cards keep (or reclaim) the slot.
@@ -83,7 +99,10 @@ impl AdvancedAi {
         desired: &mut Vec<&'static str>,
         unproductive_economic_cards: &mut BTreeSet<String>,
     ) {
-        if !self.settler_card_needs_a_settler || Self::has_queued_settler(g, city_ids) {
+        if !self.settler_card_needs_a_settler
+            || Self::has_queued_settler(g, city_ids)
+            || self.has_paused_early_settler(g, pid, city_ids)
+        {
             return;
         }
         let had_desired = desired

@@ -1694,7 +1694,7 @@ function debugBuildBar() {
           <button data-dbg="autoplay" title="Auto-play: the Civ AI plays the turns picked, and stops early when a breakpoint does. While it plays this counts the turns, and pressing it stops" aria-label="Auto-play"><i id="dbg-run-sign">▶▶</i><span class="dbg-word" id="dbg-run-word">Auto-play</span><span id="dbg-run-count"></span></button>
           <button class="dbg-apart" data-dbg-pop="layers" title="Layers: which decisions the Civ AI takes for you each turn">Layers<span class="dbg-count" id="dbg-layer-count"></span></button>
           <button data-dbg-pop="breaks" title="Breakpoints: what stops Auto-play and a turn played to" aria-label="Breakpoints"><span class="dbg-dot">●</span><span class="dbg-word">Breakpoints</span><span class="dbg-count" id="dbg-break-count"></span></button>
-          <button class="dbg-search-open dbg-apart" data-dbg-search="open" aria-expanded="false" title="Autosearch: from the open turn, find which Civ AIs should play your civilization, and when, to make the most of a number you pick. A share of this computer's cores each plays futures up and down the timeline" aria-label="Autosearch"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 10l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="dbg-word">Autosearch</span><span class="dbg-count" id="dbg-search-count"></span></button>
+          <button class="dbg-search-open dbg-apart" data-dbg-search="open" aria-expanded="false" title="Autosearch: from the open turn, find which Civ AIs should play your civilization, and when, to make the most of a number you pick. A share of this computer’s cores each plays futures up and down the timeline" aria-label="Autosearch"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 10l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="dbg-word">Autosearch</span><span class="dbg-count" id="dbg-search-count"></span></button>
         </div>
         <span class="dbg-group dbg-nav">
           <button data-dbg="first" title="Turn 1: go to where the timeline begins" aria-label="Go to the first turn"><i class="dbg-sign">⏮&#xFE0E;</i><span class="dbg-word">Turn 1</span></button>
@@ -1716,7 +1716,7 @@ function debugBuildBar() {
         <div class="dbg-cluster">
           <span class="dbg-group">
             <button data-dbg="step-action" title="Step in: the Civ AI takes its next action this turn, and ends the turn when it has none left" aria-label="Step one action"><i>▸</i><span class="dbg-word">Action</span></button>
-            <button data-dbg="step-seat" title="One civilization: end your turn as it stands, then play the others one civilization's turn at a time" aria-label="Step one civilization"><i>▸|</i><span class="dbg-word">Civ</span></button>
+            <button data-dbg="step-seat" title="One civilization: end your turn as it stands, then play the others one civilization’s turn at a time" aria-label="Step one civilization"><i>▸|</i><span class="dbg-word">Civ</span></button>
             <button data-dbg="undo" title="Undo your last action this turn (Ctrl+Z)" aria-label="Undo last action">↶</button>
           </span>
           <span class="dbg-group">
@@ -1739,7 +1739,7 @@ function debugBuildBar() {
         <span>Cores</span><select id="dbg-search-cores" title="How much of this computer searches. Each core plays futures on its own copy of the game, so each one needs that much memory again" aria-label="Cores to search with"></select>
         <span id="dbg-search-half-word">From</span><select id="dbg-search-half" title="Which branch the search begins from, as it stands on its open turn" aria-label="Branch to search from"></select>
         <span>Also</span><label class="dbg-search-alpha" title="Also try your Civ AI aimed at each victory in turn: six more to try"><input type="checkbox" id="dbg-search-targets"> your Civ AI, aimed at each victory in turn</label>
-        <span>Genes</span><input type="text" id="dbg-search-genes" placeholder="such as settle-sooner, a comma between" title="Also try your Civ AI with each of these genes switched on: one more to try for each. A gene is one rule it plays by; hover over one in Branch's list to see its tag" aria-label="Gene tags to try">
+        <span>Genes</span><input type="text" id="dbg-search-genes" placeholder="such as settle-sooner, a comma between" title="Also try your Civ AI with each of these genes switched on: one more to try for each. A gene is one rule it plays by; hover over one in Branch’s list to see its tag" aria-label="Gene tags to try">
       </div>
       <div class="dbg-search-line"><button class="dbg-search-go" data-dbg-search="go"></button>
         <span class="dbg-search-status" id="dbg-search-status" role="status"></span></div>
@@ -2834,7 +2834,7 @@ function debugDrawAsk(bar) {
     anchor = branch;
     html = `<h4 id="dbg-ask-title">Flip a gene of ${of} on turn ${state.turn}</h4>` +
       `<p>A gene is one rule the Civ AI plays by, on or off. Pick one, and a second timeline begins on turn ${state.turn}, beside this one, ` +
-      `where ${of} plays with it switched. Nothing else differs, so whatever changes is that gene's doing.` +
+      `where ${of} plays with it switched. Nothing else differs, so whatever changes is that gene’s doing.` +
       (last > state.turn ? ` Both start afresh from turn ${state.turn}, so this timeline plays turns ${state.turn + 1} to ${last} again.` : "") +
       `</p><input type="text" data-dbg-gene-find placeholder="Find a gene by its name or what it does" aria-label="Find a gene" autocomplete="off" spellcheck="false">` +
       `<div class="dbg-genes" data-dbg-genes></div>` +
@@ -3520,7 +3520,7 @@ function debugVersusChart(canvas) {
     }
   }
   const charted = DEBUG_VERSUS_ROWS.find(row => row[0] === key);
-  canvas.title = `${charted ? charted[2] : key}, turn ${first} to ${last}. Click a number's name to chart it`;
+  canvas.title = `${charted ? charted[2] : key}, turn ${first} to ${last}. Click a number’s name to chart it`;
 }
 function debugVersusNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? String(Math.round(value * 10) / 10) : "–";
@@ -3763,7 +3763,7 @@ function debugSplitParted() {
 function debugSplitPartedWords() {
   const flips = debugNameFlips(debugSplit.panes.a.strategy, debugSplit.panes.b.strategy);
   const gene = flips && flips.length ? flips.map(([tag, on]) => `${geneTitle(tag)} ${on ? "on" : "off"}`).join(", ") : null;
-  const what = gene ? (flips.length > 1 ? "the genes" : "the gene") : "B's Civ AI";
+  const what = gene ? (flips.length > 1 ? "the genes" : "the gene") : "B’s Civ AI";
   const head = gene ? `<b>B: ${escapeAttr(gene)}</b>` : "";
   const found = debugSplitParted();
   if (!found) return head;
@@ -4442,7 +4442,7 @@ function strangeResultDraw(fate) {
       `<div class="sr-actions"><button type="button" data-sr="map">View map</button>` +
       `<button type="button" data-sr="close">Close</button></div>`;
     chip.textContent = `${fate.how === "won" ? "★" : "✕"} ${fate.kicker} · turn ${fate.turn}`;
-    chip.title = "Show this world's result again";
+    chip.title = "Show this world’s result again";
     card.dataset.key = key;
   }
   // The last world open stays, as it does for its ✕.
@@ -7396,7 +7396,7 @@ function strangeWorldOpen(letter, born = null) {
   plate.innerHTML = `
       <b>${name}</b>
       <span class="strange-name" data-strange-name="${letter}"></span>
-      <select data-strange-agent="${letter}" title="The player strategy in ${name}'s seat: it plays ${name} from the open turn, and is named in the branch's name from there" aria-label="Player strategy for ${name}"></select>
+      <select data-strange-agent="${letter}" title="The player strategy in ${name}’s seat: it plays ${name} from the open turn, and is named in the branch’s name from there" aria-label="Player strategy for ${name}"></select>
       <span data-strange-line="${letter}"></span>
       <button data-strange="follow-${letter}"></button>
       <button class="strange-exit" data-strange="close-${letter}" aria-label="Delete ${name}">✕</button>`;
@@ -8651,9 +8651,9 @@ function strangeFate(letter) {
   const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const turns = count => `${count} turn${count === 1 ? "" : "s"}`;
   const none = (head, word, title) => ({state: "none", path: "", head, line: head, word, wars: "", seen: 0, title});
-  if (!strange.futures && !sight) return none("Futures off", "off", "Futures are off: this world's future is not being played out");
+  if (!strange.futures && !sight) return none("Futures off", "off", "Futures are off: this world’s future is not being played out");
   if (!sight || typeof turn !== "number" || typeof sight.turn !== "number")
-    return none("Looking ahead…", "…", "This world's future is being played out to the end of its game");
+    return none("Looking ahead…", "…", "This world’s future is being played out to the end of its game");
   const era = seen => typeof seen.era === "number" || seen.era_name ? debugEraName({era: seen.era, name: seen.era_name}) : "";
   const reach = sight.turn - turn, limit = sight.limit ?? strangeLimit();
   const first = sight.seen.find(seen => seen.kind === "nuclear") || null;
@@ -8673,7 +8673,7 @@ function strangeFate(letter) {
     state = "clear"; head = line = "☮ No nuclear war"; word = "☮ None";
   } else if (reach > 0) {
     state = "so-far"; head = `No nuclear war in the next ${turns(reach)}`; line = `None in next ${turns(reach)}`; word = `✓ ${reach}t`;
-  } else return none("Looking ahead…", "…", "This world's future is being played out to the end of its game");
+  } else return none("Looking ahead…", "…", "This world’s future is being played out to the end of its game");
   // The wars still to be declared, the next first.
   const coming = sight.seen.filter(seen => seen.kind === "war" && seen.turn >= turn);
   const short = text => String(text || "").replace(" declares war on ", " on ");
@@ -9261,7 +9261,7 @@ function strangeMount() {
       <nav class="strange-top" aria-label="Pages">
         <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Other</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
       </nav>
-      <b${STRANGE_SENDS ? "" : ` class="longer"`} title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world's future">${STRANGE_SENDS ? "Doctor Strange's CIVVIS" : "Doctor Strange's Debugger"}</b>
+      <b${STRANGE_SENDS ? "" : ` class="longer"`} title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world’s future">${STRANGE_SENDS ? "Doctor Strange's CIVVIS" : "Doctor Strange's Debugger"}</b>
       <div class="strange-news" role="group" aria-label="New game">
         <button data-strange="new2" data-players="2" data-map="pangaea" title="A new game: a new world of 2 civilizations on a Pangaea, one timeline again. The worlds open now are let go of"><span class="strange-news-map">2P Pangaea</span> <span class="strange-news-new">New Game</span></button>
         <button data-strange="new6" data-players="6" data-map="continents" title="A new game: a new world of 6 civilizations on Continents, one timeline again. The worlds open now are let go of"><span class="strange-news-map">6P Continents</span> <span class="strange-news-new">New Game</span></button>
@@ -9286,7 +9286,7 @@ function strangeMount() {
           <button class="strange-next" data-strange="next5">Branch 5 Next Best</button>
         </div>
         <label class="strange-row strange-create"><span>Create Branch:</span><select class="strange-branch" data-strange="branch" aria-label="Create Branch: from the timeline followed, here, played by"></select></label>
-        <button class="strange-search" data-strange="search" aria-expanded="false" aria-label="Autosearch" title="Autosearch: from the timeline followed, on its open turn, find which player strategies should play, and when, to meet what you ask for. A share of this computer's cores each plays paths up and down the timeline on a copy of that world, and the best path found can be made a branch"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 10l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Autosearch</span><span data-strange-search-count></span></button>
+        <button class="strange-search" data-strange="search" aria-expanded="false" aria-label="Autosearch" title="Autosearch: from the timeline followed, on its open turn, find which player strategies should play, and when, to meet what you ask for. A share of this computer’s cores each plays paths up and down the timeline on a copy of that world, and the best path found can be made a branch"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 10l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Autosearch</span><span data-strange-search-count></span></button>
       </div>
     </div>
     <div class="strange-right">
@@ -9299,7 +9299,7 @@ function strangeMount() {
         <button class="strange-swan" data-strange="swan"></button>
         <select data-strange="swan-kind" aria-label="Which black swan"></select>
       </div>
-      <section class="strange-outcomes-card strange-card" data-strange-outcomes aria-label="Outcome Tracker: where each world's game stands now, and how it ends"></section>
+      <section class="strange-outcomes-card strange-card" data-strange-outcomes aria-label="Outcome Tracker: where each world’s game stands now, and how it ends"></section>
     </div>
     <div class="strange-versus strange-card" data-strange="numbers"></div>
     <button class="strange-scale" data-strange="scale" aria-pressed="${strange.log}" title="Log scale: the numbers up the side of the climb go up by times and not by steps (1, 10, 100, 1,000), so the early turns and the worlds far behind can be told apart. Press again for an even scale" hidden>Log scale</button>
@@ -9522,7 +9522,7 @@ function strangeLayout() {
       if (note.textContent !== text) note.textContent = text;
       note.title = `Worlds with no box of their own, which play on unseen: ${headless.map(letter =>
         `${strangeName(letter)} · ${strangeHandle(split.panes[letter].strategy)}`).join(", ")}. Each is a row in the table, a line in the climb and a row in the Outcome Tracker; a world that rises to the top four of the games still being played takes a box, and a game that is over is given one when it is pressed in the list on the line` +
-        (futures > 0 ? `. Each world's future is also being played out to the end of its game on an engine of its own: ${futures} now` : "");
+        (futures > 0 ? `. Each world’s future is also being played out to the end of its game on an engine of its own: ${futures} now` : "");
     }
   }
   // The sign over the far end of each branch.
@@ -9903,8 +9903,8 @@ function strangeDraw() {
       STRANGE_VERSUS_ROWS.map(([key, label]) => cell(key, label, letter)).join("") + `</div>`;
   };
   const {key: sorted, down} = strange.sort;
-  const heads = [["elo", "Elo", "Elo", "The Elo of the player strategy that holds each world's seat now"],
-    ["player", "Player", "Player", "Each world's number, and the player strategy that holds its seat now"],
+  const heads = [["elo", "Elo", "Elo", "The Elo of the player strategy that holds each world’s seat now"],
+    ["player", "Player", "Player", "Each world’s number, and the player strategy that holds its seat now"],
     ...STRANGE_VERSUS_ROWS.map(([key, label, title]) => [key, label, STRANGE_VERSUS_SHORT[key] || label,
       STRANGE_TOTALS.includes(key) ? `${title}: a turn, and beside it what has been made over the game so far` : title])];
   const head = `<div class="strange-head">` + heads.map(([key, label, short, title]) => {
@@ -11660,10 +11660,10 @@ if (TOMORROW) {
 // name, how it reads off a seat's standing, whether it is shown before the
 // person chooses, and what it is.
 const MONEYBALL_ROWS = [
-  ["score", "Score", seat => seat.score, true, "The game's score"],
+  ["score", "Score", seat => seat.score, true, "The game’s score"],
   ["cities", "Cities", seat => seat.cities, true, "Cities held"],
   ["population", "Population", seat => seat.population, true, "Citizens in every city together"],
-  ["military", "Military strength", seat => seat.military, true, "The army's strength, as the standings show it"],
+  ["military", "Military strength", seat => seat.military, true, "The army’s strength, as the standings show it"],
   ["food", "Food", seat => seat.yields && seat.yields.food, true, "Food a turn"],
   ["amenities", "Happiness", seat => seat.amenities, true, "Amenities over what a city needs, the average of the cities"],
   ["housing", "Spare Housing", seat => seat.housing, true, "Housing to spare, the average of the cities"],

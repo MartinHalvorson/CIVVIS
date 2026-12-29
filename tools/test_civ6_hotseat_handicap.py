@@ -271,6 +271,44 @@ class HandicapSQLTest(unittest.TestCase):
         db.executescript(script)
         self.assertEqual(definitions(), standard)
 
+    def test_rescaled_linear_handicap_follows_overhaul_mods(self):
+        """Overhaul mods (e.g. Harmony in Diversity) rescale HIGH_DIFFICULTY_* LinearScaleFromDefaultHandicap."""
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE TraitModifiers (TraitType, ModifierId);
+            CREATE TABLE Modifiers (ModifierId PRIMARY KEY, ModifierType,
+               RunOnce, Permanent, OwnerRequirementSetId, SubjectRequirementSetId);
+            CREATE TABLE ModifierArguments (ModifierId, Name, Type, Value TEXT, Extra, SecondExtra,
+                PRIMARY KEY (ModifierId, Name));
+            CREATE TABLE ModifierStrings (ModifierId, Context, Text);
+        """)
+        scales = {
+            "HIGH_DIFFICULTY_SCIENCE_SCALING": (0, 12),
+            "HIGH_DIFFICULTY_CULTURE_SCALING": (0, 12),
+            "HIGH_DIFFICULTY_PRODUCTION_SCALING": (0, 12),
+            "HIGH_DIFFICULTY_GOLD_SCALING": (0, 5),
+            "HIGH_DIFFICULTY_FAITH_SCALING": (0, 2),
+            "HIGH_DIFFICULTY_UNIT_XP_SCALING": (0, 10),
+            "HIGH_DIFFICULTY_COMBAT_SCALING": (-1, 1),
+        }
+        for mod_id, (offset, step) in scales.items():
+            db.execute("INSERT INTO Modifiers VALUES (?, 'STOCK', 0, 0, 'AI', NULL)", (mod_id,))
+            db.execute("INSERT INTO ModifierArguments VALUES (?, 'Amount', 'LinearScaleFromDefaultHandicap', ?, ?, NULL)",
+                       (mod_id, str(offset), str(step)))
+            db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", (mod_id,))
+        script = (install.MOD_SOURCE / "CivvisHotseatHandicap.sql").read_text()
+        db.executescript(script)
+        for mod_id, (offset, step) in scales.items():
+            for level in range(7):
+                got, = db.execute("SELECT CAST(Value AS INTEGER) FROM ModifierArguments WHERE ModifierId = ?",
+                                  (f"CIVVIS_HANDICAP_{level}_{mod_id}",)).fetchone()
+                self.assertEqual(got, offset + (level + 1) * step, (mod_id, level))
+            for base in range(5):
+                for level in range(base + 1, 7):
+                    got, = db.execute("SELECT CAST(Value AS INTEGER) FROM ModifierArguments WHERE ModifierId = ?",
+                                      (f"CIVVIS_HANDICAP_RAISE_{base}_TO_{level}_{mod_id}",)).fetchone()
+                    self.assertEqual(got, (level - base) * step, (mod_id, base, level))
+
 
 class HandicapReadbackTest(unittest.TestCase):
     """What the bonus script did reaches the person (`hotseat_handicap`,

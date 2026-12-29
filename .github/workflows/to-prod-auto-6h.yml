@@ -44,11 +44,7 @@ name: to-prod-auto-6h
 # then finds a promotion waiting, `site-stable` naming a commit `/` does not
 # serve, and deploys it itself.
 #
-# The budget: at most four deployments a day, ~120 a month, out of
-# Cloudflare's 500, and none on a tick with nothing to promote. They are
-# counted with every other deployment, so the scheduled /test deploys pace
-# themselves around them and the month still cannot run dry. Each one also
-# republishes /test from the head of main, as every deployment does.
+# Each promotion also refreshes /test from the head of main.
 
 on:
   schedule:

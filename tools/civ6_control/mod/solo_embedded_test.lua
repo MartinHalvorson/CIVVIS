@@ -296,16 +296,21 @@ end
 -- In game the clock may advance only between callbacks. Replay the
 -- checkpoint counts of a late Culture turn and its two replans. Model
 -- both render time added to the script and a refresh cap hiding its cost.
-local function pace(fps, perTick, scale, capped, warm, report, loads, shift)
+local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pattern)
     local h = game()
     local agent = h.agent(1)
     h.X.CivvisTimeScale = scale
     assert(h.scheduler.start({1}))
     local draw = 1 / fps
-    for i=1,4 do h.frame(scale/(warm or fps)) end
+    if type(warm) == "table" then
+        for _,dt in ipairs(warm) do h.frame(scale*dt) end
+    else
+        for i=1,4 do h.frame(scale/(warm or fps)) end
+    end
     h.open(1,118)
     local dt, elapsed, longest, total = draw, 0, 0, 0
     local previous, carried, quiet, after = draw, 0, 0, 0
+    local draws = 0
     if report=="fine" then h.delay = perTick*scale end
     for index, work in ipairs(loads or {93993, 160026, 82175}) do
         local frame = index-1
@@ -334,7 +339,11 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift)
             longest = math.max(longest,spent)
             if shift and before >= shift.at then
                 draw = 1/shift.fps
+                if shift.again and before >= shift.again then draw = 1/shift.final end
                 after = math.max(after,spent)
+            elseif pattern then
+                draw = pattern[1 + draws % #pattern]/fps
+                draws = draws+1
             end
             dt = capped and math.max(draw,spent) or draw+spent
             elapsed = elapsed+dt
@@ -401,6 +410,55 @@ for _, scale in ipairs({1,3}) do
     -- batch. A small budget overrun alone should not cost five more frames.
     elapsed, slice, quiet = pace(6,0.0006,scale,false,60,"late",{12000})
     assert(quiet == 5)
+end
+
+-- The board itself can take several frames to arrive. At 6 Hz a
+-- 9,000-checkpoint decision took 7.22 s, including five more quiet
+-- frames to measure a draw we had just seen.
+for _, scale in ipairs({1,3}) do
+    local d = 1/6
+    local warm = {0.5, 0.5, d, d, d, d}
+    local elapsed, slice, quiet = pace(6,0.00008,scale,false,warm,"late",{9000})
+    assert(elapsed < 5 and slice < 0.043 and quiet == 0)
+    -- Regular uneven reports count. Two pairs with the same average
+    -- but very different frames can just be a couple of stalls.
+    local long, short = d+0.029, d-0.029
+    elapsed, slice, quiet = pace(6,0.00008,scale,false,{d,d,long,short,long,short},"uneven",{9000})
+    assert(elapsed < 5 and slice < 0.043 and quiet == 0)
+    for _,frames in ipairs({{d,d,d,d,d}, {d,d,d,d,d,0.5}, {d,d,long,short,short,long}}) do
+        elapsed, slice, quiet = pace(6,0.00008,scale,false,frames,"late",{9000})
+        assert(elapsed < 8 and slice < 0.043 and quiet == 5)
+    end
+    -- A fresh pair faster than that history must discard it. An
+    -- advancing clock must still stop at its in-frame deadline.
+    elapsed, slice, quiet = pace(30,0.00008,scale,false,warm,"late",{9000})
+    assert(elapsed < 1.3 and quiet == 0)
+    elapsed, slice, quiet = pace(6,0.00008,scale,false,warm,"fine",{9000})
+    assert(elapsed < 6 and slice < 0.025 and quiet == 0)
+    -- The idle estimate costs neither of the checks inside a decision.
+    -- Otherwise a second slowdown still hits the two-minute timeout.
+    for _,report in ipairs({"late","uneven"}) do
+        elapsed, slice, quiet = pace(6,0.00008,scale,false,warm,report,{36000},
+            {at=4200,fps=25,again=13000,final=3})
+        assert(elapsed < 36 and slice < 0.05 and quiet == 10)
+    end
+end
+
+-- At 4 Hz the faster of two quiet pairs can be 50 ms too quick.
+-- Both reports used to run out of time on the same 36,000 checkpoints.
+for _, scale in ipairs({1,3}) do
+    local patterns = {late={0.8,1.2,1,1.2,1,0.8}, uneven={0.8,0.8,1,1.2,1.2,1}}
+    for _, report in ipairs({"late","uneven"}) do
+        local pattern = patterns[report]
+        local elapsed, slice, quiet = pace(4,0.00008,scale,false,60,report,{36000},nil,pattern)
+        assert(elapsed < 65 and slice < 0.043 and quiet == 10)
+        -- With no checks left, the smaller cap protects a sudden recovery.
+        local _, _, samples, after = pace(4,0.00008,scale,false,60,report,{12000},
+            {at=4500,fps=30},pattern)
+        assert(samples == 10 and after > 0 and after < 0.026)
+    end
+    local _, slice, quiet = pace(4,0.00008,scale,false,60,"fine",{9000},nil,patterns.late)
+    assert(slice < 0.025 and quiet == 0)
 end
 
 -- One delayed frame before the handoff cannot hide a slow slice.

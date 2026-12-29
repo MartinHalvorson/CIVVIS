@@ -477,7 +477,68 @@
   .bt-stat-pill.is-active { background: #15412f; color: #7fe0a8; box-shadow: inset 0 0 0 1px rgba(127, 224, 168, 0.35); }
   .bt-stat-pill.is-conn { background: #20374c; color: #a8d8f5; box-shadow: inset 0 0 0 1px rgba(168, 216, 245, 0.3); }
   .bt-stat-pill.is-app { background: #443515; color: #f2ce7c; box-shadow: inset 0 0 0 1px rgba(242, 206, 124, 0.32); }
-  @media (max-width: 859px) { .bt-ws-steps { grid-template-columns: minmax(0, 1fr); } }
+  .bt-ui-tour { display: grid; gap: 8px; }
+  .bt-ui-tour-title { margin: 0; color: #91d8ff; font-size: 11.5px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+  .bt-screens { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .bt-screen {
+    display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    border: 1px solid rgba(215, 182, 106, 0.34); border-radius: 8px;
+    background: linear-gradient(180deg, #0c1b29 0%, #0e1622 100%);
+    box-shadow: inset 0 1px 0 rgba(215, 182, 106, 0.16), 0 4px 12px rgba(0, 0, 0, 0.25);
+  }
+  .bt-screen-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 10px; border-bottom: 1px solid rgba(215, 182, 106, 0.24);
+    background: linear-gradient(180deg, rgba(215, 182, 106, 0.14), rgba(14, 24, 37, 0.72));
+    color: #f1d997; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  }
+  .bt-screen-bar small { color: #9ab3c7; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: none; }
+  .bt-screen-body { display: grid; gap: 6px; padding: 10px; font-size: 12px; line-height: 1.35; }
+  .bt-mock-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 8px; border: 1px solid rgba(102, 192, 244, 0.14); border-radius: 5px;
+    background: rgba(18, 31, 46, 0.7); color: #8da6bc; font-size: 11.5px;
+  }
+  .bt-mock-row.is-dim { opacity: 0.62; }
+  .bt-mock-row.is-focus {
+    border-color: rgba(215, 182, 106, 0.65); background: rgba(31, 51, 74, 0.92); color: #fff;
+    box-shadow: 0 0 0 1px rgba(215, 182, 106, 0.18);
+  }
+  .bt-mock-label { font-weight: 700; min-width: 0; }
+  .bt-mock-select {
+    display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 100%;
+    padding: 2px 7px; border: 1px solid rgba(102, 192, 244, 0.35); border-radius: 4px;
+    background: #102032; color: #dbeaf7; font-size: 11px; font-weight: 700; white-space: nowrap;
+  }
+  .bt-mock-row.is-focus .bt-mock-select { border-color: #d7b66a; color: #fff5d6; background: #182e45; }
+  .bt-mock-check {
+    display: flex; align-items: center; gap: 7px; padding: 4px 8px;
+    border-radius: 5px; background: rgba(18, 31, 46, 0.55); color: #c7d9e8; font-size: 11.5px; font-weight: 600;
+  }
+  .bt-mock-box {
+    display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none;
+    border: 1px solid #66c0f4; border-radius: 3px; background: rgba(39, 75, 102, 0.85);
+    color: #fff; font-size: 10px; font-weight: 800; line-height: 1;
+  }
+  .bt-mock-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+  .bt-mock-tab {
+    padding: 4px 8px; border: 1px solid rgba(102, 192, 244, 0.16); border-radius: 4px;
+    background: rgba(18, 31, 46, 0.65); color: #7e98ae; font-size: 11px; font-weight: 700;
+  }
+  .bt-mock-tab.is-active {
+    border-color: rgba(127, 224, 168, 0.65); background: #15412f; color: #8af0b4;
+    box-shadow: 0 0 10px rgba(127, 224, 168, 0.18);
+  }
+  .bt-mock-sub {
+    padding: 4px 8px; border-left: 2px solid rgba(215, 182, 106, 0.65);
+    background: rgba(23, 47, 63, 0.55); color: #c9ddeb; font-size: 11px; line-height: 1.4;
+  }
+  .bt-screen-cap {
+    margin: auto 0 0; padding: 6px 10px 8px; border-top: 1px solid rgba(102, 192, 244, 0.1);
+    color: #9ab3c7; font-size: 11.5px; line-height: 1.4;
+  }
+  @media (max-width: 859px) { .bt-ws-steps, .bt-screens { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 419px) { .bt-mock-row { flex-wrap: wrap; } .bt-mock-select { white-space: normal; } }
   .bt-flow {
     display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: stretch; gap: 8px; margin: 0 0 16px;
@@ -523,7 +584,7 @@
   }
   .bt-roster b { color: #fff; font-size: 13.5px; }
   .bt-roster em {
-    display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 999px;
+    display: inline-block; margin-left: 2px; padding: 0 6px; border-radius: 999px;
     background: rgba(102, 192, 244, 0.14); color: #91d8ff;
     font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: 0.03em;
   }
@@ -709,6 +770,28 @@
   .bt-more summary { color: #fff; font-weight: 700; cursor: pointer; }
   .bt-more[open] summary { margin-bottom: 10px; }
   .bt-more .bt-list { color: var(--muted); font-size: 13.5px; }
+
+  .site-foot { margin-top: 8px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-workshop { border-color: #6cbcf4; background: #1555ad; color: #fff; }
+  .foot-link.is-workshop:hover, .foot-link.is-workshop:focus-visible { background: #1b64bf; border-color: #9ad4ff; }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
 </style>
 <noscript><style>.bt-panel[hidden] { display: block; } .bt-panel + .bt-panel { margin-top: 18px; } .bt-os, .bt-copy { display: none; }</style></noscript>
 </head>
@@ -729,7 +812,7 @@
       <a class="site-link" href="../battle-civvis-ai-in-civ-6/" aria-current="page">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../home/">Home</a>
+      <a class="site-link" href="../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../charts/general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -871,15 +954,50 @@
             </div>
             <div>After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b> (the menu button itself updates to <b>CIVVIS active</b> once running):</div>
             <ul class="bt-statuses">
-              <li><span class="bt-stat-pill is-active">CIVVIS active</span><span>built-in CIVVIS engine is issuing orders</span></li>
-              <li><span class="bt-stat-pill is-conn">Connected</span><span>mod sets strategy priorities, Civ VI moves units</span></li>
-              <li><span class="bt-stat-pill is-app">CIVVIS app</span><span>optional desktop app is running the AI</span></li>
+              <li><span class="bt-stat-pill is-active">CIVVIS active</span> <span>built-in CIVVIS engine is issuing orders</span></li>
+              <li><span class="bt-stat-pill is-conn">Connected</span> <span>mod sets strategy priorities, Civ VI moves units</span></li>
+              <li><span class="bt-stat-pill is-app">CIVVIS app</span> <span>optional desktop app is running the AI</span></li>
             </ul>
           </li>
         </ol>
+        <div class="bt-ui-tour" aria-label="What you will see in Civilization VI">
+          <div class="bt-ui-tour-title">What you&#8217;ll see inside Civilization VI</div>
+          <div class="bt-screens">
+            <div class="bt-screen">
+              <div class="bt-screen-bar"><span>Create Game</span><small>Single Player</small></div>
+              <div class="bt-screen-body">
+                <div class="bt-mock-row is-dim"><span class="bt-mock-label">Game Modes</span><span class="bt-mock-select">Optional</span></div>
+                <div class="bt-mock-row is-focus"><span class="bt-mock-label">Choose AI</span><span class="bt-mock-select">CIVVIS - civvis.ai lineup ▾</span></div>
+                <div class="bt-mock-row"><span class="bt-mock-label">Opponents</span><span class="bt-mock-select">Computer</span></div>
+              </div>
+              <div class="bt-screen-cap">Pre-selected by default — just pick your civ and start.</div>
+            </div>
+            <div class="bt-screen">
+              <div class="bt-screen-bar"><span>Advanced Setup</span><small>Optional</small></div>
+              <div class="bt-screen-body">
+                <div class="bt-mock-row is-focus"><span class="bt-mock-label">CIVVIS bonuses</span><span class="bt-mock-select">Match difficulty ▾</span></div>
+                <div class="bt-mock-sub">Or pick independently: zero-bonus Prince up to Deity+2.</div>
+                <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span><span>CIVVIS competition tactics</span></div>
+              </div>
+              <div class="bt-screen-cap">Leave on default or decouple rival handicaps from your own.</div>
+            </div>
+            <div class="bt-screen">
+              <div class="bt-screen-bar"><span>Reports → Global</span><small>Turn 2+</small></div>
+              <div class="bt-screen-body">
+                <div class="bt-mock-tabs">
+                  <span class="bt-mock-tab">Yields</span>
+                  <span class="bt-mock-tab">Resources</span>
+                  <span class="bt-mock-tab is-active">CIVVIS active</span>
+                </div>
+                <div class="bt-mock-sub">Opens <b>Your Elo</b> (offline pace), <b>Victory pace</b>, and all 8 strategy playbooks.</div>
+              </div>
+              <div class="bt-screen-cap">Green status confirms the built-in CIVVIS engine is playing.</div>
+            </div>
+          </div>
+        </div>
         <div class="bt-proof">
-          <div class="bt-proof-card"><b>Brief UI hide between turns is normal</b>The HUD hides briefly as each rival ends its turn so Civ VI never flashes rival yields or alerts. You can still pan around your empire while rivals think.</div>
-          <div class="bt-proof-card"><b>Fair trades &amp; turn speed tips</b>Rivals price deals fairly (Quick Deals supported). Because a full engine runs locally inside Civ VI, try <b>Faster CIVVIS turns</b> in Advanced Setup on large maps.</div>
+          <div class="bt-proof-card"><b>Brief UI hide between turns is normal</b> The HUD hides briefly as each rival ends its turn so Civ VI never flashes rival yields or alerts. You can still pan around your empire while rivals think.</div>
+          <div class="bt-proof-card"><b>Fair trades &amp; turn speed tips</b> Rivals price deals fairly (Quick Deals supported). Because a full engine runs locally inside Civ VI, try <b>Faster CIVVIS turns</b> in Advanced Setup on large maps.</div>
         </div>
         <p class="bt-check">
           <a href="../charts/elo-rankings/">See live ELO Rankings →</a>
@@ -905,20 +1023,21 @@
       <details class="bt-ai-help">
         <summary>Meet the 8 CIVVIS AI strategies</summary>
         <ul class="bt-roster">
-          <li><b>JackOfAllTrades</b><em>Adaptive</em><span>Reads the table and pivots toward whichever victory path is most open.</span></li>
-          <li><b>ForwardSettle</b><em>Expansion</em><span>Same adaptive planner, founding new cities wherever another city pays back its cost.</span></li>
-          <li><b>ProdMaxxer</b><em>Industry</em><span>Builds Mines, Workshops, and Factories first, then channels that production into an open victory.</span></li>
-          <li><b>MoonshotMaven</b><em>Science</em><span>Prioritizes Campuses, industry, and Spaceports to race straight through space projects.</span></li>
-          <li><b>TouristTrap</b><em>Culture</em><span>Builds a cultural core, Theater Squares, and Great Works to push Tourism.</span></li>
-          <li><b>HolyRoller</b><em>Religion</em><span>Races for a Great Prophet, develops Holy Sites, and sends Apostles abroad.</span></li>
-          <li><b>SwingVote</b><em>Diplomacy</em><span>Courts city-states, banks Diplomatic Favor, and contests World Congress votes and Statue of Liberty.</span></li>
-          <li><b>SiegeTheDay</b><em>Domination</em><span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span></li>
+          <li><b>JackOfAllTrades</b> <em>Adaptive</em> <span>Reads the table and pivots toward whichever victory path is most open.</span></li>
+          <li><b>ForwardSettle</b> <em>Expansion</em> <span>Same adaptive planner, founding new cities wherever another city pays back its cost.</span></li>
+          <li><b>ProdMaxxer</b> <em>Industry</em> <span>Builds Mines, Workshops, and Factories first, then channels that production into an open victory.</span></li>
+          <li><b>MoonshotMaven</b> <em>Science</em> <span>Prioritizes Campuses, industry, and Spaceports to race straight through space projects.</span></li>
+          <li><b>TouristTrap</b> <em>Culture</em> <span>Builds a cultural core, Theater Squares, and Great Works to push Tourism.</span></li>
+          <li><b>HolyRoller</b> <em>Religion</em> <span>Races for a Great Prophet, develops Holy Sites, and sends Apostles abroad.</span></li>
+          <li><b>SwingVote</b> <em>Diplomacy</em> <span>Courts city-states, banks Diplomatic Favor, and contests World Congress votes and Statue of Liberty.</span></li>
+          <li><b>SiegeTheDay</b> <em>Domination</em> <span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span></li>
         </ul>
       </details>
       <details class="bt-ai-help">
         <summary>Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
+          <li><b>Which rulesets, expansions &amp; game modes work?</b> The Steam Workshop mod works on <b>Standard Rules</b>, <b>Rise and Fall</b>, and <b>Gathering Storm</b> (no expansion required — only the optional desktop app below needs Gathering Storm). Official game modes such as Barbarian Clans, Secret Societies, Heroes &amp; Legends, and Monopolies work alongside CIVVIS; scenarios and the tutorial keep stock AI.</li>
           <li><b>Missing Choose AI menu?</b> Open <b>Additional Content → Mods</b> from Civ VI&#8217;s main menu, confirm <b>CIVVIS AI fix</b> is enabled, and start a standard ruleset game (scenarios and the tutorial keep stock AI).</li>
           <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
           <li><b>Other mods:</b> UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RHAI, Real Strategy, or AI+).</li>
@@ -986,6 +1105,12 @@
               <td class="is-civvis" data-col="CIVVIS AI fix"><b>8 distinct strategies</b> trained and verified across millions of simulator games</td>
             </tr>
             <tr>
+              <th scope="row">In-game tools &amp; alerts</th>
+              <td data-col="Stock Firaxis AI">Culture Victory warning only</td>
+              <td data-col="Weight-tweak AI mods">Standard Civ VI UI</td>
+              <td class="is-civvis" data-col="CIVVIS AI fix"><b>Offline Your Elo</b> pace estimate, <b>Victory pace</b> chart, <b>Religious/Science/Diplomatic</b> threat alerts, and <b>all 8 playbooks</b> in Reports</td>
+            </tr>
+            <tr>
               <th scope="row">Setup &amp; cost</th>
               <td data-col="Stock Firaxis AI">Built into Civ VI</td>
               <td data-col="Weight-tweak AI mods">Steam Workshop</td>
@@ -1009,8 +1134,8 @@
           <li><b>Same planners as civvis.ai:</b> with version 12 or later of the mod and the latest app, the <b>civvis.ai lineup</b> and named strategies run the same planners that play on civvis.ai (pick <b>Mixed AI Strategies</b> for specialists in Culture, Religion, Science, Diplomacy and Domination).</li>
         </ul>
         <div class="bt-proof">
-          <div class="bt-proof-card"><b>2–4× science by turn 100</b>vs. the Firaxis AI in our first Deity games, on equal bonuses.</div>
-          <div class="bt-proof-card"><b>Wins on turns 102–146</b>Science, Culture and Religion in Online-speed Deity tests (scripted human turns).</div>
+          <div class="bt-proof-card"><b>2–4× science by turn 100</b> vs. the Firaxis AI in our first Deity games, on equal bonuses.</div>
+          <div class="bt-proof-card"><b>Wins on turns 102–146</b> Science, Culture and Religion in Online-speed Deity tests (scripted human turns).</div>
         </div>
       </div>
       <details class="bt-ai-help">
@@ -1179,6 +1304,18 @@
       </ul>
     </details>
   </main>
+
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Next steps</span>
+      <a class="foot-link is-workshop" href="#steam-workshop">Back to Steam Workshop setup ↑</a>
+      <a class="foot-link" href="../">Watch live simulator</a>
+      <a class="foot-link" href="../debugger">Open AI Debugger</a>
+      <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../home/#report">Report a Civ VI mod issue</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
   <script data-battle-os>
   // Windows, Mac: a row of tabs over two panels. The page opens on

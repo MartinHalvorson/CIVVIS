@@ -872,6 +872,15 @@ impl AdvancedAi {
                         && matches!(head, Item::Building { building }
                             if g.building_is_family(*building, crate::name!("university")))
                         && self.campus_building_claim_holds(g, pid, cid, plan, head);
+                    // Planning Culture seats never clobber an already-queued
+                    // Archaeological Museum or Broadcast Center when claiming
+                    // the empire's first Art Museum; another Theater city can
+                    // open the first Art slots instead.
+                    let theater_building_held = self.plays_planning_rules()
+                        && matches!(head, Item::Building { building: head_bldg }
+                            if g.building_is_family(*head_bldg, crate::name!("archaeological_museum"))
+                                || g.building_is_family(*head_bldg, crate::name!("art_museum"))
+                                || g.building_is_family(*head_bldg, crate::name!("broadcast_center")));
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, head)
                         || self.deterrent_holds_against_culture(g, pid, head)
@@ -879,6 +888,7 @@ impl AdvancedAi {
                         || self.backlog_builder_holds(g, pid, cid, plan, head)
                         || self.capped_aqueduct_holds(g, pid, cid, plan, head)
                         || university_held
+                        || theater_building_held
                         || (self.plays_planning_rules()
                             && (self.near_done_head_holds(g, pid, cid, plan, head)
                                 || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)

@@ -280,6 +280,29 @@
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>
 		</ReplaceUIScript>
+		<!-- Optional DLC game-mode popups. CreateCorporationPopup locks with
+		     ExclusivePopupManager (PopupPriority.High) when the local seat
+		     founds a Corporation; HeroesPopup and SecretSocietyPopup queue
+		     announcements for discovery/joining. Safe no-ops when the DLC or
+		     game mode is inactive. -->
+		<ReplaceUIScript id="CivvisControlAutoCloseCreateCorporation">
+			<Properties>
+				<LuaContext>CreateCorporationPopup</LuaContext>
+				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
+			</Properties>
+		</ReplaceUIScript>
+		<ReplaceUIScript id="CivvisControlAutoCloseHeroesPopup">
+			<Properties>
+				<LuaContext>HeroesPopup</LuaContext>
+				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
+			</Properties>
+		</ReplaceUIScript>
+		<ReplaceUIScript id="CivvisControlAutoCloseSecretSocietyPopup">
+			<Properties>
+				<LuaContext>SecretSocietyPopup</LuaContext>
+				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
+			</Properties>
+		</ReplaceUIScript>
 	</InGameActions>
 	<Files>
 		<!-- ⚠ EVERY FILE AN ACTION REFERENCES MUST BE LISTED HERE, or the game logs

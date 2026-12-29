@@ -34,8 +34,8 @@ do
         m.yield = nil
         return result
     end
-    function image.new(seat)
-        local m = M.new()
+    function image.new(seat,tick)
+        local m = M.new(tick)
         globals(m)
         return {seat=seat, memory=m, decide=decide}
     end
