@@ -825,7 +825,9 @@ third game traces the controller's mixer calls in a separate disposable
 copy. Any write fails the check. On every controller update during a
 rival's turn, the human must still be local and observing, with a fully
 visible HUD and their yield setting intact. All three reports must cover
-the same rivals and identify the same input package.
+the same rivals and identify the same input package. For comparisons on
+the same machine and save, `mixer.handoffs.frame_ms` gives the 95th and
+99th percentiles, the longest frame and the count above 100 ms.
 
 Also listen during normal play with the current subscription's save.
 Check effects, music and speech across several rounds, including a rival

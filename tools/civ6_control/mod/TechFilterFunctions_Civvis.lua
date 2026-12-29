@@ -5,7 +5,8 @@
 if ContextPtr:GetID() ~= "TechTree" then return; end
 local installed = false;
 LuaEvents.CivvisSoloPlaying.Add(function()
-	if installed or not BuildTree or not HasCapability("CAPABILITY_TECH_TREE") then return; end
+	if installed or type(BuildTree) ~= "function" or type(HasCapability) ~= "function"
+			or not HasCapability("CAPABILITY_TECH_TREE") then return; end
 	local build = BuildTree;
 	local function changed(id, ...)
 		local open = ExposedMembers.CivvisSoloOpen;

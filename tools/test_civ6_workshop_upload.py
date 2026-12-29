@@ -208,7 +208,7 @@ class UploadTest(unittest.TestCase):
     def test_a_missing_panel_or_failed_handoff_cannot_ship(self) -> None:
         new = self.candidate()
         self.with_browser(new)
-        for name in ("NotificationPanel_Civvis.lua", "TechFilterFunctions_Civvis.lua"):
+        for name in ("NotificationPanel_Civvis.lua", "TechFilterFunctions_Civvis.lua", "CityBannerManager_Civvis.lua"):
             manifest = new["files"][rivals.MANIFEST].replace(f"<File>{name}</File>", "", 1)
             with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
                 self.refused("registration", up.check_handoffs, new)

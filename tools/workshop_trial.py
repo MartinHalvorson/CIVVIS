@@ -219,16 +219,14 @@ end
 
 # Options.lua:115-137,227-236,1528 uses the fourth argument to distinguish
 # preview from save. On macOS GetAudioOption still reports 73 immediately
-# after a temporary SFX change to 17. Trace actual successful mixer commands
+# after a temporary SFX change to 17. Trace every attempted mixer change
 # in a separate disposable copy. The original two games stay uninstrumented.
 MIXER_TRACE = r"""
 local originalOptions = Options
 local Options = setmetatable({
-    SetAudioOption = function(group, bus, value, save)
-        local result = originalOptions.SetAudioOption(group, bus, value, save)
-        Automation.Log("CIVVISLAB mixer "..tostring(group).." "..tostring(bus).." "..tostring(value)
-            .." "..tostring(save).." "..tostring(Game.GetLocalPlayer()).." "..tostring(result).."\n")
-        return result
+    SetAudioOption = function(group, bus, ...)
+        Automation.Log("CIVVISLAB mixer "..tostring(group).." "..tostring(bus).."\n")
+        return originalOptions.SetAudioOption(group, bus, ...)
     end
 }, {__index=originalOptions})
 -- In the same disposable copy check every controller update. A complete
@@ -239,12 +237,22 @@ local function checkFrame()
     local hud = ContextPtr:LookUpControl("/InGame/HUD")
     local icons = UILens.IsLayerOn(UILens.CreateLensLayerHash("Yield_Icons"))
     local city = UILens.IsLayerOn(UILens.CreateLensLayerHash("City_Yields"))
-    if Game.GetLocalPlayer() ~= 0 or Game.GetLocalObserver() ~= 0 or not hud or hud:GetAlpha() ~= 1
-            or icons ~= UserConfiguration.ShowMapYield() or city then
-        Automation.Log("CIVVISLAB frame interrupted\n")
-    else
-        Automation.Log("CIVVISLAB frame "..open.seat.."\n")
-    end
+    assert(Game.GetLocalPlayer() == 0 and Game.GetLocalObserver() == 0 and hud and hud:GetAlpha() == 1
+           and icons == UserConfiguration.ShowMapYield() and not city)
+    return open.seat
+end
+local function traceUpdate(update)
+    ContextPtr:SetUpdate(function(dt)
+        local before, seat = pcall(checkFrame)
+        update(dt)
+        local after, current = pcall(checkFrame)
+        if not before or not after then
+            Automation.Log("CIVVISLAB frame interrupted\n")
+        elseif seat or current then
+            local scale = tonumber(ExposedMembers.CivvisTimeScale) or 1
+            Automation.Log(string.format("CIVVISLAB frame %d %.3f\n", seat or current, 1000 * dt / scale))
+        end
+    end)
 end
 """
 SOUND = {"SFX": 73, "Ambience": 42, "Speech": 61}
@@ -255,8 +263,7 @@ def trace_controller(script: Path) -> None:
     update = b"ContextPtr:SetUpdate(function(dt)"
     if data.count(update) != 1:
         raise ValueError("cannot trace handoff frames")
-    check = b'\nif not pcall(checkFrame) then Automation.Log("CIVVISLAB frame error\\n") end\n'
-    script.write_bytes(MIXER_TRACE.encode() + data.replace(update, update + check))
+    script.write_bytes(MIXER_TRACE.encode() + data.replace(update, b"traceUpdate(function(dt)"))
 
 
 def handoff_options(options: Path, fresh: bool) -> None:
@@ -272,7 +279,7 @@ def handoff_options(options: Path, fresh: bool) -> None:
 
 def handoff_report(records: Path, expected: list[int], yields: bool, *, trace: bool = False) -> dict:
     """Every private change must return in the same UI frame, without fading or muting."""
-    frames, returns = 0, 0
+    frames, returns = [], 0
     seen, sampled = set(), set()
     pending = None
     with records.open(encoding="utf-8-sig", errors="replace") as stream:
@@ -280,11 +287,11 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, trace: b
             if line.startswith("CIVVISLAB mixer "):
                 raise ValueError("handoff changed the mixer")
             if trace and line.startswith("CIVVISLAB frame "):
-                match = re.fullmatch(r"CIVVISLAB frame (\d+)", line.rstrip())
+                match = re.fullmatch(r"CIVVISLAB frame (\d+) (\d+\.\d+)", line.rstrip())
                 if not match or pending is not None:
                     raise ValueError("interrupted handoff frame")
                 sampled.add(int(match[1]))
-                frames += 1
+                frames.append(float(match[2]))
                 continue
             if not line.startswith("CIVVISLAB handoff "):
                 continue
@@ -315,7 +322,13 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, trace: b
         raise ValueError("missing handoff coverage")
     result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
     if trace:
-        result.update(checked_frames=frames, mixer_writes=0)
+        # Record long frames for comparisons on the same machine and save.
+        # The privacy and continuity checks above apply at any render speed.
+        frames.sort()
+        result.update(checked_frames=len(frames), mixer_writes=0,
+                      frame_ms=dict(p95=frames[math.ceil(.95 * len(frames)) - 1],
+                                    p99=frames[math.ceil(.99 * len(frames)) - 1],
+                                    maximum=frames[-1], over_100=sum(ms > 100 for ms in frames)))
     return result
 
 

@@ -419,6 +419,7 @@ local function privacy(embedded, yields, volume, quit, changes)
 	local panel = {
 		ClearNotifications = function() end,
 		OnNotificationAdded = function(id) if id == h.localPlayer then added = added + 1 end end,
+		OnNotificationDismissed = function() end,
 		OnLocalPlayerChanged = function() restored = restored + 1 end,
 	}
 	setmetatable(panel, { __index = function(_, key) return shared[key] or _G[key] end })
@@ -457,12 +458,18 @@ local function privacy(embedded, yields, volume, quit, changes)
 				assert(h.alpha == 0 and not on and not city and h.input(nil, 65))
 				assert(added == 1 and restored == 0)
 				fire(h.hooks.changed, id)
+				-- Only a change to the human list warrants a replay.
+				panel.OnNotificationDismissed(1, 18)
+				if not yields then
+					if embedded then panel.OnNotificationAdded(0, 19) else panel.OnNotificationDismissed(0, 17) end
+				end
 			end
 			exact()
 		end
 		h.processing = nil
 		assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[1] == 3)
-		assert(h.X.CivvisSoloViewer == nil and on == yields and city ~= yields and restored == 1 and added == 2)
+		assert(h.X.CivvisSoloViewer == nil and on == yields and city ~= yields and added == 2)
+		assert(restored == (yields and 0 or 1), "refresh only a changed panel")
 		assert(h.alpha == .7 and not h.cover and not h.input(nil, 65) and writes == 0)
 		h.close(1); h.open(2); h.frame(.05)
 		assert(h.slot[1] == 1 and h.localPlayer == 0 and h.observer == 0 and h.alpha == .7 and writes == 0)
@@ -598,6 +605,51 @@ do
 	env.ExposedMembers.CivvisSoloOpen = nil
 	fire(changed, 1)
 	assert(table.concat(builds, ",") == "4,5,3,1")
+end
+do
+	local id, rebuilds, seen = 2, 0, {}
+	local open = {paired=true, seat=4, person=2}
+	local state = {CivvisSoloOpen=open, CivvisSoloViewer=2}
+	local function fog(owner, city, value) seen[#seen + 1] = owner .. city .. value end
+	local env = setmetatable({
+		ExposedMembers=state, Game={GetLocalPlayer=function() return id end},
+		OnLocalPlayerChanged=function(now) assert(id==now); rebuilds=rebuilds+1 end,
+		OnCityVisibilityChanged=fog, OnDistrictVisibilityChanged=fog, OnImprovementVisibilityChanged=fog,
+	}, {__index=_G})
+	run("CityBannerManager_Civvis.lua", env)
+	local function change(now) id=now; env.OnLocalPlayerChanged(now) end
+	change(4)
+	env.OnCityVisibilityChanged(4, 1, 2)
+	env.OnDistrictVisibilityChanged(4, 2, 2)
+	env.OnImprovementVisibilityChanged(4, 3, 2)
+	change(2)
+	env.OnCityVisibilityChanged(4, 1, 0)
+	env.OnDistrictVisibilityChanged(2, 2, 1)
+	env.OnImprovementVisibilityChanged(2, 3, 2)
+	assert(rebuilds==0 and table.concat(seen,",")=="410,221,232")
+	-- An unrelated player change, a replaced turn and a longer
+	-- handoff all use the original rebuild and visibility handlers.
+	change(4); change(5)
+	change(4); state.CivvisSoloOpen=nil; change(2)
+	open.paired=nil; state.CivvisSoloOpen=open
+	change(4); env.OnCityVisibilityChanged(4, 1, 2); change(2)
+	assert(rebuilds==4 and seen[4]=="412")
+end
+-- Loading a save constructs a persistent planner once per seat, even
+-- late in a game. The extra room ends on that seat's very next turn.
+do
+	local h = game(0, {embedded = true, lineup = "site"})
+	fire(h.hooks.loaded)
+	local function release(seat, mb)
+		h.X.CivvisSoloOpen = {seat=seat, person=0, turn=51}
+		h.memory = mb
+		h.X.CivvisSoloRelease()
+		return h.cleared or 0
+	end
+	assert(release(1, 360) == 1)
+	assert(release(2, 205) == 1 and release(3, 281) == 1, "batch new engines")
+	assert(release(4, 322) == 2, "never defer 192 MB of new allocations")
+	assert(release(2, 194) == 3, "apply the normal limit after startup")
 end
 -- Rival movement, combat during the private handoff, and the next
 -- camera update use the person's sight, even when the rival is local.

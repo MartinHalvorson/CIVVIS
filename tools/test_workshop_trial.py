@@ -346,6 +346,35 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "sound options"):
             w.handoff_options(self.root, True)
 
+    def test_trace_observes_both_edges_of_the_actual_update(self):
+        try:
+            from lupa.lua51 import LuaRuntime
+        except ImportError:
+            self.skipTest("needs Lua 5.1")
+        lua = LuaRuntime()
+        lua.execute("""
+            ExposedMembers = {CivvisSoloOpen={seat=2}, CivvisTimeScale=2}
+            Game = {GetLocalPlayer=function() return 0 end, GetLocalObserver=function() return 0 end}
+            UILens = {CreateLensLayerHash=function(n) return n end, IsLayerOn=function() return false end}
+            UserConfiguration = {ShowMapYield=function() return false end}
+            Options = {SetAudioOption=function(_,_,n) volume=n end}
+            Automation = {Log=function(line) log=log..line end}
+            ContextPtr = {SetUpdate=function(_,f) tick=f end,
+                          LookUpControl=function() return {GetAlpha=function() return alpha end} end}
+        """)
+        script = self.root / "controller.lua"
+        script.write_text("""ContextPtr:SetUpdate(function(dt)
+            alpha=dt
+            if mute then Options.SetAudioOption("Sound", "SFX Volume", 0, 0) end
+        end)""")
+        w.trace_controller(script)
+        lua.execute(script.read_text())
+        lua.execute('log=""; alpha=1; tick(1); tick(0); tick(1); mute=true; tick(1)')
+        self.assertEqual(lua.globals().log.splitlines(), [
+            "CIVVISLAB frame 2 500.000", "CIVVISLAB frame interrupted", "CIVVISLAB frame interrupted",
+            "CIVVISLAB mixer Sound SFX Volume", "CIVVISLAB frame 2 500.000"])
+        self.assertEqual(lua.globals().volume, 0)
+
     def test_trace_catches_one_muted_bus_or_one_bad_frame(self):
         script = self.root / "CivvisSoloMark.lua"
         script.write_bytes(b"ContextPtr:SetUpdate(function(dt)\nend)\n")
@@ -357,15 +386,16 @@ class TrialTests(unittest.TestCase):
             w.trace_controller(script)
 
         log = self.root / "Automation.log"
-        frame = "CIVVISLAB frame 1\n"
+        frame = "CIVVISLAB frame 1 12.250\n"
         away = "CIVVISLAB handoff 1 true 0 0 false false 73 42 61 8.123\n"
         home = "CIVVISLAB handoff 0 true nil 1 true false 73 42 61 8.123\n"
-        good = frame + away + home + frame
+        good = frame + away + home + "CIVVISLAB frame 1 103.000\n"
         log.write_text(good)
         trace = w.handoff_report(log, [1], True, trace=True)
         self.assertEqual(trace["checked_frames"], 2)
         self.assertEqual(trace["mixer_writes"], 0)
-        for bad in (away + home, away + frame + home, good.replace(frame, "CIVVISLAB frame 2\n"),
+        self.assertEqual(trace["frame_ms"], dict(p95=103, p99=103, maximum=103, over_100=1))
+        for bad in (away + home, away + frame + home, good.replace(frame, "CIVVISLAB frame 2 9.000\n"),
                     good + "CIVVISLAB frame error\n", good + "CIVVISLAB frame interrupted\n",
                     good + "CIVVISLAB mixer Sound SFX Volume 0 0 0 nil\n",
                     frame + "CIVVISLAB mixer Sound Music Volume 80 1 0 true\n" + away + home,

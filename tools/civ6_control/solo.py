@@ -38,7 +38,8 @@ SETTINGS_ENV = "CIVVIS_SOLO_SETTINGS"
 #: whole copies would make every subscriber's download eleven times the size.
 BODY = "CivvisSoloBody"
 ADAPTER = "CivvisSoloAdapter"
-TECH_TREE = "TechFilterFunctions_Civvis.lua"
+# The game's three wildcard imports run in their respective UI contexts.
+PANELS = (f"{install.SOLO_NOTIFICATIONS}.lua", "TechFilterFunctions_Civvis.lua", "CityBannerManager_Civvis.lua")
 MOD_NAME = "CivvisSinglePlayer"
 MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
 MANIFEST = f"{MOD_NAME}.modinfo"
@@ -232,14 +233,15 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
     if embedded:
         # Only this item can play the selected tactics without the app.
         live += "CivvisSoloBeat.hasPlanner = true;\n"
-    files = {f"{install.SOLO_NOTIFICATIONS}.lua": _source(f"{install.SOLO_NOTIFICATIONS}.lua"),
-             TECH_TREE: _source(TECH_TREE),
-             f"{install.SOLO_TURNS}.lua": _source(f"{install.SOLO_TURNS}.lua"),
-             f"{install.SOLO_TURNS}.sql": (install.MOD_SOURCE / f"{install.SOLO_TURNS}.sql").read_text(encoding="utf-8"),
-             f"{install.SOLO_MARK}.lua": (workshop.loader(None, SETTINGS) + live + planner
-                                          + _source(f"{install.SOLO_MARK}.lua")),
-             f"{install.SOLO_MARK}.xml": context,
-             f"{BODY}.lua": body()}
+    files = {name: _source(name) for name in PANELS}
+    files.update({
+        f"{install.SOLO_TURNS}.lua": _source(f"{install.SOLO_TURNS}.lua"),
+        f"{install.SOLO_TURNS}.sql": (install.MOD_SOURCE / f"{install.SOLO_TURNS}.sql").read_text(encoding="utf-8"),
+        f"{install.SOLO_MARK}.lua": (workshop.loader(None, SETTINGS) + live + planner
+                                     + _source(f"{install.SOLO_MARK}.lua")),
+        f"{install.SOLO_MARK}.xml": context,
+        f"{BODY}.lua": body(),
+    })
     if embedded:
         # Each active UI context runs the same adapter with its own globals.
         # A vacant seat never reads it. Leave the companion's files intact.
@@ -296,11 +298,11 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
 def actions(*, embedded: bool = False) -> str:
     """The modinfo's in-game actions for `payload`."""
     names = [install.SOLO_MARK] + [install.SOLO_AGENT.format(seat=seat) for seat in SEATS]
+    panels = "".join(f"      <File>{name}</File>\n" for name in PANELS)
     contexts = "".join(f"      <File>{name}.xml</File>\n" for name in names)
     adapter = f'      <File>{ADAPTER}.lua</File>\n' if embedded else ""
     return (f'    <ImportFiles id="CivvisSoloBody">\n      <File>{BODY}.lua</File>\n'
-            f'{adapter}      <File>{install.SOLO_NOTIFICATIONS}.lua</File>\n'
-            f'      <File>{TECH_TREE}</File>\n    </ImportFiles>\n'
+            f'{adapter}{panels}    </ImportFiles>\n'
             f'    <UpdateDatabase id="CivvisSoloRest">\n      <Properties><LoadOrder>950</LoadOrder></Properties>\n'
             f'      <File>{install.SOLO_TURNS}.sql</File>\n    </UpdateDatabase>\n'
             f'    <AddGameplayScripts id="CivvisSoloTurns">\n      <File>{install.SOLO_TURNS}.lua</File>\n'

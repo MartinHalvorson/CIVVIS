@@ -37,6 +37,8 @@ local tradeScreen = set("OnDiplomacyIncomingDeal ProposeWorkingDeal RequestEqual
 -- Quick Deals' automator is wrapped via ReplaceUIScript only when Quick Deals is enabled, so our wrapper reads its helpers.
 local quickDealsScreen = set([[AddAIOfferedItemsToDeal AddHumanOfferedItemsToDeal GetPlayerGoldInDeal GetPlayerOfferInDeal
     HasJobRunning UpdatePlayerGoldInDeal]])
+-- TechFilterFunctions.lua:21 loads this extension in TechTree.lua (1971,2081).
+local techTree = set("BuildTree HasCapability")
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)
@@ -80,6 +82,7 @@ local function unknown(source, label)
     local reads, writes = names(source, label)
     local found = {}
     local screen = label:match("^DiplomacyDealView_") and tradeScreen
+        or label == "TechFilterFunctions_Civvis.lua" and techTree
         or (label == "CivvisRivalsQuickDeals.lua" and quickDealsScreen or {})
     for name, line in pairs(reads) do
         if not screen[name] and not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end

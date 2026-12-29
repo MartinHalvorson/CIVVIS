@@ -104,9 +104,16 @@ end
 -- sign: from 2 GB on the count is negative, and at 4 GB it begins again. By estimate a Huge
 -- map with eleven rivals holds that much. So take the difference round that circle.
 local CLEAR_KB, kept = 64 * 1024, 0;
-local function clear()
+local started = {};
+local function clear(seat)
 	local grown = (collectgarbage("count") - kept) % 4194304;
-	if grown < CLEAR_KB or grown > 2097152 then return; end
+	-- Each built-in planner keeps its own engine. On a Huge save the
+	-- first turn of each seat allocated 73-77 MB and a sweep freed just
+	-- 7-12 MB. Batch that one-time growth, still checking after every
+	-- seat. A second turn or the companion uses the usual 64 MB limit.
+	local first = X.CivvisSoloPlanner and not started[seat];
+	started[seat] = true;
+	if grown < (first and 3 * CLEAR_KB or CLEAR_KB) or grown > 2097152 then return; end
 	collectgarbage("collect");
 	kept = collectgarbage("count");
 end
@@ -120,7 +127,7 @@ X.CivvisSoloRelease = function(expected)
 	X.CivvisSoloMark(open.seat, false);
 	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
 		.. " presses=" .. tostring(open.presses or 0));
-	clear();
+	clear(open.seat);
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)

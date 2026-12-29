@@ -161,10 +161,9 @@ def check_handoffs(new: dict) -> None:
     """Exercise the staged scripts, including the notification panel import."""
     root = ET.fromstring(new["files"][rivals.MANIFEST])
     registered = {node.text for node in root.findall("Files/File")}
-    for action, name in (("ImportFiles", "NotificationPanel_Civvis.lua"),
-                         ("ImportFiles", solo.TECH_TREE),
-                         ("AddGameplayScripts", "CivvisSolo.lua"),
-                         ("AddUserInterfaces", "CivvisSoloMark.xml")):
+    imports = [("ImportFiles", name) for name in solo.PANELS]
+    for action, name in [*imports, ("AddGameplayScripts", "CivvisSolo.lua"),
+                         ("AddUserInterfaces", "CivvisSoloMark.xml")]:
         actions = root.findall(f"InGameActions/{action}")
         require(name in registered and any(name in [f.text for f in a.findall("File")]
                                            for a in actions if not a.get("criteria")),
