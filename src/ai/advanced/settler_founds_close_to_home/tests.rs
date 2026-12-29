@@ -345,3 +345,78 @@ fn the_gene_is_opt_in() {
         ai.settler_founds_close_to_home
     });
 }
+
+#[test]
+fn a_contested_home_walk_checks_shelter_before_spending_its_only_forward_step() {
+    let mut game = Game::new_full(2, 30, 20, 8_151, 120, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.river_edges = [false; 6];
+        tile.riverside = false;
+    }
+    game.current = 0;
+    game.turn = 50;
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
+    game.found_city_for(0, (8, 8), None);
+    game.found_city_for(1, (22, 8), None);
+    game.record_contact(0, 1);
+    game.at_war.insert((0, 1));
+    let start = (9, 8);
+    let held = (12, 8);
+    let uid = game.spawn_test_unit("settler", 0, start);
+    game.spawn_test_unit("scout", 0, (14, 7));
+    let enemy = game.spawn_test_unit("warrior", 1, (14, 8));
+    for case in ["unobserved", "off", "safe", "two steps", "at war"] {
+        let mut g = game.clone();
+        if case != "unobserved" {
+            g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+        }
+        if case == "safe" {
+            g.remove_unit(enemy);
+        }
+        if case != "two steps" {
+            for pos in g.nbrs((10, 8)) {
+                if g.wdist(start, pos) == 2 {
+                    g.map.tiles.get_mut(&pos).unwrap().hills = true;
+                }
+            }
+        }
+        let mut ai = waiting(&g, uid, patience(&g));
+        if case != "off" {
+            ai.enable_settler_shelters_from_the_war_3();
+        }
+        ai.settler_home_sites.insert(uid, held);
+        ai.settler_targets.insert(uid, held);
+        let action = ai.settler_founds_close_to_home_step(&mut g, 0, uid);
+        assert_eq!(ai.settler_targets[&uid], held);
+        if case == "at war" {
+            assert_eq!(action, None);
+            assert_eq!(g.units[&uid].pos, start);
+            assert_eq!(
+                ai.settler_shelters_from_the_war_step(&mut g, 0, uid),
+                Some(true)
+            );
+            assert_eq!(g.units[&uid].pos, (8, 8));
+            assert!(g.units[&uid].moves_left > 0.0);
+            assert_eq!(ai.settler_founds_close_to_home_step(&mut g, 0, uid), None);
+            assert_eq!(g.units[&uid].pos, (8, 8));
+            next_turn(&mut g, uid);
+            g.remove_unit(enemy);
+            assert_eq!(
+                ai.settler_founds_close_to_home_step(&mut g, 0, uid),
+                Some(true)
+            );
+            assert_ne!(g.units[&uid].pos, (8, 8));
+        } else {
+            assert_eq!(action, Some(true), "{case}");
+            assert!(g.wdist(g.units[&uid].pos, held) < g.wdist(start, held));
+        }
+    }
+}
