@@ -1,0 +1,228 @@
+diff --git a/src/ai/advanced/outgunned_seat_opens_armed.rs b/src/ai/advanced/outgunned_seat_opens_armed.rs
+index b5e419d1dc..c74954a101 100644
+--- a/src/ai/advanced/outgunned_seat_opens_armed.rs
++++ b/src/ai/advanced/outgunned_seat_opens_armed.rs
+@@ -360,8 +360,8 @@ impl AdvancedAi {
+         if !window.contains(&g.turn) || !self.outgunned_for_opening_archers(g, pid) {
+             return;
+         }
+-        let archer = crate::name!("archer");
+-        let Some(strength) = g.rules.units.get(archer).map(|spec| spec.ranged_strength) else {
++        let base = crate::name!("archer");
++        let Some(strength) = g.rules.units.get(base).map(|spec| spec.ranged_strength) else {
+             return;
+         };
+         let held = g
+@@ -374,6 +374,14 @@ impl AdvancedAi {
+                     && spec.ranged_strength >= strength
+             })
+             .count();
++        // Keep the ordinary Archer's strength as the threshold above.
++        // Maya and Nubia cannot train that unit. Use the same replacement
++        // for the queue count, saved progress, cost and both host quotes.
++        let archer = if self.rival_rules_frozen {
++            base
++        } else {
++            g.player_unit_replacement(pid, base)
++        };
+         let item = Item::Unit { unit: archer };
+         let cities = g.player_city_ids(pid);
+         let training = cities
+@@ -418,6 +426,26 @@ impl AdvancedAi {
+         let Some((turns, city)) = pick else {
+             return;
+         };
++        // Meroë, 20261213T020104Z turn 44: the host had a Settler a turn
++        // from completion, but the planning queue already read Builder.
++        // Don't let the newly available replacement break that finish.
++        // Leave the first shooter and emergency decisions alone.
++        if archer != base
++            && pid == crate::game::MIRRORED_SEAT
++            && !g.host_observed.is_empty()
++            && held > 0
++        {
++            let settler = Item::Unit {
++                unit: crate::name!("settler"),
++            };
++            if g.host_production_turns(city, &settler) == Some(1.0)
++                && g.item_invested_production(city, &settler) > 0.0
++                && !g.at_war_with_a_major(pid)
++                && !self.hint_city_in_reach_of_war(g, pid, city)
++            {
++                return;
++            }
++        }
+         if Self::finish_before_opening_archer(g, pid, city, &item, held) {
+             think!(self.journal(), Military, Decision,
+                 "{} finishes its current work before the next Archer", g.cities[&city].name;
+diff --git a/src/ai/advanced/outgunned_seat_opens_armed/tests.rs b/src/ai/advanced/outgunned_seat_opens_armed/tests.rs
+index d0ef3f4ffb..979e4f6019 100644
+--- a/src/ai/advanced/outgunned_seat_opens_armed/tests.rs
++++ b/src/ai/advanced/outgunned_seat_opens_armed/tests.rs
+@@ -167,6 +167,77 @@ fn four_shooters_are_enough() {
+     }
+ }
+ 
++fn second_city(g: &mut Game, city: u32) -> u32 {
++    let p = g
++        .map
++        .tiles
++        .iter()
++        .find(|(p, t)| {
++            g.wdist(g.cities[&city].pos, **p) >= 5
++                && !g.rules.is_water(t)
++                && g.rules.is_passable(t)
++                && t.owner_city.is_none()
++                && g.nbrs(**p)
++                    .iter()
++                    .any(|n| !g.rules.is_water(&g.map.tiles[n]))
++        })
++        .map(|(p, _)| *p)
++        .unwrap();
++    g.found_city_for(0, p, None)
++}
++
++fn resume_shooter(g: &mut Game, city: u32, kind: &str) {
++    let item = unit_item(kind);
++    let cost = g.item_cost_for_city(0, city, &item);
++    g.cities
++        .get_mut(&city)
++        .unwrap()
++        .production_progress
++        .insert(Game::item_progress_key(&item), cost - 2.0);
++}
++
++#[test]
++fn the_opening_can_train_the_archer_the_city_offers() {
++    for (civ, kind) in [("Nubia", "pitati_archer"), ("Maya", "hulche")] {
++        let (mut g, ai, city) = opening("deity", true);
++        g.players[0].civ = civ.into();
++        assert!(!g.can_produce(0, city, &unit_item("archer")));
++        assert!(g.can_produce(0, city, &unit_item(kind)));
++        resume_shooter(&mut g, city, kind);
++        ai.claim_opening_archer(&mut g, 0);
++        assert_eq!(head(&g, city), Some(unit_item(kind)));
++    }
++}
++
++#[test]
++fn a_unique_shooter_in_training_counts_with_the_ordinary_archers() {
++    let (mut g, ai, city) = opening("deity", true);
++    g.players[0].civ = "Maya".into();
++    let pos = g.cities[&city].pos;
++    let other = second_city(&mut g, city);
++    for _ in 1..OPENING_ARCHERS {
++        g.spawn_unit("archer", 0, pos);
++    }
++    resume_shooter(&mut g, city, "hulche");
++    g.cities.get_mut(&other).unwrap().queue = vec![unit_item("hulche")];
++    ai.claim_opening_archer(&mut g, 0);
++    assert_eq!(head(&g, city), Some(unit_item("warrior")));
++    g.cities.get_mut(&other).unwrap().queue = vec![unit_item("settler")];
++    ai.claim_opening_archer(&mut g, 0);
++    assert_eq!(head(&g, city), Some(unit_item("hulche")));
++    assert_eq!(head(&g, other), Some(unit_item("settler")));
++}
++
++#[test]
++fn a_frozen_rival_keeps_the_old_opening() {
++    let (mut g, mut ai, city) = opening("deity", true);
++    g.players[0].civ = "Nubia".into();
++    resume_shooter(&mut g, city, "pitati_archer");
++    ai.set_rival_rules_frozen();
++    ai.claim_opening_archer(&mut g, 0);
++    assert_eq!(head(&g, city), Some(unit_item("warrior")));
++}
++
+ fn quote(g: &mut Game, city: u32, item: &Item, turns: Option<f64>) {
+     std::sync::Arc::make_mut(&mut g.host_buildable)
+         .entry(city)
+@@ -193,6 +264,64 @@ fn observed_opening() -> (Game, AdvancedAi, u32) {
+     (g, ai, city)
+ }
+ 
++#[test]
++fn the_unique_archer_spares_a_paid_settlers_last_turn_when_safe() {
++    for case in [
++        "safe", "first", "war", "attacked", "unpaid", "longer", "unknown",
++    ] {
++        let (mut g, ai, city) = observed_opening();
++        g.players[0].civ = "Nubia".into();
++        let unit = unit_item("pitati_archer");
++        let settler = unit_item("settler");
++        let capital = g.cities.get_mut(&city).unwrap();
++        capital.pop = 4;
++        capital.queue = vec![unit_item("builder")];
++        if case != "unpaid" {
++            capital
++                .production_progress
++                .insert(Game::item_progress_key(&settler), 57.0);
++        }
++        if case == "attacked" {
++            capital.last_attacked = g.turn;
++        }
++        if case == "war" {
++            g.at_war.insert((0, 1));
++        }
++        if case != "first" {
++            g.spawn_test_unit("pitati_archer", 0, g.cities[&city].pos);
++        }
++        resume_shooter(&mut g, city, "pitati_archer");
++        let turns = match case {
++            "longer" => Some(2.0),
++            "unknown" => None,
++            _ => Some(1.0),
++        };
++        quote(&mut g, city, &settler, turns);
++        quote(&mut g, city, &unit, Some(2.0));
++        ai.claim_opening_archer(&mut g, 0);
++        let expected = if case == "safe" {
++            unit_item("builder")
++        } else {
++            unit
++        };
++        assert_eq!(head(&g, city), Some(expected), "{case}");
++    }
++}
++
++#[test]
++fn compare_walls_to_the_host_quote_for_the_unique_archer() {
++    for (work, keep) in [(1.0, true), (2.0, false)] {
++        let (mut g, ai, city) = observed_opening();
++        g.players[0].civ = "Maya".into();
++        let unit = unit_item("hulche");
++        resume_shooter(&mut g, city, "hulche");
++        quote(&mut g, city, &walls(), Some(work));
++        quote(&mut g, city, &unit, Some(1.0));
++        ai.claim_opening_archer(&mut g, 0);
++        assert_eq!(head(&g, city), Some(if keep { walls() } else { unit }));
++    }
++}
++
+ #[test]
+ fn the_first_walls_can_finish_no_later_than_the_archer() {
+     for (work, archer, keep) in [
+@@ -355,22 +484,7 @@ fn a_projected_founding_still_needs_the_sites_repair_on_the_host() {
+ #[test]
+ fn another_working_site_leaves_the_archer_first() {
+     let (mut g, ai, city, _) = waiting_prophet(crate::name!("holy_site"), true);
+-    let p = g
+-        .map
+-        .tiles
+-        .iter()
+-        .find(|(p, t)| {
+-            g.wdist(g.cities[&city].pos, **p) >= 5
+-                && !g.rules.is_water(t)
+-                && g.rules.is_passable(t)
+-                && t.owner_city.is_none()
+-                && g.nbrs(**p)
+-                    .iter()
+-                    .any(|n| !g.rules.is_water(&g.map.tiles[n]))
+-        })
+-        .map(|(p, _)| *p)
+-        .unwrap();
+-    let other = g.found_city_for(0, p, None);
++    let other = second_city(&mut g, city);
+     add_site(&mut g, other, crate::name!("holy_site"), false);
+     g.cities.get_mut(&other).unwrap().queue = vec![unit_item("settler")];
+     ai.claim_opening_archer(&mut g, 0);
