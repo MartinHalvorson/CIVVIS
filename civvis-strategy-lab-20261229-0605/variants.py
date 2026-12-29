@@ -43,5 +43,5 @@ def run(n,label,source,env=None):
 if __name__=='__main__':
  for label in sys.argv[1].split(','):
   for n in sys.argv[2:]:
-   source={'growth-base':'feud-pre/target/ci/gene_screen','growth':'growth-study/target/ci/gene_screen'}.get(label,'board-study/target/games/gene_screen')
+   source={'growth-base':'feud-pre/target/ci/gene_screen','growth':'growth-study/target/ci/gene_screen'}.get(label,'gene_screen.recorded')
    run(n,label,source)

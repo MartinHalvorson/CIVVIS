@@ -1,0 +1,885 @@
+[
+ {
+  "tag": "civvis-20261223T052403Z",
+  "lane": "religious",
+  "t": 20,
+  "frame": 0,
+  "origin": [
+   48,
+   13
+  ],
+  "trader": 458756,
+  "food": 0,
+  "built": 0,
+  "foundations": 1,
+  "cap": 1,
+  "pop": 3,
+  "old": false,
+  "new": true,
+  "kind": "placed",
+  "at": [
+   48,
+   13
+  ],
+  "to": [
+   54,
+   15
+  ],
+  "unit": 458756,
+  "quotes": 1,
+  "districts": [
+   "DISTRICT_LAVRA"
+  ],
+  "built_types": [],
+  "max_food": 0,
+  "remaining": 9,
+  "surplus": 2,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261223T052403Z",
+  "lane": "religious",
+  "t": 91,
+  "frame": 0,
+  "origin": [
+   60,
+   5
+  ],
+  "trader": 4522023,
+  "food": 0,
+  "built": 0,
+  "foundations": 1,
+  "cap": 1,
+  "pop": 3,
+  "old": false,
+  "new": true,
+  "kind": "placed",
+  "at": [
+   60,
+   5
+  ],
+  "to": [
+   51,
+   24
+  ],
+  "unit": 4522023,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_COMMERCIAL_HUB"
+  ],
+  "built_types": [],
+  "max_food": 3,
+  "remaining": 6,
+  "surplus": 2,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261223T052403Z",
+  "lane": "religious",
+  "t": 123,
+  "frame": 0,
+  "origin": [
+   60,
+   5
+  ],
+  "trader": 4522023,
+  "food": 3,
+  "built": 1,
+  "foundations": 1,
+  "cap": 1,
+  "pop": 3,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   60,
+   5
+  ],
+  "to": [
+   48,
+   13
+  ],
+  "unit": 4522023,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_LAVRA",
+   "DISTRICT_COMMERCIAL_HUB"
+  ],
+  "built_types": [
+   "DISTRICT_LAVRA"
+  ],
+  "max_food": 5,
+  "remaining": 1,
+  "surplus": 0,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T003101Z",
+  "lane": "religious",
+  "t": 116,
+  "frame": 0,
+  "origin": [
+   28,
+   31
+  ],
+  "trader": 3080218,
+  "food": 0,
+  "built": 3,
+  "foundations": 0,
+  "cap": 2,
+  "pop": 6,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   28,
+   31
+  ],
+  "to": [
+   25,
+   17
+  ],
+  "unit": 3080218,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_LAVRA",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB"
+  ],
+  "built_types": [
+   "DISTRICT_LAVRA",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB"
+  ],
+  "max_food": 5,
+  "remaining": 4.015599999999999,
+  "surplus": 1,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "t": 118,
+  "frame": 0,
+  "origin": [
+   17,
+   27
+  ],
+  "trader": 5963802,
+  "food": 0,
+  "built": 4,
+  "foundations": 0,
+  "cap": 3,
+  "pop": 9,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   17,
+   27
+  ],
+  "to": [
+   0,
+   21
+  ],
+  "unit": 5963802,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "built_types": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "max_food": 4,
+  "remaining": 27.8672,
+  "surplus": 4,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "t": 128,
+  "frame": 0,
+  "origin": [
+   17,
+   27
+  ],
+  "trader": 262146,
+  "food": 0,
+  "built": 4,
+  "foundations": 0,
+  "cap": 3,
+  "pop": 9,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   17,
+   27
+  ],
+  "to": [
+   22,
+   9
+  ],
+  "unit": 262146,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "built_types": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "max_food": 4,
+  "remaining": 47.80469,
+  "surplus": 1,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "t": 133,
+  "frame": 0,
+  "origin": [
+   17,
+   27
+  ],
+  "trader": 917511,
+  "food": 2,
+  "built": 4,
+  "foundations": 0,
+  "cap": 3,
+  "pop": 9,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   17,
+   27
+  ],
+  "to": [
+   9,
+   34
+  ],
+  "unit": 917511,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "built_types": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "max_food": 4,
+  "remaining": 33.585899999999995,
+  "surplus": 3,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "t": 133,
+  "frame": 0,
+  "origin": [
+   17,
+   27
+  ],
+  "trader": 5963802,
+  "food": 1,
+  "built": 4,
+  "foundations": 0,
+  "cap": 3,
+  "pop": 9,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   17,
+   27
+  ],
+  "to": [
+   20,
+   32
+  ],
+  "unit": 5963802,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "built_types": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "max_food": 4,
+  "remaining": 33.585899999999995,
+  "surplus": 3,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "t": 133,
+  "frame": 0,
+  "origin": [
+   17,
+   27
+  ],
+  "trader": 7208961,
+  "food": 4,
+  "built": 4,
+  "foundations": 0,
+  "cap": 3,
+  "pop": 9,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   17,
+   27
+  ],
+  "to": [
+   18,
+   23
+  ],
+  "unit": 7208961,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "built_types": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "max_food": 4,
+  "remaining": 33.585899999999995,
+  "surplus": 3,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "t": 133,
+  "frame": 0,
+  "origin": [
+   17,
+   27
+  ],
+  "trader": 2162702,
+  "food": 2,
+  "built": 4,
+  "foundations": 0,
+  "cap": 3,
+  "pop": 9,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   17,
+   27
+  ],
+  "to": [
+   21,
+   20
+  ],
+  "unit": 2162702,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "built_types": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "max_food": 4,
+  "remaining": 33.585899999999995,
+  "surplus": 3,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "lane": "diplomatic",
+  "t": 133,
+  "frame": 0,
+  "origin": [
+   17,
+   27
+  ],
+  "trader": 1114116,
+  "food": 3,
+  "built": 4,
+  "foundations": 0,
+  "cap": 3,
+  "pop": 9,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   17,
+   27
+  ],
+  "to": [
+   14,
+   28
+  ],
+  "unit": 1114116,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "built_types": [
+   "DISTRICT_THEATER",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE"
+  ],
+  "max_food": 4,
+  "remaining": 33.585899999999995,
+  "surplus": 3,
+  "native": true
+ },
+ {
+  "tag": "civvis-20261224T030320Z",
+  "lane": "religious",
+  "t": 149,
+  "frame": 0,
+  "origin": [
+   31,
+   35
+  ],
+  "trader": 10354718,
+  "food": 1,
+  "built": 3,
+  "foundations": 0,
+  "cap": 2,
+  "pop": 6,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   31,
+   35
+  ],
+  "to": [
+   21,
+   16
+  ],
+  "unit": 10354718,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_INDUSTRIAL_ZONE",
+   "DISTRICT_LAVRA",
+   "DISTRICT_CAMPUS"
+  ],
+  "built_types": [
+   "DISTRICT_INDUSTRIAL_ZONE",
+   "DISTRICT_LAVRA",
+   "DISTRICT_CAMPUS"
+  ],
+  "max_food": 1,
+  "remaining": 21,
+  "surplus": -3,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261224T195337Z",
+  "lane": "diplomatic",
+  "t": 134,
+  "frame": 0,
+  "origin": [
+   14,
+   15
+  ],
+  "trader": 1048586,
+  "food": 2,
+  "built": 3,
+  "foundations": 1,
+  "cap": 3,
+  "pop": 9,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   14,
+   15
+  ],
+  "to": [
+   18,
+   15
+  ],
+  "unit": 1048586,
+  "quotes": 2,
+  "districts": [
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_INDUSTRIAL_ZONE",
+   "DISTRICT_GOVERNMENT",
+   "DISTRICT_HARBOR"
+  ],
+  "built_types": [
+   "DISTRICT_COMMERCIAL_HUB",
+   "DISTRICT_GOVERNMENT",
+   "DISTRICT_HARBOR"
+  ],
+  "max_food": 2,
+  "remaining": 43.76953,
+  "surplus": 8,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "lane": "science",
+  "t": 119,
+  "frame": 0,
+  "origin": [
+   29,
+   37
+  ],
+  "trader": 5898278,
+  "food": 6,
+  "built": 3,
+  "foundations": 0,
+  "cap": 2,
+  "pop": 6,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   29,
+   37
+  ],
+  "to": [
+   26,
+   36
+  ],
+  "unit": 5898278,
+  "quotes": 8,
+  "districts": [
+   "DISTRICT_INDUSTRIAL_ZONE",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB"
+  ],
+  "built_types": [
+   "DISTRICT_INDUSTRIAL_ZONE",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB"
+  ],
+  "max_food": 6,
+  "remaining": 2,
+  "surplus": 0,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "lane": "science",
+  "t": 163,
+  "frame": 0,
+  "origin": [
+   29,
+   37
+  ],
+  "trader": 8060968,
+  "food": 1,
+  "built": 3,
+  "foundations": 0,
+  "cap": 1,
+  "pop": 3,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   29,
+   37
+  ],
+  "to": [
+   46,
+   39
+  ],
+  "unit": 8060968,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_INDUSTRIAL_ZONE",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB"
+  ],
+  "built_types": [
+   "DISTRICT_INDUSTRIAL_ZONE",
+   "DISTRICT_CAMPUS",
+   "DISTRICT_COMMERCIAL_HUB"
+  ],
+  "max_food": 2,
+  "remaining": 4.925800000000001,
+  "surplus": 3,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261228T031417Z",
+  "lane": "diplomatic",
+  "t": 21,
+  "frame": 0,
+  "origin": [
+   54,
+   9
+  ],
+  "trader": 393219,
+  "food": 1,
+  "built": 0,
+  "foundations": 1,
+  "cap": 1,
+  "pop": 3,
+  "old": false,
+  "new": true,
+  "kind": "placed",
+  "at": [
+   54,
+   9
+  ],
+  "to": [
+   50,
+   10
+  ],
+  "unit": 393219,
+  "quotes": 3,
+  "districts": [
+   "DISTRICT_HOLY_SITE"
+  ],
+  "built_types": [],
+  "max_food": 1,
+  "remaining": 7,
+  "surplus": 2,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261229T002614Z",
+  "lane": "religious",
+  "t": 60,
+  "frame": 0,
+  "origin": [
+   48,
+   28
+  ],
+  "trader": 524293,
+  "food": 2,
+  "built": 2,
+  "foundations": 0,
+  "cap": 1,
+  "pop": 3,
+  "old": true,
+  "new": false,
+  "kind": "over",
+  "at": [
+   48,
+   28
+  ],
+  "to": [
+   48,
+   24
+  ],
+  "unit": 524293,
+  "quotes": 8,
+  "districts": [
+   "DISTRICT_GOVERNMENT",
+   "DISTRICT_HOLY_SITE"
+  ],
+  "built_types": [
+   "DISTRICT_GOVERNMENT",
+   "DISTRICT_HOLY_SITE"
+  ],
+  "max_food": 2,
+  "remaining": 4.824199999999999,
+  "surplus": 1,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "t": 158,
+  "frame": 0,
+  "origin": [
+   13,
+   6
+  ],
+  "trader": 6815753,
+  "food": 2,
+  "built": 1,
+  "foundations": 1,
+  "cap": 2,
+  "pop": 6,
+  "old": false,
+  "new": true,
+  "kind": "placed",
+  "at": [
+   13,
+   6
+  ],
+  "to": [
+   9,
+   7
+  ],
+  "unit": 6815753,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_CAMPUS",
+   "DISTRICT_SUGUBA"
+  ],
+  "built_types": [
+   "DISTRICT_SUGUBA"
+  ],
+  "max_food": 2,
+  "remaining": 30.42969,
+  "surplus": -4,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "t": 163,
+  "frame": 0,
+  "origin": [
+   13,
+   6
+  ],
+  "trader": 6946833,
+  "food": 2,
+  "built": 1,
+  "foundations": 1,
+  "cap": 2,
+  "pop": 6,
+  "old": false,
+  "new": true,
+  "kind": "placed",
+  "at": [
+   13,
+   6
+  ],
+  "to": [
+   6,
+   4
+  ],
+  "unit": 6946833,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_CAMPUS",
+   "DISTRICT_SUGUBA"
+  ],
+  "built_types": [
+   "DISTRICT_SUGUBA"
+  ],
+  "max_food": 2,
+  "remaining": 30.90625,
+  "surplus": 0,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "t": 166,
+  "frame": 0,
+  "origin": [
+   13,
+   6
+  ],
+  "trader": 7012356,
+  "food": 1,
+  "built": 1,
+  "foundations": 1,
+  "cap": 2,
+  "pop": 6,
+  "old": false,
+  "new": true,
+  "kind": "placed",
+  "at": [
+   13,
+   6
+  ],
+  "to": [
+   24,
+   11
+  ],
+  "unit": 7012356,
+  "quotes": 12,
+  "districts": [
+   "DISTRICT_CAMPUS",
+   "DISTRICT_SUGUBA"
+  ],
+  "built_types": [
+   "DISTRICT_SUGUBA"
+  ],
+  "max_food": 1,
+  "remaining": 23.222659999999998,
+  "surplus": 3,
+  "native": true
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "lane": "science",
+  "t": 168,
+  "frame": 0,
+  "origin": [
+   13,
+   6
+  ],
+  "trader": 7012356,
+  "food": 2,
+  "built": 1,
+  "foundations": 1,
+  "cap": 2,
+  "pop": 6,
+  "old": false,
+  "new": true,
+  "kind": "placed",
+  "at": [
+   13,
+   6
+  ],
+  "to": [
+   6,
+   4
+  ],
+  "unit": 7012356,
+  "quotes": 2,
+  "districts": [
+   "DISTRICT_CAMPUS",
+   "DISTRICT_SUGUBA"
+  ],
+  "built_types": [
+   "DISTRICT_SUGUBA"
+  ],
+  "max_food": 2,
+  "remaining": 17.7344,
+  "surplus": 1,
+  "native": true
+ }
+]

@@ -7,7 +7,7 @@ def dest(r):return (r['dest_x'],r['dest_y']) if 'dest_x' in r else (r['destinati
 def offered(c,route):
  pop=c['pop'];fd=route['yields']['food'];sur=c['food_surplus']
  if pop not in [3,6,9] or fd<=0:return
- ignore={'DISTRICT_CITY_CENTER','DISTRICT_AQUEDUCT','DISTRICT_BATH','DISTRICT_NEIGHBORHOOD','DISTRICT_MBANZA','DISTRICT_DAM','DISTRICT_CANAL','DISTRICT_SPACEPORT','DISTRICT_GOVERNMENT_PLAZA_UNUSED','DISTRICT_WONDER'}
+ ignore={'DISTRICT_CITY_CENTER','DISTRICT_AQUEDUCT','DISTRICT_BATH','DISTRICT_NEIGHBORHOOD','DISTRICT_MBANZA','DISTRICT_DAM','DISTRICT_CANAL','DISTRICT_SPACEPORT','DISTRICT_THANH','DISTRICT_WONDER'}
  slots=sum(d['type'] not in ignore for d in c['districts'])
  if slots!=c['district_capacity'] or c['housing']-pop<2 or c['amenities']<c['amenities_needed'] or c['loyalty']<76:return
  rem=c['growth_threshold']-c['food']

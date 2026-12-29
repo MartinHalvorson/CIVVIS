@@ -6,7 +6,7 @@ def marks(path):
   t=b['turn'];pol=set(b['policies']);cities=b['cities']
   for k in ('defensive_tactics','feudalism','divine_right','recorded_history','civil_engineering','political_philosophy'):
    if k in b['civics']:first.setdefault(k,t)
-  for k in ('urban_planning','serfdom','natural_philosophy','public_works','colonization','ilk um'):
+  for k in ('urban_planning','serfdom','natural_philosophy','public_works','colonization','ilkum'):
    if k in pol:first.setdefault(k,t)
   if b['gov'] in ('monarchy','merchant_republic','theocracy'):first.setdefault('second',t)
   for uid,pos,c,m in b['builders']:
@@ -42,10 +42,10 @@ def diffs(xy,detail=False):
   if not v:continue
   d[k]=dict(baseline=st.fmean(x for x,y in v),test=st.fmean(y for x,y in v),sum_base=sum(x for x,y in v),sum_test=sum(y for x,y in v),earlier=sum(y<x for x,y in v),later=sum(y>x for x,y in v),**summary([y-x for x,y in v]))
  return d
-def process(n):
+def process(n,label):
  root=LAB/'observe'/n;cases=[]
  for p in sorted((root/'base').glob('*.jsonl')):
-  q=root/'test'/p.name
+  q=LAB/'research'/n/label/'boards'/p.name
   if not q.exists():continue
   a,b=marks(p),marks(q);cases.append((p.name,a,b))
  matched=[(a,b) for _,a,b in cases];result={}
@@ -62,6 +62,6 @@ def process(n):
     print(t,'n',len(rows),'builders/extra-large/queued/card/charges',*(f"{r[k]['sum_base']}->{r[k]['sum_test']}" for k in ('arrivals','large','queue','on_card','charges')),'mean change',*(k+f" {r[k]['mean']:+.2f} ±{r[k]['se']:.2f}" for k in ('standing','mines','universities','serfdom_turns')))
  rows=[(measure(a,a[0]['feudalism'],a[0]['defensive_tactics']),measure(b,a[0]['feudalism'],a[0]['defensive_tactics'])) for a,b in earlier if 'defensive_tactics' in a[0] and a[0]['feudalism'] in b[2]]
  if rows:result['original_gap']=diffs(rows)
- (LAB/(n+'.economy.json')).write_text(json.dumps(result,indent=1)+'\n')
+ (LAB/'research'/n/label/'economy.json').write_text(json.dumps(result,indent=1)+'\n')
 if __name__=='__main__':
- for x in sys.argv[1:]:process(x)
+ for x in sys.argv[2:]:process(x,sys.argv[1])
