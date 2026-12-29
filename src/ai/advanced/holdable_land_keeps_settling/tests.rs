@@ -447,3 +447,97 @@ fn large_no_barbarians_midgame_queues_two_settlers_and_allows_distant_war_interi
         "non-Recovery distant war with a strong defended empire keeps 1 interior Settler flowing"
     );
 }
+
+#[test]
+fn large_nobarb_crowded_midline_accepts_loyal_six_tile_seat_and_preserves_frozen_parity() {
+    let mut g = Game::new_full(6, 74, 46, 904_211, 250, 0, false);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.turn = 65;
+    g.players[0].civ = "Rome".into();
+    g.players[1].civ = "Greece".into();
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    for pos in g.map.tiles.keys().copied().collect::<Vec<_>>() {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.owner_city = None;
+        g.players[0].explored.insert(pos);
+    }
+    let our_pos = (16, 16);
+    let rival_pos = (29, 16);
+    let loyal_midline = (22, 16); // 6 from us, 7 from rival (within <9, >=6)
+    let too_close_rival = (24, 16); // 8 from us, 5 from rival (<6 and deep_inside)
+    let our_cid = g.found_city_for(0, our_pos, None);
+    let rival_cid = g.found_city_for(1, rival_pos, None);
+    g.cities.get_mut(&our_cid).unwrap().pop = 10;
+    g.cities.get_mut(&rival_cid).unwrap().pop = 4;
+
+    let mut planning = AdvancedAi::new();
+    planning.enable_holdable_land_keeps_settling();
+    let mut frozen = AdvancedAi::legacy();
+    frozen.enable_holdable_land_keeps_settling();
+
+    let threats = HoldableLandThreats {
+        rival_cities: vec![rival_pos],
+        strong_soldiers: Vec::new(),
+        raiders: Vec::new(),
+    };
+
+    assert_eq!(
+        planning.holdable_land_rival_city_tiles(&g),
+        HOLDABLE_LAND_CROWDED_RIVAL_CITY_TILES
+    );
+    assert_eq!(
+        frozen.holdable_land_rival_city_tiles(&g),
+        HOLDABLE_LAND_RIVAL_CITY_TILES
+    );
+    assert_eq!(
+        planning.holdable_land_refusal_for(&g, 0, &threats, loyal_midline),
+        None,
+        "loyal 7-tile midline site should be holdable on crowded large No-Barbarians boards"
+    );
+    assert!(
+        frozen
+            .holdable_land_refusal_for(&g, 0, &threats, loyal_midline)
+            .is_some(),
+        "frozen rival keeps legacy 9-tile rival spacing"
+    );
+    assert!(
+        planning
+            .holdable_land_refusal_for(&g, 0, &threats, too_close_rival)
+            .is_some(),
+        "sites within 5 tiles of a rival city stay refused even on crowded boards"
+    );
+
+    // Putting our empire in a Dark Age beside two large Golden-Age rival cities
+    // at 6-7 tiles flips the midline site disloyal -> strict midline loyalty
+    // check refuses it even while distance >= 6.
+    g.cities.get_mut(&our_cid).unwrap().pop = 1;
+    g.cities.get_mut(&rival_cid).unwrap().pop = 25;
+    let rival2_pos = (28, 14); // axial wdist from (22, 16) = max(6, 2, 4) = 6
+    let rival2 = g.found_city_for(1, rival2_pos, None);
+    g.cities.get_mut(&rival2).unwrap().pop = 25;
+    g.players[0].age = "dark".into();
+    g.players[1].age = "golden".into();
+    let threats_heavy = HoldableLandThreats {
+        rival_cities: vec![rival_pos, rival2_pos],
+        strong_soldiers: Vec::new(),
+        raiders: Vec::new(),
+    };
+    assert!(
+        planning
+            .holdable_land_refusal_for(&g, 0, &threats_heavy, loyal_midline)
+            .is_some(),
+        "disloyal midline site must still be refused by the strict Loyalty forecast"
+    );
+
+    // With Barbarians active (e.g. 6p Deity Stock GS), spacing stays at 9.
+    let g_barb = Game::new(6, 74, 46, 904_211, 250, 0);
+    assert_eq!(
+        planning.holdable_land_rival_city_tiles(&g_barb),
+        HOLDABLE_LAND_RIVAL_CITY_TILES
+    );
+}

@@ -335,16 +335,22 @@ impl AdvancedAi {
 
     /// Either independently-screened implementation can maintain the common
     /// drive state. The version-two flag replaces, rather than patches, v1.
-    fn science_drive_enabled(&self) -> bool {
-        self.science_victory_drive || self.science_victory_drive_2
+    /// On large No-Barbarians planning boards, the proven v1 hybrid drive is
+    /// auto-armed so adaptive and tech-parity seats stay in the Space Race.
+    pub(super) fn science_drive_enabled_for(&self, g: &Game) -> bool {
+        self.science_victory_drive
+            || self.science_victory_drive_2
+            || self.large_no_barbarians_planning_game(g)
     }
 
     /// Victory-planning seats running `science-victory-drive` combine v2's
     /// viable Spaceport launch-city check, rival Exoplanet deadline horizon,
     /// v2 adaptive lead/hold discipline, and launch-city research funnel with
     /// v1's assigned-Science economy pricing while preserving `AdvancedAi::legacy()`.
-    fn science_drive_uses_hybrid(&self) -> bool {
-        self.science_victory_drive && self.plays_planning_rules() && !self.science_victory_drive_2
+    fn science_drive_uses_hybrid_for(&self, g: &Game) -> bool {
+        (self.science_victory_drive || self.large_no_barbarians_planning_game(g))
+            && self.plays_planning_rules()
+            && !self.science_victory_drive_2
     }
 
     /// Whether an adaptive seat has a queued or completed launch of its own:
@@ -430,13 +436,15 @@ impl AdvancedAi {
     /// no-op while the gene is off (the state is cleared). Called once a
     /// turn from `take_turn_inner`, before the plan is assessed.
     pub(super) fn maintain_science_drive(&mut self, g: &Game, pid: usize) {
-        if !self.science_drive_enabled() || !g.victory_conditions.science {
+        if !self.science_drive_enabled_for(g) || !g.victory_conditions.science {
             self.science_drive = None;
             return;
         }
         // `science-drive-answers-the-launch`: another lane's seat may drive
         // once a rival has landed a space project.
-        let answering = self.science_drive_answers_the_launch
+        let answers_the_launch =
+            self.science_drive_answers_the_launch || self.large_no_barbarians_planning_game(g);
+        let answering = answers_the_launch
             && self
                 .victory_target
                 .is_some_and(|target| target != VictoryTarget::Science)
@@ -479,7 +487,7 @@ impl AdvancedAi {
         // holds, while our own landed projects are level with the leading
         // racer's (within one under `-2`), whatever the science reading.
         let from_the_pad = answering && self.answer_holds_the_pad(g, pid);
-        let use_v2_rules = self.science_victory_drive_2 || self.science_drive_uses_hybrid();
+        let use_v2_rules = self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g);
         let driving = assigned
             || adaptive_science_plan
             || from_the_pad
@@ -487,7 +495,7 @@ impl AdvancedAi {
                 Some(_) if use_v2_rules => standing.holds_v2(),
                 Some(_) => standing.holds(),
                 None if answering => {
-                    standing.leads_outright() || self.domination_answers_at_parity(&standing)
+                    standing.leads_outright() || self.domination_answers_at_parity_for(g, &standing)
                 }
                 None if leading_open => Self::science_lead_is_meaningful(&standing),
                 None if use_v2_rules => g.turn >= start && standing.leads_v2(),
@@ -517,7 +525,7 @@ impl AdvancedAi {
                    if assigned {
                        "the assigned lane"
                    } else if answering {
-                       if self.domination_answers_at_parity(&standing)
+                       if self.domination_answers_at_parity_for(g, &standing)
                            && !standing.leads_outright()
                            && !from_the_pad
                        {
@@ -612,10 +620,12 @@ impl AdvancedAi {
     /// station could start before 231, and Gran Colombia won at 233.
     /// `false` with both genes off.
     pub(super) fn answer_holds_the_pad(&self, g: &Game, pid: usize) -> bool {
-        if !self.science_drive_answers_from_the_pad_2 {
+        let answers_from_pad =
+            self.science_drive_answers_from_the_pad_2 || self.large_no_barbarians_planning_game(g);
+        if !answers_from_pad {
             return false;
         }
-        let slack = usize::from(self.science_drive_answers_from_the_pad_2);
+        let slack = usize::from(answers_from_pad);
         let ours = Self::science_denial_stages(g, pid);
         ours >= 1
             && g.players
@@ -707,7 +717,7 @@ impl AdvancedAi {
     /// is still ours, else re-picked.
     pub(super) fn science_drive_launch_city(&self, g: &Game, pid: usize) -> Option<u32> {
         let drive = self.science_drive?;
-        if self.science_victory_drive_2 || self.science_drive_uses_hybrid() {
+        if self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g) {
             return drive
                 .launch_city
                 .filter(|cid| {
@@ -814,13 +824,16 @@ impl AdvancedAi {
         let Some(drive) = self.science_drive else {
             return 0.0;
         };
-        let is_hybrid = self.science_drive_uses_hybrid();
+        let is_hybrid = self.science_drive_uses_hybrid_for(g);
         let launch_city = if is_hybrid {
             self.science_drive_launch_city(g, pid)
         } else {
             drive.launch_city
         };
         let economy_driver = drive.assigned
+            || (drive.answering
+                && self.large_no_barbarians_planning_game(g)
+                && g.players[pid].techs.contains(&crate::name!("rocketry")))
             || (self.plays_planning_rules()
                 && self.victory_target.is_none()
                 && !drive.answering
@@ -1305,7 +1318,7 @@ impl AdvancedAi {
         let Some(pid) = g.cities.get(&cid).map(|city| city.owner) else {
             return 0.0;
         };
-        if self.science_victory_drive_2 || self.science_drive_uses_hybrid() {
+        if self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g) {
             let Some(_) = self.science_drive else {
                 return 0.0;
             };

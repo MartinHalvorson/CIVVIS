@@ -393,14 +393,19 @@ impl<'a> NextBuild<'a> {
         // that is missing.
         let recording = ai.journal.is_recording();
         let blind = ai.recon_is_the_missing_arm(g, pid);
-        let scout = blind.then(|| ai.best_recon(g, pid, cid)).flatten();
+        let scout = blind
+            .then(|| ai.best_recon(g, pid, cid))
+            .flatten()
+            .filter(|kind| !self.recon_too_slow_for_this_city(kind));
         if scout.is_some() && !recording {
             return scout.map(unit);
         }
         let may_chart = recording || (ai.naval_recon_on() && BasicAi::city_is_coastal(g, cid));
         let blind_at_sea = may_chart && ai.naval_recon_is_the_missing_arm(g, pid);
-        let ship = blind_at_sea.then(|| ai.best_naval_recon(g, pid, cid));
-        let ship = ship.flatten();
+        let ship = blind_at_sea
+            .then(|| ai.best_naval_recon(g, pid, cid))
+            .flatten()
+            .filter(|kind| !self.recon_too_slow_for_this_city(kind));
         if ship.is_some() && !recording {
             return ship.map(unit);
         }
@@ -413,6 +418,31 @@ impl<'a> NextBuild<'a> {
                if blind { ", and the empire has no eyes" } else { "" },
                if blind_at_sea { ", and no ship to chart the sea" } else { "" });
         Some(unit(picked))
+    }
+
+    /// Keep a low-production frontier city from paralyzing its opening on a
+    /// 30-60 turn replacement Scout/Skirmisher/ship when the empire already
+    /// holds 2+ cities and a productive city can build the recon unit instead.
+    fn recon_too_slow_for_this_city(&self, kind: &str) -> bool {
+        let (ai, g, pid, cid) = (self.ai, self.g, self.pid, self.cid);
+        if self.has.cities < 2 || ai.minor || ai.barb || !ai.barbarian_tactics {
+            return false;
+        }
+        let turns = BasicAi::unit_build_turns(g, pid, cid, kind);
+        let soft_cap = g.standard_duration(24) as f64;
+        let hard_cap = g.standard_duration(36) as f64;
+        if turns <= soft_cap {
+            return false;
+        }
+        if turns > hard_cap {
+            return true;
+        }
+        let probe = unit(kind);
+        g.player_city_ids(pid).into_iter().any(|other| {
+            other != cid
+                && g.can_produce(pid, other, &probe)
+                && BasicAi::unit_build_turns(g, pid, other, kind) * 2.0 <= turns
+        })
     }
 
     /// `None` leaves the soldier to a city that has it, or has it at the front, sooner.

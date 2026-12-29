@@ -281,10 +281,10 @@ local function engineGoals(config, seats)
     local n, enabled = #order, config.enabled
     if n == 1 then return {[order[1]] = "jack"} end
     if config.mode == "strong" and (enabled.moonshot or enabled.tourist) then
-        -- With every race open, rotate Culture through all three or five
-        -- seats if a Science rival can found. Keep the old deal otherwise.
+        -- With every race open, rotate Culture through the whole table
+        -- if another rival can found. Keep the old deal otherwise.
         local period, founder = 5
-        if (n == 3 or n == 5) and enabled.moonshot and enabled.tourist and enabled.swing
+        if (n == 3 or n == 5 or n == 7) and enabled.moonshot and enabled.tourist and enabled.swing
                 and enabled.siege and enabled.holy then
             for offset = 1, n - 1 do
                 local id = order[1 + (offset - config.seed) % n]

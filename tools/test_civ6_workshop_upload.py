@@ -222,15 +222,20 @@ class UploadTest(unittest.TestCase):
         new = self.candidate()
         self.with_browser(new)
         self.assertIn("ToolTipLoader_CivvisProduction.lua", up.solo.PANELS)
+        self.assertIn("ToolTipLoader_CivvisMap.lua", up.solo.PANELS)
         for name in (*up.solo.PANELS, "CivvisSoloAdapter.lua", "CivvisSoloBody.lua"):
             manifest = new["files"][rivals.MANIFEST].replace(f"<File>{name}</File>", "", 1)
             with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
                 self.refused("registration", up.check_handoffs, new)
+        lua = str(self.tmp / "Lua runtime" / "lua5.1.exe")
+        script = Path(up.__file__).resolve().parent / "mod" / "solo_seat_test.lua"
         for outcome in [FileNotFoundError(), subprocess.TimeoutExpired("lua5.1", 30),
                         subprocess.CalledProcessError(1, "lua5.1", stderr=b"leak"), SimpleNamespace(stdout=b"")]:
-            with mock.patch.object(up.subprocess, "run", side_effect=[outcome]) as run:
+            with (mock.patch.object(shutil, "which", return_value=lua),
+                  mock.patch.object(up.subprocess, "run", side_effect=[outcome]) as run):
                 self.refused("handoff", up.upload, self.steam, new, live_copy=self.copy)
-                self.assertEqual(run.call_args.args[0][2:], ["--handoff", self.stage / "content"])
+                self.assertEqual(run.call_args.args[0], [
+                    lua, script.as_posix(), "--handoff", (self.stage / "content").as_posix()])
         self.assertEqual(self.steam.sent, [])
         self.assertFalse(up.receipt(new).exists())
 
@@ -431,29 +436,31 @@ class UploadTest(unittest.TestCase):
                 up.main(args)
             self.assertIn(words, said.getvalue())
 
-    def test_a_page_without_gallery_cards_gets_all_four_and_nothing_else_changes(self) -> None:
+    def test_a_page_without_gallery_cards_gets_all_five_and_nothing_else_changes(self) -> None:
         expected = up.default_gallery()
         self.assertEqual([p.name for p in expected], [
             "01-how-civvis-works.jpg",
             "02-three-step-setup.jpg",
             "03-eight-strategies.jpg",
             "04-real-civ6-and-simulator.jpg",
+            "05-in-game-tools-and-alerts.jpg",
+            "06-independent-ai-bonuses.jpg",
         ])
         self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 0)
         with mock.patch.object(self.steam, "until", lambda done, seconds, message: up.require(done(), message)):
             result = up.gallery(self.steam)
         self.assertTrue(result["uploaded"])
-        self.assertEqual(result["gallery_count"], 4)
+        self.assertEqual(result["gallery_count"], 6)
         self.assertEqual(result["files"], [p.name for p in expected])
         self.assertEqual(self.steam.sent, [tuple(p.resolve() for p in expected)])
         self.assertEqual((self.steam.live, self.steam.text), (self.old, "the old page"))
-        self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 4)
+        self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 6)
 
     def test_existing_gallery_cards_are_not_duplicated(self) -> None:
-        self.steam.gallery_count = 4
+        self.steam.gallery_count = 6
         result = up.gallery(self.steam)
         self.assertFalse(result["uploaded"])
-        self.assertEqual(result["gallery_count"], 4)
+        self.assertEqual(result["gallery_count"], 6)
         self.assertEqual(self.steam.sent, [])
 
     def test_only_valid_gallery_images_go_to_our_own_item(self) -> None:
@@ -461,13 +468,23 @@ class UploadTest(unittest.TestCase):
         large.write_bytes(b"x" * up.COVER_BYTES)
         tiny = self.tmp / "ok.jpg"
         tiny.write_bytes(b"ok")
-        link = self.tmp / "link.jpg"
-        link.symlink_to(tiny)
         self.refused("no gallery images", up.gallery, self.steam, [])
-        for bad in ([large], [self.tmp / "missing.jpg"], [link]):
+        for bad in ([large], [self.tmp / "missing.jpg"]):
             self.refused("less than 1 MiB", up.gallery, self.steam, bad)
         self.steam.row["owner"] = 8
         self.refused("does not own", up.gallery, self.steam, [tiny])
+        self.assertEqual(self.steam.sent, [])
+
+    def test_gallery_refuses_a_link_to_an_image(self) -> None:
+        image, link = self.tmp / "ok.jpg", self.tmp / "link.jpg"
+        image.write_bytes(b"ok")
+        try:
+            link.symlink_to(image)
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1314:
+                raise
+            self.skipTest("Windows has not granted permission to create a symbolic link")
+        self.refused("less than 1 MiB", up.gallery, self.steam, [link])
         self.assertEqual(self.steam.sent, [])
 
     def test_an_upload_must_name_the_tested_build(self) -> None:

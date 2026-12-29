@@ -158,6 +158,9 @@ class RivalsBuild(unittest.TestCase):
         for name, text in shipped.items():
             self.assertNotRegex(text, r"CIVVIS Rivals|(?<![A-Za-z])Rivals (?:add|adapt|answer|cannot|leaves|is )|R I V A L S", name)
         self.assertIn(rivals.NAME, rivals.DESCRIPTION)
+        self.assertNotRegex(rivals.DESCRIPTION, r"(?i)\brivals?\b")
+        for note in ("CIVVIS ready", "CIVVIS active", "Built-in victory warnings", "Hide HUD between turns"):
+            self.assertIn(note, rivals.DESCRIPTION)
         self.assertIn(rivals.NAME, rivals.PUBLIC_DESCRIPTION)
         self.assertNotRegex(rivals.PUBLIC_DESCRIPTION, r"(?i)\brivals?\b")
 
@@ -190,6 +193,7 @@ class RivalsBuild(unittest.TestCase):
             "[url=https://civvis.ai/charts/elo-rankings/]",
             "[url=https://civvis.ai/charts/win-analytics/]",
             "CIVVIS - Mixed AI Strategies",
+            "Strongest",
             "CIVVIS + Firaxis",
             "Firaxis (original AI)",
             "CIVVIS bonuses",
@@ -197,10 +201,17 @@ class RivalsBuild(unittest.TestCase):
             "Lv 4 (Prince) - No bonuses",
             "Faster CIVVIS turns",
             "CIVVIS competition tactics",
+            "CIVVIS open playbooks",
+            "CIVVIS last sightings",
+            "Hide HUD between turns",
+            "Built-in victory warnings",
             "Quick Deals",
             "Saves",
             "Hot Seat",
             "experimental network play",
+            "CIVVIS ready",
+            "CIVVIS partial",
+            "Connected",
             "CIVVIS stopped",
         ):
             self.assertIn(essential, options)
@@ -227,8 +238,13 @@ class RivalsBuild(unittest.TestCase):
         payload = rivals.files()
         mod = ET.fromstring(payload[rivals.MANIFEST])
         directions = mod.findtext("Properties/Description")
+        teaser = mod.findtext("Properties/Teaser")
         self.assertRegex(directions, r"Single Player.*Create Game.*Choose AI")
         self.assertNotIn("\u2192", directions)  # Missing in the Mac game font.
+        self.assertTrue(directions.isascii(), "Keep modinfo Description ASCII-safe for every Civ VI font")
+        self.assertTrue(teaser.isascii(), "Keep modinfo Teaser ASCII-safe for every Civ VI font")
+        for essential in ("not an LLM", "RHAI", "Quick Deals", "CIVVIS ready", "CIVVIS active"):
+            self.assertIn(essential, directions)
         setup, = mod.findall("FrontEndActions/UpdateDatabase/File")
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(self.SETUP_TABLES)
@@ -269,6 +285,19 @@ class RivalsBuild(unittest.TestCase):
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
             """)), [("CivvisLastSeen", "CIVVIS last sightings", "bool", 0)])
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_HIDE_HUD' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+                  AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+            """)), [("CivvisHideHUD", "Hide HUD between turns", "bool", 0)])
+            for setting, value in (("WORLD_BUILDER", "1"), ("CIVVIS_LINEUP", "firaxis")):
+                self.assertTrue(db.execute("""
+                    SELECT 1 FROM ParameterDependencies WHERE ParameterId='CivvisHideHUD'
+                      AND ConfigurationGroup='Game' AND ConfigurationId=? AND Operator='NotEquals'
+                      AND CAST(ConfigurationValue AS TEXT)=?
+                """, (setting, value)).fetchone())
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
@@ -720,6 +749,11 @@ class RivalsBuild(unittest.TestCase):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
             with closing(sqlite3.connect(cache)) as db:
                 db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisLiveRules'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisHideHUD'")
+            with self.assertRaisesRegex(ValueError, "Hide HUD between turns"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisHideHUD'")
                 db.executescript("UPDATE Parameters SET DefaultValue='ai1' WHERE ConfigurationId='CIVVIS_BONUSES'")
             with self.assertRaisesRegex(ValueError, "bonuses default"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)

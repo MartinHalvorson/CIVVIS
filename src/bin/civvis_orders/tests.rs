@@ -2652,7 +2652,8 @@ fn same_turn_production_rushes_keep_their_fallback() {
     };
     assert!(decision::can_wait_for_production(
         &state,
-        &[order("unit", "MOVE_TO")]
+        &[order("unit", "MOVE_TO")],
+        &[]
     ));
     for verb in [
         "REMOVE_FEATURE",
@@ -2665,17 +2666,20 @@ fn same_turn_production_rushes_keep_their_fallback() {
     ] {
         assert!(!decision::can_wait_for_production(
             &state,
-            &[order("unit", verb)]
+            &[order("unit", verb)],
+            &[]
         ));
     }
     for currency in ["purchase", "purchase_faith"] {
         assert!(!decision::can_wait_for_production(
             &state,
-            &[order(currency, "UNIT_WARRIOR")]
+            &[order(currency, "UNIT_WARRIOR")],
+            &[]
         ));
         assert!(decision::can_wait_for_production(
             &state,
-            &[order(currency, "UNIT_SCOUT")]
+            &[order(currency, "UNIT_SCOUT")],
+            &[]
         ));
     }
     state.units.push(StateUnit {
@@ -2685,7 +2689,65 @@ fn same_turn_production_rushes_keep_their_fallback() {
         }),
         ..Default::default()
     });
-    assert!(!decision::can_wait_for_production(&state, &[]));
+    assert!(!decision::can_wait_for_production(&state, &[], &[]));
+}
+
+#[test]
+fn a_general_leading_the_army_is_not_about_to_rush_production() {
+    let (_, mut state) = production_board();
+    state.seat.computer = true;
+    state.production_recheck = true;
+    let general = StateUnit {
+        id: 42,
+        kind: "UNIT_GREAT_GENERAL".into(),
+        great_person: Some(civvis::mirror::StateGreatPerson {
+            can_activate: true,
+            class: Some("GREAT_PERSON_CLASS_GENERAL".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    state.units.push(general.clone());
+    let leading = |verb| unit_order(42, verb, None);
+    fn waits(state: &StateSnapshot, people: &[Order]) -> bool {
+        decision::can_wait_for_production(state, &[], people)
+    }
+    assert!(!waits(&state, &great_person_orders(&state).0));
+    assert!(!waits(&state, &[unit_order(41, "MOVE_TO", None)]));
+    assert!(!waits(&state, &[production_order(42, "MOVE_TO")]));
+    for class in [None, Some("GREAT_PERSON_CLASS_ENGINEER".into())] {
+        let unit = state.units.last_mut().unwrap();
+        unit.great_person.as_mut().unwrap().class = class;
+        assert!(!waits(&state, &[leading("MOVE_TO")]));
+    }
+    *state.units.last_mut().unwrap() = general.clone();
+    for verb in ["MOVE_TO", "KEEP_GREAT_PERSON"] {
+        let post = [leading(verb)];
+        assert!(waits(&state, &post));
+        assert!(!decision::can_wait_for_production(
+            &state,
+            &[unit_order(8, "CONTRIBUTE_WONDER", None)],
+            &post
+        ));
+        state.production_recheck = false;
+        assert!(!waits(&state, &post));
+        state.production_recheck = true;
+    }
+    state.units.extend((0..4).map(|n| StateUnit {
+        id: 50 + n,
+        kind: "UNIT_ARCHER".into(),
+        class: Some("PROMOTION_CLASS_RANGED".into()),
+        x: 10 + (n % 2) as i32,
+        y: 10 + (n / 2) as i32,
+        combat: 15.0,
+        ranged: 25.0,
+        ..Default::default()
+    }));
+    let (people, stall) = great_person_orders_led(&state, true);
+    assert_eq!(stall.generals_leading, 1);
+    assert!(waits(&state, &people));
+    state.units.push(StateUnit { id: 43, ..general });
+    assert!(!waits(&state, &[leading("KEEP_GREAT_PERSON")]));
 }
 
 /// A Workshop rival looks at a turn up to three times. A later look keeps the queues and

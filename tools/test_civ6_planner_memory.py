@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import random
-import shutil
 import struct
 import subprocess
 import sys
@@ -32,7 +31,7 @@ def natural(name: str) -> int:
 
 
 class Memory(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_large_growth_leaves_unused_words_zero_and_private(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = """
@@ -66,7 +65,7 @@ class Memory(unittest.TestCase):
         b[word]=42
         assert(b[word]==42 and a[word]~=42)
         """
-        subprocess.run(["lua5.1", "-"], input=code, text=True, check=True)
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
     @bench.TOOLS
     def test_aligned_half_words_include_zero_and_sign_bits_in_either_half(self):
@@ -85,7 +84,7 @@ class Memory(unittest.TestCase):
         answers = bench.compare(bench.finish(module), requests)
         self.assertNotIn("trap", answers)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_new_seats_fill_gaps_and_apply_overlapping_segments_in_order(self):
         from civ6_control import planner
         from types import SimpleNamespace
@@ -106,18 +105,18 @@ class Memory(unittest.TestCase):
         M.init(b.limit,"x")
         assert(not pcall(M.new))
         """)
-        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
+        self.assertEqual(bench.lua_bytes(code), expected)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_every_pair_in_the_byte_lookup(self):
         numbers = Path(__file__).parent / "civ6_control/planner/Numbers.lua"
         code = ("local O,N,P,W={},{},{},{}\n" + numbers.read_text(encoding="utf-8") + """
         for i=0,65535 do io.write(string.char(O[i])) end
         """)
         expected = bytes(x & y for x in range(256) for y in range(256))
-        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
+        self.assertEqual(bench.lua_bytes(code), expected)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_partial_words_with_overlap_and_at_the_end_of_memory(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """
@@ -145,9 +144,55 @@ class Memory(unittest.TestCase):
             end
         end
         """
-        subprocess.run(["lua5.1", "-"], input=code, text=True, check=True)
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_aligned_moves_with_overlap_sparse_words_and_no_unpack(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = """
+        local read = unpack
+        for _,bulk in ipairs({true,false}) do
+            local M,initial,maximum={},1,512
+            local groups,unpack=0
+            if bulk then
+                unpack=function(m,first,last)
+                    groups=groups+1
+                    return read(m,first,last)
+                end
+            end
+        """ + memory.read_text(encoding="utf-8") + """
+            local m=M.new()
+            assert(M.grow(m,256)==1)
+            local top=m.limit/4
+            local function move(d,s,n)
+                local expected,ticks={},0
+                for i=-1,n do expected[i]=m[d+i] end
+                for i=0,n-1 do expected[i]=m[s+i] end
+                M.step=function(seat,words)
+                    assert(seat==m and words==n)
+                    ticks=ticks+1
+                end
+                M.copy(m,4*d,4*s,4*n)
+                for i=-1,n do assert(m[d+i]==expected[i]) end
+                assert(ticks==(n>=64 and 1 or 0))
+            end
+            for _,n in ipairs({11,12,13,31,32,33,63,64,65,1023,1024,1025}) do
+                for i=0,n+2 do m[i]=i+1 end
+                move(0,1,n)
+                move(1,0,n)
+                move(2,2,n)
+                -- Mix implicit zeroes and a real word right at the limit.
+                m[top-n+3]=123456789
+                move(0,top-n,n)
+                m[top-n+3]=nil
+                assert(not pcall(M.copy,m,0,4*(top-n),4*n+4))
+            end
+            assert((groups>0)==bulk)
+        end
+        """
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_unaligned_moves_keep_neighboring_bytes_and_yield_after_each_block(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """
@@ -182,7 +227,7 @@ class Memory(unittest.TestCase):
             end
         end
         """
-        subprocess.run(["lua5.1", "-"], input=code, text=True, check=True)
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
     @bench.TOOLS
     def test_every_access_and_bulk_instruction(self):

@@ -80,11 +80,14 @@ class TheBenchmarkClock(unittest.TestCase):
         program = """
 import os, time
 time.sleep(0.2)
-while time.process_time() < 0.08:
+while os.times().user < 0.08:
     sum(i * i for i in range(10000))
 print(os.times().user)
 """
-        cpu, done = speed_ab.timed_command([sys.executable, "-S", "-c", program])
+        # A Windows venv can launch Python in a grandchild. Time the
+        # interpreter itself, just as the benchmark runs the game directly.
+        python = getattr(sys, "_base_executable", sys.executable) if sys.platform == "win32" else sys.executable
+        cpu, done = speed_ab.timed_command([python, "-S", "-c", program])
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertGreater(cpu, 0)
         self.assertAlmostEqual(cpu, float(done.stdout), delta=0.05)

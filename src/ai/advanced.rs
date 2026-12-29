@@ -9834,6 +9834,7 @@ mod retainers_leads_an_amenity_crisis;
 mod royal_society_feeds_the_launch;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
+mod spreaders_look_past_the_shore;
 /// `stacked-great-people-step-apart`: see
 /// `advanced/stacked_great_people_step_apart.rs`.
 mod stacked_great_people_step_apart;
@@ -15095,6 +15096,25 @@ impl AdvancedAi {
     /// and retains the historical class-level policy.
     fn science_live_great_person_affinity(g: &Game, pid: usize, kind: &str) -> Option<f64> {
         let individual = g.live_great_person_offer_individual(pid, kind)?;
+        if g.base_ruleset.uses_bbg() {
+            match (kind, individual) {
+                // BBG Ibn Khaldun grants +4% all yields per Happiness tier in
+                // EVERY city empire-wide.
+                ("scientist", "ibn_khaldun") => return Some(3.2),
+                // BBG Dmitri Mendeleev grants +50% Production toward Research
+                // Labs empire-wide.
+                ("scientist", "dmitri_mendeleev") => return Some(3.1),
+                // BBG Margaret Mead grants +2,000 Science and +2,000 Culture.
+                ("scientist", "margaret_mead") => return Some(2.8),
+                // BBG Sudirman grants +2 Aluminum/turn (fueling Lagrange Laser
+                // Stations) plus a promoted Fighter.
+                ("general", "sudirman") => return Some(2.6),
+                // BBG Mimar Sinan has 2 charges of +1 Amenity and +1 Housing
+                // per Industrial Zone instead of Stock's culture bomb.
+                ("engineer", "mimar_sinan") => return Some(1.6),
+                _ => {}
+            }
+        }
         Some(match (kind, individual) {
             // Direct late-game Space Race production. These are the rare
             // named Engineer/Scientist races worth disrupting a mature city's
@@ -15517,7 +15537,21 @@ impl AdvancedAi {
         }
     }
 
-    fn culture_government_match(g: &Game, pid: usize, objective: GrandStrategy) -> Option<String> {
+    fn culture_government_match(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+    ) -> Option<String> {
+        // Under BBG 7.5.1, Democracy and Digital Democracy both carry zero
+        // `tourism_intolerance`, whereas Communism/Fascism/Synthetic
+        // Technocracy carry 30-40% intolerance. Leaving a zero-intolerance
+        // Culture government to match one rival doubles the average
+        // intolerance penalty across a 10-player field and gives up Digital
+        // Democracy's +2 Tourism per district.
+        if self.plays_planning_rules() && g.base_ruleset.uses_bbg() {
+            return None;
+        }
         (objective == GrandStrategy::Culture)
             .then(|| {
                 g.players
@@ -15557,7 +15591,8 @@ impl AdvancedAi {
         // Gathering Storm penalty between distinct Tier 3/4 governments.
         // Lower-tier governments have zero intolerance and do not justify
         // giving up the stronger late-game government effects.
-        let culture_match = Self::culture_government_match(g, pid, objective)
+        let culture_match = self
+            .culture_government_match(g, pid, objective)
             .filter(|government| unlocked(government));
 
         let has_faith_army_or_religion = g.players[pid].religion.is_some()
@@ -15863,6 +15898,7 @@ impl AdvancedAi {
             && self.science_drive_active();
         let science_seat = strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science)
+            || (self.plays_planning_rules() && self.raced_target() == Some(VictoryTarget::Science))
             || adaptive_science_driver;
         let culture_seat = strategy == GrandStrategy::Culture
             || self.active_victory_target(g) == Some(VictoryTarget::Culture);
@@ -15958,7 +15994,7 @@ impl AdvancedAi {
         // an explicit `(kind, currency)` tie-break below.
         for kind in g.great_person_classes() {
             let kind = kind.as_str();
-            let Some((_, person)) = g.current_great_person(kind) else {
+            let Some((person_id, person)) = g.current_great_person(kind) else {
                 continue;
             };
             // The local named roster is only a fallback model. When the
@@ -16072,7 +16108,38 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
-            let is_space_gp = matches!(kind, "scientist" | "engineer")
+            let live_individual = g.live_great_person_offer_individual(pid, kind);
+            let bbg_science_gp = self.plays_planning_rules()
+                && g.base_ruleset.uses_bbg()
+                && (matches!(
+                    (kind, person_id),
+                    (
+                        "scientist",
+                        "ibn_khaldun" | "dmitri_mendeleev" | "margaret_mead"
+                    ) | ("general", "sudirman")
+                ) || matches!(
+                    (kind, live_individual),
+                    (
+                        "scientist",
+                        Some("ibn_khaldun" | "dmitri_mendeleev" | "margaret_mead")
+                    ) | ("general", Some("sudirman"))
+                ));
+            let is_bbg_culture_gp = self.plays_planning_rules()
+                && g.base_ruleset.uses_bbg()
+                && culture_seat
+                && (person
+                    .effects
+                    .get("campus_tourism")
+                    .is_some_and(|v| *v > 0.0)
+                    || person
+                        .effects
+                        .get("industrial_zone_tourism")
+                        .is_some_and(|v| *v > 0.0)
+                    || matches!(
+                        (kind, live_individual),
+                        ("merchant", Some("jamsetji_tata" | "masaru_ibuka"))
+                    ));
+            let is_space_gp = (matches!(kind, "scientist" | "engineer")
                 && (person
                     .effects
                     .get("space_race_production")
@@ -16081,7 +16148,8 @@ impl AdvancedAi {
                         .effects
                         .get("space_race_production_pct")
                         .is_some_and(|v| *v > 0.0)
-                    || live_science_affinity.is_some_and(|v| v >= 3.0));
+                    || live_science_affinity.is_some_and(|v| v >= 3.0)))
+                || bbg_science_gp;
             let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
@@ -16089,7 +16157,9 @@ impl AdvancedAi {
             } else {
                 class_affinity
             };
-            let affinity = if self.plays_planning_rules() && science_seat && is_space_gp {
+            let affinity = if self.plays_planning_rules()
+                && ((science_seat && is_space_gp) || is_bbg_culture_gp)
+            {
                 affinity.max(850.0)
             } else {
                 affinity
@@ -16110,6 +16180,7 @@ impl AdvancedAi {
                 // See `advanced/culture_band_bank.rs`
                 // (`culture-bank-opens-at-nationalism`).
                 if currency == "faith"
+                    && !is_bbg_culture_gp
                     && self.culture_bank_bars_faith_great_person(g, pid, strategy, kind)
                 {
                     continue;
@@ -16143,7 +16214,8 @@ impl AdvancedAi {
                             && deep_surplus_faith_patronage
                             && matches!(kind, "scientist" | "engineer" | "merchant"))
                         || science_overflow_spend))
-                    || (self.plays_planning_rules() && science_seat && is_space_gp)
+                    || (self.plays_planning_rules()
+                        && ((science_seat && is_space_gp) || is_bbg_culture_gp))
                 {
                     1.0
                 } else {
@@ -16194,6 +16266,7 @@ impl AdvancedAi {
                         "writer" | "artist" | "musician" | "general" | "admiral"
                     )
                     && !live_science_affinity.is_some_and(|affinity| affinity >= 1.0)
+                    && !bbg_science_gp
                 {
                     continue;
                 }
@@ -16202,14 +16275,16 @@ impl AdvancedAi {
                 // Industrial Era arrives, keep Faith exclusively for National
                 // Parks, Rock Bands, and Cultural creators (Writers, Artists,
                 // Musicians) rather than burning it on Merchants/Engineers/
-                // Scientists.
+                // Scientists — except BBG's +50 Tourism Merchants (Jamsetji
+                // Tata, Masaru Ibuka).
                 let culture_midgame_non_creator = self.active_victory_target(g)
                     == Some(VictoryTarget::Culture)
                     && (g.players[pid]
                         .civics
                         .contains(&crate::name!("conservation"))
                         || g.world_era >= 4)
-                    && !matches!(kind, "writer" | "artist" | "musician");
+                    && !matches!(kind, "writer" | "artist" | "musician")
+                    && !is_bbg_culture_gp;
                 if self.plays_planning_rules()
                     && culture_seat
                     && currency == "faith"
@@ -21647,6 +21722,108 @@ impl AdvancedAi {
         }
     }
 
+    /// Rules-data-driven pricing for buildings that generate strategic
+    /// resources per turn (`warlords_throne`, `hangar`, `airport`,
+    /// `military_academy`, `armory`, `barracks`, `stable`, `shipyard`,
+    /// `seaport` under BBG 7.5.1), permanent military production bonuses, or
+    /// unit-maintenance discounts.
+    fn strategic_resource_building_value(
+        &self,
+        g: &Game,
+        pid: usize,
+        spec: &crate::rules::BuildingSpec,
+        strategy: GrandStrategy,
+        counts: &EmpireCounts,
+    ) -> f64 {
+        if !self.plays_planning_rules() {
+            return 0.0;
+        }
+        let at_war = g.at_war_with_a_major(pid);
+        let conquest_or_war = strategy == GrandStrategy::Conquest || at_war;
+        let science_space = (strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science))
+            && (g.players[pid].techs.contains(&crate::name!("radio"))
+                || g.players[pid].techs.contains(&crate::name!("rocketry")));
+        let mut bonus = 0.0;
+        for (key, res, always_revealed) in [
+            ("horses_per_turn", "horses", false),
+            ("iron_per_turn", "iron", false),
+            ("niter_per_turn", "niter", false),
+            ("coal_per_turn", "coal", false),
+            ("oil_per_turn", "oil", false),
+            ("aluminum_per_turn", "aluminum", false),
+            ("free_aluminum_per_turn", "aluminum", true),
+            ("uranium_per_turn", "uranium", false),
+        ] {
+            let per_turn = spec.effects.get(key).copied().unwrap_or(0.0);
+            if per_turn <= 0.0 {
+                continue;
+            }
+            let revealed = always_revealed
+                || g.rules
+                    .resources
+                    .get(res)
+                    .is_some_and(|r| r.tech.is_none_or(|t| g.players[pid].techs.contains(&t)));
+            if !revealed {
+                continue;
+            }
+            let rate = g.strategic_resource_rate(pid, res);
+            let stock = g.strategic_stockpile(pid, Name::new(res));
+            let scarcity = if rate <= 0.5 && stock < 20.0 {
+                2.0
+            } else if rate < 3.0 || stock < 30.0 {
+                1.4
+            } else {
+                0.7
+            };
+            let base = match res {
+                "aluminum" if science_space => 95.0,
+                "aluminum" if conquest_or_war => 85.0,
+                "aluminum" => 25.0,
+                "oil" | "uranium" if conquest_or_war => 75.0,
+                "uranium"
+                    if g.players[pid]
+                        .techs
+                        .contains(&crate::name!("nuclear_fission"))
+                        && rate < 2.0 =>
+                {
+                    40.0
+                }
+                "niter" | "coal" if conquest_or_war => 55.0,
+                "coal"
+                    if g.players[pid]
+                        .techs
+                        .contains(&crate::name!("industrialization"))
+                        && rate < 2.0 =>
+                {
+                    35.0
+                }
+                "iron" | "horses" if conquest_or_war && g.world_era <= 4 => 40.0,
+                _ if conquest_or_war => 12.0,
+                _ => 0.0,
+            };
+            bonus += per_turn * base * scarcity;
+        }
+        let mil_pct = spec
+            .effects
+            .get("military_unit_production_pct")
+            .copied()
+            .unwrap_or(0.0);
+        if mil_pct > 0.0 && conquest_or_war {
+            bonus += mil_pct * 6.0;
+        }
+        let maint_disc = spec
+            .effects
+            .get("unit_maintenance_discount")
+            .copied()
+            .unwrap_or(0.0);
+        if maint_disc > 0.0 && (conquest_or_war || counts.military >= 12) {
+            let mult = if conquest_or_war { 4.5 } else { 2.0 };
+            bonus += maint_disc * (counts.military.min(25) as f64) * mult;
+        }
+        bonus
+    }
+
     fn production_value(
         &self,
         g: &Game,
@@ -22063,7 +22240,6 @@ impl AdvancedAi {
                 if spec.class == "military" {
                     let naval = spec.domain.as_deref() == Some("sea");
                     let aircraft = spec.domain.as_deref() == Some("air");
-                    let desired_naval = self.planning_desired_navy(g, pid);
                     let desired_aircraft = if plan.strategy == GrandStrategy::Conquest {
                         city_count.max(1)
                     } else {
@@ -22081,6 +22257,11 @@ impl AdvancedAi {
                     {
                         return -2_000.0;
                     }
+                    let desired_naval = if naval {
+                        self.planning_desired_navy(g, pid)
+                    } else {
+                        0
+                    };
                     let domain_saturated = if naval {
                         counts.naval >= desired_naval
                     } else if aircraft {
@@ -22196,25 +22377,20 @@ impl AdvancedAi {
                         }
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
-                    let can_train = g.can_train(pid, cid);
                     let partition_land_roles = self.plays_planning_rules() && land_unit;
                     let (best_role_power, best_role_ratio) = g
-                        .rules
-                        .units
-                        .iter()
-                        .filter(|(name, candidate)| {
-                            let same_role = if partition_land_roles {
-                                Self::land_unit_role_matches(spec, candidate)
-                            } else {
-                                candidate.has_ranged_attack() == spec.has_ranged_attack()
-                            };
+                        .matching_trainable_units(pid, cid, |candidate| {
                             candidate.class == "military"
                                 && candidate.domain == spec.domain
-                                && same_role
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
-                                && can_train(**name)
+                                && if partition_land_roles {
+                                    Self::land_unit_role_matches(spec, candidate)
+                                } else {
+                                    candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                }
                         })
+                        .into_iter()
                         .map(|(_, candidate)| {
                             let candidate_power =
                                 candidate.strength.max(candidate.ranged_attack_strength());
@@ -22389,18 +22565,39 @@ impl AdvancedAi {
                 let holy_site_building = spec
                     .district
                     .is_some_and(|district| g.district_family(district) == "holy_site");
+                let theater_square_building = spec
+                    .district
+                    .is_some_and(|district| g.district_family(district) == "theater_square");
                 let city_center_building = spec.district == Some(crate::name!("city_center"));
                 // Holy Site buildings (Temple, Prasat, Stave Church, Cathedral)
                 // carry Relic/Religious Art slots as a side benefit, and Old God
                 // Obelisk is a City Center Monument replacement; never let the
                 // non-Culture Great Work veto block a Religion seat or founder
-                // from building the Temples that unlock Apostles.
+                // from building the Temples that unlock Apostles. Likewise,
+                // when a non-Culture city already holds a Theater Square and
+                // still has core late-game civics (`globalization` or
+                // `synthetic_technocracy`) to finish, allow only the cheap
+                // Tier-1 Culture building (Amphitheater / Marae) on BBG while
+                // keeping 290-Prod Museums and Broadcast Centers vetoed unless
+                // homeless Great Works actually need a slot.
+                let civic_tree_open = !g.players[pid]
+                    .civics
+                    .contains(&crate::name!("globalization"))
+                    || !g.players[pid]
+                        .civics
+                        .contains(&crate::name!("synthetic_technocracy"));
                 let great_work_vetoed = !spec.great_work_slots.is_empty()
                     && !(self.plays_planning_rules()
                         && (city_center_building
                             || (holy_site_building
                                 && (self.victory_target == Some(VictoryTarget::Religion)
-                                    || g.players[pid].religion.is_some()))));
+                                    || g.players[pid].religion.is_some()))
+                            || (g.base_ruleset.uses_bbg()
+                                && theater_square_building
+                                && spec.requires.is_empty()
+                                && spec.requires_any.is_empty()
+                                && spec.yields.culture > 0.0
+                                && civic_tree_open)));
                 let homeless_works = if self.plays_planning_rules() {
                     Self::unserved_great_work_needs(g, pid, cid)
                 } else {
@@ -22676,6 +22873,22 @@ impl AdvancedAi {
                     Self::building_adjacency_yields(g, city, spec),
                     plan.strategy,
                 ) * 42.0;
+                let bbg_proactive_amenity = if self.plays_planning_rules()
+                    && g.base_ruleset.uses_bbg()
+                    && spec.amenity > 0.0
+                    && city.pop >= 4
+                    && plan.threatened_city != Some(cid)
+                {
+                    let surplus = g.city_amenity_surplus(city);
+                    if (0..5).contains(&surplus) {
+                        let steps = ((5 - surplus) as f64).min(spec.amenity);
+                        steps * 36.0
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
                 self.yield_value(spec.yields, plan.strategy) * 42.0
                     + adjacency_yields
                     + power_unlock
@@ -22688,6 +22901,7 @@ impl AdvancedAi {
                     + expansion_hall
                     + spec.housing * (22.0 + housing_need * 18.0)
                     + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
+                    + bbg_proactive_amenity
                     + great_work_slots
                         * if plan.strategy == GrandStrategy::Culture {
                             180.0
@@ -22702,6 +22916,7 @@ impl AdvancedAi {
                             10.0
                         }
                     + spec.effects.get("tourism").copied().unwrap_or(0.0) * 80.0
+                    + self.strategic_resource_building_value(g, pid, spec, plan.strategy, counts)
                     + nobel_peace_favor
                     + wartime_infrastructure_debt
                     + self.culture_floor_building_bonus(g, pid, spec)

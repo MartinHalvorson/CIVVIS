@@ -542,13 +542,14 @@ def read_counts(text: str) -> dict[str, int]:
     return {k: int(m[1]) for k, m in found.items()} if all(found.values()) else {}
 
 
-def timed_command(command: list[str]) -> tuple[float, subprocess.CompletedProcess[str]]:
-    """Return user CPU seconds and the game's output, including on a nonzero exit."""
+def timed_command(command: list[str], *, cwd: Path | None = None, stdin=None,
+                  text: bool = True) -> tuple[float, subprocess.CompletedProcess]:
+    """Return user CPU seconds and output for one child at a time, even on a nonzero exit."""
     if sys.platform != "win32":
         import resource
 
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        done = subprocess.run(command, capture_output=True, text=True, check=False)
+        done = subprocess.run(command, cwd=cwd, stdin=stdin, capture_output=True, text=text, check=False)
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         return after.ru_utime - before.ru_utime, done
 
@@ -558,8 +559,8 @@ def timed_command(command: list[str]) -> tuple[float, subprocess.CompletedProces
     import ctypes
     from ctypes import wintypes
 
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          encoding="utf-8") as child:
+    with subprocess.Popen(command, cwd=cwd, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          encoding="utf-8" if text else None) as child:
         try:
             stdout, stderr = child.communicate()
         except BaseException:

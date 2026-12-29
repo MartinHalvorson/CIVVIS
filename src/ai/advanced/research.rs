@@ -780,7 +780,7 @@ impl AdvancedAi {
             objective
         };
         let priorities = Self::government_priorities(ladder_objective, false);
-        let culture_match = Self::culture_government_match(g, pid, ladder_objective);
+        let culture_match = self.culture_government_match(g, pid, ladder_objective);
         g.rules
             .governments
             .iter()
@@ -1303,6 +1303,9 @@ impl AdvancedAi {
             value += self.yield_value(building.yields, strategy) * 15.0
                 + building.housing * 12.0
                 + building.amenity * 18.0;
+            if self.plays_planning_rules() && strategy == GrandStrategy::Culture {
+                value += building.effects.get("tourism").copied().unwrap_or(0.0) * 18.0;
+            }
         }
         for district in g
             .rules
@@ -1739,6 +1742,162 @@ mod wartime_continuity_tests {
                 &plan
             ),
             None
+        );
+    }
+
+    #[test]
+    fn bbg_neighborhood_shopping_mall_strategics_and_theater_buildings_are_priced() {
+        use crate::setup::BaseRuleset;
+
+        let mut g = Game::new_with(crate::game::GameOptions {
+            base_ruleset: BaseRuleset::Bbg,
+            barbarians: false,
+            ..crate::game::GameOptions::new(2, 24, 16, 81_299, 250, 0)
+        });
+        for u in g.player_unit_ids(0) {
+            g.remove_unit(u);
+        }
+        let cid = g.found_city_for(0, (10, 8), None);
+        let nbrs = g.nbrs((10, 8));
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("theater_square"), nbrs[0]);
+        g.map.tiles.get_mut(&nbrs[0]).unwrap().district = Some(crate::name!("theater_square"));
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), nbrs[1]);
+        g.map.tiles.get_mut(&nbrs[1]).unwrap().district = Some(crate::name!("campus"));
+        g.players[0].civics.insert(crate::name!("urbanization"));
+        g.players[0].civics.insert(crate::name!("capitalism"));
+        g.players[0].techs.insert(crate::name!("radio"));
+        g.players[0].techs.insert(crate::name!("rocketry"));
+        g.players[0].techs.insert(crate::name!("flight"));
+        g.players[0].techs.insert(crate::name!("advanced_flight"));
+        g.board_written();
+
+        // 1. Culture civic_value prices BBG Shopping Mall (+10 Tourism) at capitalism.
+        let culture_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let mut frozen_cul = culture_ai.clone();
+        frozen_cul.set_rival_rules_frozen();
+        let cap_live = culture_ai.civic_value(&g, 0, "capitalism", GrandStrategy::Culture);
+        let cap_frozen = frozen_cul.civic_value(&g, 0, "capitalism", GrandStrategy::Culture);
+        assert!(
+            cap_live > cap_frozen + 1.0,
+            "Culture civic_value should price BBG Shopping Mall Tourism at capitalism: live={cap_live}, frozen={cap_frozen}"
+        );
+
+        // 2. Culture BBG first Neighborhood gets Shopping Mall strategic value + neighbor adjacency.
+        let cul_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let counts = culture_ai.counts(&g, 0);
+        let hood = Item::District {
+            district: crate::name!("neighborhood"),
+            pos: nbrs[2],
+        };
+        let hood_live = culture_ai.production_value(&g, 0, cid, &hood, &cul_plan, &counts);
+        let hood_frozen = frozen_cul.production_value(&g, 0, cid, &hood, &cul_plan, &counts);
+        assert!(
+            hood_live > hood_frozen + 10.0,
+            "BBG Culture first Neighborhood should gain Shopping Mall strategic credit: live={hood_live}, frozen={hood_frozen}"
+        );
+
+        // 3. Science seat with standing Theater Square does NOT hard-veto Amphitheater
+        //    even when `culture_floor` is off (e.g. live force-on), while frozen rivals do.
+        let sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let mut frozen_sci = sci_ai.clone();
+        frozen_sci.set_rival_rules_frozen();
+        let sci_plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let amph = Item::Building {
+            building: crate::name!("amphitheater"),
+        };
+        let amph_live = sci_ai.production_value(&g, 0, cid, &amph, &sci_plan, &counts);
+        let amph_frozen = frozen_sci.production_value(&g, 0, cid, &amph, &sci_plan, &counts);
+        assert!(
+            amph_live > 0.0 && amph_frozen <= -9_999.0,
+            "Planning Science with standing Theater Square lifts Amphitheater hard veto (live={amph_live}, frozen={amph_frozen})"
+        );
+
+        // 4. BBG strategic-resource buildings (Hangar +1 Aluminum/t, Warlord's Throne)
+        //    earn real planning value over frozen legacy scoring.
+        let hangar = Item::Building {
+            building: crate::name!("hangar"),
+        };
+        let hangar_live = sci_ai.production_value(&g, 0, cid, &hangar, &sci_plan, &counts);
+        let hangar_frozen = frozen_sci.production_value(&g, 0, cid, &hangar, &sci_plan, &counts);
+        assert!(
+            hangar_live > hangar_frozen + 2.0,
+            "BBG Hangar (+1 Aluminum/t) should earn Space Race strategic income value: live={hangar_live}, frozen={hangar_frozen}"
+        );
+
+        // 5. Tier-2 Museums (Archaeological / Art Museum) remain vetoed on Science
+        //    seats without homeless Great Works (Live Game 6 Spain t96 fix).
+        let arch_museum = Item::Building {
+            building: crate::name!("archaeological_museum"),
+        };
+        assert_eq!(
+            sci_ai.production_value(&g, 0, cid, &arch_museum, &sci_plan, &counts),
+            -10_000.0,
+            "Science seat without homeless works must keep Archaeological Museum vetoed"
+        );
+
+        // 6. Peacetime Science seats do not pay Niter/Oil strategic bonuses for
+        //    Encampment buildings, while Conquest seats do.
+        g.players[0]
+            .techs
+            .insert(crate::name!("military_engineering"));
+        g.players[0].techs.insert(crate::name!("military_science"));
+        let armory = Item::Building {
+            building: crate::name!("armory"),
+        };
+        let armory_peace = sci_ai.production_value(&g, 0, cid, &armory, &sci_plan, &counts);
+        let armory_frozen = frozen_sci.production_value(&g, 0, cid, &armory, &sci_plan, &counts);
+        assert!(
+            (armory_peace - armory_frozen).abs() < 1e-6,
+            "Peacetime Science should not add strategic-resource bonus to Armory: peace={armory_peace}, frozen={armory_frozen}"
+        );
+        let conq_plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            ..sci_plan.clone()
+        };
+        let armory_conq = sci_ai.production_value(&g, 0, cid, &armory, &conq_plan, &counts);
+        let armory_conq_frozen =
+            frozen_sci.production_value(&g, 0, cid, &armory, &conq_plan, &counts);
+        assert!(
+            armory_conq > armory_conq_frozen + 2.0,
+            "Conquest should still value Armory Niter/military bonus: live={armory_conq}, frozen={armory_conq_frozen}"
+        );
+
+        // 7. Content BBG city (pop >= 4, surplus 0 < 5) proactively values BBG Sewer
+        //    (+1 Amenity) toward Happy/Ecstatic (+8%/+16% all yields), while frozen
+        //    and Stock GS stay unchanged.
+        g.cities.get_mut(&cid).unwrap().pop = 4;
+        g.players[0].techs.insert(crate::name!("sanitation"));
+        g.board_written();
+        let sewer = Item::Building {
+            building: crate::name!("sewer"),
+        };
+        let sewer_live = sci_ai.production_value(&g, 0, cid, &sewer, &sci_plan, &counts);
+        let sewer_frozen = frozen_sci.production_value(&g, 0, cid, &sewer, &sci_plan, &counts);
+        assert!(
+            sewer_live > sewer_frozen + 0.5,
+            "BBG Content city should proactively value Sewer (+1 Amenity) toward Ecstatic: live={sewer_live}, frozen={sewer_frozen}"
         );
     }
 }

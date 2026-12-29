@@ -1325,11 +1325,26 @@ What the page shows of it:
   the viewer's own browser. It is a tally of the games that browser watched, not a
   rating: it moves no number in `data/strategy_elo.json`.
 
+With **CIVVIS default** selected, your rivals use the site's adaptive AI.
+Player stats shows that label for each rival you meet. Hover over the
+name for the seat's individual nickname. If you use **Watch as**
+after auto-play, the agent you chose keeps your seat and its name appears
+there. A star marks a customized strategy. Hover for the full settings.
+Neither the default nor a takeover receives a rating or an Arena record.
+Hiding Level-Player-Version in Display Settings hides the labels too.
+
 A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
-validation game) is not a watched table and is dealt nobody. LEVEL-PLAYER-VERSION there says
-who is really at each seat: every rival reads **Lv 8 (Deity) Firaxis**, at
-whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own seat reads
-the agent the live decider is playing, **Lv 4 (Prince) CIVVIS SwingVote** for
+validation game) shows the players the host reports. LEVEL-PLAYER-VERSION
+names Firaxis or the installed AI mod at the game's difficulty. When CIVVIS
+AI fix plays a rival, the observer reads that seat's saved assignment. For
+example, **Lv 8 (Deity) CIVVIS LeapOfFaith** keeps its name even if it
+changes goals. Older recordings without assignments keep the mod label.
+The Dev Playtesting mirror uses the victory lane configured for each
+CIVVIS Hot Seat worker. These names travel with the observer's standings
+and stay out of the decision snapshot. On narrow screens the strategy
+appears under the civilization when LEVEL-PLAYER-VERSION runs out of room.
+
+Our own seat reads **Lv 4 (Prince) CIVVIS SwingVote** for
 `--victory diplomatic` (`strategies::live_seat_json`). The names go with the
 victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
 Science, CultureShock for Culture, LeapOfFaith for Religion, SwingVote for
@@ -1359,9 +1374,11 @@ Quick, 20 on Standard, 30 on Epic and 60 on Marathon. A dash means too
 early, missing figures, an eliminated seat or an unsupported start. Hover
 for details. Each new turn updates a short and a long moving average.
 Gaining ground faster than the benchmark lifts the estimate. A one-turn
-spike has less effect as the game goes on. The browser keeps these averages
-only for the current view. Opening a game partway through, rewinding or
-changing viewpoint starts a fresh estimate from that position.
+spike has less effect as the game goes on. Switching to watch your own
+seat or the whole board keeps the estimates you could already see.
+Newly visible rivals get their first reading from that position. Opening
+a game partway through, rewinding or switching into another player's
+view starts fresh.
 
 ### How the estimate was checked
 

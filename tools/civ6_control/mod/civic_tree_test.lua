@@ -30,11 +30,13 @@ local nodes = {
 }
 Game = { GetCulture = function() return { GetActiveCivicNodes = function() return nodes end } end }
 local hidden = { [9] = true }
+local reads = {}
 local culture = {
- IsCivicRevealed = function(_, index) return not hidden[index] end,
+ IsCivicRevealed = function(_, index) reads[index] = (reads[index] or 0) + 1; return not hidden[index] end,
  CanProgress = function(_, index) return index == 3 end,
 }
 local tree = assert(menus.civic_tree(culture))
+assert(reads[0] == 1 and reads[3] == 1, "observe repeated prerequisites once per tree")
 assert(#tree == 3 and tree[1].t == "CIVIC_CODE_OF_LAWS" and tree[2].t == "CIVIC_CRAFTSMANSHIP")
 assert(#tree[1].requires == 0 and tree[1].can_progress == false)
 assert(tree[2].can_progress == true)
@@ -58,5 +60,5 @@ culture.IsCivicRevealed = function() error("unsupported") end
 assert(menus.civic_tree(culture) == nil)
 Game.GetCulture = function() error("unavailable") end
 assert(menus.civic_tree(culture) == nil)
-assert(source:find("civic_tree = CivvisMenus.civic_tree(pculture),", 1, true), "civic_tree observation is not wired to state")
+assert(source:find("civic_tree = CivvisMenus.civic_tree(pculture, civicVisible),", 1, true), "civic_tree observation is not wired to state")
 print("native revealed civic tree export checks passed")

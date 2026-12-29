@@ -668,6 +668,9 @@ impl Game {
         if u.kind != "trader" {
             return Err("only traders run routes".into());
         }
+        if self.ffa_operation_lacks_movement(&u) {
+            return Err("starting a trade route needs movement left".into());
+        }
         let origin = self
             .city_at(u.pos)
             .filter(|cid| self.cities[cid].owner == pid)

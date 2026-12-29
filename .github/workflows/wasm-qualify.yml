@@ -46,6 +46,7 @@ on:
       - crates/civvis-rules/src/leader_roster.rs
       - crates/civvis-rules/src/rules.rs
       - crates/civvis-world/src/world.rs
+      - src/ai/advanced/fight_model/model.rs
       - src/ai/advanced/march_moves.rs
       - src/ai/advanced/settlement_value.rs
       - src/ai/advanced/settling.rs
@@ -76,6 +77,7 @@ on:
       - src/pools.rs
       - src/server.rs
       - tools/civ6_embedded_orders.py
+      - tools/test_civ6_embedded_orders.py
       - tools/civ6_tactics_ledger.py
       - tools/civ6_control/planner/**
       - tools/civ6_control/solo.py

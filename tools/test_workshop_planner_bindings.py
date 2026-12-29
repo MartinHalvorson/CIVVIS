@@ -1,6 +1,5 @@
 """The compiler can shorten names only in generated code."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -57,7 +56,7 @@ class Bindings(unittest.TestCase):
         for text in ("a=1\nb=c\n", "a=b[1]\n", "x=1 -- ]\ny=2\n", "x=[[a)\nb]]\n", ""):
             self.assertEqual(planner._compact(text), text)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_short_trap_keeps_the_call_and_its_memory_write(self):
         module = bench.Builder()
         write = module.add((I32, I32), 0, [], get(0) + get(1) + access(0x36, 2))
@@ -68,7 +67,7 @@ class Bindings(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for name, body in pages.items():
                 (Path(folder) / name).write_text(body)
-            subprocess.run(["lua5.1", "-e", """
+            subprocess.run([bench.LUA, "-e", """
                 function include(name) dofile(name..".lua") end
                 include("CivvisPlanner")
                 local seat = CivvisPlanner.new(0)
@@ -105,10 +104,11 @@ class Bindings(unittest.TestCase):
         binary = bench.finish(module)
         inputs = [(0, bytes([k, 0, 0, 0]) + (DATA + k).to_bytes(4, "little") + bytes([k]) * 24)
                   for k in roots[:200]]
-        size = 50_000  # Fit the numeric runtime while forcing the payload across pages.
+        size = 50_000
         _, pages = bench.compare_pages(binary, inputs + [(0, bytes(32))], page=size)
         self.assertGreater(len(pages), 3)
-        self.assertTrue(all(len(body.encode()) <= size for body in pages.values()))
+        for name, body in pages.items():
+            self.assertLessEqual(len(body.encode()), planner.MAX_SOURCE if name == "CivvisPlanner.lua" else size)
         self.assertTrue(any(data[:70].decode() in body for body in pages.values()))
         self.assertTrue(any("M.packed{" in body for body in pages.values()))
         text = "".join(body for body in pages.values() if f"F[{roots[0]}]=" in body)
@@ -118,7 +118,7 @@ class Bindings(unittest.TestCase):
                 (Path(folder) / name).write_text(body)
             # Return the original heap through the same memory reader that
             # processes planner replies.
-            output = subprocess.check_output(["lua5.1", "-e", r"""
+            output = subprocess.check_output([bench.LUA, "-e", r"""
                 local memory
                 function include(name)
                     if CivvisPlannerImage then memory=CivvisPlannerImage.M end
