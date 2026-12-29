@@ -1,0 +1,158 @@
+{
+ "civvis-t12-20261220T190321Z": [
+  {
+   "frames": 30,
+   "unwalled": 20,
+   "priced": 9
+  },
+  []
+ ],
+ "civvis-t11-20261216T081546Z": [
+  {
+   "frames": 31,
+   "unwalled": 25,
+   "priced": 8
+  },
+  []
+ ],
+ "civvis-t11-20261211T063528Z": [
+  {
+   "frames": 34,
+   "unwalled": 25,
+   "priced": 4
+  },
+  []
+ ],
+ "civvis-t11-20261211T020112Z": [
+  {
+   "frames": 29,
+   "unwalled": 25,
+   "priced": 24,
+   "offered": 10
+  },
+  [
+   [
+    19,
+    0,
+    128,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    24,
+    0,
+    130,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    24,
+    1,
+    130,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    24,
+    2,
+    130,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    25,
+    0,
+    147,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    25,
+    1,
+    147,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    26,
+    0,
+    163,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    26,
+    1,
+    163,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    26,
+    2,
+    163,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ],
+   [
+    27,
+    0,
+    179,
+    {
+     "g": 120,
+     "t": "UNIT_MAYAN_HULCHE"
+    }
+   ]
+  ]
+ ],
+ "civvis-t11-20261222T205532Z": [
+  {
+   "frames": 32,
+   "unwalled": 32,
+   "priced": 15
+  },
+  []
+ ],
+ "civvis-t12-20261213T020104Z": [
+  {
+   "frames": 32,
+   "unwalled": 32,
+   "priced": 23
+  },
+  []
+ ],
+ "civvis-t11-20261211T001411Z": [
+  {
+   "frames": 28,
+   "unwalled": 28,
+   "priced": 1
+  },
+  []
+ ],
+ "civvis-20261119T083723Z": [
+  {
+   "frames": 35,
+   "unwalled": 30,
+   "priced": 2
+  },
+  []
+ ]
+}

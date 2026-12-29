@@ -1,0 +1,63 @@
+{
+ "hashes": [
+  "3018ff684ea28b1dc88ccba3389ce0c252e80d537f093095a11551ecffc04ce4",
+  "49bb7352bd065fc9e20e1a86a7cdafe608b6956605a2e748c43ea3898a1948a1"
+ ],
+ "n": 28,
+ "diffs": [
+  {
+   "name": "civvis-t12-20261229T012213Z-70-1.json",
+   "old": [
+    [
+     "unit",
+     "MOVE_TO",
+     "1900550",
+     "13",
+     "14"
+    ]
+   ],
+   "new": []
+  }
+ ],
+ "posts": [
+  {
+   "name": "civvis-t12-20261229T012213Z-70-0.json",
+   "city": "Gao",
+   "health": 42,
+   "wall": 0,
+   "unit": "1900550",
+   "old": [
+    [
+     "FORTIFY",
+     "1900550",
+     "None",
+     "None"
+    ]
+   ],
+   "new": [
+    [
+     "FORTIFY",
+     "1900550",
+     "None",
+     "None"
+    ]
+   ]
+  },
+  {
+   "name": "civvis-t12-20261229T012213Z-70-1.json",
+   "city": "Gao",
+   "health": 42,
+   "wall": 0,
+   "unit": "1900550",
+   "old": [
+    [
+     "MOVE_TO",
+     "1900550",
+     "13",
+     "14"
+    ]
+   ],
+   "new": []
+  }
+ ]
+}

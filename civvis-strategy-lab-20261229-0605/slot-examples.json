@@ -1,0 +1,1349 @@
+[
+ {
+  "label": "slot-whole",
+  "seed": 1865000008,
+  "win": [
+   true,
+   true
+  ],
+  "when": 151,
+  "trace": [
+   {
+    "id": 801,
+    "name": "Charleston",
+    "pop": 9,
+    "count": 4,
+    "found": 0,
+    "cap": 3,
+    "added": false,
+    "remaining": 22.52,
+    "rate": 3.0,
+    "headroom": 6.5,
+    "amenity": 0,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "already-full",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 151,
+  "old": [
+   [
+    801,
+    100,
+    186
+   ]
+  ],
+  "new": [
+   [
+    801,
+    635,
+    220
+   ]
+  ],
+  "origin": {
+   "id": 801,
+   "name": "Charleston",
+   "pop": 9,
+   "count": 4,
+   "found": 0,
+   "cap": 3,
+   "added": false,
+   "remaining": 22.52,
+   "rate": 3.0,
+   "headroom": 6.5,
+   "amenity": 0,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": null,
+    "extra": null,
+    "observed": 1
+   },
+   {
+    "pop": null,
+    "extra": null,
+    "observed": 1
+   }
+  ],
+  "food_rate": [
+   4.0,
+   1.0
+  ]
+ },
+ {
+  "label": "slot-whole",
+  "seed": 1865000040,
+  "win": [
+   true,
+   true
+  ],
+  "when": 87,
+  "trace": [
+   {
+    "id": 321,
+    "name": "Ujjain",
+    "pop": 6,
+    "count": 0,
+    "found": 2,
+    "cap": 2,
+    "added": true,
+    "remaining": 16.47,
+    "rate": 2.0,
+    "headroom": 2.5,
+    "amenity": 1,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "counts-foundation",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 87,
+  "old": [
+   [
+    321,
+    222,
+    110
+   ]
+  ],
+  "new": [
+   [
+    321,
+    96,
+    108
+   ]
+  ],
+  "origin": {
+   "id": 321,
+   "name": "Ujjain",
+   "pop": 6,
+   "count": 0,
+   "found": 2,
+   "cap": 2,
+   "added": true,
+   "remaining": 16.47,
+   "rate": 2.0,
+   "headroom": 2.5,
+   "amenity": 1,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 6,
+    "extra": null,
+    "observed": 10
+   },
+   {
+    "pop": 4,
+    "extra": null,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   3.0,
+   5.0
+  ]
+ },
+ {
+  "label": "slot-whole",
+  "seed": 1865000061,
+  "win": [
+   true,
+   true
+  ],
+  "when": 103,
+  "trace": [
+   {
+    "id": 250,
+    "name": "Kerma",
+    "pop": 6,
+    "count": 3,
+    "found": 0,
+    "cap": 2,
+    "added": false,
+    "remaining": 2.0,
+    "rate": 0.0,
+    "headroom": 3.0,
+    "amenity": 1,
+    "loyalty": 100.0
+   },
+   {
+    "id": 437,
+    "name": "Dongola",
+    "pop": 3,
+    "count": 0,
+    "found": 1,
+    "cap": 1,
+    "added": true,
+    "remaining": 13.05,
+    "rate": 2.0,
+    "headroom": 1.5,
+    "amenity": 0,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "already-full",
+  "board_diff": [
+   "active",
+   "cities",
+   "gold",
+   "routes",
+   "slots"
+  ],
+  "route": 103,
+  "old": [
+   [
+    250,
+    183,
+    128
+   ]
+  ],
+  "new": [
+   [
+    250,
+    457,
+    140
+   ]
+  ],
+  "origin": {
+   "id": 250,
+   "name": "Kerma",
+   "pop": 6,
+   "count": 3,
+   "found": 0,
+   "cap": 2,
+   "added": false,
+   "remaining": 2.0,
+   "rate": 0.0,
+   "headroom": 3.0,
+   "amenity": 1,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 2,
+    "extra": null,
+    "observed": 10
+   },
+   {
+    "pop": null,
+    "extra": null,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   1.0,
+   0.0
+  ]
+ },
+ {
+  "label": "slot-whole",
+  "seed": 1865000046,
+  "win": [
+   false,
+   true
+  ],
+  "when": 46,
+  "trace": [
+   {
+    "id": 313,
+    "name": "Kutaisi",
+    "pop": 3,
+    "count": 0,
+    "found": 1,
+    "cap": 1,
+    "added": true,
+    "remaining": 12.47,
+    "rate": 2.0,
+    "headroom": 2.5,
+    "amenity": 1,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "counts-foundation",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 46,
+  "old": [
+   [
+    313,
+    45,
+    73
+   ]
+  ],
+  "new": [
+   [
+    313,
+    90,
+    61
+   ]
+  ],
+  "origin": {
+   "id": 313,
+   "name": "Kutaisi",
+   "pop": 3,
+   "count": 0,
+   "found": 1,
+   "cap": 1,
+   "added": true,
+   "remaining": 12.47,
+   "rate": 2.0,
+   "headroom": 2.5,
+   "amenity": 1,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 6,
+    "extra": null,
+    "observed": 10
+   },
+   {
+    "pop": 5,
+    "extra": null,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   2.0,
+   3.0
+  ]
+ },
+ {
+  "label": "slot-whole",
+  "seed": 1865000070,
+  "win": [
+   false,
+   false
+  ],
+  "when": 62,
+  "trace": [
+   {
+    "id": 455,
+    "name": "Ravenna",
+    "pop": 3,
+    "count": 0,
+    "found": 1,
+    "cap": 1,
+    "added": true,
+    "remaining": 10.31,
+    "rate": 1.0,
+    "headroom": 2.5,
+    "amenity": 0,
+    "loyalty": 100.0
+   },
+   {
+    "id": 505,
+    "name": "Cumae",
+    "pop": 3,
+    "count": 0,
+    "found": 1,
+    "cap": 1,
+    "added": true,
+    "remaining": 7.56,
+    "rate": 2.0,
+    "headroom": 2.5,
+    "amenity": 0,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "counts-foundation",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 62,
+  "old": [
+   [
+    455,
+    236,
+    121
+   ]
+  ],
+  "new": [
+   [
+    455,
+    104,
+    79
+   ]
+  ],
+  "origin": {
+   "id": 455,
+   "name": "Ravenna",
+   "pop": 3,
+   "count": 0,
+   "found": 1,
+   "cap": 1,
+   "added": true,
+   "remaining": 10.31,
+   "rate": 1.0,
+   "headroom": 2.5,
+   "amenity": 0,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 10,
+    "extra": 10,
+    "observed": 10
+   },
+   {
+    "pop": 4,
+    "extra": 4,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   1.0,
+   3.0
+  ]
+ },
+ {
+  "label": "slot-whole",
+  "seed": 1865000031,
+  "win": [
+   false,
+   false
+  ],
+  "when": 73,
+  "trace": [
+   {
+    "id": 562,
+    "name": "Pisac",
+    "pop": 3,
+    "count": 0,
+    "found": 1,
+    "cap": 1,
+    "added": true,
+    "remaining": 8.32,
+    "rate": 4.0,
+    "headroom": 0.5,
+    "amenity": 0,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "other-decision",
+  "board_diff": [
+   "active",
+   "cities",
+   "gold",
+   "routes",
+   "slots"
+  ],
+  "route": 73,
+  "old": [
+   [
+    237,
+    241,
+    88
+   ]
+  ],
+  "new": [
+   [
+    237,
+    562,
+    88
+   ]
+  ]
+ },
+ {
+  "label": "slot-whole",
+  "seed": 1865000047,
+  "win": [
+   false,
+   true
+  ],
+  "when": 107,
+  "trace": [
+   {
+    "id": 264,
+    "name": "Bursa",
+    "pop": 6,
+    "count": 3,
+    "found": 0,
+    "cap": 2,
+    "added": false,
+    "remaining": 1.0,
+    "rate": 1.0,
+    "headroom": 4.0,
+    "amenity": 0,
+    "loyalty": 100.0
+   },
+   {
+    "id": 826,
+    "name": "Sivas",
+    "pop": 3,
+    "count": 0,
+    "found": 1,
+    "cap": 1,
+    "added": true,
+    "remaining": 12.69,
+    "rate": 0.0,
+    "headroom": 3.0,
+    "amenity": 0,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "already-full",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 107,
+  "old": [
+   [
+    264,
+    477,
+    130
+   ]
+  ],
+  "new": [
+   [
+    264,
+    210,
+    142
+   ]
+  ],
+  "origin": {
+   "id": 264,
+   "name": "Bursa",
+   "pop": 6,
+   "count": 3,
+   "found": 0,
+   "cap": 2,
+   "added": false,
+   "remaining": 1.0,
+   "rate": 1.0,
+   "headroom": 4.0,
+   "amenity": 0,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 2,
+    "extra": null,
+    "observed": 10
+   },
+   {
+    "pop": null,
+    "extra": null,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   2.0,
+   -1.0
+  ]
+ },
+ {
+  "label": "slot-science",
+  "seed": 1864300016,
+  "win": [
+   false,
+   false
+  ],
+  "when": null,
+  "trace": [],
+  "cause": "journal-only"
+ },
+ {
+  "label": "slot-science",
+  "seed": 1864300005,
+  "win": [
+   true,
+   true
+  ],
+  "when": 136,
+  "trace": [
+   {
+    "id": 281,
+    "name": "Kamenka",
+    "pop": 9,
+    "count": 6,
+    "found": 0,
+    "cap": 4,
+    "added": false,
+    "remaining": 8.0,
+    "rate": -4.0,
+    "headroom": 5.0,
+    "amenity": 0,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "another-observation-first",
+  "board_diff": [
+   "traders"
+  ],
+  "route": 138,
+  "old": [
+   [
+    281,
+    147,
+    185
+   ]
+  ],
+  "new": [
+   [
+    103,
+    147,
+    185
+   ]
+  ]
+ },
+ {
+  "label": "slot-science",
+  "seed": 1864300061,
+  "win": [
+   false,
+   false
+  ],
+  "when": 59,
+  "trace": [
+   {
+    "id": 174,
+    "name": "Philadelphia",
+    "pop": 9,
+    "count": 2,
+    "found": 1,
+    "cap": 3,
+    "added": true,
+    "remaining": 31.73,
+    "rate": 5.0,
+    "headroom": 3.0,
+    "amenity": 4,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "counts-foundation",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes",
+   "slots"
+  ],
+  "route": 59,
+  "old": [
+   [
+    174,
+    251,
+    74
+   ]
+  ],
+  "new": [
+   [
+    174,
+    89,
+    78
+   ]
+  ],
+  "origin": {
+   "id": 174,
+   "name": "Philadelphia",
+   "pop": 9,
+   "count": 2,
+   "found": 1,
+   "cap": 3,
+   "added": true,
+   "remaining": 31.73,
+   "rate": 5.0,
+   "headroom": 3.0,
+   "amenity": 4,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 4,
+    "extra": 10,
+    "observed": 10
+   },
+   {
+    "pop": 3,
+    "extra": 10,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   7.0,
+   9.0
+  ]
+ },
+ {
+  "label": "slot-science",
+  "seed": 1864300050,
+  "win": [
+   false,
+   true
+  ],
+  "when": 56,
+  "trace": [],
+  "cause": "another-observation-first",
+  "board_diff": [
+   "traders"
+  ],
+  "route": 57,
+  "old": [
+   [
+    233,
+    120,
+    72
+   ]
+  ],
+  "new": []
+ },
+ {
+  "label": "slot-science",
+  "seed": 1864300023,
+  "win": [
+   true,
+   false
+  ],
+  "when": 127,
+  "trace": [
+   {
+    "id": 53,
+    "name": "Cahokia",
+    "pop": 9,
+    "count": 2,
+    "found": 1,
+    "cap": 3,
+    "added": true,
+    "remaining": 18.71,
+    "rate": -1.0,
+    "headroom": 3.0,
+    "amenity": 4,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "counts-foundation",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 127,
+  "old": [
+   [
+    53,
+    275,
+    174
+   ]
+  ],
+  "new": [
+   [
+    53,
+    95,
+    154
+   ]
+  ],
+  "origin": {
+   "id": 53,
+   "name": "Cahokia",
+   "pop": 9,
+   "count": 2,
+   "found": 1,
+   "cap": 3,
+   "added": true,
+   "remaining": 18.71,
+   "rate": -1.0,
+   "headroom": 3.0,
+   "amenity": 4,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": null,
+    "extra": null,
+    "observed": 10
+   },
+   {
+    "pop": 5,
+    "extra": null,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   -1.0,
+   5.0
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700208,
+  "win": [
+   true,
+   true
+  ],
+  "when": 132,
+  "trace": [
+   {
+    "id": 237,
+    "name": "Nobamba",
+    "pop": 9,
+    "count": 4,
+    "found": 0,
+    "cap": 3,
+    "added": false,
+    "remaining": 1.0,
+    "rate": 0.0,
+    "headroom": 3.0,
+    "amenity": 0,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "already-full",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 132,
+  "old": [
+   [
+    237,
+    90,
+    155
+   ]
+  ],
+  "new": [
+   [
+    237,
+    293,
+    183
+   ]
+  ],
+  "origin": {
+   "id": 237,
+   "name": "Nobamba",
+   "pop": 9,
+   "count": 4,
+   "found": 0,
+   "cap": 3,
+   "added": false,
+   "remaining": 1.0,
+   "rate": 0.0,
+   "headroom": 3.0,
+   "amenity": 0,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 2,
+    "extra": null,
+    "observed": 10
+   },
+   {
+    "pop": null,
+    "extra": null,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   4.0,
+   0.0
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700113,
+  "win": [
+   true,
+   false
+  ],
+  "when": 76,
+  "trace": [
+   {
+    "id": 229,
+    "name": "Sigtuna",
+    "pop": 6,
+    "count": 1,
+    "found": 1,
+    "cap": 2,
+    "added": true,
+    "remaining": 21.54,
+    "rate": 2.0,
+    "headroom": 2.5,
+    "amenity": 2,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "counts-foundation",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 76,
+  "old": [
+   [
+    229,
+    303,
+    91
+   ]
+  ],
+  "new": [
+   [
+    229,
+    116,
+    91
+   ]
+  ],
+  "origin": {
+   "id": 229,
+   "name": "Sigtuna",
+   "pop": 6,
+   "count": 1,
+   "found": 1,
+   "cap": 2,
+   "added": true,
+   "remaining": 21.54,
+   "rate": 2.0,
+   "headroom": 2.5,
+   "amenity": 2,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 4,
+    "extra": null,
+    "observed": 10
+   },
+   {
+    "pop": 4,
+    "extra": 5,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   4.0,
+   6.0
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700100,
+  "win": [
+   true,
+   true
+  ],
+  "when": 103,
+  "trace": [],
+  "cause": "other-decision",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 103,
+  "old": [
+   [
+    651,
+    410,
+    130
+   ]
+  ],
+  "new": [
+   [
+    651,
+    107,
+    134
+   ]
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700150,
+  "win": [
+   false,
+   false
+  ],
+  "when": 102,
+  "trace": [],
+  "cause": "other-decision",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 102,
+  "old": [
+   [
+    651,
+    98,
+    131
+   ]
+  ],
+  "new": [
+   [
+    651,
+    142,
+    129
+   ]
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700039,
+  "win": [
+   false,
+   false
+  ],
+  "when": null,
+  "trace": [],
+  "cause": "journal-only"
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700088,
+  "win": [
+   false,
+   false
+  ],
+  "when": 127,
+  "trace": [
+   {
+    "id": 254,
+    "name": "Hanseong",
+    "pop": 6,
+    "count": 3,
+    "found": 0,
+    "cap": 2,
+    "added": false,
+    "remaining": 29.01,
+    "rate": 2.0,
+    "headroom": 5.5,
+    "amenity": 1,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "other-origin",
+  "board_diff": [
+   "active",
+   "routes",
+   "traders"
+  ],
+  "route": 127,
+  "old": [
+   [
+    254,
+    1070,
+    156
+   ]
+  ],
+  "new": []
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700136,
+  "win": [
+   true,
+   true
+  ],
+  "when": 107,
+  "trace": [],
+  "cause": "other-decision",
+  "board_diff": [
+   "active",
+   "routes"
+  ],
+  "route": 107,
+  "old": [
+   [
+    87,
+    223,
+    130
+   ]
+  ],
+  "new": [
+   [
+    87,
+    543,
+    130
+   ]
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700138,
+  "win": [
+   false,
+   false
+  ],
+  "when": 121,
+  "trace": [
+   {
+    "id": 495,
+    "name": "Pozna\u0144",
+    "pop": 6,
+    "count": 1,
+    "found": 1,
+    "cap": 2,
+    "added": true,
+    "remaining": 24.57,
+    "rate": 2.0,
+    "headroom": 1.5,
+    "amenity": 1,
+    "loyalty": 100.0
+   },
+   {
+    "id": 885,
+    "name": "Lublin",
+    "pop": 3,
+    "count": 0,
+    "found": 1,
+    "cap": 1,
+    "added": true,
+    "remaining": 7.56,
+    "rate": 1.0,
+    "headroom": 2.5,
+    "amenity": 4,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "counts-foundation",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 121,
+  "old": [
+   [
+    495,
+    57,
+    144
+   ]
+  ],
+  "new": [
+   [
+    495,
+    885,
+    144
+   ]
+  ],
+  "origin": {
+   "id": 495,
+   "name": "Pozna\u0144",
+   "pop": 6,
+   "count": 1,
+   "found": 1,
+   "cap": 2,
+   "added": true,
+   "remaining": 24.57,
+   "rate": 2.0,
+   "headroom": 1.5,
+   "amenity": 1,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 8,
+    "extra": 10,
+    "observed": 10
+   },
+   {
+    "pop": 5,
+    "extra": 6,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   2.0,
+   3.0
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700046,
+  "win": [
+   false,
+   false
+  ],
+  "when": 68,
+  "trace": [],
+  "cause": "other-decision",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 68,
+  "old": [
+   [
+    87,
+    180,
+    83
+   ]
+  ],
+  "new": [
+   [
+    87,
+    650,
+    87
+   ]
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700126,
+  "win": [
+   false,
+   false
+  ],
+  "when": 39,
+  "trace": [
+   {
+    "id": 289,
+    "name": "Ujjain",
+    "pop": 3,
+    "count": 0,
+    "found": 1,
+    "cap": 1,
+    "added": true,
+    "remaining": 2.37,
+    "rate": 2.0,
+    "headroom": 2.0,
+    "amenity": 0,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "counts-foundation",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 39,
+  "old": [
+   [
+    289,
+    39,
+    56
+   ]
+  ],
+  "new": [
+   [
+    289,
+    106,
+    50
+   ]
+  ],
+  "origin": {
+   "id": 289,
+   "name": "Ujjain",
+   "pop": 3,
+   "count": 0,
+   "found": 1,
+   "cap": 1,
+   "added": true,
+   "remaining": 2.37,
+   "rate": 2.0,
+   "headroom": 2.0,
+   "amenity": 0,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": 3,
+    "extra": null,
+    "observed": 10
+   },
+   {
+    "pop": 2,
+    "extra": null,
+    "observed": 10
+   }
+  ],
+  "food_rate": [
+   1.0,
+   2.0
+  ]
+ },
+ {
+  "label": "slot-verify",
+  "seed": 1866700255,
+  "win": [
+   true,
+   true
+  ],
+  "when": 149,
+  "trace": [
+   {
+    "id": 336,
+    "name": "Mistawasis",
+    "pop": 9,
+    "count": 4,
+    "found": 0,
+    "cap": 3,
+    "added": false,
+    "remaining": 15.02,
+    "rate": 2.0,
+    "headroom": 4.5,
+    "amenity": 1,
+    "loyalty": 100.0
+   }
+  ],
+  "cause": "already-full",
+  "board_diff": [
+   "active",
+   "cities",
+   "routes"
+  ],
+  "route": 149,
+  "old": [
+   [
+    336,
+    447,
+    178
+   ]
+  ],
+  "new": [
+   [
+    336,
+    360,
+    196
+   ]
+  ],
+  "origin": {
+   "id": 336,
+   "name": "Mistawasis",
+   "pop": 9,
+   "count": 4,
+   "found": 0,
+   "cap": 3,
+   "added": false,
+   "remaining": 15.02,
+   "rate": 2.0,
+   "headroom": 4.5,
+   "amenity": 1,
+   "loyalty": 100.0
+  },
+  "later": [
+   {
+    "pop": null,
+    "extra": null,
+    "observed": 3
+   },
+   {
+    "pop": null,
+    "extra": null,
+    "observed": 3
+   }
+  ],
+  "food_rate": [
+   8.0,
+   2.0
+  ]
+ }
+]
