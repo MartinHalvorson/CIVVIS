@@ -1103,9 +1103,11 @@ python3 tools/deity_gene_screen.py run --hosted --work-dir ~/my_test \
     --profile rhai-5-live --genes <tag> --games 200
 python3 tools/hosted_games.py play -- <gene_screen's arguments> --out rows.jsonl
 python3 tools/hosted_games.py play --program clock_export --runs shapes.txt
+python3 tools/hosted_games.py play --program odds_export --runs tables.txt
 ```
 
-The last one plays the games a study of the victory clocks reads, and takes a
+The last two play the games a study of the victory clocks reads and the ones
+the win odds and Game Elo are fitted on (`--controller roster`). They take a
 list of runs: one run's arguments on each line of the file, each with its own
 `--out`, all in one batch (`--runs` works for `gene_screen` too).
 

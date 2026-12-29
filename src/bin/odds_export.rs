@@ -105,6 +105,9 @@ fn snapshot(game: &Game, clock_growth: &[f64]) -> Value {
     json!({"turn": game.turn, "terminal": game.winner.is_some(), "seats": seats})
 }
 
+/// The one series every table's agents are dealt from, by its seed.
+const DEAL: u64 = 0x6A3E_E100;
+
 /// What a corpus calls a seat of the site's house rivals.
 const HOUSE: &str = "house";
 
@@ -358,14 +361,17 @@ fn main() {
         options.victory_conditions = open.clone();
         // The rung's reference agent sits alone, its seat moving round the
         // table, as an Elo rung table seats it.
-        let rung = &rungs[index % rungs.len()];
-        let alone = (roster && rung != PRINCE).then_some((index / rungs.len()) % players);
+        // Everything about a table follows from its seed, so any stretch of
+        // seeds is a stretch of the same games (`tools/hosted_games.py`).
+        let place = usize::try_from(seed).expect("a seed names its table");
+        let rung = &rungs[place % rungs.len()];
+        let alone = (roster && rung != PRINCE).then_some((place / rungs.len()) % players);
         let mut seats: Vec<&str> = Vec::new();
         if roster {
             options.difficulty = rung.clone();
             options.barbarian_difficulty = "deity".to_string();
             options.fixed_barbarian_level = true;
-            seats = strategies::dealt(first_seed, index, players);
+            seats = strategies::dealt(DEAL, place, players);
             if let Some(alone) = alone {
                 seats[alone] = CIV6_REFERENCE;
                 let others = (0..players).filter(|seat| *seat != alone);
@@ -374,7 +380,7 @@ fn main() {
         }
         // The rated agents move round the table, so no one always sits first.
         for guest in 0..house {
-            seats[(index + guest) % players] = HOUSE;
+            seats[(place + guest) % players] = HOUSE;
         }
         let published = &strategies::published().ratings;
         let ratings: Vec<f64> = seats

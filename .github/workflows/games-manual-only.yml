@@ -4,7 +4,8 @@ name: games-manual-only
 run-name: games ${{ contains(inputs.batch, '-needs') && inputs.batch || format('{0}-needs{1}', inputs.batch, inputs.least) }}
 
 # Plays the games of a strategy test (`gene_screen`), of a study of the victory
-# clocks (`clock_export`) or of an Elo run (`strategy_elo`), on runners that would otherwise stand idle,
+# clocks (`clock_export`), of an Elo run (`strategy_elo`) or of the forecast made while a game is
+# played (`odds_export`), on runners that would otherwise stand idle,
 # and keeps the rows for three days.
 #
 # Not started by hand: `tools/hosted_games.py` fills in the inputs, waits, and
@@ -24,7 +25,7 @@ on:
       program:
         description: "The program that plays"
         type: choice
-        options: [gene_screen, clock_export, strategy_elo]
+        options: [gene_screen, clock_export, strategy_elo, odds_export]
         default: gene_screen
       runners:
         description: "A JSON list with one number for each runner asked for, from 0"
