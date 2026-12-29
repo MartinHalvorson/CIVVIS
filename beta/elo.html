@@ -1018,10 +1018,11 @@
           const hiVal = Math.max(...points.map((p) => showBands ? Math.min(p.elo + 360, bandSpan(p)[1]) : p.elo));
           const ends = (step) => [Math.floor((loVal - 40) / step) * step, Math.ceil((hiVal + 40) / step) * step];
           const step = ends(100)[1] - ends(100)[0] > 1000 ? 200 : 100, [lo, hi] = ends(step);
-          half.top = under;
-          half.end = under + half.tall;
           half.ticks = [];
           for (let v = lo; v <= hi; v += step) half.ticks.push(v);
+          if (half.ticks.length > 10) half.tall = Math.max(half.tall, (half.ticks.length - 1) * 18);
+          half.top = under;
+          half.end = under + half.tall;
           half.y = (v) => half.top + (hi - v) / (hi - lo) * half.tall;
           // Inside the half, for a band wider than it.
           half.held = (v) => Math.max(half.top, Math.min(half.end, half.y(v)));

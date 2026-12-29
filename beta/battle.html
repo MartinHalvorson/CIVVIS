@@ -762,7 +762,7 @@
     font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .bt-copy {
-    padding: 3px 10px;
+    min-height: 28px; padding: 3px 10px;
     border: 1px solid var(--border-strong); border-radius: 5px; background: var(--panel-raised); color: #fff;
     font: 700 11.5px var(--sans); letter-spacing: normal; text-transform: none; cursor: pointer;
     transition: background 140ms ease, border-color 140ms ease;
@@ -784,9 +784,11 @@
   .bt-play-title { margin: 0 0 12px; color: #fff; font-size: 19px; font-weight: 800; }
   .bt-after { margin: 12px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
 
-  .bt-more { margin: 16px 0 0; padding: 12px 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
-  .bt-more summary { color: #fff; font-weight: 700; cursor: pointer; }
-  .bt-more[open] summary { margin-bottom: 10px; }
+  .bt-more { margin: 16px 0 0; padding: 6px 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+  .bt-more summary { padding: 6px 0; color: #fff; font-weight: 700; cursor: pointer; }
+  .bt-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .bt-more[open] summary { margin-bottom: 6px; }
+  .bt-more[open] { padding-bottom: 12px; }
   .bt-more .bt-list { color: var(--muted); font-size: 13.5px; }
 
   .site-foot { margin-top: 8px; }
