@@ -98,13 +98,17 @@ army can go to war earlier. Uncheck **CIVVIS competition tactics**
 in **Single Player → Advanced Setup** for the civvis.ai settings.
 **Faster CIVVIS turns** works independently.
 
-In Single Player or Hot Seat, check **Show CIVVIS strategies** below
-**Choose AI** to identify opponents as you meet them. Hover over a leader
-portrait at the top right. Below the usual name you’ll see a line like
+New Single Player and Hot Seat games have **Show CIVVIS strategies** on
+by default. After you meet a CIVVIS opponent, hover over their leader portrait
+at the top right. Below the usual name you’ll see a line like
 **Lv 8 (Deity) CIVVIS LeapOfFaith 20261224**. The date identifies the mod
-build. The name identifies the assigned strategy even if the rival changes
-its immediate goal. **CIVVIS open playbooks** controls recent decisions
-separately. Leave the box unchecked for the usual tooltips.
+build. The name identifies the assigned strategy even if the opponent
+changes their immediate goal.
+
+To hide the names, uncheck **Show CIVVIS strategies** below **Choose AI**
+before starting. On older builds you may need to check the box to see them.
+Existing saves keep their setting. **CIVVIS open playbooks** controls recent
+decisions separately and starts off.
 
 In Single Player, **CIVVIS active** under **Reports → Global** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.

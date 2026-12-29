@@ -71,7 +71,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Single Player → Create Game",
             "Choose AI",
             "CIVVIS - civvis.ai lineup",
-            "Show CIVVIS strategies",
+            '<span class="box">✓</span><span>Show CIVVIS strategies',
             "Computer",
             "CIVVIS bonuses",
             "Lv 4 (Prince) - No bonuses",
