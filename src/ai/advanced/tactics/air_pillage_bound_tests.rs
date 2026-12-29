@@ -118,6 +118,7 @@ fn a_district_is_bounded_by_the_one_thing_the_raid_takes() {
     (tile.improvement, tile.district, tile.pillaged) = (None, Some(campus), false);
     let id = tile.owner_city.unwrap();
     let city = game.cities.get_mut(&id).unwrap();
+    city.districts.remove(campus);
     city.districts.insert(campus, target);
     for building in ["university", "monument", "granary", "water_mill"] {
         city.buildings.push(crate::name::Name::new(building));
