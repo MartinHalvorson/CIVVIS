@@ -477,8 +477,11 @@ if canPair then
 			endView();
 		elseif id == open.seat then
 			beginView(open, true);
+			-- An embassy or denouncement queued with the switch can end
+			-- this turn itself. The UI can still say active after Civ VI
+			-- has disabled End Turn (ActionPanel.lua:152).
 			if X.CivvisSoloOpen == open and open.paired and open.presses == 1 and not open.submitted
-					and Players[id]:IsTurnActive() then
+					and Players[id]:IsTurnActive() and Players[id]:IsTurnActiveComplete() then
 				open.submitted = true;
 				endTurn();
 			end

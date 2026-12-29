@@ -1403,8 +1403,9 @@ Saves are ordinary Single Player saves.
    and still active. The mod filters rival notifications before the request,
    covers the rival's HUD and yield layers during the switch, and restores
    them on return. Normally this all happens between draws, without a fade
-   or a volume change. The technology tree keeps its existing layout for
-   this pair of changes.
+   or a volume change. The game keeps the player's city banners, technology
+   tree and position in the civics tree. It rebuilds the notification
+   list on return only if the player's alerts changed during the switch.
 5. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
    diplomacy and can retry with the rival held local. During a longer

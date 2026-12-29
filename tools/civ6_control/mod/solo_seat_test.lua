@@ -69,6 +69,7 @@ local function game(refuse, set, X0)
 			IsMajor = function() return true end, IsAlive = function() return not g.defeated[id] end,
 			IsHuman = function() return g.human[id] end,
 			IsTurnActive = function() return g.active == id end,
+			IsTurnActiveComplete = function() return g.active == id and not g.changing end,
 			GetDiplomaticAI = function() return { GetDiplomaticStateIndex = function(_, target)
 				assert(id > 0 and target == 0); return g.mood or 1
 			end } end,
@@ -547,7 +548,7 @@ for _, embedded in ipairs({true, false}) do
 end
 -- Lost, rejected, delayed and obsolete callbacks cannot strand a seat
 -- or close the person's turn. A client with no event uses privacy above.
-for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactive"}) do
+for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactive", "changing"}) do
 	local set = { embedded = true, lineup = "site", changes = true }
 	local h = game(mode == "refused" and 1 or 0, set)
 	fire(h.hooks.loaded); h.toFirst()
@@ -557,6 +558,7 @@ for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactiv
 	assert(open.paired and open.prepared and #h.sent == 0)
 	if mode == "reload" then game(0, set, h.X) end
 	if mode == "inactive" then h.active = 0 end
+	if mode == "changing" then h.changing = true end
 	if mode == "already" then h.over = true end
 	fire(h.hooks.changed, 1) -- stale player ID, still local to the person
 	assert(#h.sent == 0)
@@ -581,30 +583,48 @@ for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactiv
 	end
 end
 
-do
+for _, screen in ipairs({"TechTree", "CivicsTree"}) do
 	local playing, changed, builds = {}, {}, {}
+	local capability = screen == "TechTree" and "CAPABILITY_TECH_TREE" or "CAPABILITY_CIVICS_TREE"
+	local enabled = false
 	local env = setmetatable({
-		ContextPtr = { GetID = function() return "TechTree" end },
-		HasCapability = function(name) return name == "CAPABILITY_TECH_TREE" end,
+		ContextPtr = { GetID = function() return screen end },
+		HasCapability = function(name) return enabled and name == capability end,
 		LuaEvents = { CivvisSoloPlaying = event(playing) },
 		Events = { LocalPlayerChanged = event(changed) },
 		ExposedMembers = {},
 	}, {__index=_G})
 	run("TechFilterFunctions_Civvis.lua", env)
-	env.BuildTree = function(id) builds[#builds + 1] = id end
-	env.Events.LocalPlayerChanged.Add(env.BuildTree)
+	local callback = screen == "TechTree" and "BuildTree" or "OnLocalPlayerChanged"
+	local function refresh(id) builds[#builds + 1] = id end
+	env[callback] = refresh
+	env.Events.LocalPlayerChanged.Add(refresh)
 	env.Events.LocalPlayerChanged.Remove = function(f)
 		assert(f == changed[1]); table.remove(changed, 1)
 	end
 	fire(changed, 4)
+	fire(playing)
+	assert(changed[1] == refresh, "leave a disabled tree alone")
+	enabled = true
 	fire(playing); fire(playing)
 	env.ExposedMembers.CivvisSoloOpen = {paired=true, seat=3, person=1}
+	env.ExposedMembers.CivvisSoloViewer = 1
+	fire(changed, 1) -- a genuine return without the temporary change
 	fire(changed, 3); fire(changed, 1); fire(changed, 5)
+	fire(changed, 3)
+	env.ExposedMembers.CivvisSoloOpen = {paired=true, seat=3, person=1}
+	fire(changed, 1) -- the saved game replaced this pair
 	env.ExposedMembers.CivvisSoloOpen.paired = nil
 	fire(changed, 3)
 	env.ExposedMembers.CivvisSoloOpen = nil
 	fire(changed, 1)
-	assert(table.concat(builds, ",") == "4,5,3,1")
+	assert(table.concat(builds, ",") == "4,1,5,1,3,1")
+	if screen == "CivicsTree" then
+		env.Events.LocalPlayerChanged.Remove(env.OnLocalPlayerChanged)
+		assert(#changed == 0)
+	else
+		assert(env.BuildTree == refresh, "only wrap the player-change event")
+	end
 end
 do
 	local id, rebuilds, seen = 2, 0, {}
