@@ -219,14 +219,18 @@ do
 		local recent, measured;
 		local shortSlices, sampling, quietPair, samples = 0, 0, 0, 0;
 		local previousDt, previousLimit;
-		local budget, deadline;
+		local budget, deadline, decisionBudget;
 		local function checkpoint()
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then co.yield(); end
 		end
 		local function run(request)
 			local w = request.owner;
-			w.engine = w.engine or code.new(request.open.seat, checkpoint);
+			if not w.engine then
+				w.engine = code.new(request.open.seat, checkpoint);
+				-- The rest of this slice belongs to the first decision.
+				decisionBudget = budget;
+			end
 			local result = w.engine:decide(request.input, checkpoint);
 			request.input = nil;
 			return decode(result, request, w);
@@ -358,9 +362,14 @@ do
 			if sampling > 0 then return true; end
 			local begin = clock();
 			budget, deadline = limit, begin + slice * scale;
+			-- Startup uses the same slice and timeout. Counting it toward
+			-- Quick Turns could skip a replan after loading a saved game.
+			decisionBudget = request.owner.engine and limit;
 			local resumed, result = co.resume(request.thread, request);
 			if not resumed then fail(open.seat, "invalid decision"); return; end
-			request.owner.spent = request.owner.spent + limit - budget;
+			if decisionBudget then
+				request.owner.spent = request.owner.spent + decisionBudget - budget;
+			end
 			if co.status(request.thread) == "dead" then
 				pending = nil;
 				if X.CivvisSoloOpen ~= open or open.close then fail(open.seat, "late decision"); return; end

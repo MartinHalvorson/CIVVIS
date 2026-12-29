@@ -60,9 +60,13 @@ local function game(mode, quick, rules)
         if mode == "missing" then error("missing") end
         h.loaded = h.loaded + 1
         env.CivvisPlanner = {version=mode == "old" and 0 or 1, module=string.rep("a",64)}
-        function env.CivvisPlanner.new(seat)
+        function env.CivvisPlanner.new(seat, tick)
             assert(not h.starts[seat] or h.again)
             h.starts[seat] = (h.starts[seat] or 0) + 1
+            for i=1,h.setup or 0 do
+                h.initialized = i
+                tick()
+            end
             local n = 0
             return {decide=function(_, input, tick)
                 n = n + 1
@@ -456,9 +460,11 @@ do
 end
 
 -- A round is a long wait when all seats together think for long. The count
--- covers every look at one turn and starts again with the next.
-do
+-- covers every look at one turn and starts again with the next. Loading
+-- may yield exactly at a slice boundary or finish partway through one.
+for _, setup in ipairs({0,512,1771}) do
     local h = game(nil, true)
+    h.setup = setup
     local one, two = h.agent(1), h.agent(2)
     assert(h.scheduler.start({1,2}))
     local port = one.CivvisSolo.channel
@@ -466,10 +472,15 @@ do
         if frame == 0 then h.open(1,turn) end
         h.response, h.work = turn.."\t"..frame.."\t0\n", work
         one.send("state", {turn=turn,frame=frame})
+        if setup > 0 and turn == 4 and frame == 0 then
+            h.frame()
+            assert(h.initialized == 512 and not h.ticks and h.live())
+        end
         repeat h.frame() until one.CivvisOrdersReady(turn,frame)
         return port.costly(turn)
     end
     assert(not look(4,0,30000) and not look(4,1,7500) and look(4,2,1))
+    assert((h.initialized or 0) == setup and h.ticks == 37501)
     assert(not two.CivvisSolo.channel.costly(4) and not port.costly(5))
     assert(look(5,0,37501) and not port.costly(4))
     assert(not look(6,0,37500) and h.live())
