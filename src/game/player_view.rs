@@ -595,6 +595,41 @@ struct FreshRedactedViewTiles {
 
 type CachedAmenitySnapshot = (Vec<(u32, i64)>, BTreeMap<u32, i64>);
 type ViewModeledSweep = (Vec<(u32, crate::rules::Yields)>, Vec<(usize, (f64, f64))>);
+static PROBED: std::sync::Mutex<
+    std::collections::BTreeMap<(usize, u64), (String, serde_json::Value)>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn probe_differences(
+    path: &str,
+    a: &serde_json::Value,
+    b: &serde_json::Value,
+    out: &mut Vec<String>,
+) {
+    use serde_json::Value;
+    if a == b || out.len() > 400 {
+        return;
+    }
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            let keys: std::collections::BTreeSet<&String> = x.keys().chain(y.keys()).collect();
+            for key in keys {
+                let none = Value::Null;
+                let (l, r) = (x.get(key).unwrap_or(&none), y.get(key).unwrap_or(&none));
+                probe_differences(&format!("{path}.{key}"), l, r, out);
+            }
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+            for (i, (l, r)) in x.iter().zip(y).enumerate() {
+                probe_differences(&format!("{path}[{i}]"), l, r, out);
+            }
+        }
+        _ => {
+            let short = |v: &Value| v.to_string().chars().take(300).collect::<String>();
+            out.push(format!("{path}: {} -> {}", short(a), short(b)));
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct OwnerRatesStamp {
     stamp: u64,
@@ -2851,6 +2886,66 @@ impl Game {
             per_city,
             amenities,
         });
+        drop(cache_guard);
+        self.probe_note("own", pid, stamps.stamp);
+    }
+
+    fn probe_state(&self) -> serde_json::Value {
+        serde_json::to_value(self)
+            .unwrap_or_else(|e| serde_json::Value::String(format!("no state: {e}")))
+    }
+
+    fn probe_note(&self, site: &str, owner: usize, stamp: u64) {
+        if !public_rate_audit_enabled()
+            || owner != 0
+            || self.turn != 135
+            || !self.cities.contains_key(&328)
+        {
+            return;
+        }
+        let stored = self.query_memo.public_city_rates.borrow().entries[owner]
+            .as_ref()
+            .and_then(|e| e.per_city.iter().find(|c| c.0 == 328).map(|c| c.3.culture));
+        let said = format!(
+            "{site} t{} by {} stored {stored:?} memo open {} acting {}\n{}",
+            self.turn,
+            self.current,
+            self.memo.any_open(),
+            self.query_memo.acting.get(),
+            self.probe_parts(328)
+        );
+        let mut probed = PROBED.lock().unwrap();
+        let count = probed.len();
+        probed
+            .entry((owner, stamp))
+            .or_insert_with(|| (format!("note {count} {said}"), self.probe_state()));
+    }
+
+    fn probe_stale_rates(&self, other: usize) -> String {
+        let stamp = self.query_memo.public_city_rates.borrow().entries[other]
+            .as_ref()
+            .unwrap()
+            .stamps
+            .stamp;
+        let probed = PROBED.lock().unwrap();
+        let mut out = format!(
+            "PROBE t{} by {} memo open {} acting {}\nNOW {}",
+            self.turn,
+            self.current,
+            self.memo.any_open(),
+            self.query_memo.acting.get(),
+            self.probe_parts(328)
+        );
+        let Some((said, state)) = probed.get(&(other, stamp)) else {
+            return out + "\nnever noted";
+        };
+        out += &format!("\nTHEN {said}");
+        let mut changes = Vec::new();
+        probe_differences("", state, &self.probe_state(), &mut changes);
+        for change in changes {
+            out += &format!("\nCHANGED {change}");
+        }
+        out
     }
 
     fn public_science_and_culture_cached(
@@ -2890,6 +2985,9 @@ impl Game {
             if let Some(cached) = cached {
                 if public_rate_audit_enabled() {
                     let fresh = self.public_science_and_culture(other);
+                    if cached != fresh && self.turn == 135 && other == 0 {
+                        panic!("{}", self.probe_stale_rates(other));
+                    }
                     assert_eq!(
                         (cached.0.to_bits(), cached.1.to_bits()),
                         (fresh.0.to_bits(), fresh.1.to_bits()),
@@ -3037,6 +3135,11 @@ impl Game {
             }
         }
         let cids: Vec<u32> = self.cities.with_ids_for_owner(other, |ids| ids.to_vec());
+        let probe_had = format!(
+            "full, in memo {:?}, keeps {}",
+            self.memo.yields.get(&328).map(|y| y.culture),
+            self.query_memo.keeps_rival_yields.get()
+        );
         let yields_vec: Vec<crate::rules::Yields> =
             cids.iter().map(|&cid| self.city_yields(cid)).collect();
         let extras = self.player_income_yields(other, false);
@@ -3076,6 +3179,8 @@ impl Game {
             per_city,
             amenities,
         });
+        drop(cache_guard);
+        self.probe_note(&probe_had, other, stamps.stamp);
         (science, culture)
     }
 
