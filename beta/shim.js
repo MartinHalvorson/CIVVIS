@@ -2377,7 +2377,7 @@
       position: fixed; left: 50%; top: 50%; z-index: 11; transform: translate(-50%, -50%);
       box-sizing: border-box; max-width: calc(100vw - 32px); padding: 20px 28px;
       border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 14px;
-      background: rgba(7, 17, 15, 0.9); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);
+      background: rgba(7, 17, 15, 0.97); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);
       pointer-events: none; animation: civvis-engine-note-in 300ms ease both;
     }
     .civvis-note-card {
@@ -2394,9 +2394,11 @@
       min-height: 44px; padding: 0 16px; border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 8px;
       background: #13231f; color: #e6ece9; font: inherit; font-weight: 600; cursor: pointer;
     }
-    .civvis-note-card button:hover { background: #1d352f; }
+    .civvis-note-card button:hover, .civvis-note-card button:focus-visible { background: #1d352f; }
+    .civvis-note-card button:focus-visible, .civvis-note-card a:focus-visible { outline: 2px solid #d7b66a; outline-offset: 2px; border-radius: 3px; }
     .civvis-note-card button:disabled { opacity: 0.6; cursor: default; }
     .civvis-note-card a { color: #d7b66a; }
+    .civvis-note-card a:hover, .civvis-note-card a:focus-visible { color: #f6e4ac; }
     @keyframes civvis-engine-note-in { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
       #civvis-beta-loading, .civvis-engine-bar > div { transition: none; }
@@ -2509,8 +2511,8 @@
     // Lockdown Mode on an iPhone, iPad or Mac switches it off, and so do some
     // strict settings elsewhere: no reload brings that back.
     if (load.failed && typeof WebAssembly === "undefined")
-      return "This browser has WebAssembly switched off, and the game needs it. If Lockdown Mode is on, turn it off for this website";
-    if (load.failed) return "The game engine could not load. Reload the page to try again";
+      return "This browser has WebAssembly switched off, and the game needs it. If Lockdown Mode is on, turn it off for this website.";
+    if (load.failed) return "The game engine could not load. Reload the page to try again.";
     if (load.retrying) return /stopped/.test(load.why || "")
       ? "The download stalled · trying again"
       : "The connection dropped · trying again";

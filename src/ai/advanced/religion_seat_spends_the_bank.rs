@@ -32,6 +32,10 @@ use super::*;
 /// the capped corps has no use for.
 pub(super) const DEEP_BANK_APOSTLES: f64 = 2.0;
 
+/// Lower deep-bank threshold on Large+ maps (8+ living majors), where late
+/// Apostle inflation otherwise forces 1,400+ Faith to sit idle before caps lift.
+pub(super) const LARGE_MAP_DEEP_BANK_APOSTLES: f64 = 1.35;
+
 impl AdvancedAi {
     /// Whether the gene lifts the corps caps this turn. See the module.
     pub(super) fn religion_seat_bank_is_deep(
@@ -41,13 +45,23 @@ impl AdvancedAi {
         offensive: bool,
         religion: &str,
     ) -> bool {
+        let living_majors = g
+            .players
+            .iter()
+            .filter(|player| player.alive && player.is_major())
+            .count();
+        let threshold = if self.plays_planning_rules() && living_majors >= 8 {
+            LARGE_MAP_DEEP_BANK_APOSTLES
+        } else {
+            DEEP_BANK_APOSTLES
+        };
         self.religion_seat_spends_the_bank
             && offensive
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && g.players[pid].religion.as_deref() == Some(religion)
             && self
                 .religion_seat_apostle_price(g, pid, religion)
-                .is_some_and(|price| g.players[pid].faith >= DEEP_BANK_APOSTLES * price)
+                .is_some_and(|price| g.players[pid].faith >= threshold * price)
     }
 }
 

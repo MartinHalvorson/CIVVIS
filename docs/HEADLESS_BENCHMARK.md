@@ -1,5 +1,13 @@
 # The headless benchmark
 
+> **Plain-English overview:** This benchmark measures how fast the CIVVIS
+> simulator plays full games in the background (with no graphics drawn) on one
+> CPU core and across all cores, powering the speed charts on
+> [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/#perf-headless).
+> Want to watch a game live or play against the AI in Civ VI? Open
+> [civvis.ai](https://civvis.ai/) or
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+
 How fast the simulator plays one game, and how many games a second one
 machine plays, with no screen to draw.
 

@@ -31,6 +31,22 @@ class TrialTests(unittest.TestCase):
             ps.side_effect = OSError("gone")
             self.assertIsNone(w.process_cpu(71))
 
+    def test_without_posix_locks_the_lab_cannot_claim_or_modify_a_home_or_queue(self):
+        import workshop_trial_home
+
+        with (patch.dict(sys.modules, {"fcntl": None}),
+              patch.object(w.gamelock, "operator_halt_description", return_value=None),
+              patch.object(w.lab, "open_games", return_value={})):
+            with self.assertRaises(ModuleNotFoundError):
+                w.lab.claim_home(1)
+            with self.assertRaises(ModuleNotFoundError):
+                w.lab.loading_place()
+            with self.assertRaises(ModuleNotFoundError):
+                w.lab.take(self.root / "jobs")
+            with self.assertRaises(ModuleNotFoundError), workshop_trial_home.reserve():
+                self.fail("reserved an unlocked home")
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_timing_omits_missing_rounds_and_separates_loading(self):
         t = self.trial
         t.first, t.until, t.launched, t.process = 2, 4, 10.0, SimpleNamespace(pid=7)
@@ -346,18 +362,65 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "sound options"):
             w.handoff_options(self.root, True)
 
-    def test_trace_observes_both_edges_of_the_actual_update(self):
+    def test_trace_repeats_the_requested_rounds_and_era(self):
+        trials = []
+
+        def play(trial):
+            trials.append((trial.first, trial.until, trial.start_era, trial.check_handoffs, trial.trace_mixer))
+            return {"board": "unchanged"}
+
+        argv = ["workshop_trial.py", "stage", "--map-size", "MAPSIZE_HUGE", "--turns", "5",
+                "--start-era", "ERA_INFORMATION", "--reload", "--check-handoffs"]
+        self.enterContext(patch.object(sys, "argv", argv))
+        self.enterContext(patch.object(sys, "platform", "darwin"))
+        self.enterContext(patch.object(w.signal, "signal"))
+        self.enterContext(patch.object(w, "verify"))
+        self.enterContext(patch.object(w, "profile")).return_value.__enter__.return_value = None
+        self.enterContext(patch.object(w.Trial, "exercise", play))
+        self.enterContext(patch("builtins.print"))
+        w.main()
+        self.assertEqual(trials, [(1, 5, "ERA_INFORMATION", True, False),
+                                  (4, 5, "ERA_INFORMATION", True, False),
+                                  (1, 5, "ERA_INFORMATION", True, True)])
+
+    def test_trace_renders_moves_and_combat_at_normal_speed(self):
+        app = self.root / "AppOptions.txt"
+        user = self.root / "UserOptions.txt"
+        sound = self.root / "SoundOpts.txt"
+        graphics = self.root / "GraphicsOptions.txt"
+        app.write_text("EnableAudio 0\n")
+        user.write_text("ShowMapYields 0\nQuickCombat 1\nQuickMovement 1\n")
+        graphics.write_text("UIOnlyRendering 1\n")
+        sound.write_text("Master Volume 99\nMusic Volume 99\nMute Focus 1\nSFX Volume 99\n"
+                         "Speech Volume 99\nAmbience Volume 99\n")
+        w.handoff_options(self.root, True, animate=True)
+        self.assertEqual(user.read_text(), "ShowMapYields 1\nQuickCombat 0\nQuickMovement 0\n")
+        self.assertEqual(graphics.read_text(), "UIOnlyRendering 0\n")
+        graphics.write_text("Other 1\n")
+        with self.assertRaisesRegex(RuntimeError, "world rendering"):
+            w.handoff_options(self.root, True, animate=True)
+
+    def lua51(self):
         try:
             from lupa.lua51 import LuaRuntime
         except ImportError:
-            self.skipTest("needs Lua 5.1")
-        lua = LuaRuntime()
+            self.skipTest("needs lupa.lua51")
+        return LuaRuntime()
+
+    def test_trace_observes_both_edges_of_the_actual_update(self):
+        lua = self.lua51()
         lua.execute("""
             ExposedMembers = {CivvisSoloOpen={seat=2}, CivvisTimeScale=2}
             Game = {GetLocalPlayer=function() return 0 end, GetLocalObserver=function() return 0 end}
             UILens = {CreateLensLayerHash=function(n) return n end, IsLayerOn=function() return false end}
-            UserConfiguration = {ShowMapYield=function() return false end}
-            Options = {SetAudioOption=function(_,_,n) volume=n end}
+            UserConfiguration = {ShowMapYield=function() return false end,
+                                 IsQuickMovement=function() return quickMoves end,
+                                 IsQuickCombat=function() return quickCombat end}
+            Options = {SetAudioOption=function(_,_,n) volume=n end,
+                       GetGraphicsOption=function(group,key)
+                           assert(group == "Debug" and key == "UIOnlyRendering")
+                           return uiOnly
+                       end}
             Automation = {Log=function(line) log=log..line end}
             ContextPtr = {SetUpdate=function(_,f) tick=f end,
                           LookUpControl=function() return {GetAlpha=function() return alpha end} end}
@@ -365,15 +428,31 @@ class TrialTests(unittest.TestCase):
         script = self.root / "controller.lua"
         script.write_text("""ContextPtr:SetUpdate(function(dt)
             alpha=dt
+            if changePlayback then changePlayback() end
             if mute then Options.SetAudioOption("Sound", "SFX Volume", 0, 0) end
         end)""")
         w.trace_controller(script)
         lua.execute(script.read_text())
-        lua.execute('log=""; alpha=1; tick(1); tick(0); tick(1); mute=true; tick(1)')
+        lua.execute('log=""; alpha=1; quickMoves=true; quickCombat=false; tick(1); '
+                    'quickMoves=false; quickCombat=true; tick(1); quickCombat=false; '
+                    'uiOnly=1; tick(1); uiOnly=0; tick(1); tick(0); tick(1); mute=true; tick(1)')
         self.assertEqual(lua.globals().log.splitlines(), [
+            "CIVVISLAB frame playback changed", "CIVVISLAB frame playback changed", "CIVVISLAB frame playback changed",
+            "CIVVISLAB playback normal",
             "CIVVISLAB frame 2 500.000", "CIVVISLAB frame interrupted", "CIVVISLAB frame interrupted",
             "CIVVISLAB mixer Sound SFX Volume", "CIVVISLAB frame 2 500.000"])
         self.assertEqual(lua.globals().volume, 0)
+
+        # A settings change after the initial check can shorten the exact
+        # animation the trial must exercise. Catch either edge of the update.
+        for setting, invalid, valid in (("quickMoves", "true", "false"), ("quickCombat", "true", "false"),
+                                        ("uiOnly", "1", "0")):
+            with self.subTest(setting=setting):
+                lua.execute(f'log=""; mute=false; changePlayback=function() {setting}={invalid} end; tick(1); '
+                            f'changePlayback=function() {setting}={valid} end; tick(1); tick(1)')
+                self.assertEqual(lua.globals().log.splitlines(), [
+                    "CIVVISLAB frame playback changed", "CIVVISLAB frame playback changed",
+                    "CIVVISLAB frame 2 500.000"])
 
     def test_trace_catches_one_muted_bus_or_one_bad_frame(self):
         script = self.root / "CivvisSoloMark.lua"
@@ -389,11 +468,19 @@ class TrialTests(unittest.TestCase):
         frame = "CIVVISLAB frame 1 12.250\n"
         away = "CIVVISLAB handoff 1 true 0 0 false false 73 42 61 8.123\n"
         home = "CIVVISLAB handoff 0 true nil 1 true false 73 42 61 8.123\n"
-        good = frame + away + home + "CIVVISLAB frame 1 103.000\n"
+        playback = "CIVVISLAB playback normal\n"
+        good = playback + frame + away + home + "CIVVISLAB frame 1 103.000\n"
         log.write_text(good)
         trace = w.handoff_report(log, [1], True, trace=True)
         self.assertEqual(trace["checked_frames"], 2)
         self.assertEqual(trace["mixer_writes"], 0)
+        self.assertIs(trace["normal_playback"], True)
+        with self.assertRaisesRegex(ValueError, "playback"):
+            log.write_text(good.removeprefix(playback))
+            w.handoff_report(log, [1], True, trace=True)
+        with self.assertRaisesRegex(ValueError, "playback"):
+            log.write_text(good + "CIVVISLAB frame playback changed\n")
+            w.handoff_report(log, [1], True, trace=True)
         self.assertEqual(trace["frame_ms"], dict(p95=103, p99=103, maximum=103, over_100=1))
         for bad in (away + home, away + frame + home, good.replace(frame, "CIVVISLAB frame 2 9.000\n"),
                     good + "CIVVISLAB frame error\n", good + "CIVVISLAB frame interrupted\n",
@@ -567,10 +654,8 @@ class TrialTests(unittest.TestCase):
         target.write_bytes((Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua").read_bytes())
         w.gate_human(self.root, 3, assigned=True)
         log = self.root / "Automation.log"
-        script = target.read_text()
+        script = target.read_text(encoding="utf-8")
         self.assertIn(w.ASSIGNMENTS, script)
-        if not w.shutil.which("lua5.1"):
-            self.skipTest("requires lua5.1")
         observe = r"""
 Game = {GetLocalPlayer=function() return 0 end, GetCurrentGameTurn=function() return turn end}
 Events = {LocalPlayerTurnBegin={Add=function(fn) observe=fn end}}
@@ -592,7 +677,15 @@ Players[3]=plan("swing")
 turn=4
 observe()
 """
-        lines = w.subprocess.check_output(["lua5.1", "-"], input=observe, text=True)
+        if w.shutil.which("lua5.1"):
+            lines = w.subprocess.check_output(["lua5.1", "-"], input=observe, text=True)
+        else:
+            lua = self.lua51()
+            output = []
+            lua.globals().capture = output.append
+            lua.execute("io.write = capture")
+            lua.execute(observe)
+            lines = "".join(output)
         log.write_text(lines)
         self.assertEqual(w.draw(log, 1, 3, [1, 3], assigned=True), "1=tourist,3=moonshot")
         for first, last, seats in [(2, 4, [1, 3]), (1, 3, [1, 2]), (2, 3, [1, 2, 3]), (5, 5, [1, 3])]:

@@ -70,7 +70,10 @@ local function fixture(code, width, height)
 	local env = setmetatable({
 		cfg = { ExportState = true, TileYields = false },
 		try = function(f, fallback) local ok, v = pcall(f); if ok then return v end; return fallback end,
-		Map = { GetGridSize = function() return width, height end, GetPlot = function(x, y) return rowAt(x, y).plot end },
+		Map = {
+			GetGridSize = function() return width, height end,
+			GetPlot = counted("plot", function(x, y) return rowAt(x, y).plot end),
+		},
 		CityManager = { GetDistrictAt = counted("districtAt", function(x, y)
 			local row = rowAt(x, y); return row.district == 1 and row.districtObject or nil
 		end) },
@@ -109,6 +112,18 @@ local function fixture(code, width, height)
 		return env.CivvisTiles.sweep(player or {}, 0, t, 1)
 	end
 	return s, sweep, env
+end
+
+do
+	local s, sweep = fixture(current, 3, 1)
+	s.rows[1].revealed = false
+	s.rows[2].plot = nil
+	sweep(1, true)
+	assert(s.reads.plot == 2, "do not fetch unrevealed plots")
+	assert(s.sent == 1 and s.events[1][2].plots[1].x == 2)
+	s.rows[1].revealed = true
+	assert(sweep(2) == 1 and s.events[1][2].plots[1].x == 0)
+	assert(sweep(3) == 0)
 end
 
 local function exercise(code)
@@ -168,6 +183,34 @@ local function exercise(code)
 end
 
 local actual = exercise(current)
+do
+	-- The plot can name a placed district before its object is available.
+	-- A later false has to reach the mirror, where a missing dc means complete.
+	local s, sweep = fixture(current, 2, 1)
+	local row = s.rows[1]
+	local district = row.districtObject
+	row.district, row.complete, row.districtObject = 1, false, nil
+	sweep(1, true)
+	assert(s.events[1][2].plots[1].d == "DISTRICT_CAMPUS" and s.events[1][2].plots[1].dc == nil)
+	row.districtObject = district
+	assert(sweep(2) == 1, "confirmed unfinished district must replace unknown completion")
+	assert(s.events[1][2].plots[1].dc == false)
+	assert(sweep(3) == 0)
+	row.complete = true
+	assert(sweep(4) == 1 and s.events[1][2].plots[1].dc == true)
+	assert(sweep(5) == 0, "the next empty plot must not inherit completion")
+end
+do
+	local s, sweep = fixture(current, 1, 1)
+	local plot = s.rows[1]
+	plot.appeal, plot.fail = 0, "appeal"
+	sweep(1, true)
+	assert(s.events[1][2].plots[1].ap == nil)
+	plot.fail = nil
+	assert(sweep(2) == 1, "a known zero Appeal replaces an unavailable observation")
+	assert(s.events[1][2].plots[1].ap == 0 and sweep(3) == 0)
+end
+
 do
 	-- t2 is a delta even at turn start. Only the starving city's visible,
 	-- owned land should cross before a decision. Same-turn replans are quiet.
@@ -289,7 +332,8 @@ end
 do
 	local s, sweep = fixture(current, 1, 1)
 	sweep(1, true)
-	for _, name in ipairs({"owner", "improvement", "district", "feature", "lake", "route", "rp", "wonder", "appeal", "park", "visible", "flooded", "submerged", "districtAt"}) do
+	assert(s.reads.districtAt == nil, "empty ground has no district object to query")
+	for _, name in ipairs({"owner", "improvement", "district", "feature", "lake", "route", "rp", "wonder", "appeal", "park", "visible", "flooded", "submerged"}) do
 		assert(s.reads[name] == 1, "read exactly once on the signature and payload path: " .. name)
 	end
 end

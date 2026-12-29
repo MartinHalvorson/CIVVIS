@@ -315,7 +315,7 @@ local function updateView(open, dt)
 		if Game.GetLocalPlayer() ~= paired.person then
 			-- Even a client that splits the two changes across frames
 			-- must never draw the rival's yields or accept their input.
-			beginView(paired);
+			beginView(paired, true);
 		elseif view or not paired.paired then
 			endView();
 		else
@@ -342,7 +342,9 @@ local function updateView(open, dt)
 	-- for one that is done in a moment.
 	if Game.GetLocalPlayer() ~= view.me then
 		if view.back then view.back = nil; fade(0); end
-		protect();
+		-- A local ID can change one update before LocalPlayerChanged.
+		-- Cover that update too, without ducking the audio for a frame.
+		protect(paired and paired.paired and view.dark == 0);
 		if not heldKeys then pcall(keys, true); end
 		pcall(guardMenu);
 		keepMap();
@@ -536,7 +538,35 @@ end
 -- Both normally arrive between draws, with no need to mute the mixer
 -- or fade the HUD. Never act on an old load, an echo or the person's turn.
 local canPair = cfg.RequireHarness == true and Events.LocalPlayerChanged ~= nil;
+local moving, combat;
 if canPair then
+	-- UnitMoveComplete can precede the animation by seconds. On Huge
+	-- t215 it arrived with UnitMoved, then three more seconds of the
+	-- march played while both busy flags were false. Wait for the same
+	-- playback boundary as the game's UnitFlagManager.lua:2036.
+	if Events.UnitMoved and Events.GameCoreEventPlaybackComplete then
+		Events.UnitMoved.Add(function(owner)
+			local open = X.CivvisSoloOpen;
+			if open and open.seat == owner then moving = open; end
+		end);
+		Events.GameCoreEventPlaybackComplete.Add(function() moving = nil; end);
+	end
+	if Events.CombatVisBegin and Events.CombatVisEnd then
+		Events.CombatVisBegin.Add(function() combat = X.CivvisSoloOpen; end);
+		Events.CombatVisEnd.Add(function() combat = nil; end);
+	end
+	-- After a move, a batch can publish the new local ID before either
+	-- change is delivered. Protect the view as soon as the batch ends
+	-- (CityBannerManager.lua:2939). Only LocalPlayerChanged may submit.
+	if Events.GameCoreEventPublishComplete then
+		Events.GameCoreEventPublishComplete.Add(function()
+			local open = X.CivvisSoloHandoff;
+			if open and open.paired and thisMark and X.CivvisSoloMark == thisMark
+					and not view and Game.GetLocalPlayer() == open.seat then
+				beginView(open, true);
+			end
+		end);
+	end
 	Events.LocalPlayerChanged.Add(function(player)
 		local open = X.CivvisSoloHandoff;
 		if not open or not thisMark or X.CivvisSoloMark ~= thisMark then return; end
@@ -544,6 +574,9 @@ if canPair then
 		if player ~= nil and player ~= id then return; end
 		if id == open.person and view then
 			endView();
+			-- A deal may already have advanced gameplay. Later listeners
+			-- can recognize the return, but only in this UI context.
+			open.returned = thisMark;
 			if open.inspected then pcall(reselect, open); end
 		elseif id == open.seat then
 			beginView(open, true);
@@ -587,6 +620,9 @@ local function pressing(open, dt)
 		if not open.submitted then
 			open.waits = (open.waits or 0) + 1;
 			if open.waits <= 3 or open.prepared < 0.35 then return true; end
+			-- The core already switched. A delayed event can still
+			-- deliver the request, so don't queue a second switch.
+			if Game.GetLocalPlayer() == open.seat and open.prepared < LATE then return true; end
 		end
 		open.paired, open.prepared = nil, nil;
 		open.ending = open.submitted and -0.35 or 0;
@@ -1060,6 +1096,11 @@ end
 -- breath came too late (single-dev5 t1 and t2).
 local function finish(open, dt)
 	if leaving(open) then return; end
+	-- A player's Earth Satellite reveals every plot. Publishing two
+	-- changes of visibility on a Huge map took 2.7 s, charged to the
+	-- next frame. One slow draw cannot tell us the core refused our
+	-- End Turn. Give it several updates before covering a retry.
+	if open.submitted and open.presses == 1 then dt = math.min(dt, 0.1); end
 	open.ending = (open.ending or 0.5) + dt;
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
@@ -1068,6 +1109,11 @@ local function finish(open, dt)
 			if cfg.SoloEmbedded == true and open.close == "agent" and not open.retryMark then
 				open.checkingMark = open.marked;
 			end
+			return;
+		elseif canPair and not open.presses then
+			-- No next mark to confirm the core has caught up. Keep
+			-- the 150 ms delay below even if the UI says idle. On
+			-- Huge, a final move took eight more updates to publish.
 			return;
 		end
 	elseif open.ending < 0.15 then
@@ -1086,6 +1132,19 @@ local function finish(open, dt)
 		if not open.markConfirmed or UI.IsGameCoreBusy() or UI.IsProcessingMessages() then return; end
 	end
 	open.checkingMark = nil;
+	-- Leave the human in control until playback catches up. A missing
+	-- event gets the same bounded wait as a lost core operation.
+	if not open.presses and (moving == open or combat == open) and (open.playback or 0) < LATE then
+		open.playback = (open.playback or 0) + math.min(dt, 0.1);
+		return;
+	end
+	-- Avoid queuing a switch in the middle of a movement update. Some
+	-- games keep a message pending until End Turn, so bound the wait.
+	if canPair and not open.presses and (open.drain or 0) < 0.15
+			and (UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then
+		open.drain = (open.drain or 0) + dt;
+		return;
+	end
 	-- A pending offer may have cleared during the handoff delay. Check
 	-- once more before the first End Turn, without answering the offer
 	-- or marking anyone after their turn could already have started.
@@ -1173,6 +1232,9 @@ ContextPtr:SetUpdate(function(dt)
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
 	if shows("EndGameMenu") then return; end
+	if open.sweep and not open.close and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
+		if not pcall(open.sweep) then open.sweep = nil; end
+	end
 	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt) then since = clock(); end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;

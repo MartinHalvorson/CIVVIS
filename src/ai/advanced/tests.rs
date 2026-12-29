@@ -22820,3 +22820,61 @@ fn pangaea_planning_seat_skips_pre_cartography_idle_sea_scout_with_frozen_parity
         "planning seat on Pangaea skips pre-Cartography idle Galley sea scout"
     );
 }
+
+#[test]
+fn culture_spending_blitzes_multiple_rock_bands_across_cities_and_keeps_recovery_reserve() {
+    let mut g = Game::new_full(2, 32, 20, 79_401, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let c1 = g.found_city_for(0, (4, 4), None);
+    let _c2 = g.found_city_for(0, (10, 4), None);
+    let _c3 = g.found_city_for(0, (16, 4), None);
+    let rival_city = g.found_city_for(1, (24, 12), None);
+    g.record_contact(0, 1);
+    g.players[0].explored.insert(g.cities[&rival_city].pos);
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    g.players[0].civics.insert(crate::name!("space_race"));
+    g.turn = 140;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_engine_faith_price();
+
+    let p1 = g.unit_purchase_cost(0, c1, "rock_band", "faith").unwrap();
+    let count_bands = |game: &Game| {
+        game.units
+            .values()
+            .filter(|u| u.owner == 0 && u.kind == "rock_band")
+            .count()
+    };
+
+    // Deep bank across 3 cities buys 3 Rock Bands in a single turn (unpromoted
+    // fresh bands do not falsely block the 3rd buy).
+    let mut blitz = g.clone();
+    blitz.players[0].faith = p1 * 5.0 + 1_000.0;
+    ai.culture_spending_with_reserve(&mut blitz, 0, 0.0);
+    assert_eq!(
+        count_bands(&blitz),
+        3,
+        "multi-city Culture blitz buys up to 3 Rock Bands across distinct cities in one turn"
+    );
+
+    // Passing a Recovery reserve keeps the reserve intact while buying what fits above it.
+    let mut reserved = g.clone();
+    let reserve = 900.0;
+    reserved.players[0].faith = p1 + reserve + 10.0;
+    ai.culture_spending_with_reserve(&mut reserved, 0, reserve);
+    assert_eq!(
+        count_bands(&reserved),
+        1,
+        "only one band fits above the Recovery reserve"
+    );
+    assert!(
+        reserved.players[0].faith + f64::EPSILON >= reserve,
+        "Recovery reserve remains untouched"
+    );
+}

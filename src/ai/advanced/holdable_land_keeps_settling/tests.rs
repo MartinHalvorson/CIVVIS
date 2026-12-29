@@ -358,3 +358,67 @@ fn a_district_under_half_built_gives_way_and_one_past_half_keeps_its_queue() {
         "the empire's first Campus keeps its queue"
     );
 }
+
+#[test]
+fn large_no_barbarians_midgame_queues_two_settlers_and_allows_distant_war_interior() {
+    let mut g = Game::new_full(4, 64, 40, 936_233, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let c1 = g.found_city_for(0, (8, 8), None);
+    let c2 = g.found_city_for(0, (14, 8), None);
+    let c3 = g.found_city_for(0, (20, 8), None);
+    let c4 = g.found_city_for(0, (26, 8), None);
+    let _far_rival = g.found_city_for(1, (40, 32), None);
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    for cid in [c1, c2, c3, c4] {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pop = 4;
+        city.queue.clear();
+        let base = g.city_yields(cid).production;
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 15.0 - base,
+                ..Default::default()
+            },
+        );
+    }
+    g.turn = g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN);
+    g.board_written();
+
+    let ai = armed();
+    let mut plan = ai.assess(&g, 0);
+    plan.desired_cities = 10;
+    plan.threatened_city = None;
+
+    let mut peaceful = g.clone();
+    ai.claim_holdable_land_settler(&mut peaceful, 0, &plan);
+    assert_eq!(
+        settlers_queued(&peaceful).len(),
+        2,
+        "peaceful 4-city Large No-Barbarians empire starts 2 mid-game Settlers in parallel"
+    );
+
+    // Distant war with >= 1 soldier per city and no threatened city still settles safe interior.
+    let mut distant_war = g.clone();
+    distant_war.at_war.insert((0, 1));
+    distant_war.at_war.insert((1, 0));
+    for cid in [c1, c2, c3, c4] {
+        distant_war.spawn_test_unit("knight", 0, distant_war.cities[&cid].pos);
+    }
+    let mut war_plan = plan.clone();
+    war_plan.strategy = GrandStrategy::Recovery;
+    ai.claim_holdable_land_settler(&mut distant_war, 0, &war_plan);
+    assert_eq!(
+        settlers_queued(&distant_war).len(),
+        1,
+        "distant unthreatened war with a defended empire keeps 1 interior Settler flowing"
+    );
+}

@@ -125,6 +125,10 @@ impl AdvancedAi {
                 && unit.religion.as_deref() == Some(religion)
                 && unit.hp > super::apostle_army::RETREAT_FLOOR
         }) && !self.keeps_its_last_charge(g, pid, uid)
+            // Once the motion ledger flags a seeker as circling in place,
+            // release it to convert known cities instead of stalling for dozens
+            // of turns while another spreader approaches from a fresh angle.
+            && !(self.plays_planning_rules() && self.base.live_livelock_route_escape(uid))
     }
 
     /// This turn's seekers: one for each met rival with no city on our map,
@@ -236,7 +240,11 @@ impl AdvancedAi {
         beside: bool,
     ) -> Option<(Pos, bool)> {
         let origin = g.units[&uid].pos;
-        let threats = self.religious_raider_threats(g, pid);
+        let threats = if self.plays_planning_rules() {
+            self.religious_field_threats(g, pid, uid)
+        } else {
+            self.religious_raider_threats(g, pid)
+        };
         let open = |position: Pos| {
             position != origin
                 && !g.players[pid].explored.contains(&position)
@@ -332,7 +340,40 @@ impl AdvancedAi {
             if lead { "the fog behind a border whose city we have not seen" } else { "unexplored ground" },
             g.wdist(g.units[&uid].pos, goal);
             goal);
-        self.religious_step_toward_range(g, pid, uid, goal, 0)
+        let had_moves = g.units[&uid].moves_left > 0.0;
+        let moved = self.religious_step_toward_range(g, pid, uid, goal, 0);
+        if moved || !had_moves {
+            return moved;
+        }
+        // A blocked goal (movement left, yet `religious_step_toward_range`
+        // could not step toward it — e.g. a border lead behind a mountain pass
+        // or rival theological screen) must not remain pinned in
+        // `rival_seekers`. Drop it immediately; for a blocked border lead, try
+        // an outward fog goal away from the blocked pocket before yielding.
+        self.rival_seekers.borrow_mut().remove(&uid);
+        if self.plays_planning_rules() && lead {
+            let origin = g.units[&uid].pos;
+            let threats = self.religious_field_threats(g, pid, uid);
+            let alt = self
+                .base
+                .exploration_goal(g, pid, uid, false)
+                .filter(|position| {
+                    *position != origin
+                        && g.wdist(*position, goal) > 2
+                        && !g.players[pid].explored.contains(position)
+                        && !Self::religious_tile_in_reach(g, pid, *position, &threats)
+                        && g.route_step(uid, *position, 0).is_some()
+                });
+            if let Some(alt_goal) = alt {
+                if self.religious_step_toward_range(g, pid, uid, alt_goal, 0) {
+                    self.rival_seekers
+                        .borrow_mut()
+                        .insert(uid, (alt_goal, false));
+                    return true;
+                }
+            }
+        }
+        false
     }
 }
 
