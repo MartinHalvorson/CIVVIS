@@ -33,13 +33,47 @@ fn assert_unit_menu(game: &Game, cid: u32) -> Vec<Item> {
             }
         }
     }
+    let military = || {
+        g.matching_trainable_units(0, cid, |spec| spec.class == "military")
+            .into_iter()
+            .map(|(unit, _)| Item::Unit { unit })
+            .collect::<Vec<_>>()
+    };
+    let alone: Vec<_> = expected
+        .iter()
+        .filter(
+            |item| matches!(item, Item::Unit { unit } if g.rules.units[unit].class == "military"),
+        )
+        .cloned()
+        .collect();
+    assert_eq!(military(), alone);
     let offered: Vec<_> = g
         .producible_items(0, cid)
         .into_iter()
         .filter(|item| matches!(item, Item::Unit { .. } | Item::Formation { .. }))
         .collect();
     assert_eq!(offered, expected);
+    assert_eq!(military(), alone);
     offered
+}
+
+#[test]
+fn a_refusal_removes_a_unit_from_the_next_comparison() {
+    let (mut g, cid) = capital();
+    let warrior = crate::name!("warrior");
+    let item = Item::Unit { unit: warrior };
+    let includes_warrior = |game: &Game| {
+        game.matching_trainable_units(0, cid, |unit| unit.class == "military")
+            .iter()
+            .any(|&(name, _)| name == warrior)
+    };
+    assert!(g.producible_items(0, cid).contains(&item));
+    assert!(includes_warrior(&g));
+    let blocked = BTreeSet::from([Game::production_block_key(&item)]);
+    g.replace_blocked_production(BTreeMap::from([(cid, blocked)]));
+    assert!(!includes_warrior(&g));
+    assert!(!g.producible_items(0, cid).contains(&item));
+    assert!(!includes_warrior(&g));
 }
 
 #[test]
@@ -424,6 +458,7 @@ fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
         let mut live = g.clone();
         Arc::make_mut(&mut live.host_buildable).insert(cid, offered);
         Arc::make_mut(&mut live.blocked_production).insert(cid, refused);
+        assert_unit_menu(&live, cid);
         live.board_written();
         let mut expected = open.clone();
         expected.retain(|item| is_open(item) || matches!(item, Item::District { .. }));

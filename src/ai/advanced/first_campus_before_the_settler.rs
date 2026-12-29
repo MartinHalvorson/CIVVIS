@@ -67,13 +67,19 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> bool {
+        let science_first = self.science_seat_takes_the_first_campus(g);
+        let min_cities = if science_first && self.large_no_barbarians_planning_game(g) {
+            3
+        } else {
+            FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES
+        };
         ((self.first_campus_before_the_settler
             // A Score seat too: see [`AdvancedAi::conquest_or_score_seat`].
             && self.conquest_or_score_seat(g))
             // `science-seat-campus-before-the-settler`: a Science seat too.
             // See `advanced/science_seat_campus_before_the_settler.rs`.
-            || self.science_seat_takes_the_first_campus(g))
-            && g.player_city_ids(pid).len() >= FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES
+            || science_first)
+            && g.player_city_ids(pid).len() >= min_cities
             && plan.threatened_city.is_none()
             && g.cities.get(&cid).is_some_and(|city| {
                 city.owner == pid
