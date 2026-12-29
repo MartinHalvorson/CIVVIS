@@ -162,9 +162,9 @@ impl AdvancedAi {
             return false;
         }
         let (walkers, queued) = Self::early_settler_census(g, pid);
-        // `no-city-limit`: the other Settlers in production count too, so
-        // the last seat is not trained for twice.
-        let others = if self.no_city_limit {
+        // `no-city-limit` and Large+ No-Barbarians parallel Settlers count the
+        // other Settlers in production so the last seat is not trained twice.
+        let others = if self.no_city_limit || self.no_barbarians_large_expansion(g) {
             queued.saturating_sub(1)
         } else {
             0
@@ -510,286 +510,330 @@ impl AdvancedAi {
         }
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
-        let (walkers, queued) = Self::early_settler_census(g, pid);
         let target = self.settlement_target(plan);
         // `no-city-limit`: several Settlers at once, each with its own seat.
         // `None` with the gene off. See `advanced/no_city_limit.rs`.
         let wide = self.no_city_limit_width(g, pid);
-        let in_flight = walkers + queued;
-        let full = match wide {
-            Some(width) => in_flight >= width || n_cities + in_flight >= target,
-            None => queued > 0 || walkers > 1 || n_cities + walkers >= target,
-        };
-        if n_cities == 0 || full || self.holdable_land_waits_for_walkers(g, pid, walkers, n_cities)
-        {
-            // `holdable-land-outwaits-the-queue`: a Settler in flight or
-            // the target met ends the wait.
-            self.note_holdable_land_queue_wait(g, false);
-            return;
-        }
-        let want_journal = g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
-            && self.journal().wants(crate::reasoning::Level::Detail);
-        // `no-city-limit`: Recovery is a war like any other. The soldier for
-        // every city, the threatened city's neighbourhood and the enemy
-        // soldiers near a city or a seat answer it below.
-        if (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some())
-            && wide.is_none()
-        {
-            if want_journal {
-                self.journal_holdable_land_decline(
-                    g,
-                    &format!("{n_cities} cities against {target}, but the plan defends a city"),
-                );
-            }
-            self.note_holdable_land_queue_wait(g, false);
-            return;
-        }
+        let nb_large = wide.is_none() && self.no_barbarians_large_expansion(g);
         let at_major_war = g.at_war_with_a_major(pid);
-        // `no-city-limit`: a war or a Recovery stops the Settlers only while
-        // the army is short of a soldier for every city.
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
-        let core_is_settling_in_peace = n_cities >= 5 && walkers > 0 && !fighting;
-        if fighting && (wide.is_none() || self.counts(g, pid).military < n_cities) {
-            if want_journal {
-                self.journal_holdable_land_decline(
-                    g,
-                    &format!("{n_cities} cities against {target}, but we are at war with a major"),
-                );
-            }
-            self.note_holdable_land_queue_wait(g, false);
-            return;
-        }
-        // `holdable-land-outwaits-the-queue`: at peace, a claim refused by
-        // its cities' queues for five Online turns reads only the short list
-        // of heads that still keep their place. See
-        // `advanced/holdable_land_outwaits_the_queue.rs`.
-        let outwaited = if fighting {
-            None
-        } else {
-            self.holdable_land_outwaited(g)
-        };
-        // `no-city-limit`: at war every visible enemy soldier makes a seat
-        // unholdable and keeps the cities near it from training.
-        let war_soldiers = if wide.is_some() && at_major_war {
-            Self::no_city_limit_war_soldiers(g, pid)
-        } else {
-            Vec::new()
-        };
-        let mut threats_cache: Option<HoldableLandThreats> = None;
-        let mut claimed_cache: Option<Vec<Pos>> = None;
-        // `no-city-limit`: the seat must be worth what a city needs to
-        // out-earn its Settler, at any city count.
-        let good_seat_floor = if wide.is_some() {
-            self.no_city_limit_pay_floor(g, pid)
-        } else {
-            self.good_land_seat_floor(n_cities + walkers)
-        };
-        let gate_floor = Self::settler_site_gate_floor(n_cities);
-        // Each Settler in flight takes a seat ahead of the one queued now.
-        let seated = if wide.is_some() { in_flight } else { walkers };
-        let item = Self::early_settler_item();
-        let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
-        let mut best: Option<(f64, u32, Pos, f64)> = None;
-        // Why each city was passed over, for the decline line.
-        let mut any_queue_kept = false;
-        let mut passed: BTreeMap<&'static str, usize> = BTreeMap::new();
-        let mut seat_miss: Option<String> = None;
-        for &cid in &city_ids {
-            let city = &g.cities[&cid];
-            let skip = if wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid) {
-                Some("at the threatened city")
-            } else if Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos) {
-                Some("the war is at its gates")
-            } else if wide.is_some()
-                && matches!(
-                    city.queue.first(),
-                    Some(Item::Unit { unit }) if *unit == "settler"
-                )
-            {
-                Some("already training a Settler")
-            } else if city.pop < HOLDABLE_LAND_MIN_POP {
-                Some("too small")
-            } else if city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= HOLDABLE_LAND_ATTACK_MEMORY
-            {
-                Some("recently attacked")
-            } else if match wide {
-                // `no-city-limit`: a garrisoned city trains through raiders.
-                Some(_) => Self::no_city_limit_raider_holds(g, pid, city.pos),
-                None => Self::early_settler_raider_near(g, pid, city.pos),
-            } {
-                Some("a raider in its ring")
-            } else if (outwaited.is_none()
-                && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
-                    || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
-                    || (core_is_settling_in_peace
-                        && self.first_religion_temple_holds_queue(g, pid, cid, plan))
-                    // `score-seat-builds-the-bath`: nor is the Bath.
-                    || self.score_bath_holds(g, pid, cid)
-                    // `nearly-built-keeps-its-queue`: nor a build a few turns
-                    // from done. See `advanced/nearly_built_keeps_its_queue.rs`.
-                    || self.nearly_built_holds(g, pid, cid)
-                    || !Self::holdable_land_may_displace(g, pid, cid)))
-                || (outwaited.is_some() && self.holdable_land_outwait_holds(g, pid, cid))
-            {
-                any_queue_kept = true;
-                Some("its queue keeps its item")
-            } else if !g.can_produce(pid, cid, &item) {
-                Some("cannot train a Settler")
-            } else {
-                None
+        let nb_parallel = nb_large && !fighting && plan.threatened_city.is_none() && n_cities >= 4;
+        let nb_war_interior = nb_large
+            && fighting
+            && plan.threatened_city.is_none()
+            && self.counts(g, pid).military >= n_cities;
+        let max_passes = if nb_parallel { 2 } else { 1 };
+        for pass in 0..max_passes {
+            let (walkers, queued) = Self::early_settler_census(g, pid);
+            let in_flight = walkers + queued;
+            let full = match wide {
+                Some(width) => in_flight >= width || n_cities + in_flight >= target,
+                None if nb_parallel => {
+                    queued >= 2 || in_flight >= 3 || n_cities + in_flight >= target
+                }
+                None => queued > 0 || walkers > 1 || n_cities + walkers >= target,
             };
-            if let Some(why) = skip {
-                if want_journal {
-                    *passed.entry(why).or_default() += 1;
+            if n_cities == 0
+                || full
+                || self.holdable_land_waits_for_walkers(g, pid, walkers, n_cities)
+            {
+                if pass == 0 {
+                    // `holdable-land-outwaits-the-queue`: a Settler in flight or
+                    // the target met ends the wait.
+                    self.note_holdable_land_queue_wait(g, false);
                 }
-                continue;
+                return;
             }
-            let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-                g.item_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
-                    // `no-city-limit`: the city's Settler modifiers count, so
-                    // the Ancestral Hall's city and a Colonization empire
-                    // train where the Settler is really cheapest.
-                    / wide.map_or(1.0, |_| g.item_prod_mult(pid, cid, Some(&item)).max(0.1))
-            });
-            if turns > max_turns {
+            let want_journal = pass == 0
+                && g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+                && self.journal().wants(crate::reasoning::Level::Detail);
+            // `no-city-limit`: Recovery is a war like any other. The soldier for
+            // every city, the threatened city's neighbourhood and the enemy
+            // soldiers near a city or a seat answer it below. On Large+
+            // No-Barbarians maps, an unthreatened interior with >= 1 soldier per
+            // city uses the same safe-interior rule.
+            if (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some())
+                && wide.is_none()
+                && !nb_war_interior
+            {
                 if want_journal {
-                    *passed.entry("too slow").or_default() += 1;
+                    self.journal_holdable_land_decline(
+                        g,
+                        &format!("{n_cities} cities against {target}, but the plan defends a city"),
+                    );
                 }
-                continue;
+                self.note_holdable_land_queue_wait(g, false);
+                return;
             }
-            // The opening floor can keep a paid first Trader, then this
-            // claim can revisit the very same city. A walking Settler
-            // buys it time to finish while other cities still compete.
-            if walkers > 0 && n_cities >= 2 && !fighting && outwaited.is_none() {
-                if let Some(eta) = self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
+            // `no-city-limit`: a war or a Recovery stops the Settlers only while
+            // the army is short of a soldier for every city.
+            let core_is_settling_in_peace = n_cities >= 5 && walkers > 0 && !fighting;
+            if fighting
+                && ((wide.is_none() && !nb_war_interior) || self.counts(g, pid).military < n_cities)
+            {
+                if want_journal {
+                    self.journal_holdable_land_decline(
+                        g,
+                        &format!(
+                            "{n_cities} cities against {target}, but we are at war with a major"
+                        ),
+                    );
+                }
+                self.note_holdable_land_queue_wait(g, false);
+                return;
+            }
+            // `holdable-land-outwaits-the-queue`: at peace, a claim refused by
+            // its cities' queues for five Online turns reads only the short list
+            // of heads that still keep their place. See
+            // `advanced/holdable_land_outwaits_the_queue.rs`.
+            let outwaited = if fighting {
+                None
+            } else {
+                self.holdable_land_outwaited(g)
+            };
+            // `no-city-limit` and Large+ No-Barbarians interior settling: at war
+            // every visible enemy soldier makes a seat unholdable and keeps the
+            // cities near it from training.
+            let war_soldiers = if (wide.is_some() || nb_war_interior) && at_major_war {
+                Self::no_city_limit_war_soldiers(g, pid)
+            } else {
+                Vec::new()
+            };
+            let mut threats_cache: Option<HoldableLandThreats> = None;
+            let mut claimed_cache: Option<Vec<Pos>> = None;
+            // `no-city-limit`: the seat must be worth what a city needs to
+            // out-earn its Settler, at any city count.
+            let good_seat_floor = if wide.is_some() {
+                self.no_city_limit_pay_floor(g, pid)
+            } else {
+                self.good_land_seat_floor(n_cities + walkers)
+            };
+            let gate_floor = Self::settler_site_gate_floor(n_cities);
+            // Each Settler in flight takes a seat ahead of the one queued now.
+            let seated = if wide.is_some() || nb_parallel {
+                in_flight
+            } else {
+                walkers
+            };
+            let item = Self::early_settler_item();
+            let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
+            let mut best: Option<(f64, u32, Pos, f64)> = None;
+            // Why each city was passed over, for the decline line.
+            let mut any_queue_kept = false;
+            let mut passed: BTreeMap<&'static str, usize> = BTreeMap::new();
+            let mut seat_miss: Option<String> = None;
+            for &cid in &city_ids {
+                let city = &g.cities[&cid];
+                let skip = if wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid) {
+                    Some("at the threatened city")
+                } else if Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos) {
+                    Some("the war is at its gates")
+                } else if (wide.is_some() || nb_parallel)
+                    && matches!(
+                        city.queue.first(),
+                        Some(Item::Unit { unit }) if *unit == "settler"
+                    )
+                {
+                    Some("already training a Settler")
+                } else if city.pop < HOLDABLE_LAND_MIN_POP {
+                    Some("too small")
+                } else if city.last_attacked > 0
+                    && g.turn.saturating_sub(city.last_attacked) <= HOLDABLE_LAND_ATTACK_MEMORY
+                {
+                    Some("recently attacked")
+                } else if match wide {
+                    // `no-city-limit`: a garrisoned city trains through raiders.
+                    Some(_) => Self::no_city_limit_raider_holds(g, pid, city.pos),
+                    None => Self::early_settler_raider_near(g, pid, city.pos),
+                } {
+                    Some("a raider in its ring")
+                } else if (outwaited.is_none()
+                    && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                        || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
+                        || (core_is_settling_in_peace
+                            && self.first_religion_temple_holds_queue(g, pid, cid, plan))
+                        // `score-seat-builds-the-bath`: nor is the Bath.
+                        || self.score_bath_holds(g, pid, cid)
+                        // `nearly-built-keeps-its-queue`: nor a build a few turns
+                        // from done. See `advanced/nearly_built_keeps_its_queue.rs`.
+                        || self.nearly_built_holds(g, pid, cid)
+                        || !Self::holdable_land_may_displace(g, pid, cid)))
+                    || (outwaited.is_some() && self.holdable_land_outwait_holds(g, pid, cid))
                 {
                     any_queue_kept = true;
+                    Some("its queue keeps its item")
+                } else if !g.can_produce(pid, cid, &item) {
+                    Some("cannot train a Settler")
+                } else {
+                    None
+                };
+                if let Some(why) = skip {
                     if want_journal {
-                        *passed.entry("finishing its first Trader").or_default() += 1;
+                        *passed.entry(why).or_default() += 1;
                     }
-                    think!(self.journal(), Economy, Detail,
-                        "The search for holdable land leaves {} to finish its first Trader", city.name;
-                        "A Settler is already walking. The paid Trader takes {eta:.1} turns \
-                         and a fresh Settler takes {turns:.1}.");
                     continue;
                 }
-            }
-            if best.as_ref().is_some_and(|(old, old_city, _, _)| {
-                turns > *old + 1e-9 || ((turns - old).abs() <= 1e-9 && cid > *old_city)
-            }) {
-                continue;
-            }
-            let threats = threats_cache.get_or_insert_with(|| {
-                let mut t = Self::holdable_land_threats(g, pid);
-                t.strong_soldiers.extend(war_soldiers.iter().copied());
-                t
-            });
-            if !want_journal {
-                let claimed = claimed_cache.get_or_insert_with(|| {
-                    self.settler_targets
-                        .iter()
-                        .filter(|(uid, _)| {
-                            g.units
-                                .get(uid)
-                                .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
-                        })
-                        .map(|(_, target)| *target)
-                        .collect()
+                let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                    let prod_mult = if wide.is_some() || nb_large {
+                        // Respect local Settler production multipliers (Ancestral
+                        // Hall +50%, Colonization) so core Plaza/boosted cities
+                        // are ranked by their real Settler build time.
+                        g.item_prod_mult(pid, cid, Some(&item)).max(0.1)
+                    } else {
+                        1.0
+                    };
+                    g.item_cost_for_city(pid, cid, &item)
+                        / g.city_yields(cid).production.max(0.5)
+                        / prod_mult
                 });
-                let seat = self
-                    .holdable_land_seat_within_fast(
-                        g,
-                        pid,
-                        city.pos,
-                        seated,
-                        threats,
-                        HOLDABLE_LAND_SITE_RADIUS,
-                        claimed,
-                        gate_floor,
-                    )
-                    .or_else(|| {
-                        wide.and_then(|_| {
-                            self.holdable_land_seat_within_fast(
-                                g,
-                                pid,
-                                city.pos,
-                                seated,
-                                threats,
-                                super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
-                                claimed,
-                                gate_floor,
-                            )
-                        })
-                    });
-                if let Some((site, worth)) = seat {
-                    if worth >= good_seat_floor {
-                        best = Some((turns, cid, site, worth));
+                if turns > max_turns {
+                    if want_journal {
+                        *passed.entry("too slow").or_default() += 1;
+                    }
+                    continue;
+                }
+                // The opening floor can keep a paid first Trader, then this
+                // claim can revisit the very same city. A walking Settler
+                // buys it time to finish while other cities still compete.
+                if walkers > 0 && n_cities >= 2 && !fighting && outwaited.is_none() {
+                    if let Some(eta) =
+                        self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
+                    {
+                        any_queue_kept = true;
+                        if want_journal {
+                            *passed.entry("finishing its first Trader").or_default() += 1;
+                        }
+                        think!(self.journal(), Economy, Detail,
+                            "The search for holdable land leaves {} to finish its first Trader", city.name;
+                            "A Settler is already walking. The paid Trader takes {eta:.1} turns \
+                             and a fresh Settler takes {turns:.1}.");
+                        continue;
                     }
                 }
-                continue;
+                if best.as_ref().is_some_and(|(old, old_city, _, _)| {
+                    turns > *old + 1e-9 || ((turns - old).abs() <= 1e-9 && cid > *old_city)
+                }) {
+                    continue;
+                }
+                let threats = threats_cache.get_or_insert_with(|| {
+                    let mut t = Self::holdable_land_threats(g, pid);
+                    t.strong_soldiers.extend(war_soldiers.iter().copied());
+                    t
+                });
+                let far_seats = wide.is_some() || nb_large;
+                if !want_journal {
+                    let claimed = claimed_cache.get_or_insert_with(|| {
+                        self.settler_targets
+                            .iter()
+                            .filter(|(uid, _)| {
+                                g.units
+                                    .get(uid)
+                                    .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
+                            })
+                            .map(|(_, target)| *target)
+                            .collect()
+                    });
+                    let seat = self
+                        .holdable_land_seat_within_fast(
+                            g,
+                            pid,
+                            city.pos,
+                            seated,
+                            threats,
+                            HOLDABLE_LAND_SITE_RADIUS,
+                            claimed,
+                            gate_floor,
+                        )
+                        .or_else(|| {
+                            far_seats
+                                .then(|| {
+                                    self.holdable_land_seat_within_fast(
+                                        g,
+                                        pid,
+                                        city.pos,
+                                        seated,
+                                        threats,
+                                        super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
+                                        claimed,
+                                        gate_floor,
+                                    )
+                                })
+                                .flatten()
+                        });
+                    if let Some((site, worth)) = seat {
+                        if worth >= good_seat_floor {
+                            best = Some((turns, cid, site, worth));
+                        }
+                    }
+                    continue;
+                }
+                let seat = self.holdable_land_seat(g, pid, city.pos, seated, threats);
+                // `no-city-limit` and Large+ No-Barbarians: a core city with no
+                // seat of its own left trains for one farther out past the young
+                // frontier cities; the site list prices the longer walk.
+                let seat = match (seat, far_seats) {
+                    (Err(near), true) => self
+                        .holdable_land_seat_within(
+                            g,
+                            pid,
+                            city.pos,
+                            seated,
+                            threats,
+                            super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
+                        )
+                        .map_err(|_| near),
+                    (seat, _) => seat,
+                };
+                match seat {
+                    // `good-land-lifts-the-city-target`: past the shared target
+                    // only a good seat is worth a Settler. Zero with it off.
+                    Ok((_, worth)) if worth < good_seat_floor => {
+                        *passed
+                            .entry("no good seat past the shared target")
+                            .or_default() += 1;
+                    }
+                    Ok((site, worth)) => best = Some((turns, cid, site, worth)),
+                    Err(why) => {
+                        *passed.entry("no holdable seat").or_default() += 1;
+                        seat_miss.get_or_insert(format!("{}: {why}", city.name));
+                    }
+                }
             }
-            let seat = self.holdable_land_seat(g, pid, city.pos, seated, threats);
-            // `no-city-limit`: a city with no seat of its own left trains for
-            // one farther out; the site list prices the longer walk.
-            let seat = match (seat, wide) {
-                (Err(near), Some(_)) => self
-                    .holdable_land_seat_within(
-                        g,
-                        pid,
-                        city.pos,
-                        seated,
-                        threats,
-                        super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
-                    )
-                    .map_err(|_| near),
-                (seat, _) => seat,
+            let Some((turns, cid, site, worth)) = best else {
+                if pass == 0 {
+                    self.note_holdable_land_queue_wait(g, any_queue_kept);
+                    if want_journal {
+                        let passed: Vec<String> =
+                            passed.iter().map(|(why, n)| format!("{n} {why}")).collect();
+                        self.journal_holdable_land_decline(
+                            g,
+                            &format!(
+                                "{n_cities} cities and {walkers} walking against {target}; cities passed \
+                                 over: {}{}",
+                                passed.join(", "),
+                                seat_miss.map_or(String::new(), |miss| format!("; {miss}"))
+                            ),
+                        );
+                    }
+                }
+                return;
             };
-            match seat {
-                // `good-land-lifts-the-city-target`: past the shared target
-                // only a good seat is worth a Settler. Zero with it off.
-                Ok((_, worth)) if worth < good_seat_floor => {
-                    *passed
-                        .entry("no good seat past the shared target")
-                        .or_default() += 1;
-                }
-                Ok((site, worth)) => best = Some((turns, cid, site, worth)),
-                Err(why) => {
-                    *passed.entry("no holdable seat").or_default() += 1;
-                    seat_miss.get_or_insert(format!("{}: {why}", city.name));
-                }
+            let displaced = g.cities[&cid].queue.first().cloned();
+            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+                self.note_holdable_land_queue_wait(g, false);
+                think!(self.journal(), Expansion, Decision,
+                    "{} starts a Settler for holdable land", g.cities[&cid].name;
+                    "holdable-land-keeps-settling: {n_cities} cities and {walkers} walking against a \
+                     target of {target}; the best holdable seat {site:?} is worth {worth:.1}, \
+                     {turns:.1} turns{}{}",
+                    displaced.map_or(String::new(), |item| format!(
+                        "; {} keeps its progress", Self::plain_item(&item))),
+                    outwaited.map_or(String::new(), |waited| format!(
+                        "; holdable-land-outwaits-the-queue: the claim waited {waited} turns behind \
+                         its cities' queues")); site);
+            } else {
+                return;
             }
-        }
-        let Some((turns, cid, site, worth)) = best else {
-            self.note_holdable_land_queue_wait(g, any_queue_kept);
-            if want_journal {
-                let passed: Vec<String> =
-                    passed.iter().map(|(why, n)| format!("{n} {why}")).collect();
-                self.journal_holdable_land_decline(
-                    g,
-                    &format!(
-                        "{n_cities} cities and {walkers} walking against {target}; cities passed \
-                         over: {}{}",
-                        passed.join(", "),
-                        seat_miss.map_or(String::new(), |miss| format!("; {miss}"))
-                    ),
-                );
-            }
-            return;
-        };
-        let displaced = g.cities[&cid].queue.first().cloned();
-        if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-            self.note_holdable_land_queue_wait(g, false);
-            think!(self.journal(), Expansion, Decision,
-                "{} starts a Settler for holdable land", g.cities[&cid].name;
-                "holdable-land-keeps-settling: {n_cities} cities and {walkers} walking against a \
-                 target of {target}; the best holdable seat {site:?} is worth {worth:.1}, \
-                 {turns:.1} turns{}{}",
-                displaced.map_or(String::new(), |item| format!(
-                    "; {} keeps its progress", Self::plain_item(&item))),
-                outwaited.map_or(String::new(), |waited| format!(
-                    "; holdable-land-outwaits-the-queue: the claim waited {waited} turns behind \
-                     its cities' queues")); site);
         }
     }
 }
