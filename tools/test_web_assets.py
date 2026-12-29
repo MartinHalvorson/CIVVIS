@@ -1368,6 +1368,7 @@ const metPlayer = player => player.met !== false;
 const playerHudEloValue = player => player.ai_elo ?? null;
 const playerEloLabel = player => player.ai_elo === undefined ? "—" : String(player.ai_elo);
 const playerEloTitle = player => `Elo ${player.ai_elo}`;
+const gameEloNote = player => String(player.game_elo?.elo ?? "no reading");
 const playerClosestVictory = player => player.closest || null;
 const closestVictoryTurnsLabel = turns => String(turns);
 const closestVictoryTitle = () => "the planner's estimate";
@@ -1486,6 +1487,12 @@ check(!plain.includes("founded-religion-marker") && !plain.includes("lost-capita
 // An unrated table has no rating column.
 const unrated = {turn:5, players:[{...seat(0, "Rome", 10), ai_elo:undefined}, {...seat(1, "Korea", 20), ai_elo:undefined}], cities:[]};
 check(!finalStandingsMarkup(unrated, [1]).includes(">Elo<") && !finalStandingsMarkup(unrated, [1]).includes("final-stat elo"), "no Elo column without ratings");
+// Game Elo has its column where the game was read, beside the rating it moved from.
+check(!table.includes("game-elo"), "no Game Elo column without a reading");
+const read = {turn:5, players:[{...seat(0, "Rome", 10), game_elo:{elo:1240}}, {...seat(1, "Korea", 20), game_elo:{elo:950}}, seat(2, "Egypt", 5)], cities:[]};
+const readTable = finalStandingsMarkup(read, [0]);
+check(readTable.includes(">Elo</th>") && readTable.indexOf(">Game Elo</th>") > readTable.indexOf(">Elo</th>"), "Game Elo follows Elo");
+check(readTable.includes('<b class="category-leader">1240</b>') && readTable.includes("<b>950</b>") && /game-elo" title="[^"]*"><b>—<\/b>/.test(readTable), "the highest is tiled, and a seat with none reads a dash");
 // A seat nobody has met is no row, and an arena has no table.
 const fogged = {turn:5, players:[seat(0, "Rome", 10), {...seat(1, "Korea", 20), met:false}], cities:[]};
 check(!finalStandingsMarkup(fogged, [0]).includes("Korea"), "an unmet seat is not listed");
@@ -1537,7 +1544,7 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
             self.assertIn(kept, played)
         card = self.app[self.app.index("        ${headline}"):self.app.index("        ${reignSummary(st)}", self.app.index("        ${headline}"))]
         # Under the line the standings, where a played card says its turn.
-        self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
+        self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}${playedGameElo(st)}</span>`}', card)
         # One count on the card, and no line of its own for who played it.
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
@@ -1705,9 +1712,9 @@ console.log(JSON.stringify(out));
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
-        # Fifteen columns of a long game's figures ask for 1,087 px at their
+        # Sixteen columns of a long game's figures ask for 1,148 px at their
         # widest (the steps below), and the card's own sides for 50.
-        self.assertIn("width: min(1150px, calc(var(--result-width) - 2 * var(--panel-edge)));", self.page[wide:wide + 200])
+        self.assertIn("width: min(1211px, calc(var(--result-width) - 2 * var(--panel-edge)));", self.page[wide:wide + 200])
 
     def test_a_result_stands_on_the_map_clear_of_the_standings_and_the_tracker(self):
         # Operator, 2026-12-29: "have the end game screen cover just part of
@@ -1741,16 +1748,19 @@ console.log(JSON.stringify(out));
             self.assertNotRegex(block, r"(?:top: \d+%|(?:width|height): [^;]*100% -)", block)
 
     def test_the_tables_type_and_gaps_are_set_by_the_room_the_card_has(self):
-        # Measured in Chrome, 2026-12-24, at the longest figures: 937 px at 13
-        # px type, which a 1280 px window has with its panel open, then 989,
-        # 1031 and 1087 px in the three steps up. Each step comes after the
-        # rule it widens, and they leave the star's slot in the FPT column
-        # alone (its rule weighs more).
+        # Measured in Chrome, 2026-12-29, at the longest figures: 998 px at 13
+        # px type, then 1050, 1092 and 1148 px in the three steps up. A 1280 px
+        # window has 937 with its panel open, which is enough without the
+        # rating a player came with. Each step comes after the rule it widens,
+        # and they leave the star's slot in the FPT column alone (its rule
+        # weighs more).
+        self.assertIn("  @container final-standings (max-width: 998px) {\n"
+                      "    .final-standings table:has(.game-elo) .elo { display: none; }\n", self.page)
         steps = ["    font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;\n",
                  "  .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }\n",
-                 "  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }\n",
-                 "  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
-                 "  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
+                 "  @container final-standings (min-width: 1051px) { .final-standings table { font-size: 14px; } }\n",
+                 "  @container final-standings (min-width: 1095px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
+                 "  @container final-standings (min-width: 1151px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
         for rule in steps:
             self.assertEqual(self.page.count(rule), 1, rule)
         self.assertEqual(sorted(steps, key=self.page.index), steps)

@@ -9602,7 +9602,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <span class="winner-verdict">${verdict}</span>${howItWasWon(st, winnerIds)}`;
       w.innerHTML = `<div class="winner-content">
         ${headline}
-        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
+        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}${playedGameElo(st)}</span>`}
         ${reignSummary(st)}
         ${winnerActions}
         ${SPEC ? "" : finaleCountdownChoiceMarkup()}
@@ -28940,13 +28940,17 @@ function civDossier(p, rank, relation) {
           ? noVictoryPath
             ? "No victory condition is enabled, so this game cannot produce a winner"
             : "Out of the game: an empire with no cities and no settler to found one cannot win"
-          : "The odds at the start, corrected by how the game stands: Score, military " +
-            "strength, cities held and how close this player is to its nearest " +
-            "victory, with its tech lead counting toward Science. The correction " +
-            "counts for more as the turn limit nears" +
+          : (p.game_elo
+              ? "How often a player stood like this in CIVVIS’s own games and won: its Score, cities, " +
+                "output, research, army and nearest victory against its rivals’, and the ratings"
+              : "The odds at the start, corrected by how the game stands: Score, military " +
+                "strength, cities held and how close this player is to its nearest " +
+                "victory, with its tech lead counting toward Science. The correction " +
+                "counts for more as the turn limit nears") +
             (Number.isFinite(dossierStanding) && dossierStanding !== 0
               ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against its rivals`
-              : "") + teamOdds);
+              : "") + teamOdds) +
+    (p.game_elo ? row("Game Elo", p.game_elo.elo, escapeAttr(gameEloNote(p))) : "");
   const leagueRows = isPerson
     ? row("Player", `${seatPlayerName(p)} (you)`,
         "A handle for this game only: nothing is being rated, so it goes no further") +

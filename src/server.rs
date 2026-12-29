@@ -2953,7 +2953,12 @@ impl Session {
     /// published ratings (`rated_table`); at any other, every seat sits down
     /// at the same provisional prior, so the start odds are the difficulty
     /// bargain and the size of the table.
-    fn name_seat_odds(&self, o: &mut Value) {
+    ///
+    /// Where the fitted forecast reads the board ([`crate::game_elo`]) the odds
+    /// now are its odds, and so are the odds at the start of a table where every
+    /// player is rated. Game Elo comes of the same forecast, so the two columns
+    /// never tell different stories.
+    fn name_seat_odds(&self, o: &mut Value, clocks: &VictoryClocks) {
         let g = &self.game;
         let rated = self.rated_table();
         let odds = crate::odds::table(g, |pid| {
@@ -2962,6 +2967,26 @@ impl Session {
                 .and_then(|table| table.get(&pid).copied())
                 .unwrap_or_else(|| crate::odds::PriorRating::from(1500.0f64))
         });
+        // Civilization VI's own board is another game, which the forecast was not
+        // fitted to: its odds are the table's, and the page times it against that
+        // game's own pace.
+        if self.mirror.is_some() {
+            o["game_elo_by_pace"] = json!(true);
+        }
+        let forecast = self.mirror.is_none().then(|| {
+            crate::game_elo::table(
+                g,
+                |pid| self.measured_elo(pid),
+                |pid| {
+                    let clocks = clocks.get(&pid).into_iter().flatten();
+                    clocks
+                        .filter_map(|clock| Some((clock.target.as_str(), clock.finish_turn?)))
+                        .collect()
+                },
+            )
+        });
+        let forecast = forecast.flatten();
+        let all_rated = odds.keys().all(|pid| self.measured_elo(*pid).is_some());
         let Some(players) = o["players"].as_array_mut() else {
             return;
         };
@@ -2993,6 +3018,22 @@ impl Session {
                 // asking the reader to trust a percentage.
                 player["odds_prior_elo"] = json!(seat.prior_elo.round() as i64);
                 player["odds_standing_elo"] = json!(seat.standing_elo.round() as i64);
+            }
+            if let Some(seat) = forecast.as_ref().and_then(|table| table.get(&id)) {
+                player["odds_now"] = json!(seat.now);
+                player["odds_standing_elo"] = json!(seat.standing.round() as i64);
+                if all_rated {
+                    player["odds_start"] = json!(seat.start);
+                }
+                if let Some(reading) = seat.reading {
+                    player["game_elo"] = json!({
+                        "elo": reading.elo.round() as i64,
+                        "own": reading.own.round() as i64,
+                        "rated": reading.rated,
+                        "if_won": reading.if_won.round() as i64,
+                        "if_lost": reading.if_lost.round() as i64,
+                    });
+                }
             }
         }
     }
@@ -3117,6 +3158,7 @@ impl Session {
         // the city list, each player's totals, the victory forecasts. Nothing
         // changes while the document is built, so each is answered once.
         let _memo = self.game.query_memo();
+        let clocks = victory_clocks(&self.game);
         if self.params.spectate {
             let g = &self.game;
             let summary_pid = self.acting_major();
@@ -3145,7 +3187,7 @@ impl Session {
                     if let Some(plan) = self.ais.get(id).and_then(|ai| ai.plan_report()) {
                         player["ai_plan"] = self.plan_json(&plan);
                     }
-                    if let Some(eta) = victory_eta_json(g, id) {
+                    if let Some(eta) = victory_eta_json(g, id, &clocks) {
                         player["victory_eta"] = eta;
                     }
                     // What this civilization is actually spending its science
@@ -3185,7 +3227,7 @@ impl Session {
                 }
             }
             // Who is at each seat and its odds of winning from here.
-            self.name_seat_odds(&mut o);
+            self.name_seat_odds(&mut o, &clocks);
             self.name_ai_players(&mut o);
             o["spectate"] = json!(true);
             o["supervised"] = json!(self.params.supervised);
@@ -3235,7 +3277,7 @@ impl Session {
         // does, and the HUD has always had a column for it. It used to be
         // empty in every interactive game because only the spectator wrote
         // one. Their plan is still theirs; only the rating is public.
-        self.name_seat_odds(&mut o);
+        self.name_seat_odds(&mut o, &clocks);
         self.name_ai_players(&mut o);
         self.name_human_players(&mut o);
         // Your own road to a win is yours to read. A rival's would be priced
@@ -3251,7 +3293,7 @@ impl Session {
                 if id != 0 && !winners.contains(&id) {
                     continue;
                 }
-                if let Some(eta) = victory_eta_json(&self.game, id) {
+                if let Some(eta) = victory_eta_json(&self.game, id, &clocks) {
                     player["victory_eta"] = eta;
                 }
             }
@@ -3652,6 +3694,24 @@ impl Session {
                 Some((seat, crate::odds::PriorRating::new(rating.elo, rating.sd)))
             })
             .collect()
+    }
+
+    /// The rating of whoever plays `seat`: an agent's published one, or what the
+    /// house fleet was measured at. A person has none, and neither has an agent
+    /// whose settings were changed for the seat.
+    fn measured_elo(&self, seat: usize) -> Option<f64> {
+        let ratings = &crate::strategies::published().ratings;
+        if self.human_players.contains_key(&seat) || self.mirror.is_some() {
+            return None;
+        }
+        if let Some(spec) = self.autoplay_strategy.as_deref().filter(|_| seat == 0) {
+            let row = crate::strategies::find(spec)?;
+            return Some(ratings.get(row.id)?.elo);
+        }
+        match self.seated_agent(seat) {
+            Some(row) => Some(ratings.get(row.id)?.elo),
+            None => crate::game_elo::house_elo(),
+        }
     }
 
     /// The strategy currently playing `seat`, by roster name: the one a player
@@ -4094,6 +4154,18 @@ fn held_frame(token: &str) -> Option<SpectatorFrame> {
     })
 }
 
+/// Every living major's published victory clocks. A frame asks for them twice,
+/// for the Closest victory column and for the forecast, and reads them once.
+type VictoryClocks = BTreeMap<usize, Vec<crate::ai::VictoryEstimate>>;
+
+fn victory_clocks(game: &Game) -> VictoryClocks {
+    let living = |player: &&crate::game::Player| player.is_major() && player.alive;
+    let seats = game.players.iter().filter(living);
+    seats
+        .map(|player| (player.id, AdvancedAi::victory_clocks(game, player.id)))
+        .collect()
+}
+
 /// How far each road to a win is for one major, as `[victory, turns]` pairs,
 /// soonest first — the standings' Closest victory column reads the head.
 ///
@@ -4112,7 +4184,7 @@ fn held_frame(token: &str) -> Option<SpectatorFrame> {
 /// civilization credited with it reads the victory it won, at 0 turns, and
 /// that alone. The forecaster prices a board and does not know the game is
 /// over, so asked anyway it put more turns on a victory already declared.
-fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
+fn victory_eta_json(game: &Game, pid: usize, clocks: &VictoryClocks) -> Option<Value> {
     if game.winning_players().contains(&pid) {
         return Some(json!([[game.victory_type.as_deref()?, 0]]));
     }
@@ -4121,8 +4193,9 @@ fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
         return None;
     }
     let now = f64::from(game.turn);
-    let mut etas: Vec<(&str, i64)> = AdvancedAi::victory_clocks(game, pid)
-        .into_iter()
+    let mut etas: Vec<(&str, i64)> = clocks
+        .get(&pid)?
+        .iter()
         .filter_map(|forecast| {
             forecast.finish_turn.map(|finish| {
                 (
