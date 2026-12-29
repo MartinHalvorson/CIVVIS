@@ -8,13 +8,9 @@
 -- interface can make works for it, attacks included. Marking it once its own
 -- turn has begun is too late, and the mark needs the broadcast to stick.
 --
--- The mark comes off again when the next player's turn has begun. Any sooner, with the
--- turn still open, Civ VI's own AI plays the seat a second time (CivvisSoloMark.lua,
--- `finish`).
---
--- End Turn belongs to the local player. The interface learns about a change
--- later than the game core. Keep the seat until the next turn starts, or the
--- interface asks to end the person's turn and the game plays the rival again.
+-- Until the turn is over the seat must stay marked or Civ VI can
+-- play it again. End Turn belongs to the local player. The interface
+-- can ask for it during a paired change or while holding the seat.
 local cfg = CivvisControlConfig or {};
 local listed = {};
 for _, seat in ipairs(cfg.SoloSeats or {}) do listed[tonumber(seat)] = true; end
@@ -137,7 +133,9 @@ X.CivvisSoloRelease = function(expected)
 	if type(open) ~= "table" or (expected ~= nil and expected ~= open) then return; end
 	if open.borrowed then PlayerManager.SetLocalPlayerAndObserver(open.person); end
 	X.CivvisSoloOpen = nil;
-	X.CivvisSoloMark(open.seat, false);
+	-- Confirm the interface release in gameplay. A missed or late
+	-- deactivation still uses the ordinary release on the next turn.
+	if not open.unmarked or Players[open.seat]:IsHuman() then X.CivvisSoloMark(open.seat, false); end
 	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
 		.. " presses=" .. tostring(open.presses or 0));
 	clear(open.seat);
@@ -392,10 +390,17 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 	end);
 	-- Publish both changes together. The interface can end the turn
 	-- inside LocalPlayerChanged, while it still sees the right player.
-	-- The seat stays marked until PlayerTurnStarted as before.
 	if open.borrowed and (not ok or open.paired) then
 		PlayerManager.SetLocalPlayerAndObserver(open.person);
 		open.borrowed = nil;
+		-- On Mac this also changed the departing player's slot to a
+		-- computer. The core could run its tactics before the interface
+		-- received either change. Restore only the still-active seat,
+		-- with the usual checks for offers and a running controller.
+		if ok and open.paired and X.CivvisSoloOpen == open and Players[pid]:IsTurnActive()
+				and PlayerConfigurations[pid]:GetSlotStatus() == SlotStatus.SS_COMPUTER then
+			open.reclaimed = X.CivvisSoloMark(pid, true);
+		end
 	end
 	open.prepared, open.asked = ok and 0 or nil, nil;
 	if not ok or (open.presses or 1) % 20 == 0 then
