@@ -760,12 +760,12 @@
           <span>Hover or click any name above to pin.</span>
         </p>
         <details class="elo-details">
-          <summary>Every point as a table</summary>
+          <summary title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>
           <div class="elo-scroll">
             <table class="rank-table" id="elo-points"><thead></thead><tbody></tbody></table>
           </div>
         </details>
-        <details class="fine" id="elo-over-time-fine">
+        <details class="fine" id="elo-over-time-fine" title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">
           <summary>How it is counted</summary>
           <p class="rank-note" id="elo-over-time-note"></p>
         </details>
@@ -835,6 +835,24 @@
     const LEVEL_INK = "#b8c2ce", LEVEL_DASH = "7 4";
     const LEVEL_INKS = { 8: "#f4f7fb", 7: "#ccd4de", 6: "#a6b1be", 5: "#828e9c", 4: "#626e7d" };
     const LEVEL_DASHES = { 8: "11 3", 7: "8 4", 6: "6 4", 5: "4 4", 4: "2 4" };
+    const PLAYBOOKS = {
+      holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+      siege: "Assembles a combined field army and late air power to press directly for capitals.",
+      jack: "Reads the map and pivots toward whichever victory path is most open.",
+      forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
+      foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+    };
+    const LEVEL_TIPS = {
+      8: "Civ VI AI bonuses: +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
+      7: "Civ VI AI bonuses: +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
+      6: "Civ VI AI bonuses: +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
+      5: "Civ VI AI bonuses: +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder.",
+      4: "Base Civ VI Prince AI: +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP.",
+    };
+    const lineNote = (line) => line.agent ? (PLAYBOOKS[line.key] || "") : (LEVEL_TIPS[line.level] || "");
     // Two readings of every figure (operator 2026-11-24: "add a second elo
     // for games with diplo off. we should maintain this because diplo on or
     // off makes a big difference"): the games with every victory on, the
@@ -886,7 +904,7 @@
       }
       for (const l of view.levels) {
         const points = (l.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3], games: p[4] })).filter((p) => !isNaN(p.t));
-        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l) + " Firaxis", player: levelName(l) + " Firaxis", short: levelName(l), colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
+        if (points.length) lines.push({ key: "lv" + l.level, level: l.level, name: levelName(l) + " Firaxis", player: levelName(l) + " Firaxis", short: levelName(l), colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
       }
       return lines;
     };
@@ -996,7 +1014,8 @@
         li.tabIndex = 0;
         li.setAttribute("role", "button");
         li.setAttribute("aria-pressed", "false");
-        li.title = "Hover to preview, click to pin " + line.name;
+        const note = lineNote(line);
+        li.title = line.name + (note ? " \u2014 " + note : "") + " Hover to preview, click to pin.";
         const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
         key.style.borderTopColor = line.colour;
         li.append(key, document.createTextNode(line.name));
@@ -1256,7 +1275,12 @@
       // column per line, so no figure needs a hover.
       const head = el("tr");
       head.append(el("th", "", "When (UTC)"));
-      for (const line of lines) head.append(el("th", "", line.name));
+      for (const line of lines) {
+        const th = el("th", "", line.name);
+        const note = lineNote(line);
+        if (note) th.title = line.name + " \u2014 " + note;
+        head.append(th);
+      }
       document.querySelector("#elo-points thead").append(head);
       const tbody = document.querySelector("#elo-points tbody");
       for (const t of times) {
