@@ -207,6 +207,8 @@ class SetupPage(unittest.TestCase):
         for label in sql_bonuses:
             self.assertIn(label, bonus_table)
         self.assertIn("Compare independent CIVVIS bonus levels", said(card))
+        self.assertIn("Strongest", said(card))
+        self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
         self.assertIn("CIVVIS partial", said(card))
