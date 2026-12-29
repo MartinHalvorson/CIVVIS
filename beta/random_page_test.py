@@ -133,6 +133,7 @@ class TheCharts(unittest.TestCase):
             self.assertRegex(PAGE, rf'<button type="button" data-level="{level}"[^>]+title="Zero-bonus CIVVIS vs\. Lv {level}')
         self.assertIn("Standard RomanHoliday&#8217;s AI Rework (RHAI) builds", PAGE)
         self.assertIn("const LEVEL_TIPS = {", PAGE)
+        self.assertIn("+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers", PAGE)
         self.assertIn('button.title = "Show the AI rules that add the most " + thing(one) + " and how each affects win rate";', PAGE)
 
     def test_the_groups_stand_in_the_order_of_charts(self):

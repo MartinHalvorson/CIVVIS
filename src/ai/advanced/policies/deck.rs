@@ -1134,15 +1134,9 @@ impl AdvancedAi {
                             && u.charges > 0
                             && u.religion.as_deref() == own
                     });
-                    let has_home_defender = g.units.values().any(|u| {
-                        u.owner == now.pid
-                            && u.charges > 0
-                            && u.religion.as_deref() == own
-                            && g.rules.units[u.kind].religious_spread > 0.0
-                    });
-                    has_own_city
-                        && ((!launched && has_apostle)
-                            || (has_home_defender && self.rival_faith_at_home(g, now.pid)))
+                    // A quarter of all Science is the price of one launch
+                    // that keeps its Apostle, and only a threat calls for it.
+                    has_own_city && !launched && has_apostle && self.rival_faith_at_home(g, now.pid)
                 } else {
                     true
                 };
