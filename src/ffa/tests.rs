@@ -345,3 +345,48 @@ fn order_budget_is_the_same_for_every_major_and_ends_at_the_actual_prefix() {
         assert!(plans.iter().any(|row| row["planned"].as_u64().unwrap() > 1));
     }
 }
+
+#[test]
+fn a_peace_option_is_distinct_from_a_pending_offer_and_a_resolved_war() {
+    use civvis::game::Action;
+    let mut g = parse("--candidate jack").unwrap().opening(169).unwrap();
+    g.current = 0;
+    g.turn = 36;
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    let mut history = fronts::History::default();
+    let mut tick = |g: &Game| history.after(g, g.turn, 0);
+    tick(&g);
+    let options = |g: &Game| watch::peace_menu(&g.player_decision_view(g.current), g.current);
+    let blocked = options(&g);
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0]["offer"], false);
+    let release = g.peace_available_at(0, 1).unwrap();
+    for t in 37..=release.max(46) {
+        g.turn = t;
+        tick(&g);
+    }
+    assert_eq!(options(&g)[0]["offer"], true);
+    g.apply(0, &Action::offer_peace(1)).unwrap();
+    assert_eq!(options(&g)[0]["pending"], true);
+    assert_eq!(options(&g)[0]["offer"], false);
+    g.current = 1;
+    assert_eq!(options(&g)[0]["accept"], true);
+    let deal = g.pending_deals.last().unwrap().id;
+    g.apply(1, &Action::AcceptDeal { deal }).unwrap();
+    g.turn += 1;
+    tick(&g);
+    assert!(options(&g).is_empty());
+    assert_eq!(history.events.len(), 4);
+    for (i, event) in ["started", "review", "review", "ended"]
+        .into_iter()
+        .enumerate()
+    {
+        let row = &history.events[i];
+        assert_eq!(row["changes"][0]["event"], event);
+        assert_eq!(row["after"]["seats"].as_array().unwrap().len(), 10);
+    }
+    assert_eq!(history.events[1]["changes"][0]["elapsed"], 5);
+    assert_eq!(history.events[2]["changes"][0]["elapsed"], 10);
+}

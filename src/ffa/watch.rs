@@ -2,7 +2,7 @@
 //! order limit also report each major's prefix before host resolution.
 use civvis::action_space::kind_name;
 use civvis::ai::Ai;
-use civvis::game::{Action, Game};
+use civvis::game::{Action, ActionFamilies, Game};
 use civvis::simultaneous::{OrderOutcome, OrderReceipt};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -22,6 +22,7 @@ pub(super) struct Reading {
     turn: u32,
     elapsed_us: u128,
     planned: Vec<Action>,
+    peace: Vec<Value>,
 }
 
 impl Reading {
@@ -97,10 +98,45 @@ impl Reading {
             "turn":self.turn,"elapsed_us":self.elapsed_us,
             "orders":self.planned.len(),"submitted":submitted,
             "committed":committed.values().sum::<usize>(),"dropped":dropped,"skipped":skipped,
-            "rebound":rebound,"changes":changes,
+            "rebound":rebound,"changes":changes,"peace":self.peace,
             "planned_by_kind":planned,"committed_by_kind":committed,
         }))
     }
+}
+
+// This menu belongs to the focal player before any action. Neither the
+// date the host will lift a restriction nor a private rival response is
+// available on that player's board. The proposals below are options only.
+pub(super) fn peace_menu(g: &Game, seat: usize) -> Vec<Value> {
+    if !g.at_war_with_a_major(seat) {
+        return Vec::new();
+    }
+    let actions = g.legal_actions_within(seat, ActionFamilies::DIPLOMACY | ActionFamilies::DEALS);
+    g.players
+        .iter()
+        .filter(|p| {
+            p.id != seat
+                && p.alive
+                && p.is_major()
+                && g.has_met(seat, p.id)
+                && g.is_at_war(seat, p.id)
+        })
+        .map(|p| {
+            let other = p.id;
+            let can_reply = g.pending_deals.iter().any(|d| {
+                d.from == other
+                    && d.to == seat
+                    && d.peace
+                    && actions.contains(&Action::AcceptDeal { deal: d.id })
+            });
+            json!({
+                "rival":other,
+                "offer":actions.contains(&Action::offer_peace(other)),
+                "pending":g.peace_offer_waits(seat,other),
+                "accept":can_reply,
+            })
+        })
+        .collect()
 }
 
 impl Ai for Watch {
@@ -110,6 +146,7 @@ impl Ai for Watch {
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         let turn = g.turn;
         let at = g.log.len();
+        let peace = peace_menu(g, pid);
         let start = Instant::now();
         self.inner.take_turn(g, pid);
         let elapsed_us = start.elapsed().as_micros();
@@ -125,6 +162,7 @@ impl Ai for Watch {
             seat: pid,
             elapsed_us,
             planned,
+            peace,
         });
     }
 }

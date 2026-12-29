@@ -134,6 +134,24 @@ eliminations in the record even when the last requested snapshot is missing.
   under a fixed input budget. It cannot reproduce clicks, lag or elapsed
   game time. Omit the option for unrestricted practice.
 
+## Review a war after play
+
+For each war involving the focal player, `wars` records all ten players
+after the cycle in which fighting starts, five and ten turns later if the
+war continues, and after it ends. A single snapshot covers simultaneous
+changes on several fronts. Each `changes` entry identifies the other seat
+and separates elimination from an ordinary end. Losses and kills are
+cumulative against that opponent across wars. Subtract the earlier
+reading when evaluating a campaign. An unfinished war stays open.
+
+With `--measure-time`, check `planning[].peace` at the start of each
+decision. For a known opponent at war, it distinguishes a new peace
+offer on the menu, an outstanding offer of our own, and a legal reply
+to an incoming offer. The offer can close before resolution. Compare
+committed actions and the next standings before crediting an exit.
+Reading this menu is outside the timed call. No observer record goes
+back to the controller.
+
 ## Limits of the exercise
 
 The reference is Multiplayer Helper 1.8.0's

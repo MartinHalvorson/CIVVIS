@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 
+mod fronts;
 mod record;
 mod refusals;
 mod stacks;
@@ -288,6 +289,7 @@ impl Practice {
         // The normal Online turn limit and all victory paths stay in effect
         // even in a short study. Stopping early cannot award a score win.
         let mut trace = record::Trace::default();
+        let mut fronts = fronts::History::default();
         let mut counts = SimultaneousCensus::default();
         let mut receipts = Vec::new();
         let mut planning = self.measure.then(Vec::new);
@@ -332,6 +334,7 @@ impl Practice {
                 }
             }
             trace.committed(&g, start, next_id, turn, self.seat);
+            fronts.after(&g, turn, self.seat);
         }
         if !self.check_outcome(&g) {
             return Err(format!("invalid {arm} outcome on seed {}", g.seed));
@@ -342,7 +345,7 @@ impl Practice {
         Ok(json!({
             "separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
             "arm":arm,"agent":focal.id,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
-            "samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
+            "wars":fronts.events,"samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
                 "winner":g.winner,"victory":g.victory_label(),"first":g.winner.map(|pid|pid==self.seat)}
         }))
