@@ -270,6 +270,10 @@ local function game(refuse, set, X0)
 					if set and set.liveRules ~= nil then return set.liveRules end
 					return
 				end
+				if key == "CIVVIS_HIDE_HUD" then
+					if set and set.hideHUD ~= nil then return set.hideHUD end
+					return
+				end
 				if key == "RULESET" then return set and set.rules or "RULESET_EXPANSION_2" end
 				if key == "CIVVIS_LINEUP" or key == "CIVVIS_BONUSES" then
 					local value = set and set[key == "CIVVIS_LINEUP" and "lineup" or "bonuses"]
@@ -352,6 +356,7 @@ local function game(refuse, set, X0)
 		SetInputHandler = function(_, f) g.input = f end,
 		-- A leader's screen is up while the person hears one out.
 		LookUpControl = function(_, path)
+			if g.hudControls and g.hudControls[path] then return g.hudControls[path] end
 			if path == "/InGame/TopOptionsMenu" then return g.menu end
 			if g.menu and path:find("^/InGame/TopOptionsMenu/") then return g.menu:LookUpControl(path:match("/([^/]+)$")) end
 			if path == "/InGame/HUD" then return { GetAlpha = function() return g.alpha or 0.7 end,
@@ -401,9 +406,9 @@ end
 
 -- Exercise this on the actual files in the public upload too. A successful
 -- End Turn says nothing about what the person could see or hear meanwhile.
-local function privacy(embedded, yields, volume, quit, changes)
+local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 	local set = embedded and { embedded = true, lineup = "site" } or { app = true, age = 1, lineup = "mixed" }
-	set.changes = changes
+	set.changes, set.hideHUD = changes, hideHUD
 	local h = game(0, set)
 	local on, city, writes, now, original = yields, not yields, 0, {}, {}
 	local shared = h.shared
@@ -594,7 +599,9 @@ local function privacy(embedded, yields, volume, quit, changes)
 		h.processing = true; h.frame(0.1); assert(not on and h.alpha == 0); exact(0)
 		h.processing, h.rejectRestore = false, true
 		h.frame(.1); h.rejectRestore = nil; h.frame(.1)
-		assert(on == yields and city ~= yields and h.alpha > 0); exact()
+		if hideHUD then assert(not on and not city and h.cover)
+		else assert(on == yields and city ~= yields) end
+		assert(h.alpha > 0); exact()
 		-- A second handoff interrupts the fade. A delayed End Turn can
 		-- leave a player local across several updates.
 		h.X.CivvisSoloClose(2, "agent")
@@ -618,9 +625,71 @@ for _, embedded in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do
 			privacy(embedded, initial, 73, quit)
+			privacy(embedded, initial, 73, quit, nil, true)
 			privacy(embedded, initial, 0, quit)
 		end
 	end
+end
+-- A single wait can span several switches, an empty gap between seats
+-- and the turn of an ordinary Firaxis player. No flash in any of them.
+for _, case in ipairs({"normal", "app", "reload", "quit", "defeat", "ending", "no begin", "off", "zero", "old"}) do
+	local set = case == "app" and {app=true, age=1, lineup="mixed"} or {embedded=true, lineup="site"}
+	set.changes, set.hideHUD = true, ({app=1, off=false, zero=0})[case]
+	if set.hideHUD == nil and case ~= "old" then set.hideHUD = true end
+	local h, on, writes = game(0, set), {Yield_Icons=true, City_Yields=false}, 0
+	h.hudControls = {}
+	for _, group in ipairs({"HUD", "PartialScreens", "TopLevelHUD", "WorldViewControls"}) do
+		h.hudControls["/InGame/" .. group] = {
+			x=11, y=-7, alpha=.8, moves=0,
+			GetOffsetX=function(c) return c.x end, GetOffsetY=function(c) return c.y end,
+			SetOffsetVal=function(c,x,y) c.x,c.y,c.moves=x,y,c.moves+1 end,
+			GetAlpha=function(c) return c.alpha end, SetAlpha=function(c,v) c.alpha=v end,
+		}
+	end
+	h.shared.UILens = {
+		CreateLensLayerHash=function(name) if on[name] ~= nil then return name end end,
+		IsLayerOn=function(layer) return on[layer] end,
+		ToggleLayerOff=function(layer) on[layer],writes=false,writes+1 end,
+		ToggleLayerOn=function(layer) on[layer],writes=true,writes+1; fire(h.hooks.layer,layer) end,
+	}
+	local function check(moves, count)
+		local hidden = moves == 1
+		assert((h.cover or false) == hidden and not on.City_Yields and on.Yield_Icons ~= hidden, case .. " layers")
+		assert(writes == count, case .. " repainted yields")
+		for _, c in pairs(h.hudControls) do
+			assert(c.x == 11 and c.moves == moves and c.alpha == .8 and
+				((hidden and c.y > 10000) or (not hidden and c.y == -7)), case .. " moved HUD")
+		end
+	end
+	fire(h.hooks.loaded); h.toFirst(); check(0,0)
+	h.frame(.05)
+	if set.hideHUD == true or set.hideHUD == 1 then
+		check(1,1)
+		assert(not h.input(nil, 65) and not h.input(nil, 27) and not h.X.CivvisSoloViewer)
+		h.agent.UI.RequestAction("end")
+		for _ = 1,12 do h.frame(.05); if h.X.CivvisSoloHandoff then break end end
+		assert(h.X.CivvisSoloHandoff)
+		h.localPlayer=1; fire(h.hooks.changed,1); h.frame(.06)
+		assert(h.input(nil,65) and not h.input(nil,27) and h.cover and not on.Yield_Icons)
+		h.localPlayer=0; fire(h.hooks.changed,0); check(1,1)
+		h.close(1); h.X.CivvisSoloRelease(); h.frame(.15); check(1,1)
+		on.City_Yields=true; fire(h.hooks.layer, "City_Yields"); check(1,2)
+		h.open(2); h.frame(.5); check(1,2)
+		if case == "quit" then h.shutdown()
+		elseif case == "reload" then game(0, set, h.X); check(2,3); h.shutdown()
+		elseif case == "ending" then h.ending = true; h.frame(.05); h.frame(.05)
+		else
+			h.close(2); h.X.CivvisSoloRelease(); h.frame(.05); check(1,2)
+			h.X.CivvisSoloSeats[3], h.slot[3] = nil, 1
+			h.open(3); assert(not h.X.CivvisSoloOpen); h.frame(.5); check(1,2); h.close(3)
+			if case == "defeat" then h.defeated[0]=true
+			elseif case == "no begin" then h.active=0
+			else h.open(0); check(2,3) end
+			h.frame(.05)
+		end
+		check(2,3)
+		assert(not h.X.CivvisSoloRestore)
+	else check(0,0) end
 end
 -- MinimapPanel plays a sound on each change. An independent map layer
 -- left on between turns used to give two sounds per opponent. Cover it
