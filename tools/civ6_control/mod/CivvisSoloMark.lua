@@ -1457,6 +1457,14 @@ end
 -- Now and then it also moves a Governor who is well placed (9 of 87 turns after a load,
 -- 3 of the last 43), and one rival's again and again: that Governor never settles. So
 -- that rival ends its next 2 turns the old way, 4 after the second time, then 8, up to 32.
+--
+-- The Governors of Secret Societies never have a city (GovernorSupport.lua:110).
+local homeless = {};
+if GameInfo.GovernorsCannotAssign then
+	for row in GameInfo.GovernorsCannotAssign() do
+		if row.CannotAssign then homeless[GameInfo.Governors[row.GovernorType].Index] = true; end
+	end
+end
 local function posts(seat)
 	local governors = Players[seat]:GetGovernors();
 	if governors == nil then return ""; end
@@ -1465,13 +1473,18 @@ local function posts(seat)
 	local where = {};
 	for _, governor in ipairs(list or {}) do
 		local city = governor:GetAssignedCity();
-		if city == nil then return nil; end
-		where[#where + 1] = governor:GetType() .. "@" .. city:GetOwner() .. ":" .. city:GetID();
+		if city ~= nil then where[#where + 1] = governor:GetType() .. "@" .. city:GetOwner() .. ":" .. city:GetID();
+		elseif not homeless[governor:GetType()] then return nil; end
 	end
 	table.sort(where);
 	return table.concat(where, " ");
 end
 local wary, strikes, watched = {}, {}, nil;
+local function beware(open)
+	local seat = open.seat;
+	strikes[seat] = math.min((strikes[seat] or 0) + 1, 5);
+	wary[seat] = open.turn + 1 + 2 ^ strikes[seat];
+end
 local function governed(open)
 	local ok, now = pcall(posts, open.seat);
 	open.posts = ok and now or nil;
@@ -1483,22 +1496,21 @@ if Events.PlayerTurnDeactivated then
 		if open == nil or open.seat ~= pid then return; end
 		watched = nil;
 		local ok, now = pcall(posts, pid);
-		if ok and now ~= open.posts then
-			strikes[pid] = math.min((strikes[pid] or 0) + 1, 5);
-			wary[pid] = open.turn + 1 + 2 ^ strikes[pid];
-		end
+		if ok and now ~= open.posts then beware(open); end
 	end);
 end
 local function partner(open)
-	local last;
+	local best, rank = nil, 0;
+	local met = Players[open.seat]:GetDiplomacy();
 	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
 		if id ~= open.seat and id ~= open.person and DiplomacyManager.FindOpenSessionID(open.seat, id) == nil then
 			-- With two rivals the only other one can be marked for the next turn.
-			if id == open.marked then last = id;
-			elseif not Players[id]:IsHuman() and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER then return id; end
+			local free = not Players[id]:IsHuman() and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER;
+			local worth = (free or id == open.marked) and (met:HasMet(id) and 2 or 0) + (free and 2 or 1) or 0;
+			if worth > rank then best, rank = id, worth; end
 		end
 	end
-	return last;
+	return best;
 end
 local function quietly(open, dt)
 	if open.quiet == "loud" then return false; end
@@ -1526,7 +1538,9 @@ local function quietly(open, dt)
 		return true;
 	end
 	if open.quietFor < 1 then return true; end
-	-- The game kept the turn. Take the seat back before End Turn.
+	-- The game kept the turn. Take the seat back before End Turn, and do not
+	-- lose this second again next turn: what kept it can last.
+	beware(open);
 	if session ~= nil then DiplomacyManager.CloseSession(session); end
 	if open.quiet == "closed" then X.CivvisSoloMark(seat, true); end
 	open.quiet, open.ending = "loud", 0;

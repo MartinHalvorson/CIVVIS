@@ -96,7 +96,7 @@ local function game(refuse, set, X0)
 					if not g.ignoreWar then g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end
 				end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
-				HasMet = function() return true end,
+				HasMet = function(_, to) return not (g.strangers and g.strangers[to]) end,
 				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
 				GetDeclaredFriendshipTurn = function(_, to) return g.befriended and g.befriended[id .. "+" .. to] or -1 end,
 				GetAllianceType = function(_, to) return g.allied and g.allied[id .. "+" .. to] or -1 end,
@@ -143,7 +143,12 @@ local function game(refuse, set, X0)
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		CombatVisType = set and set.roles or { ATTACKER = 1, DEFENDER = 2 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
-		GameInfo = set and set.info or { DiplomaticStates = { { StateType = "DIPLO_STATE_FRIENDLY" }, { StateType = "DIPLO_STATE_NEUTRAL" } }, Alliances = { ALLIANCE_RESEARCH = { Index = 0 } } },
+		GameInfo = set and set.info or { DiplomaticStates = { { StateType = "DIPLO_STATE_FRIENDLY" }, { StateType = "DIPLO_STATE_NEUTRAL" } }, Alliances = { ALLIANCE_RESEARCH = { Index = 0 } },
+			Governors = { GOVERNOR_OWLS_OF_MINERVA = { Index = 4 }, GOVERNOR_THE_DEFENDER = { Index = 0 } },
+			GovernorsCannotAssign = set and set.society and function()
+				local rows, i = { { GovernorType = "GOVERNOR_THE_DEFENDER", CannotAssign = false }, { GovernorType = "GOVERNOR_OWLS_OF_MINERVA", CannotAssign = true } }, 0;
+				return function() i = i + 1; return rows[i] end
+			end or nil },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
 				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
@@ -912,9 +917,9 @@ end
 -- change stops the game while it sends the whole known map again. The seat is let go
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
-	for _, mode in ipairs({"quiet", "two", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle"}) do
+	for _, mode in ipairs({"quiet", "two", "met", "society", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
-		settings.changes, settings.quiet = true, true
+		settings.changes, settings.quiet, settings.society = true, true, mode == "society"
 		local h = game(0, settings)
 		fire(h.hooks.loaded); h.toFirst()
 		local open, shared = h.X.CivvisSoloOpen, h.shared
@@ -941,37 +946,39 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "early" then h.changing = true end
 		-- Civ VI's own AI would spend the title, or place the Governor.
 		if mode == "title" then h.titles = 3 end
-		if mode == "idle" then h.idle = true end
+		if mode == "idle" or mode == "society" then h.idle = true end
+		-- A talk with a rival it knows comes first.
+		if mode == "met" then h.strangers = { [3] = true, [4] = true } end
 		h.agent.UI.RequestAction("end")
 		for _ = 1, 60 do
 			h.frame(.05)
 			if h.over or open.prepared then break end
 		end
-		if mode == "quiet" or mode == "two" or mode == "mission" then
+		local function again(turn, moved)
+			h.turn, h.localPlayer = turn, 0
+			h.close(2); h.toFirst(); h.agent.UI.RequestAction("end")
+			local now = h.X.CivvisSoloOpen
+			for _ = 1, 60 do
+				h.frame(.05)
+				if h.over or now.prepared then break end
+			end
+			if not h.over then
+				h.localPlayer = 1; fire(h.hooks.changed, 1); h.localPlayer = 0; fire(h.hooks.changed, 0)
+			end
+			assert(h.over)
+			if moved then h.post = (h.post or 7) + 1 end
+			h.close(1); h.open(2)
+			return now.presses == nil
+		end
+		if mode == "quiet" or mode == "two" or mode == "met" or mode == "society" or mode == "mission" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch")
-			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)
+			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or mode == "met" and "1>5" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)
 			assert(h.slot[2] == 3 and h.localPlayer == 0 and h.observer ~= 1, "the seat after it is ready")
 			h.close(1); h.open(2)
 			assert(h.slot[1] == 1 and h.X.CivvisSoloOpen ~= open)
 			-- A rival whose Governor Civ VI moved meanwhile ends its next turns the old way,
 			-- twice as many each time.
 			if mode == "quiet" then
-				local function again(turn, moved)
-					h.turn, h.localPlayer = turn, 0
-					h.close(2); h.toFirst(); h.agent.UI.RequestAction("end")
-					local now = h.X.CivvisSoloOpen
-					for _ = 1, 60 do
-						h.frame(.05)
-						if h.over or now.prepared then break end
-					end
-					if not h.over then
-						h.localPlayer = 1; fire(h.hooks.changed, 1); h.localPlayer = 0; fire(h.hooks.changed, 0)
-					end
-					assert(h.over)
-					if moved then h.post = (h.post or 7) + 1 end
-					h.close(1); h.open(2)
-					return now.presses == nil
-				end
 				assert(again(6, true) and not again(7) and not again(8) and again(9))
 				assert(again(10, true) and not again(11) and not again(14) and again(15))
 			end
@@ -983,6 +990,11 @@ for _, embedded in ipairs({true, false}) do
 			h.localPlayer = 1; fire(h.hooks.changed, 1)
 			h.localPlayer = 0; fire(h.hooks.changed, 0)
 			assert(h.over and #h.sent == 1 and h.sent[1].as == 1, mode)
+			-- What kept the turn can last, so it does not cost a second every round.
+			if mode == "refused" then
+				h.close(1); h.open(2)
+				assert(not again(6) and not again(7) and #h.talks == 1)
+			end
 		end
 	end
 end
