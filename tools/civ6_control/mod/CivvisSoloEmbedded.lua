@@ -213,10 +213,11 @@ do
 		local clock = (UI and UI.GetElapsedTime) or (os and os.clock) or function() return 0; end;
 		-- Even when the clock only advances between callbacks, slow
 		-- frames shorten the next slice. Keep a hard cap in either case.
-		local slice, limit, charged, draw = 0.024, 512, nil, 0;
+		local slice, slowSlice = 0.024, 0.036;
+		local limit, charged, draw = 512, nil, 0;
 		local lastDraw, priorDraw = 0, 0;
 		local olderDraw, oldestDraw, quietFrames = 0, 0, 0;
-		local recent, measured;
+		local recent, slower, arrival, measured;
 		local shortSlices, sampling, quietPair, samples = 0, 0, 0, 0;
 		local firstLow, firstHigh, fallbackDraw, recovered;
 		local unconfirmedDraw, smallBatches;
@@ -311,13 +312,20 @@ do
 					-- Confirm a slow idle draw against the first pair with
 					-- work. Rendering may have recovered as the turn opened.
 					if recent and previousDt then
-						if (dt + previousDt) / 2 >= recent then draw, measured = recent, true; end
+						local busy = (dt + previousDt) / 2;
+						-- The last report alone can just be expensive work.
+						-- Require the draw to have rebounded on delivery or
+						-- one update later, and a full slice of excess time.
+						if slower and math.max(arrival, previousDt) > slower and busy > slower + slowSlice then
+							recent = slower;
+						end
+						if busy >= recent then draw, measured = recent, true; end
 						recent = nil;
 					end
 					-- Below 21 Hz a 24 ms share leaves too little of the
 					-- turn for work. Allow up to half a draw, at most 36 ms.
 					-- An advancing clock still stops at the 24 ms deadline.
-					target = math.max(slice, math.min(0.036, draw / 2));
+					target = math.max(slice, math.min(slowSlice, draw / 2));
 					cost = dt - draw;
 					if previousDt then
 						cost = (dt + previousDt - 2 * draw) * limit / (previousLimit + limit);
@@ -397,7 +405,14 @@ do
 				local a, b = (oldestDraw + olderDraw) / 2, (priorDraw + lastDraw) / 2;
 				local quicker = math.min(a, b);
 				local change = math.max(math.abs(oldestDraw - priorDraw), math.abs(olderDraw - lastDraw));
-				if quicker > 0.1 and change <= quicker * 0.08 then recent = math.min((a + b) / 2, 0.5); end
+				if quicker > 0.1 and change <= quicker * 0.08 then
+					recent = math.min((a + b) / 2, 0.5);
+					-- Two quiet pairs can catch the fast part of a slow
+					-- cycle. Keep the first pair only if the draws got
+					-- quicker and delivery outlasted both recent draws.
+					local falling = oldestDraw >= olderDraw and olderDraw > priorDraw and priorDraw >= lastDraw;
+					slower, arrival = falling and dt > priorDraw and math.min(a, 0.5), dt;
+				end
 			end
 			quietFrames = 0;
 			if times.last > 0 then times.orders, times.last = times.orders + times.last, 0; end
