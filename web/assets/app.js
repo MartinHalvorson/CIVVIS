@@ -35837,9 +35837,17 @@ function clampCameraY(y, scale = cam.scale) {
 // East and west had no bound at all on a flat board that does not wrap: the
 // camera walked off into the background and kept going. Under the veil there
 // is now something to hold it, at a distance that is not the world's own edge.
-function clampCameraX(x) {
-  const bounds = mapVeilPanBounds()?.x;
+// Portals is held as `cameraYBounds` holds the rows, so that its zones close on
+// the middle of the frame from every side as the camera pulls back.
+function clampCameraX(x, scale = cam.scale) {
+  const bounds = state?.map?.zones ? zoneSheetXBounds(scale) : mapVeilPanBounds()?.x;
   return bounds ? Math.max(bounds.min, Math.min(bounds.max, x)) : x;
+}
+function zoneSheetXBounds(scale) {
+  if (Math.abs(SINR) > .001) return null;
+  const focus = mapFocusBounds(), left = -S * SQ3, right = S * SQ3 * state.map.width;
+  const min = left + (MAPW / 2 - focus.left) / scale, max = right - (focus.right - MAPW / 2) / scale;
+  return min < max ? {min, max} : {min:(min + max) / 2, max:(min + max) / 2};
 }
 // How the soft bound behaves when it is pushed. A drag past it is resisted and
 // resisted harder the further it goes, so the chart can be pulled a little way
